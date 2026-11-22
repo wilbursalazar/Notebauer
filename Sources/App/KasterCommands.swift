@@ -1,0 +1,383 @@
+import SwiftUI
+import AppKit
+import Carbon.HIToolbox
+
+// MARK: Menu bar commands (File and Card menus)
+
+/// What the front window can do; the menus call it, and dim items it can't do right now.
+struct KasterActions {
+    var newCard: () -> Void
+    var quickOpen: () -> Void
+    var print: () -> Void
+    var savePDF: () -> Void
+    var continueCard: (() -> Void)?
+    var branchCard: (() -> Void)?
+    var citeZotero: (() -> Void)?
+    var linkCard: (() -> Void)?
+    var toggleLibrary: () -> Void
+    var toggleCardList: () -> Void
+}
+
+private struct KasterActionsKey: FocusedValueKey { typealias Value = KasterActions }
+extension FocusedValues {
+    var kasterActions: KasterActions? {
+        get { self[KasterActionsKey.self] }
+        set { self[KasterActionsKey.self] = newValue }
+    }
+}
+
+struct KasterMenuCommands: Commands {
+    @FocusedValue(\.kasterActions) private var actions
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Card") { actions?.newCard() }.keyboardShortcut("n").disabled(actions == nil)
+            Button("New Quick Card… (\(QuickCaptureHotKey.current.label))") { KasterAppDelegate.shared?.showCapture() }
+            Button("Quick Open…") { actions?.quickOpen() }.keyboardShortcut("k").disabled(actions == nil)
+        }
+        CommandGroup(replacing: .printItem) {
+            Button("Save PDF") { actions?.savePDF() }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(actions == nil)
+            Button("Print…") { actions?.print() }.keyboardShortcut("p").disabled(actions == nil)
+        }
+        CommandMenu("Card") {
+            Button("Continue") { actions?.continueCard?() }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(actions?.continueCard == nil)
+            Button("Branch") { actions?.branchCard?() }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option]).disabled(actions?.branchCard == nil)
+            Divider()
+            Button("Cite Zotero Source…") { actions?.citeZotero?() }
+                .keyboardShortcut("f", modifiers: [.command, .shift]).disabled(actions?.citeZotero == nil)
+            Button("Link to Card…") { actions?.linkCard?() }.disabled(actions?.linkCard == nil)
+        }
+        CommandGroup(before: .sidebar) {
+            Button("Show or Hide Library") { actions?.toggleLibrary() }.keyboardShortcut("1", modifiers: [.control, .command]).disabled(actions == nil)
+            Button("Show or Hide Card List") { actions?.toggleCardList() }.keyboardShortcut("2", modifiers: [.control, .command]).disabled(actions == nil)
+            Divider()
+        }
+    }
+}
+
+// MARK: ⌘K Quick Open
+
+struct QuickOpenView: View {
+    @Environment(\.dismiss) private var dismiss
+    let cards: [LibraryCard]
+    let onOpen: (URL) -> Void
+    @State private var query = ""
+    @State private var selection = 0
+    @FocusState private var focused: Bool
+
+    private var results: [LibraryCard] { QuickOpen.rank(cards, query: query, limit: 40) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Open a card: title, ID or words", text: $query)
+                    .textFieldStyle(.plain).font(.system(size: 17)).focused($focused)
+                    .onSubmit(openSelected)
+                    .onChange(of: query) { _ in selection = 0 }
+            }
+            .padding(14)
+            Divider()
+            ScrollViewReader { proxy in
+                List {
+                    ForEach(Array(results.enumerated()), id: \.element.path) { index, card in
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(card.title.isEmpty ? card.path : card.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                Text(card.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            }
+                            Spacer()
+                            if let id = card.cardID { Text(id).font(.caption.monospaced()).foregroundStyle(.secondary) }
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                        .listRowBackground(index == selection ? Color.accentColor.opacity(0.22) : Color.clear)
+                        .id(index)
+                        .onTapGesture { selection = index; openSelected() }
+                    }
+                }
+                .listStyle(.plain)
+                .onChange(of: selection) { value in proxy.scrollTo(value) }
+                .overlay {
+                    if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Text("Type to find any card. ↑↓ choose, Return opens, Esc closes.").font(.callout).foregroundStyle(.secondary)
+                    } else if results.isEmpty {
+                        Text("No card matches “\(query)”.").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .frame(width: 560, height: 380)
+        .background(QuickOpenKeys(onUp: { selection = max(0, selection - 1) }, onDown: { selection = min(max(results.count - 1, 0), selection + 1) }, onEscape: { dismiss() }))
+        .onAppear { focused = true }
+    }
+
+    private func openSelected() {
+        guard results.indices.contains(selection) else { return }
+        let url = results[selection].url
+        dismiss()
+        onOpen(url)
+    }
+}
+
+/// Arrow keys and Esc while the search field keeps focus.
+private struct QuickOpenKeys: NSViewRepresentable {
+    let onUp: () -> Void, onDown: () -> Void, onEscape: () -> Void
+    final class Coordinator { var monitor: Any? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.window === view.window else { return event }
+            switch Int(event.keyCode) {
+            case kVK_UpArrow: onUp(); return nil
+            case kVK_DownArrow: onDown(); return nil
+            case kVK_Escape: onEscape(); return nil
+            default: return event
+            }
+        }
+        return view
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+    }
+}
+
+// MARK: Global capture shortcut
+
+/// The from-anywhere shortcut that opens the capture panel (Settings ▸ General).
+enum QuickCaptureHotKey: String, CaseIterable, Identifiable {
+    case controlOptionSpace, controlOptionN, controlOptionK, controlShiftSpace, off
+    static let key = "kasterCaptureHotKey"
+    var id: String { rawValue }
+    static var current: QuickCaptureHotKey { QuickCaptureHotKey(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .controlOptionSpace }
+
+    var label: String {
+        switch self {
+        case .controlOptionSpace: return "⌃⌥Space"
+        case .controlOptionN: return "⌃⌥N"
+        case .controlOptionK: return "⌃⌥K"
+        case .controlShiftSpace: return "⌃⇧Space"
+        case .off: return "no shortcut"
+        }
+    }
+    var carbon: (key: UInt32, modifiers: UInt32)? {
+        switch self {
+        case .controlOptionSpace: return (UInt32(kVK_Space), UInt32(controlKey | optionKey))
+        case .controlOptionN: return (UInt32(kVK_ANSI_N), UInt32(controlKey | optionKey))
+        case .controlOptionK: return (UInt32(kVK_ANSI_K), UInt32(controlKey | optionKey))
+        case .controlShiftSpace: return (UInt32(kVK_Space), UInt32(controlKey | shiftKey))
+        case .off: return nil
+        }
+    }
+}
+
+/// Registers the shortcut with macOS. A system hot key needs no Accessibility permission.
+final class GlobalHotKey {
+    private var ref: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+    private let action: () -> Void
+
+    init(action: @escaping () -> Void) {
+        self.action = action
+        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, data in
+            guard let data else { return noErr }
+            let hotKey = Unmanaged<GlobalHotKey>.fromOpaque(data).takeUnretainedValue()
+            DispatchQueue.main.async { hotKey.action() }
+            return noErr
+        }, 1, &type, me, &handler)
+    }
+
+    /// Returns false if another app already owns that shortcut.
+    @discardableResult
+    func register(_ choice: QuickCaptureHotKey) -> Bool {
+        if let ref { UnregisterEventHotKey(ref); self.ref = nil }
+        guard let carbon = choice.carbon else { return true }
+        let id = EventHotKeyID(signature: OSType(0x4B535452), id: 1) // "KSTR"
+        return RegisterEventHotKey(carbon.key, carbon.modifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr
+    }
+
+    deinit {
+        if let ref { UnregisterEventHotKey(ref) }
+        if let handler { RemoveEventHandler(handler) }
+    }
+}
+
+// MARK: Capture panel
+
+/// A small floating panel over whatever app is in front: a title and a thought, Return saves a
+/// Quick card, Esc closes. It never brings Kaster's main window forward.
+final class CapturePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { close() }
+}
+
+struct CaptureView: View {
+    let onSave: (String, String) -> Result<URL, QuickCapture.Failure>
+    let onClose: () -> Void
+    @State private var title = ""
+    @State private var thought = ""
+    @State private var message = ""
+    @FocusState private var titleFocused: Bool
+    @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "bolt.fill").foregroundStyle(AppearancePreference.tint(for: appearance) ?? .accentColor)
+                Text("Quick card").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Text(message).font(.caption).foregroundStyle(message.hasPrefix("Saved") ? Color.secondary : Color.orange).lineLimit(1)
+            }
+            TextField("Title", text: $title)
+                .textFieldStyle(.plain).font(.system(size: 18, weight: .semibold)).focused($titleFocused)
+                .onSubmit(save)
+            Divider()
+            TextEditor(text: $thought)
+                .font(.system(size: 14)).scrollContentBackground(.hidden).frame(minHeight: 70)
+                .overlay(alignment: .topLeading) {
+                    if thought.isEmpty { Text("A thought (optional)").font(.system(size: 14)).foregroundStyle(.tertiary).padding(.leading, 5).allowsHitTesting(false) }
+                }
+            HStack {
+                Text("Return saves to Quick · ⌘Return from the thought · Esc closes").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Save", action: save).keyboardShortcut(.return, modifiers: .command)
+            }
+        }
+        .padding(16)
+        .frame(width: 440)
+        .background(AppearancePreference.backdrop(for: appearance).opacity(AppearancePreference.palette(for: appearance) == nil ? 0 : 1))
+        .preferredColorScheme(AppearancePreference.colorScheme(for: appearance))
+        .onAppear { titleFocused = true }
+    }
+
+    private func save() {
+        switch onSave(title, thought) {
+        case .success(let url):
+            message = "Saved \(url.deletingPathExtension().lastPathComponent)"
+            title = ""; thought = ""
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onClose() }
+        case .failure(let failure):
+            message = failure.localizedDescription
+        }
+    }
+}
+
+// MARK: App delegate: menu bar icon, capture shortcut, daily snapshots
+
+final class KasterAppDelegate: NSObject, NSApplicationDelegate {
+    static weak var shared: KasterAppDelegate?
+    private var statusItem: NSStatusItem?
+    private var hotKey: GlobalHotKey?
+    private var panel: CapturePanel?
+    private var snapshotTimer: Timer?
+    private var defaultsObserver: NSObjectProtocol?
+    private var registeredHotKey: QuickCaptureHotKey?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Self.shared = self
+        // Tests and the screenshot harness run without a status bar or global shortcut.
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        installStatusItem()
+        hotKey = GlobalHotKey { [weak self] in self?.showCapture() }
+        applyHotKey()
+        defaultsObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.applyHotKey()
+        }
+        // Today's snapshot shortly after launch, then a check every hour (it runs once a day).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Self.takeSnapshotIfDue() }
+        snapshotTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in Self.takeSnapshotIfDue() }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
+    }
+
+    /// Closing the last window keeps Kaster running so the capture shortcut keeps working.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    private func applyHotKey() {
+        let choice = QuickCaptureHotKey.current
+        guard choice != registeredHotKey else { return }
+        registeredHotKey = choice
+        if hotKey?.register(choice) == false {
+            NSLog("Kaster: the capture shortcut \(choice.label) is used by another app")
+        }
+        statusItem?.menu?.item(withTag: 1)?.title = "New Quick Card (\(choice.label))"
+    }
+
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let image = NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "Kaster")
+        image?.isTemplate = true
+        item.button?.image = image
+        item.button?.toolTip = "Kaster"
+        let menu = NSMenu()
+        let capture = NSMenuItem(title: "New Quick Card (\(QuickCaptureHotKey.current.label))", action: #selector(captureFromMenu), keyEquivalent: "")
+        capture.tag = 1; capture.target = self
+        menu.addItem(capture)
+        let open = NSMenuItem(title: "Open Kaster", action: #selector(openKaster), keyEquivalent: "")
+        open.target = self
+        menu.addItem(open)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit Kaster", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        item.menu = menu
+        statusItem = item
+    }
+
+    @objc private func captureFromMenu() { showCapture() }
+
+    @objc func openKaster() {
+        NSApp.activate(ignoringOtherApps: true)
+        let windows = NSApp.windows.filter { $0.canBecomeMain && !($0 is CapturePanel) }
+        if let window = windows.first(where: \.isVisible) ?? windows.first { window.makeKeyAndOrderFront(nil) }
+        else { NSWorkspace.shared.open(Bundle.main.bundleURL) } // a reopen event makes SwiftUI open a window
+    }
+
+    static var vaultRoot: URL? {
+        let defaults = UserDefaults.standard
+        let folder = [defaults.string(forKey: "notesFolder"), defaults.string(forKey: "saveFolder")].compactMap { $0 }.first { !$0.isEmpty }
+        return folder.map { URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL }
+    }
+
+    func showCapture() {
+        if let panel, panel.isVisible { panel.makeKeyAndOrderFront(nil); return }
+        let panel = CapturePanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 230),
+                                 styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isMovableByWindowBackground = true
+        panel.level = .floating
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.contentView = NSHostingView(rootView: CaptureView(
+            onSave: { title, thought in QuickCapture.save(title: title, body: thought, root: Self.vaultRoot) },
+            onClose: { [weak panel] in panel?.close() }))
+        panel.center()
+        if let frame = panel.screen?.visibleFrame { panel.setFrameOrigin(NSPoint(x: frame.midX - 220, y: frame.maxY - frame.height * 0.28)) }
+        self.panel = panel
+        // A non-activating panel takes typing without bringing Kaster's window forward.
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private static var snapshotting = false
+    static func takeSnapshotIfDue() {
+        guard !snapshotting, let root = vaultRoot else { return }
+        let snapshots = VaultSnapshots(root: root)
+        guard snapshots.isDue() else { return }
+        snapshotting = true
+        DispatchQueue.global(qos: .utility).async {
+            let outcome = snapshots.takeIfDue()
+            DispatchQueue.main.async {
+                snapshotting = false
+                if case .failed(let message) = outcome { NSLog("Kaster snapshot failed: \(message)") }
+            }
+        }
+    }
+}

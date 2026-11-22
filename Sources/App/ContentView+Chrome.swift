@@ -1,0 +1,61 @@
+import SwiftUI
+import AppKit
+import PDFKit
+
+extension ContentView {
+    // MARK: Tabs, status and pane chrome
+
+    // White writing surfaces on the system themes; Charcoal and Slate keep their backdrop.
+    var paneBackground: Color {
+        AppearancePreference.foreground(for: storedAppearance) == nil ? Color(nsColor: .textBackgroundColor) : Color.clear
+    }
+    var currentCardTypeName: String {
+        switch cardMode {
+        case "habits": return "Habit"
+        case "todos": return "To Do"
+        case "outline": return "Outline"
+        default: return showDebate ? "Debate" : "Research"
+        }
+    }
+    var isAutosaved: Bool {
+        fileURL != nil && Data(currentDraftContents().utf8) == Data((currentDraftSnapshot() ?? currentDraftInitial()).utf8)
+    }
+    var statusLocation: String {
+        if let card = library.card(for: fileURL) {
+            let folder = (card.path as NSString).deletingLastPathComponent
+            return folder.isEmpty ? URL(fileURLWithPath: library.loadedFolder).lastPathComponent : folder.replacingOccurrences(of: "/", with: " › ")
+        }
+        if let fileURL { return fileURL.deletingLastPathComponent().lastPathComponent }
+        return "Draft"
+    }
+    var editorTabs: [EditorTab] {
+        var tabs = openTabs.filter { FileManager.default.fileExists(atPath: $0.path) }.map { url -> EditorTab in
+            let isCurrent = fileURL.map(KasterPathList.key) == KasterPathList.key(url)
+            return EditorTab(url: url, title: isCurrent ? currentCardTitle : (library.card(for: url)?.title ?? url.deletingPathExtension().lastPathComponent))
+        }
+        if fileURL == nil { tabs.append(EditorTab(url: nil, title: currentCardTitle)) }
+        return tabs
+    }
+    func rememberTab(_ url: URL?) {
+        guard let url else { return }
+        let key = KasterPathList.key(url)
+        if !openTabs.contains(where: { KasterPathList.key($0) == key }) { openTabs.append(url) }
+    }
+    func closeTab(_ tab: EditorTab) {
+        guard let url = tab.url else { if let last = openTabs.last { _ = loadFile(last) }; return }
+        let key = KasterPathList.key(url)
+        let isCurrent = fileURL.map(KasterPathList.key) == key
+        guard let index = openTabs.firstIndex(where: { KasterPathList.key($0) == key }) else { return }
+        if isCurrent {
+            let remaining = openTabs.enumerated().filter { $0.offset != index }.map(\.element)
+            if let next = remaining.indices.contains(max(0, index - 1)) ? remaining[max(0, index - 1)] : remaining.first {
+                guard loadFile(next) else { return }
+            } else {
+                guard flushExistingDraft() else { return }
+                newCard()
+                guard fileURL == nil else { return }
+            }
+        }
+        openTabs.removeAll { KasterPathList.key($0) == key }
+    }
+}

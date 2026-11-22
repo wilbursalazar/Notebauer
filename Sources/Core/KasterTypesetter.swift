@@ -57,6 +57,7 @@ struct TypesetCard: Equatable {
     var id: String?
     var images: [String: URL] // name inside the job folder -> source file
     var theme: String? = nil  // Holiday–Greene theme (first #tag) when Themes is on
+    var typst: String? = nil  // Typst markup laid out by Kaster (habit trackers) instead of Markdown
 }
 
 enum TypesetError: LocalizedError, Equatable {
@@ -140,7 +141,9 @@ enum KasterTypesetter {
         body = rewriteImages(body, base: cardURL?.deletingLastPathComponent(), into: &images)
         let id = metadata.id ?? cardURL.flatMap { BranchIDs.luhmannFilenameID(for: $0) ?? BranchIDs.filenameID(for: $0) }
         let showTheme = themes ?? UserDefaults.standard.bool(forKey: "kasterThemes")
-        return TypesetCard(markdown: body, id: id, images: images, theme: showTheme ? firstTag(in: normalized) : nil)
+        // A habit tracker is laid out as a weekly grid rather than a plain Markdown table.
+        let typst = HabitTracker.fromMarkdown(body)?.typstMarkup
+        return TypesetCard(markdown: body, id: id, images: images, theme: showTheme ? firstTag(in: normalized) : nil, typst: typst)
     }
 
     /// Removes a leading YAML block ("---" … "---" or "...").
@@ -302,22 +305,29 @@ enum KasterTypesetter {
         #set enum(indent: 0.4em)
         // Under Typst, $…$ holds Typst math; math written with LaTeX commands (\\frac…) still works.
         #let kmath(block: false, src) = if src.contains("\\\\") { mitex(block: block, src) } else { math.equation(block: block, eval(src, mode: "math")) }
+        // A drawn checkbox, crossed when done: the same on every card, in any font.
+        #let kcheck(done) = box(baseline: 0.1em, width: 0.72em, height: 0.72em, stroke: 0.5pt + ink, if done {
+          place(line(start: (18%, 18%), end: (82%, 82%), stroke: 0.65pt + ink))
+          place(line(start: (18%, 82%), end: (82%, 18%), stroke: 0.65pt + ink))
+        })
         #let kcard(index) = {
           let meta = ids.at(index)
           let id = meta.at("id", default: none)
           let theme = meta.at("theme", default: none)
           if id != none { place(top + right, dy: -14pt, text(size: 6.5pt, fill: cmyk(0%, 0%, 0%, 85%), id)) }
           if theme != none { place(top + left, dy: -14.5pt, text(size: 7pt, weight: "bold", tracking: 0.06em, fill: ink, upper(theme))) }
-          cmarker.render(
+          if meta.at("typst", default: false) {
+            eval(read("card-" + str(index) + ".typ"), mode: "markup", scope: (ink: ink, kcheck: kcheck))
+          } else { cmarker.render(
             read("card-" + str(index) + ".md"),
             math: kmath,
             smart-punctuation: true,
             set-document-title: false,
             label-prefix: "c" + str(index) + "-",
-            task-list-marker: checked => box(baseline: 0.12em, if checked { sym.ballot.cross } else { sym.ballot }),
+            task-list-marker: checked => kcheck(checked),
             html: (u: (attrs, body) => underline(body), mark: (attrs, body) => highlight(fill: marker, body)),
             scope: (image: (source, ..args) => image(source, ..args)),
-          )
+          ) }
         }
 
         """
@@ -334,9 +344,10 @@ enum KasterTypesetter {
         do {
             for (index, card) in cards.enumerated() {
                 try card.markdown.write(to: job.appendingPathComponent("card-\(index).md"), atomically: true, encoding: .utf8)
+                if let typst = card.typst { try typst.write(to: job.appendingPathComponent("card-\(index).typ"), atomically: true, encoding: .utf8) }
             }
             let ids = try JSONSerialization.data(withJSONObject: cards.map { card -> [String: Any] in
-                ["id": card.id.map { $0 as Any } ?? NSNull(), "theme": card.theme.map { $0 as Any } ?? NSNull()]
+                ["id": card.id.map { $0 as Any } ?? NSNull(), "theme": card.theme.map { $0 as Any } ?? NSNull(), "typst": card.typst != nil]
             })
             try ids.write(to: job.appendingPathComponent("ids.json"))
             try typstSource(cardCount: cards.count, layout: layout, color: color).write(to: job.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)

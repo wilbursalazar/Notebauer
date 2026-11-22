@@ -3,6 +3,13 @@ import AppKit
 
 struct WorkflowSettings: View {
     @Environment(\.dismiss) private var dismiss
+    /// Saves open edits before a restore; false stops it.
+    var onBeforeRestore: () -> Bool = { true }
+    /// Reloads the library and open card after a restore.
+    var onRestored: () -> Void = {}
+    @AppStorage(QuickCaptureHotKey.key) private var captureHotKey = QuickCaptureHotKey.controlOptionSpace.rawValue
+    @State private var snapshots: [VaultSnapshots.Snapshot] = []
+    @State private var snapshotMessage = ""
     @AppStorage("newCardWorkflow") private var storedWorkflow = WorkflowPreference.configured.rawValue
     @AppStorage("dotGrid") private var dotGrid = false
     @AppStorage(TextFlow.justifyKey) private var justify = true
@@ -55,6 +62,13 @@ struct WorkflowSettings: View {
                 .help("Makes the writing area easier to read on a large screen. Printed cards keep their own text size.")
                 Text("Shortcuts: ⌘+ bigger, ⌘− smaller, ⌘0 normal. Printed cards are not affected.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Quick capture") {
+                Picker("Shortcut from any app", selection: $captureHotKey) {
+                    ForEach(QuickCaptureHotKey.allCases) { Text($0.label.capitalized == "No Shortcut" ? "Off" : $0.label).tag($0.rawValue) }
+                }
+                Text("Opens a small panel over whatever you're doing: type a title and a thought, press Return, and it's saved as a Quick card. Works while Kaster is running; the Kaster icon in the menu bar does the same.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Zotero") {
                 let styles = ZoteroStyle.installed()
@@ -122,8 +136,67 @@ struct WorkflowSettings: View {
                               help: "Where \(artifact.title) files are kept.", clearable: true)
                 }
             } header: { Text("Workspaces") }
+            Section {
+                if snapshots.isEmpty {
+                    Text("No snapshots yet. The first is taken a few seconds after Kaster opens, then once a day.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(snapshots) { snapshot in
+                    HStack {
+                        Label(snapshot.date.formatted(date: .complete, time: .omitted), systemImage: "clock.arrow.circlepath")
+                        Spacer()
+                        Text(ByteCountFormatter.string(fromByteCount: snapshot.bytes, countStyle: .file)).font(.caption).foregroundStyle(.secondary)
+                        Button("Restore…") { restore(snapshot) }
+                        Button { NSWorkspace.shared.activateFileViewerSelecting([snapshot.url]) } label: { Image(systemName: "arrow.right.circle") }
+                            .buttonStyle(.borderless).help("Show in Finder")
+                    }
+                }
+                HStack {
+                    Button("Take Snapshot Now") { takeSnapshotNow() }.disabled(vaultSnapshots == nil)
+                    Spacer()
+                    Text(snapshotMessage).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            } header: { Text("Snapshots") } footer: {
+                Text("Once a day Kaster saves a compressed copy of the whole vault and keeps the last 30 days. Restore sets your current vault aside next to it first, so nothing is overwritten.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .formStyle(.grouped)
+        .onAppear(perform: reloadSnapshots)
+    }
+
+    private var vaultSnapshots: VaultSnapshots? { KasterAppDelegate.vaultRoot.map { VaultSnapshots(root: $0) } }
+    private func reloadSnapshots() { snapshots = vaultSnapshots?.list() ?? [] }
+
+    private func takeSnapshotNow() {
+        guard let vaultSnapshots else { return }
+        let today = VaultSnapshots.name(for: Date())
+        try? FileManager.default.removeItem(at: vaultSnapshots.folder.appendingPathComponent(today))
+        snapshotMessage = "Saving a snapshot…"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let outcome = vaultSnapshots.takeIfDue()
+            DispatchQueue.main.async {
+                if case .failed(let message) = outcome { snapshotMessage = message } else { snapshotMessage = "Snapshot saved." }
+                reloadSnapshots()
+            }
+        }
+    }
+
+    private func restore(_ snapshot: VaultSnapshots.Snapshot) {
+        guard let vaultSnapshots else { return }
+        let alert = NSAlert()
+        alert.messageText = "Restore the vault as it was on \(snapshot.date.formatted(date: .long, time: .omitted))?"
+        alert.informativeText = "Your current vault is moved aside first, to “\(vaultSnapshots.root.lastPathComponent) (before restore …)” in the same folder, so nothing is lost."
+        alert.addButton(withTitle: "Restore"); alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn, onBeforeRestore() else { return }
+        switch vaultSnapshots.restore(snapshot) {
+        case .success(let aside):
+            snapshotMessage = "Restored. Your previous vault is at \((aside.path as NSString).abbreviatingWithTildeInPath)."
+            onRestored()
+        case .failure(let failure):
+            snapshotMessage = failure.localizedDescription
+        }
+        reloadSnapshots()
     }
 
     private func folderRow(_ title: String, systemImage: String, path: Binding<String>, empty: String, help: String, clearable: Bool) -> some View {

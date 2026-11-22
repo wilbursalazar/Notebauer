@@ -1,0 +1,84 @@
+import SwiftUI
+import AppKit
+import PDFKit
+
+extension ContentView {
+    // MARK: Typesetting
+
+    /// Markdown that Kaster typesets for the current card (habit trackers become a Typst grid).
+    var typesetSource: String? {
+        if let linked = activeLinkedTab { return linked.content }
+        switch cardMode {
+        case "markdown": return text
+        case "outline": return outlineCard?.text
+        case "habits": return tracker.markdown
+        case "todos": return todo.printMarkdown
+        default: return nil
+        }
+    }
+    var engine: TypesetEngine { TypesetEngine.stored(typesetEngine) }
+    var typesetRequest: TypesetPreview.Request? {
+        guard let source = typesetSource, KasterTypesetter.isAvailable(engine) else { return nil }
+        return .init(text: source, cardURL: activeLinkedTab?.url ?? fileURL, portrait: portrait, fontSize: fontSize, dotGrid: dotGrid,
+                     engine: engine, wantsDocument: previewStyle == PreviewStyle.document.rawValue, color: PrintColor.stored(printMode), themes: themesEnabled,
+                     flow: TextFlow(justify: justifyText, hyphenate: hyphenateText))
+    }
+    /// Diagnostics only: `KASTER_TYPING_BENCH=/path/card.md` opens that card, types into it like a
+    /// person (one character every 120 ms) and prints keystroke→preview timings to stderr, then
+    /// quits. Never runs in a normal launch.
+    func runTypingBenchmarkIfRequested() {
+        guard let path = ProcessInfo.processInfo.environment["KASTER_TYPING_BENCH"] else { return }
+        let typist = TypingBenchmark()
+        // Measure as if the window were in front: no App Nap or timer coalescing.
+        typist.activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Typing benchmark")
+        NSApp.activate(ignoringOtherApps: true)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            _ = loadFile(URL(fileURLWithPath: path))
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if let view = editor.view { view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0)) }
+            TypesetPreview.benchmark = TypesetPreview.Benchmark()
+            for character in Array(" The quick brown fox jumps over the lazy dog and keeps on typing to test the preview.") {
+                let start = Date(); let generation = typeset.generation
+                TypesetPreview.benchmark?.keystroke = start
+                editor.insert(String(character))
+                typist.keys.append(Date().timeIntervalSince(start) * 1000)
+                Task { @MainActor in
+                    while typeset.generation == generation && Date().timeIntervalSince(start) < 3 { try? await Task.sleep(nanoseconds: 1_000_000) }
+                    typist.previews.append(Date().timeIntervalSince(start) * 1000)
+                }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            typist.report(TypesetPreview.benchmark)
+            NSApp.terminate(nil)
+        }
+    }
+
+    func refreshTypeset() { if let request = typesetRequest { typeset.request(request) } }
+    var currentPreviewData: Data? {
+        if typesetRequest != nil { return typeset.cardPDF }
+        return previewPDF
+    }
+    var currentPreviewRevision: PDFPreviewRevision {
+        guard typesetRequest != nil else { return previewRevision }
+        return PDFPreviewRevision(mode: cardMode, content: "typeset-\(typeset.generation)", portrait: portrait, fontSize: fontSize, dotGrid: dotGrid, filePath: fileURL?.standardizedFileURL.path)
+    }
+
+    /// The PDF that prints or exports: typeset for cards, the artifact's own renderer otherwise.
+    /// If typesetting fails, offer the basic renderer so printing is never blocked.
+    func outputPDF() -> Data? {
+        guard let source = typesetSource else { return activePDF }
+        guard KasterTypesetter.isAvailable(engine) else { return activePDF }
+        let card = KasterTypesetter.prepare(source, cardURL: fileURL, links: false)
+        switch KasterTypesetter.render([card], layout: .card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid), engine: engine, color: PrintColor.stored(printMode)) {
+        case .success(let data): return data
+        case .failure(let failure):
+            let alert = NSAlert()
+            alert.messageText = "This card couldn't be typeset"
+            alert.informativeText = "\(failure.localizedDescription)\n\nYou can fix the card, or print it now with the basic renderer (no math or table layout)."
+            alert.addButton(withTitle: "Use Basic Renderer"); alert.addButton(withTitle: "Cancel")
+            return alert.runModal() == .alertFirstButtonReturn ? activePDF : nil
+        }
+    }
+}

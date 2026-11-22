@@ -1,0 +1,179 @@
+import SwiftUI
+import AppKit
+import PDFKit
+
+extension ContentView {
+    // MARK: Folders
+
+    func rememberOpenFile(_ url: URL?) {
+        var map = (try? JSONSerialization.jsonObject(with: Data(openFilesStore.utf8))) as? [String: String] ?? [:]
+        map[cardMode] = url?.path
+        if let data = try? JSONSerialization.data(withJSONObject: map), let json = String(data: data, encoding: .utf8) { openFilesStore = json }
+    }
+
+    /// At launch, reconnect each restored draft to the file it came from. Unsaved edits are
+    /// kept (and autosaved into that same file); a file that vanished leaves a plain draft.
+    func reattachOpenFiles() {
+        guard let map = (try? JSONSerialization.jsonObject(with: Data(openFilesStore.utf8))) as? [String: String] else { return }
+        for (mode, path) in map where fileURLs[mode] == nil {
+            let url = URL(fileURLWithPath: path)
+            guard let data = try? Data(contentsOf: url), let disk = try? decodeMarkdown(data) else { continue }
+            fileURLs[mode] = url
+            diskSnapshots[mode] = data
+            newDraftBaselines.removeValue(forKey: mode)
+            switch mode {
+            case "markdown": savedMarkdownSnapshot = disk
+            case "outline": savedOutlineSnapshot = OutlineDocument.fromMarkdown(disk)?.markdown ?? disk
+            case "habits": savedHabitSnapshot = HabitTracker.fromMarkdown(disk)?.markdown ?? disk
+            case "todos": savedTodoSnapshot = TodoList.fromMarkdown(disk)?.markdown ?? disk
+            default: break
+            }
+        }
+        if fileURL != nil {
+            history.visit(fileURL!)
+            if Data(currentDraftContents().utf8) != Data((currentDraftSnapshot() ?? "").utf8) {
+                status = "Reopened \(fileURL!.lastPathComponent) with your unsaved changes."
+                scheduleAutosave()
+            } else {
+                status = "Reopened \(fileURL!.lastPathComponent)."
+            }
+        }
+    }
+
+    /// If no notes folder is set (or it no longer exists), create ~/Documents/Kaster with a
+    /// folder for each card type and use it.
+    func ensureDefaultVault() {
+        var isDirectory = ObjCBool(false)
+        let configured = notesFolder.isEmpty ? saveFolder : notesFolder
+        if !configured.isEmpty, FileManager.default.fileExists(atPath: configured, isDirectory: &isDirectory), isDirectory.boolValue { return }
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let vault = documents.appendingPathComponent("Kaster", isDirectory: true)
+        do {
+            for mode in KasterMode.creatable { try KasterVault.ensureFolder(vault.appendingPathComponent(mode.folder, isDirectory: true)) }
+            notesFolder = vault.path
+            if !saveFolder.isEmpty && !FileManager.default.fileExists(atPath: saveFolder) { saveFolder = vault.path }
+            sidebarRefreshToken = UUID()
+            status = configured.isEmpty ? "Created your slip box at ~/Documents/Kaster." : "Your notes folder was missing; Kaster now uses ~/Documents/Kaster."
+        } catch {
+            status = "Could not create ~/Documents/Kaster: \(error.localizedDescription)"
+        }
+    }
+
+    /// Right-click "New Card Here": a card of the last-used type that saves into that folder.
+    func newCardHere(_ path: String) {
+        guard let root = vaultRoot else { return }
+        newKasterCard(KasterMode.stored(lastMode))
+        guard cardMode == "markdown", fileURL == nil else { return }
+        newCardFolder = path.isEmpty ? root : root.appendingPathComponent(path, isDirectory: true)
+        status = "New \(kasterMode.title) card in \(path.isEmpty ? "your notes folder" : path). Type a title; it saves itself."
+    }
+
+    /// Saves a dragged order as `order:` 10, 20, 30… in each card's frontmatter.
+    func saveManualOrder(_ urls: [URL]) {
+        var changed = 0
+        var others: [CardWrite] = []
+        for (index, url) in urls.enumerated() {
+            let value = String((index + 1) * 10)
+            if let current = fileURL, KasterPathList.key(current) == KasterPathList.key(url), cardMode == "markdown" {
+                guard KasterFrontmatter.value("order", in: text) != value, let updated = KasterFrontmatter.setting("order", to: value, in: text) else { continue }
+                text = updated
+                _ = saveMarkdown(automatic: true)
+                changed += 1
+                continue
+            }
+            guard let content = try? String(contentsOf: url, encoding: .utf8), KasterFrontmatter.value("order", in: content) != value,
+                  let updated = KasterFrontmatter.setting("order", to: value, in: content) else { continue }
+            others.append(CardWrite(url: url, text: updated, original: content))
+        }
+        do {
+            // The other cards' order changes as one change: all of them or none.
+            if !others.isEmpty { try cardChanges.write(others, summary: "Save the order of \(urls.count) cards"); changed += others.count }
+            status = changed == 0 ? "Order unchanged." : "Saved the new card order."
+        } catch { status = "Could not save the card order: \(error.localizedDescription)" }
+        sidebarRefreshToken = UUID()
+    }
+
+    func askForName(_ title: String, message: String, initial: String) -> String? {
+        let field = NSTextField(string: initial); field.frame.size.width = 300
+        let alert = NSAlert(); alert.messageText = title; alert.informativeText = message
+        alert.accessoryView = field; alert.addButton(withTitle: "OK"); alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let name = KasterVault.cleanTitle(field.stringValue)
+        return name.isEmpty ? nil : name
+    }
+
+    func createFolder(inside parentPath: String) {
+        guard let root = vaultRoot else { return }
+        guard let name = askForName("New Folder", message: parentPath.isEmpty ? "Create a folder in your notes folder." : "Create a folder inside \(parentPath).", initial: "") else { return }
+        let url = root.appendingPathComponent(parentPath, isDirectory: true).appendingPathComponent(name, isDirectory: true)
+        guard !FileManager.default.fileExists(atPath: url.path) else { status = "A folder named \(name) already exists there."; return }
+        do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true); sidebarRefreshToken = UUID(); status = "Created folder \(name)." }
+        catch { status = "Could not create the folder: \(error.localizedDescription)" }
+    }
+
+    /// Opens a Finder panel inside the vault (or the selected folder) where "New Folder"
+    /// works as in Finder; the folder you make or pick appears in the sidebar.
+    func makeFolderInFinder(inside path: String) {
+        guard let root = vaultRoot else { return }
+        let start = path.isEmpty ? root : root.appendingPathComponent(path, isDirectory: true)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = start
+        panel.prompt = "Done"
+        panel.message = "Make a folder with New Folder (⇧⌘N), or pick one. Folders inside your notes folder appear in the sidebar."
+        let response = panel.runModal()
+        sidebarRefreshToken = UUID()
+        guard response == .OK, let url = panel.url else { return }
+        if let relative = KasterVault.relativePath(of: url, in: root) {
+            status = relative.isEmpty ? "Notes folder selected." : "Folder ready: \(relative)."
+        } else {
+            status = "\(url.lastPathComponent) is outside your notes folder, so it won't appear in the sidebar."
+        }
+    }
+
+    func renameFolder(_ path: String) {
+        guard let root = vaultRoot else { return }
+        let old = root.appendingPathComponent(path, isDirectory: true)
+        guard let name = askForName("Rename Folder", message: "Cards inside keep their names; links that use the folder path are updated.", initial: old.lastPathComponent) else { return }
+        relocateFolder(from: old, to: old.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true))
+    }
+
+    /// Drops in the sidebar: cards use the guarded card move; folders move with their contents.
+    func moveSidebarItem(_ url: URL, to destination: URL) {
+        var isDirectory = ObjCBool(false)
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return }
+        if isDirectory.boolValue { relocateFolder(from: url, to: destination.appendingPathComponent(url.lastPathComponent, isDirectory: true)) }
+        else { moveSidebarNote(url, to: destination) }
+    }
+
+    func relocateFolder(from old: URL, to new: URL) {
+        guard let root = vaultRoot else { return }
+        let oldPath = old.resolvingSymlinksInPath().standardizedFileURL.path
+        let newPath = new.standardizedFileURL.path
+        guard oldPath != newPath else { return }
+        guard !(newPath + "/").hasPrefix(oldPath + "/") else { status = "A folder can't move inside itself."; return }
+        guard KasterVault.relativePath(of: old, in: root) != nil, KasterVault.relativePath(of: new, in: root) != nil else { status = "Folders can only move within your notes folder."; return }
+        guard !FileManager.default.fileExists(atPath: newPath) else { status = "\(new.lastPathComponent) already exists there."; return }
+        guard flushExistingDraft() else { return }
+        do {
+            autosaveTask?.cancel(); renameTask?.cancel()
+            let updated = try cardChanges.moveFolder(old, to: new, root: root)
+            func moved(_ url: URL) -> URL? {
+                let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+                guard path.hasPrefix(oldPath + "/") else { return nil }
+                return URL(fileURLWithPath: newPath + path.dropFirst(oldPath.count))
+            }
+            reloadOpenCards(updated.filter { moved($0) == nil })
+            if let current = fileURL, let destination = moved(current) { adoptMovedCurrentCard(from: current, to: destination, content: text) }
+            openTabs = openTabs.map { moved($0) ?? $0 }
+            for index in linkedTabs.indices { if let destination = moved(linkedTabs[index].url) { linkedTabs[index].url = destination } }
+            sidebarRefreshToken = UUID()
+            status = "Moved folder to \(KasterVault.relativePath(of: new, in: root) ?? new.lastPathComponent)" + (updated.isEmpty ? "." : "; updated links in \(updated.count) card\(updated.count == 1 ? "" : "s").")
+        } catch {
+            status = "Could not move the folder: \(error.localizedDescription)"
+            let alert = NSAlert(); alert.messageText = "Could not move the folder"; alert.informativeText = error.localizedDescription; alert.runModal()
+        }
+    }
+}

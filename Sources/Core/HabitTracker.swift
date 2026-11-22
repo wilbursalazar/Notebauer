@@ -33,6 +33,32 @@ struct HabitTracker: Codable {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// The tracker as Typst markup: the title, then a weekly grid of drawn checkboxes whose
+    /// header repeats when a long list continues onto the next card. Day columns size to the card.
+    var typstMarkup: String {
+        func literal(_ value: String) -> String {
+            "\"" + value.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        }
+        let heading = title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let cells = rows.map { row in
+            "[#text(\(literal(row.name)))], " + (0..<7).map { "kcheck(\($0 < row.checked.count && row.checked[$0]))" }.joined(separator: ", ")
+        }
+        return """
+        #block(below: 0.7em, text(size: 1.3em, weight: "bold", \(literal(heading.isEmpty ? "Weekly habits" : heading))))
+        #set par(justify: false)
+        #layout(size => {
+          let day = calc.min(24pt, calc.max(14pt, size.width * 0.48 / 7))
+          table(
+            columns: (1fr,) + (day,) * 7,
+            align: (x, y) => (if x == 0 { left } else { center }) + horizon,
+            inset: (x: 3pt, y: 4pt),
+            table.header([], ..(\(Self.days.map { "\"\($0)\"" }.joined(separator: ", "))).map(d => text(size: if day < 18pt { 0.62em } else { 0.75em }, weight: "medium", d))),
+            \(cells.joined(separator: ",\n    "))
+          )
+        })
+        """
+    }
+
     // Accept only Cardify's exact weekly table shape, so unrelated Markdown isn't silently converted.
     static func fromMarkdown(_ text: String) -> HabitTracker? {
         func cells(_ line: String) -> [String]? {

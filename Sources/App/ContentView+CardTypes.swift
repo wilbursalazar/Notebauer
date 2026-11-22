@@ -1,0 +1,272 @@
+import SwiftUI
+import AppKit
+import PDFKit
+
+extension ContentView {
+    // MARK: Card-type controls
+
+    @ViewBuilder var cardTypeControls: some View {
+        if cardMode == "markdown" && !showDebate {
+            // One row when it fits; the type's own controls wrap below only in a narrow window.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { modePicker(labels: true); modeSpecificControls(labels: true); Spacer(minLength: 4); artifactsMenu }
+                HStack(spacing: 6) { modePicker(labels: true); modeSpecificControls(labels: false); Spacer(minLength: 4); artifactsMenu }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { modePicker(labels: true); Spacer(minLength: 4); artifactsMenu }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { modeSpecificControls(labels: true); Spacer(minLength: 0) }
+                        HStack(spacing: 6) { modeSpecificControls(labels: false); Spacer(minLength: 0) }
+                    }
+                }
+            }
+        } else {
+            HStack(spacing: 8) {
+                Label(cardMode == "habits" ? "Habit Tracker" : cardMode == "todos" ? "To-Do List" : cardMode == "outline" ? "Outline" : "Debate",
+                      systemImage: cardMode == "habits" ? "checkmark.circle" : cardMode == "todos" ? "checklist" : cardMode == "outline" ? "list.bullet.indent" : "bubble.left.and.bubble.right")
+                    .font(.system(size: 12, weight: .semibold))
+                Button { backToCards() } label: { Label("Back to Cards", systemImage: "chevron.left") }
+                Spacer(minLength: 4)
+                artifactsMenu
+            }
+        }
+    }
+
+    func backToCards() {
+        if cardMode == "markdown" { showDebate = false } else { switchMode(to: "markdown"); if cardMode == "markdown" { showDebate = false } }
+    }
+
+    /// Card types with icons, so each kind is recognizable at a glance.
+    func modePicker(labels: Bool) -> some View {
+        let accent = AppearancePreference.accent(for: storedAppearance) ?? AppearancePreference.kasterPurple
+        return HStack(spacing: 0) {
+            ForEach(KasterMode.creatable) { mode in
+                let selected = mode == kasterMode
+                Button { changeMode(mode) } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: mode.systemImage).font(.system(size: 11, weight: .semibold))
+                        if labels { Text(mode.title).font(.system(size: 12, weight: selected ? .semibold : .regular)) }
+                    }
+                    .foregroundColor(selected ? .white : .primary)
+                    .padding(.horizontal, labels ? 9 : 7).padding(.vertical, 4)
+                    .background(selected ? accent : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("\(mode.title): \(mode.summary)")
+                .accessibilityLabel(mode.title).accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .fixedSize()
+    }
+
+    @ViewBuilder func modeSpecificControls(labels: Bool) -> some View {
+        if themesEnabled {
+            let theme = KasterTypesetter.firstTag(in: text)
+            Text(theme.map { "#" + $0 } ?? "No theme")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(theme == nil ? .secondary : AppearancePreference.currentAccent)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background((theme == nil ? Color.secondary : AppearancePreference.currentAccent).opacity(0.12), in: Capsule())
+                .help("Holiday–Greene theme: this card's first #tag")
+        }
+        switch kasterMode {
+        case .zettel: researchIDRow(labels: labels)
+        case .quick: promoteMenu
+        case .research, .bibliography: EmptyView()   // Sources are in the row below.
+        }
+    }
+
+    var promoteMenu: some View {
+        Menu {
+            Button { relocateCurrentCard(to: .zettel, parentID: nil) } label: { Label("Promote to Zettel (new top-level)", systemImage: "number") }
+            let zettels = library.index.zettels
+            if !zettels.isEmpty {
+                Menu("Promote to Zettel, Branching From…") {
+                    ForEach(zettels.prefix(200)) { card in
+                        Button("\(card.cardID ?? "") \(card.title)") { relocateCurrentCard(to: .zettel, parentID: card.cardID) }
+                    }
+                }
+            }
+            Button { relocateCurrentCard(to: .research, parentID: nil) } label: { Label("Promote to Research", systemImage: "books.vertical") }
+        } label: { Label("Promote", systemImage: "arrow.up.forward.circle") }
+            .menuStyle(.borderlessButton).fixedSize().disabled(fileURL == nil)
+            .help(fileURL == nil ? "Type a title first — the card saves itself, then it can be promoted" : "Turn this Quick card into a Zettel or Research card")
+    }
+
+    /// One chip per footnote source, under the card-type row: on Research cards always, and on
+    /// any other card that cites Zotero.
+    @ViewBuilder var sourceChips: some View {
+        if cardMode == "markdown" && !showDebate {
+            let sources = FootnoteSources.parse(text)
+            let legacy = FootnoteSources.legacy(in: text)
+            if kasterMode == .research || legacy != nil || sources.contains(where: { $0.zotero != nil }) {
+                SourceChipsRow(sources: sources, alsoCited: { otherCardsCiting($0) }, onSetPage: setFootnotePage, onOpen: openFootnoteSource,
+                               onJump: { editor.reveal($0.range) }, onRemove: removeFootnote, onOpenCard: { _ = loadFile($0) },
+                               onAdd: { showZotero = true }, legacy: legacy,
+                               onOpenLegacy: { if let legacy { openZoteroPage(legacy.source, page: legacy.page) } },
+                               onConvertLegacy: convertLegacySource)
+                    .controlSize(.small)
+            }
+        }
+    }
+
+    /// On an index card: the register keywords that lead here (Luhmann's way into a strand).
+    @ViewBuilder var indexCardKeywords: some View {
+        if cardMode == "markdown" && !showDebate && IndexCardMetadata.isIndex(text) {
+            let card = fileURL.flatMap { library.card(for: $0) }
+            let registerText = library.index.card(path: "Register")?.content ?? ""
+            let keywords = card.map { RegisterService.keywords(pointingTo: $0, in: KeywordRegister.entries(in: registerText), index: library.index) } ?? []
+            HStack(spacing: 6) {
+                Label("Index card", systemImage: "list.bullet.rectangle").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                if keywords.isEmpty {
+                    Text("No register keyword leads here yet.").font(.system(size: 11)).foregroundStyle(.secondary)
+                } else {
+                    Text("Register:").font(.system(size: 11)).foregroundStyle(.secondary)
+                    ForEach(keywords, id: \.self) { keyword in
+                        Button { showRegister = true } label: {
+                            Text(keyword).font(.system(size: 11)).padding(.horizontal, 6).padding(.vertical, 1)
+                                .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        }.buttonStyle(.plain).help("Open the keyword register")
+                    }
+                }
+                Button("Add to Register…") { if let url = fileURL { addToRegister(url) } }
+                    .buttonStyle(.borderless).font(.system(size: 11)).disabled(fileURL == nil)
+                Spacer(minLength: 0)
+            }
+            .controlSize(.small)
+        }
+    }
+
+    func otherCardsCiting(_ zotero: ZoteroSource) -> [LibraryCard] {
+        let current = fileURL.flatMap { library.card(for: $0)?.path }
+        return library.index.cards(citingZotero: zotero.key, library: zotero.library).filter { $0.path != current }
+    }
+
+    /// Applies footnote edits through the editor, so ⌘Z undoes them and the cursor stays put.
+    func applyFootnoteEdits(_ edits: [FootnoteSources.Edit]) {
+        guard !edits.isEmpty else { return }
+        if !editor.replace(edits, expected: text) { text = FootnoteSources.apply(edits, to: text) }
+    }
+
+    /// A page typed in a chip: rewrites that footnote. A footnote without its PDF asks Zotero for
+    /// it, so the page becomes a link that opens the PDF there.
+    func setFootnotePage(_ source: FootnoteSource, _ page: String) {
+        guard let edit = FootnoteSources.settingPage(page, label: source.label, in: text) else { return }
+        applyFootnoteEdits([edit])
+        status = page.isEmpty ? "Removed the page from footnote \(source.label)." : "Footnote \(source.label): page \(page)."
+        guard let zotero = source.zotero, zotero.pdf == nil, ZoteroPageOpener.firstPage(page) != nil else { return }
+        Task { @MainActor in
+            guard let pdf = await zoteroAttachment(for: zotero),
+                  let link = FootnoteSources.linkingPDF(pdf, label: source.label, key: zotero.key, in: text) else { return }
+            applyFootnoteEdits([link])
+        }
+    }
+
+    /// The book button: opens the cited page in Zotero's reader, or shows the item.
+    func openFootnoteSource(_ source: FootnoteSource) {
+        guard var zotero = source.zotero else { return }
+        guard zotero.pdf == nil, let page = source.page, ZoteroPageOpener.firstPage(page) != nil else {
+            openZoteroPage(zotero, page: source.page); return
+        }
+        Task { @MainActor in
+            if let pdf = await zoteroAttachment(for: zotero) {
+                zotero.pdf = pdf
+                if let link = FootnoteSources.linkingPDF(pdf, label: source.label, key: zotero.key, in: text) { applyFootnoteEdits([link]) }
+            }
+            openZoteroPage(zotero, page: page)
+        }
+    }
+
+    /// The item's PDF (or EPUB) attachment key, from the running Zotero.
+    func zoteroAttachment(for zotero: ZoteroSource) async -> String? { await ZoteroService().attachment(for: zotero, timeout: 4) }
+
+    /// An older Research card's Source line → a footnote on its quotation (one undoable edit).
+    func convertLegacySource() {
+        guard let converted = FootnoteSources.convertingLegacy(text) else { return }
+        applyFootnoteEdits([(NSRange(location: 0, length: (text as NSString).length), converted.text)])
+        if text == converted.text { editor.reveal(converted.marker) }
+        status = "The source is now footnote \((converted.text as NSString).substring(with: converted.marker).dropFirst(2).dropLast())."
+    }
+
+    func removeFootnote(_ source: FootnoteSource) {
+        applyFootnoteEdits(FootnoteSources.removing(label: source.label, in: text))
+        status = "Removed footnote \(source.label)."
+    }
+
+    func printBibliography(_ entries: [String]) {
+        let pages = FootnoteBibliography.printCards(entries)
+        guard !pages.isEmpty else { return }
+        let cards = pages.map { KasterTypesetter.prepare($0, cardURL: nil, links: false) }
+        let layout = TypesetLayout.card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid)
+        guard KasterTypesetter.isAvailable(engine), case .success(let data) = KasterTypesetter.render(cards, layout: layout, engine: engine, color: PrintColor.stored(printMode)) else {
+            status = "Could not typeset the bibliography."; return
+        }
+        if runPrint(data) { status = "Sent \(pages.count) bibliography card\(pages.count == 1 ? "" : "s") to the printer." }
+    }
+
+    /// A Zotero source as a footnote: [^n] at the cursor, the citation at the bottom of the card.
+    /// Both go through the text view, so one ⌘Z removes them.
+    func insertFootnoteCitation(_ pick: ZoteroPick) {
+        let label = ZoteroFootnote.nextLabel(in: text)
+        let citation = ZoteroFootnote.citation(pick.source, page: pick.location)
+        guard let view = editor.view, view.string == text else {
+            text = ZoteroFootnote.inserting(pick.source, page: pick.location, into: text, at: (text as NSString).length).text
+            status = "Footnote \(label) added."; return
+        }
+        view.undoManager?.beginUndoGrouping()
+        // The marker goes right after the cursor or the selected text; nothing is replaced.
+        let caret = view.selectedRange()
+        view.insertText("[^\(label)]", replacementRange: NSRange(location: NSMaxRange(caret), length: 0))
+        let afterMarker = view.selectedRange()
+        let appendix = ZoteroFootnote.appendix(label: label, citation: citation, to: view.string)
+        view.insertText(appendix, replacementRange: NSRange(location: (view.string as NSString).length, length: 0))
+        view.undoManager?.endUndoGrouping()
+        view.setSelectedRange(afterMarker)
+        view.scrollRangeToVisible(afterMarker)
+        view.window?.makeFirstResponder(view)
+        status = "Footnote \(label): " + pick.source.cite.replacingOccurrences(of: "*", with: "") + (pick.location.isEmpty ? "" : ", \(pick.location)")
+    }
+
+    func openZoteroPage(_ zotero: ZoteroSource, page: String?) {
+        guard let url = ZoteroPageOpener.url(for: zotero, page: page, pdfFile: ZoteroPageOpener.localFile(for: zotero)) else { return }
+        if !NSWorkspace.shared.open(url) { status = "Could not open Zotero." }
+    }
+
+    var artifactsMenu: some View {
+        Menu {
+            ForEach(KasterArtifact.allCases) { artifact in
+                Button { openArtifact(artifact) } label: { Label(artifact.title, systemImage: artifact.systemImage) }
+            }
+        } label: { Label("Workspaces", systemImage: "square.grid.2x2") }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("Habit trackers, to-do lists and debates — kept apart from the slip box")
+    }
+
+    func artifactFoldersForMigration(root: URL) -> [KasterArtifact: URL] {
+        var result: [KasterArtifact: URL] = [:]
+        for artifact in KasterArtifact.allCases {
+            let stored = artifactFolderPath(artifact)
+            result[artifact] = stored.isEmpty ? KasterArtifact.defaultFolder(artifact, in: root) : URL(fileURLWithPath: stored, isDirectory: true)
+        }
+        return result
+    }
+
+    func clearAfterMigration(_ moved: [URL: URL]) {
+        for artifact in KasterArtifact.allCases where artifactFolderPath(artifact).isEmpty {
+            if let root = vaultRoot, let folder = artifactFoldersForMigration(root: root)[artifact], FileManager.default.fileExists(atPath: folder.path) {
+                switch artifact {
+                case .habits: habitsFolder = folder.path
+                case .todos: todosFolder = folder.path
+                case .debates: debatesFolder = folder.path
+                }
+            }
+        }
+        if let current = fileURL, let destination = moved[current.standardizedFileURL] {
+            if let content = try? String(contentsOf: destination, encoding: .utf8) { adoptMovedCurrentCard(from: current, to: destination, content: content) }
+        }
+        openTabs = openTabs.map { moved[$0.standardizedFileURL] ?? $0 }
+        sidebarRefreshToken = UUID()
+        status = "Organized \(moved.count) cards into Kaster folders."
+    }
+}

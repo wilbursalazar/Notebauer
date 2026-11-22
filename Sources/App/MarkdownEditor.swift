@@ -1119,6 +1119,8 @@ extension LinkCompletionTextView {
             kasterMarkers = []; kasterRevealed = nil; kasterStyledText = ""
             return
         }
+        // Kaster's own markers (<!-- cardify:debate=aff -->) stay out of sight unless the cursor is on them.
+        each("^<!-- cardify:[^\\n]*?-->[ \\t]*\\n?") { marker($0.range, fontFrom: $0.range.location) }
         // Headings: the whole line, symbols included, uses the heading's size.
         let sizes: [CGFloat] = [26, 21, 18, 16, 15, 15]
         each("^(#{1,6}) +(.*)$") { match in
