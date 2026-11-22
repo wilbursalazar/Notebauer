@@ -313,7 +313,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
 
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "Kaster")
+        let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Kaster")
         image?.isTemplate = true
         item.button?.image = image
         item.button?.toolTip = "Kaster"
