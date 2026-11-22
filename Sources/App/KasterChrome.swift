@@ -76,7 +76,7 @@ struct KasterFormatBar: View {
                 HStack(spacing: 2) { moreMenu(compact: true); Spacer(minLength: 4) }
             }
             Button(action: onZotero) { Label("Zotero", systemImage: "books.vertical").font(.system(size: 12)) }
-                .buttonStyle(.borderless).fixedSize().help("Add a source from your Zotero library").padding(.trailing, 6)
+                .buttonStyle(.borderless).fixedSize().help("Cite a Zotero source at the cursor (⌘⇧F)").padding(.trailing, 6)
             KasterModePicker(mode: $mode).fixedSize()
         }
         .padding(.horizontal, 10).frame(height: 38)
@@ -201,17 +201,38 @@ struct KasterStatusBar: View {
     let words: Int
     let status: String
     let autosaved: Bool
+    /// Vaults used before, newest first (paths); the current one is marked.
+    var recentVaults: [String] = []
+    var currentVault: String = ""
+    var onSwitchVault: ((String) -> Void)? = nil
+    var onChooseVault: (() -> Void)? = nil
     var onOpenVault: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 10) {
-            Button { onOpenVault?() } label: {
+            Menu {
+                if !recentVaults.isEmpty {
+                    Section("Vaults") {
+                        ForEach(recentVaults, id: \.self) { path in
+                            Button { onSwitchVault?(path) } label: {
+                                if path == currentVault { Label((path as NSString).lastPathComponent, systemImage: "checkmark") }
+                                else { Text((path as NSString).lastPathComponent) }
+                            }
+                            .help(path)
+                            .disabled(path == currentVault)
+                        }
+                    }
+                }
+                Button("Choose Another Folder…") { onChooseVault?() }
+                Divider()
+                Button("Show in Finder") { onOpenVault?() }.disabled(onOpenVault == nil)
+            } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "folder").font(.system(size: 10))
                     Text(location).lineLimit(1).truncationMode(.middle)
                 }.contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(onOpenVault == nil)
-            .help("Open your notes folder in Finder").accessibilityLabel("Open notes folder in Finder")
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Switch vaults, choose another notes folder, or show this one in Finder").accessibilityLabel("Notes folder menu")
             Spacer(minLength: 12)
             Text(status).lineLimit(1).truncationMode(.tail).foregroundStyle(.tertiary)
             Spacer(minLength: 12)

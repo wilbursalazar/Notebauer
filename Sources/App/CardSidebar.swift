@@ -80,19 +80,24 @@ struct CardSidebar: View {
     @AppStorage(AppearancePreference.accentKey) private var accentHex = ""
     private var selectionFill: Color { AppearancePreference.selectionFill(for: appearance) }
     private var sort: NoteListSort { NoteListSort(rawValue: storedSort) ?? .modified }
+    /// One surface for both left panes, so the library and the card list read as one sidebar.
+    private var paneFill: Color {
+        guard let palette = AppearancePreference.palette(for: appearance) else { return Color.primary.opacity(0.035) }
+        return palette.scheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.025)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
             if showLibrary {
                 libraryColumn
                     .frame(width: libraryWidth)
-                    .background(AppearancePreference.foreground(for: appearance) == nil ? Color.primary.opacity(0.035) : Color.clear)
+                    .background(paneFill)
                 PaneResizeHandle(width: $libraryWidth, range: 150...340)
             }
             if showList {
                 noteListColumn
                     .frame(width: listWidth)
-                    .background(AppearancePreference.foreground(for: appearance) == nil ? Color(nsColor: .textBackgroundColor) : Color.white.opacity(0.03))
+                    .background(paneFill)
                 PaneResizeHandle(width: $listWidth, range: 180...460)
             }
         }
@@ -718,7 +723,7 @@ struct PaneResizeHandle: View {
     let range: ClosedRange<Double>
     @State private var start: Double?
     var body: some View {
-        Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1)
+        Rectangle().fill(Color(nsColor: .separatorColor).opacity(0.55)).frame(width: 1)
             .overlay(Color.clear.frame(width: 8).contentShape(Rectangle())
                 .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)

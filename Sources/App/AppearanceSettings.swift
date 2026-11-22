@@ -1,30 +1,93 @@
 import SwiftUI
 import AppKit
 
+/// One theme's colors. Every theme gets the same parts, so each is designed as a whole:
+/// a backdrop that eases from `background` into `gradientEnd`, text, one accent, and the text
+/// color that sits on the accent (the Print button).
+struct KasterPalette {
+    let background: Color
+    let gradientEnd: Color
+    let text: Color
+    let accent: Color
+    let onAccent: Color
+    let scheme: ColorScheme
+    // The same colors as sRGB components, for contrast checks.
+    let rgb: (background: (Double, Double, Double), text: (Double, Double, Double), accent: (Double, Double, Double))
+
+    init(background: UInt32, gradientEnd: UInt32, text: UInt32, accent: UInt32, onAccent: UInt32, scheme: ColorScheme) {
+        func components(_ hex: UInt32) -> (Double, Double, Double) { (Double((hex >> 16) & 0xff) / 255, Double((hex >> 8) & 0xff) / 255, Double(hex & 0xff) / 255) }
+        func color(_ hex: UInt32) -> Color { let c = components(hex); return Color(.sRGB, red: c.0, green: c.1, blue: c.2) }
+        self.background = color(background); self.gradientEnd = color(gradientEnd); self.text = color(text)
+        self.accent = color(accent); self.onAccent = color(onAccent); self.scheme = scheme
+        rgb = (components(background), components(text), components(accent))
+    }
+
+    private static func ns(_ c: (Double, Double, Double), _ alpha: Double = 1) -> NSColor { NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: alpha) }
+    var nsText: NSColor { Self.ns(rgb.text) }
+    var nsAccent: NSColor { Self.ns(rgb.accent) }
+    /// The surround behind previewed pages: the theme's background, a shade deeper.
+    var nsSurround: NSColor {
+        let b = rgb.background, f = scheme == .dark ? 0.8 : 0.94
+        return Self.ns((b.0 * f, b.1 * f, b.2 * f))
+    }
+
+    /// WCAG contrast ratio between two sRGB colors (1…21).
+    static func contrast(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
+        func luminance(_ c: (Double, Double, Double)) -> Double {
+            func channel(_ v: Double) -> Double { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * channel(c.0) + 0.7152 * channel(c.1) + 0.0722 * channel(c.2)
+        }
+        let la = luminance(a), lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+}
+
 enum AppearancePreference: String, CaseIterable, Identifiable {
     case system
-    case light
-    case dark
+    case paper
     case charcoal
     case slate
     case midnight
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+    var summary: String {
+        switch self {
+        case .system: return "Follows macOS light and dark mode"
+        case .paper: return "Warm cream-grey with dark ink: light, but never glaring"
+        case .charcoal: return "Warm graphite with a brass accent"
+        case .slate: return "Cool ink blue with a sky accent"
+        case .midnight: return "Near-black easing into violet, with crisp white text"
+        }
+    }
 
-    static let charcoalBackground = Color(red: 28 / 255, green: 27 / 255, blue: 35 / 255)
-    static let charcoalText = Color(red: 202 / 255, green: 200 / 255, blue: 182 / 255)
-    static let charcoalTeal = Color(red: 6 / 255, green: 126 / 255, blue: 137 / 255)
-    static let charcoalBlue = Color(red: 148 / 255, green: 180 / 255, blue: 205 / 255)
-    static let slateBackground = Color(red: 20 / 255, green: 20 / 255, blue: 25 / 255)
-    static let slateGradientEnd = Color(red: 34 / 255, green: 31 / 255, blue: 45 / 255)
-    static let slateText = Color(red: 159 / 255, green: 163 / 255, blue: 172 / 255)
-    static let slateAccent = Color(red: 139 / 255, green: 147 / 255, blue: 184 / 255)
-    // Midnight: near-black easing into a faint violet, with crisp near-white text.
-    static let midnightBackground = Color(red: 10 / 255, green: 10 / 255, blue: 14 / 255)
-    static let midnightGradientEnd = Color(red: 27 / 255, green: 21 / 255, blue: 44 / 255)
-    static let midnightText = Color(red: 244 / 255, green: 242 / 255, blue: 250 / 255)
-    static let midnightAccent = Color(red: 190 / 255, green: 168 / 255, blue: 255 / 255)
+    /// Each theme's palette (System uses macOS's own colors).
+    var palette: KasterPalette? {
+        switch self {
+        case .system: return nil
+        // An index card under a reading lamp.
+        case .paper: return KasterPalette(background: 0xEDE7DC, gradientEnd: 0xE3DACB, text: 0x2B2520, accent: 0x6B4A8C, onAccent: 0xF6F1E8, scheme: .light)
+        // Graphite warmed toward brown, lit by brass.
+        case .charcoal: return KasterPalette(background: 0x161513, gradientEnd: 0x2A231C, text: 0xEFE8DC, accent: 0xE0B467, onAccent: 0x161513, scheme: .dark)
+        // Deep ink blue lifting toward dusk, with a sky accent.
+        case .slate: return KasterPalette(background: 0x0E1319, gradientEnd: 0x1A2838, text: 0xE8EEF5, accent: 0x8EC3EA, onAccent: 0x0E1319, scheme: .dark)
+        // Near-black easing into a faint violet, with crisp near-white text.
+        case .midnight: return KasterPalette(background: 0x0A0A0E, gradientEnd: 0x1B152C, text: 0xF4F2FA, accent: 0xBEA8FF, onAccent: 0x0A0A0E, scheme: .dark)
+        }
+    }
+
+    /// The stored choice, with retired names mapped forward ("light" → Paper, "dark" → Midnight).
+    static func resolved(_ stored: String) -> AppearancePreference {
+        switch stored {
+        case "light": return .paper
+        case "dark": return .midnight
+        default: return AppearancePreference(rawValue: stored) ?? .system
+        }
+    }
+    static func palette(for stored: String) -> KasterPalette? { resolved(stored).palette }
+
+    static var midnightBackground: Color { midnight.palette!.background }
+    static var midnightAccent: Color { midnight.palette!.accent }
     // Kaster brand purple, sampled from the wizard icon. Lighter in dark mode for contrast.
     static let kasterPurple = Color(nsColor: NSColor(name: "KasterPurple") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -38,17 +101,11 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
             : NSColor(red: 0.91, green: 0.87, blue: 0.98, alpha: 1)
     })
 
-    static func background(for stored: String) -> Color {
-        if stored == charcoal.rawValue { return charcoalBackground }
-        if stored == slate.rawValue { return slateBackground }
-        if stored == midnight.rawValue { return midnightBackground }
-        return Color(nsColor: .windowBackgroundColor)
-    }
+    static func background(for stored: String) -> Color { palette(for: stored)?.background ?? Color(nsColor: .windowBackgroundColor) }
     static func backdrop(for stored: String) -> LinearGradient {
-        let base = background(for: stored)
-        let end = stored == slate.rawValue ? slateGradientEnd : stored == midnight.rawValue ? midnightGradientEnd : base
-        return LinearGradient(colors: [base, end],
-                              startPoint: .topLeading, endPoint: .bottomTrailing)
+        let palette = palette(for: stored)
+        let base = palette?.background ?? Color(nsColor: .windowBackgroundColor)
+        return LinearGradient(colors: [base, palette?.gradientEnd ?? base], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
     static func focusAccent(for stored: String, mode: String) -> Color? {
         let light = colorScheme(for: stored) == .light
@@ -59,12 +116,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         default: return nil
         }
     }
-    static func foreground(for stored: String) -> Color? {
-        if stored == charcoal.rawValue { return charcoalText }
-        if stored == slate.rawValue { return slateText }
-        if stored == midnight.rawValue { return midnightText }
-        return nil
-    }
+    static func foreground(for stored: String) -> Color? { palette(for: stored)?.text }
     // MARK: Custom accent (Settings → Accent color). Empty = the theme's own accent.
     static let accentKey = "kasterAccentHex"
 
@@ -100,32 +152,24 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         return foreground(for: stored) == nil ? kasterSelection : (accent(for: stored) ?? kasterPurple).opacity(0.22)
     }
 
-    static func tint(for stored: String) -> Color? {
-        if let custom = customAccent() { return custom }
-        if stored == charcoal.rawValue { return charcoalBlue }
-        if stored == slate.rawValue { return slateAccent }
-        if stored == midnight.rawValue { return midnightAccent }
-        return kasterPurple
-    }
+    static func tint(for stored: String) -> Color? { customAccent() ?? palette(for: stored)?.accent ?? kasterPurple }
     static func accent(for stored: String) -> Color? { tint(for: stored) }
 
     // Unknown values use the system appearance, preserving existing installs.
     static func colorScheme(for stored: String) -> ColorScheme? {
-        switch AppearancePreference(rawValue: stored) ?? .system {
-        case .system: return nil
-        case .light: return .light
-        case .dark, .charcoal, .slate, .midnight: return .dark
-        }
+        palette(for: stored)?.scheme
     }
 }
 
-struct SlatePrimaryButtonStyle: ButtonStyle {
-    var midnight = false
+/// The Print button on a themed window: the theme's accent with its own text color.
+struct ThemePrimaryButtonStyle: ButtonStyle {
+    let palette: KasterPalette
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundColor(midnight ? AppearancePreference.midnightBackground : AppearancePreference.slateBackground)
+        let accent = AppearancePreference.customAccent() ?? palette.accent
+        return configuration.label
+            .foregroundColor(AppearancePreference.customAccent() == nil ? palette.onAccent : .white)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background((midnight ? AppearancePreference.midnightAccent : AppearancePreference.slateAccent).opacity(configuration.isPressed ? 0.85 : 1), in: RoundedRectangle(cornerRadius: 6))
+            .background(accent.opacity(configuration.isPressed ? 0.85 : 1), in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -173,28 +217,20 @@ struct AppearanceSettings: View {
     @AppStorage("cardifyAppearance") private var storedAppearance = AppearancePreference.system.rawValue
 
     var body: some View {
-        Picker("Appearance", selection: Binding(get: { AppearancePreference(rawValue: storedAppearance) ?? .system }, set: { storedAppearance = $0.rawValue })) {
-            ForEach(AppearancePreference.allCases) { choice in
-                Text(choice.title).tag(choice)
-            }
-        }.pickerStyle(.segmented)
-    }
-}
-
-struct CharcoalPrimaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundColor(.white)
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(AppearancePreference.charcoalTeal.opacity(configuration.isPressed ? 0.85 : 1), in: RoundedRectangle(cornerRadius: 6))
+        VStack(alignment: .leading, spacing: 4) {
+            Picker("Appearance", selection: Binding(get: { AppearancePreference.resolved(storedAppearance) }, set: { storedAppearance = $0.rawValue })) {
+                ForEach(AppearancePreference.allCases) { choice in
+                    Text(choice.title).tag(choice)
+                }
+            }.pickerStyle(.segmented)
+            Text(AppearancePreference.resolved(storedAppearance).summary).font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 
 struct CharcoalPrimaryTint: ViewModifier {
     @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
-    func body(content: Content) -> some View {
-        content.tint(appearance == AppearancePreference.charcoal.rawValue ? AppearancePreference.charcoalTeal : AppearancePreference.tint(for: appearance))
-    }
+    func body(content: Content) -> some View { content.tint(AppearancePreference.tint(for: appearance)) }
 }
 
 /// The editor's on-screen text size, as a multiple of the normal size. Printing ignores it.

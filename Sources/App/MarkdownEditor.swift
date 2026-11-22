@@ -793,6 +793,8 @@ struct MarkdownEditor: View {
     @StateObject private var selectionToolbar = SelectionToolbarState()
     @AppStorage("hideEditorFrontmatter") private var hideFrontmatter = true
     @AppStorage(EditorTextScale.key) private var editorScale = 1.0
+    @AppStorage("cardifyAppearance") private var appearance = ""
+    @AppStorage(AppearancePreference.accentKey) private var customAccent = ""
     @State private var hiddenCustomHeader: String?
     var body: some View {
         let metadata = LinkCompletionTextView.frontmatterInfo(in: text)
@@ -814,7 +816,7 @@ struct MarkdownEditor: View {
                 }.padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
             }
-            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: EditorTextScale.clamped(editorScale), onFollowLink: onFollowLink, onEdit: onEdit)
+            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: EditorTextScale.clamped(editorScale), theme: appearance + customAccent, onFollowLink: onFollowLink, onEdit: onEdit)
                 .overlay(alignment: .topLeading) {
                     GeometryReader { geometry in
                         if let anchor = selectionToolbar.anchor {
@@ -868,7 +870,7 @@ struct MarkdownEditor: View {
             SelectionToolbarButton(title: "", symbol: "link", help: "Wrap selection in a [[card link]]", enabled: selectionToolbar.canLink) { selectionToolbar.apply(.link) }.frame(width: 34, height: 28)
             SelectionToolbarButton(title: "", symbol: "function", help: mathHelp) { selectionToolbar.apply(.math) }.frame(width: 34, height: 28)
             if let onZotero {
-                SelectionToolbarButton(title: "", symbol: "books.vertical", help: "Add a Zotero source") { selectionToolbar.dismiss(); onZotero() }.frame(width: 34, height: 28)
+                SelectionToolbarButton(title: "", symbol: "books.vertical", help: "Add a Zotero source (⌘⇧F)") { selectionToolbar.dismiss(); onZotero() }.frame(width: 34, height: 28)
             }
         }
         .frame(width: onZotero == nil ? 340 : 374, height: 32)
@@ -886,6 +888,8 @@ private struct MarkdownTextView: NSViewRepresentable {
     let hideFrontmatter: Bool
     let live: Bool
     var scale: CGFloat = 1
+    /// Theme and accent: restyles the text when either changes.
+    var theme = ""
     let onFollowLink: (CardLinkTarget) -> Void
     var onEdit: (() -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -924,7 +928,7 @@ private struct MarkdownTextView: NSViewRepresentable {
         if view.string != text { selectionToolbar.clear(); view.replaceEditorText(text); completion.close() }
         view.setFrontmatterHidden(hideFrontmatter)
         if live != context.coordinator.styledLive || view.string != context.coordinator.styledText || hideFrontmatter != context.coordinator.styledHidden
-            || scale != context.coordinator.styledScale {
+            || scale != context.coordinator.styledScale || theme != context.coordinator.styledTheme {
             context.coordinator.styledHidden = hideFrontmatter
             context.coordinator.restyle(view, live: live)
         }
@@ -953,11 +957,12 @@ private struct MarkdownTextView: NSViewRepresentable {
         var styledText: String?
         var styledHidden: Bool?
         var styledScale: CGFloat?
+        var styledTheme: String?
         init(_ parent: MarkdownTextView) { self.parent = parent }
         func restyle(_ view: LinkCompletionTextView, live: Bool) {
             view.kasterScale = parent.scale
             view.applyKasterStyle(live: live)
-            styledLive = live; styledText = view.string; styledScale = parent.scale
+            styledLive = live; styledText = view.string; styledScale = parent.scale; styledTheme = parent.theme
         }
         @objc func scrolled() {
             guard let scroll, let view = scroll.documentView as? LinkCompletionTextView else { return }
@@ -1002,7 +1007,11 @@ extension LinkCompletionTextView {
     private static let hiddenFont = NSFont.systemFont(ofSize: 0.01)
     private static let defaultPurple = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         ? NSColor(red: 0.71, green: 0.56, blue: 0.94, alpha: 1) : NSColor(red: 0.42, green: 0.25, blue: 0.76, alpha: 1) }
-    private static var purple: NSColor { AppearancePreference.customAccentNSColor() ?? defaultPurple }
+    private static var themePalette: KasterPalette? { AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") }
+    /// Markdown symbols, links, tags and footnotes: the custom accent, else the theme's, else Kaster purple.
+    private static var purple: NSColor { AppearancePreference.customAccentNSColor() ?? themePalette?.nsAccent ?? defaultPurple }
+    /// Body text: the theme's ink, else the system text color.
+    private static var ink: NSColor { themePalette?.nsText ?? .textColor }
 
     private func baseParagraph(live: Bool) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
@@ -1055,7 +1064,7 @@ extension LinkCompletionTextView {
         let lines = cursorLines()
         let content = ns.substring(with: lines).trimmingCharacters(in: .newlines)
         if content.isEmpty {
-            typingAttributes = [.font: kasterLive ? bodyFont : codeFont, .foregroundColor: NSColor.textColor, .paragraphStyle: baseParagraph(live: kasterLive)]
+            typingAttributes = [.font: kasterLive ? bodyFont : codeFont, .foregroundColor: Self.ink, .paragraphStyle: baseParagraph(live: kasterLive)]
         }
     }
 
@@ -1067,7 +1076,7 @@ extension LinkCompletionTextView {
         let skip = hiddenFrontmatterRange
         let base: [NSAttributedString.Key: Any] = [
             .font: live ? bodyFont : codeFont,
-            .foregroundColor: NSColor.textColor,
+            .foregroundColor: Self.ink,
             .paragraphStyle: baseParagraph(live: live),
         ]
         var markers: [(range: NSRange, font: NSFont)] = []

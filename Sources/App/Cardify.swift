@@ -122,13 +122,15 @@ final class PreviewPagesView: NSView {
     var linkHandler: ((CardLinkTarget) -> Void)?
     var linksEnabled = false
     private var pressedLink: CardLinkTarget?
+    /// Behind the pages: the theme's surround, or the window color.
+    var surround: NSColor = .windowBackgroundColor { didSet { if surround != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); needsDisplay = true }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        surround.setFill()
         dirtyRect.fill()
         guard let document, let context = NSGraphicsContext.current?.cgContext else { return }
         for (index, rect) in pageRects.enumerated() where rect.intersects(dirtyRect) {
@@ -196,6 +198,8 @@ final class StablePDFPreviewView: NSView {
     private var zoom: CGFloat = 1
     /// Documents fill the pane's width and scroll; cards fit the whole page in view.
     var fitWidth = false
+
+    func setSurround(_ color: NSColor) { scrollView.backgroundColor = color; pagesView.surround = color }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -299,12 +303,18 @@ struct PDFPreview: NSViewRepresentable {
     let revision: PDFPreviewRevision?
     let onFollowLink: (CardLinkTarget) -> Void
     var fitWidth = false
+    @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
     init(data: Data?, revision: PDFPreviewRevision? = nil, fitWidth: Bool = false, onFollowLink: @escaping (CardLinkTarget) -> Void) {
         self.data = data; self.revision = revision; self.fitWidth = fitWidth; self.onFollowLink = onFollowLink
     }
-    func makeNSView(context: Context) -> StablePDFPreviewView { let view = StablePDFPreviewView(); view.fitWidth = fitWidth; return view }
+    func makeNSView(context: Context) -> StablePDFPreviewView {
+        let view = StablePDFPreviewView(); view.fitWidth = fitWidth
+        view.setSurround(AppearancePreference.palette(for: appearance)?.nsSurround ?? .windowBackgroundColor)
+        return view
+    }
     func updateNSView(_ view: StablePDFPreviewView, context: Context) {
         view.fitWidth = fitWidth
+        view.setSurround(AppearancePreference.palette(for: appearance)?.nsSurround ?? .windowBackgroundColor)
         view.setLinkHandler(onFollowLink)
         view.update(data: data, revision: revision)
     }
@@ -383,6 +393,7 @@ struct ContentView: View {
     @State private var outline = OutlineDocument()
     @AppStorage("saveFolder") private var saveFolder = ""
     @AppStorage("notesFolder") private var notesFolder = ""
+    @AppStorage("kasterRecentVaults") private var recentVaultsStore = ""
     @AppStorage("autoTimestampID") private var autoTimestampID = false
     @AppStorage("idMode") private var storedIDMode = ""
     @AppStorage("timestampDateStyle") private var timestampDateStyle = TimestampDateStyle.sortable.rawValue
@@ -520,15 +531,20 @@ struct ContentView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Button { showLibraryPane.toggle() } label: { Image(systemName: "sidebar.left") }
+                Button { showLibraryPane.toggle() } label: { Image(systemName: "sidebar.left").symbolVariant(showLibraryPane ? .fill : .none) }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
                     .keyboardShortcut("1", modifiers: [.control, .command])
                     .help(showLibraryPane ? "Hide the Library: lists, tags and folders (⌃⌘1)" : "Show the Library: lists, tags and folders (⌃⌘1)")
                     .accessibilityLabel(showLibraryPane ? "Hide Library" : "Show Library")
-                Button { showNotesSidebar.toggle() } label: { Image(systemName: "list.bullet.rectangle") }
+                Button { showNotesSidebar.toggle() } label: { Image(systemName: "rectangle.stack").symbolVariant(showNotesSidebar ? .fill : .none) }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
                     .keyboardShortcut("2", modifiers: [.control, .command])
                     .help(showNotesSidebar ? "Hide the card list (⌃⌘2)" : "Show the card list (⌃⌘2)")
                     .accessibilityLabel(showNotesSidebar ? "Hide card list" : "Show card list")
                 Button(action: newCard) { EmptyView() }.keyboardShortcut("n").frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+                // ⌘⇧F: cite a Zotero source; the footnote goes after the cursor or selection.
+                Button { if cardMode == "markdown" && !showDebate { showZotero = true } } label: { EmptyView() }
+                    .keyboardShortcut("f", modifiers: [.command, .shift]).frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
                 Text("Kaster").font(.system(size: 15, weight: .semibold))
                     .foregroundColor(AppearancePreference.foreground(for: storedAppearance))
                 HStack(spacing: 4) {
@@ -844,6 +860,8 @@ struct ContentView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             KasterStatusBar(location: statusLocation, words: KasterText.wordCount(currentDraftContents()), status: status, autosaved: isAutosaved,
+                            recentVaults: recentVaults, currentVault: notesFolder,
+                            onSwitchVault: { switchVault(to: $0) }, onChooseVault: chooseNotesFolder,
                             onOpenVault: vaultRoot.map { root in { _ = NSWorkspace.shared.open(root) } })
         }
         .ignoresSafeArea(.container, edges: .top)
@@ -1682,8 +1700,9 @@ struct ContentView: View {
             status = "Footnote \(label) added."; return
         }
         view.undoManager?.beginUndoGrouping()
+        // The marker goes right after the cursor or the selected text; nothing is replaced.
         let caret = view.selectedRange()
-        view.insertText("[^\(label)]", replacementRange: NSRange(location: caret.location, length: caret.length))
+        view.insertText("[^\(label)]", replacementRange: NSRange(location: NSMaxRange(caret), length: 0))
         let afterMarker = view.selectedRange()
         let appendix = ZoteroFootnote.appendix(label: label, citation: citation, to: view.string)
         view.insertText(appendix, replacementRange: NSRange(location: (view.string as NSString).length, length: 0))
@@ -1870,10 +1889,8 @@ struct ContentView: View {
     // Printing is Kaster's core loop; cards autosave, so Print is the one prominent action.
     @ViewBuilder var printButton: some View {
         let label = Label("Print", systemImage: "printer.fill").labelStyle(.titleAndIcon)
-        if storedAppearance == AppearancePreference.charcoal.rawValue {
-            Button(action: printCards) { label }.fixedSize().buttonStyle(CharcoalPrimaryButtonStyle()).keyboardShortcut("p").help("Print this card (⌘P)")
-        } else if storedAppearance == AppearancePreference.slate.rawValue || storedAppearance == AppearancePreference.midnight.rawValue {
-            Button(action: printCards) { label }.fixedSize().buttonStyle(SlatePrimaryButtonStyle(midnight: storedAppearance == AppearancePreference.midnight.rawValue)).keyboardShortcut("p").help("Print this card (⌘P)")
+        if let palette = AppearancePreference.palette(for: storedAppearance) {
+            Button(action: printCards) { label }.fixedSize().buttonStyle(ThemePrimaryButtonStyle(palette: palette)).keyboardShortcut("p").help("Print this card (⌘P)")
         } else {
             Button(action: printCards) { label }.fixedSize().buttonStyle(.borderedProminent).controlSize(.regular).keyboardShortcut("p").help("Print this card (⌘P)")
         }
@@ -1933,8 +1950,30 @@ struct ContentView: View {
         openTabs.removeAll { KasterPathList.key($0) == key }
     }
     func chooseNotesFolder() {
-        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true
-        if panel.runModal() == .OK, let url = panel.url { notesFolder = url.path; status = "ID and notes folder: \(url.path)" }
+        let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+        panel.prompt = "Use as Vault"
+        if panel.runModal() == .OK, let url = panel.url { switchVault(to: url.path) }
+    }
+
+    /// Vaults used before, newest first, that still exist.
+    var recentVaults: [String] {
+        let listed = KasterPathList.decode(recentVaultsStore)
+        let all = (notesFolder.isEmpty ? [] : [notesFolder]) + listed.filter { $0 != notesFolder }
+        return Array(all.filter { FileManager.default.fileExists(atPath: $0) }.prefix(8))
+    }
+
+    /// Changes the notes folder (vault), saving the open card first, and remembers it.
+    func switchVault(to path: String) {
+        guard path != notesFolder else { return }
+        guard flushExistingDraft() else { return }
+        if !notesFolder.isEmpty { rememberVault(notesFolder) }
+        notesFolder = path
+        rememberVault(path)
+        sidebarRefreshToken = UUID()
+        status = "Vault: \((path as NSString).lastPathComponent)"
+    }
+    func rememberVault(_ path: String) {
+        recentVaultsStore = KasterPathList.encode(Array(([path] + KasterPathList.decode(recentVaultsStore).filter { $0 != path }).prefix(8)))
     }
     func followLink(_ target: CardLinkTarget) {
         // A Zotero source clicked in the preview: open the cited page (matched to the PDF's page labels).

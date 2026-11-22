@@ -78,7 +78,7 @@ struct SourceChipsRow: View {
             }
             Button(action: onAdd) { Label("Source", systemImage: "plus") }
                 .buttonStyle(.borderless).fixedSize()
-                .help("Add a Zotero source: its footnote number goes where your cursor is")
+                .help("Add a Zotero source (⌘⇧F): its footnote number goes right after the cursor or selection")
         }
     }
 }
