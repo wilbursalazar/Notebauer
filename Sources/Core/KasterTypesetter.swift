@@ -58,6 +58,8 @@ struct TypesetCard: Equatable {
     var images: [String: URL] // name inside the job folder -> source file
     var theme: String? = nil  // Holiday–Greene theme (first #tag) when Themes is on
     var typst: String? = nil  // Typst markup laid out by Kaster (habit trackers) instead of Markdown
+    /// The card holds ```typst blocks (drawings, plots, diagrams), so the graphics packages load.
+    var graphics: Bool { markdown.contains("<!--raw-typst") }
 }
 
 enum TypesetError: LocalizedError, Equatable {
@@ -138,11 +140,27 @@ enum KasterTypesetter {
         body = body.replacingOccurrences(of: "==(?=\\S)([^=\\n]+?)(?<=\\S)==", with: "<mark>$1</mark>", options: .regularExpression)
         var images: [String: URL] = [:]
         body = rewriteImages(body, base: cardURL?.deletingLastPathComponent(), into: &images)
+        body = typstBlocks(body)
         let id = metadata.id ?? cardURL.flatMap { BranchIDs.luhmannFilenameID(for: $0) ?? BranchIDs.filenameID(for: $0) }
         let showTheme = themes ?? UserDefaults.standard.bool(forKey: "kasterThemes")
         // A habit tracker is laid out as a weekly grid rather than a plain Markdown table.
         let typst = HabitTracker.fromMarkdown(body)?.typstMarkup
         return TypesetCard(markdown: body, id: id, images: images, theme: showTheme ? firstTag(in: normalized) : nil, typst: typst)
+    }
+
+    /// A fenced ```typst block is Typst code drawn on the card (a plot, diagram or drawing):
+    /// it becomes a raw-Typst block for the Markdown reader. Other code blocks stay code.
+    static func typstBlocks(_ text: String) -> String {
+        guard text.contains("```typst") || text.contains("~~~typst") else { return text }
+        let pattern = try! NSRegularExpression(pattern: "^(```|~~~)typst[ \\t]*\\n([\\s\\S]*?)^\\1[ \\t]*$", options: [.anchorsMatchLines])
+        let ns = text as NSString
+        var result = text
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: ns.length)).reversed() {
+            // "-->" would end the comment early; a zero-width joiner keeps it apart without changing the code's meaning.
+            let code = ns.substring(with: match.range(at: 2)).replacingOccurrences(of: "-->", with: "--\u{2060}>")
+            result = (result as NSString).replacingCharacters(in: match.range, with: "<!--raw-typst\n" + code + "-->")
+        }
+        return result
     }
 
     /// Removes a leading YAML block ("---" … "---" or "...").
@@ -262,7 +280,15 @@ enum KasterTypesetter {
         return (try? png.write(to: destination)) != nil
     }
 
-    static func typstSource(cardCount: Int, layout: TypesetLayout, color: PrintColor = .black, flow: TextFlow = .stored) -> String {
+    /// Bundled Typst packages (Resources/Typst/packages). Physica's physics notation is always
+    /// available in math; CeTZ (drawing, 3-D), CeTZ-Plot (graphs) and Fletcher (diagrams) load
+    /// only for cards with ```typst blocks, since they add ~40 ms to a render.
+    static let graphicsImports = """
+    #import "@preview/cetz:0.5.2"
+    #import "@preview/cetz-plot:0.1.4": plot, chart
+    #import "@preview/fletcher:0.6.0" as fletcher: diagram, node, edge
+    """
+    static func typstSource(cardCount: Int, layout: TypesetLayout, color: PrintColor = .black, flow: TextFlow = .stored, graphics: Bool = false) -> String {
         let page: String
         let size: Double
         var background = "none"
@@ -280,6 +306,11 @@ enum KasterTypesetter {
         var source = """
         #import "\(cmarker)"
         #import "\(mitex)": mitex
+        #import "@preview/physica:0.9.8"
+        \(graphics ? graphicsImports : "")
+        // Physica's notation in math, except names that would change standard Typst math (div is ÷).
+        #let kphysics = { let d = dictionary(physica); for name in ("div", "Re", "Im", "TT") { let _ = d.remove(name) }; d }
+        #let kscope = kphysics + (image: (source, ..args) => image(source, ..args))\(graphics ? " + (cetz: cetz, plot: plot, chart: chart, fletcher: fletcher, diagram: diagram, node: node, edge: edge)" : "")
         #let ids = json("ids.json")
         // Pure black ink (K only) so printers never mix black, gray or tables from color inks.
         #let ink = cmyk(0%, 0%, 0%, 100%)
@@ -303,7 +334,7 @@ enum KasterTypesetter {
         #set list(indent: 0.4em)
         #set enum(indent: 0.4em)
         // Under Typst, $…$ holds Typst math; math written with LaTeX commands (\\frac…) still works.
-        #let kmath(block: false, src) = if src.contains("\\\\") { mitex(block: block, src) } else { math.equation(block: block, eval(src, mode: "math")) }
+        #let kmath(block: false, src) = if src.contains("\\\\") { mitex(block: block, src) } else { math.equation(block: block, eval(src, mode: "math", scope: kphysics)) }
         // A drawn checkbox, crossed when done: the same on every card, in any font.
         #let kcheck(done) = box(baseline: 0.1em, width: 0.72em, height: 0.72em, stroke: 0.5pt + ink, if done {
           place(line(start: (18%, 18%), end: (82%, 82%), stroke: 0.65pt + ink))
@@ -325,7 +356,7 @@ enum KasterTypesetter {
             label-prefix: "c" + str(index) + "-",
             task-list-marker: checked => kcheck(checked),
             html: (u: (attrs, body) => underline(body), mark: (attrs, body) => highlight(fill: marker, body), sc: (attrs, body) => smallcaps(body)),
-            scope: (image: (source, ..args) => image(source, ..args)),
+            scope: kscope,
           ) }
         }
 
@@ -349,7 +380,7 @@ enum KasterTypesetter {
                 ["id": card.id.map { $0 as Any } ?? NSNull(), "theme": card.theme.map { $0 as Any } ?? NSNull(), "typst": card.typst != nil]
             })
             try ids.write(to: job.appendingPathComponent("ids.json"))
-            try typstSource(cardCount: cards.count, layout: layout, color: color).write(to: job.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
+            try typstSource(cardCount: cards.count, layout: layout, color: color, graphics: cards.contains { $0.graphics }).write(to: job.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
         } catch {
             return .failure(.failed("Could not prepare the card: \(error.localizedDescription)"))
         }

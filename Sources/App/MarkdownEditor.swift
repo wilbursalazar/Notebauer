@@ -1316,7 +1316,8 @@ extension LinkCompletionTextView {
         }
         each("^\\s*\\|.*\\|\\s*$") { set([.font: mono(13)], $0.range) }
         each("^\\s*\\|?[\\s:|-]*-{3,}[\\s:|-]*$") { set([.foregroundColor: NSColor.tertiaryLabelColor], $0.range) }
-        each("(?<![\\w#&])#[A-Za-z][\\w/-]*") { set([.foregroundColor: purple], $0.range) }
+        let codeless = CardSyntax.blankingCode(string) as NSString  // no tags inside code
+        each("(?<![\\w#&])#[A-Za-z][\\w/-]*") { if codeless.character(at: $0.range.location) == 35 { set([.foregroundColor: purple], $0.range) } }
         // Math is typeset in the preview and on the card; in the editor it reads as code.
         each("\\$\\$[\\s\\S]+?\\$\\$|(?<![\\\\$])\\$(?=\\S)[^$\\n]+?(?<=\\S)\\$(?!\\d)") { match in
             set([.font: mono(13), .foregroundColor: purple.withAlphaComponent(0.85)], match.range)

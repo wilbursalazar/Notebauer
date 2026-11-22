@@ -36,8 +36,12 @@ let previewed = KasterTypesetter.rewriteWikiLinks(card, links: false)
 precondition(previewed.contains("See succession and") && previewed.contains("[[In a code block]]") && previewed.contains("`[[not a link]]`"), previewed)
 precondition(KeywordRegister.entry(in: "- Canon: [[A]], `[[code]]`, [[B|Bee]]")?.links == ["A", "B|Bee"])
 
-// Tags: the same everywhere; a URL fragment is not a tag.
-precondition(CardSyntax.tags(in: card) == ["canon", "alsotag"], "\(CardSyntax.tags(in: card))")
+// Tags: the same everywhere; a URL fragment is not a tag, and neither is code (like links,
+// and as in Obsidian): a Typst drawing's #cetz.canvas or inline `#include` never becomes a tag.
+precondition(CardSyntax.tags(in: card) == ["canon"], "\(CardSyntax.tags(in: card))")
+precondition(CardSyntax.tags(in: "# T\n\n```typst\n#cetz.canvas({})\n```\nand `#notatag` but #real") == ["real"])
+precondition(CardSyntax.firstTag(in: "```\n#code\n```\n#first") == "first")
+precondition(CardSyntax.tags(in: "~~~\n#tilde\n~~~\n#after") == ["after"])
 precondition(KasterText.tags(card) == CardSyntax.tags(in: card) && LibraryIndex.tags(in: card) == CardSyntax.tags(in: card))
 precondition(CardSyntax.firstTag(in: card) == "canon" && KasterTypesetter.firstTag(in: card) == "canon")
 

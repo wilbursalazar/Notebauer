@@ -58,8 +58,25 @@ enum CardSyntax {
 
     static let tagPattern = try! NSRegularExpression(pattern: "(?<![\\w#&/])#([A-Za-z][\\w/-]*)")
 
-    /// Every #tag in the text, first spelling kept, each once (case-insensitively).
+    /// The text with fenced code blocks and `inline code` blanked out (same length), so a
+    /// `#cetz.canvas(…)` in a Typst drawing or `#include` in code never reads as a tag.
+    static func blankingCode(_ text: String) -> String {
+        guard text.contains("`") || text.contains("~~~") else { return text }
+        let fence = try! NSRegularExpression(pattern: "^[ ]{0,3}(`{3,}|~{3,})[^\\n]*\\n[\\s\\S]*?(?:^[ ]{0,3}\\1[ \\t]*$|\\z)", options: [.anchorsMatchLines])
+        let inline = try! NSRegularExpression(pattern: "(`+)(?!`)[^\\n]*?(?<!`)\\1(?!`)")
+        let result = NSMutableString(string: text)
+        for pattern in [fence, inline] {
+            for match in pattern.matches(in: result as String, range: NSRange(location: 0, length: result.length)).reversed() {
+                let blank = (result.substring(with: match.range) as NSString).replacingOccurrences(of: "[^\\n]", with: " ", options: .regularExpression, range: NSRange(location: 0, length: match.range.length))
+                result.replaceCharacters(in: match.range, with: blank)
+            }
+        }
+        return result as String
+    }
+
+    /// Every #tag in the text, first spelling kept, each once (case-insensitively). Code is skipped.
     static func tags(in text: String) -> [String] {
+        let text = blankingCode(text)
         let ns = text as NSString
         var seen: [String] = []
         for match in tagPattern.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
@@ -71,7 +88,7 @@ enum CardSyntax {
 
     /// The first #tag after the frontmatter (a card's Holiday–Greene theme).
     static func firstTag(in text: String) -> String? {
-        let body = KasterTypesetter.stripFrontmatter(text)
+        let body = blankingCode(KasterTypesetter.stripFrontmatter(text))
         guard let match = tagPattern.firstMatch(in: body, range: NSRange(location: 0, length: (body as NSString).length)) else { return nil }
         return (body as NSString).substring(with: match.range(at: 1))
     }
