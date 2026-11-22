@@ -20,6 +20,33 @@ enum PrintColor: String, CaseIterable, Identifiable {
     static func stored(_ value: String) -> PrintColor { PrintColor(rawValue: value) ?? .black }
 }
 
+/// How card text lines up (Settings ▸ Cards): justified or ragged-right, with or without hyphens.
+struct TextFlow: Equatable {
+    static let justifyKey = "kasterJustify"
+    static let hyphenateKey = "kasterHyphenate"
+    var justify = true
+    var hyphenate = false
+
+    /// The saved choice: justified without hyphens unless changed.
+    static var stored: TextFlow {
+        let defaults = UserDefaults.standard
+        return TextFlow(justify: defaults.object(forKey: justifyKey) as? Bool ?? true,
+                        hyphenate: defaults.object(forKey: hyphenateKey) as? Bool ?? false)
+    }
+
+    /// Typst paragraph settings. Justified text may tighten or loosen letter spacing a hair, so
+    /// short 3×5 lines stay even without splitting words or opening wide gaps.
+    var typstParagraph: String {
+        justify
+            ? "justify: true, justification-limits: (spacing: (min: 80%, max: 150%), tracking: (min: -0.012em, max: 0.025em))"
+            : "justify: false"
+    }
+    /// The same for the LaTeX engine (Pandoc justifies by default).
+    var latexPreamble: String {
+        (justify ? "" : "\\raggedright\n") + (hyphenate ? "" : "\\hyphenpenalty=10000\n\\exhyphenpenalty=10000\n\\emergencystretch=3em")
+    }
+}
+
 enum TypesetLayout: Equatable {
     case card(portrait: Bool, fontSize: Double, dotGrid: Bool)
     case document(fontSize: Double)
@@ -233,7 +260,7 @@ enum KasterTypesetter {
         return (try? png.write(to: destination)) != nil
     }
 
-    static func typstSource(cardCount: Int, layout: TypesetLayout, color: PrintColor = .black) -> String {
+    static func typstSource(cardCount: Int, layout: TypesetLayout, color: PrintColor = .black, flow: TextFlow = .stored) -> String {
         let page: String
         let size: Double
         var background = "none"
@@ -258,10 +285,10 @@ enum KasterTypesetter {
         #let marker = \(color == .black ? "cmyk(0%, 0%, 0%, 18%)" : "rgb(\"#fff3a0\")")
         #set document(title: none)
         #set page(\(page), background: \(background))
-        #set text(font: ("Libertinus Serif", "New Computer Modern"), size: \(size)pt, lang: "en", hyphenate: true, fill: ink)
+        #set text(font: ("Libertinus Serif", "New Computer Modern"), size: \(size)pt, lang: "en", hyphenate: \(flow.hyphenate), fill: ink)
         #set line(stroke: 0.5pt + ink)
         #show highlight: set highlight(fill: marker)
-        #set par(leading: 0.55em, spacing: 0.8em, justify: false)
+        #set par(leading: 0.55em, spacing: 0.8em, \(flow.typstParagraph))
         #show heading: set text(weight: "bold")
         #show heading.where(level: 1): set text(size: 1.3em)
         #show heading.where(level: 2): set text(size: 1.12em)
@@ -379,12 +406,14 @@ enum KasterTypesetter {
             }
             markdown += card.markdown
         }
+        let flow = TextFlow.stored
         let header = """
         \\usepackage{anyfontsize}
         \\usepackage{xcolor}
         \\AtBeginDocument{\\fontsize{\(fontSize)}{\(fontSize * 1.25)}\\selectfont}
         \\setlength{\\parskip}{0.45em}
         \\setlength{\\parindent}{0pt}
+        \(flow.latexPreamble)
         """
         do {
             try markdown.write(to: job.appendingPathComponent("cards.md"), atomically: true, encoding: .utf8)
@@ -471,6 +500,8 @@ final class TypesetPreview: ObservableObject {
         let wantsDocument: Bool
         var color: PrintColor = .black
         var themes: Bool = false
+        /// Justification and hyphenation (Settings): the preview re-typesets when they change.
+        var flow: TextFlow = .stored
     }
 
     @Published private(set) var cardPDF: Data?

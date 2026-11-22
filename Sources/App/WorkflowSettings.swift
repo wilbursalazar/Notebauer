@@ -5,6 +5,8 @@ struct WorkflowSettings: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("newCardWorkflow") private var storedWorkflow = WorkflowPreference.configured.rawValue
     @AppStorage("dotGrid") private var dotGrid = false
+    @AppStorage(TextFlow.justifyKey) private var justify = true
+    @AppStorage(TextFlow.hyphenateKey) private var hyphenate = false
     @AppStorage(EditorTextScale.key) private var editorScale = 1.0
     @AppStorage(ZoteroStyle.key) private var zoteroStyle = ""
     @AppStorage("timestampDateStyle") private var timestampDateStyle = TimestampDateStyle.sortable.rawValue
@@ -62,6 +64,16 @@ struct WorkflowSettings: View {
                 }
                 Text("Research cards cite Zotero sources inline in this style, from the styles installed in Zotero. Changing it applies to sources you add from now on.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Text on cards") {
+                Toggle("Justify text", isOn: $justify)
+                    .help("Even left and right edges. Spacing adjusts very slightly so lines stay even without wide gaps.")
+                Toggle("Hyphenate words", isOn: $hyphenate)
+                    .help("Split long words across lines with a hyphen.")
+                Text(justify
+                     ? (hyphenate ? "Lines are justified, and long words may break with a hyphen." : "Lines are justified, and words are never split.")
+                     : (hyphenate ? "Ragged right; long words may break with a hyphen." : "Ragged right; words are never split."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Typesetting") {
                 Picker("Engine", selection: $typesetEngine) {

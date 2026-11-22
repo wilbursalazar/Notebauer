@@ -2,19 +2,22 @@
 import AppKit
 import SwiftUI
 
-// The lineup: System, one light theme and three dark ones.
-precondition(AppearancePreference.allCases.map(\.title) == ["System", "Paper", "Charcoal", "Slate", "Midnight"])
+// The lineup: System, three light themes and three dark ones.
+precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Charcoal", "Slate", "Midnight"])
+precondition(AppearancePreference.lightThemes.allSatisfy { $0.palette?.scheme == .light })
+precondition(AppearancePreference.darkThemes.allSatisfy { $0.palette?.scheme == .dark })
+precondition(Set(AppearancePreference.lightThemes + AppearancePreference.darkThemes + [.system]) == Set(AppearancePreference.allCases))
 precondition(AppearancePreference.allCases.allSatisfy { !$0.summary.isEmpty })
 
 // Retired and unknown names map forward, so no one's saved choice breaks.
-precondition(AppearancePreference.resolved("light") == .paper)
+precondition(AppearancePreference.resolved("light") == .dawn && AppearancePreference.resolved("paper") == .dawn)
 precondition(AppearancePreference.resolved("dark") == .midnight)
 precondition(AppearancePreference.resolved("") == .system && AppearancePreference.resolved("unrecognized") == .system)
 precondition(AppearancePreference.palette(for: "system") == nil)
 precondition(AppearancePreference.colorScheme(for: "system") == nil)
 precondition(AppearancePreference.colorScheme(for: "") == nil)
 precondition(AppearancePreference.colorScheme(for: "light") == .light)
-precondition(AppearancePreference.colorScheme(for: "paper") == .light)
+for name in ["porcelain", "sage", "dawn"] { precondition(AppearancePreference.colorScheme(for: name) == .light) }
 precondition(AppearancePreference.colorScheme(for: "dark") == .dark)
 for name in ["charcoal", "slate", "midnight"] { precondition(AppearancePreference.colorScheme(for: name) == .dark) }
 
@@ -39,15 +42,18 @@ for theme in AppearancePreference.allCases {
     // The editor colors come from the same palette.
     precondition(AppearancePreference.hex(of: p.nsText) != nil && AppearancePreference.hex(of: p.nsAccent) != nil)
 }
-// Paper is light without glare: its background is well below pure white.
-let paper = AppearancePreference.paper.palette!
-precondition(paper.rgb.background.0 < 0.95 && paper.rgb.background.1 < 0.93)
-precondition(AppearancePreference.hex(of: paper.nsSurround) != "#FFFFFF")
+// Light themes are light without glare: backgrounds stay well below pure white.
+for theme in AppearancePreference.lightThemes {
+    let p = theme.palette!
+    precondition(max(p.rgb.background.0, p.rgb.background.1, p.rgb.background.2) < 0.96, "\(theme.title) is too bright")
+    precondition(AppearancePreference.hex(of: p.nsSurround) != "#FFFFFF")
+}
+let dawn = AppearancePreference.dawn.palette!
 
 // Accent: the theme's own, unless a custom one is set.
 precondition(AppearancePreference.tint(for: "system") == AppearancePreference.kasterPurple)
 precondition(AppearancePreference.tint(for: "charcoal") == AppearancePreference.charcoal.palette!.accent)
-precondition(AppearancePreference.tint(for: "light") == paper.accent)
+precondition(AppearancePreference.tint(for: "light") == dawn.accent)
 // Custom accent: hex parsing accepts #RRGGBB, RRGGBB and #RGB; anything else is rejected.
 precondition(AppearancePreference.rgb(hex: "#FF8000").map { $0.0 == 1 && abs($0.1 - 128.0 / 255) < 0.001 && $0.2 == 0 } == true)
 precondition(AppearancePreference.rgb(hex: "ff8000") != nil && AppearancePreference.rgb(hex: "#f80") != nil)
@@ -61,11 +67,20 @@ func components(_ color: Color) -> (Double, Double, Double) {
     return (Double(c.redComponent), Double(c.greenComponent), Double(c.blueComponent))
 }
 for mode in ["habits", "todos", "debate"] {
-    for name in ["paper", "charcoal", "slate", "midnight"] {
+    for name in ["porcelain", "sage", "dawn", "charcoal", "slate", "midnight"] {
         let p = AppearancePreference.palette(for: name)!
         let accent = components(AppearancePreference.focusAccent(for: name, mode: mode)!)
         precondition(KasterPalette.contrast(accent, p.rgb.background) >= 4.5, "\(name) \(mode) focus accent")
     }
 }
 _ = AppearancePreference.backdrop(for: "slate")
-print("Appearance: lineup, legacy names, palette contrast and accents passed")
+// Card text: justified without hyphens by default; the Typst and LaTeX settings follow the switches.
+precondition(TextFlow() == TextFlow(justify: true, hyphenate: false))
+precondition(TextFlow(justify: true, hyphenate: false).typstParagraph.contains("justify: true"))
+precondition(TextFlow(justify: false, hyphenate: false).typstParagraph == "justify: false")
+precondition(TextFlow(justify: true, hyphenate: false).latexPreamble.contains("hyphenpenalty=10000"))
+precondition(!TextFlow(justify: true, hyphenate: true).latexPreamble.contains("hyphenpenalty"))
+precondition(TextFlow(justify: false, hyphenate: true).latexPreamble.contains("raggedright"))
+let source = KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), flow: TextFlow(justify: true, hyphenate: false))
+precondition(source.contains("hyphenate: false") && source.contains("justification-limits"))
+print("Appearance: lineup, legacy names, palette contrast, accents and text flow passed")

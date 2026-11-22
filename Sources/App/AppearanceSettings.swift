@@ -44,7 +44,9 @@ struct KasterPalette {
 
 enum AppearancePreference: String, CaseIterable, Identifiable {
     case system
-    case paper
+    case porcelain
+    case sage
+    case dawn
     case charcoal
     case slate
     case midnight
@@ -54,7 +56,9 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .system: return "Follows macOS light and dark mode"
-        case .paper: return "Warm cream-grey with dark ink: light, but never glaring"
+        case .porcelain: return "Cool grey-white with a deep indigo accent: crisp, never glaring"
+        case .sage: return "Soft grey-green with a forest accent: calm and easy on the eyes"
+        case .dawn: return "Pale lavender-grey with Kaster violet: Midnight's daytime twin"
         case .charcoal: return "Warm graphite with a brass accent"
         case .slate: return "Cool ink blue with a sky accent"
         case .midnight: return "Near-black easing into violet, with crisp white text"
@@ -65,8 +69,12 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     var palette: KasterPalette? {
         switch self {
         case .system: return nil
-        // An index card under a reading lamp.
-        case .paper: return KasterPalette(background: 0xEDE7DC, gradientEnd: 0xE3DACB, text: 0x2B2520, accent: 0x6B4A8C, onAccent: 0xF6F1E8, scheme: .light)
+        // Good stationery: cool grey-white, deep indigo ink.
+        case .porcelain: return KasterPalette(background: 0xEEF0F3, gradientEnd: 0xE1E5EC, text: 0x1D2230, accent: 0x3E4FB0, onAccent: 0xF5F6FA, scheme: .light)
+        // Morning light through leaves: grey-green with a forest accent.
+        case .sage: return KasterPalette(background: 0xE9EDE7, gradientEnd: 0xDAE2D8, text: 0x1C2721, accent: 0x2E6A50, onAccent: 0xF3F6F1, scheme: .light)
+        // Midnight by day: pale lavender-grey easing into lilac, Kaster violet.
+        case .dawn: return KasterPalette(background: 0xEEECF3, gradientEnd: 0xE2DCEC, text: 0x221D2F, accent: 0x5A3DB0, onAccent: 0xF6F4FA, scheme: .light)
         // Graphite warmed toward brown, lit by brass.
         case .charcoal: return KasterPalette(background: 0x161513, gradientEnd: 0x2A231C, text: 0xEFE8DC, accent: 0xE0B467, onAccent: 0x161513, scheme: .dark)
         // Deep ink blue lifting toward dusk, with a sky accent.
@@ -76,10 +84,13 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The stored choice, with retired names mapped forward ("light" → Paper, "dark" → Midnight).
+    static let lightThemes: [AppearancePreference] = [.porcelain, .sage, .dawn]
+    static let darkThemes: [AppearancePreference] = [.charcoal, .slate, .midnight]
+
+    /// The stored choice, with retired names mapped forward ("light" → Dawn, "dark" → Midnight).
     static func resolved(_ stored: String) -> AppearancePreference {
         switch stored {
-        case "light": return .paper
+        case "light", "paper": return .dawn
         case "dark": return .midnight
         default: return AppearancePreference(rawValue: stored) ?? .system
         }
@@ -144,8 +155,8 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         guard let hex = customAccentHex, let (r, g, b) = rgb(hex: hex) else { return nil }
         return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
     }
-    /// The accent in use everywhere: the custom color if set, otherwise Kaster purple.
-    static var currentAccent: Color { customAccent() ?? kasterPurple }
+    /// The accent in use everywhere: the custom color if set, else the theme's, else Kaster purple.
+    static var currentAccent: Color { tint(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") ?? kasterPurple }
     /// Fill for selected rows: a soft wash of the accent.
     static func selectionFill(for stored: String) -> Color {
         if let custom = customAccent() { return custom.opacity(0.2) }
@@ -219,10 +230,10 @@ struct AppearanceSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Picker("Appearance", selection: Binding(get: { AppearancePreference.resolved(storedAppearance) }, set: { storedAppearance = $0.rawValue })) {
-                ForEach(AppearancePreference.allCases) { choice in
-                    Text(choice.title).tag(choice)
-                }
-            }.pickerStyle(.segmented)
+                Text("System").tag(AppearancePreference.system)
+                Section("Light") { ForEach(AppearancePreference.lightThemes) { Text($0.title).tag($0) } }
+                Section("Dark") { ForEach(AppearancePreference.darkThemes) { Text($0.title).tag($0) } }
+            }.pickerStyle(.menu)
             Text(AppearancePreference.resolved(storedAppearance).summary).font(.caption).foregroundStyle(.secondary)
         }
     }

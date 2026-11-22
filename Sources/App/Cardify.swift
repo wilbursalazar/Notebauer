@@ -384,6 +384,9 @@ struct ContentView: View {
     @AppStorage("portrait") private var portrait = false
     @AppStorage("fontSize") private var fontSize = 9.0
     @AppStorage("dotGrid") private var dotGrid = false
+    // Read so the preview re-typesets when justification or hyphenation changes.
+    @AppStorage(TextFlow.justifyKey) private var justifyText = true
+    @AppStorage(TextFlow.hyphenateKey) private var hyphenateText = false
     @AppStorage("cardMode") private var cardMode = "markdown"
     @AppStorage("habitDraft") private var habitDraft = ""
     @AppStorage("todoDraft") private var todoDraft = ""
@@ -1768,7 +1771,8 @@ struct ContentView: View {
     var typesetRequest: TypesetPreview.Request? {
         guard let source = typesetSource, KasterTypesetter.isAvailable(engine) else { return nil }
         return .init(text: source, cardURL: activeLinkedTab?.url ?? fileURL, portrait: portrait, fontSize: fontSize, dotGrid: dotGrid,
-                     engine: engine, wantsDocument: previewStyle == PreviewStyle.document.rawValue, color: PrintColor.stored(printMode), themes: themesEnabled)
+                     engine: engine, wantsDocument: previewStyle == PreviewStyle.document.rawValue, color: PrintColor.stored(printMode), themes: themesEnabled,
+                     flow: TextFlow(justify: justifyText, hyphenate: hyphenateText))
     }
     /// Diagnostics only: `KASTER_TYPING_BENCH=/path/card.md` opens that card, types into it like a
     /// person (one character every 120 ms) and prints keystroke→preview timings to stderr, then
