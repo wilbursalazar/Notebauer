@@ -110,6 +110,12 @@ struct WorkflowSettings: View {
                 Text("Research · Zettel · Quick · Bibliography. ⌘N makes a new card of the type you used last; it saves itself into its folder once it has a title.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            Section {
+                SelectionToolbarSettings()
+            } header: { Text("Selection toolbar") } footer: {
+                Text("The bar that appears over selected text. Every format here prints on cards: superscript, subscript, small caps and underline use Typst (the default engine).")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Section("Themes") {
                 Toggle("Themes", isOn: $themesEnabled)
                 Text("Each card's first #tag becomes its theme: printed in the card's top-left corner, with a Themes list in the sidebar to gather, reorder and print a theme's cards.")

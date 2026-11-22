@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import CoreText
 
 // NSTextView uses UTF-16 locations. This also keeps ordinary Markdown editable:
 // a suggestion is inserted only after the user explicitly selects it.
@@ -228,7 +229,27 @@ final class LinkCompletionTextView: NSTextView {
         setSelectedRange(NSRange(location: start, length: (string as NSString).length - start))
     }
 
-    enum SelectionFormat { case bold, italic, heading, heading2, heading3, bullet, task, link, highlight, code, math }
+    enum SelectionFormat {
+        case bold, italic, heading, heading2, heading3, bullet, task, link, highlight, code, math
+        case underline, strike, superscript, subscriptText, smallCaps, numbered, quote, codeBlock, blockMath, webLink, footnote
+        /// Markers wrapped around the selection, for formats that wrap it.
+        var wrap: (prefix: String, suffix: String)? {
+            switch self {
+            case .bold: return ("**", "**")
+            case .italic: return ("*", "*")
+            case .highlight: return ("==", "==")
+            case .code: return ("`", "`")
+            case .math: return ("$", "$")
+            case .link: return ("[[", "]]")
+            case .underline: return ("<u>", "</u>")
+            case .strike: return ("~~", "~~")
+            case .superscript: return ("<sup>", "</sup>")
+            case .subscriptText: return ("<sub>", "</sub>")
+            case .smallCaps: return ("<sc>", "</sc>")
+            default: return nil
+            }
+        }
+    }
 
     // One replacement keeps each toolbar action as an ordinary text edit, so
     // AppKit's undo and UTF-16 selections continue to work as they do while typing.
@@ -243,17 +264,8 @@ final class LinkCompletionTextView: NSTextView {
         var replacement = ""
         var nextSelection = range
         switch format {
-        case .bold, .italic, .link, .highlight, .code, .math:
-            let prefix: String
-            switch format {
-            case .bold: prefix = "**"
-            case .italic: prefix = "*"
-            case .highlight: prefix = "=="
-            case .code: prefix = "`"
-            case .math: prefix = "$"
-            default: prefix = "[["
-            }
-            let suffix = format == .link ? "]]" : prefix
+        case .bold, .italic, .link, .highlight, .code, .math, .underline, .strike, .superscript, .subscriptText, .smallCaps:
+            let (prefix, suffix) = format.wrap!
             if format == .link && selected.contains(where: { "[]\r\n".contains($0) }) { return false }
             let before = (prefix as NSString).length, after = (suffix as NSString).length
             if range.location >= before, NSMaxRange(range) + after <= source.length,
@@ -266,6 +278,70 @@ final class LinkCompletionTextView: NSTextView {
                 replacement = prefix + selected + suffix
                 nextSelection = NSRange(location: range.location + before, length: range.length)
             }
+        case .webLink:
+            // [selection](https://) with the address selected, ready to paste over.
+            if selected.contains(where: { "\r\n".contains($0) }) { return false }
+            let isAddress = selected.hasPrefix("http://") || selected.hasPrefix("https://")
+            let label = selected.replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
+            replacement = "[\(label)](\(isAddress ? selected : "https://"))"
+            let addressStart = range.location + (label as NSString).length + 3
+            nextSelection = NSRange(location: addressStart, length: isAddress ? (selected as NSString).length : 8)
+        case .footnote:
+            // A typed footnote: the next free number after the selection, its definition at the end.
+            let used = (try! NSRegularExpression(pattern: #"\[\^(\d+)\]"#)).matches(in: string, range: NSRange(location: 0, length: source.length))
+                .compactMap { Int(source.substring(with: $0.range(at: 1))) }
+            let label = "[^\((used.max() ?? 0) + 1)]"
+            replaceRange = NSRange(location: NSMaxRange(range), length: source.length - NSMaxRange(range))
+            let tail = source.substring(with: replaceRange)
+            replacement = label + tail + (tail.hasSuffix("\n") || tail.isEmpty && string.hasSuffix("\n") ? "" : "\n") + "\n" + label + ": "
+            nextSelection = NSRange(location: replaceRange.location + (replacement as NSString).length, length: 0)
+        case .codeBlock, .blockMath, .quote, .numbered:
+            let first = source.lineRange(for: NSRange(location: range.location, length: 0))
+            let last = source.lineRange(for: NSRange(location: NSMaxRange(range) - 1, length: 0))
+            replaceRange = NSRange(location: first.location, length: NSMaxRange(last) - first.location)
+            if let metadata = Self.frontmatterRange(in: string), NSIntersectionRange(metadata, replaceRange).length > 0 { return false }
+            let block = source.substring(with: replaceRange)
+            let ending = block.hasSuffix("\n") ? "\n" : ""
+            var lines = (ending.isEmpty ? block : String(block.dropLast())).components(separatedBy: "\n")
+            switch format {
+            case .codeBlock, .blockMath:
+                let fence = format == .codeBlock ? "```" : "$$"
+                if lines.count >= 2, lines.first?.trimmingCharacters(in: .whitespaces).hasPrefix(fence) == true, lines.last?.trimmingCharacters(in: .whitespaces) == fence {
+                    lines = Array(lines.dropFirst().dropLast())
+                } else {
+                    lines = [fence] + lines + [fence]
+                }
+            case .quote:
+                let nonblank = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                if !nonblank.isEmpty && nonblank.allSatisfy({ $0.hasPrefix(">") }) {
+                    lines = lines.map { $0.hasPrefix("> ") ? String($0.dropFirst(2)) : $0.hasPrefix(">") ? String($0.dropFirst()) : $0 }
+                } else {
+                    lines = lines.map { $0.trimmingCharacters(in: .whitespaces).isEmpty ? $0 : "> " + $0 }
+                }
+            default: // numbered
+                let numberPattern = try! NSRegularExpression(pattern: #"^([ \t]*)\d+[.)][ \t]+"#)
+                let bulletPattern = try! NSRegularExpression(pattern: #"^([ \t]*)[-+*][ \t]+(?!\[[ xX]\])"#)
+                func matches(_ pattern: NSRegularExpression, _ line: String) -> NSTextCheckingResult? { pattern.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) }
+                let nonblank = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                guard !nonblank.isEmpty else { return false }
+                if nonblank.allSatisfy({ matches(numberPattern, $0) != nil }) {
+                    lines = lines.map { line in matches(numberPattern, line).map { (line as NSString).replacingCharacters(in: $0.range, with: (line as NSString).substring(with: $0.range(at: 1))) } ?? line }
+                } else {
+                    var number = 0
+                    lines = lines.map { line in
+                        guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { return line }
+                        number += 1
+                        let ns = line as NSString
+                        if let match = matches(numberPattern, line) ?? matches(bulletPattern, line) {
+                            return ns.substring(with: match.range(at: 1)) + "\(number). " + ns.substring(from: NSMaxRange(match.range))
+                        }
+                        let indent = String(line.prefix { $0 == " " || $0 == "\t" })
+                        return indent + "\(number). " + line.dropFirst(indent.count)
+                    }
+                }
+            }
+            replacement = lines.joined(separator: "\n") + ending
+            nextSelection = NSRange(location: replaceRange.location, length: (replacement as NSString).length - (ending as NSString).length)
         case .heading, .heading2, .heading3, .bullet, .task:
             let isHeading = format == .heading || format == .heading2 || format == .heading3
             let hashes = format == .heading3 ? "### " : format == .heading2 ? "## " : "# "
@@ -754,6 +830,7 @@ struct SelectionToolbarButton: NSViewRepresentable {
     let title: String
     var symbol: String? = nil
     var font: NSFont = .systemFont(ofSize: 12)
+    var attributes: [NSAttributedString.Key: Any] = [:]
     let help: String
     var enabled = true
     let action: () -> Void
@@ -768,10 +845,17 @@ struct SelectionToolbarButton: NSViewRepresentable {
     func updateNSView(_ button: SelectionToolbarNSButton, context: Context) {
         context.coordinator.action = action
         button.font = font; button.toolTip = help; button.isEnabled = enabled
+        // Drawn in an explicit color, so a disabled button shows dimmed rather than vanishing.
+        let color: NSColor = enabled ? .labelColor : .tertiaryLabelColor
         if let symbol {
             button.title = ""; button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: help)
             button.imagePosition = .imageOnly
-        } else { button.image = nil; button.title = title }
+            button.contentTintColor = color
+        } else {
+            button.image = nil
+            let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center
+            button.attributedTitle = NSAttributedString(string: title, attributes: attributes.merging([.font: font, .foregroundColor: color, .paragraphStyle: paragraph]) { _, new in new })
+        }
         button.setAccessibilityLabel(help)
     }
     final class Coordinator: NSObject {
@@ -796,6 +880,7 @@ struct MarkdownEditor: View {
     @AppStorage("cardifyAppearance") private var appearance = ""
     @AppStorage(AppearancePreference.accentKey) private var customAccent = ""
     @State private var hiddenCustomHeader: String?
+    @AppStorage(SelectionToolbarItem.key) private var toolbarStore = ""
     var body: some View {
         let metadata = LinkCompletionTextView.frontmatterInfo(in: text)
         let header = metadata.map { (text as NSString).substring(with: $0.range) }
@@ -820,9 +905,11 @@ struct MarkdownEditor: View {
                 .overlay(alignment: .topLeading) {
                     GeometryReader { geometry in
                         if let anchor = selectionToolbar.anchor {
-                            selectionToolbarView
-                                .position(x: min(max(anchor.x, 190), max(190, geometry.size.width - 190)),
-                                          y: anchor.y >= 38 ? anchor.y - 19 : min(geometry.size.height - 18, anchor.y + 38))
+                            let size = toolbarSize(width: geometry.size.width)
+                            let half = size.width / 2 + 4
+                            selectionToolbarView(width: geometry.size.width)
+                                .position(x: min(max(anchor.x, half), max(half, geometry.size.width - half)),
+                                          y: anchor.y >= size.height + 6 ? anchor.y - size.height / 2 - 2 : min(geometry.size.height - size.height / 2, anchor.y + size.height / 2 + 24))
                         }
                     }
                 }
@@ -855,28 +942,49 @@ struct MarkdownEditor: View {
         }
     }
 
-    private var selectionToolbarView: some View {
-        let mathHelp = (UserDefaults.standard.string(forKey: "kasterTypesetEngine") ?? "typst") == "latex"
-            ? "Math — LaTeX syntax, e.g. \\frac{a}{b}" : "Math — Typst syntax, e.g. frac(a, b) (LaTeX commands also work)"
-        return HStack(spacing: 0) {
-            SelectionToolbarButton(title: "B", font: .boldSystemFont(ofSize: 12), help: "Bold") { selectionToolbar.apply(.bold) }.frame(width: 34, height: 28)
-            SelectionToolbarButton(title: "I", font: NSFontManager.shared.convert(.systemFont(ofSize: 12), toHaveTrait: .italicFontMask), help: "Italic") { selectionToolbar.apply(.italic) }.frame(width: 34, height: 28)
-            SelectionToolbarButton(title: "", symbol: "highlighter", help: "Highlight (==text==)") { selectionToolbar.apply(.highlight) }.frame(width: 34, height: 28)
-            SelectionToolbarButton(title: "H1", font: .boldSystemFont(ofSize: 11), help: selectionToolbar.canHeading ? "Heading 1" : "Remove list formatting first", enabled: selectionToolbar.canHeading) { selectionToolbar.apply(.heading) }.frame(width: 30, height: 28)
-            SelectionToolbarButton(title: "H2", font: .boldSystemFont(ofSize: 10.5), help: selectionToolbar.canHeading ? "Heading 2" : "Remove list formatting first", enabled: selectionToolbar.canHeading) { selectionToolbar.apply(.heading2) }.frame(width: 30, height: 28)
-            SelectionToolbarButton(title: "H3", font: .boldSystemFont(ofSize: 10), help: selectionToolbar.canHeading ? "Heading 3" : "Remove list formatting first", enabled: selectionToolbar.canHeading) { selectionToolbar.apply(.heading3) }.frame(width: 30, height: 28)
-            SelectionToolbarButton(title: "", symbol: "list.bullet", help: "Bullet list") { selectionToolbar.apply(.bullet) }.frame(width: 34, height: 28)
-            SelectionToolbarButton(title: "", symbol: "chevron.left.forwardslash.chevron.right", help: "Inline code") { selectionToolbar.apply(.code) }.frame(width: 34, height: 28)
-            SelectionToolbarButton(title: "", symbol: "link", help: "Wrap selection in a [[card link]]", enabled: selectionToolbar.canLink) { selectionToolbar.apply(.link) }.frame(width: 34, height: 28)
-            SelectionToolbarButton(title: "", symbol: "function", help: mathHelp) { selectionToolbar.apply(.math) }.frame(width: 34, height: 28)
-            if let onZotero {
-                SelectionToolbarButton(title: "", symbol: "books.vertical", help: "Add a Zotero source (⌘⇧F)") { selectionToolbar.dismiss(); onZotero() }.frame(width: 34, height: 28)
+    /// The buttons chosen in Settings ▸ Cards, minus Zotero where it doesn't apply.
+    private var toolbarItems: [SelectionToolbarItem] {
+        SelectionToolbarItem.enabled(toolbarStore).filter { $0 != .zotero || onZotero != nil }
+    }
+    private static let toolbarButtonWidth: CGFloat = 32
+    /// Buttons per row: as many as fit the editor, so a long toolbar wraps instead of overflowing.
+    private func toolbarColumns(width: CGFloat) -> Int { max(4, min(toolbarItems.count, Int((width - 24) / Self.toolbarButtonWidth))) }
+    private func toolbarSize(width: CGFloat) -> CGSize {
+        let columns = toolbarColumns(width: width)
+        let rows = max(1, Int(ceil(Double(toolbarItems.count) / Double(columns))))
+        return CGSize(width: CGFloat(min(columns, toolbarItems.count)) * Self.toolbarButtonWidth + 8, height: CGFloat(rows) * 28 + 4)
+    }
+
+    private func selectionToolbarView(width: CGFloat) -> some View {
+        let items = toolbarItems, columns = toolbarColumns(width: width)
+        let rows = stride(from: 0, to: items.count, by: columns).map { Array(items[$0..<min($0 + columns, items.count)]) }
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows.indices, id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(rows[row]) { item in toolbarButton(item).frame(width: Self.toolbarButtonWidth, height: 28) }
+                }
             }
         }
-        .frame(width: onZotero == nil ? 340 : 374, height: 32)
+        .padding(.horizontal, 4).padding(.vertical, 2)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7))
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.secondary.opacity(0.25)))
         .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+    }
+
+    private func toolbarButton(_ item: SelectionToolbarItem) -> SelectionToolbarButton {
+        let heading = [.heading1, .heading2, .heading3].contains(item)
+        let enabled = heading ? selectionToolbar.canHeading : item == .cardLink ? selectionToolbar.canLink : true
+        let help = heading && !enabled ? "Remove list formatting first" : item == .cardLink && !enabled ? "Card links can't wrap brackets or several lines" : item.help
+        let action: () -> Void = {
+            if item == .zotero { selectionToolbar.dismiss(); onZotero?() }
+            else if let format = item.format { selectionToolbar.apply(format) }
+        }
+        switch item.face {
+        case .text(let title, let font, let attributes):
+            return SelectionToolbarButton(title: title, font: font, attributes: attributes, help: help, enabled: enabled, action: action)
+        case .symbol(let name):
+            return SelectionToolbarButton(title: "", symbol: name, help: help, enabled: enabled, action: action)
+        }
     }
 }
 
@@ -1152,6 +1260,22 @@ extension LinkCompletionTextView {
         inline("~~(?=\\S)(.+?)(?<=\\S)~~", marker: 2, trait: nil, extra: [.strikethroughStyle: NSUnderlineStyle.single.rawValue])
         inline("==(?=\\S)([^=\\n]+?)(?<=\\S)==", marker: 2, trait: nil, extra: [.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.3)])
         inline("<u>(.+?)</u>", marker: 3, trait: nil, extra: [.underlineStyle: NSUnderlineStyle.single.rawValue])
+        // <sup>, <sub> and <sc>: raised, lowered or small capitals, with the tags out of sight.
+        for (tag, offset) in [("sup", 5.0), ("sub", -3.0), ("sc", 0.0)] {
+            each("<\(tag)>(.+?)</\(tag)>") { match in
+                let inner = match.range(at: 1)
+                if tag == "sc" {
+                    let caps = NSFont(descriptor: bodyFont.fontDescriptor.addingAttributes([.featureSettings: [
+                        [NSFontDescriptor.FeatureKey.typeIdentifier: kLowerCaseType, NSFontDescriptor.FeatureKey.selectorIdentifier: kLowerCaseSmallCapsSelector]]]), size: bodyFont.pointSize) ?? bodyFont
+                    set([.font: caps], inner)
+                } else {
+                    set([.font: NSFont.systemFont(ofSize: bodyFont.pointSize * 0.72), .baselineOffset: offset * kasterScale], inner)
+                }
+                let open = ("<\(tag)>" as NSString).length
+                marker(NSRange(location: match.range.location, length: open), fontFrom: inner.location)
+                marker(NSRange(location: NSMaxRange(inner), length: open + 1), fontFrom: inner.location)
+            }
+        }
         each("(?<!`)`([^`\\n]+)`(?!`)") { match in
             set([.font: mono(13), .backgroundColor: NSColor.quaternaryLabelColor.withAlphaComponent(0.25)], match.range(at: 1))
             marker(NSRange(location: match.range.location, length: 1), fontFrom: match.range(at: 1).location)

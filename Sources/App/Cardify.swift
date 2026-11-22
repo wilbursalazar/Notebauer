@@ -504,7 +504,7 @@ struct ContentView: View {
                             Text("Portrait · 3 × 5").tag(true)
                         }.labelsHidden().frame(maxWidth: 190)
                         Picker("Text size", selection: $fontSize) {
-                            ForEach([7.0, 8, 9, 10, 11, 12, 14, 16, 18], id: \.self) { size in Text("\(Int(size)) pt").tag(size) }
+                            ForEach([7.0, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24], id: \.self) { size in Text("\(Int(size)) pt").tag(size) }
                         }
                         .labelsHidden().fixedSize().help("Text size on the card")
                         Spacer(minLength: 0)

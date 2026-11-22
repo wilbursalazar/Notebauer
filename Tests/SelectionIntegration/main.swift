@@ -23,7 +23,7 @@ import SwiftUI
             for child in item.subviews { if let result = findButton(child, tooltip: tooltip) { return result } }
             return nil
         }
-        guard let bold = findButton(host, tooltip: "Bold") else { fatalError("Selection toolbar did not appear in the full editor") }
+        guard let bold = findButton(host, tooltip: SelectionToolbarItem.bold.help) else { fatalError("Selection toolbar did not appear in the full editor") }
         precondition(!bold.acceptsFirstResponder)
         let sample = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.maxY - 12), to: host.superview)
         let hit = host.hitTest(sample)

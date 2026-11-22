@@ -135,7 +135,6 @@ enum KasterTypesetter {
         body = body.replacingOccurrences(of: "^\\n+", with: "", options: .regularExpression)
         body = rewriteWikiLinks(body, links: links)
         body = rewriteZoteroLinks(body, links: links)
-        body = body.replacingOccurrences(of: "</?u>", with: "", options: .regularExpression)
         body = body.replacingOccurrences(of: "==(?=\\S)([^=\\n]+?)(?<=\\S)==", with: "<mark>$1</mark>", options: .regularExpression)
         var images: [String: URL] = [:]
         body = rewriteImages(body, base: cardURL?.deletingLastPathComponent(), into: &images)
@@ -325,7 +324,7 @@ enum KasterTypesetter {
             set-document-title: false,
             label-prefix: "c" + str(index) + "-",
             task-list-marker: checked => kcheck(checked),
-            html: (u: (attrs, body) => underline(body), mark: (attrs, body) => highlight(fill: marker, body)),
+            html: (u: (attrs, body) => underline(body), mark: (attrs, body) => highlight(fill: marker, body), sc: (attrs, body) => smallcaps(body)),
             scope: (image: (source, ..args) => image(source, ..args)),
           ) }
         }
