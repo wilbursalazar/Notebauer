@@ -4,7 +4,7 @@
 
 [**Download Kaster for Mac**](https://github.com/wilbursalazar/Cardify/releases/latest/download/Kaster-Mac.zip) · free and open source · macOS 13 or later
 
-![Kaster with a Zettel card open: the library and themes on the left, the card list, the live editor, and a typeset index-card preview on the right](docs/images/app-hero.jpg)
+![Kaster showing the example slip box: the library with themes for Luhmann, Eco, Holiday–Greene and Nabokov, the card list, Zettel 1 "Luhmann's slip box" in the editor, and its typeset index card with a diagram of the slip box](docs/images/app-hero.jpg)
 
 ## What Kaster is
 
@@ -31,6 +31,35 @@ flowchart LR
 3. **Typeset.** The preview pane shows the card as it will print, with headings, math, tables, plots and diagrams set by [Typst](https://typst.app), which is bundled in the app.
 4. **Print.** Print one card, a whole branch in order, a folder, or every card that changed since your last print. Then file them in the box.
 
+## The example slip box: four card methods
+
+The repository includes a complete slip box to explore, [**Examples/Four Card Methods**](Examples/Four%20Card%20Methods). Its 51 cards explain four ways of working with cards, and they are kept *with* those methods: numbered Zettels, Eco-style reading cards with quotations, themes in the corner, a keyword register and an index card. Open it with **File → Choose Notes Folder…**. Every image in this README is a card from it, as Kaster prints it.
+
+### Niklas Luhmann: the slip box
+
+Luhmann wrote around seventy books with about 90,000 numbered cards. Every card has a fixed address; a new thought is filed right behind the card it continues; links join distant branches; and a short keyword register gives a few ways in.
+
+<img src="docs/images/card-luhmann-system.png" alt="Card 1, Luhmann's slip box: a diagram of the bibliography box and keyword register feeding the main box of numbered cards, which link to each other" width="49%"> <img src="docs/images/card-luhmann-addresses.png" alt="Card 1/1, Fixed addresses: a tree from 21 to 21/1 and 21/2, then 21/1a, 21/1b and 21/1a1" width="49%">
+<img src="docs/images/card-luhmann-branching.png" alt="Card 1/1a, Branching inside the sequence: 21/1a filed between 21/1 and 21/2" width="49%"> <img src="docs/images/card-luhmann-register.png" alt="Card 1/3, The keyword register: a register entry leading to card 2/4, its branch 2/4a, and a link to 11/2" width="49%">
+
+### Umberto Eco: cards for a thesis
+
+Eco's method in *How to Write a Thesis* runs from bibliography cards to reading cards to thematic and quotation cards, all arranged by a work plan that keeps being revised. Kaster's Research card is his reading card: the quotation, its source, then your response.
+
+<img src="docs/images/card-eco.png" alt="Card 2, Eco's card file: bibliography cards, reading cards, thematic and quotation cards, work plan, chapter, with the plan revised by the cards" width="49%"> <img src="docs/images/card-eco-reading.png" alt="A Research card, Eco on reading cards: a quotation, its source in How to Write a Thesis, and a response" width="49%">
+
+### Robert Greene and Ryan Holiday: the commonplace notecard
+
+Greene marks a book, waits a week or two, then copies what still matters onto cards, each with a theme in the corner, and keeps a box per project. Turn on **Themes** in Kaster and a card's first tag prints in that corner.
+
+<img src="docs/images/card-commonplace-themes.png" alt="Card 3/1, Themes sort the box: three cards with STRATEGY, POWER and HISTORY written in the corner" width="49%"> <img src="docs/images/card-compared.png" alt="Card 5, Four methods compared: a table of each method's unit, how it is ordered, and what it is made for" width="49%">
+
+### Vladimir Nabokov: a novel on index cards
+
+Nabokov wrote his novels on index cards, scene by scene in whatever order the pattern allowed, and decided the order last. The vault's `Novel in cards` folder holds a short story kept that way, one scene per card: sort the folder **Manually** to read it in order.
+
+<img src="docs/images/card-nabokov.png" alt="Card 4, Nabokov's novel on cards: a grid of cards with some scenes filled in, in no particular order" width="49%"> <img src="docs/images/card-nabokov-quote.png" alt="A Research card quoting Nabokov's 1967 Paris Review interview: the pattern of the thing precedes the thing" width="49%">
+
 ## Card types
 
 Kaster has four kinds of card. Each lives in its own folder, and you switch a card's type from the editor toolbar.
@@ -41,8 +70,6 @@ Kaster has four kinds of card. Each lives in its own folder, and you switch a ca
 | **Zettel** | One permanent idea, with a Luhmann address such as `21/1a`. | `Zettel/21-1a-Title.md` |
 | **Quick** | Just a title: capture now, develop later, then promote it to a Zettel or Research card. | `Quick/Title.md` |
 | **Bibliography** | One card per source: title, author, year. It shows which Research cards cite it. | `Bibliography/Title.md` |
-
-<img src="docs/images/card-research.png" alt="A printed Research card: the quotation, its source and a response" width="49%"> <img src="docs/images/card-diagram.png" alt="A printed Zettel card with address 1/1a and a Capture → Connect → Preserve diagram" width="49%">
 
 **Luhmann addresses** never change, so a new card can always be filed next to the one it continues:
 
@@ -65,18 +92,18 @@ Write math in `$…$` and `$$…$$`, using Typst syntax (`frac(a, b)`) or LaTeX 
 
 A fenced `typst` code block is drawn straight onto the card as vector graphics. You can use [CeTZ](https://typst.app/universe/package/cetz) for drawings and 3-D, [CeTZ-Plot](https://typst.app/universe/package/cetz-plot) for graphs and charts, and [Fletcher](https://typst.app/universe/package/fletcher) for diagrams. All of them are bundled and work offline.
 
+Every diagram in the example slip box is one of these blocks. This one draws card 1/1a above:
+
 ````markdown
 ```typst
-#cetz.canvas({
-  plot.plot(size: (5.2, 1.5), x-label: [days], y-label: [recall], {
-    plot.add(domain: (0, 10), t => calc.exp(-t / 1.5), label: [no review])
-    plot.add(domain: (0, 10), t => calc.exp(-t / 5), label: [reviewed])
-  })
-})
+#diagram(spacing: (1.8em, 1em), node-stroke: 0.5pt, node-corner-radius: 2pt,
+  node((0,0), [21/1]), node((2,0), [21/2]),
+  node((1,1), [21/1a], stroke: 1pt, fill: luma(235)),
+  edge((0,0), (2,0), "-", stroke: (dash: "dashed")),
+  edge((0,0), (1,1), "->", [continue]),
+  edge((1,1), (2,0), "->"))
 ```
 ````
-
-<img src="docs/images/card-plot.png" alt="A printed card with a plot of the forgetting curve" width="49%"> <img src="docs/images/card-physics.png" alt="A printed card with typeset physics: a partial derivative and a bra-ket integral" width="49%">
 
 ### Connect
 
@@ -88,7 +115,7 @@ A fenced `typst` code block is drawn straight onto the card as vector graphics. 
 - **Index cards** are entry points into a subject and can point to cards anywhere in the box.
 - **Zotero:** add a source from your local Zotero library, from the toolbar or the selection bar.
 
-![The forgetting-curve Research card in Kaster: the plot's Typst code in the editor and the drawn plot in the card preview](docs/images/app-plot.jpg)
+![A Research card in Kaster quoting Nabokov's 1967 Paris Review interview, with the quotation and its linked source in the editor and the typeset card in the preview](docs/images/app-research.jpg)
 
 ### Organize and find
 
@@ -109,7 +136,8 @@ A fenced `typst` code block is drawn straight onto the card as vector graphics. 
 
 - **Students writing a thesis or dissertation.** Keep a Bibliography card per source and a Research card per passage, then lay the printed cards out on a table to find the shape of a chapter.
 - **Researchers and academics** building a long-term body of ideas that outlives any single paper, linked by permanent addresses.
-- **Writers and essayists** collecting themed cards until a book or essay outline appears. Themes and the essay-outline workflow are made for this.
+- **Writers and essayists** collecting themed cards until a book or essay outline appears, as Greene and Holiday do. Themes and theme stacks are made for this.
+- **Novelists** drafting scene by scene, as Nabokov did, and deciding the order last with a folder sorted by hand.
 - **STEM learners and teachers.** Typeset equations, plots and diagrams on cards you can carry, shuffle and review away from a screen.
 - **Obsidian users** who want their vault on paper. Point Kaster at an existing vault and print from it; your Markdown stays compatible.
 
