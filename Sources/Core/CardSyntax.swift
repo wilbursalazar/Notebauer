@@ -93,6 +93,32 @@ enum CardSyntax {
         return (body as NSString).substring(with: match.range(at: 1))
     }
 
+    /// The body without its first #tag, for a card whose theme already prints that tag as its
+    /// header. A line left holding nothing else is removed with its line break; other tags stay.
+    /// `body` has no frontmatter. Code is skipped, as in `firstTag`.
+    static func removingFirstTag(from body: String) -> String {
+        let ns = body as NSString
+        let blanked = blankingCode(body)
+        guard let match = tagPattern.firstMatch(in: blanked, range: NSRange(location: 0, length: ns.length)) else { return body }
+        let line = ns.lineRange(for: match.range)
+        let rest = ns.replacingCharacters(in: match.range, with: "") as NSString
+        let remaining = rest.substring(with: NSRange(location: line.location, length: line.length - match.range.length))
+        if remaining.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // Drop the emptied line; if that leaves two blank lines in a row, drop one of them too.
+            var removal = NSRange(location: line.location, length: line.length - match.range.length)
+            let before = rest.substring(to: removal.location)
+            let after = rest.substring(from: NSMaxRange(removal))
+            if (before.isEmpty || before.hasSuffix("\n\n")) && after.hasPrefix("\n") { removal.length += 1 }
+            return rest.replacingCharacters(in: removal, with: "")
+        }
+        // Inline ("Notes on memory #memory today"): also drop the space it leaves doubled.
+        let location = match.range.location
+        if location > 0, location < rest.length, rest.substring(with: NSRange(location: location - 1, length: 2)) == "  " {
+            return rest.replacingCharacters(in: NSRange(location: location, length: 1), with: "")
+        }
+        return rest as String
+    }
+
     // MARK: Frontmatter
 
     /// A line that opens frontmatter (the card's first line): `---`, then only spaces or tabs.

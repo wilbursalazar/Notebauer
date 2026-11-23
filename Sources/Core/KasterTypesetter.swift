@@ -134,6 +134,10 @@ enum KasterTypesetter {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         let metadata = CardMetadata.parse(normalized)
         var body = stripFrontmatter(normalized)
+        // With Themes on, the first #tag prints as the card's header, so it isn't repeated in the body.
+        let showTheme = themes ?? UserDefaults.standard.bool(forKey: "kasterThemes")
+        let theme = showTheme ? firstTag(in: normalized) : nil
+        if theme != nil { body = CardSyntax.removingFirstTag(from: body) }
         body = body.replacingOccurrences(of: "^\\n+", with: "", options: .regularExpression)
         body = rewriteWikiLinks(body, links: links)
         body = rewriteZoteroLinks(body, links: links)
@@ -142,10 +146,9 @@ enum KasterTypesetter {
         body = rewriteImages(body, base: cardURL?.deletingLastPathComponent(), into: &images)
         body = typstBlocks(body)
         let id = metadata.id ?? cardURL.flatMap { BranchIDs.luhmannFilenameID(for: $0) ?? BranchIDs.filenameID(for: $0) }
-        let showTheme = themes ?? UserDefaults.standard.bool(forKey: "kasterThemes")
         // A habit tracker is laid out as a weekly grid rather than a plain Markdown table.
         let typst = HabitTracker.fromMarkdown(body)?.typstMarkup
-        return TypesetCard(markdown: body, id: id, images: images, theme: showTheme ? firstTag(in: normalized) : nil, typst: typst)
+        return TypesetCard(markdown: body, id: id, images: images, theme: theme, typst: typst)
     }
 
     /// A fenced ```typst block is Typst code drawn on the card (a plot, diagram or drawing):
