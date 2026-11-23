@@ -11,6 +11,15 @@ rm -rf "$APP/Contents/Resources/typst"; mkdir -p "$APP/Contents/Resources/typst"
 cp -R "$ROOT/Resources/Typst/packages" "$APP/Contents/Resources/typst/packages"
 cp "$ROOT/Resources/Typst/NOTICE.md" "$APP/Contents/Resources/typst/NOTICE.md"
 if [ -n "$TYPST_BIN" ]; then
+    # The bundled packages declare the oldest compiler they need (typst.toml "compiler");
+    # an older typst would ship a Kaster whose cards fail to typeset.
+    NEED=$(grep -h '^compiler' "$ROOT"/Resources/Typst/packages/preview/*/*/typst.toml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' \
+        | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+    HAVE=$("$TYPST_BIN" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+    if [ -n "$NEED" ] && [ "$(printf '%s\n%s\n' "$NEED" "$HAVE" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" != "$NEED" ]; then
+        echo "error: $TYPST_BIN is typst $HAVE, but the bundled packages need $NEED or later. Update typst or set KASTER_TYPST." >&2
+        exit 1
+    fi
     cp -L "$TYPST_BIN" "$APP/Contents/Resources/typst/typst"; chmod 755 "$APP/Contents/Resources/typst/typst"
     echo "Bundled $("$TYPST_BIN" --version) ($(lipo -archs "$TYPST_BIN"))"
 else

@@ -427,7 +427,8 @@ final class LinkCompletionTextView: NSTextView {
     }
 
     // List continuation operates on the actual UTF-16 source, including CRLF.
-    // This is intentionally limited to bullet/task lists outside fenced code.
+    // It continues bullet, task and numbered lists ("1." / "1)") outside fenced
+    // code; a numbered item continues with the next number, keeping zero padding.
     static func listNewline(in text: String, selection: NSRange) -> (NSRange, String)? {
         let source = text as NSString
         guard selection.length == 0, selection.location != NSNotFound, selection.location <= source.length else { return nil }
@@ -453,13 +454,20 @@ final class LinkCompletionTextView: NSTextView {
         guard fence == nil else { return nil }
         let contentRange = NSRange(location: line.location, length: contentEnd - line.location)
         let content = source.substring(with: contentRange)
-        let pattern = try! NSRegularExpression(pattern: #"^([ \t]*)([-+*])([ \t]+)(?:\[([ xX])\]([ \t]+|$))?"#)
+        // CommonMark caps an ordered-list number at nine digits.
+        let pattern = try! NSRegularExpression(pattern: #"^([ \t]*)([-+*]|[0-9]{1,9}[.)])([ \t]+)(?:\[([ xX])\]([ \t]+|$))?"#)
         guard let match = pattern.firstMatch(in: content, range: NSRange(location: 0, length: (content as NSString).length)),
               selection.location >= line.location + NSMaxRange(match.range) else { return nil }
         let s = content as NSString
         let remainder = s.substring(from: NSMaxRange(match.range))
         if remainder.trimmingCharacters(in: .whitespaces).isEmpty { return (contentRange, "") }
-        let indent = s.substring(with: match.range(at: 1)), bullet = s.substring(with: match.range(at: 2)), spacing = s.substring(with: match.range(at: 3))
+        let indent = s.substring(with: match.range(at: 1)), spacing = s.substring(with: match.range(at: 3))
+        var bullet = s.substring(with: match.range(at: 2))
+        if let delimiter = bullet.last, delimiter == "." || delimiter == ")" {
+            let digits = bullet.dropLast()
+            let next = String((Int(digits) ?? 0) + 1)
+            bullet = String(repeating: "0", count: max(0, digits.count - next.count)) + next + String(delimiter)
+        }
         let task = match.range(at: 4).location != NSNotFound
         let suffix = task ? "[ ] " : ""
         var newline = NSMaxRange(line) > contentEnd ? source.substring(with: NSRange(location: contentEnd, length: NSMaxRange(line) - contentEnd)) : ""
