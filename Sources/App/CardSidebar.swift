@@ -117,58 +117,66 @@ struct CardSidebar: View {
 
     private var libraryColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
-                    sectionHeader("Library", systemImage: "books.vertical.fill", highlighted: true)
-                    navRow("All Cards", systemImage: "square.stack", count: store.snapshot.cards.count, target: .all)
-                    navRow("Recent", systemImage: "clock", count: recentCards.count, target: .recent)
-                    navRow("Favorites", systemImage: "star", count: favoriteCards.count, target: .favorites)
-                    navRow("Unprinted", systemImage: "printer", count: unprintedCards.count, target: .unprinted)
-                        .help("Cards created or changed since your last print — keep the paper box in step")
-                    actionRow("Search", systemImage: "magnifyingglass", shortcut: "⌘F") { startSearch() }
-                        .keyboardShortcut("f", modifiers: .command)
-                    if let onOpenRegister { actionRow("Keyword Register", systemImage: "character.book.closed", action: onOpenRegister) }
-                    if let onOpenBibliography {
-                        actionRow("Bibliography", systemImage: "text.book.closed", action: onOpenBibliography)
-                            .help("Every source cited in your cards' footnotes, with the cards that cite it")
-                    }
-                    if themesEnabled {
-                        sectionHeading("Themes")
-                            .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
-                        let themes = isCollapsed("Themes") ? [] : store.themes.keys.sorted()
-                        if themes.isEmpty && !isCollapsed("Themes") {
-                            Text("Add a #tag to a card; its first tag is its theme.").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
+            GeometryReader { viewport in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 1) {
+                        sectionHeader("Library", systemImage: "books.vertical.fill", highlighted: true)
+                        navRow("All Cards", systemImage: "square.stack", count: store.snapshot.cards.count, target: .all)
+                        navRow("Recent", systemImage: "clock", count: recentCards.count, target: .recent)
+                        navRow("Favorites", systemImage: "star", count: favoriteCards.count, target: .favorites)
+                        navRow("Unprinted", systemImage: "printer", count: unprintedCards.count, target: .unprinted)
+                            .help("Cards created or changed since your last print — keep the paper box in step")
+                        actionRow("Search", systemImage: "magnifyingglass", shortcut: "⌘F") { startSearch() }
+                            .keyboardShortcut("f", modifiers: .command)
+                        if let onOpenRegister { actionRow("Keyword Register", systemImage: "character.book.closed", action: onOpenRegister) }
+                        if let onOpenBibliography {
+                            actionRow("Bibliography", systemImage: "text.book.closed", action: onOpenBibliography)
+                                .help("Every source cited in your cards' footnotes, with the cards that cite it")
                         }
-                        ForEach(themes, id: \.self) { theme in
-                            navRow("#" + theme, systemImage: "tag", count: store.themes[theme]?.count ?? 0, target: .theme(theme))
+                        if themesEnabled {
+                            sectionHeading("Themes")
+                                .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
+                            let themes = isCollapsed("Themes") ? [] : store.themes.keys.sorted()
+                            if themes.isEmpty && !isCollapsed("Themes") {
+                                Text("Add a #tag to a card; its first tag is its theme.").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
+                            }
+                            ForEach(themes, id: \.self) { theme in
+                                navRow("#" + theme, systemImage: "tag", count: store.themes[theme]?.count ?? 0, target: .theme(theme))
+                            }
+                        }
+                        tagsSection
+                        HStack {
+                            sectionHeading("Folders")
+                            Spacer()
+                            Button { onNewFolderInFinder(selectedFolderPath ?? "") } label: { Image(systemName: "folder.badge.plus").font(.system(size: 11)) }
+                                .buttonStyle(.borderless).help("Open a Finder panel to make or pick a folder" + (selectedFolderPath.map { " inside \(($0 as NSString).lastPathComponent)" } ?? ""))
+                                .disabled(folder.isEmpty)
+                        }
+                        .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
+                        .contentShape(Rectangle())
+                        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                            // Dropping on "Folders" moves a card or folder to the top of the vault.
+                            dropItems(providers, into: "")
+                        }
+                        .help("Drop cards or folders here to move them to the top of your notes folder")
+                        .contextMenu { if !folder.isEmpty { paneFolderMenu } }
+                        if folder.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Choose a folder of Markdown notes, such as an Obsidian vault.")
+                                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                Button("Choose Notes Folder", action: onChooseFolder)
+                            }.padding(.horizontal, 10)
+                        } else if !isCollapsed("Folders") {
+                            ForEach(folderRows) { row in folderRow(row) }
                         }
                     }
-                    tagsSection
-                    HStack {
-                        sectionHeading("Folders")
-                        Spacer()
-                        Button { onNewFolderInFinder(selectedFolderPath ?? "") } label: { Image(systemName: "folder.badge.plus").font(.system(size: 11)) }
-                            .buttonStyle(.borderless).help("Open a Finder panel to make or pick a folder" + (selectedFolderPath.map { " inside \(($0 as NSString).lastPathComponent)" } ?? ""))
-                            .disabled(folder.isEmpty)
-                    }
-                    .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
+                    .padding(.horizontal, 8).padding(.top, 10)
+                    // Fill the pane so a right-click on its empty space reaches this menu.
+                    // Rows with their own menu (folders, tags) keep theirs.
+                    .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
                     .contentShape(Rectangle())
-                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-                        // Dropping on "Folders" moves a card or folder to the top of the vault.
-                        dropItems(providers, into: "")
-                    }
-                    .help("Drop cards or folders here to move them to the top of your notes folder")
-                    if folder.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Choose a folder of Markdown notes, such as an Obsidian vault.")
-                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                            Button("Choose Notes Folder", action: onChooseFolder)
-                        }.padding(.horizontal, 10)
-                    } else if !isCollapsed("Folders") {
-                        ForEach(folderRows) { row in folderRow(row) }
-                    }
+                    .contextMenu { if !folder.isEmpty { paneFolderMenu } }
                 }
-                .padding(.horizontal, 8).padding(.top, 10)
             }
             Divider()
             HStack(spacing: 14) {
@@ -179,6 +187,14 @@ struct CardSidebar: View {
             }
             .buttonStyle(.borderless).foregroundStyle(.secondary)
             .padding(.horizontal, 14).padding(.vertical, 9)
+        }
+    }
+
+    /// Right-click on the library pane's empty space or the Folders heading.
+    @ViewBuilder private var paneFolderMenu: some View {
+        Button { onNewFolder("") } label: { Label("New Folder…", systemImage: "folder.badge.plus") }
+        if let path = selectedFolderPath {
+            Button { onNewFolder(path) } label: { Label("New Folder Inside \((path as NSString).lastPathComponent)…", systemImage: "folder.badge.plus") }
         }
     }
 
