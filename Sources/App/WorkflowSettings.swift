@@ -20,6 +20,8 @@ struct WorkflowSettings: View {
     @AppStorage("timestampIncludeTime") private var timestampIncludeTime = true
     @AppStorage("kasterTypesetEngine") private var typesetEngine = TypesetEngine.typst.rawValue
     @AppStorage("kasterThemes") private var themesEnabled = false
+    @AppStorage("kasterLinkNumbers") private var linkNumbersOn = true
+    @AppStorage("kasterThemeCorner") private var themeCorner = "left"
     @AppStorage("kasterArtifactFolder.habits") private var habitsFolder = ""
     @AppStorage("kasterArtifactFolder.todos") private var todosFolder = ""
     @AppStorage("kasterArtifactFolder.debates") private var debatesFolder = ""
@@ -116,9 +118,19 @@ struct WorkflowSettings: View {
                 Text("The bar that appears over selected text. Every format here prints on cards: superscript, subscript, small caps and underline use Typst (the default engine).")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            Section("Links") {
+                Toggle("Print card numbers after links", isOn: $linkNumbersOn)
+                Text("A link to a numbered card prints its number after the link text, as in “Fixed addresses (1/1)”. The number is read from the linked card, so renumbering updates every link.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Section("Themes") {
                 Toggle("Themes", isOn: $themesEnabled)
-                Text("Each card's first #tag becomes its theme: printed in the card's top-left corner, with a Themes list in the sidebar to gather, reorder and print a theme's cards.")
+                Picker("Theme corner", selection: $themeCorner) {
+                    Text("Top left").tag("left")
+                    Text("Top right, with the number").tag("right")
+                }
+                .disabled(!themesEnabled)
+                Text("Each card's first #tag becomes its theme, printed in the chosen corner, with a Themes list in the sidebar to gather, reorder and print a theme's cards.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

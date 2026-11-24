@@ -30,6 +30,8 @@ extension ContentView {
         storedIDMode = mode.idMode.rawValue
         newCardFolder = nil
         var draft = KasterFrontmatter.ensuringUID(in: mode.template)
+        // A new card starts in the orientation last chosen, then keeps its own.
+        if let oriented = KasterFrontmatter.setting("orientation", to: lastPortrait ? "portrait" : "landscape", in: draft) { draft = oriented }
         if mode == .zettel {
             let existing = knownIDs(for: nil)
             let id = LuhmannIDs.nextTopLevel(existing: existing)

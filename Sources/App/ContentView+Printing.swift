@@ -12,7 +12,35 @@ extension ContentView {
             .map(\.url)
     }
 
-    /// Typesets the cards as one job (one card per page) and opens a single print dialog.
+    /// The orientation of the card being previewed: its own `orientation:` line, else the last
+    /// one chosen. Habit trackers and other artifacts follow the last choice.
+    var portrait: Bool {
+        if let linked = activeLinkedTab { return Self.isPortrait(linked.content, fallback: lastPortrait) }
+        guard cardMode == "markdown" else { return lastPortrait }
+        return Self.isPortrait(text, fallback: lastPortrait)
+    }
+
+    /// Choosing an orientation stores it in the card (so it stays per card) and remembers it
+    /// as the starting orientation for new cards.
+    func setPortrait(_ value: Bool) {
+        lastPortrait = value
+        let word = value ? "portrait" : "landscape"
+        if let id = activeLinkedTab?.id, let index = linkedTabs.firstIndex(where: { $0.id == id }) {
+            if let updated = KasterFrontmatter.setting("orientation", to: word, in: linkedTabs[index].content) { linkedTabs[index].content = updated }
+            return
+        }
+        guard cardMode == "markdown", let updated = KasterFrontmatter.setting("orientation", to: word, in: text), updated != text else { return }
+        text = updated
+    }
+
+    /// A card's own orientation (`orientation:` in its frontmatter), else the last one chosen.
+    static func isPortrait(_ content: String, fallback: Bool) -> Bool {
+        guard let value = KasterFrontmatter.value("orientation", in: content)?.lowercased() else { return fallback }
+        return value == "portrait"
+    }
+
+    /// Prints the cards, each in its own orientation. A print job has one paper orientation,
+    /// so a mixed batch prints as two jobs: landscape cards, then portrait cards.
     func printBatch(_ urls: [URL], label: String) {
         guard !urls.isEmpty else {
             let alert = NSAlert(); alert.messageText = "No cards to print"
@@ -20,14 +48,34 @@ extension ContentView {
             alert.runModal(); return
         }
         guard flushExistingDraft() else { return }
+        var landscape: [URL] = [], portraitCards: [URL] = []
+        for url in urls {
+            let content = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            if Self.isPortrait(content, fallback: lastPortrait) { portraitCards.append(url) } else { landscape.append(url) }
+        }
+        let groups = [(landscape, false), (portraitCards, true)].filter { !$0.0.isEmpty }
+        var printed = 0
+        for (group, isPortrait) in groups {
+            guard let count = printGroup(group, portrait: isPortrait) else { break }
+            printed += count
+        }
+        if printed > 0 {
+            let jobs = groups.count > 1 ? " in two jobs (landscape, then portrait)" : ""
+            status = "Printed \(printed) \(printed == 1 ? "card" : "cards")\(label.isEmpty ? "" : " " + label)\(jobs)."
+        }
+    }
+
+    /// Typesets cards of one orientation as one job (one card per page) and prints it.
+    /// Returns how many were printed, or nil if the job was cancelled or failed.
+    private func printGroup(_ urls: [URL], portrait: Bool) -> Int? {
         var cards: [TypesetCard] = []
         var unreadable: [String] = []
         for url in urls {
             if let content = try? String(contentsOf: url, encoding: .utf8) {
-                cards.append(KasterTypesetter.prepare(content, cardURL: url, links: false))
+                cards.append(KasterTypesetter.prepare(content, cardURL: url, links: false, linkNumbers: library.index.linkNumbers))
             } else { unreadable.append(url.lastPathComponent) }
         }
-        guard !cards.isEmpty else { status = "Could not read those cards."; return }
+        guard !cards.isEmpty else { status = "Could not read those cards."; return nil }
         status = "Typesetting \(cards.count) cards…"
         let layout = TypesetLayout.card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid)
         var data: Data?
@@ -39,7 +87,7 @@ extension ContentView {
                 alert.messageText = "Some cards couldn't be typeset"
                 alert.informativeText = "\(failure.localizedDescription)\n\nPrint the batch with the basic renderer instead?"
                 alert.addButton(withTitle: "Use Basic Renderer"); alert.addButton(withTitle: "Cancel")
-                guard alert.runModal() == .alertFirstButtonReturn else { status = "Batch print cancelled."; return }
+                guard alert.runModal() == .alertFirstButtonReturn else { status = "Batch print cancelled."; return nil }
             }
         }
         if data == nil {
@@ -52,12 +100,10 @@ extension ContentView {
             }
             data = merged.dataRepresentation()
         }
-        guard let data else { status = "Could not prepare cards."; return }
-        if runPrint(data) {
-            status = "Printed \(cards.count) \(cards.count == 1 ? "card" : "cards")\(label.isEmpty ? "" : " " + label)." + (unreadable.isEmpty ? "" : " Skipped \(unreadable.count) unreadable file(s).")
-        } else {
-            status = "Batch print cancelled."
-        }
+        guard let data else { status = "Could not prepare cards."; return nil }
+        guard runPrint(data, portrait: portrait) else { status = "Batch print cancelled."; return nil }
+        if !unreadable.isEmpty { status = "Skipped \(unreadable.count) unreadable file(s)." }
+        return cards.count
     }
 
     // Printing is Kaster's core loop; cards autosave, so Print is the one prominent action.
@@ -97,7 +143,8 @@ extension ContentView {
     }
 
     @discardableResult
-    func runPrint(_ data: Data) -> Bool {
+    func runPrint(_ data: Data, portrait: Bool? = nil) -> Bool {
+        let portrait = portrait ?? self.portrait
         guard let pdf = PDFDocument(data: data) else { status = "Could not prepare cards."; return false }
         let info = NSPrintInfo.shared.copy() as! NSPrintInfo
         info.paperSize = NSSize(width: 216, height: 360)

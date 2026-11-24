@@ -177,7 +177,7 @@ final class LinkCompletionTextView: NSTextView {
                 let key = value.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces).lowercased()
                 let raw = value.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
                 hasMapping = true
-                hasCardifyMarker = hasCardifyMarker || key == "card_id" || key == "cardify_index" || key == "uid" || key == "order"
+                hasCardifyMarker = hasCardifyMarker || key == "card_id" || key == "cardify_index" || key == "uid" || key == "order" || key == "orientation"
                 allowsNested = raw.isEmpty || raw.hasPrefix("#") || raw == "|" || raw == "|-" || raw == "|+" || raw == ">" || raw == ">-" || raw == ">+"
             }
             at = NSMaxRange(line)

@@ -81,6 +81,41 @@ import Foundation
   let average = Date().timeIntervalSince(start) / 5 * 1000
   print(String(format: "Typst card render: %.0f ms average", average))
   precondition(average < 150, "Card render should stay under 150 ms, took \(average) ms")
+  // Card numbers after links: read from the linked card, so renumbering updates every link.
+  func libraryCard(_ path: String, _ id: String?) -> LibraryCard {
+    LibraryCard(url: URL(fileURLWithPath: "/vault/\(path).md"), path: path, title: (path as NSString).lastPathComponent, cardID: id, content: "")
+  }
+  let library = LibraryIndex(snapshot: LibrarySnapshot(cards: [
+    libraryCard("Zettel/1-1-Fixed addresses", "1/1"),
+    libraryCard("Quick/Loose idea", nil),
+    libraryCard("Zettel/2-Twin", "2"), libraryCard("Archive/2-Twin", "7"),
+  ], outgoing: [:], incoming: [:], unreadable: 0), root: nil)
+  let numbers = library.linkNumbers
+  precondition(KasterTypesetter.linkNumber(for: "1-1-Fixed addresses", in: numbers) == "1/1", "A unique file name finds its number")
+  precondition(KasterTypesetter.linkNumber(for: "Zettel/1-1-Fixed addresses#Heading", in: numbers) == "1/1", "A path (with a heading) finds its number")
+  precondition(KasterTypesetter.linkNumber(for: "2-Twin", in: numbers) == nil, "An ambiguous name prints no number")
+  precondition(KasterTypesetter.linkNumber(for: "Loose idea", in: numbers) == nil && KasterTypesetter.linkNumber(for: "Missing", in: numbers) == nil)
+  let linked = "See [[1-1-Fixed addresses|Fixed addresses]], [[1-1-Fixed addresses|Fixed addresses (1/1)]], [[Loose idea]] and [[Missing]]."
+  let numbered = KasterTypesetter.prepare(linked, links: true, linkNumbers: numbers).markdown
+  precondition(numbered.components(separatedBy: "<kn>(1/1)</kn>").count == 2, "Only the plain link gets a number: \(numbered)")
+  precondition(numbered.contains("](cardify-preview://wiki/") && numbered.contains(") <kn>(1/1)</kn>"), "The link stays clickable; the number follows it")
+  guard case .success(let numberedPDF) = KasterTypesetter.render([KasterTypesetter.prepare(linked, links: false, linkNumbers: numbers)],
+                                                                 layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst),
+        let numberedText = PDFDocument(data: numberedPDF)?.page(at: 0)?.string else { fatalError("Numbered link render failed") }
+  precondition(numberedText.contains("Fixed addresses (1/1)") && !numberedText.contains("<kn>"), "Printed: \(numberedText)")
+  UserDefaults.standard.set(false, forKey: "kasterLinkNumbers")
+  precondition(!KasterTypesetter.prepare(linked, links: false, linkNumbers: numbers).markdown.contains("<kn>"), "The setting switches numbers off")
+  UserDefaults.standard.removeObject(forKey: "kasterLinkNumbers")
+
+  // Theme corner: top right shares the corner with the card number.
+  UserDefaults.standard.set("right", forKey: "kasterThemeCorner")
+  let cornered = KasterTypesetter.prepare("---\ncard_id: 21/3a\n---\n# Observe\n\n#strategy Watch first.", links: false, themes: true)
+  UserDefaults.standard.removeObject(forKey: "kasterThemeCorner")
+  precondition(cornered.themeRight && cornered.theme == "strategy")
+  guard case .success(let corneredPDF) = KasterTypesetter.render([cornered], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst),
+        let corneredText = PDFDocument(data: corneredPDF)?.page(at: 0)?.string else { fatalError("Theme-corner render failed") }
+  precondition(corneredText.contains("STRATEGY") && corneredText.contains("21/3a"), "Theme and number share the corner: \(corneredText)")
+
   print("Typst typesetting: tables, math, links, tasks, IDs, sizes, batches passed")
  }
 }

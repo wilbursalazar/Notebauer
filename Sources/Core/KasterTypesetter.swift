@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import PDFKit
+import Quartz
 
 // Kaster typesets cards with Typst (bundled) or, optionally, LaTeX via Pandoc + XeLaTeX.
 // Cards stay Markdown on disk: tables are GitHub-style pipes, math is $LaTeX$ / $$LaTeX$$.
@@ -57,6 +58,8 @@ struct TypesetCard: Equatable {
     var id: String?
     var images: [String: URL] // name inside the job folder -> source file
     var theme: String? = nil  // Holiday–Greene theme (first #tag) when Themes is on
+    /// Settings → Cards → Theme corner: print the theme top-right, sharing the corner with the number.
+    var themeRight: Bool = false
     var typst: String? = nil  // Typst markup laid out by Kaster (habit trackers) instead of Markdown
     /// The card holds ```typst blocks (drawings, plots, diagrams), so the graphics packages load.
     var graphics: Bool { markdown.contains("<!--raw-typst") }
@@ -130,7 +133,9 @@ enum KasterTypesetter {
     /// The first #tag in the card body — its Holiday–Greene theme.
     static func firstTag(in text: String) -> String? { CardSyntax.firstTag(in: text) }
 
-    static func prepare(_ text: String, cardURL: URL? = nil, links: Bool, themes: Bool? = nil) -> TypesetCard {
+    /// `linkNumbers` (from `LibraryIndex.linkNumbers`) prints each linked card's number after the
+    /// link when "Print card numbers after links" is on; nil leaves links as they are.
+    static func prepare(_ text: String, cardURL: URL? = nil, links: Bool, themes: Bool? = nil, linkNumbers: [String: String]? = nil) -> TypesetCard {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         let metadata = CardMetadata.parse(normalized)
         var body = stripFrontmatter(normalized)
@@ -139,7 +144,7 @@ enum KasterTypesetter {
         let theme = showTheme ? firstTag(in: normalized) : nil
         if theme != nil { body = CardSyntax.removingFirstTag(from: body) }
         body = body.replacingOccurrences(of: "^\\n+", with: "", options: .regularExpression)
-        body = rewriteWikiLinks(body, links: links)
+        body = rewriteWikiLinks(body, links: links, numbers: linkNumbersEnabled ? linkNumbers : nil)
         body = rewriteZoteroLinks(body, links: links)
         body = body.replacingOccurrences(of: "==(?=\\S)([^=\\n]+?)(?<=\\S)==", with: "<mark>$1</mark>", options: .regularExpression)
         var images: [String: URL] = [:]
@@ -148,7 +153,8 @@ enum KasterTypesetter {
         let id = metadata.id ?? cardURL.flatMap { BranchIDs.luhmannFilenameID(for: $0) ?? BranchIDs.filenameID(for: $0) }
         // A habit tracker is laid out as a weekly grid rather than a plain Markdown table.
         let typst = HabitTracker.fromMarkdown(body)?.typstMarkup
-        return TypesetCard(markdown: body, id: id, images: images, theme: theme, typst: typst)
+        return TypesetCard(markdown: body, id: id, images: images, theme: theme,
+                           themeRight: UserDefaults.standard.string(forKey: "kasterThemeCorner") == "right", typst: typst)
     }
 
     /// A fenced ```typst block is Typst code drawn on the card (a plot, diagram or drawing):
@@ -178,7 +184,20 @@ enum KasterTypesetter {
         return text
     }
 
-    static func rewriteWikiLinks(_ text: String, links: Bool) -> String {
+    /// The Luhmann number of the card a [[link]] points to, from `LibraryIndex.linkNumbers`:
+    /// an exact path, or a file name only one card has. Nil for unnumbered or missing cards.
+    static func linkNumber(for destination: String, in numbers: [String: String]) -> String? {
+        var target = String(destination.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0]).trimmingCharacters(in: .whitespaces)
+        if target.lowercased().hasSuffix(".md") { target = String(target.dropLast(3)) }
+        let lowered = target.lowercased()
+        if let id = numbers["path:" + lowered] { return id }
+        return target.contains("/") ? nil : numbers["name:" + lowered]
+    }
+
+    /// Whether "Print card numbers after links" is on (Settings; on unless switched off).
+    static var linkNumbersEnabled: Bool { UserDefaults.standard.object(forKey: "kasterLinkNumbers") as? Bool ?? true }
+
+    static func rewriteWikiLinks(_ text: String, links: Bool, numbers: [String: String]? = nil) -> String {
         let ns = text as NSString
         var result = ""
         var last = 0
@@ -191,6 +210,12 @@ enum KasterTypesetter {
                 result += "[\(escaped)](\(action.absoluteString))"
             } else {
                 result += escaped
+            }
+            // "Fixed addresses (1/1)": the linked card's number, in a lighter black, unless the
+            // link text already shows it. The number follows the link, so the link stays clickable.
+            if let numbers, let id = linkNumber(for: target.destination, in: numbers),
+               !target.label.localizedCaseInsensitiveContains(id) {
+                result += " <kn>(\(id))</kn>"
             }
             last = NSMaxRange(link.range)
         }
@@ -291,6 +316,22 @@ enum KasterTypesetter {
     #import "@preview/cetz-plot:0.1.4": plot, chart
     #import "@preview/fletcher:0.6.0" as fletcher: diagram, node, edge
     """
+    /// Black only: plots default to black and grays with dashes (kplot.typ wraps cetz-plot's plot).
+    static let blackGraphicsImports = """
+    #import "@preview/cetz:0.5.2"
+    #import "kplot.typ" as plot
+    #import "@preview/cetz-plot:0.1.4": chart
+    #import "@preview/fletcher:0.6.0" as fletcher: diagram, node, edge
+    """
+    /// cetz-plot's plot module, re-exported with a gray, dashed default style for Black only.
+    static let blackPlotModule = """
+    #import "@preview/cetz-plot:0.1.4": plot as base
+    #import base: *
+    #let kgrays = (luma(0%), luma(38%), luma(58%), luma(72%))
+    #let kdashes = ("solid", "dashed", "dotted", "dash-dotted")
+    #let kstyle(i) = (stroke: (paint: kgrays.at(calc.rem(i, 4)), dash: kdashes.at(calc.rem(i, 4)), thickness: 0.8pt), fill: kgrays.at(calc.rem(i, 4)).lighten(70%))
+    #let plot(..args) = base.plot(plot-style: kstyle, mark-style: kstyle, ..args)
+    """
     static func typstSource(cardCount: Int, layout: TypesetLayout, color: PrintColor = .black, flow: TextFlow = .stored, graphics: Bool = false) -> String {
         let page: String
         let size: Double
@@ -310,7 +351,7 @@ enum KasterTypesetter {
         #import "\(cmarker)"
         #import "\(mitex)": mitex
         #import "@preview/physica:0.9.8"
-        \(graphics ? graphicsImports : "")
+        \(graphics ? (color == .black ? blackGraphicsImports : graphicsImports) : "")
         // Physica's notation in math, except names that would change standard Typst math (div is ÷).
         #let kphysics = { let d = dictionary(physica); for name in ("div", "Re", "Im", "TT") { let _ = d.remove(name) }; d }
         #let kscope = kphysics + (image: (source, ..args) => image(source, ..args))\(graphics ? " + (cetz: cetz, plot: plot, chart: chart, fletcher: fletcher, diagram: diagram, node: node, edge: edge)" : "")
@@ -347,8 +388,17 @@ enum KasterTypesetter {
           let meta = ids.at(index)
           let id = meta.at("id", default: none)
           let theme = meta.at("theme", default: none)
-          if id != none { place(top + right, dy: -14pt, text(size: 6.5pt, fill: cmyk(0%, 0%, 0%, 85%), id)) }
-          if theme != none { place(top + left, dy: -14.5pt, text(size: 7pt, weight: "bold", tracking: 0.06em, fill: ink, upper(theme))) }
+          let theme-right = meta.at("themeRight", default: false)
+          if theme != none and theme-right {
+            // "STRATEGY · 21/1": the theme shares the top-right corner with the card number.
+            place(top + right, dy: -14.5pt, {
+              text(size: 7pt, weight: "bold", tracking: 0.06em, fill: ink, upper(theme))
+              if id != none { text(size: 6.5pt, fill: cmyk(0%, 0%, 0%, 85%), [ · #id]) }
+            })
+          } else {
+            if id != none { place(top + right, dy: -14pt, text(size: 6.5pt, fill: cmyk(0%, 0%, 0%, 85%), id)) }
+            if theme != none { place(top + left, dy: -14.5pt, text(size: 7pt, weight: "bold", tracking: 0.06em, fill: ink, upper(theme))) }
+          }
           if meta.at("typst", default: false) {
             eval(read("card-" + str(index) + ".typ"), mode: "markup", scope: (ink: ink, kcheck: kcheck))
           } else { cmarker.render(
@@ -358,7 +408,7 @@ enum KasterTypesetter {
             set-document-title: false,
             label-prefix: "c" + str(index) + "-",
             task-list-marker: checked => kcheck(checked),
-            html: (u: (attrs, body) => underline(body), mark: (attrs, body) => highlight(fill: marker, body), sc: (attrs, body) => smallcaps(body)),
+            html: (u: (attrs, body) => underline(body), mark: (attrs, body) => highlight(fill: marker, body), sc: (attrs, body) => smallcaps(body), kn: (attrs, body) => text(fill: cmyk(0%, 0%, 0%, 55%), body)),
             scope: kscope,
           ) }
         }
@@ -380,10 +430,12 @@ enum KasterTypesetter {
                 if let typst = card.typst { try typst.write(to: job.appendingPathComponent("card-\(index).typ"), atomically: true, encoding: .utf8) }
             }
             let ids = try JSONSerialization.data(withJSONObject: cards.map { card -> [String: Any] in
-                ["id": card.id.map { $0 as Any } ?? NSNull(), "theme": card.theme.map { $0 as Any } ?? NSNull(), "typst": card.typst != nil]
+                ["id": card.id.map { $0 as Any } ?? NSNull(), "theme": card.theme.map { $0 as Any } ?? NSNull(), "themeRight": card.themeRight, "typst": card.typst != nil]
             })
             try ids.write(to: job.appendingPathComponent("ids.json"))
-            try typstSource(cardCount: cards.count, layout: layout, color: color, graphics: cards.contains { $0.graphics }).write(to: job.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
+            let graphics = cards.contains { $0.graphics }
+            if graphics && color == .black { try blackPlotModule.write(to: job.appendingPathComponent("kplot.typ"), atomically: true, encoding: .utf8) }
+            try typstSource(cardCount: cards.count, layout: layout, color: color, graphics: graphics).write(to: job.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
         } catch {
             return .failure(.failed("Could not prepare the card: \(error.localizedDescription)"))
         }
@@ -392,8 +444,45 @@ enum KasterTypesetter {
                                  "--package-path", packages.path, "--package-cache-path", packages.path,
                                  // Kaster's fonts are built into Typst; skipping the system font scan is ~3× faster.
                                  "--ignore-system-fonts", "--diagnostic-format", "short"], in: job, environment: [:])
-        if let data = try? Data(contentsOf: output), result.status == 0 { return .success(data) }
+        if let data = try? Data(contentsOf: output), result.status == 0 {
+            // Black only never uses color ink: drawings may still name colors, so turn them gray.
+            if color == .black && cards.contains(where: { $0.graphics }), let gray = grayscalePDF(data) { return .success(gray) }
+            return .success(data)
+        }
         return .failure(.failed(cleanTypstMessage(result.output, cardCount: cards.count)))
+    }
+
+    /// Redraws a PDF through macOS's Gray Tone filter (vector, not rasterized), then copies the
+    /// link annotations back so preview links stay clickable. Nil if the filter isn't available.
+    static func grayscalePDF(_ data: Data) -> Data? {
+        guard let filter = QuartzFilter(url: URL(fileURLWithPath: "/System/Library/Filters/Gray Tone.qfilter")),
+              let provider = CGDataProvider(data: data as CFData), let source = CGPDFDocument(provider), source.numberOfPages > 0 else { return nil }
+        let output = NSMutableData()
+        guard let consumer = CGDataConsumer(data: output as CFMutableData) else { return nil }
+        var box = source.page(at: 1)?.getBoxRect(.mediaBox) ?? .zero
+        guard let context = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
+        filter.apply(to: context)
+        for number in 1...source.numberOfPages {
+            guard let page = source.page(at: number) else { continue }
+            var media = page.getBoxRect(.mediaBox)
+            let info = [kCGPDFContextMediaBox as String: Data(bytes: &media, count: MemoryLayout<CGRect>.size)] as CFDictionary
+            context.beginPDFPage(info)
+            context.drawPDFPage(page)
+            context.endPDFPage()
+        }
+        filter.remove(from: context)
+        context.closePDF()
+        guard let original = PDFDocument(data: data), let gray = PDFDocument(data: output as Data), gray.pageCount == original.pageCount else { return nil }
+        for index in 0..<original.pageCount {
+            guard let from = original.page(at: index), let to = gray.page(at: index) else { continue }
+            for annotation in from.annotations {
+                guard let action = annotation.action as? PDFActionURL, let url = action.url else { continue }
+                let link = PDFAnnotation(bounds: annotation.bounds, forType: .link, withProperties: nil)
+                link.action = PDFActionURL(url: url)
+                to.addAnnotation(link)
+            }
+        }
+        return gray.dataRepresentation()
     }
 
     static func cleanTypstMessage(_ raw: String, cardCount: Int) -> String {
@@ -546,6 +635,18 @@ final class TypesetPreview: ObservableObject {
         var themes: Bool = false
         /// Justification and hyphenation (Settings): the preview re-typesets when they change.
         var flow: TextFlow = .stored
+        /// Linked cards' numbers; compared by library generation, so typing never compares the table.
+        var linkNumbers: LinkNumberTable = .none
+        var showLinkNumbers: Bool = true
+        var themeRight: Bool = false
+    }
+
+    /// The library's link-number table, tagged with the library generation it came from.
+    struct LinkNumberTable: Equatable {
+        let generation: Int
+        let table: [String: String]
+        static let none = LinkNumberTable(generation: -1, table: [:])
+        static func == (a: Self, b: Self) -> Bool { a.generation == b.generation }
     }
 
     @Published private(set) var cardPDF: Data?
@@ -595,7 +696,8 @@ final class TypesetPreview: ObservableObject {
         busy = true
         let renderStart = Date()
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
-            let card = KasterTypesetter.prepare(request.text, cardURL: request.cardURL, links: true, themes: request.themes)
+            let card = KasterTypesetter.prepare(request.text, cardURL: request.cardURL, links: true, themes: request.themes,
+                                                linkNumbers: request.showLinkNumbers ? request.linkNumbers.table : nil)
             // Card and document typeset in parallel.
             var cardResult: Result<Data, TypesetError> = .failure(.failed(""))
             var documentResult: Result<Data, TypesetError>?

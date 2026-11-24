@@ -63,7 +63,9 @@ struct LinkedCardTab: Identifiable {
 
 struct ContentView: View {
     @AppStorage("draft") var text = "# Example Title\n\nMain content area for notes.\n- Keep it concise, or continue onto another card.\n- Use Markdown for Obsidian.\n\nSource: Book Title, p. 42\n\nTags: #quicknote #important"
-    @AppStorage("portrait") var portrait = false
+    /// The orientation last chosen; a new card starts with it. Each card then keeps its own,
+    /// as `orientation: portrait|landscape` in its frontmatter (see `portrait`).
+    @AppStorage("portrait") var lastPortrait = false
     @AppStorage("fontSize") var fontSize = 9.0
     @AppStorage("dotGrid") var dotGrid = false
     // Read so the preview re-typesets when justification or hyphenation changes.
@@ -97,6 +99,9 @@ struct ContentView: View {
     @AppStorage("kasterLastMode") var lastMode = KasterMode.zettel.rawValue
     @AppStorage("kasterPrintMode") var printMode = PrintColor.black.rawValue
     @AppStorage("kasterThemes") var themesEnabled = false
+    /// "Print card numbers after links" (Settings → Cards); on by default.
+    @AppStorage("kasterLinkNumbers") var linkNumbersOn = true
+    @AppStorage("kasterThemeCorner") var themeCorner = "left"
     @AppStorage(AppearancePreference.accentKey) var accentHex = ""
     @AppStorage("kasterArtifactFolder.habits") var habitsFolder = ""
     @AppStorage("kasterArtifactFolder.todos") var todosFolder = ""
@@ -261,8 +266,8 @@ struct ContentView: View {
                     Button("Open Markdown…", action: openFile)
                     Button("Research Clipper…") { research = ResearchClip() }
                     Button("Mark as Index Card") { markIndexCard() }.disabled(cardMode != "markdown")
-                    Button("Keyword Register…") { showRegister = true }.disabled(vaultRoot == nil)
-                    Button("Add This Card to Register…") { if let url = fileURL { addToRegister(url) } }.disabled(fileURL == nil || cardMode != "markdown")
+                    Button("Index…") { showRegister = true }.disabled(vaultRoot == nil)
+                    Button("Add This Card to Index…") { if let url = fileURL { addToIndex(url) } }.disabled(fileURL == nil || cardMode != "markdown")
                     Button("New Linked Idea from Current…") { ideaFromCurrent() }.disabled(cardMode != "markdown")
                     Button("Save As…") { _ = saveMarkdown(saveAs: true) }
                     Divider()
@@ -315,7 +320,7 @@ struct ContentView: View {
                                 onNewFolder: createFolder, onRenameFolder: renameFolder,
                                 onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
                                 onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
-                                onAddToRegister: { url in addToRegister(url) },
+                                onAddToRegister: { url in addToIndex(url) },
                                 showLibrary: showLibraryPane, showList: showNotesSidebar)
                 }
                 WorkspaceSplitView(arrangement: WorkspaceArrangement.stored(storedWorkspaceArrangement), editor: {
@@ -502,7 +507,7 @@ struct ContentView: View {
                                     onPrintCard: printCards) {
                     VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        Picker("Orientation", selection: $portrait) {
+                        Picker("Orientation", selection: Binding(get: { portrait }, set: { setPortrait($0) })) {
                             Text("Landscape · 5 × 3").tag(false)
                             Text("Portrait · 3 × 5").tag(true)
                         }.labelsHidden().frame(maxWidth: 190)
@@ -635,20 +640,12 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showRegister) {
-            KeywordRegisterView(entries: registerEntries, indexCardsToImport: indexCardsNotInRegister,
-                                state: { RegisterService.state(of: $0, index: library.index) },
-                                cards: library.index.cards,
-                                onOpen: { url in _ = loadFile(url) },
-                                onRemove: { link, keyword in updateRegister { KeywordRegister.removing(link, from: keyword, in: $0) } },
-                                onChoose: { card, link, keyword in
-                                    guard let register else { return }
-                                    if applyRegisterUpdate(register.choose(card, for: link, in: keyword, index: library.index, openWithUnsavedEdits: registerHasUnsavedEdits)) {
-                                        status = "“\(keyword)” now points to \(card.title)."
-                                    }
-                                },
-                                onImportIndexCards: importIndexCardsToRegister,
-                                onPrint: printRegister,
-                                onOpenFile: { if let root = vaultRoot { ensureRegisterFile(root); _ = loadFile(KeywordRegister.url(in: root)) } })
+            IndexView(subjects: indexSubjects, index: library.index, conversion: registerConversion,
+                      onOpen: { url in _ = loadFile(url) },
+                      onNewSubject: newIndexSubject,
+                      onPrint: printIndex,
+                      onPrintSubject: { printBatch([$0.url], label: "") },
+                      onConvert: convertRegister)
         }
         .sheet(isPresented: $showZotero) {
             ZoteroPicker { pick in insertFootnoteCitation(pick) }

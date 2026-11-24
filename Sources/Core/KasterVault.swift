@@ -582,6 +582,9 @@ struct LibraryIndex {
     static func tags(in text: String) -> [String] { CardSyntax.tags(in: text) }
     /// Luhmann-numbered cards in sequence order (Promote → Branch From…).
     let zettels: [LibraryCard]
+    /// Luhmann numbers by link target, for printing "(1/1)" after links: keys are
+    /// "path:<lowercased path>" and, when only one card has that file name, "name:<lowercased name>".
+    let linkNumbers: [String: String]
 
     static let empty = LibraryIndex(snapshot: LibrarySnapshot(cards: [], outgoing: [:], incoming: [:], unreadable: 0), root: nil)
 
@@ -631,6 +634,15 @@ struct LibraryIndex {
         zettels = snapshot.cards.filter { $0.cardID.map(LuhmannIDs.isLuhmann) ?? false }
             .sorted { ($0.cardID ?? "").localizedStandardCompare($1.cardID ?? "") == .orderedAscending }
         self.byMode = byMode.mapValues { $0.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
+        var numbers: [String: String] = [:], nameCounts: [String: Int] = [:]
+        for card in snapshot.cards { nameCounts[(card.path as NSString).lastPathComponent.lowercased(), default: 0] += 1 }
+        for card in snapshot.cards {
+            guard let id = card.cardID, LuhmannIDs.isLuhmann(id) else { continue }
+            numbers["path:" + card.path.lowercased()] = id
+            let name = (card.path as NSString).lastPathComponent.lowercased()
+            if nameCounts[name] == 1 { numbers["name:" + name] = id }
+        }
+        linkNumbers = numbers
     }
 
     func card(for url: URL?) -> LibraryCard? {

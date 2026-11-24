@@ -111,27 +111,15 @@ extension ContentView {
         }
     }
 
-    /// On an index card: the register keywords that lead here (Luhmann's way into a strand).
+    /// On an index card: it's a subject in the Index, with how many cards it leads to.
     @ViewBuilder var indexCardKeywords: some View {
         if cardMode == "markdown" && !showDebate && IndexCardMetadata.isIndex(text) {
-            let card = fileURL.flatMap { library.card(for: $0) }
-            let registerText = library.index.card(path: "Register")?.content ?? ""
-            let keywords = card.map { RegisterService.keywords(pointingTo: $0, in: KeywordRegister.entries(in: registerText), index: library.index) } ?? []
+            let count = KasterIndex.entries(in: text).count
             HStack(spacing: 6) {
-                Label("Index card", systemImage: "list.bullet.rectangle").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                if keywords.isEmpty {
-                    Text("No register keyword leads here yet.").font(.system(size: 11)).foregroundStyle(.secondary)
-                } else {
-                    Text("Register:").font(.system(size: 11)).foregroundStyle(.secondary)
-                    ForEach(keywords, id: \.self) { keyword in
-                        Button { showRegister = true } label: {
-                            Text(keyword).font(.system(size: 11)).padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Color.accentColor.opacity(0.12), in: Capsule())
-                        }.buttonStyle(.plain).help("Open the keyword register")
-                    }
-                }
-                Button("Add to Register…") { if let url = fileURL { addToRegister(url) } }
-                    .buttonStyle(.borderless).font(.system(size: 11)).disabled(fileURL == nil)
+                Label("Index subject", systemImage: "character.book.closed").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Text(count == 0 ? "Link the cards about this subject." : "Leads to \(count) card\(count == 1 ? "" : "s"); printed links show their numbers.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                Button("Open Index") { showRegister = true }.buttonStyle(.borderless).font(.system(size: 11))
                 Spacer(minLength: 0)
             }
             .controlSize(.small)

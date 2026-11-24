@@ -65,7 +65,7 @@ Kaster typesets with [Typst](https://typst.app), so a card can hold real mathema
 
 ## An example slip box
 
-[**Examples/Four Card Methods**](Examples/Four%20Card%20Methods) is a complete slip box to explore: 51 cards about working with index cards, built with Kaster's own tools. It has numbered Zettels that branch, reading cards with quotations and sources, themes printed in the corner, a keyword register, an index card to start from, and a folder of scene cards kept in a hand-sorted order. Open it with **File → Choose Notes Folder…**.
+[**Examples/Four Card Methods**](Examples/Four%20Card%20Methods) is a complete slip box to explore: 51 cards about working with index cards, built with Kaster's own tools. It has numbered Zettels that branch, reading cards with quotations and sources, themes printed in the corner, an Index of subjects whose printed entries show card numbers, an index card to start from, and a folder of scene cards kept in a hand-sorted order. Open it with **File → Choose Notes Folder…**.
 
 <img src="docs/images/card-luhmann-addresses.png" alt="Card 1/1, Fixed addresses: a tree from 21 to 21/1 and 21/2, then 21/1a, 21/1b and 21/1a1" width="49%"> <img src="docs/images/card-luhmann-branching.png" alt="Card 1/1a, Branching inside the sequence: 21/1a filed between 21/1 and 21/2" width="49%">
 <img src="docs/images/card-eco-reading.png" alt="A Research card: a quotation, its source, and a response" width="49%"> <img src="docs/images/card-commonplace-themes.png" alt="Card 3/1, Themes sort the box: three cards with STRATEGY, POWER and HISTORY written in the corner" width="49%">
@@ -114,16 +114,18 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 
 ### Organize and find
 
-- **Library:** All Cards, Recent, Favorites, Unprinted, Search (⌘F), Keyword Register, Bibliography, Tags and your folders.
-- **Themes** (optional, in Settings): a card's first `#tag` becomes its theme. It prints as a small header in the card's top corner, like a divider in a card box, and the Themes list gathers, orders and prints a theme's cards as a stack.
+- **Library:** All Cards, Recent, Favorites, Unprinted, Search (⌘F), Index, Bibliography, Tags and your folders.
+- **Themes** (optional, in Settings): a card's first `#tag` becomes its theme. It prints as a small header in the card's top-left corner (or top-right, beside the card number), like a divider in a card box, and the Themes list gathers, orders and prints a theme's cards as a stack.
+- **Index:** each subject you want to find again is an index card listing the cards about it. The Index lists the subjects A–Z and prints them as one stack. Right-click a card → **Add to Index…**. An older `Register.md` converts into index cards in one step.
 - **Note list:** each card shows its type, address and last change. Sort by date, address or title, or drag cards into your own order.
 - **Folders:** right-click anywhere in the folder pane to make a folder, or right-click a folder for New Card Here, New Folder Inside, Rename, Show in Finder and Print All. Drag cards and folders between folders, and links stay intact.
 - **Organize Vault into Kaster Folders** (File menu) sorts an existing folder of notes into the card-type folders. It shows every move first, makes a zip backup, and repairs links.
 
 ### Print
 
-- **3 × 5-inch cards**, landscape or portrait, with ⅜-inch margins, at the text size you pick. Print at 100% scale.
-- **Black only** (the default) prints text, tables, rules and addresses in pure black ink, and images in grayscale. **Color** adds purple links and color images.
+- **3 × 5-inch cards**, landscape or portrait, with ⅜-inch margins, at the text size you pick. Each card keeps its own orientation, and a new card starts in the last one you used. Print at 100% scale.
+- **Card numbers after links:** a link to a numbered card prints its number after the link text, as in "Fixed addresses (1/1)", in a lighter black. The number is read from the linked card, so renumbering updates every printed link.
+- **Black only** (the default) prints text, tables, rules and addresses in pure black ink, plots in black and grays with dashed lines, and images in grayscale; no color ink is ever used. **Color** adds purple links, colored plots and color images.
 - **Batch printing:** selected cards (⌘-click), the current list, a whole folder, a Zettel and its entire branch in order, or every card changed since your last print (the **Unprinted** list).
 - **Save PDF** saves `Card.pdf` next to `Card.md`. Long cards continue onto more cards automatically.
 
@@ -171,7 +173,7 @@ open build/Kaster.app
 
 The script builds a universal app for macOS 13 and later, bundles Typst and its packages (licenses in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md)), and signs the app ad hoc. It stops if your `typst` is older than the bundled packages need; set `KASTER_TYPST` to use a different binary.
 
-The code is in two parts. `Sources/Core` is everything that isn't screen code: cards and the vault, saving, IDs, links, the library index, typesetting, the keyword register and Zotero. It never imports SwiftUI. `Sources/App` holds the windows and views, and `Sources/Main.swift` is the entry point.
+The code is in two parts. `Sources/Core` is everything that isn't screen code: cards and the vault, saving, IDs, links, the library index, typesetting, the Index and Zotero. It never imports SwiftUI. `Sources/App` holds the windows and views, and `Sources/Main.swift` is the entry point.
 
 Run `./scripts/test.sh` for the test suite, or `./scripts/test.sh Vault Zotero` for just those. It compiles Core, and Core plus App, once as testable libraries, then builds and runs each folder in `Tests/` against the one it imports. GitHub runs the build and the suite on every push.
 

@@ -152,7 +152,7 @@ Branching keeps related cards *near*; links connect cards that are *far* apart. 
 add(zettel("1/3", "The keyword register", "luhmann", """
 The register lists a keyword and **one to three** entry cards, not every card on the topic. From an entry card, links and branches lead on.
 
-Kaster keeps it in `Register.md`; open it from **Keyword Register** in the library.
+In Kaster each keyword is an index card in the **Index** (open it from the library); printed, every entry shows its card number, so the paper Index finds cards in the box.
 
 ```typst
 #diagram(spacing: (4.2em, 1.5em), node-stroke: 0.5pt, node-corner-radius: 2pt,
@@ -160,7 +160,7 @@ Kaster keeps it in `Register.md`; open it from **Keyword Register** in the libra
   node((1,0), [2/4]), node((2,0), [2/4a]), node((2,1), [11/2]),
   edge((0,0), (1,0), "->"), edge((1,0), (2,0), "->", label: [branch]), edge((2,0), (2,1), "->", label: [link], label-side: left))
 ```
-""", [z("1", LUH), "[[Register]]", "[[Two boxes, ninety thousand cards]]"]))
+""", [z("1", LUH), "[[Keyword register]]", "[[Two boxes, ninety thousand cards]]"]))
 
 add(zettel("1/4", "Writing as thinking", "luhmann", """
 A card is written in your own words, as a full sentence that stands alone. Then it is filed and linked. The workflow:
@@ -335,21 +335,19 @@ Start here.
 - Compared: {z('5', 'Four methods compared')}
 """))
 
-add(("Register.md", f"""---
-kaster_register: true
----
-# Register
-
-- Addresses: {z('1/1', 'Fixed addresses')}
-- Branching: {z('1/1a', 'Branching inside the sequence')}
-- Commonplace book: {z('3', 'The commonplace notecard')}, {z('3/1', 'Themes sort the box')}
-- Index cards (Nabokov): {z('4', NAB)}
-- Quotation: {z('2/3', 'Quote exactly or not at all')}
-- Register: {z('1/3', 'The keyword register')}
-- Serendipity: {z('1/5', 'Serendipity by design')}
-- Thesis: {z('2', ECO)}, {z('2/2', 'The work plan')}
-- Writing: {z('1/4', 'Writing as thinking')}, {z('3/2', 'Writing from the stack')}
-"""))
+# The Index: one index card per keyword, listing its entry cards (printed with card numbers).
+for subject, links in [
+    ("Addresses", [z('1/1', 'Fixed addresses')]),
+    ("Branching", [z('1/1a', 'Branching inside the sequence')]),
+    ("Commonplace book", [z('3', 'The commonplace notecard'), z('3/1', 'Themes sort the box')]),
+    ("Index cards (Nabokov)", [z('4', NAB)]),
+    ("Keyword register", [z('1/3', 'The keyword register')]),
+    ("Quotation", [z('2/3', 'Quote exactly or not at all')]),
+    ("Serendipity", [z('1/5', 'Serendipity by design')]),
+    ("Thesis", [z('2', ECO), z('2/2', 'The work plan')]),
+    ("Writing", [z('1/4', 'Writing as thinking'), z('3/2', 'Writing from the stack')]),
+]:
+    add((f"Index/{subject}.md", "---\ncardify_index: true\n---\n# " + subject + "\n\n" + "\n".join("- " + link for link in links) + "\n"))
 
 add(("Thesis - Work Plan/Thesis work plan.md", f"""# Thesis work plan
 

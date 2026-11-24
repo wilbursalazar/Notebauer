@@ -128,7 +128,7 @@ struct CardSidebar: View {
                             .help("Cards created or changed since your last print — keep the paper box in step")
                         actionRow("Search", systemImage: "magnifyingglass", shortcut: "⌘F") { startSearch() }
                             .keyboardShortcut("f", modifiers: .command)
-                        if let onOpenRegister { actionRow("Keyword Register", systemImage: "character.book.closed", action: onOpenRegister) }
+                        if let onOpenRegister { actionRow("Index", systemImage: "character.book.closed", action: onOpenRegister) }
                         if let onOpenBibliography {
                             actionRow("Bibliography", systemImage: "text.book.closed", action: onOpenBibliography)
                                 .help("Every source cited in your cards' footnotes, with the cards that cite it")
@@ -632,7 +632,7 @@ struct CardSidebar: View {
             Button { perform(onOpenParallel, for: card) } label: { Label("Open Beside Current Card", systemImage: "rectangle.split.2x1") }
             Divider()
             Button { onPrint([card.url], "") } label: { Label("Print Card", systemImage: "printer") }
-            if let onAddToRegister { Button { onAddToRegister(card.url) } label: { Label("Add to Register…", systemImage: "character.book.closed") } }
+            if let onAddToRegister { Button { onAddToRegister(card.url) } label: { Label("Add to Index…", systemImage: "character.book.closed") } }
             if card.cardID != nil {
                 let branch = KasterSequence.branch(of: card, in: store.snapshot.cards)
                 Button { onPrint(branch.map(\.url), "in the \(card.cardID ?? "") branch") } label: {

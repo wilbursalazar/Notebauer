@@ -1,6 +1,7 @@
 @testable import KasterCore
 import Foundation
 import PDFKit
+import AppKit
 
 // ```typst blocks become raw Typst; other code blocks stay code.
 let card = "# Plot\n\n```typst\n#cetz.canvas({ cetz.draw.line((0,0), (1,1)) })\n```\n\n```swift\nlet x = 1\n```\n"
@@ -41,3 +42,32 @@ if KasterTypesetter.isAvailable(.typst) {
     precondition((render("# D\n\n" + diagram).string ?? "").contains("Reason"))
 }
 print("Typst blocks, bundled packages, physics notation, plots, diagrams and 3-D drawings passed")
+
+// Black only: plots default to grays with dashes, and a final Gray Tone pass leaves no color at
+// all, even where a card names red and blue. Links stay clickable after the pass.
+if KasterTypesetter.isAvailable(.typst) {
+    precondition(KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), color: .black, graphics: true).contains("#import \"kplot.typ\" as plot"))
+    precondition(!KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), color: .color, graphics: true).contains("kplot.typ"))
+    let colorful = "# Colors\n\nSee [[Somewhere]].\n\n```typst\n#cetz.canvas({ plot.plot(size: (5, 2.5), { plot.add(domain: (0, 6), x => calc.sin(x)); plot.add(domain: (0, 6), x => calc.cos(x), style: (stroke: red + 2pt)) }); cetz.draw.rect((0, -1), (2, -2), fill: blue) })\n```"
+    func saturation(_ color: PrintColor) -> (max: Int, links: Int) {
+        guard case .success(let data) = KasterTypesetter.render([KasterTypesetter.prepare(colorful, links: true)], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst, color: color),
+              let document = PDFDocument(data: data), let page = document.page(at: 0) else { fatalError("colorful render failed (\(color))") }
+        let image = page.thumbnail(of: NSSize(width: 720, height: 432), for: .mediaBox)
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { fatalError("no bitmap") }
+        var most = 0
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+                guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let r = Int(c.redComponent * 255), g = Int(c.greenComponent * 255), b = Int(c.blueComponent * 255)
+                most = max(most, max(abs(r - g), abs(g - b), abs(r - b)))
+            }
+        }
+        return (most, page.annotations.filter { ($0.action as? PDFActionURL)?.url != nil }.count)
+    }
+    let color = saturation(.color), black = saturation(.black)
+    precondition(color.max > 80, "Color mode keeps the card's colors (max channel spread \(color.max))")
+    precondition(black.max <= 12, "Black only prints no color at all (max channel spread \(black.max))")
+    precondition(black.links >= 1, "Preview links survive the gray pass")
+    print("Black only: gray plots, no color anywhere, links kept passed")
+}
+

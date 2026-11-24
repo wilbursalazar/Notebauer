@@ -21,7 +21,8 @@ extension ContentView {
         guard let source = typesetSource, KasterTypesetter.isAvailable(engine) else { return nil }
         return .init(text: source, cardURL: activeLinkedTab?.url ?? fileURL, portrait: portrait, fontSize: fontSize, dotGrid: dotGrid,
                      engine: engine, wantsDocument: previewStyle == PreviewStyle.document.rawValue, color: PrintColor.stored(printMode), themes: themesEnabled,
-                     flow: TextFlow(justify: justifyText, hyphenate: hyphenateText))
+                     flow: TextFlow(justify: justifyText, hyphenate: hyphenateText),
+                     linkNumbers: .init(generation: library.generation, table: library.index.linkNumbers), showLinkNumbers: linkNumbersOn, themeRight: themeCorner == "right")
     }
     /// Diagnostics only: `KASTER_TYPING_BENCH=/path/card.md` opens that card, types into it like a
     /// person (one character every 120 ms) and prints keystroke→preview timings to stderr, then
@@ -70,7 +71,7 @@ extension ContentView {
     func outputPDF() -> Data? {
         guard let source = typesetSource else { return activePDF }
         guard KasterTypesetter.isAvailable(engine) else { return activePDF }
-        let card = KasterTypesetter.prepare(source, cardURL: fileURL, links: false)
+        let card = KasterTypesetter.prepare(source, cardURL: fileURL, links: false, linkNumbers: library.index.linkNumbers)
         switch KasterTypesetter.render([card], layout: .card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid), engine: engine, color: PrintColor.stored(printMode)) {
         case .success(let data): return data
         case .failure(let failure):

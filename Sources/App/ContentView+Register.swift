@@ -3,74 +3,112 @@ import AppKit
 import PDFKit
 
 extension ContentView {
-    // MARK: Keyword register
+    // MARK: Index (replaces the keyword register)
 
-    /// The keyword register (RegisterService), or nil without a notes folder.
-    var register: RegisterService? { vaultRoot.map { RegisterService(root: $0) } }
-    var registerEntries: [KeywordRegister.Entry] { register?.entries() ?? [] }
-    /// Cards marked as index cards that no keyword points to yet.
-    var indexCardsNotInRegister: [LibraryCard] { register?.indexCardsNotInRegister(index: library.index) ?? [] }
-    func ensureRegisterFile(_ root: URL) { RegisterService(root: root).ensureFile() }
+    /// Every index card, A–Z.
+    var indexSubjects: [LibraryCard] { KasterIndex.subjects(in: library.index) }
 
-    /// True while Register.md is the open card with edits not yet saved.
-    var registerHasUnsavedEdits: Bool {
-        guard let url = register?.url else { return false }
-        return fileURL.map { $0.standardizedFileURL == url.standardizedFileURL } == true && savedMarkdownSnapshot != text
+    /// Register.md lines still waiting to become index cards.
+    var registerConversion: KasterIndex.Conversion? {
+        guard let root = vaultRoot, let text = try? String(contentsOf: KeywordRegister.url(in: root), encoding: .utf8) else { return nil }
+        return KasterIndex.conversion(registerText: text, root: root, index: library.index)
     }
 
-    /// Shows the result of a register change: refreshes it in the library and open editors.
-    @discardableResult func applyRegisterUpdate(_ update: RegisterService.Update) -> Bool {
-        switch update {
-        case .unchanged: return false
-        case .written:
-            if let url = register?.url { library.refresh(files: [url], folder: libraryFolder); reloadOpenCards([url]) }
-            return true
-        case .refused(let message), .failed(let message):
-            status = message
+    /// Applies a journaled change, then refreshes the library and any open editors on those files.
+    @discardableResult func applyIndexChange(_ change: VaultChange, files: [URL]) -> Bool {
+        do {
+            try VaultChanges(journalFolder: VaultChanges.defaultJournal).apply(change)
+        } catch {
+            status = error.localizedDescription
             return false
         }
+        library.refresh(files: files, folder: libraryFolder)
+        reloadOpenCards(files)
+        sidebarRefreshToken = UUID()
+        return true
     }
 
-    func updateRegister(_ change: (String) -> String) {
-        guard let register else { status = "Choose a notes folder first."; return }
-        applyRegisterUpdate(register.update(openWithUnsavedEdits: registerHasUnsavedEdits, change))
-    }
-
-    func addToRegister(_ url: URL) {
-        guard let card = library.card(for: url) else { status = "Save the card first, then add it to the register."; return }
-        guard let register else { status = "Choose a notes folder first."; return }
-        let field = NSTextField(string: RegisterService.suggestedKeyword(for: card)); field.frame.size.width = 300
-        let alert = NSAlert(); alert.messageText = "Add “\(card.title)” to the register"
-        alert.informativeText = "Keyword for this entry card. A keyword usually points to 1–3 cards where a line of thought begins."
+    /// Right-click → Add to Index…: pick a subject (or type a new one); the card is listed on it.
+    func addToIndex(_ url: URL) {
+        guard let root = vaultRoot else { status = "Choose a notes folder first."; return }
+        guard let card = library.card(for: url) else { status = "Save the card first, then add it to the Index."; return }
+        let subjects = indexSubjects
+        let field = NSComboBox(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
+        field.addItems(withObjectValues: subjects.map(\.title))
+        field.completes = true
+        field.stringValue = KasterTypesetter.firstTag(in: card.content).map { $0.capitalized } ?? ""
+        let alert = NSAlert()
+        alert.messageText = "Add “\(card.title)” to the Index"
+        alert.informativeText = "Choose a subject, or type a new one. The subject's index card will list this card."
         alert.accessoryView = field; alert.addButton(withTitle: "Add"); alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let keyword = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty else { return }
-        let update = register.add(card, keyword: keyword, index: library.index, openWithUnsavedEdits: registerHasUnsavedEdits)
-        applyRegisterUpdate(update)
-        if case .refused = update { return } else if case .failed = update { return }
-        let count = max(register.entryCount(keyword), 1)
-        status = "Added to “\(keyword)” in the register" + (count > KeywordRegister.suggestedLinks ? " (\(count) entries; consider a hub card)." : ".")
-    }
-
-    func importIndexCardsToRegister() {
-        guard let register else { status = "Choose a notes folder first."; return }
-        let (update, count) = register.importIndexCards(index: library.index, openWithUnsavedEdits: registerHasUnsavedEdits)
-        applyRegisterUpdate(update)
-        if case .refused = update { return } else if case .failed = update { return }
-        status = "Added \(count) index card\(count == 1 ? "" : "s") to the register."
-    }
-
-    func printRegister() {
-        let pages = register?.printPages(index: library.index) ?? []
-        guard !pages.isEmpty else { return }
-        let cards = pages.map { KasterTypesetter.prepare($0, cardURL: nil, links: false) }
-        let layout = TypesetLayout.card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid)
-        guard KasterTypesetter.isAvailable(engine), case .success(let data) = KasterTypesetter.render(cards, layout: layout, engine: engine, color: PrintColor.stored(printMode)) else {
-            status = "Could not typeset the register."; return
+        let subject = KasterVault.cleanTitle(field.stringValue)
+        guard !subject.isEmpty else { return }
+        let link = CardifyNote.shortestLink(for: card.path, among: library.index.cards.map(\.path))
+        if let existing = subjects.first(where: { $0.title.caseInsensitiveCompare(subject) == .orderedSame }) {
+            // The subject card is open with unsaved edits: add the line in the editor instead.
+            if fileURL.map({ KasterPathList.key($0) }) == KasterPathList.key(existing.url), cardMode == "markdown" {
+                text = KasterIndex.adding(link, to: text)
+                status = "Added to “\(existing.title)”."
+                return
+            }
+            let updated = KasterIndex.adding(link, to: existing.content)
+            guard updated != existing.content else { status = "“\(card.title)” is already under “\(existing.title)”."; return }
+            let change = VaultChange(summary: "Add \(card.title) to \(existing.title)",
+                                     steps: [.update(existing.url.standardizedFileURL.path, from: Data(existing.content.utf8), to: Data(updated.utf8))])
+            if applyIndexChange(change, files: [existing.url]) { status = "Added to “\(existing.title)” in the Index." }
+            return
         }
-        if runPrint(data) { status = "Sent \(pages.count) register card\(pages.count == 1 ? "" : "s") to the printer." }
+        guard let name = KasterVault.filename(mode: .quick, id: nil, title: subject) else { return }
+        let folder = root.appendingPathComponent(KasterIndex.folder, isDirectory: true)
+        let target = KasterVault.uniqueURL(in: folder, filename: name)
+        let change = VaultChange(summary: "New index card \(subject)", steps: [
+            .makeFolder(folder.standardizedFileURL.path),
+            .write(target.standardizedFileURL.path, Data(KasterIndex.markdown(subject: subject, links: [link]).utf8)),
+        ])
+        if applyIndexChange(change, files: [target]) { status = "New subject “\(subject)” in the Index, listing \(card.title)." }
+    }
+
+    /// New Subject…: an empty index card in Index/, opened for writing.
+    func newIndexSubject() {
+        guard let root = vaultRoot else { status = "Choose a notes folder first."; return }
+        guard let subject = askForName("New Subject", message: "A subject you want to find again, e.g. “Atomicity”. Its index card lists the cards about it.", initial: "") else { return }
+        if let existing = indexSubjects.first(where: { $0.title.caseInsensitiveCompare(subject) == .orderedSame }) { _ = loadFile(existing.url); return }
+        guard let name = KasterVault.filename(mode: .quick, id: nil, title: subject) else { return }
+        let folder = root.appendingPathComponent(KasterIndex.folder, isDirectory: true)
+        let target = KasterVault.uniqueURL(in: folder, filename: name)
+        let change = VaultChange(summary: "New index card \(subject)", steps: [
+            .makeFolder(folder.standardizedFileURL.path),
+            .write(target.standardizedFileURL.path, Data(KasterIndex.markdown(subject: subject, links: []).utf8)),
+        ])
+        if applyIndexChange(change, files: [target]) { _ = loadFile(target); status = "New subject “\(subject)”. Link the cards about it." }
+    }
+
+    /// Print Index: every subject's index card, A–Z, as one stack (links show card numbers).
+    func printIndex() {
+        let urls = indexSubjects.map(\.url)
+        guard !urls.isEmpty else { status = "The Index has no subjects yet."; return }
+        printBatch(urls, label: "in the Index")
+    }
+
+    /// Shows what converting Register.md would do, then does it as one journaled change.
+    func convertRegister() {
+        guard let root = vaultRoot, let conversion = registerConversion, !conversion.isEmpty,
+              let registerText = try? String(contentsOf: KeywordRegister.url(in: root), encoding: .utf8) else { return }
+        let created = conversion.creates.map { "• New: \($0.subject)" }
+        let merged = conversion.merges.map { "• Added to existing: \($0.subject)" }
+        let list = (created + merged).prefix(30).joined(separator: "\n") + ((created.count + merged.count) > 30 ? "\n…" : "")
+        let alert = NSAlert()
+        alert.messageText = "Turn the register into index cards?"
+        alert.informativeText = "\(list)\n\nNew index cards go in the Index folder. Register.md then moves to the Trash (restore it from there if needed)."
+        alert.addButton(withTitle: "Convert"); alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard flushExistingDraft() else { return }
+        let files = conversion.creates.map(\.url) + conversion.merges.map(\.url) + [conversion.register]
+        if applyIndexChange(KasterIndex.change(for: conversion, registerText: registerText), files: files) {
+            status = "The register is now \(conversion.creates.count + conversion.merges.count) index card\(conversion.creates.count + conversion.merges.count == 1 ? "" : "s")."
+        }
     }
 
     /// After Kaster rewrote files on disk (e.g. link updates), shows the new text in any editor
