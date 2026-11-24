@@ -18,12 +18,12 @@ extension ContentView {
     }
 
     /// ⌘N: a fresh card of the given type. Zettels get the next top-level Luhmann number.
-    func newKasterCard(_ mode: KasterMode) {
+    @discardableResult func newKasterCard(_ mode: KasterMode) -> Bool {
         var discarded: [String] = []
         let modes = cardMode == "markdown" ? ["markdown"] : [cardMode, "markdown"]
-        guard confirmReplaceDrafts(modes, discarded: &discarded) else { return }
+        guard confirmReplaceDrafts(modes, discarded: &discarded) else { return false }
         for discardedMode in discarded { clearDiscardedDraft(discardedMode) }
-        cardMode = "markdown"; showDebate = false
+        cardMode = "markdown"; showDebate = false; selectedLinkedTab = nil
         fileURL = nil; branchSaveFolder = nil; history.detach()
         editor.discardUndoHistory(); savedMarkdownSnapshot = nil
         kasterMode = mode; lastMode = mode.rawValue
@@ -44,6 +44,7 @@ extension ContentView {
         }
         newDraftBaselines["markdown"] = Data(text.utf8)
         placeCursorAfterTitleMarker()
+        return true
     }
 
     /// Picking a type for the current card. Saved cards move (with confirmation). A draft not yet

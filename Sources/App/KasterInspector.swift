@@ -4,6 +4,45 @@ import AppKit
 enum InspectorTab: String, CaseIterable { case preview, backlinks, info }
 enum PreviewStyle: String, CaseIterable { case document, card }
 
+struct CardPreviewControls: View {
+    @Binding var portrait: Bool
+    @Binding var fontSize: Double
+    let count: Int
+
+    private var orientation: some View {
+        Picker("Orientation", selection: $portrait) {
+            Text("Landscape · 5 × 3").tag(false)
+            Text("Portrait · 3 × 5").tag(true)
+        }.labelsHidden().fixedSize()
+    }
+
+    private var size: some View {
+        Picker("Text size", selection: $fontSize) {
+            ForEach([7.0, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24], id: \.self) { size in
+                Text("\(Int(size)) pt").tag(size)
+            }
+        }.labelsHidden().fixedSize().help("Text size on the card")
+    }
+
+    private var pageCount: some View {
+        Text("\(count) \(count == 1 ? "card" : "cards")").font(.caption).foregroundStyle(.secondary).fixedSize()
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { orientation; size; Spacer(minLength: 0); pageCount }
+            VStack(alignment: .leading, spacing: 6) {
+                orientation
+                HStack(spacing: 8) { size; Spacer(minLength: 0); pageCount }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 6)
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(1)
+    }
+}
+
 struct KasterInspector<CardPreview: View>: View {
     @ObservedObject var store: LibraryStore
     let markdown: String
@@ -44,7 +83,7 @@ struct KasterInspector<CardPreview: View>: View {
             case .info: infoView(backlinks: backlinks.count)
             }
         }
-        .frame(minWidth: 240, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func tabButton(_ value: InspectorTab, _ title: String) -> some View {

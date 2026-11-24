@@ -15,3 +15,12 @@ let obsidian = WorkflowPreference.defaults(for: "obsidian")!
 check(obsidian.idMode == .titleOnly && obsidian.template == nil, "Obsidian starts blank and title-only")
 check(WorkflowPreference.allCases.count == 4, "all choices are available")
 print("Workflow defaults and existing-install fallback passed")
+
+for mode in KasterMode.creatable {
+    for previous in KasterMode.creatable {
+        check(KasterMode.newCardType(preference: mode.rawValue, lastUsed: previous.rawValue) == mode, "Explicit new card type wins")
+    }
+    check(KasterMode.newCardType(preference: "", lastUsed: mode.rawValue) == mode, "Last used preserves the previous type")
+}
+check(KasterMode.newCardType(preference: "unrecognized", lastUsed: "research") == .research, "Unknown preferences use last used")
+check(KasterMode.newCardType(preference: "", lastUsed: "bibliography") == .zettel, "Legacy types do not create new bibliography cards")

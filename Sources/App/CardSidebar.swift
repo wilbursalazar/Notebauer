@@ -53,6 +53,7 @@ struct CardSidebar: View {
     let onNewCardIn: (String) -> Void
     let onNewFolderInFinder: (String) -> Void
     let onReorder: ([URL]) -> Void
+    let onOpenBoards: () -> Void
     var onOpenRegister: (() -> Void)? = nil
     var onOpenBibliography: (() -> Void)? = nil
     var onAddToRegister: ((URL) -> Void)? = nil
@@ -128,6 +129,7 @@ struct CardSidebar: View {
                             .help("Cards created or changed since your last print — keep the paper box in step")
                         actionRow("Search", systemImage: "magnifyingglass", shortcut: "⌘F") { startSearch() }
                             .keyboardShortcut("f", modifiers: .command)
+                        actionRow("Boards", systemImage: "rectangle.grid.2x2", action: onOpenBoards)
                         if let onOpenRegister { actionRow("Index", systemImage: "character.book.closed", action: onOpenRegister) }
                         if let onOpenBibliography {
                             actionRow("Bibliography", systemImage: "text.book.closed", action: onOpenBibliography)

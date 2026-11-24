@@ -200,8 +200,16 @@ extension ContentView {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url { saveFolder = url.path; status = "Default save folder: \(url.path)" }
     }
+    var preferredNewCardType: KasterMode {
+        KasterMode.newCardType(preference: newCardType, lastUsed: lastMode)
+    }
+
+    func newDefaultCard() {
+        newKasterCard(preferredNewCardType)
+    }
+
     func newCard() {
-        if cardMode == "markdown" && !showDebate { newKasterCard(KasterMode.stored(lastMode)); return }
+        if cardMode == "markdown" && !showDebate { newDefaultCard(); return }
         guard confirmReplaceDraft() else { return }
         fileURL = nil; branchSaveFolder = nil; history.detach()
         if cardMode == "habits" { savedHabitSnapshot = nil; setTracker(HabitTracker()); status = "New draft." }

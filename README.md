@@ -26,7 +26,7 @@ flowchart LR
     D -. "review the box" .-> B
 ```
 
-1. **Capture.** Press **⌘N** and start writing. The first line of text supplies the filename, including when it is plain Markdown prose. The card saves itself into the folder for its type and keeps autosaving. A half-formed idea goes on a **Quick** card to develop later.
+1. **Capture.** Choose a new card type in **Settings → Cards**, then press **⌘N** and start writing. The first line of text supplies the filename, including when it is plain Markdown prose. The card saves itself into the folder for its type and keeps autosaving. A half-formed idea goes on a **Quick** card to develop later.
 2. **Connect.** Type `[[` to link another card. A new thought gets filed right behind the card it develops: card `1/1` grows a `1/1a`, and a separate train of thought starts at `2`. Backlinks show what points here.
 3. **Typeset.** The preview pane shows the card as it will print, with headings, math, tables, plots and diagrams set by [Typst](https://typst.app), which is bundled in the app.
 4. **Print.** Print one card, a whole branch in order, a folder, or every card that changed since your last print. Then file them in the box.
@@ -109,7 +109,7 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 - **Backlinks and Info** in the inspector show what links here, what this card links to, and the card's details.
 - **Open Beside** puts a second card next to the first, with both editable.
 - **Card → Numbered Tree** shows the branches of your slip box. Expand branches or filter by theme. On a numbered card, Control + Up opens its parent, Down its first child, and Left or Right the adjacent sibling. The Card menu lists the same actions if macOS uses those shortcuts.
-- **Card → Named Boards** lets you arrange full card previews into an independent reading order for each project. Drag to insert before a card or drop at the end. Freeform positions are saved separately. **Commit Order** previews the row-by-row reading order before applying it. Boards are stored with the vault in `.kaster-boards.json`.
+- **Library → Boards** (also **Card → Named Boards**) lets you arrange full card previews into an independent reading order for each project. Drag to insert before a card or drop at the end. Freeform positions are saved separately. **Commit Order** previews the row-by-row reading order before applying it. Boards are stored with the vault in `.kaster-boards.json`.
 - **Index cards** are entry points into a subject and can point to cards anywhere in the box.
 - **Zotero** inserts either a footnote or a linked Source line, using the format selected in Settings → General. Both appear in the card’s Sources and the vault bibliography.
 

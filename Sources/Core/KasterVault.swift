@@ -82,6 +82,13 @@ enum KasterMode: String, CaseIterable, Identifiable {
 
     static func stored(_ value: String) -> KasterMode { KasterMode(rawValue: value).flatMap { creatable.contains($0) ? $0 : nil } ?? .zettel }
 
+    static let newCardTypeKey = "kasterNewCardType"
+
+    static func newCardType(preference: String, lastUsed: String) -> KasterMode {
+        if let chosen = creatable.first(where: { $0.rawValue == preference }) { return chosen }
+        return stored(lastUsed)
+    }
+
     /// A card's type comes from the folder it lives in; otherwise from its ID.
     static func infer(url: URL?, root: URL?, text: String) -> KasterMode {
         if let url, let root, let first = KasterVault.relativePath(of: url, in: root)?.split(separator: "/").first,

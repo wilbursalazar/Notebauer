@@ -96,6 +96,7 @@ struct ContentView: View {
     @AppStorage("kasterTypesetEngine") var typesetEngine = TypesetEngine.typst.rawValue
     @AppStorage("kasterPreviewStyle") var previewStyle = PreviewStyle.card.rawValue
     @AppStorage("kasterLastPrint") var lastPrintTime = 0.0
+    @AppStorage(KasterMode.newCardTypeKey) var newCardType = ""
     @AppStorage("kasterLastMode") var lastMode = KasterMode.zettel.rawValue
     @AppStorage("kasterPrintMode") var printMode = PrintColor.black.rawValue
     @AppStorage("kasterThemes") var themesEnabled = false
@@ -265,7 +266,7 @@ struct ContentView: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Layout")
                 Menu {
                     Button("Insert or Edit Diagram…", action: editDiagram).disabled(cardMode != "markdown" || activeLinkedTab != nil)
-                    Button("New Card", action: newCard)
+                    Button("New Card", action: newDefaultCard)
                     Button("Open Markdown…", action: openFile)
                     Button("Research Clipper…") { research = ResearchClip() }
                     Button("Mark as Index Card") { markIndexCard() }.disabled(cardMode != "markdown")
@@ -316,13 +317,13 @@ struct ContentView: View {
                                     return loadFile(url, validating: { CardGraph.canOpen(url, in: root) })
                                 }, onOpenParallel: { url in openLinkedTab(url) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
                                 onRename: renameSidebarNote, onTrash: trashSidebarNote,
-                                onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) }, onNew: newCard, onChooseFolder: chooseNotesFolder,
+                                onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) }, onNew: newDefaultCard, onChooseFolder: chooseNotesFolder,
                                 onSettings: { showSettings = true },
                                 onPrint: { urls, label in printBatch(urls, label: label) },
                                 lastPrint: Date(timeIntervalSince1970: lastPrintTime),
                                 onNewFolder: createFolder, onRenameFolder: renameFolder,
                                 onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
-                                onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
+                                onOpenBoards: { showBoards = true }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
                                 onAddToRegister: { url in addToIndex(url) },
                                 showLibrary: showLibraryPane, showList: showNotesSidebar)
                 }
@@ -509,19 +510,8 @@ struct ContentView: View {
                                     typesetError: typesetSource != nil ? typeset.error : nil,
                                     onPrintCard: printCards) {
                     VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Picker("Orientation", selection: Binding(get: { portrait }, set: { setPortrait($0) })) {
-                            Text("Landscape · 5 × 3").tag(false)
-                            Text("Portrait · 3 × 5").tag(true)
-                        }.labelsHidden().frame(maxWidth: 190)
-                        Picker("Text size", selection: $fontSize) {
-                            ForEach([7.0, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24], id: \.self) { size in Text("\(Int(size)) pt").tag(size) }
-                        }
-                        .labelsHidden().fixedSize().help("Text size on the card")
-                        Spacer(minLength: 0)
-                        let count = pageCount
-                        Text("\(count) \(count == 1 ? "card" : "cards")").font(.caption).foregroundStyle(.secondary)
-                    }
+                    CardPreviewControls(portrait: Binding(get: { portrait }, set: { setPortrait($0) }),
+                                        fontSize: $fontSize, count: pageCount)
                     let linked = activeLinkedTab
                     let previewData = currentPreviewData
                     let revision = currentPreviewRevision
@@ -546,7 +536,7 @@ struct ContentView: View {
                     }
                 }
                 .background(paneBackground)
-                .frame(minWidth: 250)
+                .frame(maxWidth: .infinity)
                 })
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
@@ -748,7 +738,7 @@ struct ContentView: View {
         let writing = cardMode == "markdown" && !showDebate
         let zettel = writing && kasterMode == .zettel
         return KasterActions(
-            newCard: newCard, quickOpen: { showQuickOpen = true }, print: printCards, savePDF: savePDFBesideCard,
+            newCard: newDefaultCard, quickOpen: { showQuickOpen = true }, print: printCards, savePDF: savePDFBesideCard,
             navigateTree: zettel && activeLinkedTab == nil && fileURL != nil ? navigateTree : nil,
             openTree: { showTree = true }, openBoards: { showBoards = true },
             editDiagram: writing && activeLinkedTab == nil ? editDiagram : nil,

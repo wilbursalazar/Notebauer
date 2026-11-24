@@ -10,7 +10,7 @@ struct WorkflowSettings: View {
     @AppStorage(QuickCaptureHotKey.key) private var captureHotKey = QuickCaptureHotKey.controlOptionSpace.rawValue
     @State private var snapshots: [VaultSnapshots.Snapshot] = []
     @State private var snapshotMessage = ""
-    @AppStorage("newCardWorkflow") private var storedWorkflow = WorkflowPreference.configured.rawValue
+    @AppStorage(KasterMode.newCardTypeKey) private var newCardType = ""
     @AppStorage("dotGrid") private var dotGrid = false
     @AppStorage(TextFlow.justifyKey) private var justify = true
     @AppStorage(TextFlow.hyphenateKey) private var hyphenate = false
@@ -126,8 +126,10 @@ struct WorkflowSettings: View {
     private var cards: some View {
         Form {
             Section("Card types") {
-                Text("Research · Zettel · Quick · Bibliography. ⌘N makes a new card of the type you used last; it saves itself into its folder once it has a title.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Picker("New card type (⌘N)", selection: $newCardType) {
+                    Text("Last used").tag("")
+                    ForEach(KasterMode.creatable) { mode in Text(mode.title).tag(mode.rawValue) }
+                }
             }
             Section {
                 SelectionToolbarSettings()
