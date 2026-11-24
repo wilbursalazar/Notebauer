@@ -41,17 +41,20 @@ extension ContentView {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             if let view = editor.view { view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0)) }
             TypesetPreview.benchmark = TypesetPreview.Benchmark()
+            typist.start()
             for character in Array(" The quick brown fox jumps over the lazy dog and keeps on typing to test the preview.") {
-                let start = Date(); let generation = typeset.generation
+                let start = Date()
                 TypesetPreview.benchmark?.keystroke = start
                 editor.insert(String(character))
                 typist.keys.append(Date().timeIntervalSince(start) * 1000)
-                Task { @MainActor in
-                    while typeset.generation == generation && Date().timeIntervalSince(start) < 3 { try? await Task.sleep(nanoseconds: 1_000_000) }
-                    typist.previews.append(Date().timeIntervalSince(start) * 1000)
-                }
+                typist.keystroke(at: start)
                 try? await Task.sleep(nanoseconds: 120_000_000)
             }
+            typist.stop()
+            // The preview waits for a pause in typing: time it from the last keystroke.
+            let lastKey = Date().addingTimeInterval(-0.12), generation = typeset.generation
+            while typeset.generation == generation && Date().timeIntervalSince(lastKey) < 5 { try? await Task.sleep(nanoseconds: 2_000_000) }
+            typist.previews.append(Date().timeIntervalSince(lastKey) * 1000)
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             typist.report(TypesetPreview.benchmark)
             NSApp.terminate(nil)

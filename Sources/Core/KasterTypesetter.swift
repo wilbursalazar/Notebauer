@@ -626,7 +626,7 @@ enum KasterTypesetter {
 @MainActor
 final class TypesetPreview: ObservableObject {
     struct Request: Equatable {
-        let text: String
+        var text: String
         let cardURL: URL?
         let portrait: Bool
         let fontSize: Double
@@ -641,6 +641,14 @@ final class TypesetPreview: ObservableObject {
         var linkNumbers: LinkNumberTable = .none
         var showLinkNumbers: Bool = true
         var themeRight: Bool = false
+
+        /// Everything but the text is the same: the change is an edit, which waits for a pause.
+        func sameSettings(as other: Request) -> Bool {
+            guard other.text != text else { return false }
+            var copy = other
+            copy.text = text
+            return copy == self
+        }
     }
 
     /// The library's link-number table, tagged with the library generation it came from.
@@ -652,7 +660,9 @@ final class TypesetPreview: ObservableObject {
         static func == (a: Self, b: Self) -> Bool { a.generation == b.generation }
     }
 
-    @Published private(set) var cardPDF: Data?
+    @Published private(set) var cardPDF: Data? {
+        didSet { pageCount = cardPDF.flatMap { PDFDocument(data: $0)?.pageCount } ?? 0 }
+    }
     @Published private(set) var documentPDF: Data?
     @Published private(set) var error: String?
     @Published private(set) var busy = false
@@ -662,11 +672,15 @@ final class TypesetPreview: ObservableObject {
     private var inFlight = false
     private var latexDelay: DispatchWorkItem?
 
-    var pageCount: Int { cardPDF.flatMap { PDFDocument(data: $0)?.pageCount } ?? 0 }
+    /// Pages in the current preview, counted once per render rather than on every view update.
+    private(set) var pageCount = 0
 
-    /// Typst renders immediately — no debounce. While a render runs, only the newest
-    /// request waits, and it starts the moment the current one finishes. LaTeX (seconds per
-    /// render) waits for a short pause in typing instead.
+    /// How long typing must pause before the preview re-typesets the card.
+    static let typingPause: TimeInterval = 0.2
+
+    /// A new card or new settings render at once. Edits to the text wait for a short pause in
+    /// typing (Typst 0.2 s, LaTeX 0.6 s), so the preview isn't re-typeset for every letter;
+    /// the last preview stays up meanwhile. While a render runs, only the newest request waits.
     /// Timings for the typing benchmark (KASTER_TYPING_BENCH); nil in normal use.
     struct Benchmark { var keystroke: Date?; var requested: [Double] = []; var rendered: [Double] = [] }
     static var benchmark: Benchmark?
@@ -681,22 +695,23 @@ final class TypesetPreview: ObservableObject {
 
     func request(_ request: Request) {
         guard request != lastRequest else { return }
-        if let start = Self.benchmark?.keystroke { Self.benchmark?.requested.append(Date().timeIntervalSince(start) * 1000); Self.benchmark?.keystroke = nil }
         let engineChanged = lastRequest?.engine != request.engine
+        let textOnly = lastRequest.map { request.sameSettings(as: $0) } ?? false
         lastRequest = request
         if engineChanged { cardPDF = nil; documentPDF = nil; error = nil }
         latexDelay?.cancel()
-        if request.engine == .latex {
+        if request.engine == .latex || textOnly {
             let work = DispatchWorkItem { [weak self] in self?.enqueue(request) }
             latexDelay = work
-            busy = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+            if request.engine == .latex { busy = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request.engine == .latex ? 0.6 : Self.typingPause), execute: work)
         } else {
             enqueue(request)
         }
     }
 
     private func enqueue(_ request: Request) {
+        if let start = Self.benchmark?.keystroke { Self.benchmark?.requested.append(Date().timeIntervalSince(start) * 1000); Self.benchmark?.keystroke = nil }
         queued = request
         startIfIdle()
     }

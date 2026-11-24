@@ -102,16 +102,53 @@ struct EditorTextSizeCommands: Commands {
 final class TypingBenchmark {
     var keys: [Double] = []
     var previews: [Double] = []
+    /// Keystroke → the main thread next waits for events, after SwiftUI's own updates have run:
+    /// how long the app stays busy because of one keystroke (what makes typing feel slow).
+    var settled: [Double] = []
     var activity: NSObjectProtocol?
+    private var pending: Date?
+    private var busySince: Date?
+    private var busy: TimeInterval = 0
+    private var window: (start: Date, end: Date?)?
+    private var observer: CFRunLoopObserver?
+
+    /// Watches the main run loop from the first keystroke until `stop()`. The observer runs last
+    /// in each pass, after SwiftUI flushes its transactions.
+    func start() {
+        window = (Date(), nil)
+        let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.afterWaiting.rawValue
+        observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, CFIndex.max) { [weak self] _, activity in
+            guard let self else { return }
+            let now = Date()
+            if activity == .beforeWaiting {
+                if let since = self.busySince { self.busy += now.timeIntervalSince(since); self.busySince = nil }
+                if let pending = self.pending { self.settled.append(now.timeIntervalSince(pending) * 1000); self.pending = nil }
+            } else if activity == .afterWaiting {
+                self.busySince = now
+            }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        busySince = Date()
+    }
+    func keystroke(at time: Date) { pending = time }
+    func stop() {
+        if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+        if let since = busySince { busy += Date().timeIntervalSince(since) }
+        window?.end = Date()
+    }
+
     func report(_ typeset: TypesetPreview.Benchmark?) {
         func summary(_ values: [Double]) -> String {
             let sorted = values.sorted(); guard !sorted.isEmpty else { return "none" }
             return String(format: "median %.0f ms, p90 %.0f ms, max %.0f ms (n=%d)", sorted[sorted.count / 2], sorted[Int(Double(sorted.count - 1) * 0.9)], sorted.last!, sorted.count)
         }
+        let span = window.flatMap { w in w.end.map { $0.timeIntervalSince(w.start) } } ?? 0
         let lines = ["keystroke handling: " + summary(keys),
+                     "keystroke→app idle again: " + summary(settled),
+                     String(format: "main thread busy while typing: %.0f%% of %.1f s", span > 0 ? busy / span * 100 : 0, span),
                      "keystroke→render starts: " + summary(typeset?.requested ?? []),
                      "render (Typst): " + summary(typeset?.rendered ?? []),
-                     "keystroke→preview updated: " + summary(previews)]
+                     "last keystroke→preview updated: " + summary(previews)]
         FileHandle.standardError.write(Data(lines.map { "KASTER_BENCH " + $0 + "\n" }.joined().utf8))
     }
 }

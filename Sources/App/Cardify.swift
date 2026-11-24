@@ -63,7 +63,17 @@ struct LinkedCardTab: Identifiable {
 struct ContentView: View {
     @AppStorage(EditorTextScale.key) private var storedZoom = 1.0
     var chromeScale: CGFloat { EditorTextScale.clamped(storedZoom) }
-    @AppStorage("draft") var text = "# Example Title\n\nMain content area for notes.\n- Keep it concise, or continue onto another card.\n- Use Markdown for Obsidian.\n\nSource: Book Title, p. 42\n\nTags: #quicknote #important"
+    /// The editor's card text. Reads are always exact; typing reaches the rest of the window
+    /// after a short pause (see DraftText), so a keystroke doesn't re-lay-out everything.
+    @StateObject var draftText = DraftText()
+    var text: String {
+        get { draftText.value }
+        nonmutating set { draftText.set(newValue) }
+    }
+    /// For the editor: typed changes wait for a pause before views update.
+    var typedText: Binding<String> { Binding(get: { draftText.value }, set: { draftText.typed($0) }) }
+    /// For other editors of the same text (debates): changes show at once.
+    var textBinding: Binding<String> { Binding(get: { draftText.value }, set: { draftText.set($0) }) }
     /// The orientation last chosen; a new card starts with it. Each card then keeps its own,
     /// as `orientation: portrait|landscape` in its frontmatter (see `portrait`).
     @AppStorage("portrait") var lastPortrait = false
@@ -369,7 +379,7 @@ struct ContentView: View {
                     if cardMode == "markdown" && showDebate {
                     ScrollView(.vertical) {
                     VStack(alignment: .leading) {
-                        DebatePanel(text: $text, showBrowser: $showDebateBrowser, currentURL: fileURL, onOpen: { url in loadFile(url) }, onNew: { draft, parent in
+                        DebatePanel(text: textBinding, showBrowser: $showDebateBrowser, currentURL: fileURL, onOpen: { url in loadFile(url) }, onNew: { draft, parent in
                             guard confirmReplaceDraft() else { return false }
                             let info = DebateNotes.parse(draft)
                             var prepared = draft
@@ -477,7 +487,7 @@ struct ContentView: View {
                             outlineLinkCompletion = completion; showOutlineNotes = true
                         }).padding(.horizontal, 14)
                     } else {
-                    MarkdownEditor(text: $text, editor: editor, onFollowLink: followLink, live: (KasterEditorMode(rawValue: editorMode) ?? .live) == .live,
+                    MarkdownEditor(text: typedText, editor: editor, onFollowLink: followLink, live: (KasterEditorMode(rawValue: editorMode) ?? .live) == .live,
                                    onZotero: { showZotero = true }, onEdit: { refreshTypeset() })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -558,7 +568,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             if isExposition { expositionWorkspace } else { cardWorkspace }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in _ = manuscript.flush() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in draftText.flush(); _ = manuscript.flush() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if isExposition { manuscript.refresh() }
         }

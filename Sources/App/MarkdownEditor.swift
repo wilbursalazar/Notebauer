@@ -1291,6 +1291,15 @@ extension LinkCompletionTextView {
         }
     }
 
+    /// Styling runs on every keystroke; compile each pattern once, not once per keystroke.
+    private static var stylePatterns: [String: NSRegularExpression] = [:]
+    static func stylePattern(_ pattern: String) -> NSRegularExpression? {
+        if let compiled = stylePatterns[pattern] { return compiled }
+        let compiled = try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines])
+        stylePatterns[pattern] = compiled
+        return compiled
+    }
+
     func applyKasterStyle(live: Bool) {
         guard let storage = textStorage, !hasMarkedText() else { return }
         kasterLive = live
@@ -1317,7 +1326,7 @@ extension LinkCompletionTextView {
             storage.setAttributes(base, range: full)
         }
         func each(_ pattern: String, _ body: (NSTextCheckingResult) -> Void) {
-            (try? NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]))?.enumerateMatches(in: string, range: full) { match, _, _ in if let match { body(match) } }
+            Self.stylePattern(pattern)?.enumerateMatches(in: string, range: full) { match, _, _ in if let match { body(match) } }
         }
         func font(at location: Int) -> NSFont {
             guard location < storage.length else { return base[.font] as! NSFont }
