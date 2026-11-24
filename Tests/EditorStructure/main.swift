@@ -27,6 +27,13 @@ precondition(LinkCompletionTextView.frontmatterRange(in: imported) == NSRange(lo
 let unindented = "---\ntags:\n- research\n- archive\n---\n# Imported\n"
 precondition(LinkCompletionTextView.frontmatterRange(in: unindented) != nil, "unindented YAML sequences must be recognized")
 precondition(LinkCompletionTextView.frontmatterRange(in: "---\n# A real heading\nImportant evidence.\n---\n# Conclusion\n") == nil, "ordinary prose between rules must remain visible")
+let titledBody = "An idea with a 📝"
+set(titledBody)
+let bodyCaret = view.selectedRange()
+let namedBody = KasterFrontmatter.setting("kaster_filename", to: "automatic", in: titledBody)!
+view.replaceEditorText(namedBody)
+precondition(LinkCompletionTextView.frontmatterInfo(in: namedBody)?.isCardify == true)
+precondition(view.selectedRange().location == (namedBody as NSString).length && bodyCaret.location == (titledBody as NSString).length)
 let ambiguousProse = "---\nClaim: Important evidence\n---\n# Conclusion\n"
 let ambiguousInfo = LinkCompletionTextView.frontmatterInfo(in: ambiguousProse)
 precondition(ambiguousInfo != nil && ambiguousInfo?.isCardify == false, "an ambiguous label can be hidden explicitly but must not auto-hide")

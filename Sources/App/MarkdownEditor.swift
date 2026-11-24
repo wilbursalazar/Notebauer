@@ -214,7 +214,7 @@ final class LinkCompletionTextView: NSTextView {
                 let key = value.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces).lowercased()
                 let raw = value.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
                 hasMapping = true
-                hasCardifyMarker = hasCardifyMarker || key == "card_id" || key == "cardify_index" || key == "uid" || key == "order" || key == "orientation"
+                hasCardifyMarker = hasCardifyMarker || key == "card_id" || key == "cardify_index" || key == "uid" || key == "order" || key == "orientation" || key == "kaster_filename"
                 allowsNested = raw.isEmpty || raw.hasPrefix("#") || raw == "|" || raw == "|-" || raw == "|+" || raw == ">" || raw == ">-" || raw == ">+"
             }
             at = NSMaxRange(line)
@@ -670,11 +670,23 @@ final class LinkCompletionTextView: NSTextView {
     // ranges and targets captured by previous AppKit text undo operations.
     func replaceEditorText(_ text: String) {
         guard string != text else { return }
+        let selection = selectedRange()
+        var bodySelection: NSRange?
+        // Autosave can add naming metadata above the text the user is still editing.
+        if let newHeader = Self.frontmatterRange(in: text), KasterFrontmatter.value("kaster_filename", in: text) != nil {
+            let oldStart = Self.frontmatterRange(in: string).map(NSMaxRange) ?? 0
+            let newStart = NSMaxRange(newHeader)
+            if oldStart != newStart, selection.location >= oldStart,
+               (string as NSString).substring(from: oldStart) == (text as NSString).substring(from: newStart) {
+                bodySelection = NSRange(location: selection.location - oldStart + newStart, length: selection.length)
+            }
+        }
         restoreFrontmatterAttributes()
         breakUndoCoalescing()
         textUndoManager.removeAllActions()
         string = text
         hideFrontmatterIfPossible()
+        if let bodySelection { setSelectedRange(bodySelection) }
     }
     func discardEditorUndo() {
         breakUndoCoalescing()

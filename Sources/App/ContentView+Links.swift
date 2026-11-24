@@ -44,31 +44,128 @@ extension ContentView {
             }
         }
     }
-    func openLinkedTab(_ url: URL, fragment: String? = nil) {
-        switch CardNavigation.readLinked(url, vault: notesFolder.isEmpty ? saveFolder : notesFolder, fragment: fragment) {
-        case .failure(let problem): linkError(problem.message)
-        case .success(let content):
-            linkedTabs.removeAll(where: { $0.url.standardizedFileURL == url.standardizedFileURL })
-            guard fileURL.map({ KasterPathList.key($0) }) != KasterPathList.key(url) else { status = "That card is already open in the main editor."; return }
-            let tab = LinkedCardTab(url: url, content: content, savedContent: content)
-            linkedTabs.append(tab); sideTab = tab.id
-            status = "Opened \(tab.title) beside the current card."
+    func openLinkedTab(_ url: URL, fragment: String? = nil, in group: UUID? = nil,
+                       split: Bool = false, fromTab: Bool = false) {
+        let key = KasterPathList.key(url)
+        let existing = linkedTabs.first { KasterPathList.key($0.url) == key }
+        let document: LinkedCardTab
+        if let existing {
+            if let fragment, CardLinkNavigation.headingRange(fragment, in: sideContent(existing)) == nil {
+                linkError("The linked heading was not found."); return
+            }
+            document = existing
+        } else {
+            let content: String
+            if fromTab && editorTabs.contains(where: { $0.id == key }) {
+                do { content = try CardFiles.decodeMarkdown(Data(contentsOf: url)) }
+                catch { status = "Could not open card: \\(error.localizedDescription)"; return }
+            } else {
+                switch CardNavigation.readLinked(url, vault: libraryFolder, fragment: fragment) {
+                case .failure(let problem): linkError(problem.message); return
+                case .success(let result): content = result
+                }
+            }
+            document = LinkedCardTab(url: url, content: content, savedContent: content)
+            linkedTabs.append(document)
+        }
+        if !split, let target = group ?? besidePanes.groups.first?.id {
+            besidePanes.select(document.id, in: target); revealedPane = target
+        } else {
+            if besidePanes.groups.isEmpty { inspectorWithPanes = false }
+            revealedPane = besidePanes.split(document.id, after: group)
+        }
+        status = "Opened \\(document.title) beside."
+    }
+
+    func sharedMode(_ tab: LinkedCardTab) -> String? {
+        fileURLs.first { KasterPathList.key($0.value) == KasterPathList.key(tab.url) }?.key
+    }
+
+    func sideContent(_ tab: LinkedCardTab) -> String {
+        sharedMode(tab).map(draftContents) ?? tab.content
+    }
+
+    func setSideContent(_ value: String, id: UUID) {
+        guard let i = linkedTabs.firstIndex(where: { $0.id == id }) else { return }
+        if let mode = sharedMode(linkedTabs[i]) {
+            guard mode == "markdown", value != text else { return }
+            text = value
+        } else {
+            guard linkedTabs[i].content != value else { return }
+            linkedTabs[i].content = value
+        }
+        sideSaves[id]?.cancel()
+        sideSaves[id] = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: 800_000_000) } catch { return }
+            _ = flushSide(id)
         }
     }
-    /// A binding to one side card that stays safe after the card is closed.
-    func sideBinding(_ initial: LinkedCardTab) -> Binding<LinkedCardTab> {
-        Binding(
-            get: { linkedTabs.first(where: { $0.id == initial.id }) ?? initial },
-            set: { updated in
-                if let index = linkedTabs.firstIndex(where: { $0.id == updated.id }) { linkedTabs[index] = updated }
-            })
+
+    @discardableResult func flushSide(_ id: UUID) -> Bool {
+        sideSaves.removeValue(forKey: id)?.cancel()
+        guard let i = linkedTabs.firstIndex(where: { $0.id == id }) else { return true }
+        let tab = linkedTabs[i]
+        if let mode = sharedMode(tab) {
+            guard mode == "markdown", text != savedMarkdownSnapshot else { return true }
+            let original = cardMode
+            cardMode = mode
+            defer { cardMode = original }
+            return saveMarkdown(automatic: true)
+        }
+        guard tab.content != tab.savedContent else { return true }
+        let markdown = (try? OpenedCard.read(tab.url).mode) == "markdown"
+        let request = CardSaveRequest(kind: "markdown", currentURL: tab.url, automatic: true,
+                                      notesFolder: notesFolder, saveFolder: saveFolder, checksIDs: CardMetadata.parse(tab.content).id != nil,
+                                      expectedDisk: Data(tab.savedContent.utf8), savedContent: tab.savedContent,
+                                      trackCardFilename: markdown && DebateNotes.parse(tab.savedContent).role == nil)
+        let prompts = SavePrompts(locate: { _ in nil }, content: { tab.content }, automatic: { _ in nil },
+                                  choose: { _ in nil }, report: { _ in })
+        switch CardStore().save(request, prompts: prompts).outcome {
+        case .saved(_, _, let saved, _):
+            linkedTabs[i].content = saved; linkedTabs[i].savedContent = saved
+            library.refresh(files: [tab.url], folder: libraryFolder)
+            if request.trackCardFilename { followSavedTitle(tab.url, content: saved) }
+            return true
+        case .unchanged: return true
+        case .failed(let reason): status = reason; return false
+        case .cancelled: return false
+        }
     }
+
+    func closeSide(_ id: UUID, in group: UUID) {
+        guard flushSide(id) else { return }
+        besidePanes.close(id, in: group)
+        if !besidePanes.contains(id) { closeLinkedTab(id) }
+    }
+
     func closeLinkedTab(_ id: UUID) {
-        linkedTabs.removeAll(where: { $0.id == id })
+        sideSaves.removeValue(forKey: id)?.cancel()
+        for group in besidePanes.groups { besidePanes.close(id, in: group.id) }
+        linkedTabs.removeAll { $0.id == id }
         if selectedLinkedTab == id { selectedLinkedTab = nil }
-        if sideTab == id { sideTab = linkedTabs.last?.id }
     }
-    func followLinkFromTab(_ target: CardLinkTarget, source: LinkedCardTab) {
+
+    @ViewBuilder func sidePane(_ group: BesidePanes.Group) -> some View {
+        if let doc = linkedTabs.first(where: { $0.id == group.selected }) {
+            let docs = group.tabs.compactMap { id in linkedTabs.first { $0.id == id } }
+            let tabs = docs.map { EditorTab(url: $0.url, title: KasterVault.displayTitle(for: $0.url, text: sideContent($0))) }
+            let active = EditorTab(url: doc.url, title: doc.title)
+            SideEditorPane(content: Binding(get: { sideContent(linkedTabs.first { $0.id == doc.id } ?? doc) },
+                                            set: { setSideContent($0, id: doc.id) }),
+                           tab: active, tabs: tabs, writable: sharedMode(doc).map { $0 == "markdown" } ?? true,
+                           select: { tab in if let d = docs.first(where: { $0.url == tab.url }) { besidePanes.select(d.id, in: group.id) } },
+                           close: { tab in if let d = docs.first(where: { $0.url == tab.url }) { closeSide(d.id, in: group.id) } },
+                           add: { sidePicker = group },
+                           beside: { openLinkedTab($0, in: group.id, split: true, fromTab: true) },
+                           makeMain: { url in
+                               if let d = docs.first(where: { $0.url == url }), loadFile(url) { closeSide(d.id, in: group.id) }
+                           },
+                           follow: { target in followLinkFromTab(target, source: doc, group: group.id) })
+                .id(doc.id).background(paneBackground)
+        }
+    }
+
+    func followLinkFromTab(_ target: CardLinkTarget, source: LinkedCardTab, group: UUID? = nil) {
         let folderPath = CardNavigation.linkFolder(notesFolder: notesFolder, saveFolder: saveFolder)
         let folder = folderPath.isEmpty ? nil : URL(fileURLWithPath: folderPath, isDirectory: true)
         let result = CardLinkNavigation.resolve(target, folder: folder, currentFile: source.url)
@@ -77,8 +174,8 @@ extension ContentView {
         case .external(let url):
             if !NSWorkspace.shared.open(url) { linkError("Could not open this link.") }
         case .current(let fragment):
-            if CardLinkNavigation.headingRange(fragment, in: source.content) == nil { linkError("The linked heading was not found.") }
-        case .note(let url, let fragment): openLinkedTab(url, fragment: fragment)
+            if CardLinkNavigation.headingRange(fragment, in: sideContent(source)) == nil { linkError("The linked heading was not found.") }
+        case .note(let url, let fragment): openLinkedTab(url, fragment: fragment, in: group)
         }
     }
     func showHeading(_ fragment: String) {

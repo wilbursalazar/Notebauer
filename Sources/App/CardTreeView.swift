@@ -2,25 +2,27 @@ import SwiftUI
 
 struct CardTreeView: View {
     @ObservedObject var library: LibraryStore
+    var boardCards: [LibraryCard]? = nil
+    var scale: CGFloat = 1
     let open: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var expanded = Set<String>()
     @State private var theme = ""
 
     var body: some View {
-        let tree = CardTree(library.index.cards(in: .zettel))
+        let tree = CardTree(boardCards ?? library.index.cards(in: .zettel))
         let themes = Set(tree.cards.compactMap { CardSyntax.firstTag(in: $0.content) }).sorted()
         VStack(alignment: .leading) {
             HStack {
-                Text("Numbered cards").font(.title2)
+                Text(boardCards == nil ? "Numbered cards" : "Board branches").font(.title2)
                 Spacer()
                 Picker("Theme", selection: $theme) {
                     Text("All themes").tag("")
                     ForEach(themes, id: \.self) { Text("#" + $0).tag($0) }
                 }.fixedSize()
-                Button("Done") { dismiss() }
+                if boardCards == nil { Button("Done") { dismiss() } }
             }
-            if tree.cards.isEmpty { Text("Numbered Luhmann cards appear here.").foregroundStyle(.secondary) }
+            if tree.cards.isEmpty { Text(boardCards == nil ? "Numbered Luhmann cards appear here." : "Add numbered Zettels to see their branches here.").foregroundStyle(.secondary) }
             List {
                 ForEach(rows(in: tree), id: \.card.path) { row in
                     let card = row.card
@@ -30,7 +32,7 @@ struct CardTreeView: View {
                                 Image(systemName: expanded.contains(card.path) || !theme.isEmpty ? "chevron.down" : "chevron.right")
                             }.buttonStyle(.plain).frame(width: 18).disabled(!theme.isEmpty)
                         } else { Color.clear.frame(width: 18) }
-                        Button { open(card.url); dismiss() } label: {
+                        Button { open(card.url); if boardCards == nil { dismiss() } } label: {
                             HStack {
                                 Text(card.cardID ?? "").monospacedDigit().foregroundStyle(.secondary)
                                 Text(card.title)
@@ -41,10 +43,11 @@ struct CardTreeView: View {
                                 }
                             }.contentShape(Rectangle())
                         }.buttonStyle(.plain)
-                    }.padding(.leading, CGFloat(row.depth) * 17)
+                    }.font(.system(size: 13 * scale)).padding(.leading, CGFloat(row.depth) * 17 * scale)
                 }
             }
-        }.padding().frame(minWidth: 560, minHeight: 400)
+        }.padding().frame(minWidth: boardCards == nil ? 560 : nil, minHeight: boardCards == nil ? 320 : nil)
+        .onAppear { if boardCards != nil { expanded = Set(tree.children.keys) } }
     }
 
     private func rows(in tree: CardTree) -> [(card: LibraryCard, depth: Int)] {

@@ -595,7 +595,7 @@ struct CardSidebar: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(card.title).font(.system(size: 13, weight: current ? .semibold : .medium)).lineLimit(2)
+                    Text(current ? draftTitle : card.title).font(.system(size: 13, weight: current ? .semibold : .medium)).lineLimit(2)
                     if isFavorite(card) { Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(accent) }
                 }
                 HStack(spacing: 4) {

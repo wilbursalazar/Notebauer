@@ -184,10 +184,15 @@ extension ContentView {
     }
     @discardableResult
     func loadFile(_ url: URL, validating validate: (() -> Bool)? = nil) -> Bool {
-        switch drafts.open(url, validating: validate) {
+        var destination = url
+        if let side = linkedTabs.first(where: { KasterPathList.key($0.url) == KasterPathList.key(url) }) {
+            guard flushSide(side.id), let saved = linkedTabs.first(where: { $0.id == side.id }) else { return false }
+            destination = saved.url
+        }
+        switch drafts.open(destination, validating: validate) {
         case .opened:
-            status = "Opened \(url.lastPathComponent)."
-            if !traversingHistory { history.visit(url) }
+            status = "Opened \\(destination.lastPathComponent)."
+            if !traversingHistory { history.visit(destination) }
             return true
         case .cancelled:
             return false
@@ -251,7 +256,8 @@ extension ContentView {
             notesFolder: notesFolder, saveFolder: saveFolder,
             checksIDs: idMode != .titleOnly || CardMetadata.parse(text).id != nil,
             typeFolder: mode == "habits" ? "Habit" : mode == "todos" ? "To Do" : mode == "markdown" && showDebate ? "Debate" : nil,
-            branchFolder: branchSaveFolder, expectedDisk: diskSnapshots[mode], savedContent: currentDraftSnapshot())
+            branchFolder: branchSaveFolder, expectedDisk: diskSnapshots[mode], savedContent: currentDraftSnapshot(),
+            trackCardFilename: mode == "markdown" && !showDebate)
         let prompts = SavePrompts(
             locate: { message in
                 let alert = NSAlert(); alert.messageText = "Locate notes folder"; alert.informativeText = message
@@ -292,7 +298,7 @@ extension ContentView {
             if mode == "habits" { savedHabitSnapshot = content }
             else if mode == "todos" { savedTodoSnapshot = content }
             else if mode == "outline" { savedOutlineSnapshot = content }
-            else { savedMarkdownSnapshot = content }
+            else { savedMarkdownSnapshot = content; if text != content { text = content } }
             if !suppressHistorySave { history.saveCurrent(url) }
             branchSaveFolder = nil
             // Update just this card in the library instead of rescanning every file.
@@ -300,11 +306,15 @@ extension ContentView {
             if currentURL == nil { sidebarRefreshToken = UUID() } else { library.refresh(files: [url], folder: libraryFolder) }
             status = automatic ? (currentURL == nil ? "Saved as \(url.lastPathComponent)." : "Changes saved.") : "Saved \(url.lastPathComponent)."
             if currentURL == nil && mode == "markdown" { lastMode = kasterMode.rawValue }
+            if let i = linkedTabs.firstIndex(where: { KasterPathList.key($0.url) == KasterPathList.key(url) }) {
+                linkedTabs[i].content = content; linkedTabs[i].savedContent = content
+            }
+            if request.trackCardFilename { followSavedTitle(url, content: content) }
             return true
         }
     }
 
-    private struct SavePrompts: CardSavePrompts {
+    struct SavePrompts: CardSavePrompts {
         let locate: (String) -> String?
         let content: () -> String?
         let automatic: (Bool) -> URL?

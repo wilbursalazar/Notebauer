@@ -319,10 +319,41 @@ enum KasterVault {
         return "\(id)\(separator)\(safeTitle).md"
     }
 
-    /// The title a card shows: its "# " heading, or its filename (minus any ID) when it has none.
+    private static let cardPlaceholders = KasterMode.allCases.map(\.template).joined(separator: "\n")
+
+    static func authoredTitle(_ text: String) -> String? {
+        NoteEditing.firstLine(in: text, template: cardPlaceholders)
+    }
+
+    static func generatedFilename(for url: URL, content: String) -> String? {
+        guard let title = authoredTitle(content), let name = filename(mode: .quick, id: nil, title: title) else { return nil }
+        let stem = url.deletingPathExtension().lastPathComponent
+        if let id = CardMetadata.parse(content).id {
+            let prefix = id.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ",", with: "-") + "-"
+            if stem.hasPrefix(prefix) { return prefix + name }
+        }
+        return name
+    }
+
+    static func matchesGeneratedName(_ url: URL, name: String) -> Bool {
+        let current = url.deletingPathExtension().lastPathComponent
+        let base = (name as NSString).deletingPathExtension
+        if current == base { return true }
+        guard current.hasPrefix(base + " ") else { return false }
+        let suffix = String(current.dropFirst(base.count + 1))
+        return Int(suffix).map { $0 >= 2 && String($0) == suffix } == true
+    }
+
+    /// Older files have no naming preference. Adopt automatic naming when their previous title matches their filename.
+    static func filenamePolicy(for url: URL, previous: String) -> String {
+        if let value = KasterFrontmatter.value("kaster_filename", in: previous) { return value }
+        guard let name = generatedFilename(for: url, content: previous), matchesGeneratedName(url, name: name) else { return "explicit" }
+        return "automatic"
+    }
+
+    /// Authored text supplies the display title. Empty cards fall back to their filename.
     static func displayTitle(for url: URL?, text: String) -> String {
-        let heading = NoteEditing.title(in: text).trimmingCharacters(in: .whitespaces)
-        if !heading.isEmpty { return heading }
+        if let title = authoredTitle(text) { return title }
         guard let url else { return "" }
         let stem = url.deletingPathExtension().lastPathComponent
         if let id = CardMetadata.parse(text).id, !id.isEmpty {
@@ -402,6 +433,15 @@ enum KasterVault {
     /// `overrides` are files the change rewrites anyway (path → new text): link changes apply on
     /// top, and they're always included.
     static func linkUpdates(root: URL, moves: [(from: URL, to: URL)], overrides: [String: String] = [:]) -> [CardWrite] {
+        let files = markdownFiles(in: root)
+        let paths = files.compactMap { relativePath(of: $0.deletingPathExtension(), in: root) }
+        let beforeNames = Dictionary(grouping: paths) { ($0 as NSString).lastPathComponent.lowercased() }
+        var changedPaths: [String: String] = [:]
+        for move in moves {
+            if let old = relativePath(of: move.from.deletingPathExtension(), in: root),
+               let new = relativePath(of: move.to.deletingPathExtension(), in: root) { changedPaths[old] = new }
+        }
+        let afterNames = Dictionary(grouping: paths.map { changedPaths[$0] ?? $0 }) { ($0 as NSString).lastPathComponent.lowercased() }
         var mapping: [String: String] = [:]
         for move in moves {
             guard let oldRelative = relativePath(of: move.from, in: root), let newRelative = relativePath(of: move.to, in: root) else { continue }
@@ -409,11 +449,14 @@ enum KasterVault {
             guard oldPath != newPath else { continue }
             if oldPath.contains("/") { mapping[oldPath.lowercased()] = newPath }
             let oldName = (oldPath as NSString).lastPathComponent, newName = (newPath as NSString).lastPathComponent
-            if oldName != newName { mapping[oldName.lowercased()] = newName }
+            if oldPath == oldName || beforeNames[oldName.lowercased()]?.count == 1 {
+                let target = afterNames[newName.lowercased()]?.count == 1 ? newName : newPath
+                if oldName != target { mapping[oldName.lowercased()] = target }
+            }
         }
         var updates: [CardWrite] = []
         var covered = Set<String>()
-        for file in markdownFiles(in: root) {
+        for file in files {
             let key = file.resolvingSymlinksInPath().standardizedFileURL.path
             covered.insert(key)
             let override = overrides[key]

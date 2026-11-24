@@ -26,7 +26,7 @@ flowchart LR
     D -. "review the box" .-> B
 ```
 
-1. **Capture.** Choose a new card type in **Settings → Cards**, then press **⌘N** and start writing. The first line of text supplies the filename, including when it is plain Markdown prose. The card saves itself into the folder for its type and keeps autosaving. A half-formed idea goes on a **Quick** card to develop later.
+1. **Capture.** Choose a new card type in **Settings → Cards**, then press **⌘N** and start writing. The first line of text supplies the filename, including when it is plain Markdown prose. Changing that line updates the title and automatically named file, including links to it. A filename chosen with Save As stays fixed. The card autosaves in its type’s folder. A half-formed idea goes on a **Quick** card to develop later.
 2. **Connect.** Type `[[` to link another card. A new thought gets filed right behind the card it develops: card `1/1` grows a `1/1a`, and a separate train of thought starts at `2`. Backlinks show what points here.
 3. **Typeset.** The preview pane shows the card as it will print, with headings, math, tables, plots and diagrams set by [Typst](https://typst.app), which is bundled in the app.
 4. **Print.** Print one card, a whole branch in order, a folder, or every card that changed since your last print. Then file them in the box.
@@ -105,11 +105,11 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 ### Connect
 
 - Type `[[` to link a card, and ⌘-click a link to open it. ⌘-click a link to a card that doesn't exist yet and Kaster creates it as a Quick card.
-- **Edit a heading** to change the title shown by ordinary links in Live mode and on printed cards. Explicit aliases keep their wording. Use **Rename File…** in the sidebar to rename the Markdown file.
+- **Edit the first line** to change the card title and its automatically chosen filename. Incoming links follow the rename. A filename you chose with Save As or Rename File stays fixed, and explicit link aliases keep their wording.
 - **Backlinks and Info** in the inspector show what links here, what this card links to, and the card's details.
-- **Open Beside** puts a second card next to the first, with both editable.
+- **Open Beside** is on every saved tab’s right-click menu and on the split button in each tab bar. Repeat it from any pane to open another pane on its right. Scroll horizontally when the panes fill the window. The **+** in a side pane opens a library card as another tab in that pane. Multiple views of the same Markdown card share edits. Use the inspector button in the main tab bar to show Preview or Board alongside the editors.
 - **Card → Numbered Tree** shows the branches of your slip box. Expand branches or filter by theme. On a numbered card, Control + Up opens its parent, Down its first child, and Left or Right the adjacent sibling. The Card menu lists the same actions if macOS uses those shortcuts.
-- **Library → Boards** (also **Card → Named Boards**) lets you arrange full card previews into an independent reading order for each project. Drag to insert before a card or drop at the end. Freeform positions are saved separately. **Commit Order** previews the row-by-row reading order before applying it. Boards are stored with the vault in `.kaster-boards.json`.
+- **Library → Boards** or the **Board** tab beside Preview opens your board next to the editor. Use the expand button or **Card → Named Boards** for a larger board. **Add / Remove…** changes which cards are pinned. Choose **Freeform** to drag cards and bring the last one touched to the front, or **Tree** to see branches among the board’s numbered Zettels. Zoom with ⌘−, ⌘+ (or ⌘=), and ⌘0. In the board’s **…** menu, choose **New Pile…**, give it a title, and drop cards onto it. Use its arrows to browse the stack. **Delete Board…** removes the arrangement and keeps its cards in the library.
 - **Index cards** are entry points into a subject and can point to cards anywhere in the box.
 - **Zotero** inserts either a footnote or a linked Source line, using the format selected in Settings → General. Both appear in the card’s Sources and the vault bibliography.
 

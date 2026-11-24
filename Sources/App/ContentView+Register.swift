@@ -146,6 +146,30 @@ extension ContentView {
         sidebarRefreshToken = UUID()
     }
 
+    /// Follow a changed first line only after the draft has been safely saved.
+    func followSavedTitle(_ url: URL, content: String) {
+        guard KasterFrontmatter.value("kaster_filename", in: content) == "automatic", let root = vaultRoot,
+              KasterVault.relativePath(of: url, in: root) != nil,
+              let name = KasterVault.generatedFilename(for: url, content: content),
+              !KasterVault.matchesGeneratedName(url, name: name) else { return }
+        let target = KasterVault.uniqueURL(in: url.deletingLastPathComponent(), filename: name, excluding: url)
+        do {
+            let affected = try cardChanges.relocate(url, text: nil, to: target, root: root, summary: "Rename card to \(name)")
+            let saved = try String(contentsOf: target, encoding: .utf8)
+            if fileURL?.standardizedFileURL == url.standardizedFileURL {
+                adoptMovedCurrentCard(from: url, to: target, content: saved)
+            } else {
+                for i in linkedTabs.indices where linkedTabs[i].url.standardizedFileURL == url.standardizedFileURL { linkedTabs[i].url = target }
+                if let i = openTabs.firstIndex(where: { KasterPathList.key($0) == KasterPathList.key(url) }) { openTabs[i] = target }
+                history.rename(url, to: target)
+            }
+            reloadOpenCards(affected + [target])
+            library.refresh(files: [url, target] + affected, folder: libraryFolder)
+            sidebarRefreshToken = UUID()
+            status = "Saved \(target.lastPathComponent)."
+        } catch { status = "Card saved. Could not rename its file: \(error.localizedDescription)" }
+    }
+
     /// Where a new card saves itself: its type's folder, named from the first line the author wrote.
     /// Artifacts use the folder chosen for that artifact (asked once when `prompting`).
     func autoTarget(prompting: Bool) -> URL? {

@@ -56,8 +56,7 @@ struct LinkedCardTab: Identifiable {
     var content: String
     var savedContent: String = ""
     var title: String {
-        let heading = NoteEditing.title(in: content).trimmingCharacters(in: .whitespacesAndNewlines)
-        return heading.isEmpty ? url.deletingPathExtension().lastPathComponent : heading
+        KasterVault.displayTitle(for: url, text: content)
     }
 }
 
@@ -146,7 +145,11 @@ struct ContentView: View {
     @State var linkRequestID = UUID()
     @State var linkedTabs: [LinkedCardTab] = []
     @State var selectedLinkedTab: UUID?
-    @State var sideTab: UUID?
+    @State var besidePanes = BesidePanes()
+    @State var revealedPane: UUID?
+    @State var inspectorWithPanes = false
+    @State var sidePicker: BesidePanes.Group?
+    @State var sideSaves: [UUID: Task<Void, Never>] = [:]
     @State var research: ResearchClip?
     @State var status = "Draft saved on this Mac."
     @State var sidebarRefreshToken = UUID()
@@ -184,9 +187,13 @@ struct ContentView: View {
     var previewRevision: PDFPreviewRevision {
         PDFPreviewRevision(mode: cardMode, content: cardMode == "habits" ? tracker.markdown : cardMode == "todos" ? todo.printMarkdown : cardMode == "outline" ? outline.markdown : text, portrait: portrait, fontSize: fontSize, dotGrid: dotGrid, filePath: fileURL?.standardizedFileURL.path)
     }
-    var activeLinkedTab: LinkedCardTab? { linkedTabs.first(where: { $0.id == selectedLinkedTab }) }
+    var activeLinkedTab: LinkedCardTab? {
+        guard var tab = linkedTabs.first(where: { $0.id == selectedLinkedTab }) else { return nil }
+        tab.content = sideContent(tab)
+        return tab
+    }
     var currentCardTitle: String {
-        let title = cardMode == "habits" ? tracker.title : cardMode == "todos" ? todo.title : cardMode == "outline" ? outline.title : NoteEditing.title(in: text)
+        let title = cardMode == "habits" ? tracker.title : cardMode == "todos" ? todo.title : cardMode == "outline" ? outline.title : KasterVault.displayTitle(for: fileURL, text: text)
         return title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled card") : title
     }
     var titlePlaceholder: String {
@@ -315,7 +322,7 @@ struct ContentView: View {
                                     guard !folder.isEmpty else { status = "Choose a notes folder before opening a sidebar note."; return false }
                                     let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
                                     return loadFile(url, validating: { CardGraph.canOpen(url, in: root) })
-                                }, onOpenParallel: { url in openLinkedTab(url) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
+                                }, onOpenParallel: { url in openLinkedTab(url, split: true) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
                                 onRename: renameSidebarNote, onTrash: trashSidebarNote,
                                 onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) }, onNew: newDefaultCard, onChooseFolder: chooseNotesFolder,
                                 onSettings: { showSettings = true },
@@ -323,16 +330,19 @@ struct ContentView: View {
                                 lastPrint: Date(timeIntervalSince1970: lastPrintTime),
                                 onNewFolder: createFolder, onRenameFolder: renameFolder,
                                 onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
-                                onOpenBoards: { showBoards = true }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
+                                onOpenBoards: { inspectorWithPanes = true; inspectorTab = InspectorTab.board.rawValue }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
                                 onAddToRegister: { url in addToIndex(url) },
                                 showLibrary: showLibraryPane, showList: showNotesSidebar)
                 }
-                WorkspaceSplitView(arrangement: WorkspaceArrangement.stored(storedWorkspaceArrangement), editor: {
-                HStack(spacing: 0) {
+                WorkspaceSplitView(arrangement: WorkspaceArrangement.stored(storedWorkspaceArrangement),
+                                   editorOnly: !besidePanes.groups.isEmpty && !inspectorWithPanes, editor: {
+                EditorPaneRow(groups: besidePanes.groups, reveal: revealedPane, main: {
                 VStack(spacing: 0) {
                 EditorTabBar(tabs: editorTabs, currentID: fileURL.map(KasterPathList.key) ?? "draft",
                              onSelect: { tab in if let url = tab.url { _ = loadFile(url) } },
-                             onClose: closeTab, onNew: newCard)
+                             onClose: closeTab, onNew: newCard,
+                             onBeside: { openLinkedTab($0, split: true, fromTab: true) },
+                             onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() })
                 Divider()
                 if cardMode == "markdown" {
                     KasterFormatBar(editor: editor, mode: $editorMode, onLinkNote: { showNotes = true }, onZotero: { showZotero = true })
@@ -473,20 +483,7 @@ struct ContentView: View {
                 }
                 .background(paneBackground)
                 .clipped()
-                .frame(minWidth: 320)
-                if let side = linkedTabs.first(where: { $0.id == sideTab }) {
-                    Divider()
-                    // Bound by id, not array position: the pane saves once more as it closes,
-                    // after its tab may already be gone from the list.
-                    SideEditorPane(tab: sideBinding(side), tabs: linkedTabs,
-                                   onSelect: { sideTab = $0 },
-                                   onClose: { closeLinkedTab(side.id) },
-                                   onMakeMain: { closeLinkedTab(side.id); _ = loadFile(side.url) },
-                                   onFollowLink: { target in followLinkFromTab(target, source: linkedTabs.first(where: { $0.id == side.id }) ?? side) },
-                                   onSaved: { library.refresh(files: linkedTabs.map(\.url), folder: libraryFolder) })
-                        .frame(minWidth: 260)
-                }
-                }
+                }, side: sidePane)
                 }, preview: {
                 VStack(alignment: .leading, spacing: 0) {
                     if !linkedTabs.isEmpty {
@@ -508,7 +505,12 @@ struct ContentView: View {
                                     documentPDF: typesetSource != nil ? typeset.documentPDF : nil,
                                     documentRevision: PDFPreviewRevision(mode: "document", content: "\(typeset.generation)", portrait: false, fontSize: 11, dotGrid: false, filePath: fileURL?.path),
                                     typesetError: typesetSource != nil ? typeset.error : nil,
-                                    onPrintCard: printCards) {
+                                    onPrintCard: printCards, board: {
+                                        if let root = vaultRoot, !showBoards {
+                                            BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
+                                                      expand: { showBoards = true }) { _ = loadFile($0) }.id(root)
+                                        } else if vaultRoot == nil { Text("Choose a notes folder to open your boards.") }
+                                    }) {
                     VStack(alignment: .leading, spacing: 8) {
                     CardPreviewControls(portrait: Binding(get: { portrait }, set: { setPortrait($0) }),
                                         fontSize: $fontSize, count: pageCount)
@@ -587,7 +589,10 @@ struct ContentView: View {
         .onChange(of: habitDraft) { _ in if cardMode == "habits" { scheduleAutosave() } }
         .onChange(of: todoDraft) { _ in if cardMode == "todos" { scheduleAutosave() } }
         .onChange(of: outlineDraft) { _ in if cardMode == "outline" { scheduleAutosave() } }
-        .onDisappear { _ = flushExistingDraft(automatic: true) }
+        .onDisappear {
+            for tab in linkedTabs { _ = flushSide(tab.id) }
+            _ = flushExistingDraft(automatic: true)
+        }
         .onReceive(EditorWindowCoordinator.shared.$pendingURL) { incomingURL in
             guard let url = incomingURL else { return }
             if let clip = ResearchClip.from(url) { research = clip }
@@ -603,6 +608,9 @@ struct ContentView: View {
             ResearchEditor(clip: clip) { content, append in
                 useResearch(content, append: append)
             }
+        }
+        .sheet(item: $sidePicker) { group in
+            QuickOpenView(cards: library.index.cards, onOpen: { url in openLinkedTab(url, in: group.id) })
         }
         .sheet(isPresented: $showQuickOpen) {
             QuickOpenView(cards: library.index.cards, onOpen: { url in _ = loadFile(url) })
@@ -646,7 +654,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showBoards) {
             if let root = vaultRoot {
-                BoardView(root: root, library: library, settings: printSettings) { _ = loadFile($0) }
+                BoardView(root: root, library: library, settings: printSettings, selection: $boardID) { _ = loadFile($0) }
             } else { Text("Choose a notes folder to create a board.").padding() }
         }
         .sheet(isPresented: $showDiagram) {
@@ -710,6 +718,8 @@ struct ContentView: View {
 
     @State private var showTree = false
     @State private var showBoards = false
+    @State private var boardID: UUID?
+    @AppStorage("kasterInspectorTab") private var inspectorTab = InspectorTab.preview.rawValue
     @State private var showDiagram = false
     @State private var initialDiagram = CardDiagram(.flowchart)
     @State private var diagramSelection = NSRange()

@@ -16,6 +16,10 @@ struct EditorTabBar: View {
     let onSelect: (EditorTab) -> Void
     let onClose: (EditorTab) -> Void
     let onNew: () -> Void
+    var newLabel = "New Card"
+    let onBeside: (URL) -> Void
+    var onMakeMain: ((URL) -> Void)? = nil
+    var onInspector: (() -> Void)? = nil
     @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
 
     var body: some View {
@@ -26,8 +30,16 @@ struct EditorTabBar: View {
                 }
                 .padding(.horizontal, 8)
             }
+            if let url = tabs.first(where: { $0.id == currentID })?.url {
+                Button { onBeside(url) } label: { Image(systemName: "rectangle.split.2x1") }
+                    .buttonStyle(.borderless).help("Open Beside").accessibilityLabel("Open Beside")
+            }
+            if let onInspector {
+                Button(action: onInspector) { Image(systemName: "sidebar.right") }
+                    .buttonStyle(.borderless).padding(.leading, 8).help("Show or hide Preview and Board")
+            }
             Button(action: onNew) { Image(systemName: "plus").font(.system(size: 12, weight: .medium)) }
-                .buttonStyle(.borderless).foregroundStyle(.secondary).help("New Card").padding(.horizontal, 10)
+                .buttonStyle(.borderless).foregroundStyle(.secondary).help(newLabel).accessibilityLabel(newLabel).padding(.horizontal, 10)
         }
         .frame(height: 36)
     }
@@ -49,6 +61,13 @@ struct EditorTabBar: View {
         .overlay(alignment: .bottom) { if selected { Rectangle().fill(accent).frame(height: 2).padding(.horizontal, 6) } }
         .contentShape(Rectangle())
         .onTapGesture { if !selected { onSelect(tab) } }
+        .contextMenu {
+            if let url = tab.url {
+                Button("Open Beside") { onBeside(url) }
+                if let onMakeMain { Button("Move to Main Editor") { onMakeMain(url) } }
+            }
+            Button("Close Tab") { onClose(tab) }
+        }
         .help(tab.url?.path ?? "Unsaved draft")
     }
 }

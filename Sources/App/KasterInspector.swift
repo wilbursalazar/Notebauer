@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-enum InspectorTab: String, CaseIterable { case preview, backlinks, info }
+enum InspectorTab: String, CaseIterable { case preview, board, backlinks, info }
 enum PreviewStyle: String, CaseIterable { case document, card }
 
 struct CardPreviewControls: View {
@@ -43,7 +43,7 @@ struct CardPreviewControls: View {
     }
 }
 
-struct KasterInspector<CardPreview: View>: View {
+struct KasterInspector<CardPreview: View, Board: View>: View {
     @ObservedObject var store: LibraryStore
     let markdown: String
     let isMarkdownMode: Bool
@@ -55,6 +55,7 @@ struct KasterInspector<CardPreview: View>: View {
     var documentRevision: PDFPreviewRevision? = nil
     var typesetError: String? = nil
     var onPrintCard: () -> Void = {}
+    @ViewBuilder let board: () -> Board
     @ViewBuilder let cardPreview: () -> CardPreview
 
     @AppStorage("kasterInspectorTab") private var storedTab = InspectorTab.preview.rawValue
@@ -69,16 +70,18 @@ struct KasterInspector<CardPreview: View>: View {
     var body: some View {
         let backlinks = store.backlinks(for: currentURL)
         VStack(spacing: 0) {
-            HStack(spacing: 18) {
-                tabButton(.preview, "Preview")
-                tabButton(.backlinks, "Backlinks (\(backlinks.count))")
-                tabButton(.info, "Info")
-                Spacer()
-            }
-            .padding(.horizontal, 14).frame(height: 36)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    tabButton(.preview, "Preview")
+                    tabButton(.board, "Board")
+                    tabButton(.backlinks, "Backlinks (\(backlinks.count))")
+                    tabButton(.info, "Info")
+                }.padding(.horizontal, 10)
+            }.frame(height: 36)
             Divider()
             switch tab {
             case .preview: preview
+            case .board: board()
             case .backlinks: backlinksView(backlinks)
             case .info: infoView(backlinks: backlinks.count)
             }

@@ -86,8 +86,9 @@ final class FakePrompts: CardActionPrompts {
         var prompts = FakePrompts(); prompts.title = "renamed"
         let renamed = try service(renaming, prompts).rename(original)!
         let renamedURL = root.appendingPathComponent("renamed.md")
-        precondition(renaming.saves == 1 && renamed.to == renamedURL && renamed.wasActive && renamed.text == "# renamed\n")
-        precondition(data(renamedURL) == Data("# renamed\n".utf8) && data(original) == nil && renaming.pauses == 1, "Rename changes the heading with the filename")
+        let explicitRename = KasterFrontmatter.setting("kaster_filename", to: "explicit", in: "# renamed\n")!
+        precondition(renaming.saves == 1 && renamed.to == renamedURL && renamed.wasActive && renamed.text == explicitRename)
+        precondition(data(renamedURL) == Data(explicitRename.utf8) && data(original) == nil && renaming.pauses == 1, "Rename changes the heading with the filename")
 
         // Move saves first, then moves; a file already there is never replaced.
         let folder = root.appendingPathComponent("Moved", isDirectory: true)
@@ -173,7 +174,7 @@ final class FakePrompts: CardActionPrompts {
         let (bystander, _) = try fixture("bystander.md")
         prompts = FakePrompts(); prompts.title = "Closed renamed"
         let closed = try service(bystander, prompts).rename(other)!
-        precondition(!closed.wasActive && bystander.saves == 0 && bystander.pauses == 0 && data(closed.to) == Data("# Closed renamed\n".utf8))
+        precondition(!closed.wasActive && bystander.saves == 0 && bystander.pauses == 0 && data(closed.to) == Data(KasterFrontmatter.setting("kaster_filename", to: "explicit", in: "# Closed renamed\n")!.utf8))
         // Links follow: rename updates name links in other cards and in Register.md, as one change.
         let linker = root.appendingPathComponent("Linker.md")
         let register = KeywordRegister.url(in: root)
@@ -195,7 +196,7 @@ final class FakePrompts: CardActionPrompts {
         try Data("# Aliased\n\n[[test|the first draft]], [[test]] and [[test#Part]].\n".utf8).write(to: aliased)
         prompts = FakePrompts(); prompts.title = "Replacement theory"
         let renamedQuick = try service(linking, prompts).rename(quickCard)!
-        precondition(renamedQuick.to.lastPathComponent == "Replacement theory.md" && data(renamedQuick.to) == Data("#replacement\n\n# Replacement theory\n".utf8))
+        precondition(renamedQuick.to.lastPathComponent == "Replacement theory.md" && data(renamedQuick.to) == Data(KasterFrontmatter.setting("kaster_filename", to: "explicit", in: "#replacement\n\n# Replacement theory\n")!.utf8))
         precondition(String(decoding: data(aliased)!, as: UTF8.self) == "# Aliased\n\n[[Replacement theory|the first draft]], [[Replacement theory]] and [[Replacement theory#Part]].\n",
                      String(decoding: data(aliased)!, as: UTF8.self))
 

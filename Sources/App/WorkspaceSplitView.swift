@@ -61,6 +61,7 @@ struct WorkspacePaneGeometry {
 private struct WorkspacePaneLayout: Layout {
     var arrangement: WorkspaceArrangement
     var fraction: CGFloat
+    var editorOnly: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: proposal.width.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 600,
@@ -69,6 +70,10 @@ private struct WorkspacePaneLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 3 else { return }
+        if editorOnly {
+            subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+            return
+        }
         let geometry = WorkspacePaneGeometry.calculate(size: bounds.size, arrangement: arrangement, fraction: fraction)
         for (view, rect) in zip(subviews, [geometry.editor, geometry.divider, geometry.preview]) {
             view.place(at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY), anchor: .topLeading,
@@ -79,14 +84,16 @@ private struct WorkspacePaneLayout: Layout {
 
 struct WorkspaceSplitView<Editor: View, Preview: View>: View {
     let arrangement: WorkspaceArrangement
+    let editorOnly: Bool
     private let editor: Editor
     private let preview: Preview
     @State private var horizontalFraction: CGFloat = 0.55
     @State private var verticalFraction: CGFloat = 0.55
     @State private var dragStartFraction: CGFloat?
 
-    init(arrangement: WorkspaceArrangement, @ViewBuilder editor: () -> Editor, @ViewBuilder preview: () -> Preview) {
+    init(arrangement: WorkspaceArrangement, editorOnly: Bool = false, @ViewBuilder editor: () -> Editor, @ViewBuilder preview: () -> Preview) {
         self.arrangement = arrangement
+        self.editorOnly = editorOnly
         self.editor = editor()
         self.preview = preview()
     }
@@ -99,10 +106,10 @@ struct WorkspaceSplitView<Editor: View, Preview: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let geometry = WorkspacePaneGeometry.calculate(size: proxy.size, arrangement: arrangement, fraction: fraction)
-            WorkspacePaneLayout(arrangement: arrangement, fraction: fraction) {
+            WorkspacePaneLayout(arrangement: arrangement, fraction: fraction, editorOnly: editorOnly) {
                 editor.frame(maxWidth: .infinity, maxHeight: .infinity)
-                divider(size: proxy.size, current: geometry.editorFraction)
-                preview.frame(maxWidth: .infinity, maxHeight: .infinity)
+                Color.clear.overlay { if !editorOnly { divider(size: proxy.size, current: geometry.editorFraction) } }
+                Color.clear.overlay { if !editorOnly { preview.frame(maxWidth: .infinity, maxHeight: .infinity) } }
             }
         }
     }

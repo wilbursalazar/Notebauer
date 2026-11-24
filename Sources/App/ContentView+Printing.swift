@@ -26,7 +26,7 @@ extension ContentView {
         lastPortrait = value
         let word = value ? "portrait" : "landscape"
         if let id = activeLinkedTab?.id, let index = linkedTabs.firstIndex(where: { $0.id == id }) {
-            if let updated = KasterFrontmatter.setting("orientation", to: word, in: linkedTabs[index].content) { linkedTabs[index].content = updated }
+            if let updated = KasterFrontmatter.setting("orientation", to: word, in: sideContent(linkedTabs[index])) { setSideContent(updated, id: id) }
             return
         }
         guard cardMode == "markdown", let updated = KasterFrontmatter.setting("orientation", to: word, in: text), updated != text else { return }

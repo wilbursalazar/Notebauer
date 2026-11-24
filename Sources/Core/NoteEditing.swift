@@ -8,7 +8,7 @@ enum NoteEditing {
         let placeholders = Set(template.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) })
         for line in lines.values.dropFirst(lines.frontmatterEnd.map { $0 + 1 } ?? 0) {
             var value = lines.source.substring(with: line.content).trimmingCharacters(in: .whitespacesAndNewlines)
-            if value.isEmpty || placeholders.contains(value) { continue }
+            if value.isEmpty || placeholders.contains(value) || (value.hasPrefix("<!--") && value.hasSuffix("-->")) { continue }
             value = value.replacingOccurrences(of: #"^#{1,6}(?:\s+|$)"#, with: "", options: .regularExpression)
             if !value.isEmpty { return value }
         }

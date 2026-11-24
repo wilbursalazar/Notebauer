@@ -75,3 +75,26 @@ for kind in CardDiagram.Kind.allCases {
     }
 }
 print("Board persistence, ordered navigation, titles, citations, first-line filenames and diagram printing passed")
+
+var piled = NamedBoard(name: "Manuscript")
+piled.pins = [a, c]
+let pile = BoardPile(title: "Evidence", position: CGPoint(x: 300, y: 200))
+piled.piles.append(pile)
+piled.raise(a.id)
+piled.put(a.id, in: pile.id)
+piled.put(c.id, in: pile.id)
+precondition(piled.topCard(in: pile.id)?.id == c.id)
+piled.raise(a.id)
+precondition(piled.topCard(in: pile.id)?.id == a.id)
+precondition(piled.readingOrder.map(\.id) == [a.id, c.id] && piled.pins.map(\.id) == [a.id, c.id])
+precondition(try! JSONDecoder().decode(NamedBoard.self, from: JSONEncoder().encode(piled)) == piled)
+piled.unstack(pile.id)
+precondition(piled.piles.isEmpty && piled.pins.allSatisfy { $0.pileID == nil })
+let legacyBoard = #"{"id":"\#(UUID())","name":"Old board","pins":[],"freeform":true,"snap":false}"#
+precondition(try! JSONDecoder().decode(NamedBoard.self, from: Data(legacyBoard.utf8)).piles.isEmpty)
+let oldTitleURL = root.appendingPathComponent("Column Column Column.md")
+precondition(KasterVault.displayTitle(for: oldTitleURL, text: "test") == "test")
+precondition(KasterVault.filenamePolicy(for: oldTitleURL, previous: "# Column Column Column") == "automatic")
+precondition(KasterVault.filenamePolicy(for: oldTitleURL, previous: "# A different title") == "explicit")
+precondition(KasterVault.generatedFilename(for: oldTitleURL, content: "test") == "test.md")
+print("Board layers, named piles, legacy boards, and replacement first-line titles passed")

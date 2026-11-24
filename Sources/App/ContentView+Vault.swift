@@ -178,7 +178,8 @@ extension ContentView {
     /// Changes the notes folder (vault), saving the open card first, and remembers it.
     func switchVault(to path: String) {
         guard path != notesFolder else { return }
-        guard flushExistingDraft() else { return }
+        guard linkedTabs.allSatisfy({ flushSide($0.id) }), flushExistingDraft() else { return }
+        for tab in linkedTabs { closeLinkedTab(tab.id) }
         if !notesFolder.isEmpty { rememberVault(notesFolder) }
         notesFolder = path
         rememberVault(path)

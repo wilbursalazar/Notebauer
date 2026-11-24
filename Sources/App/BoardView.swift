@@ -1,156 +1,191 @@
 import SwiftUI
-import PDFKit
-
-private actor BoardRenderer {
-    static let shared = BoardRenderer()
-    func render(_ card: LibraryCard, settings: BoardPrintSettings, index: LibraryIndex) -> Data? {
-        guard !Task.isCancelled else { return nil }
-        let portrait = settings.isPortrait(card)
-        let prepared = KasterTypesetter.prepare(card.content, cardURL: card.url, links: false, linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
-        if case .success(let data) = KasterTypesetter.render([prepared], layout: .card(portrait: portrait, fontSize: settings.size, dotGrid: settings.dots), engine: settings.engine, color: settings.color) { return data }
-        return CardDocument(text: card.content, portrait: portrait, fontSize: settings.size, dotGrid: settings.dots).pdf()
-    }
-}
-
-struct BoardPrintSettings {
-    let size: Double
-    let dots: Bool
-    let portrait: Bool
-    let engine: TypesetEngine
-    let color: PrintColor
-    func isPortrait(_ card: LibraryCard) -> Bool {
-        KasterFrontmatter.value("orientation", in: card.content).map { $0 == "portrait" } ?? portrait
-    }
-}
-
-private struct BoardFace: View {
-    let card: LibraryCard
-    let index: LibraryIndex
-    let generation: Int
-    let settings: BoardPrintSettings
-    @State private var pages: [NSImage] = []
-    @State private var page = 0
-    var body: some View {
-        VStack(spacing: 2) {
-            if pages.indices.contains(page) {
-                Image(nsImage: pages[page]).resizable().scaledToFit()
-            } else { Text(card.title).foregroundStyle(.black).padding() }
-            if pages.count > 1 {
-                HStack {
-                    Button { page -= 1 } label: { Image(systemName: "chevron.left") }.disabled(page == 0)
-                    Text("\(page + 1) / \(pages.count)").font(.caption)
-                    Button { page += 1 } label: { Image(systemName: "chevron.right") }.disabled(page + 1 == pages.count)
-                }.foregroundStyle(.black).buttonStyle(.plain)
-            }
-        }.frame(width: settings.isPortrait(card) ? 130 : 215, height: settings.isPortrait(card) ? 215 : 135)
-        .background(Color.white).shadow(radius: 2)
-        .accessibilityLabel(card.title)
-        .task(id: generation) {
-            guard let data = await BoardRenderer.shared.render(card, settings: settings, index: index),
-                  !Task.isCancelled, let pdf = PDFDocument(data: data) else { return }
-            pages = (0..<pdf.pageCount).compactMap { pdf.page(at: $0)?.thumbnail(of: CGSize(width: 470,height: 470), for: .mediaBox) }
-            page = 0
-        }
-    }
-}
 
 struct BoardView: View {
     let root: URL
     @ObservedObject var library: LibraryStore
     let settings: BoardPrintSettings
+    @Binding var selection: UUID?
+    var expand: (() -> Void)? = nil
     let open: (URL) -> Void
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("kasterBoardZoom") private var zoom = 1.0
     @State private var boards: [NamedBoard] = []
-    @State private var selection: UUID?
+    @State private var selectedPin: UUID?
+    @State private var adding = false
+    @State private var naming: NamePrompt?
     @State private var name = ""
     @State private var search = ""
-    @State private var adding = false
     @State private var committing = false
+    @State private var deleting: NamedBoard?
+    @State private var tree = false
     @State private var error = ""
     @State private var dragging: UUID?
     @State private var offset = CGSize.zero
+
+    private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Pile"; var id: Self { self } }
     private var board: NamedBoard? { boards.first { $0.id == selection } }
+    private var scale: CGFloat { EditorTextScale.clamped(zoom) }
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Picker("Board", selection: $selection) {
-                    if boards.isEmpty { Text("Choose a board").tag(Optional<UUID>.none) }
+                    if boards.isEmpty { Text("Boards").tag(Optional<UUID>.none) }
                     ForEach(boards) { Text($0.name).tag(Optional($0.id)) }
-                }.frame(maxWidth: 260)
-                TextField("New board name", text: $name).onSubmit(create)
-                Button("Create", action: create).disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                Spacer()
-                Button("Done") { dismiss() }
+                }.labelsHidden().accessibilityLabel("Choose board")
+                Menu {
+                    Button("New Board…") { prompt(.board) }
+                    Button("Delete Board…", role: .destructive) { deleting = board }.disabled(board == nil)
+                    if let board {
+                        Divider()
+                        Button("New Pile…") { prompt(.pile) }
+                        Toggle("Snap to grid", isOn: Binding(get: { board.snap }, set: { value in update { $0.snap = value } }))
+                        Button("Commit Reading Order…") { committing = true }.disabled(!board.freeform || board.pins.isEmpty)
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }.fixedSize().help("Board actions")
+                Spacer(minLength: 2)
+                if let expand { Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help("Expand board") }
+                else { Button("Done") { dismiss() } }
             }
             if let board {
-                HStack {
-                    Button("Add Cards…") { adding = true }.popover(isPresented: $adding) { addCards }
-                    Picker("Layout", selection: Binding(get: { board.freeform }, set: { value in update { $0.freeform = value } })) {
-                        Text("Ordered").tag(false)
-                        Text("Freeform").tag(true)
-                    }.pickerStyle(.segmented).frame(width: 200)
-                    if board.freeform {
-                        Toggle("Snap to grid", isOn: Binding(get: { board.snap }, set: { value in update { $0.snap = value } }))
-                        Button("Commit Order…") { committing = true }.disabled(board.pins.isEmpty)
-                    }
-                }
-                if board.freeform { canvas(board) } else { ordered(board) }
-            } else { Spacer() }
+                Picker("Board view", selection: Binding(get: { tree ? "tree" : board.freeform ? "free" : "ordered" }, set: { value in
+                    tree = value == "tree"
+                    if !tree { update { $0.freeform = value == "free" } }
+                })) {
+                    Text("Ordered").tag("ordered"); Text("Freeform").tag("free"); Text("Tree").tag("tree")
+                }.labelsHidden().pickerStyle(.segmented)
+                HStack(spacing: 4) {
+                    Button("Add / Remove…") { adding = true }.popover(isPresented: $adding) { cardPicker }
+                    Spacer(minLength: 0)
+                    Button { adjustZoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out (⌘−)")
+                    Button(EditorTextScale.label(zoom)) { adjustZoom(0) }.buttonStyle(.plain).help("Actual size (⌘0)")
+                    Button { adjustZoom(1) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in (⌘+)")
+                }.controlSize(.small)
+                if tree {
+                    CardTreeView(library: library, boardCards: board.pins.compactMap { $0.card(in: library.index) }
+                        .filter { library.index.mode(of: $0) == .zettel }, scale: scale, open: openCard)
+                } else if board.freeform { canvas(board) }
+                else { ordered(board) }
+            } else {
+                Spacer()
+                Button("Create a Board…") { prompt(.board) }.frame(maxWidth: .infinity)
+                Spacer()
+            }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
-        }.padding().frame(minWidth: 780, minHeight: 510)
+        }.padding(expand == nil ? 14 : 6)
+        .frame(minWidth: expand == nil ? 780 : nil, maxWidth: .infinity, minHeight: expand == nil ? 510 : nil, maxHeight: .infinity)
+        .background(BoardZoomKeys(embedded: expand != nil, change: adjustZoom))
         .onAppear(perform: load)
+        .onChange(of: library.generation) { _ in load() }
+        .onChange(of: selection) { _ in selectedPin = nil; dragging = nil; tree = false }
+        .sheet(item: $naming) { kind in
+            VStack(alignment: .leading) {
+                Text(kind.rawValue).font(.headline)
+                TextField(kind == .board ? "Board name" : "Pile title", text: $name)
+                HStack { Button("Cancel") { naming = nil }; Spacer()
+                    Button("Create") { create(kind) }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }.padding().frame(width: 300)
+        }
+        .alert(item: $deleting) { target in
+            Alert(title: Text("Delete “\(target.name)”?"), message: Text("This removes the board and its piles. The cards stay in your library."),
+                  primaryButton: .destructive(Text("Delete Board")) {
+                      if save(boards.filter { $0.id != target.id }) { selection = boards.first?.id }
+                  }, secondaryButton: .cancel())
+        }
         .sheet(isPresented: $committing) {
             VStack(alignment: .leading) {
                 Text("Commit reading order").font(.headline)
-                Text("Rows read left to right, from top to bottom.")
+                Text("Rows read left to right, from top to bottom. Cards in a pile stay together.")
                 List(Array((board?.readingOrder ?? []).enumerated()), id: \.element.id) { item in
                     Text("\(item.offset + 1).  \(item.element.card(in: library.index)?.title ?? item.element.path)")
                 }
                 HStack { Button("Cancel") { committing = false }; Spacer()
                     Button("Commit Order") { update { $0.pins = $0.readingOrder }; committing = false }
                 }
-            }.padding().frame(width: 400,height: 360)
+            }.padding().frame(width: 400, height: 360)
         }
     }
 
-    private var addCards: some View {
+    private func adjustZoom(_ direction: Int) {
+        zoom = direction == 0 ? 1 : direction > 0 ? EditorTextScale.bigger(zoom) : EditorTextScale.smaller(zoom)
+    }
+    private func openCard(_ url: URL) { open(url); if expand == nil { dismiss() } }
+
+    private var cardPicker: some View {
         VStack {
             TextField("Find a card", text: $search)
             List(library.index.cards.filter { LibrarySearch.matches($0, query: search) }) { card in
-                Button { update { b in
-                    guard !b.pins.contains(where: { $0.card(in: library.index)?.path == card.path }) else { return }
-                    let i = b.pins.count
-                    b.pins.append(BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path,
-                        position: CGPoint(x: 20 + i % 3 * 245, y: 20 + i / 3 * 250)))
-                } } label: { Label(card.title, systemImage: board?.pins.contains { $0.card(in: library.index)?.path == card.path } == true ? "checkmark" : "plus") }
+                let pin = board?.pins.first { $0.card(in: library.index)?.path == card.path }
+                Button {
+                    update { b in
+                        if let pin { b.pins.removeAll { $0.id == pin.id } }
+                        else {
+                            let entry = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path,
+                                                 position: nextPosition(b))
+                            b.pins.append(entry); b.raise(entry.id)
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text(card.title); Spacer()
+                        Image(systemName: pin == nil ? "plus.circle" : "minus.circle")
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("\(pin == nil ? "Add" : "Remove") \(card.title)")
             }
-        }.padding().frame(width: 330,height: 340)
+            Button("Done") { adding = false }
+        }.padding().frame(width: 340, height: 360)
     }
 
-    @ViewBuilder private func face(_ pin: BoardPin) -> some View {
+    private func nextPosition(_ b: NamedBoard) -> CGPoint {
+        let i = b.pins.filter { $0.pileID == nil }.count + b.piles.count
+        return CGPoint(x: 20 + i % 2 * 400, y: 20 + i / 2 * 325)
+    }
+    private func select(_ id: UUID) {
+        selectedPin = id
+        update { $0.raise(id) }
+    }
+
+    @ViewBuilder private func face(_ pin: BoardPin, on b: NamedBoard) -> some View {
         Group {
             if let card = pin.card(in: library.index) {
-                BoardFace(card: card, index: library.index, generation: library.generation, settings: settings)
-                    .onTapGesture(count: 2) { open(card.url); dismiss() }
-            } else { Text("Missing card · " + pin.path).frame(width: 210,height: 135) }
-        }.contextMenu {
+                BoardCardFace(card: card, index: library.index, generation: library.generation, settings: settings, scale: scale)
+                    .onTapGesture(count: 2) { openCard(card.url) }
+            } else { Text("Missing card · " + pin.path).frame(width: 225 * scale, height: 110 * scale).background(.regularMaterial) }
+        }
+        .overlay { Rectangle().strokeBorder(selectedPin == pin.id ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: selectedPin == pin.id ? 2 : 1).allowsHitTesting(false) }
+        .shadow(radius: 2)
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { select(pin.id) })
+        .contextMenu {
+            Button("New Pile with This Card…") { selectedPin = pin.id; prompt(.pile) }
+            if !b.piles.isEmpty {
+                Menu("Move to Pile") {
+                    ForEach(b.piles) { pile in Button(pile.title) { update { $0.put(pin.id, in: pile.id); $0.freeform = true } } }
+                }
+            }
+            if pin.pileID != nil { Button("Take Out of Pile") { update { $0.put(pin.id, in: nil) } } }
             Button("Remove from Board") { update { $0.pins.removeAll { $0.id == pin.id } } }
         }
     }
 
-    private func ordered(_ board: NamedBoard) -> some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 225))], spacing: 16) {
-                ForEach(board.pins) { pin in
-                    face(pin).padding(4).draggable(pin.id.uuidString)
-                        .dropDestination(for: String.self) { strings, _ in drop(strings, before: pin.id) }
-                }
-                if !board.pins.isEmpty {
-                    Text("Drop at end").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 70)
-                        .dropDestination(for: String.self) { strings, _ in drop(strings, before: nil) }
-                }
-            }.padding()
+    private func ordered(_ b: NamedBoard) -> some View {
+        GeometryReader { geometry in
+            ScrollView([.horizontal, .vertical]) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 360 * scale), alignment: .top)], spacing: 16) {
+                    ForEach(b.pins) { pin in
+                        VStack(alignment: .leading, spacing: 3) {
+                            if let group = b.piles.first(where: { $0.id == pin.pileID }) { Text(group.title).font(.caption.bold()) }
+                            face(pin, on: b)
+                        }.draggable(pin.id.uuidString)
+                        .dropDestination(for: String.self) { items, _ in drop(items, before: pin.id) }
+                    }
+                    if !b.pins.isEmpty {
+                        Text("Drop at end").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 55)
+                            .dropDestination(for: String.self) { items, _ in drop(items, before: nil) }
+                    }
+                }.padding(8).frame(width: max(geometry.size.width, 360 * scale + 16))
+            }
         }
     }
 
@@ -159,45 +194,100 @@ struct BoardView: View {
         update { $0.move(id, before: target) }; return true
     }
 
-    private func canvas(_ board: NamedBoard) -> some View {
-        ScrollView([.horizontal,.vertical]) {
-            ZStack(alignment: .topLeading) {
-                ForEach(board.pins) { pin in
-                    face(pin).offset(x: pin.position.x + (dragging == pin.id ? offset.width : 0),
-                                     y: pin.position.y + (dragging == pin.id ? offset.height : 0))
-                        .gesture(DragGesture(coordinateSpace: .named("boardCanvas")).onChanged {
-                            dragging = pin.id; offset = $0.translation
-                        }.onEnded { value in
-                            func coordinate(_ p: CGFloat) -> CGFloat { max(0, board.snap ? (p / 20).rounded() * 20 : p) }
-                            update { b in
-                                guard let i = b.pins.firstIndex(where: { $0.id == pin.id }) else { return }
-                                b.pins[i].position = CGPoint(x: coordinate(pin.position.x + value.translation.width),
-                                                            y: coordinate(pin.position.y + value.translation.height))
-                            }
-                            offset = .zero; dragging = nil
-                        }).zIndex(dragging == pin.id ? 1 : 0)
+    private func pileView(_ pile: BoardPile, on b: NamedBoard) -> some View {
+        let members = b.members(of: pile.id)
+        let top = b.topCard(in: pile.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(pile.title).font(.system(size: 17 * scale, weight: .semibold)).lineLimit(2)
+                Spacer()
+                if let top, let i = members.firstIndex(where: { $0.id == top.id }) {
+                    Button { select(members[(i + members.count - 1) % members.count].id) } label: { Image(systemName: "chevron.left") }.disabled(members.count < 2)
+                    Text("\(i + 1)/\(members.count)").monospacedDigit()
+                    Button { select(members[(i + 1) % members.count].id) } label: { Image(systemName: "chevron.right") }.disabled(members.count < 2)
                 }
-            }.frame(width: max(1250, (board.pins.map(\.position.x).max() ?? 0) + 650),
-                    height: max(820, (board.pins.map(\.position.y).max() ?? 0) + 550), alignment: .topLeading)
+            }.padding(6).background(.regularMaterial)
+            .contextMenu { Button("Unstack Pile") { update { $0.unstack(pile.id) } } }
+            if let top { face(top, on: b).id(top.id) }
+            else { Text("Drop cards here").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 68 * scale) }
+        }.frame(width: 360 * scale).background(.thinMaterial)
+    }
+
+    private func canvas(_ b: NamedBoard) -> some View {
+        let positions = b.pins.filter { $0.pileID == nil }.map(\.position) + b.piles.map(\.position)
+        return ScrollView([.horizontal, .vertical]) {
+            ZStack(alignment: .topLeading) {
+                ForEach(b.pins.filter { $0.pileID == nil }) { pin in
+                    face(pin, on: b).gesture(moveGesture(pin.id, from: pin.position, on: b))
+                        .offset(pointOffset(pin.id, pin.position)).zIndex(dragging == pin.id ? .infinity : Double(pin.layer ?? 0))
+                }
+                ForEach(b.piles) { pile in
+                    pileView(pile, on: b).gesture(moveGesture(pile.id, from: pile.position, on: b))
+                        .offset(pointOffset(pile.id, pile.position)).zIndex(dragging == pile.id ? .infinity : Double(pile.layer))
+                }
+            }.frame(width: max(1250, (positions.map(\.x).max() ?? 0) + 700) * scale,
+                    height: max(820, (positions.map(\.y).max() ?? 0) + 650) * scale, alignment: .topLeading)
             .coordinateSpace(name: "boardCanvas")
         }.background(Color.secondary.opacity(0.08))
     }
+    private func pointOffset(_ id: UUID, _ point: CGPoint) -> CGSize {
+        CGSize(width: point.x * scale + (dragging == id ? offset.width : 0), height: point.y * scale + (dragging == id ? offset.height : 0))
+    }
+    private func moveGesture(_ id: UUID, from start: CGPoint, on b: NamedBoard) -> some Gesture {
+        DragGesture(coordinateSpace: .named("boardCanvas")).onChanged { value in
+            dragging = id; offset = value.translation
+        }.onEnded { value in
+            func placed(_ n: CGFloat) -> CGFloat { max(0, b.snap ? (n / 20).rounded() * 20 : n) }
+            let point = CGPoint(x: placed(start.x + value.translation.width / scale), y: placed(start.y + value.translation.height / scale))
+            update { board in
+                if let i = board.piles.firstIndex(where: { $0.id == id }) { board.piles[i].position = point }
+                else if let i = board.pins.firstIndex(where: { $0.id == id }) {
+                    board.pins[i].position = point
+                    let location = CGPoint(x: value.location.x / scale, y: value.location.y / scale)
+                    let hits = board.piles.filter { pile in
+                        let card = board.topCard(in: pile.id)?.card(in: library.index)
+                        let height: CGFloat = card.map { settings.isPortrait($0) ? 440 : 300 } ?? 100
+                        return CGRect(origin: pile.position, size: CGSize(width: 360, height: height)).contains(location)
+                    }
+                    if let group = hits.max(by: { $0.layer < $1.layer }) { board.put(id, in: group.id) }
+                    selectedPin = id
+                }
+                board.raise(id)
+            }
+            dragging = nil; offset = .zero
+        }
+    }
 
+    private func prompt(_ kind: NamePrompt) { name = ""; naming = kind }
+    private func create(_ kind: NamePrompt) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        if kind == .board {
+            let newBoard = NamedBoard(name: title)
+            guard save(boards + [newBoard]) else { return }
+            selection = newBoard.id
+        } else {
+            let saved = update { b in
+                let pin = b.pins.first { $0.id == selectedPin }
+                let group = BoardPile(title: title, position: pin?.position ?? nextPosition(b))
+                b.piles.append(group)
+                if let pin { b.put(pin.id, in: group.id) }
+                b.raise(group.id); b.freeform = true
+            }
+            guard saved else { return }
+            tree = false
+        }
+        naming = nil
+    }
     private func load() {
         do {
             boards = try BoardFiles.read(BoardFiles.url(root))
             if !boards.contains(where: { $0.id == selection }) { selection = boards.first?.id }
         } catch { self.error = error.localizedDescription }
     }
-    private func create() {
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        let b = NamedBoard(name: title)
-        if save(boards + [b]) { selection = b.id; name = "" }
-    }
-    private func update(_ change: (inout NamedBoard) -> Void) {
-        guard let index = boards.firstIndex(where: { $0.id == selection }) else { return }
-        var copy = boards; change(&copy[index]); _ = save(copy)
+    @discardableResult private func update(_ change: (inout NamedBoard) -> Void) -> Bool {
+        guard let i = boards.firstIndex(where: { $0.id == selection }) else { return false }
+        var copy = boards; change(&copy[i]); return save(copy)
     }
     private func save(_ next: [NamedBoard]) -> Bool {
         do { try BoardFiles.save(next, replacing: boards, at: BoardFiles.url(root)); boards = next; error = ""; return true }

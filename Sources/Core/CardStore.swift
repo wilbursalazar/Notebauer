@@ -60,6 +60,7 @@ struct CardSaveRequest {
     var expectedDisk: Data?
     /// The text as last saved, so an unedited card isn't rewritten.
     var savedContent: String?
+    var trackCardFilename = false
 }
 
 enum CardSaveOutcome: Equatable {
@@ -106,6 +107,7 @@ struct CardStore {
         }
         guard let content = prompts.finalContent() else { return done(.cancelled) }
 
+        var chosenName = false
         var target: URL
         if !request.saveAs, let current = request.currentURL {
             target = current
@@ -127,6 +129,7 @@ struct CardStore {
             else if !request.saveFolder.isEmpty { folder = URL(fileURLWithPath: request.saveFolder, isDirectory: true) }
             guard let chosen = prompts.chooseDestination(startingIn: folder) else { return done(.cancelled) }
             target = chosen
+            chosenName = true
         }
         target = target.standardizedFileURL
         let sameFile = request.currentURL.map { $0.resolvingSymlinksInPath().standardizedFileURL == target.resolvingSymlinksInPath().standardizedFileURL } ?? false
@@ -158,9 +161,16 @@ struct CardStore {
             if sameFile, let before, request.kind == "habits" || request.kind == "todos" {
                 output = Self.matchingNewlines(content, original: try CardFiles.decodeMarkdown(before))
             }
-            if sameFile, let saved = request.savedContent, Data(saved.utf8) == Data(content.utf8), let before {
+            if sameFile, !(chosenName && request.trackCardFilename), let saved = request.savedContent, Data(saved.utf8) == Data(content.utf8), let before {
                 // No edit: don't normalize an imported file's formatting.
                 return done(.unchanged(url: target, data: before))
+            }
+            if request.trackCardFilename {
+                let policy: String
+                if chosenName { policy = "explicit" }
+                else if sameFile, let before { policy = KasterVault.filenamePolicy(for: target, previous: try CardFiles.decodeMarkdown(before)) }
+                else { policy = "automatic" }
+                output = KasterFrontmatter.setting("kaster_filename", to: policy, in: output) ?? output
             }
             let outputData = Data(output.utf8)
             if before == nil {
@@ -173,7 +183,7 @@ struct CardStore {
             } else {
                 try outputData.write(to: target, options: .atomic)
             }
-            return done(.saved(url: target, data: outputData, content: content, created: before == nil))
+            return done(.saved(url: target, data: outputData, content: request.trackCardFilename ? output : content, created: before == nil))
         } catch { return fail("Could not verify or write the destination: \(error.localizedDescription)") }
     }
 

@@ -123,7 +123,8 @@ struct CardMutationService {
         guard let filename = KasterVault.retitledFilename(for: url, root: root, text: original, title: title) else {
             throw SidebarFileActions.ActionError.invalidTitle
         }
-        let newText = NoteEditing.setTitle(title, in: original)
+        let titled = NoteEditing.setTitle(title, in: original)
+        let newText = KasterFrontmatter.setting("kaster_filename", to: "explicit", in: titled) ?? titled
         let others = try validate(prepared)
         if prepared.activeMode != nil { cards.pauseAutosave() }
         let target = KasterVault.uniqueURL(in: url.deletingLastPathComponent(), filename: filename, excluding: url)

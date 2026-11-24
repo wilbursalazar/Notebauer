@@ -61,7 +61,7 @@ defer { try? FileManager.default.removeItem(at: root) }
 let untitled = root.appendingPathComponent("Zettel/21-Apostolic succession.md")
 try! Data("---\ncard_id: \"21\"\n---\nNo heading here.\n".utf8).write(to: untitled)
 let scanned = LibrarySnapshot.load(folder: root)!.cards[0]
-precondition(scanned.title == "Apostolic succession" && scanned.title == KasterVault.displayTitle(for: untitled, text: scanned.content), scanned.title)
+precondition(scanned.title == "No heading here." && scanned.title == KasterVault.displayTitle(for: untitled, text: scanned.content), scanned.title)
 // With Themes on, the theme tag prints only as the header; with Themes off, tags stay in the body.
 precondition(CardSyntax.removingFirstTag(from: "# T\n\n#method\n\nBody.\n") == "# T\n\nBody.\n")
 precondition(CardSyntax.removingFirstTag(from: "# T\n\n#method #memory\n\nBody.") == "# T\n\n #memory\n\nBody.")

@@ -194,7 +194,7 @@ extension LibrarySnapshot {
 enum LibraryCache {
     private struct Entry: Codable { let file: String; let title: String; let cardID: String?; let content: String; let modified: Date?; let created: Date? }
     private struct Stored: Codable { let version: Int; let root: String; let entries: [Entry] }
-    private static let version = 1
+    private static let version = 2
 
     static func file(for root: URL) -> URL? {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
