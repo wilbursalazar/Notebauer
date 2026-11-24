@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import AppKit
 
 @MainActor final class EditorWindowCoordinator: ObservableObject {
@@ -107,6 +108,21 @@ final class TypingBenchmark {
     var settled: [Double] = []
     var activity: NSObjectProtocol?
     var extra: [String] = []
+    /// Keystroke → a preview that includes it, measured while typing (what "snappy" means).
+    var shown: [Double] = []
+    private var unshown: [Date] = []
+    private var previewWatch: AnyCancellable?
+    /// Watches the typesetter: when a render publishes, every keystroke made before it started is showing.
+    @MainActor func watch(_ typeset: TypesetPreview) {
+        previewWatch = typeset.$generation.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, let start = TypesetPreview.benchmark?.publishedStart else { return }
+                let now = Date()
+                self.shown += self.unshown.filter { $0 <= start }.map { now.timeIntervalSince($0) * 1000 }
+                self.unshown.removeAll { $0 <= start }
+            }
+        }
+    }
     private var pending: Date?
     private var busySince: Date?
     private var busy: TimeInterval = 0
@@ -131,7 +147,7 @@ final class TypingBenchmark {
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         busySince = Date()
     }
-    func keystroke(at time: Date) { pending = time }
+    func keystroke(at time: Date) { pending = time; unshown.append(time) }
     func stop() {
         if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
         if let since = busySince { busy += Date().timeIntervalSince(since) }
@@ -146,6 +162,7 @@ final class TypingBenchmark {
         let span = window.flatMap { w in w.end.map { $0.timeIntervalSince(w.start) } } ?? 0
         let lines = ["keystroke handling: " + summary(keys),
                      "keystroke→app idle again: " + summary(settled),
+                     "keystroke→preview showing it (while typing): " + summary(shown),
                      String(format: "main thread busy while typing: %.0f%% of %.1f s", span > 0 ? busy / span * 100 : 0, span),
                      "keystroke→render starts: " + summary(typeset?.requested ?? []),
                      "render (Typst): " + summary(typeset?.rendered ?? []),

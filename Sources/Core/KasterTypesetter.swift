@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import AppKit
 import PDFKit
 import Quartz
@@ -62,7 +63,12 @@ struct TypesetCard: Equatable {
     var themeRight: Bool = false
     var typst: String? = nil  // Typst markup laid out by Kaster (habit trackers) instead of Markdown
     /// The card holds ```typst blocks (drawings, plots, diagrams), so the graphics packages load.
-    var graphics: Bool { markdown.contains("<!--raw-typst") }
+    var graphics: Bool {
+        // A drawing already rendered to SVG (live preview) is just an image: no drawing packages needed.
+        markdown.components(separatedBy: "<!--raw-typst\n").dropFirst().contains {
+            !($0.hasPrefix("#block(width: 100%, move(dx: -") && $0.prefix(200).contains(KasterTypesetter.drawingPrefix))
+        }
+    }
 }
 
 enum TypesetError: LocalizedError, Equatable {
@@ -283,7 +289,8 @@ enum KasterTypesetter {
         for card in cards {
             for (name, source) in card.images {
                 let destination = job.appendingPathComponent(name)
-                if color == .black, writeGrayscale(source, to: destination) { continue }
+                // Reused drawings stay vector; the card's own gray-tone pass covers them.
+                if color == .black, !name.hasPrefix(drawingPrefix), writeGrayscale(source, to: destination) { continue }
                 try? FileManager.default.copyItem(at: source, to: destination)
             }
         }
@@ -291,6 +298,91 @@ enum KasterTypesetter {
         case .typst: return renderTypst(cards, layout: layout, job: job, color: color)
         case .latex: return renderLaTeX(cards, layout: layout, job: job, color: color)
         }
+    }
+
+    // MARK: Reused drawings (live preview)
+
+    static let drawingPrefix = "kaster-drawing-"
+
+    static var drawingCache: URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Kaster", isDirectory: true)
+            .appendingPathComponent("Drawing Cache", isDirectory: true)
+    }
+
+    /// The width text runs at in a layout: the page minus its side margins.
+    static func textWidth(_ layout: TypesetLayout) -> (width: Double, fontSize: Double) {
+        switch layout {
+        case .card(let portrait, let fontSize, _): return ((portrait ? 216 : 360) - 54, fontSize)
+        case .document(let fontSize, let paper): return ((paper.map { Double($0.width) } ?? 396) - 64.8, fontSize)
+        }
+    }
+
+    /// Room on each side of a reused drawing, so anything that runs into the card's margin (as it
+    /// may in a full render) isn't cut off.
+    static let drawingBleed = 24.0
+
+    /// Live preview: each ```typst drawing on the card is rendered once (as a small PDF), at the exact width and
+    /// type size it has on the card, and reused while the person types elsewhere. Typesetting the card
+    /// then skips the drawing packages, so a card with plots or diagrams previews about as fast as plain
+    /// text (≈30 ms instead of ≈600 ms). Printing and Save PDF always typeset the drawing itself.
+    /// A drawing that can't be rendered on its own is left in place.
+    static func reusingDrawings(_ card: TypesetCard, layout: TypesetLayout, color: PrintColor) -> TypesetCard {
+        guard card.markdown.contains("<!--raw-typst\n"), card.typst == nil else { return card }
+        let pattern = try! NSRegularExpression(pattern: "<!--raw-typst\n([\\s\\S]*?)-->")
+        let ns = card.markdown as NSString
+        var result = card
+        var markdown = card.markdown
+        for match in pattern.matches(in: card.markdown, range: NSRange(location: 0, length: ns.length)).reversed() {
+            let code = ns.substring(with: match.range(at: 1))
+            if code.hasPrefix("#block(width: 100%, move(dx: -") && code.contains(drawingPrefix) { continue }
+            guard let (name, file) = drawing(code, layout: layout, color: color) else { continue }
+            result.images[name] = file
+            let bleed = Int(drawingBleed)
+            markdown = (markdown as NSString).replacingCharacters(in: match.range, with:
+                "<!--raw-typst\n#block(width: 100%, move(dx: -\(bleed)pt, image(\"\(name)\", width: 100% + \(2 * bleed)pt)))\n-->")
+        }
+        result.markdown = markdown
+        return result
+    }
+
+    private static let drawingLock = NSLock()
+
+    /// One drawing as a PDF, from the cache or rendered now. The page is the card's text width plus
+    /// `drawingBleed` on each side, so the image drops into the card at the size the drawing would
+    /// have had. Black only: the drawing is turned gray here, before it goes on the card.
+    static func drawing(_ code: String, layout: TypesetLayout, color: PrintColor) -> (name: String, file: URL)? {
+        let (width, fontSize) = textWidth(layout)
+        let key = SHA256.hash(data: Data(["drawing-v2", code, "\(width)", "\(fontSize)", "\(color)", graphicsImports].joined(separator: "\u{1F}").utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        let name = drawingPrefix + key + ".pdf"
+        let file = drawingCache.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: file.path) { return (name, file) }
+        guard let typst = typstExecutable(), let packages = packageDirectory() else { return nil }
+        let job = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-drawing-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: job) }
+        do {
+            try FileManager.default.createDirectory(at: job, withIntermediateDirectories: true)
+            try code.write(to: job.appendingPathComponent("drawing.typ"), atomically: true, encoding: .utf8)
+            try Data("[]".utf8).write(to: job.appendingPathComponent("ids.json"))
+            // Black only: plots in black and grays, as on the printed card (same helper as renderTypst).
+            if color == .black { try blackPlotModule.write(to: job.appendingPathComponent("kplot.typ"), atomically: true, encoding: .utf8) }
+            // The card's own preamble (fonts, size, ink, scope), with a page that is just the drawing.
+            let source = typstSource(cardCount: 0, layout: layout, color: color, graphics: true)
+                + "#set page(width: \(width + 2 * drawingBleed)pt, height: auto, margin: (x: \(drawingBleed)pt, y: 1.5pt), background: none, fill: none)\n"
+                + "#eval(read(\"drawing.typ\"), mode: \"markup\", scope: kscope)\n"
+            try source.write(to: job.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
+        } catch { return nil }
+        let output = job.appendingPathComponent("out.pdf")
+        let compiled = run(typst, ["compile", "main.typ", output.path, "--root", job.path, "--package-path", packages.path,
+                                   "--package-cache-path", packages.path, "--ignore-system-fonts", "--diagnostic-format", "short"], in: job, environment: [:])
+        guard compiled.status == 0, let rendered = try? Data(contentsOf: output) else { return nil }
+        let svg = color == .black ? (grayscalePDF(rendered) ?? rendered) : rendered
+        drawingLock.lock(); defer { drawingLock.unlock() }
+        try? FileManager.default.createDirectory(at: drawingCache, withIntermediateDirectories: true)
+        guard (try? svg.write(to: file, options: .atomic)) != nil else { return nil }
+        return (name, file)
     }
 
     /// Black-only printing: images are converted to grayscale before typesetting.
@@ -683,14 +775,14 @@ final class TypesetPreview: ObservableObject {
     /// Pages in the current preview, counted once per render rather than on every view update.
     private(set) var pageCount = 0
 
-    /// How long typing must pause before the preview re-typesets the card.
-    static let typingPause: TimeInterval = 0.2
 
-    /// A new card or new settings render at once. Edits to the text wait for a short pause in
-    /// typing (Typst 0.2 s, LaTeX 0.6 s), so the preview isn't re-typeset for every letter;
-    /// the last preview stays up meanwhile. While a render runs, only the newest request waits.
+    /// Typst renders on every change, at once: while a render runs, only the newest request
+    /// waits, and it starts the moment the current one finishes, so the preview never falls more
+    /// than one render behind. LaTeX (seconds per render) waits for a short pause in typing.
     /// Timings for the typing benchmark (KASTER_TYPING_BENCH); nil in normal use.
-    struct Benchmark { var keystroke: Date?; var requested: [Double] = []; var rendered: [Double] = [] }
+    struct Benchmark { var keystroke: Date?; var requested: [Double] = []; var rendered: [Double] = []
+        /// When the render just published started: every edit made before then is now showing.
+        var publishedStart: Date? }
     static var benchmark: Benchmark?
     func update(_ request: Request?) {
         if let request { self.request(request); return }
@@ -708,11 +800,11 @@ final class TypesetPreview: ObservableObject {
         lastRequest = request
         if engineChanged { cardPDF = nil; documentPDF = nil; error = nil }
         latexDelay?.cancel()
-        if request.engine == .latex || textOnly {
+        if request.engine == .latex {
             let work = DispatchWorkItem { [weak self] in self?.enqueue(request) }
             latexDelay = work
-            if request.engine == .latex { busy = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (request.engine == .latex ? 0.6 : Self.typingPause), execute: work)
+            busy = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + (textOnly ? 0.6 : 0.1), execute: work)
         } else {
             enqueue(request)
         }
@@ -739,11 +831,16 @@ final class TypesetPreview: ObservableObject {
             var documentResult: Result<Data, TypesetError>?
             let group = DispatchGroup()
             DispatchQueue.global(qos: .userInteractive).async(group: group) {
-                cardResult = KasterTypesetter.render([card], layout: .card(portrait: request.portrait, fontSize: request.fontSize, dotGrid: request.dotGrid), engine: request.engine, color: request.color)
+                // Drawings are reused as SVG while typing (Typst only); printing typesets them in full.
+                let layout = TypesetLayout.card(portrait: request.portrait, fontSize: request.fontSize, dotGrid: request.dotGrid)
+                let live = request.engine == .typst ? KasterTypesetter.reusingDrawings(card, layout: layout, color: request.color) : card
+                cardResult = KasterTypesetter.render([live], layout: layout, engine: request.engine, color: request.color)
             }
             if request.wantsDocument {
                 DispatchQueue.global(qos: .userInteractive).async(group: group) {
-                    documentResult = KasterTypesetter.render([card], layout: .document(fontSize: 11), engine: request.engine, color: request.color)
+                    let layout = TypesetLayout.document(fontSize: 11)
+                    let live = request.engine == .typst ? KasterTypesetter.reusingDrawings(card, layout: layout, color: request.color) : card
+                    documentResult = KasterTypesetter.render([live], layout: layout, engine: request.engine, color: request.color)
                 }
             }
             group.wait()
@@ -760,6 +857,7 @@ final class TypesetPreview: ObservableObject {
                     case .failure(let failure): self.error = failure.localizedDescription
                     }
                     if case .success(let data)? = documentResult { self.documentPDF = data }
+                    Self.benchmark?.publishedStart = renderStart
                     self.generation += 1
                 }
                 self.busy = self.queued != nil

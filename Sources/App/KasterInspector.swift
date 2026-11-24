@@ -53,9 +53,10 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
     let cardType: String
     let onFollowLink: (CardLinkTarget) -> Void
     let onOpen: (URL) -> Void
-    var documentPDF: Data? = nil
-    var documentRevision: PDFPreviewRevision? = nil
-    var typesetError: String? = nil
+    /// The typesetter's live output (nil when the card isn't typeset). Only the document view
+    /// below observes it, so a new preview doesn't redraw the rest of the inspector.
+    var typeset: TypesetPreview? = nil
+    var documentFilePath: String? = nil
     var onPrintCard: () -> Void = {}
     @ViewBuilder let board: () -> Board
     @ViewBuilder let cardPreview: () -> CardPreview
@@ -106,6 +107,20 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
     @ViewBuilder private var preview: some View {
         VStack(spacing: 0) {
             if style == .document {
+                if let typeset {
+                    TypesetObserving(typeset: typeset) { live in
+                        document(pdf: live.documentPDF, revision: PDFPreviewRevision(mode: "document", content: "\(live.generation)", portrait: false, fontSize: 11, dotGrid: false, filePath: documentFilePath), error: live.error)
+                    }
+                } else {
+                    document(pdf: nil, revision: nil, error: nil)
+                }
+            } else {
+                cardPreview().padding([.horizontal, .bottom], 12).padding(.top, isMarkdownMode ? 0 : 10)
+            }
+        }
+    }
+
+    @ViewBuilder private func document(pdf documentPDF: Data?, revision documentRevision: PDFPreviewRevision?, error typesetError: String?) -> some View {
                 Group {
                     if let documentPDF {
                         // Typeset by the same engine that prints the card.
@@ -128,10 +143,6 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.18)))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .padding([.horizontal, .bottom], 12)
-            } else {
-                cardPreview().padding([.horizontal, .bottom], 12).padding(.top, isMarkdownMode ? 0 : 10)
-            }
-        }
     }
 
     private func backlinksView(_ backlinks: [LibraryCard]) -> some View {
@@ -472,4 +483,13 @@ enum MarkdownBlocks {
         flush()
         return blocks
     }
+}
+
+/// Rebuilds only its content when the typesetter publishes a new preview. The window holds the
+/// typesetter without observing it, so a preview arriving on every keystroke redraws the preview
+/// pane alone, not the whole window.
+struct TypesetObserving<Content: View>: View {
+    @ObservedObject var typeset: TypesetPreview
+    @ViewBuilder let content: (TypesetPreview) -> Content
+    var body: some View { content(typeset) }
 }

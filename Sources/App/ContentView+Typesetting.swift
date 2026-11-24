@@ -55,6 +55,7 @@ extension ContentView {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             if let view = editor.view { view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0)) }
             TypesetPreview.benchmark = TypesetPreview.Benchmark()
+            typist.watch(typeset)
             typist.start()
             for character in Array(" The quick brown fox jumps over the lazy dog and keeps on typing to test the preview.") {
                 let start = Date()

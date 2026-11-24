@@ -32,11 +32,11 @@ let current = BoardImageCache.key(KasterTypesetter.prepare(source, cardURL: card
 let unchanged = BoardImages.draw(card, settings: settings, index: .empty, unless: current)
 precondition(unchanged?.key == current && unchanged?.data == nil, "an unchanged card isn't redrawn")
 
-// The refresh delay setting: 5 seconds by default; 0 means only Refresh.
+// The refresh setting: only Refresh (⌘R) by default; a delay redraws after a pause in typing.
 UserDefaults.standard.removeObject(forKey: BoardImages.delayKey)
-precondition(BoardImages.refreshDelay == 5)
-UserDefaults.standard.set(0.0, forKey: BoardImages.delayKey)
 precondition(BoardImages.refreshDelay == 0)
+UserDefaults.standard.set(5.0, forKey: BoardImages.delayKey)
+precondition(BoardImages.refreshDelay == 5)
 UserDefaults.standard.removeObject(forKey: BoardImages.delayKey)
 
 print("Board drawings are kept by what they print; unrelated changes reuse them; unchanged cards aren't redrawn")

@@ -12,7 +12,7 @@ struct WorkflowSettings: View {
     @State private var snapshotMessage = ""
     @AppStorage(KasterMode.newCardTypeKey) private var newCardType = ""
     @AppStorage("dotGrid") private var dotGrid = false
-    @AppStorage(BoardImages.delayKey) private var boardRefreshDelay = 5.0
+    @AppStorage(BoardImages.delayKey) private var boardRefreshDelay = 0.0
     @AppStorage(TextFlow.justifyKey) private var justify = true
     @AppStorage(TextFlow.hyphenateKey) private var hyphenate = false
     @AppStorage(EditorTextScale.key) private var editorScale = 1.0
@@ -145,13 +145,13 @@ struct WorkflowSettings: View {
             }
             Section("Boards") {
                 Picker("Redraw changed cards", selection: $boardRefreshDelay) {
+                    Text("Only when I press Refresh (⌘R)").tag(0.0)
                     Text("After 3 seconds without typing").tag(3.0)
                     Text("After 5 seconds without typing").tag(5.0)
                     Text("After 10 seconds without typing").tag(10.0)
                     Text("After 30 seconds without typing").tag(30.0)
-                    Text("Only when I press Refresh").tag(0.0)
                 }
-                Text("Boards keep each card's drawing. A card you edit is marked Changed and redrawn once you pause typing, so the board never slows writing down. Refresh (⌘R) redraws changed cards at once.")
+                Text("Boards keep each card's drawing, so they never slow writing down. A card you edit is marked Changed; Refresh (⌘R) redraws changed cards.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Themes") {

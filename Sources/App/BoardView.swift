@@ -171,8 +171,8 @@ struct BoardView: View {
                     .onTapGesture(count: 2) { openCard(card.url) }
             } else { Text("Missing card · " + pin.path).frame(width: 225 * scale, height: 110 * scale).background(.regularMaterial) }
         }
-        .overlay { Rectangle().strokeBorder(selectedPin == pin.id ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: selectedPin == pin.id ? 2 : 1).allowsHitTesting(false) }
-        .shadow(radius: 2)
+        // A crisp edge, like a card on a desk. (A blurred shadow here read as a glow around every card.)
+        .overlay { Rectangle().strokeBorder(selectedPin == pin.id ? Color.accentColor : Color.black.opacity(0.18), lineWidth: selectedPin == pin.id ? 2 : 0.75).allowsHitTesting(false) }
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { select(pin.id) })
         .contextMenu {

@@ -61,7 +61,7 @@ enum BoardImageCache {
 ///
 /// - A card is drawn once and kept (BoardImageCache): opening a board shows cards drawn before at once.
 /// - Editing a card doesn't redraw it straight away. It is marked Changed, and redrawn once typing has
-///   paused for `refreshDelay` seconds (Settings), or at once with Refresh (⌘R). When another card's
+///   paused for `refreshDelay` seconds if that's set in Settings; by default only with Refresh (⌘R). When another card's
 ///   number or title changes, linking cards are checked at the same time and redrawn only if their
 ///   printed text changed.
 /// - Drawing runs at low priority, two cards at a time, never while an editor preview is rendering or
@@ -77,8 +77,8 @@ final class BoardImages: ObservableObject {
     @Published private(set) var drawing: Set<String> = []
 
     static let delayKey = "kasterBoardRefreshDelay"
-    /// Seconds of no typing before changed cards redraw by themselves; 0 = only with Refresh.
-    static var refreshDelay: TimeInterval { UserDefaults.standard.object(forKey: delayKey) as? Double ?? 5 }
+    /// Seconds of no typing before changed cards redraw by themselves; 0 (the default) = only with Refresh.
+    static var refreshDelay: TimeInterval { UserDefaults.standard.object(forKey: delayKey) as? Double ?? 0 }
 
     private var settings: BoardPrintSettings?
     private var index: LibraryIndex = .empty

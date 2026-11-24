@@ -42,7 +42,7 @@ struct BoardCardFace: View {
                     Text(images.drawing.contains(card.path) ? "Updating" : "Changed")
                         .font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(Color.orange, in: Capsule())
-                        .help("This card changed since it was drawn. It redraws when you pause typing, or press Refresh (⌘R).")
+                        .help("This card changed since it was drawn. Press Refresh (⌘R) to redraw it.")
                 }
             }.padding(.horizontal, 9).padding(.vertical, 5)
             Divider()

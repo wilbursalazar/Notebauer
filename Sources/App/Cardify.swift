@@ -109,7 +109,9 @@ struct ContentView: View {
     @State var expositionBoardOpen = false
     @State var expositionBoardSelected = false
     @StateObject var library = LibraryStore()
-    @StateObject var typeset = TypesetPreview()
+    /// Held, not observed: new previews update only the views inside TypesetObserving, so a
+    /// preview arriving on every keystroke doesn't rebuild the whole window.
+    @State var typeset = TypesetPreview()
     @AppStorage("kasterTypesetEngine") var typesetEngine = TypesetEngine.typst.rawValue
     @AppStorage("kasterPreviewStyle") var previewStyle = PreviewStyle.card.rawValue
     @AppStorage("kasterLastPrint") var lastPrintTime = 0.0
@@ -516,9 +518,7 @@ struct ContentView: View {
                                         if let linked = activeLinkedTab { followLinkFromTab(target, source: linked) } else { followLink(target) }
                                     },
                                     onOpen: { url in _ = openInFocusedPane(url) },
-                                    documentPDF: typesetSource != nil ? typeset.documentPDF : nil,
-                                    documentRevision: PDFPreviewRevision(mode: "document", content: "\(typeset.generation)", portrait: false, fontSize: 11, dotGrid: false, filePath: fileURL?.path),
-                                    typesetError: typesetSource != nil ? typeset.error : nil,
+                                    typeset: typesetSource != nil ? typeset : nil, documentFilePath: fileURL?.path,
                                     onPrintCard: printCards, board: {
                                         if let root = vaultRoot, boardWindowRequest == nil {
                                             BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
@@ -526,6 +526,7 @@ struct ContentView: View {
                                         } else if vaultRoot == nil { Text("Choose a notes folder to open your boards.") }
                                         else { Button("Show Board Window") { boardWindowRequest = UUID() } }
                                     }) {
+                    TypesetObserving(typeset: typeset) { _ in
                     VStack(alignment: .leading, spacing: 8) {
                     CardPreviewControls(portrait: Binding(get: { portrait }, set: { setPortrait($0) }),
                                         fontSize: $fontSize, count: pageCount)
@@ -549,6 +550,7 @@ struct ContentView: View {
                                     .background(.regularMaterial).allowsHitTesting(false)
                             }
                         }
+                    }
                     }
                     }
                 }

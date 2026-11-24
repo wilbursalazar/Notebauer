@@ -45,15 +45,14 @@ draft.flush()
 precondition(announced == 3, "flush with nothing pending does nothing")
 withExtendedLifetime(watch) {}
 
-// The preview: an edit to the text waits for a pause; new settings or another card render at once.
+// The preview tells an edit to the text from new settings or another card (LaTeX waits longer for edits).
 let base = TypesetPreview.Request(text: "# A", cardURL: nil, portrait: false, fontSize: 9, dotGrid: false, engine: .typst, wantsDocument: false)
 var edited = base; edited.text = "# AB"
-precondition(edited.sameSettings(as: base), "a text edit waits for the pause")
+precondition(edited.sameSettings(as: base), "a text edit is recognised")
 precondition(!base.sameSettings(as: base), "nothing changed: no new render")
 var resized = edited; resized = TypesetPreview.Request(text: "# AB", cardURL: nil, portrait: false, fontSize: 12, dotGrid: false, engine: .typst, wantsDocument: false)
 precondition(!resized.sameSettings(as: base), "a new text size renders at once")
 let other = TypesetPreview.Request(text: "# AB", cardURL: URL(fileURLWithPath: "/vault/Other.md"), portrait: false, fontSize: 9, dotGrid: false, engine: .typst, wantsDocument: false)
 precondition(!other.sameSettings(as: base), "another card renders at once")
-precondition(TypesetPreview.typingPause > 0 && TypesetPreview.typingPause <= 0.3)
 
-print("Typing pause: exact text, one update and one draft save per pause, code changes at once, quit saves, preview waits for edits passed")
+print("Typing pause: exact text, one update and one draft save per pause, code changes at once, quit saves, edits recognised passed")

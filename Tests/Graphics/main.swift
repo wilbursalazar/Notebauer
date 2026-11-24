@@ -12,6 +12,13 @@ precondition(KasterTypesetter.typstBlocks("no blocks") == "no blocks")
 precondition(KasterTypesetter.typstBlocks("```typst\n#let a = 1 --> 2\n```").contains("--\u{2060}>"), "--> can't end the block early")
 precondition(KasterTypesetter.prepare(card, links: false).graphics)
 precondition(!KasterTypesetter.prepare("# Plain card\n\nText.", links: false).graphics)
+// A drawing reused in the live preview is an image: the drawing packages aren't loaded for it.
+var reused = KasterTypesetter.prepare(card, links: false)
+reused.markdown = reused.markdown.replacingOccurrences(of: "#cetz.canvas({ cetz.draw.line((0,0), (1,1)) })",
+    with: "#block(width: 100%, move(dx: -24pt, image(\"\(KasterTypesetter.drawingPrefix)abc.pdf\", width: 100% + 48pt)))")
+precondition(!reused.graphics, "reused drawings need no drawing packages")
+precondition(KasterTypesetter.textWidth(.card(portrait: false, fontSize: 9, dotGrid: false)).width == 306, "landscape card text width")
+precondition(KasterTypesetter.textWidth(.card(portrait: true, fontSize: 9, dotGrid: false)).width == 162, "portrait card text width")
 // Graphics packages load only when a card needs them; Physica is always there for math.
 let plain = KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false))
 let drawn = KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), graphics: true)
