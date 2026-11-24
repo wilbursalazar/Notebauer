@@ -5,6 +5,7 @@ enum InspectorTab: String, CaseIterable { case preview, board, backlinks, info }
 enum PreviewStyle: String, CaseIterable { case document, card }
 
 struct CardPreviewControls: View {
+    @Environment(\.interfaceScale) private var scale
     @Binding var portrait: Bool
     @Binding var fontSize: Double
     let count: Int
@@ -25,7 +26,7 @@ struct CardPreviewControls: View {
     }
 
     private var pageCount: some View {
-        Text("\(count) \(count == 1 ? "card" : "cards")").font(.caption).foregroundStyle(.secondary).fixedSize()
+        Text("\(count) \(count == 1 ? "card" : "cards")").font(.system(size: 10 * scale)).foregroundStyle(.secondary).fixedSize()
     }
 
     var body: some View {
@@ -37,13 +38,14 @@ struct CardPreviewControls: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 6)
+        .padding(.vertical, 6 * scale)
         .fixedSize(horizontal: false, vertical: true)
         .layoutPriority(1)
     }
 }
 
 struct KasterInspector<CardPreview: View, Board: View>: View {
+    @Environment(\.interfaceScale) private var scale
     @ObservedObject var store: LibraryStore
     let markdown: String
     let isMarkdownMode: Bool
@@ -76,8 +78,8 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
                     tabButton(.board, "Board")
                     tabButton(.backlinks, "Backlinks (\(backlinks.count))")
                     tabButton(.info, "Info")
-                }.padding(.horizontal, 10)
-            }.frame(height: 36)
+                }.padding(.horizontal, 10 * scale)
+            }.frame(height: 36 * scale)
             Divider()
             switch tab {
             case .preview: preview
@@ -92,9 +94,9 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
     private func tabButton(_ value: InspectorTab, _ title: String) -> some View {
         let selected = tab == value
         return Button { storedTab = value.rawValue } label: {
-            Text(title).font(.system(size: 12, weight: selected ? .semibold : .regular))
+            Text(title).font(.system(size: 12 * scale, weight: selected ? .semibold : .regular))
                 .foregroundColor(selected ? accent : .secondary)
-                .padding(.vertical, 9)
+                .padding(.vertical, 9 * scale)
                 .overlay(alignment: .bottom) { if selected { Rectangle().fill(accent).frame(height: 2) } }
                 .contentShape(Rectangle())
         }
@@ -111,7 +113,7 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
                     } else {
                         ScrollView {
                             KasterDocumentView(markdown: markdown, onFollowLink: onFollowLink, linkTitles: store.index.linkTitles)
-                                .padding(.horizontal, 16).padding(.vertical, 12)
+                                .padding(.horizontal, 16 * scale).padding(.vertical, 12 * scale)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -119,7 +121,7 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
                 .overlay(alignment: .top) {
                     if let typesetError {
                         Label(typesetError, systemImage: "exclamationmark.triangle")
-                            .font(.caption).lineLimit(3).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                            .font(.system(size: 10 * scale)).lineLimit(3).padding(8).frame(maxWidth: .infinity, alignment: .leading)
                             .background(.regularMaterial)
                     }
                 }
@@ -144,7 +146,7 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
                     sectionLabel("Linked from")
                     if backlinks.isEmpty { hint("No cards link here yet. Link to it with [[\(store.card(for: currentURL)?.title ?? "")]].") }
                     ForEach(backlinks) { card in linkRow(card, context: snippet(in: card)) }
-                    sectionLabel("Links to").padding(.top, 10)
+                    sectionLabel("Links to").padding(.top, 10 * scale)
                     if outgoing.isEmpty { hint("This card doesn't link to other cards yet.") }
                     ForEach(outgoing) { card in linkRow(card, context: nil) }
                 }
@@ -167,11 +169,11 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
         Button { onOpen(card.url) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(card.title).font(.system(size: 13, weight: .medium)).foregroundColor(accent).lineLimit(1)
+                    Text(card.title).font(.system(size: 13 * scale, weight: .medium)).foregroundColor(accent).lineLimit(1)
                     Spacer()
-                    if let id = card.cardID { Text(id).font(.system(size: 10)).foregroundStyle(.secondary) }
+                    if let id = card.cardID { Text(id).font(.system(size: 10 * scale)).foregroundStyle(.secondary) }
                 }
-                if let context { Text(context).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2) }
+                if let context { Text(context).font(.system(size: 11 * scale)).foregroundStyle(.secondary).lineLimit(2) }
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
@@ -199,15 +201,15 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
                 infoRow("Links out", "\(CardLinkParser.links(in: markdown).count)")
                 infoRow("Backlinks", "\(backlinks)")
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Tags").font(.system(size: 11)).foregroundStyle(.secondary)
-                    if tags.isEmpty { Text("None").font(.system(size: 12)).foregroundStyle(.tertiary) }
+                    Text("Tags").font(.system(size: 11 * scale)).foregroundStyle(.secondary)
+                    if tags.isEmpty { Text("None").font(.system(size: 12 * scale)).foregroundStyle(.tertiary) }
                     else {
                         FlowTags(tags: tags, accent: accent)
                     }
-                }.padding(.vertical, 8)
+                }.padding(.vertical, 8 * scale)
                 if let currentURL {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([currentURL]) }
-                        .padding(.top, 8)
+                        .padding(.top, 8 * scale)
                 }
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -217,31 +219,32 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
     private func infoRow(_ label: String, _ value: String) -> some View {
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text(label).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 78, alignment: .leading)
-                Text(value).font(.system(size: 12)).textSelection(.enabled).lineLimit(2)
+                Text(label).font(.system(size: 11 * scale)).foregroundStyle(.secondary).frame(width: 78 * scale, alignment: .leading)
+                Text(value).font(.system(size: 12 * scale)).textSelection(.enabled).lineLimit(2)
                 Spacer(minLength: 0)
-            }.padding(.vertical, 7)
+            }.padding(.vertical, 7 * scale)
             Divider()
         }
     }
 
     private func sectionLabel(_ text: String) -> some View {
-        Text(text.uppercased()).font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary).tracking(0.6)
+        Text(text.uppercased()).font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.secondary).tracking(0.6)
     }
     private func hint(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.system(size: 10 * scale)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
 
 private struct FlowTags: View {
+    @Environment(\.interfaceScale) private var scale
     let tags: [String]
     let accent: Color
     var body: some View {
         // Simple wrapping via a lazy grid of adaptive columns.
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 70), alignment: .leading)], alignment: .leading, spacing: 6) {
             ForEach(tags, id: \.self) { tag in
-                Text("#" + tag).font(.system(size: 11)).foregroundColor(accent).lineLimit(1)
-                    .padding(.horizontal, 7).padding(.vertical, 3)
+                Text("#" + tag).font(.system(size: 11 * scale)).foregroundColor(accent).lineLimit(1)
+                    .padding(.horizontal, 7 * scale).padding(.vertical, 3 * scale)
                     .background(accent.opacity(0.12), in: Capsule())
             }
         }

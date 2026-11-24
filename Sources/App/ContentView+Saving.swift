@@ -353,11 +353,11 @@ extension ContentView {
         let mode = cardMode
         guard let target = fileURL else {
             // Save a new card once it contains authored text.
-            guard autoTarget(prompting: false) != nil else { return }
             let snapshot = currentDraftContents()
             autosaveTask = Task { @MainActor in
                 do { try await Task.sleep(nanoseconds: 900_000_000) } catch { return }
-                guard !Task.isCancelled, cardMode == mode, fileURL == nil, Data(currentDraftContents().utf8) == Data(snapshot.utf8) else { return }
+                guard !Task.isCancelled, cardMode == mode, fileURL == nil, Data(currentDraftContents().utf8) == Data(snapshot.utf8),
+                      autoTarget(prompting: false) != nil else { return }
                 _ = saveMarkdown(automatic: true)
             }
             return

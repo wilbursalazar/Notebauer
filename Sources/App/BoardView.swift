@@ -5,6 +5,7 @@ struct BoardView: View {
     @ObservedObject var library: LibraryStore
     let settings: BoardPrintSettings
     @Binding var selection: UUID?
+    var embedded = false
     var expand: (() -> Void)? = nil
     let open: (URL) -> Void
     @AppStorage("kasterBoardZoom") private var zoom = 1.0
@@ -22,6 +23,7 @@ struct BoardView: View {
     @State private var offset = CGSize.zero
 
     private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Pile"; var id: Self { self } }
+    private var inPane: Bool { embedded || expand != nil }
     private var board: NamedBoard? { boards.first { $0.id == selection } }
     private var scale: CGFloat { EditorTextScale.clamped(zoom) }
 
@@ -72,9 +74,9 @@ struct BoardView: View {
                 Spacer()
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
-        }.padding(expand == nil ? 14 : 6)
-        .frame(minWidth: expand == nil ? 500 : nil, maxWidth: .infinity, minHeight: expand == nil ? 340 : nil, maxHeight: .infinity)
-        .background(BoardZoomKeys(embedded: expand != nil, change: adjustZoom))
+        }.padding(inPane ? 6 : 14)
+        .frame(minWidth: inPane ? nil : 500, maxWidth: .infinity, minHeight: inPane ? nil : 340, maxHeight: .infinity)
+        .background(BoardZoomKeys(embedded: inPane, change: adjustZoom))
         .onAppear {
             library.watch(folder: root.path)
             if !library.loading && library.loadedFolder != root.resolvingSymlinksInPath().standardizedFileURL.path { library.scan(folder: root.path) }

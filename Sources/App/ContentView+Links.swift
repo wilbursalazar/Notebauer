@@ -68,7 +68,6 @@ extension ContentView {
                        split: Bool = false, fromTab: Bool = false, replacing: Bool = false,
                        pickedFile: Bool = false) -> Bool {
         if let root = vaultRoot, Exposition.contains(url, in: root) { return enterExposition(url) }
-        if isExposition { showsReferences = true }
         let key = KasterPathList.key(url)
         let old = besidePanes.groups.first { $0.id == group }?.selected
         if replacing, let old, let previous = linkedTabs.first(where: { $0.id == old }),
@@ -94,6 +93,7 @@ extension ContentView {
             document = LinkedCardTab(url: url, content: content, savedContent: content)
             linkedTabs.append(document)
         }
+        if isExposition { showsReferences = true; expositionBoardSelected = false }
         if !split, let target = group ?? besidePanes.groups.first?.id {
             besidePanes.select(document.id, in: target, replacing: replacing)
             if let old, !besidePanes.contains(old) { closeLinkedTab(old) }

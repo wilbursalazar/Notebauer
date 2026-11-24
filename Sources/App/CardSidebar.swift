@@ -24,6 +24,7 @@ enum NoteListSort: String, CaseIterable {
 // note list for the current selection. The sidebar never writes files itself;
 // every change goes through the editor's guarded handlers.
 struct CardSidebar: View {
+    @Environment(\.interfaceScale) private var scale
     @ObservedObject var store: LibraryStore
     @State private var listCache = DerivedCache<[LibraryCard]>()
     @State private var favoriteCache = DerivedCache<Set<String>>()
@@ -92,13 +93,13 @@ struct CardSidebar: View {
         HStack(spacing: 0) {
             if showLibrary {
                 libraryColumn
-                    .frame(width: libraryWidth)
+                    .frame(width: libraryWidth * scale)
                     .background(paneFill)
                 PaneResizeHandle(width: $libraryWidth, range: 150...340)
             }
             if showList {
                 noteListColumn
-                    .frame(width: listWidth)
+                    .frame(width: listWidth * scale)
                     .background(paneFill)
                 PaneResizeHandle(width: $listWidth, range: 180...460)
             }
@@ -137,10 +138,10 @@ struct CardSidebar: View {
                         }
                         if themesEnabled {
                             sectionHeading("Themes")
-                                .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
+                                .padding(.horizontal, 10 * scale).padding(.top, 16 * scale).padding(.bottom, 4 * scale)
                             let themes = isCollapsed("Themes") ? [] : store.themes.keys.sorted()
                             if themes.isEmpty && !isCollapsed("Themes") {
-                                Text("Add a #tag to a card; its first tag is its theme.").font(.caption).foregroundStyle(.secondary).padding(.horizontal, 10)
+                                Text("Add a #tag to a card; its first tag is its theme.").font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(.horizontal, 10 * scale)
                             }
                             ForEach(themes, id: \.self) { theme in
                                 navRow("#" + theme, systemImage: "tag", count: store.themes[theme]?.count ?? 0, target: .theme(theme))
@@ -154,11 +155,11 @@ struct CardSidebar: View {
                                 Button { onOpenFolderBoard(path) } label: { Image(systemName: "rectangle.grid.2x2") }
                                     .buttonStyle(.borderless).help("Open Folder as Board").accessibilityLabel("Open Folder as Board")
                             }
-                            Button { onNewFolderInFinder(selectedFolderPath ?? "") } label: { Image(systemName: "folder.badge.plus").font(.system(size: 11)) }
+                            Button { onNewFolderInFinder(selectedFolderPath ?? "") } label: { Image(systemName: "folder.badge.plus").font(.system(size: 11 * scale)) }
                                 .buttonStyle(.borderless).help("Open a Finder panel to make or pick a folder" + (selectedFolderPath.map { " inside \(($0 as NSString).lastPathComponent)" } ?? ""))
                                 .disabled(folder.isEmpty)
                         }
-                        .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
+                        .padding(.horizontal, 10 * scale).padding(.top, 16 * scale).padding(.bottom, 4 * scale)
                         .contentShape(Rectangle())
                         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                             // Dropping on "Folders" moves a card or folder to the top of the vault.
@@ -169,14 +170,14 @@ struct CardSidebar: View {
                         if folder.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text("Choose a folder of Markdown notes, such as an Obsidian vault.")
-                                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                    .font(.system(size: 10 * scale)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                                 Button("Choose Notes Folder", action: onChooseFolder)
-                            }.padding(.horizontal, 10)
+                            }.padding(.horizontal, 10 * scale)
                         } else if !isCollapsed("Folders") {
                             ForEach(folderRows) { row in folderRow(row) }
                         }
                     }
-                    .padding(.horizontal, 8).padding(.top, 10)
+                    .padding(.horizontal, 8 * scale).padding(.top, 10 * scale)
                     // Fill the pane so a right-click on its empty space reaches this menu.
                     // Rows with their own menu (folders, tags) keep theirs.
                     .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
@@ -192,7 +193,7 @@ struct CardSidebar: View {
                 Button(action: onSettings) { Image(systemName: "gearshape") }.help("Settings")
             }
             .buttonStyle(.borderless).foregroundStyle(.secondary)
-            .padding(.horizontal, 14).padding(.vertical, 9)
+            .padding(.horizontal, 14 * scale).padding(.vertical, 9 * scale)
         }
     }
 
@@ -207,15 +208,15 @@ struct CardSidebar: View {
     private func sectionHeader(_ title: String, systemImage: String, highlighted: Bool) -> some View {
         Button { selection = .all } label: {
             HStack(spacing: 8) {
-                Image(systemName: systemImage).foregroundStyle(accent).frame(width: 18)
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Image(systemName: systemImage).foregroundStyle(accent).frame(width: 18 * scale)
+                Text(title).font(.system(size: 13 * scale, weight: .semibold))
                 Spacer()
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
+            .padding(.horizontal, 8 * scale).padding(.vertical, 6 * scale)
             .background(highlighted ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).padding(.bottom, 4)
+        .buttonStyle(.plain).padding(.bottom, 4 * scale)
     }
 
     /// Every #tag with its count. Click to list a tag's cards; ⌘-click to add or remove tags,
@@ -226,9 +227,9 @@ struct CardSidebar: View {
             HStack {
                 sectionHeading("Tags")
                 Spacer()
-                if case .tags = selection { Button("Clear") { selection = .all }.font(.system(size: 11)).buttonStyle(.borderless) }
+                if case .tags = selection { Button("Clear") { selection = .all }.font(.system(size: 11 * scale)).buttonStyle(.borderless) }
             }
-            .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
+            .padding(.horizontal, 10 * scale).padding(.top, 16 * scale).padding(.bottom, 4 * scale)
             if !isCollapsed("Tags") {
             let chosen: [String] = { if case .tags(let names) = selection { return names } else { return [] } }()
             ForEach(tags.prefix(tagsExpanded ? tags.count : 12), id: \.name) { tag in
@@ -244,14 +245,14 @@ struct CardSidebar: View {
                     }
                 } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "number").foregroundStyle(isChosen ? accent : .secondary).frame(width: 18)
-                        Text(tag.name).font(.system(size: 13)).lineLimit(1)
+                        Image(systemName: "number").foregroundStyle(isChosen ? accent : .secondary).frame(width: 18 * scale)
+                        Text(tag.name).font(.system(size: 13 * scale)).lineLimit(1)
                         Spacer()
-                        Text("\(tag.count)").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
+                        Text("\(tag.count)").font(.system(size: 11 * scale, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
+                            .padding(.horizontal, 6 * scale).padding(.vertical, 1 * scale)
                             .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .padding(.horizontal, 8 * scale).padding(.vertical, 4 * scale)
                     .background(isChosen && !searching ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
                     .contentShape(Rectangle())
                 }
@@ -260,7 +261,7 @@ struct CardSidebar: View {
             }
             if tags.count > 12 {
                 Button(tagsExpanded ? "Show Fewer" : "Show All \(tags.count) Tags") { tagsExpanded.toggle() }
-                    .font(.system(size: 11)).buttonStyle(.borderless).padding(.horizontal, 10)
+                    .font(.system(size: 11 * scale)).buttonStyle(.borderless).padding(.horizontal, 10 * scale)
             }
             }
         }
@@ -272,9 +273,9 @@ struct CardSidebar: View {
     private func sectionHeading(_ title: String) -> some View {
         Button { collapsedSections = SidebarSections.toggling(title, in: collapsedSections) } label: {
             HStack(spacing: 4) {
-                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                Image(systemName: "chevron.right").font(.system(size: 8 * scale, weight: .bold))
                     .rotationEffect(.degrees(isCollapsed(title) ? 0 : 90))
-                Text(title).font(.system(size: 11, weight: .semibold))
+                Text(title).font(.system(size: 11 * scale, weight: .semibold))
             }
             .foregroundStyle(.secondary).contentShape(Rectangle())
         }
@@ -286,14 +287,14 @@ struct CardSidebar: View {
     private func navRow(_ title: String, systemImage: String, count: Int, target: SidebarSelection) -> some View {
         Button { selection = target; searching = false; query = "" } label: {
             HStack(spacing: 8) {
-                Image(systemName: systemImage).foregroundStyle(.secondary).frame(width: 18)
-                Text(title).font(.system(size: 13))
+                Image(systemName: systemImage).foregroundStyle(.secondary).frame(width: 18 * scale)
+                Text(title).font(.system(size: 13 * scale))
                 Spacer()
-                Text("\(count)").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
+                Text("\(count)").font(.system(size: 11 * scale, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
+                    .padding(.horizontal, 6 * scale).padding(.vertical, 1 * scale)
                     .background(Color.secondary.opacity(0.12), in: Capsule())
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
+            .padding(.horizontal, 8 * scale).padding(.vertical, 5 * scale)
             .background(selection == target && !searching ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
@@ -303,12 +304,12 @@ struct CardSidebar: View {
     private func actionRow(_ title: String, systemImage: String, shortcut: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Image(systemName: systemImage).foregroundStyle(.secondary).frame(width: 18)
-                Text(title).font(.system(size: 13))
+                Image(systemName: systemImage).foregroundStyle(.secondary).frame(width: 18 * scale)
+                Text(title).font(.system(size: 13 * scale))
                 Spacer()
-                if let shortcut { Text(shortcut).font(.system(size: 11)).foregroundStyle(.tertiary) }
+                if let shortcut { Text(shortcut).font(.system(size: 11 * scale)).foregroundStyle(.tertiary) }
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
+            .padding(.horizontal, 8 * scale).padding(.vertical, 5 * scale)
             .background(title == "Search" && searching ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
@@ -353,22 +354,22 @@ struct CardSidebar: View {
                 if expandedFolders.contains(row.path) { expandedFolders.remove(row.path) } else { expandedFolders.insert(row.path) }
             } label: {
                 Image(systemName: row.expanded ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-                    .frame(width: 12, height: 16).contentShape(Rectangle())
+                    .font(.system(size: 9 * scale, weight: .semibold)).foregroundStyle(.secondary)
+                    .frame(width: 12 * scale, height: 16 * scale).contentShape(Rectangle())
                     .opacity(hasSubfolders(row.path) ? 1 : 0)
             }
             .buttonStyle(.plain).disabled(!hasSubfolders(row.path))
             Button { selection = .folder(row.path); searching = false; query = "" } label: {
                 HStack(spacing: 6) {
                     Image(systemName: selected ? "folder.fill" : "folder").foregroundStyle(selected ? accent : .secondary)
-                    Text(row.name).font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
+                    Text(row.name).font(.system(size: 13 * scale)).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 6).padding(.vertical, 4)
+        .padding(.horizontal, 6 * scale).padding(.vertical, 4 * scale)
         .padding(.leading, CGFloat(min(row.depth, 12)) * 12)
         .modifier(FileRowBackground(selection: selected ? selectionFill : nil, radius: 7))
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in dropItems(providers, into: row.path) }
@@ -460,7 +461,7 @@ struct CardSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: searching ? "magnifyingglass" : selectionIcon).foregroundStyle(.secondary)
-                Text(listTitle).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(listTitle).font(.system(size: 13 * scale, weight: .semibold)).lineLimit(1)
                     .foregroundColor(AppearancePreference.foreground(for: appearance))
                 Spacer(minLength: 0)
                 Button(action: onNew) { Image(systemName: "plus") }.help("New Card")
@@ -474,7 +475,7 @@ struct CardSidebar: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Sort cards")
             }
             .buttonStyle(.borderless)
-            .padding(.horizontal, 12).padding(.vertical, 10)
+            .padding(.horizontal, 12 * scale).padding(.vertical, 10 * scale)
             if searching {
                 HStack(spacing: 6) {
                     TextField("Search titles, IDs, and text", text: $query)
@@ -483,15 +484,15 @@ struct CardSidebar: View {
                     Button { endSearch() } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary).help("End search")
                 }
-                .padding(.horizontal, 10).padding(.bottom, 8)
+                .padding(.horizontal, 10 * scale).padding(.bottom, 8 * scale)
             }
             Divider()
             if store.loading && store.snapshot.cards.isEmpty {
                 HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Loading notes") }
-                    .font(.caption).foregroundStyle(.secondary).padding(12)
+                    .font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(12)
             }
             if !store.message.isEmpty && !folder.isEmpty {
-                Text(store.message).font(.caption).foregroundStyle(.secondary).padding(12)
+                Text(store.message).font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(12)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -499,7 +500,7 @@ struct CardSidebar: View {
                     let cards = listedCards
                     ForEach(cards) { card in noteRow(card) }
                     if cards.isEmpty && !store.loading && !folder.isEmpty {
-                        Text(emptyMessage).font(.caption).foregroundStyle(.secondary).padding(10)
+                        Text(emptyMessage).font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(10)
                     }
                 }
                 .padding(6)
@@ -513,14 +514,14 @@ struct CardSidebar: View {
             if !selectedPaths.isEmpty {
                 Divider()
                 HStack(spacing: 8) {
-                    Text("\(selectedPaths.count) selected").font(.system(size: 12, weight: .medium))
+                    Text("\(selectedPaths.count) selected").font(.system(size: 12 * scale, weight: .medium))
                     Spacer()
                     Button { onPrint(selectedCards.map(\.url), "selected") } label: { Label("Print", systemImage: "printer") }
                         .controlSize(.small)
                     Button { selectedPaths = [] } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary).help("Clear selection")
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.horizontal, 12 * scale).padding(.vertical, 8 * scale)
             }
         }
     }
@@ -552,10 +553,10 @@ struct CardSidebar: View {
 
     private var draftRow: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(draftTitle).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-            Text(draftID.map { "\($0) · Draft" } ?? "Unsaved draft").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            Text(draftTitle).font(.system(size: 13 * scale, weight: .semibold)).lineLimit(2)
+            Text(draftID.map { "\($0) · Draft" } ?? "Unsaved draft").font(.system(size: 11 * scale)).foregroundStyle(.secondary).lineLimit(1)
         }
-        .padding(.horizontal, 10).padding(.vertical, 8)
+        .padding(.horizontal, 10 * scale).padding(.vertical, 8 * scale)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(selectionFill, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent.opacity(0.35)))
@@ -600,15 +601,15 @@ struct CardSidebar: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Text(current ? draftTitle : card.title).font(.system(size: 13, weight: current ? .semibold : .medium)).lineLimit(2)
-                    if isFavorite(card) { Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(accent) }
+                    Text(current ? draftTitle : card.title).font(.system(size: 13 * scale, weight: current ? .semibold : .medium)).lineLimit(2)
+                    if isFavorite(card) { Image(systemName: "star.fill").font(.system(size: 9 * scale)).foregroundStyle(accent) }
                 }
                 HStack(spacing: 4) {
-                    if let mode = cardType(card) { Image(systemName: mode.systemImage).font(.system(size: 9, weight: .semibold)).foregroundStyle(accent.opacity(0.8)).help(mode.title) }
-                    Text(subtitle(for: card)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    if let mode = cardType(card) { Image(systemName: mode.systemImage).font(.system(size: 9 * scale, weight: .semibold)).foregroundStyle(accent.opacity(0.8)).help(mode.title) }
+                    Text(subtitle(for: card)).font(.system(size: 11 * scale)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, 10 * scale).padding(.vertical, 8 * scale)
             .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(FileRowBackground(selection: current ? selectionFill : nil, radius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: selected ? 1.5 : 0))
@@ -755,6 +756,7 @@ private struct FileRowBackground: ViewModifier {
 /// A thin divider you can drag to resize the pane on its left. Double-click resets nothing;
 /// widths are remembered between launches.
 struct PaneResizeHandle: View {
+    @Environment(\.interfaceScale) private var scale
     @Binding var width: Double
     let range: ClosedRange<Double>
     @State private var start: Double?
@@ -766,7 +768,7 @@ struct PaneResizeHandle: View {
                     .onChanged { value in
                         let base = start ?? width
                         if start == nil { start = width }
-                        width = min(max(base + value.translation.width, range.lowerBound), range.upperBound)
+                        width = min(max(base + value.translation.width / scale, range.lowerBound), range.upperBound)
                     }
                     .onEnded { _ in start = nil }))
             .accessibilityLabel("Resize pane")

@@ -19,7 +19,8 @@ extension ContentView {
     }
     var engine: TypesetEngine { TypesetEngine.stored(typesetEngine) }
     var typesetRequest: TypesetPreview.Request? {
-        guard let source = typesetSource, KasterTypesetter.isAvailable(engine) else { return nil }
+        guard inspectorTab == InspectorTab.preview.rawValue, besidePanes.groups.isEmpty || inspectorWithPanes,
+              let source = typesetSource, KasterTypesetter.isAvailable(engine) else { return nil }
         return .init(text: source, cardURL: activeLinkedTab?.url ?? fileURL, portrait: portrait, fontSize: fontSize, dotGrid: dotGrid,
                      engine: engine, wantsDocument: previewStyle == PreviewStyle.document.rawValue, color: PrintColor.stored(printMode), themes: themesEnabled,
                      flow: TextFlow(justify: justifyText, hyphenate: hyphenateText),
@@ -57,7 +58,7 @@ extension ContentView {
         }
     }
 
-    func refreshTypeset() { if let request = typesetRequest { typeset.request(request) } }
+    func refreshTypeset() { typeset.update(typesetRequest) }
     var currentPreviewData: Data? {
         if typesetRequest != nil { return typeset.cardPDF }
         return previewPDF

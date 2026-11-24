@@ -10,6 +10,7 @@ struct EditorTab: Identifiable, Equatable {
 }
 
 struct EditorTabBar: View {
+    @Environment(\.interfaceScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tabs: [EditorTab]
     let currentID: String
@@ -39,15 +40,15 @@ struct EditorTabBar: View {
                 }
                 if let onInspector { action("sidebar.right", "Show or hide Preview and Board", onInspector) }
                 action("plus", newLabel, onNew)
-            }.padding(.horizontal, 4).fixedSize()
+            }.padding(.horizontal, 4 * scale).fixedSize()
         }
-        .frame(height: 34)
+        .frame(height: 34 * scale)
         .background(Color.secondary.opacity(0.055))
     }
 
     private func action(_ symbol: String, _ label: String, _ perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
-            Image(systemName: symbol).font(.system(size: 12)).frame(width: 24, height: 26).contentShape(Rectangle())
+            Image(systemName: symbol).font(.system(size: 12 * scale)).frame(width: 24 * scale, height: 26 * scale).contentShape(Rectangle())
         }
         .buttonStyle(.plain).foregroundStyle(.secondary).help(label).accessibilityLabel(label)
     }
@@ -56,24 +57,24 @@ struct EditorTabBar: View {
         let selected = tab.id == currentID
         return HStack(spacing: 3) {
             Button { onSelect(tab) } label: {
-                Text(tab.title).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
-                    .truncationMode(.tail).frame(maxWidth: 170, alignment: .leading)
-                    .frame(height: 32).contentShape(Rectangle())
+                Text(tab.title).font(.system(size: 12 * scale, weight: selected ? .semibold : .regular)).lineLimit(1)
+                    .truncationMode(.tail).frame(maxWidth: 170 * scale, alignment: .leading)
+                    .frame(height: 32 * scale).contentShape(Rectangle())
             }
             .buttonStyle(.plain).foregroundStyle(selected ? .primary : .secondary)
             .accessibilityAddTraits(selected ? .isSelected : [])
             if tabs.count > 1 || tab.url != nil {
                 Button { onClose(tab) } label: {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .medium)).frame(width: 16, height: 22)
+                    Image(systemName: "xmark").font(.system(size: 9 * scale, weight: .medium)).frame(width: 16 * scale, height: 22 * scale)
                 }.buttonStyle(.plain).foregroundStyle(.secondary).help("Close Tab")
             }
         }
-        .padding(.leading, 11).padding(.trailing, 5).frame(height: 34)
+        .padding(.leading, 11 * scale).padding(.trailing, 5 * scale).frame(height: 34 * scale)
         .background(selected ? Color.primary.opacity(0.055) : Color.clear)
         .overlay(alignment: .bottom) {
             if selected && focused { Rectangle().fill(Color.accentColor).frame(height: 2) }
         }
-        .overlay(alignment: .trailing) { Divider().padding(.vertical, 7) }
+        .overlay(alignment: .trailing) { Divider().padding(.vertical, 7 * scale) }
         .contextMenu {
             if let url = tab.url {
                 Button("Open Beside") { onBeside(url) }
@@ -93,6 +94,7 @@ enum KasterEditorMode: String, CaseIterable {
 }
 
 struct KasterFormatBar: View {
+    @Environment(\.interfaceScale) private var scale
     @AppStorage(AppearancePreference.accentKey) private var accentHex = ""
     let editor: EditorState
     @Binding var mode: String
@@ -107,11 +109,11 @@ struct KasterFormatBar: View {
                 HStack(spacing: 2) { headingMenu; emphasis; icon("link", "Link a card ([[ ]])", action: onLinkNote); moreMenu(compact: true); Spacer(minLength: 4) }
                 HStack(spacing: 2) { moreMenu(compact: true); Spacer(minLength: 4) }
             }
-            Button(action: onZotero) { Label("Zotero", systemImage: "books.vertical").font(.system(size: 12)) }
-                .buttonStyle(.borderless).fixedSize().help("Cite a Zotero source at the cursor (⌘⇧F)").padding(.trailing, 6)
+            Button(action: onZotero) { Label("Zotero", systemImage: "books.vertical").font(.system(size: 12 * scale)) }
+                .buttonStyle(.borderless).fixedSize().help("Cite a Zotero source at the cursor (⌘⇧F)").padding(.trailing, 6 * scale)
             KasterModePicker(mode: $mode).fixedSize()
         }
-        .padding(.horizontal, 10).frame(height: 38)
+        .padding(.horizontal, 10 * scale).frame(height: 38 * scale)
     }
 
     private var headingMenu: some View {
@@ -121,8 +123,8 @@ struct KasterFormatBar: View {
                 Button("Heading 3") { heading(3) }
                 Divider()
                 Button("Body Text") { heading(0) }
-            } label: { Text("Heading").font(.system(size: 12)) }
-                .menuStyle(.borderlessButton).fixedSize().padding(.trailing, 6).help("Paragraph style")
+            } label: { Text("Heading").font(.system(size: 12 * scale)) }
+                .menuStyle(.borderlessButton).fixedSize().padding(.trailing, 6 * scale).help("Paragraph style")
     }
     @ViewBuilder private var emphasis: some View {
             icon("bold", "Bold (⌘B)") { editor.wrap("**") }.keyboardShortcut("b", modifiers: .command)
@@ -161,13 +163,13 @@ struct KasterFormatBar: View {
                 Divider()
                 Button("Add Zotero Source…", action: onZotero)
             } label: { Image(systemName: "ellipsis") }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(.horizontal, 6).help("More formatting")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(.horizontal, 6 * scale).help("More formatting")
     }
 
-    private var divider: some View { Divider().frame(height: 16).padding(.horizontal, 5) }
+    private var divider: some View { Divider().frame(height: 16 * scale).padding(.horizontal, 5 * scale) }
 
     private func icon(_ name: String, _ help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: name).font(.system(size: 13)).frame(width: 26, height: 24).contentShape(Rectangle()) }
+        Button(action: action) { Image(systemName: name).font(.system(size: 13 * scale)).frame(width: 26 * scale, height: 24 * scale).contentShape(Rectangle()) }
             .buttonStyle(.borderless).foregroundStyle(.primary).help(help).accessibilityLabel(help)
     }
 
@@ -205,6 +207,7 @@ struct KasterFormatBar: View {
 }
 
 struct KasterModePicker: View {
+    @Environment(\.interfaceScale) private var scale
     @AppStorage(AppearancePreference.accentKey) private var accentHex = ""
     @Binding var mode: String
     @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
@@ -214,9 +217,9 @@ struct KasterModePicker: View {
             ForEach(KasterEditorMode.allCases, id: \.rawValue) { option in
                 let selected = (KasterEditorMode(rawValue: mode) ?? .live) == option
                 Button { mode = option.rawValue } label: {
-                    Text(option.title).font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    Text(option.title).font(.system(size: 12 * scale, weight: selected ? .semibold : .regular))
                         .foregroundColor(selected ? .white : .primary)
-                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .padding(.horizontal, 12 * scale).padding(.vertical, 4 * scale)
                         .background(selected ? accent : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                 }
@@ -232,8 +235,9 @@ struct KasterModePicker: View {
 // MARK: Status bar
 
 struct KasterStatusBar: View {
+    @Environment(\.interfaceScale) private var scale
     let location: String
-    let words: Int
+    let contents: String
     let status: String
     let autosaved: Bool
     /// Vaults used before, newest first (paths); the current one is marked.
@@ -262,7 +266,7 @@ struct KasterStatusBar: View {
                 Button("Show in Finder") { onOpenVault?() }.disabled(onOpenVault == nil)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "folder").font(.system(size: 10))
+                    Image(systemName: "folder").font(.system(size: 10 * scale))
                     Text(location).lineLimit(1).truncationMode(.middle)
                 }.contentShape(Rectangle())
             }
@@ -271,15 +275,32 @@ struct KasterStatusBar: View {
             Spacer(minLength: 12)
             Text(status).lineLimit(1).truncationMode(.tail).foregroundStyle(.tertiary)
             Spacer(minLength: 12)
-            Text("\(words) \(words == 1 ? "word" : "words")").monospacedDigit()
-            Divider().frame(height: 12)
+            WritingWordCount(text: contents)
+            Divider().frame(height: 12 * scale)
             HStack(spacing: 4) {
-                Image(systemName: autosaved ? "checkmark" : "circle.fill").font(.system(size: autosaved ? 10 : 6, weight: .bold))
+                Image(systemName: autosaved ? "checkmark" : "circle.fill").font(.system(size: (autosaved ? 10 : 6) * scale, weight: .bold))
                     .foregroundStyle(autosaved ? Color.secondary : Color.orange)
                 Text(autosaved ? "Autosaved" : "Draft")
             }
         }
-        .font(.system(size: 11)).foregroundStyle(.secondary)
-        .padding(.horizontal, 14).frame(height: 26)
+        .font(.system(size: 11 * scale)).foregroundStyle(.secondary)
+        .padding(.horizontal, 14 * scale).frame(height: 26 * scale)
+    }
+}
+
+struct WritingWordCount: View {
+    let text: String
+    @State private var words: Int?
+
+    var body: some View {
+        Text(words.map { "\($0) \($0 == 1 ? "word" : "words")" } ?? "— words")
+            .monospacedDigit()
+            .task(id: text) {
+                if words != nil {
+                    do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+                }
+                let count = await Task.detached(priority: .utility) { KasterText.wordCount(text) }.value
+                if !Task.isCancelled { words = count }
+            }
     }
 }

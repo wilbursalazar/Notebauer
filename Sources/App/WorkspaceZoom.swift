@@ -11,7 +11,7 @@ extension EnvironmentValues {
     }
 }
 
-/// Lay out at the available logical size first, then scale the whole live view, including AppKit editors.
+/// Size text and controls in points so AppKit and SwiftUI draw at the display’s native resolution.
 struct WorkspaceZoom: ViewModifier {
     let showLibrary: Bool
     let showFiles: Bool
@@ -23,17 +23,16 @@ struct WorkspaceZoom: ViewModifier {
         GeometryReader { geometry in
             let scale = EditorTextScale.clamped(storedScale)
             let columns = (showLibrary ? libraryWidth : 0) + (showFiles ? filesWidth : 0)
-            let width = max(geometry.size.width / scale, max(640, columns + 380))
-            let height = max(geometry.size.height / scale, 360)
-            let overflowX = width * scale > geometry.size.width + 0.5
-            let overflowY = height * scale > geometry.size.height + 0.5
+            let width = max(geometry.size.width, (columns + 380) * scale)
+            let height = max(geometry.size.height, 360 * scale)
+            let overflowX = width > geometry.size.width + 0.5
+            let overflowY = height > geometry.size.height + 0.5
             let axes: Axis.Set = (overflowX ? Axis.Set.horizontal : []).union(overflowY ? .vertical : [])
             ScrollView(axes) {
                 content
                     .environment(\.interfaceScale, scale)
+                    .font(.system(size: 13 * scale))
                     .frame(width: width, height: height)
-                    .scaleEffect(scale, anchor: .topLeading)
-                    .frame(width: width * scale, height: height * scale, alignment: .topLeading)
             }
         }
     }

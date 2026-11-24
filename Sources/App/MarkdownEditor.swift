@@ -131,7 +131,7 @@ final class LinkCompletionTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard kasterLive, let layout = layoutManager, let container = textContainer else { return }
+        guard kasterLive, !renamedLinks.isEmpty, string == kasterStyledText, let layout = layoutManager, let container = textContainer else { return }
         for item in renamedLinks where kasterRevealed.map({ NSIntersectionRange(item.range, $0).length == 0 }) == true && NSMaxRange(item.range) <= (string as NSString).length {
             let glyphs = layout.glyphRange(forCharacterRange: item.range, actualCharacterRange: nil)
             var rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
@@ -785,6 +785,7 @@ final class LinkCompletionState: ObservableObject {
         }
     }
     func close() {
+        guard visible || context != nil || loading || !cachedFolder.isEmpty else { return }
         visible = false
         context = nil
         matches = []
@@ -948,6 +949,7 @@ extension EnvironmentValues {
 }
 
 struct MarkdownEditor: View {
+    @Environment(\.interfaceScale) private var interfaceScale
     @Environment(\.cardTitleTable) private var titleTable
     @Environment(\.kasterWindowAccent) private var windowAccent
     @Binding var text: String
@@ -985,7 +987,7 @@ struct MarkdownEditor: View {
                 }.padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
             }
-            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit)
+            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale * interfaceScale, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit)
                 .overlay(alignment: .topLeading) {
                     GeometryReader { geometry in
                         if let anchor = selectionToolbar.anchor {
@@ -1121,7 +1123,7 @@ private struct MarkdownTextView: NSViewRepresentable {
         guard let view = scroll.documentView as? LinkCompletionTextView else { return }
         if view.string != text { selectionToolbar.clear(); view.replaceEditorText(text); completion.close() }
         view.setFrontmatterHidden(hideFrontmatter)
-        if live != context.coordinator.styledLive || view.string != context.coordinator.styledText || hideFrontmatter != context.coordinator.styledHidden
+        if live != context.coordinator.styledLive || view.string != context.coordinator.observedText || hideFrontmatter != context.coordinator.styledHidden
             || windowAccent != context.coordinator.styledAccent || scale != context.coordinator.styledScale || theme != context.coordinator.styledTheme || view.titleTable.generation != titleTable.generation {
             context.coordinator.styledHidden = hideFrontmatter
             context.coordinator.restyle(view, live: live)
@@ -1131,6 +1133,7 @@ private struct MarkdownTextView: NSViewRepresentable {
     }
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
         guard let view = scroll.documentView as? LinkCompletionTextView else { return }
+        coordinator.pendingStyle?.cancel()
         view.discardEditorUndo()
         view.delegate = nil
         view.handleCompletionKey = nil
@@ -1148,19 +1151,23 @@ private struct MarkdownTextView: NSViewRepresentable {
         var parent: MarkdownTextView
         weak var scroll: NSScrollView?
         var styledLive: Bool?
-        var styledText: String?
+        var observedText: String?
+        var pendingStyle: DispatchWorkItem?
         var styledHidden: Bool?
         var styledAccent: Color?
         var styledScale: CGFloat?
         var styledTheme: String?
         init(_ parent: MarkdownTextView) { self.parent = parent }
         func restyle(_ view: LinkCompletionTextView, live: Bool) {
+            pendingStyle?.cancel()
+            pendingStyle = nil
             styledAccent = parent.windowAccent
             view.workspaceInk = styledAccent.map { NSColor($0) }
             view.titleTable = parent.titleTable
+            view.textContainerInset = NSSize(width: 28 * parent.scale, height: 22 * parent.scale)
             view.kasterScale = parent.scale
             view.applyKasterStyle(live: live)
-            styledLive = live; styledText = view.string; styledScale = parent.scale; styledTheme = parent.theme
+            styledLive = live; observedText = view.string; styledScale = parent.scale; styledTheme = parent.theme
         }
         @objc func scrolled() {
             if let scroll { parent.selectionToolbar.reposition(in: scroll) }
@@ -1172,7 +1179,21 @@ private struct MarkdownTextView: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
             parent.editor.editorTextDidChange(view)
-            if let view = view as? LinkCompletionTextView { restyle(view, live: parent.live) }
+            if let view = view as? LinkCompletionTextView {
+                if (view.textStorage?.length ?? 0) < 4096 {
+                    restyle(view, live: parent.live)
+                } else {
+                    // TextKit displays the edit immediately. Coalesce document-wide Markdown styling during a burst.
+                    observedText = view.string
+                    pendingStyle?.cancel()
+                    let work = DispatchWorkItem { [weak self, weak view] in
+                        guard let self, let view else { return }
+                        self.restyle(view, live: self.parent.live)
+                    }
+                    pendingStyle = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+                }
+            }
             parent.text = view.string
             parent.onEdit?()
             DispatchQueue.main.async { [weak self, weak view] in if let view { self?.parent.completion.refresh(in: view); self?.updateToolbar(view) } }

@@ -325,11 +325,8 @@ struct PDFPreview: View {
     }
     var body: some View {
         GeometryReader { geometry in
-            let size = CGSize(width: geometry.size.width * interfaceScale, height: geometry.size.height * interfaceScale)
             NativePDFPreview(data: data, revision: revision, onFollowLink: onFollowLink, fitWidth: fitWidth,
-                             interfaceScale: interfaceScale, viewport: size)
-                .frame(width: size.width, height: size.height)
-                .scaleEffect(1 / interfaceScale, anchor: .topLeading)
+                             interfaceScale: interfaceScale, viewport: geometry.size)
         }
     }
 }

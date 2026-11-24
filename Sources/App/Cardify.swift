@@ -61,6 +61,8 @@ struct LinkedCardTab: Identifiable {
 }
 
 struct ContentView: View {
+    @AppStorage(EditorTextScale.key) private var storedZoom = 1.0
+    var chromeScale: CGFloat { EditorTextScale.clamped(storedZoom) }
     @AppStorage("draft") var text = "# Example Title\n\nMain content area for notes.\n- Keep it concise, or continue onto another card.\n- Use Markdown for Obsidian.\n\nSource: Book Title, p. 42\n\nTags: #quicknote #important"
     /// The orientation last chosen; a new card starts with it. Each card then keeps its own,
     /// as `orientation: portrait|landscape` in its frontmatter (see `portrait`).
@@ -94,6 +96,8 @@ struct ContentView: View {
     @StateObject var manuscriptEditor = EditorState()
     @State var isExposition = false
     @State var showsReferences = false
+    @State var expositionBoardOpen = false
+    @State var expositionBoardSelected = false
     @StateObject var library = LibraryStore()
     @StateObject var typeset = TypesetPreview()
     @AppStorage("kasterTypesetEngine") var typesetEngine = TypesetEngine.typst.rawValue
@@ -245,7 +249,7 @@ struct ContentView: View {
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                     .help(showNotesSidebar ? "Hide the card list (⌃⌘2)" : "Show the card list (⌃⌘2)")
                     .accessibilityLabel(showNotesSidebar ? "Hide card list" : "Show card list")
-                Text("Kaster").font(.system(size: 15, weight: .semibold))
+                Text("Kaster").font(.system(size: 15 * chromeScale, weight: .semibold))
                     .foregroundColor(AppearancePreference.foreground(for: storedAppearance))
                 HStack(spacing: 4) {
                     Button { navigateHistory(back: true) } label: { Image(systemName: "chevron.left") }
@@ -311,8 +315,8 @@ struct ContentView: View {
                 printButton
             }
             .buttonStyle(.borderless)
-            .font(.system(size: 14))
-            .padding(.leading, 84).padding(.trailing, 16).frame(height: 40)
+            .font(.system(size: 14 * chromeScale))
+            .padding(.leading, 84).padding(.trailing, 16 * chromeScale).frame(height: 40 * chromeScale)
             Divider().overlay(alignment: .bottom) {
                 if let focus = AppearancePreference.focusAccent(for: storedAppearance, mode: showDebate && cardMode == "markdown" ? "debate" : cardMode) {
                     Rectangle().fill(focus.opacity(0.75)).frame(height: 2)
@@ -425,7 +429,7 @@ struct ContentView: View {
                         }, onFollowLink: followLink)
                     HStack {
                         TextField(titlePlaceholder, text: Binding(get: { NoteEditing.title(in: text) }, set: { text = NoteEditing.setTitle($0, in: text) }))
-                            .textFieldStyle(.plain).font(.system(size: 17, weight: .semibold)).padding(.vertical, 6)
+                            .textFieldStyle(.plain).font(.system(size: 17 * chromeScale, weight: .semibold)).padding(.vertical, 6)
                         Picker("ID", selection: Binding(get: { idMode }, set: { mode in
                             selectIDMode(mode)
                         })) {
@@ -544,7 +548,7 @@ struct ContentView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
-            KasterStatusBar(location: statusLocation, words: KasterText.wordCount(currentDraftContents()), status: status, autosaved: isAutosaved,
+            KasterStatusBar(location: statusLocation, contents: currentDraftContents(), status: status, autosaved: isAutosaved,
                             recentVaults: recentVaults, currentVault: notesFolder,
                             onSwitchVault: { switchVault(to: $0) }, onChooseVault: chooseNotesFolder,
                             onOpenVault: vaultRoot.map { root in { _ = NSWorkspace.shared.open(root) } })
@@ -597,7 +601,7 @@ struct ContentView: View {
                 storedIDMode = kasterMode.idMode.rawValue
             }
         }
-        .onChange(of: typesetRequest) { _ in refreshTypeset() }
+        .onChange(of: typesetRequest) { typeset.update($0) }
         .onChange(of: habitDraft) { _ in if cardMode == "habits" { scheduleAutosave() } }
         .onChange(of: todoDraft) { _ in if cardMode == "todos" { scheduleAutosave() } }
         .onChange(of: outlineDraft) { _ in if cardMode == "outline" { scheduleAutosave() } }
@@ -754,15 +758,16 @@ struct ContentView: View {
 
     @State private var showTree = false
     @State var boardWindowRequest: UUID?
-    @State private var boardID: UUID?
-    @AppStorage("kasterInspectorTab") private var inspectorTab = InspectorTab.preview.rawValue
+    @State var boardID: UUID?
+    @AppStorage("kasterInspectorTab") var inspectorTab = InspectorTab.preview.rawValue
     @State private var showDiagram = false
     @State private var initialDiagram = CardDiagram(.flowchart)
     @State private var diagramSelection = NSRange()
     @State private var diagramOriginal = ""
 
     var printSettings: BoardPrintSettings {
-        BoardPrintSettings(size: fontSize, dots: dotGrid, portrait: portrait, engine: engine, color: PrintColor.stored(printMode))
+        BoardPrintSettings(size: fontSize, dots: dotGrid, portrait: portrait, engine: engine, color: PrintColor.stored(printMode),
+                           themes: themesEnabled, themeRight: themeCorner == "right", linkNumbers: linkNumbersOn)
     }
 
     private func editDiagram() {
@@ -786,7 +791,7 @@ struct ContentView: View {
         if isExposition {
             return KasterActions(newCard: newManuscript, newItemTitle: "New Manuscript", quickOpen: { showQuickOpen = true },
                                 print: printCards, savePDF: savePDFBesideCard, openTree: { showTree = true },
-                                openBoards: { boardWindowRequest = UUID() }, continueCard: nil, branchCard: nil,
+                                openBoards: showExpositionBoard, continueCard: nil, branchCard: nil,
                                 citeZotero: { showZotero = true }, linkCard: { showNotes = true },
                                 toggleLibrary: { showQuickOpen = true }, toggleCardList: toggleWritingFocus)
         }

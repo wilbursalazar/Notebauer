@@ -31,7 +31,7 @@ extension ContentView {
                 cardTypeControls
                 sourceChips
                 indexCardKeywords
-            }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 7)
+            }.controlSize(.small).padding(.horizontal, 14 * chromeScale).padding(.vertical, 7 * chromeScale)
         }.disabled(!ribbonWritable)
     }
 
@@ -63,7 +63,7 @@ extension ContentView {
             HStack(spacing: 8) {
                 Label(cardMode == "habits" ? "Habit Tracker" : cardMode == "todos" ? "To-Do List" : cardMode == "outline" ? "Outline" : "Debate",
                       systemImage: cardMode == "habits" ? "checkmark.circle" : cardMode == "todos" ? "checklist" : cardMode == "outline" ? "list.bullet.indent" : "bubble.left.and.bubble.right")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12 * chromeScale, weight: .semibold))
                 Button { backToCards() } label: { Label("Back to Cards", systemImage: "chevron.left") }
                 Spacer(minLength: 4)
                 artifactsMenu
@@ -83,11 +83,11 @@ extension ContentView {
                 let selected = mode == ribbonMode
                 Button { changeRibbonMode(mode) } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: mode.systemImage).font(.system(size: 11, weight: .semibold))
-                        if labels { Text(mode.title).font(.system(size: 12, weight: selected ? .semibold : .regular)) }
+                        Image(systemName: mode.systemImage).font(.system(size: 11 * chromeScale, weight: .semibold))
+                        if labels { Text(mode.title).font(.system(size: 12 * chromeScale, weight: selected ? .semibold : .regular)) }
                     }
                     .foregroundColor(selected ? .white : .primary)
-                    .padding(.horizontal, labels ? 9 : 7).padding(.vertical, 4)
+                    .padding(.horizontal, (labels ? 9 : 7) * chromeScale).padding(.vertical, 4 * chromeScale)
                     .background(selected ? accent : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                     .contentShape(Rectangle())
                 }
@@ -104,9 +104,9 @@ extension ContentView {
         if themesEnabled {
             let theme = KasterTypesetter.firstTag(in: ribbonText)
             Text(theme.map { "#" + $0 } ?? "No theme")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 11 * chromeScale, weight: .semibold))
                 .foregroundColor(theme == nil ? .secondary : AppearancePreference.currentAccent)
-                .padding(.horizontal, 7).padding(.vertical, 2)
+                .padding(.horizontal, 7 * chromeScale).padding(.vertical, 2 * chromeScale)
                 .background((theme == nil ? Color.secondary : AppearancePreference.currentAccent).opacity(0.12), in: Capsule())
                 .help("Holiday–Greene theme: this card's first #tag")
         }
@@ -156,10 +156,10 @@ extension ContentView {
         if showsCardControls && IndexCardMetadata.isIndex(ribbonText) {
             let count = KasterIndex.entries(in: ribbonText).count
             HStack(spacing: 6) {
-                Label("Index subject", systemImage: "character.book.closed").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Label("Index subject", systemImage: "character.book.closed").font(.system(size: 11 * chromeScale, weight: .semibold)).foregroundStyle(.secondary)
                 Text(count == 0 ? "Link the cards about this subject." : "Leads to \(count) card\(count == 1 ? "" : "s"); printed links show their numbers.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                Button("Open Index") { showRegister = true }.buttonStyle(.borderless).font(.system(size: 11))
+                    .font(.system(size: 11 * chromeScale)).foregroundStyle(.secondary)
+                Button("Open Index") { showRegister = true }.buttonStyle(.borderless).font(.system(size: 11 * chromeScale))
                 Spacer(minLength: 0)
             }
             .controlSize(.small)

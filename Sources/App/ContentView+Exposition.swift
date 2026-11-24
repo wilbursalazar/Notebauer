@@ -42,7 +42,15 @@ extension ContentView {
     func toggleWritingFocus() {
         showsReferences.toggle()
         if !showsReferences { focusManuscript() }
-        else if besidePanes.groups.isEmpty { showQuickOpen = true }
+        else if besidePanes.groups.isEmpty && !expositionBoardOpen { showQuickOpen = true }
+    }
+
+    func showExpositionBoard() {
+        boardWindowRequest = nil
+        expositionBoardOpen = true
+        expositionBoardSelected = true
+        showsReferences = true
+        focusManuscript()
     }
 
     var expositionWorkspace: some View {
@@ -66,15 +74,18 @@ extension ContentView {
                 } label: { Label(manuscript.title, systemImage: "doc.text") }
                     .help("Choose a manuscript").accessibilityLabel("Manuscripts")
                 Spacer(minLength: 4)
+                Button(action: showExpositionBoard) {
+                    Label("Board", systemImage: "rectangle.split.2x1")
+                }.help("Show a board beside the manuscript")
                 Menu {
                     Button("Find a Card…") { showQuickOpen = true }
                     Button("Open File Beside…", action: openFile)
-                    Button("Open Board…") { boardWindowRequest = UUID() }
+                    Button("Open Board Beside", action: showExpositionBoard)
                     Divider()
                     Button("Insert Card Link…") { focusManuscript(); showNotes = true }
                     Button("Cite Zotero Source…") { focusManuscript(); showZotero = true }
                 } label: { Label("References", systemImage: "books.vertical") }
-                if !besidePanes.groups.isEmpty {
+                if expositionBoardOpen || !besidePanes.groups.isEmpty {
                     Button(action: toggleWritingFocus) {
                         Image(systemName: showsReferences ? "text.alignleft" : "rectangle.split.2x1")
                     }.help(showsReferences ? "Focus on manuscript" : "Show reference panes")
@@ -89,15 +100,16 @@ extension ContentView {
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Manuscript actions")
             }
             .menuStyle(.borderlessButton).buttonStyle(.borderless)
-            .padding(.leading, 84).padding(.trailing, 14).frame(height: 40)
+            .padding(.leading, 84).padding(.trailing, 14).frame(height: 40 * chromeScale)
             Divider()
-            EditorPaneRow(groups: showsReferences ? besidePanes.groups : [], reveal: revealedPane,
-                          focus: { besidePanes.focus($0) }, main: {
+            WorkspaceSplitView(arrangement: .editorLeft,
+                               editorOnly: !showsReferences || (!expositionBoardOpen && besidePanes.groups.isEmpty)) {
                 MarkdownEditor(text: Binding(get: { manuscript.text }, set: manuscript.edit), editor: manuscriptEditor,
                                onFollowLink: followManuscriptLink, textScale: 1.15, onZotero: { showZotero = true })
-                    .frame(maxWidth: 710).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: 710 * chromeScale).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(paneBackground)
-            }, side: sidePane)
+                    .background(PaneClickArea(paneWidth: .greatestFiniteMagnitude, groupIDs: [], focus: { _ in besidePanes.focus(nil) }))
+            } preview: { expositionReferencePane }
             Divider()
             HStack(spacing: 10) {
                 Text("Exposition").fontWeight(.semibold)
@@ -106,9 +118,43 @@ extension ContentView {
                     Text(manuscript.problem).lineLimit(2)
                     Button("Save a Copy") { _ = manuscript.flush(copy: true) }.buttonStyle(.borderless)
                 } else if !status.isEmpty { Text(status).lineLimit(1) }
-                Text("\(KasterText.wordCount(manuscript.text)) words").monospacedDigit()
+                WritingWordCount(text: manuscript.text)
                 if manuscript.saved { Label("Autosaved", systemImage: "checkmark.circle") }
-            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).frame(minHeight: 25)
+            }.font(.system(size: 10 * chromeScale)).foregroundStyle(.secondary).padding(.horizontal, 12).frame(minHeight: 25 * chromeScale)
+        }
+    }
+
+    @ViewBuilder private var expositionReferencePane: some View {
+        VStack(spacing: 0) {
+            if expositionBoardOpen {
+                let boardActive = expositionBoardSelected || besidePanes.groups.isEmpty
+                HStack(spacing: 12) {
+                    Button("Board") { expositionBoardSelected = true; focusManuscript() }
+                        .fontWeight(boardActive ? .semibold : .regular)
+                    Button {
+                        expositionBoardOpen = false
+                        if besidePanes.groups.isEmpty { showsReferences = false; focusManuscript() }
+                    } label: { Image(systemName: "xmark") }.accessibilityLabel("Close board tab")
+                    if !besidePanes.groups.isEmpty {
+                        Divider().frame(height: 14)
+                        Button("Cards") { expositionBoardSelected = false }
+                            .fontWeight(boardActive ? .regular : .semibold)
+                    }
+                    Spacer()
+                }.buttonStyle(.plain).padding(.horizontal, 12).frame(height: 32 * chromeScale)
+                Divider()
+            }
+            if expositionBoardOpen && (expositionBoardSelected || besidePanes.groups.isEmpty), let root = vaultRoot {
+                BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
+                          embedded: true) { _ = openInFocusedPane($0) }.id(root)
+            } else if let first = besidePanes.groups.first {
+                EditorPaneRow(groups: Array(besidePanes.groups.dropFirst()), reveal: revealedPane,
+                              focus: { besidePanes.focus($0 ?? first.id) },
+                              main: {
+                    sidePane(first).id(first.id)
+                        .background(PaneClickArea(paneWidth: .greatestFiniteMagnitude, groupIDs: [], focus: { _ in besidePanes.focus(first.id) }))
+                }, side: sidePane)
+            }
         }
     }
 

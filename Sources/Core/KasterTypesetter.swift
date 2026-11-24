@@ -670,6 +670,15 @@ final class TypesetPreview: ObservableObject {
     /// Timings for the typing benchmark (KASTER_TYPING_BENCH); nil in normal use.
     struct Benchmark { var keystroke: Date?; var requested: [Double] = []; var rendered: [Double] = [] }
     static var benchmark: Benchmark?
+    func update(_ request: Request?) {
+        if let request { self.request(request); return }
+        guard lastRequest != nil else { return }
+        latexDelay?.cancel()
+        queued = nil
+        lastRequest = nil
+        busy = false
+    }
+
     func request(_ request: Request) {
         guard request != lastRequest else { return }
         if let start = Self.benchmark?.keystroke { Self.benchmark?.requested.append(Date().timeIntervalSince(start) * 1000); Self.benchmark?.keystroke = nil }

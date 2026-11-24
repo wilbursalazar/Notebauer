@@ -38,7 +38,7 @@ flowchart LR
 1. While reading, make a **Research** card for a passage. Add the page and a Zotero citation, then write your response underneath.
 2. Turn the response into a claim on a numbered **Zettel**. Link it to the research card. Use **Branch** to develop the claim or **Continue** for the next thought at the same level.
 3. Open **Library → Boards**. Move the cards into reading order or make a named pile for each section. To follow an entire folder as it changes, right-click it and choose **Open Folder as Board**.
-4. Choose **Workspaces → Exposition** and start drafting. The first line names the initial Markdown file. **References** opens a card, a file beside your draft, or a board. Hide the reference panes to return to the centered writing column.
+4. Choose **Workspaces → Exposition** and start drafting. The first line names the initial Markdown file. **Board** opens a named or folder board to the right of your draft. Drag the divider to resize it. Open a card from the board and use the **Cards** and **Board** tabs to switch references. **References** also opens files from disk. Hide the reference panes to return to the centered writing column.
 5. Return to another manuscript from the title menu. Each manuscript autosaves in `Workspaces/Exposition` inside its vault. **Manuscript actions (…) → Save PDF** exports at document paper size. You can still print the supporting Zettels separately on index cards.
 
 ![A chapter in Exposition with its source card open beside the manuscript](docs/images/app-exposition.jpg)
@@ -108,7 +108,7 @@ The editor offers Research, Zettel and Quick cards. Existing Bibliography cards 
 - **Live mode** styles headings, emphasis, links and tags as you type, and hides Markdown symbols except on the line you're editing. **Source mode** shows plain Markdown.
 - **Lists that continue themselves.** Press Enter in a bullet, checkbox or numbered list and the next item is started for you (`1.` → `2.`).
 - **Selection toolbar** for bold, italic, highlight, headings, lists, code, `[[links]]`, math and Zotero citations.
-- **Interface zoom.** Use ⌘+ (or ⌘=), ⌘− and ⌘0 to resize the Library, file rows, tabs, controls and writing surface together. The PDF preview keeps its own scale, and printed type and paper dimensions stay fixed.
+- **Interface zoom.** Use ⌘+ (or ⌘=), ⌘− and ⌘0 to resize the Library, file rows, tabs, controls and writing surface together. ⌘0 restores the original 100% size. Text and controls draw at native display resolution. The PDF preview keeps its own scale, and printed type and paper dimensions stay fixed.
 
 ### Math, plots and diagrams
 

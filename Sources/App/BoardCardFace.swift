@@ -1,23 +1,46 @@
 import SwiftUI
 import PDFKit
 
-private actor BoardRenderer {
-    static let shared = BoardRenderer()
-    func render(_ card: LibraryCard, settings: BoardPrintSettings, index: LibraryIndex) -> Data? {
-        guard !Task.isCancelled else { return nil }
-        let portrait = settings.isPortrait(card)
-        let prepared = KasterTypesetter.prepare(card.content, cardURL: card.url, links: false, linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
-        if case .success(let data) = KasterTypesetter.render([prepared], layout: .card(portrait: portrait, fontSize: settings.size, dotGrid: settings.dots), engine: settings.engine, color: settings.color) { return data }
-        return CardDocument(text: card.content, portrait: portrait, fontSize: settings.size, dotGrid: settings.dots).pdf()
+private struct BoardRefresh: Equatable {
+    let generation: Int
+    let settings: BoardPrintSettings
+}
+
+struct BoardPageInput: Equatable {
+    let source: String
+    let card: TypesetCard
+    let settings: BoardPrintSettings
+
+    func canReuse(_ previous: Self?) -> Bool {
+        // Linked image files can change independently of the Markdown.
+        card.images.isEmpty && self == previous
     }
 }
 
-struct BoardPrintSettings {
+private actor BoardRenderer {
+    static let shared = BoardRenderer()
+    func render(_ card: LibraryCard, settings: BoardPrintSettings, index: LibraryIndex,
+                previous: BoardPageInput?) -> (BoardPageInput, Data)? {
+        guard !Task.isCancelled else { return nil }
+        let prepared = KasterTypesetter.prepare(card.content, cardURL: card.url, links: false, themes: settings.themes,
+                                                linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
+        let input = BoardPageInput(source: card.content, card: prepared, settings: settings)
+        guard !input.canReuse(previous), !Task.isCancelled else { return nil }
+        let portrait = settings.isPortrait(card)
+        if case .success(let data) = KasterTypesetter.render([prepared], layout: .card(portrait: portrait, fontSize: settings.size, dotGrid: settings.dots), engine: settings.engine, color: settings.color) { return (input, data) }
+        return CardDocument(text: card.content, portrait: portrait, fontSize: settings.size, dotGrid: settings.dots).pdf().map { (input, $0) }
+    }
+}
+
+struct BoardPrintSettings: Equatable {
     let size: Double
     let dots: Bool
     let portrait: Bool
     let engine: TypesetEngine
     let color: PrintColor
+    var themes = false
+    var themeRight = false
+    var linkNumbers = true
     func isPortrait(_ card: LibraryCard) -> Bool { KasterFrontmatter.value("orientation", in: card.content).map { $0.lowercased() == "portrait" } ?? portrait }
 }
 
@@ -27,6 +50,7 @@ struct BoardCardFace: View {
     let generation: Int
     let settings: BoardPrintSettings
     let scale: CGFloat
+    @State private var rendered: BoardPageInput?
     @State private var pdf: PDFDocument?
     @State private var page = 0
     @State private var pageImage: NSImage?
@@ -51,11 +75,12 @@ struct BoardCardFace: View {
                 }.buttonStyle(.plain).padding(4)
             }
         }.frame(width: width, alignment: .leading).foregroundStyle(.black).background(Color.white)
-        .task(id: generation) {
-            guard let data = await BoardRenderer.shared.render(card, settings: settings, index: index), !Task.isCancelled else { return }
-            let document = PDFDocument(data: data)
+        .task(id: BoardRefresh(generation: generation, settings: settings)) {
+            guard let (input, data) = await BoardRenderer.shared.render(card, settings: settings, index: index, previous: rendered),
+                  !Task.isCancelled, let document = PDFDocument(data: data) else { return }
+            rendered = input
             pdf = document
-            display(0, in: document)
+            display(min(page, max(0, document.pageCount - 1)), in: document)
         }
     }
 
