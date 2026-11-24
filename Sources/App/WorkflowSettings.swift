@@ -71,11 +71,11 @@ struct WorkflowSettings: View {
                 .help("Document prints or exports the open Markdown card using your printer’s paper size. Card stacks still print on index cards.")
                 Toggle("Dot grid on cards", isOn: $dotGrid)
                     .help("Show a light dot grid in the preview and on printed cards.")
-                Picker("Editor text size", selection: $editorScale) {
+                Picker("Interface zoom", selection: $editorScale) {
                     ForEach(EditorTextScale.steps, id: \.self) { step in Text(EditorTextScale.label(step)).tag(step) }
                 }
-                .help("Makes the writing area easier to read on a large screen. Printed cards keep their own text size.")
-                Text("Shortcuts: ⌘+ bigger, ⌘− smaller, ⌘0 normal. Printed cards are not affected.")
+                .help("Scales the Library, files, editor and workspace controls together.")
+                Text("⌘+ zooms in, ⌘− zooms out, and ⌘0 restores actual size.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Quick capture") {

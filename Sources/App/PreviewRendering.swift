@@ -197,6 +197,21 @@ final class StablePDFPreviewView: NSView {
     private var displayedRevision: PDFPreviewRevision?
     private var displayedData: Data?
     private var zoom: CGFloat = 1
+    private var interfaceViewport: (scale: CGFloat, size: CGSize)?
+    private var pinnedFitWidth: CGFloat?
+
+    /// A workspace zoom changes the surrounding controls. Hold the current PDF magnification
+    /// across that change; an ordinary pane resize resumes fitting the available space.
+    func setInterfaceViewport(scale: CGFloat, size: CGSize) {
+        if let previous = interfaceViewport {
+            if scale != previous.scale, let pageWidth = pagesView.pageRects.first?.width {
+                pinnedFitWidth = pageWidth / zoom
+            } else if scale == previous.scale && size != previous.size {
+                pinnedFitWidth = nil
+            }
+        }
+        interfaceViewport = (scale, size)
+    }
     /// Documents fill the pane's width and scroll; cards fit the whole page in view.
     var fitWidth = false
 
@@ -229,7 +244,7 @@ final class StablePDFPreviewView: NSView {
         }
         guard let document = PDFDocument(data: data) else { pagesView.linksEnabled = false; return }
         let sameCard = displayedData != nil && displayedRevision?.mode == revision?.mode && displayedRevision?.filePath == revision?.filePath
-        if !sameCard { zoom = 1 }
+        if !sameCard { zoom = 1; pinnedFitWidth = nil }
         pagesView.linksEnabled = false
         pagesView.document = document
         displayedData = data; displayedRevision = revision
@@ -275,7 +290,7 @@ final class StablePDFPreviewView: NSView {
             let bounds = page.bounds(for: .mediaBox)
             if bounds.height > 0 { width = min(width, max(1, size.height - 20) * bounds.width / bounds.height) }
         }
-        width *= zoom
+        width = (pinnedFitWidth ?? width) * zoom
         var heights: [CGFloat] = []
         if let document = pagesView.document {
             for index in 0..<document.pageCount {
@@ -299,15 +314,35 @@ final class StablePDFPreviewView: NSView {
     }
 }
 
-struct PDFPreview: NSViewRepresentable {
+struct PDFPreview: View {
     let data: Data?
     let revision: PDFPreviewRevision?
     let onFollowLink: (CardLinkTarget) -> Void
-    var fitWidth = false
-    @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
+    let fitWidth: Bool
+    @Environment(\.interfaceScale) private var interfaceScale
     init(data: Data?, revision: PDFPreviewRevision? = nil, fitWidth: Bool = false, onFollowLink: @escaping (CardLinkTarget) -> Void) {
         self.data = data; self.revision = revision; self.fitWidth = fitWidth; self.onFollowLink = onFollowLink
     }
+    var body: some View {
+        GeometryReader { geometry in
+            let size = CGSize(width: geometry.size.width * interfaceScale, height: geometry.size.height * interfaceScale)
+            NativePDFPreview(data: data, revision: revision, onFollowLink: onFollowLink, fitWidth: fitWidth,
+                             interfaceScale: interfaceScale, viewport: size)
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(1 / interfaceScale, anchor: .topLeading)
+        }
+    }
+}
+
+private struct NativePDFPreview: NSViewRepresentable {
+    let data: Data?
+    let revision: PDFPreviewRevision?
+    let onFollowLink: (CardLinkTarget) -> Void
+    let fitWidth: Bool
+    let interfaceScale: CGFloat
+    let viewport: CGSize
+    @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
+
     func makeNSView(context: Context) -> StablePDFPreviewView {
         let view = StablePDFPreviewView(); view.fitWidth = fitWidth
         view.setSurround(AppearancePreference.palette(for: appearance)?.nsSurround ?? .windowBackgroundColor)
@@ -316,6 +351,7 @@ struct PDFPreview: NSViewRepresentable {
     func updateNSView(_ view: StablePDFPreviewView, context: Context) {
         view.fitWidth = fitWidth
         view.setSurround(AppearancePreference.palette(for: appearance)?.nsSurround ?? .windowBackgroundColor)
+        view.setInterfaceViewport(scale: interfaceScale, size: viewport)
         view.setLinkHandler(onFollowLink)
         view.update(data: data, revision: revision)
     }

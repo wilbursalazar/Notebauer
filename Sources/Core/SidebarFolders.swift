@@ -28,7 +28,9 @@ enum SidebarFolders {
             guard values.isDirectory == true else { continue }
             let path = url.standardizedFileURL.path
             guard path.hasPrefix(prefix) else { continue }
-            paths.append(String(path.dropFirst(prefix.count)))
+            let relative = String(path.dropFirst(prefix.count))
+            if relative == Exposition.directory { enumerator.skipDescendants(); continue }
+            paths.append(relative)
         }
         return paths
     }

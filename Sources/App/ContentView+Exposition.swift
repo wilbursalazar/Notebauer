@@ -1,0 +1,127 @@
+import SwiftUI
+import AppKit
+
+extension ContentView {
+    @discardableResult func enterExposition(_ file: URL? = nil) -> Bool {
+        guard let root = vaultRoot else { status = "Choose a vault before opening Exposition."; return false }
+        guard isExposition || flushExistingDraft() else { return false }
+        guard manuscript.enter(vault: root) else { status = manuscript.problem; return false }
+        if let file, !manuscript.open(file) { status = manuscript.problem; return false }
+        library.watch(folder: root.path)
+        if !library.loading && library.loadedFolder != root.resolvingSymlinksInPath().standardizedFileURL.path { library.scan(folder: root.path) }
+        besidePanes.focus(nil)
+        showsReferences = false
+        isExposition = true
+        status = ""
+        focusManuscript()
+        return true
+    }
+
+    @discardableResult func leaveExposition() -> Bool {
+        guard manuscript.flush() else { return false }
+        isExposition = false
+        besidePanes.focus(nil)
+        return true
+    }
+
+    func focusManuscript() {
+        besidePanes.focus(nil)
+        DispatchQueue.main.async {
+            if let view = manuscriptEditor.view { view.window?.makeFirstResponder(view) }
+        }
+    }
+
+    func newManuscript() {
+        guard manuscript.flush() else { return }
+        manuscriptEditor.discardUndoHistory()
+        manuscript.newManuscript()
+        status = ""
+        focusManuscript()
+    }
+
+    func toggleWritingFocus() {
+        showsReferences.toggle()
+        if !showsReferences { focusManuscript() }
+        else if besidePanes.groups.isEmpty { showQuickOpen = true }
+    }
+
+    var expositionWorkspace: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                artifactsMenu
+                Divider().frame(height: 16)
+                Menu {
+                    Button("New Manuscript", action: newManuscript)
+                    if !manuscript.files.isEmpty { Divider() }
+                    ForEach(manuscript.files, id: \.self) { file in
+                        Button {
+                            if manuscript.open(file) { manuscriptEditor.discardUndoHistory(); status = ""; focusManuscript() }
+                        } label: {
+                            if manuscript.file == file { Label(file.deletingPathExtension().lastPathComponent, systemImage: "checkmark") }
+                            else { Text(file.deletingPathExtension().lastPathComponent) }
+                        }
+                    }
+                    Divider()
+                    Button("Show Exposition Folder in Finder") { if let folder = manuscript.folder { NSWorkspace.shared.open(folder) } }
+                } label: { Label(manuscript.title, systemImage: "doc.text") }
+                    .help("Choose a manuscript").accessibilityLabel("Manuscripts")
+                Spacer(minLength: 4)
+                Menu {
+                    Button("Find a Card…") { showQuickOpen = true }
+                    Button("Open File Beside…", action: openFile)
+                    Button("Open Board…") { boardWindowRequest = UUID() }
+                    Divider()
+                    Button("Insert Card Link…") { focusManuscript(); showNotes = true }
+                    Button("Cite Zotero Source…") { focusManuscript(); showZotero = true }
+                } label: { Label("References", systemImage: "books.vertical") }
+                if !besidePanes.groups.isEmpty {
+                    Button(action: toggleWritingFocus) {
+                        Image(systemName: showsReferences ? "text.alignleft" : "rectangle.split.2x1")
+                    }.help(showsReferences ? "Focus on manuscript" : "Show reference panes")
+                    .accessibilityLabel(showsReferences ? "Focus on manuscript" : "Show reference panes")
+                }
+                Menu {
+                    Button("Save Manuscript") { _ = manuscript.flush() }.keyboardShortcut("s")
+                    Button("Save a Copy") { _ = manuscript.flush(copy: true) }
+                    Divider()
+                    Button("Save PDF", action: savePDFBesideCard)
+                    Button("Print Manuscript…", action: printCards)
+                } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Manuscript actions")
+            }
+            .menuStyle(.borderlessButton).buttonStyle(.borderless)
+            .padding(.leading, 84).padding(.trailing, 14).frame(height: 40)
+            Divider()
+            EditorPaneRow(groups: showsReferences ? besidePanes.groups : [], reveal: revealedPane,
+                          focus: { besidePanes.focus($0) }, main: {
+                MarkdownEditor(text: Binding(get: { manuscript.text }, set: manuscript.edit), editor: manuscriptEditor,
+                               onFollowLink: followManuscriptLink, textScale: 1.15, onZotero: { showZotero = true })
+                    .frame(maxWidth: 710).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(paneBackground)
+            }, side: sidePane)
+            Divider()
+            HStack(spacing: 10) {
+                Text("Exposition").fontWeight(.semibold)
+                Spacer()
+                if !manuscript.problem.isEmpty {
+                    Text(manuscript.problem).lineLimit(2)
+                    Button("Save a Copy") { _ = manuscript.flush(copy: true) }.buttonStyle(.borderless)
+                } else if !status.isEmpty { Text(status).lineLimit(1) }
+                Text("\(KasterText.wordCount(manuscript.text)) words").monospacedDigit()
+                if manuscript.saved { Label("Autosaved", systemImage: "checkmark.circle") }
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).frame(minHeight: 25)
+        }
+    }
+
+    private func followManuscriptLink(_ target: CardLinkTarget) {
+        switch CardLinkNavigation.resolve(target, folder: vaultRoot, currentFile: manuscript.file) {
+        case .current(let fragment):
+            if let range = CardLinkNavigation.headingRange(fragment, in: manuscript.text) { manuscriptEditor.reveal(range) }
+        case .note(let url, let fragment):
+            if url.standardizedFileURL == manuscript.file?.standardizedFileURL, let fragment {
+                if let range = CardLinkNavigation.headingRange(fragment, in: manuscript.text) { manuscriptEditor.reveal(range) }
+            } else { _ = openLinkedTab(url, fragment: fragment, in: besidePanes.focused) }
+        case .external(let url): _ = NSWorkspace.shared.open(url)
+        case .failure(let message): status = message
+        }
+    }
+}

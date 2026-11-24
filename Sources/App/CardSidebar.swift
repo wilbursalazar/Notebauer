@@ -370,7 +370,7 @@ struct CardSidebar: View {
         }
         .padding(.horizontal, 6).padding(.vertical, 4)
         .padding(.leading, CGFloat(min(row.depth, 12)) * 12)
-        .background(selected ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .modifier(FileRowBackground(selection: selected ? selectionFill : nil, radius: 7))
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in dropItems(providers, into: row.path) }
         .onDrag { NSItemProvider(object: (folderURL(row.path) ?? URL(fileURLWithPath: "/")) as NSURL) }
         .help(row.path)
@@ -610,7 +610,7 @@ struct CardSidebar: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(current ? selectionFill : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+            .modifier(FileRowBackground(selection: current ? selectionFill : nil, radius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: selected ? 1.5 : 0))
             .contentShape(Rectangle())
         }
@@ -738,6 +738,19 @@ struct CardSidebar: View {
     }
 }
 
+
+private struct FileRowBackground: ViewModifier {
+    let selection: Color?
+    let radius: CGFloat
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(selection ?? (hovering ? Color.primary.opacity(0.08) : .clear), in: RoundedRectangle(cornerRadius: radius))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
 
 /// A thin divider you can drag to resize the pane on its left. Double-click resets nothing;
 /// widths are remembered between launches.

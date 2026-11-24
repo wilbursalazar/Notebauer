@@ -90,6 +90,10 @@ struct ContentView: View {
     @AppStorage("showNotesSidebar") var showNotesSidebar = true      // the card list
     @AppStorage("kasterShowLibraryPane") var showLibraryPane = true  // smart lists, tags, folders
     @StateObject var editor = EditorState()
+    @StateObject var manuscript = Exposition()
+    @StateObject var manuscriptEditor = EditorState()
+    @State var isExposition = false
+    @State var showsReferences = false
     @StateObject var library = LibraryStore()
     @StateObject var typeset = TypesetPreview()
     @AppStorage("kasterTypesetEngine") var typesetEngine = TypesetEngine.typst.rawValue
@@ -230,7 +234,7 @@ struct ContentView: View {
         cardMode = mode
         if let fileURL { history.visit(fileURL) } else { history.detach() }
     }
-    var body: some View {
+    private var cardWorkspace: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button { showLibraryPane.toggle() } label: { Image(systemName: "sidebar.left").symbolVariant(showLibraryPane ? .fill : .none) }
@@ -545,6 +549,16 @@ struct ContentView: View {
                             onSwitchVault: { switchVault(to: $0) }, onChooseVault: chooseNotesFolder,
                             onOpenVault: vaultRoot.map { root in { _ = NSWorkspace.shared.open(root) } })
         }
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            if isExposition { expositionWorkspace } else { cardWorkspace }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in _ = manuscript.flush() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if isExposition { manuscript.refresh() }
+        }
+        .modifier(WorkspaceZoom(showLibrary: !isExposition && showLibraryPane, showFiles: !isExposition && showNotesSidebar))
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 1080, minHeight: 620)
         .background(AppearancePreference.backdrop(for: storedAppearance))
@@ -572,7 +586,7 @@ struct ContentView: View {
         .onChange(of: text) { _ in if cardMode == "markdown" { scheduleAutosave() } }
         .onChange(of: diskSnapshots) { snapshots in openFileDigestsStore = DraftReattach.json(from: snapshots) }
         // Files changed outside Kaster: show the new text in any open card you haven't edited.
-        .onChange(of: library.externalChange?.id) { _ in if let files = library.externalChange?.files { reloadOpenCards(files) } }
+        .onChange(of: library.externalChange?.id) { _ in if let files = library.externalChange?.files { reloadOpenCards(files); if isExposition { manuscript.refresh() } } }
         .onChange(of: library.generation) { _ in repairDuplicateUIDs() }
         .onChange(of: fileURL) { url in
             rememberOpenFile(url)
@@ -588,6 +602,7 @@ struct ContentView: View {
         .onChange(of: todoDraft) { _ in if cardMode == "todos" { scheduleAutosave() } }
         .onChange(of: outlineDraft) { _ in if cardMode == "outline" { scheduleAutosave() } }
         .onDisappear {
+            _ = manuscript.flush()
             for tab in linkedTabs { _ = flushSide(tab.id) }
             _ = flushExistingDraft(automatic: true)
         }
@@ -623,7 +638,7 @@ struct ContentView: View {
             NotePicker { link in let completion = outlineLinkCompletion; outlineLinkCompletion = nil; completion?(link); status = "Note link inserted." }
         }
         .sheet(isPresented: $showLibrary) {
-            CardLibrary(currentURL: fileURL, allowInsert: cardMode == "markdown", onOpen: { url in openInFocusedPane(url) }, onInsert: { link in editor.insert(link); status = "Note link inserted." })
+            CardLibrary(currentURL: isExposition ? manuscript.file : fileURL, allowInsert: isExposition || cardMode == "markdown", onOpen: { url in openInFocusedPane(url) }, onInsert: { link in ribbonEditor.insert(link); status = "Note link inserted." })
         }
         .sheet(isPresented: $showSettings) {
             WorkflowSettings(onBeforeRestore: { flushExistingDraft() }, onRestored: {
@@ -679,6 +694,7 @@ struct ContentView: View {
             BibliographyView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) }, onPrint: printBibliography)
         }
     }
+
     func openFolderBoard(_ path: String) {
         guard let root = vaultRoot else { return }
         let folder = root.appendingPathComponent(path, isDirectory: true)
@@ -737,7 +753,7 @@ struct ContentView: View {
     }
 
     @State private var showTree = false
-    @State private var boardWindowRequest: UUID?
+    @State var boardWindowRequest: UUID?
     @State private var boardID: UUID?
     @AppStorage("kasterInspectorTab") private var inspectorTab = InspectorTab.preview.rawValue
     @State private var showDiagram = false
@@ -767,6 +783,13 @@ struct ContentView: View {
     var menuActions: KasterActions {
         let writing = cardMode == "markdown" && !showDebate
         let zettel = showsCardControls && ribbonWritable && ribbonMode == .zettel
+        if isExposition {
+            return KasterActions(newCard: newManuscript, newItemTitle: "New Manuscript", quickOpen: { showQuickOpen = true },
+                                print: printCards, savePDF: savePDFBesideCard, openTree: { showTree = true },
+                                openBoards: { boardWindowRequest = UUID() }, continueCard: nil, branchCard: nil,
+                                citeZotero: { showZotero = true }, linkCard: { showNotes = true },
+                                toggleLibrary: { showQuickOpen = true }, toggleCardList: toggleWritingFocus)
+        }
         return KasterActions(
             newCard: newDefaultCard, quickOpen: { showQuickOpen = true }, print: printCards, savePDF: savePDFBesideCard,
             navigateTree: zettel && ribbonURL != nil ? navigateTree : nil,

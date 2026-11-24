@@ -118,15 +118,17 @@ extension ContentView {
 
     /// Writes Card.pdf next to Card.md (same folder, same name), typeset as it prints.
     func savePDFBesideCard() {
-        guard let url = fileURL else {
+        if isExposition, !manuscript.flush() { return }
+        guard let url = isExposition ? manuscript.file : fileURL else {
+            if isExposition { status = "Write some text before saving a PDF."; return }
             if saveMarkdown(), fileURL != nil { savePDFBesideCard() } else { exportPDF() }
             return
         }
-        guard flushExistingDraft(), let data = outputPDF() else { status = "Could not create the PDF."; return }
+        guard isExposition || flushExistingDraft(), let data = outputPDF() else { status = "Could not create the PDF."; return }
         let pdf = url.deletingPathExtension().appendingPathExtension("pdf")
         do {
             try data.write(to: pdf, options: .atomic)
-            status = "Saved \(pdf.lastPathComponent) next to the card."
+            status = "Saved \(pdf.lastPathComponent)."
         } catch { status = "Could not save the PDF: \(error.localizedDescription)" }
     }
     func exportPDF() {
@@ -139,7 +141,7 @@ extension ContentView {
     }
     func printCards() {
         guard let data = outputPDF() else { status = cardMode == "habits" ? "Shorten the heading to print." : "Could not prepare cards."; return }
-        if runPrint(data) { status = "Sent \(currentCardTitle) to the printer." }
+        if runPrint(data) { status = "Sent \(isExposition ? manuscript.title : currentCardTitle) to the printer." }
     }
 
     @discardableResult
@@ -158,7 +160,7 @@ extension ContentView {
             return false
         }
         let printed = operation.run()
-        if printed { lastPrintTime = Date().timeIntervalSince1970 }
+        if printed && !isExposition { lastPrintTime = Date().timeIntervalSince1970 }
         return printed
     }
 }

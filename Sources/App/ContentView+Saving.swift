@@ -184,6 +184,10 @@ extension ContentView {
     }
     @discardableResult
     func loadFile(_ url: URL, validating validate: (() -> Bool)? = nil) -> Bool {
+        if let root = vaultRoot, Exposition.contains(url, in: root) {
+            guard validate?() ?? true else { return false }
+            return enterExposition(url)
+        }
         var destination = url
         if let side = linkedTabs.first(where: { KasterPathList.key($0.url) == KasterPathList.key(url) }) {
             guard flushSide(side.id), let saved = linkedTabs.first(where: { $0.id == side.id }) else { return false }

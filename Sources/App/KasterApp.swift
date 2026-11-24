@@ -84,16 +84,16 @@ struct CardifyApp: App {
     }
 }
 
-/// View ▸ Bigger / Smaller / Actual Size: the editor's on-screen text size only.
+/// View menu shortcuts for the main writing workspace.
 struct EditorTextSizeCommands: Commands {
     @AppStorage(EditorTextScale.key) private var editorScale = 1.0
     var body: some Commands {
         CommandGroup(after: .toolbar) {
-            Button("Bigger Editor Text") { editorScale = EditorTextScale.bigger(editorScale) }
+            Button("Zoom In") { editorScale = EditorTextScale.bigger(editorScale) }
                 .keyboardShortcut("=", modifiers: .command).disabled(editorScale >= EditorTextScale.steps.last!)
-            Button("Smaller Editor Text") { editorScale = EditorTextScale.smaller(editorScale) }
+            Button("Zoom Out") { editorScale = EditorTextScale.smaller(editorScale) }
                 .keyboardShortcut("-", modifiers: .command).disabled(editorScale <= EditorTextScale.steps.first!)
-            Button("Normal Editor Text") { editorScale = 1 }
+            Button("Actual Size") { editorScale = 1 }
                 .keyboardShortcut("0", modifiers: .command).disabled(editorScale == 1)
         }
     }

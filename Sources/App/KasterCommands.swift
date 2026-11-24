@@ -7,6 +7,7 @@ import Carbon.HIToolbox
 /// What the front window can do; the menus call it, and dim items it can't do right now.
 struct KasterActions {
     var newCard: () -> Void
+    var newItemTitle = "New Card"
     var quickOpen: () -> Void
     var print: () -> Void
     var savePDF: () -> Void
@@ -35,7 +36,7 @@ struct KasterMenuCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Card") { actions?.newCard() }.keyboardShortcut("n").disabled(actions == nil)
+            Button(actions?.newItemTitle ?? "New Card") { actions?.newCard() }.keyboardShortcut("n").disabled(actions == nil)
             Button("New Quick Card… (\(QuickCaptureHotKey.current.label))") { KasterAppDelegate.shared?.showCapture() }
             Button("Quick Open…") { actions?.quickOpen() }.keyboardShortcut("k").disabled(actions == nil)
         }

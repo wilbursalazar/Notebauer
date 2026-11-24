@@ -26,9 +26,13 @@ struct LibrarySnapshot {
               let enumerator = manager.enumerator(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in unreadable += 1; return true }) else { return nil }
         let root = folder.standardizedFileURL.path
         let prefix = root.hasSuffix("/") ? root : root + "/"
+        let manuscripts = folder.appendingPathComponent(Exposition.directory).standardizedFileURL.path
         var cards: [LibraryCard] = []
         for case let url as URL in enumerator {
             guard let values = try? url.resourceValues(forKeys: Set(keys)) else { unreadable += 1; continue }
+            if values.isDirectory == true && url.standardizedFileURL.path == manuscripts {
+                enumerator.skipDescendants(); continue
+            }
             if values.isSymbolicLink == true { if values.isDirectory == true { enumerator.skipDescendants() }; continue }
             guard values.isRegularFile == true, url.pathExtension.lowercased() == "md" else { continue }
             let fullPath = url.standardizedFileURL.path
@@ -156,7 +160,7 @@ extension LibrarySnapshot {
             touched.insert(path)
             let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
             let hidden = path.split(separator: "/").contains { $0.hasPrefix(".") }
-            guard values?.isRegularFile == true, values?.isSymbolicLink != true, !hidden,
+            guard values?.isRegularFile == true, values?.isSymbolicLink != true, !hidden, !path.hasPrefix(Exposition.directory + "/"),
                   let content = try? String(contentsOf: file, encoding: .utf8) else {
                 if byPath.removeValue(forKey: path) != nil { pathsChanged = true }
                 if values?.isRegularFile == true && !hidden && values?.isSymbolicLink != true { unreadable += 1 }
@@ -194,7 +198,7 @@ extension LibrarySnapshot {
 enum LibraryCache {
     private struct Entry: Codable { let file: String; let title: String; let cardID: String?; let content: String; let modified: Date?; let created: Date? }
     private struct Stored: Codable { let version: Int; let root: String; let entries: [Entry] }
-    private static let version = 2
+    private static let version = 3
 
     static func file(for root: URL) -> URL? {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }

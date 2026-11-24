@@ -838,7 +838,8 @@ final class SelectionToolbarState: ObservableObject {
     weak var view: LinkCompletionTextView?
 
     func clear(resetDismissal: Bool = true) {
-        anchor = nil; range = NSRange(location: NSNotFound, length: 0); view = nil
+        if anchor != nil { anchor = nil }
+        range = NSRange(location: NSNotFound, length: 0); view = nil
         if resetDismissal { dismissedRange = nil }
     }
 
@@ -851,15 +852,11 @@ final class SelectionToolbarState: ObservableObject {
         let selected = view.selectedRange()
         let source = view.string as NSString
         guard selected.location != NSNotFound, selected.length > 0, NSMaxRange(selected) <= source.length,
-              !view.hasMarkedText(), let window = view.window, window.firstResponder === view else { clear(); return }
+              !view.hasMarkedText(), view.window?.firstResponder === view else { clear(); return }
         let bytes = Data(view.string.utf8)
         if dismissedRange == selected && dismissedText == bytes { clear(resetDismissal: false); return }
         dismissedRange = nil
         if let metadata = LinkCompletionTextView.frontmatterRange(in: view.string), NSIntersectionRange(metadata, selected).length > 0 { clear(); return }
-        let screenRect = view.firstRect(forCharacterRange: NSRange(location: selected.location, length: min(1, selected.length)), actualRange: nil)
-        let local = scroll.convert(window.convertFromScreen(screenRect), from: nil)
-        guard local.intersects(scroll.bounds) else { clear(); return }
-        let top = scroll.isFlipped ? local.minY : scroll.bounds.height - local.maxY
         self.view = view; range = selected; expectedText = bytes
         canLink = !source.substring(with: selected).contains(where: { "[]\r\n".contains($0) })
         let first = source.lineRange(for: NSRange(location: selected.location, length: 0))
@@ -867,7 +864,20 @@ final class SelectionToolbarState: ObservableObject {
         let selectedLines = source.substring(with: NSRange(location: first.location, length: NSMaxRange(last) - first.location))
         let listPattern = try! NSRegularExpression(pattern: #"^[ \t]*[-+*][ \t]+"#, options: [.anchorsMatchLines])
         canHeading = listPattern.firstMatch(in: selectedLines, range: NSRange(location: 0, length: (selectedLines as NSString).length)) == nil
-        anchor = CGPoint(x: local.midX, y: top)
+        reposition(in: scroll)
+    }
+
+    /// Wheel and momentum events only move the existing selection toolbar.
+    func reposition(in scroll: NSScrollView) {
+        guard let view, view.selectedRange() == range, let window = view.window, window.firstResponder === view else {
+            if anchor != nil { anchor = nil }
+            return
+        }
+        let rect = view.firstRect(forCharacterRange: NSRange(location: range.location, length: 1), actualRange: nil)
+        let local = scroll.convert(window.convertFromScreen(rect), from: nil)
+        let top = scroll.isFlipped ? local.minY : scroll.bounds.height - local.maxY
+        let position = local.intersects(scroll.bounds) ? CGPoint(x: local.midX, y: top) : nil
+        if position != anchor { anchor = position }
     }
 
     func apply(_ format: LinkCompletionTextView.SelectionFormat) {
@@ -944,13 +954,13 @@ struct MarkdownEditor: View {
     let editor: EditorState
     let onFollowLink: (CardLinkTarget) -> Void
     var live: Bool = true
+    var textScale: CGFloat = 1
     var onZotero: (() -> Void)? = nil
     /// Called right after each edit, before SwiftUI redraws, so the preview can start at once.
     var onEdit: (() -> Void)? = nil
     @StateObject private var completion = LinkCompletionState()
     @StateObject private var selectionToolbar = SelectionToolbarState()
     @AppStorage("hideEditorFrontmatter") private var hideFrontmatter = true
-    @AppStorage(EditorTextScale.key) private var editorScale = 1.0
     @AppStorage("cardifyAppearance") private var appearance = ""
     @AppStorage(AppearancePreference.accentKey) private var customAccent = ""
     @State private var hiddenCustomHeader: String?
@@ -975,7 +985,7 @@ struct MarkdownEditor: View {
                 }.padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
             }
-            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: EditorTextScale.clamped(editorScale), theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit)
+            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit)
                 .overlay(alignment: .topLeading) {
                     GeometryReader { geometry in
                         if let anchor = selectionToolbar.anchor {
@@ -1153,8 +1163,7 @@ private struct MarkdownTextView: NSViewRepresentable {
             styledLive = live; styledText = view.string; styledScale = parent.scale; styledTheme = parent.theme
         }
         @objc func scrolled() {
-            guard let scroll, let view = scroll.documentView as? LinkCompletionTextView else { return }
-            parent.selectionToolbar.refresh(view, in: scroll)
+            if let scroll { parent.selectionToolbar.reposition(in: scroll) }
         }
         private func updateToolbar(_ view: NSTextView) {
             guard let view = view as? LinkCompletionTextView, let scroll else { parent.selectionToolbar.clear(); return }
@@ -1173,6 +1182,10 @@ private struct MarkdownTextView: NSViewRepresentable {
             (view as? LinkCompletionTextView)?.updateMarkerVisibility()
             DispatchQueue.main.async { [weak self, weak view] in if let view { self?.parent.completion.refresh(in: view); self?.updateToolbar(view) } }
         }
+        func textDidBeginEditing(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            DispatchQueue.main.async { [weak self, weak view] in if let view { self?.updateToolbar(view) } }
+        }
         func textDidEndEditing(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
             DispatchQueue.main.async { [weak self, weak view] in if let view { self?.updateToolbar(view) } }
@@ -1188,7 +1201,7 @@ private struct MarkdownTextView: NSViewRepresentable {
 extension LinkCompletionTextView {
     static let liveBodyFont = NSFont.systemFont(ofSize: 15)
     static let sourceFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-    // On-screen text size only (View ▸ Bigger/Smaller Text); printing never reads it.
+    // The writing surface chooses its base type size independently of printed output.
     private var bodyFont: NSFont { NSFont.systemFont(ofSize: 15 * kasterScale) }
     private var codeFont: NSFont { NSFont.monospacedSystemFont(ofSize: 13 * kasterScale, weight: .regular) }
     private func mono(_ size: CGFloat) -> NSFont { NSFont.monospacedSystemFont(ofSize: size * kasterScale, weight: .regular) }

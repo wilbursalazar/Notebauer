@@ -262,7 +262,7 @@ struct CharcoalPrimaryTint: ViewModifier {
     func body(content: Content) -> some View { content.tint(AppearancePreference.tint(for: appearance)) }
 }
 
-/// The editor's on-screen text size, as a multiple of the normal size. Printing ignores it.
+/// Shared zoom steps for the interface and the independent board canvas.
 enum EditorTextScale {
     static let key = "kasterEditorScale"
     static let steps: [Double] = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5]

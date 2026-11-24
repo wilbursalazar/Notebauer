@@ -7,6 +7,7 @@ extension ContentView {
 
     /// Markdown that Kaster typesets for the current card (habit trackers become a Typst grid).
     var typesetSource: String? {
+        if isExposition { return nil }
         if let linked = activeLinkedTab { return linked.content }
         switch cardMode {
         case "markdown": return text
@@ -69,8 +70,8 @@ extension ContentView {
     /// The PDF that prints or exports: typeset for cards, the artifact's own renderer otherwise.
     /// If typesetting fails, offer the basic renderer so printing is never blocked.
     func outputPDF() -> Data? {
-        guard let source = typesetSource else { return activePDF }
-        let document = previewStyle == PreviewStyle.document.rawValue && (cardMode == "markdown" || activeLinkedTab != nil)
+        guard let source = isExposition ? manuscript.text : typesetSource else { return activePDF }
+        let document = isExposition || (previewStyle == PreviewStyle.document.rawValue && (cardMode == "markdown" || activeLinkedTab != nil))
         let paper = NSPrintInfo.shared.paperSize
         let paperSize = CGSize(width: min(paper.width, paper.height), height: max(paper.width, paper.height))
         let layout: TypesetLayout = document ? .document(fontSize: 11, paper: paperSize) : .card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid)
@@ -78,7 +79,7 @@ extension ContentView {
             document ? CardDocument(text: source, portrait: true, fontSize: 11, documentPaper: paperSize).pdf() : activePDF
         }
         guard KasterTypesetter.isAvailable(engine) else { return basicPDF() }
-        let card = KasterTypesetter.prepare(source, cardURL: activeLinkedTab?.url ?? fileURL, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles)
+        let card = KasterTypesetter.prepare(source, cardURL: isExposition ? manuscript.file : activeLinkedTab?.url ?? fileURL, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles)
         switch KasterTypesetter.render([card], layout: layout, engine: engine, color: PrintColor.stored(printMode)) {
         case .success(let data): return data
         case .failure(let failure):

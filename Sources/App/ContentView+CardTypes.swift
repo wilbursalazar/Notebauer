@@ -5,12 +5,13 @@ import PDFKit
 extension ContentView {
     // MARK: Card-type controls
 
-    var ribbonEditor: EditorState { besidePanes.focused.flatMap { sideEditors[$0] } ?? editor }
-    var ribbonURL: URL? { focusedSideCard?.url ?? fileURL }
+    var ribbonEditor: EditorState { besidePanes.focused.flatMap { sideEditors[$0] } ?? (isExposition ? manuscriptEditor : editor) }
+    var ribbonURL: URL? { focusedSideCard?.url ?? (isExposition ? manuscript.file : fileURL) }
     var ribbonText: String {
-        get { focusedSideCard.map(sideContent) ?? text }
+        get { focusedSideCard.map(sideContent) ?? (isExposition ? manuscript.text : text) }
         nonmutating set {
-            if let card = focusedSideCard { setSideContent(newValue, id: card.id) } else { text = newValue }
+            if let card = focusedSideCard { setSideContent(newValue, id: card.id) }
+            else if isExposition { manuscript.edit(newValue) } else { text = newValue }
         }
     }
     var ribbonMode: KasterMode {
@@ -271,12 +272,16 @@ extension ContentView {
 
     var artifactsMenu: some View {
         Menu {
+            if isExposition { Button("Back to Cards") { if leaveExposition() { backToCards() } }; Divider() }
             ForEach(KasterArtifact.allCases) { artifact in
-                Button { besidePanes.focus(nil); openArtifact(artifact) } label: { Label(artifact.title, systemImage: artifact.systemImage) }
+                Button { if !isExposition || leaveExposition() { besidePanes.focus(nil); openArtifact(artifact) } } label: {
+                    Label(artifact.title, systemImage: artifact.systemImage)
+                }
             }
-        } label: { Label("Workspaces", systemImage: "square.grid.2x2") }
+            Button { _ = enterExposition() } label: { Label("Exposition", systemImage: "doc.text") }
+        } label: { Label(isExposition ? "Exposition" : "Workspaces", systemImage: "square.grid.2x2") }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("Habit trackers, to-do lists and debates — kept apart from the slip box")
+            .help("Choose a workspace")
     }
 
     func artifactFoldersForMigration(root: URL) -> [KasterArtifact: URL] {

@@ -51,6 +51,14 @@ extension ContentView {
 
     @discardableResult func openInFocusedPane(_ url: URL, pickedFile: Bool = false,
                                                validating validate: (() -> Bool)? = nil) -> Bool {
+        if let root = vaultRoot, Exposition.contains(url, in: root) {
+            guard validate?() ?? true else { return false }
+            return enterExposition(url)
+        }
+        if isExposition {
+            guard validate?() ?? true else { return false }
+            return openLinkedTab(url, in: besidePanes.focused, replacing: besidePanes.focused != nil, pickedFile: pickedFile)
+        }
         guard let group = besidePanes.focused else { return loadFile(url, validating: validate) }
         guard validate?() ?? true else { status = "This file is no longer available."; return false }
         return openLinkedTab(url, in: group, replacing: true, pickedFile: pickedFile)
@@ -59,6 +67,8 @@ extension ContentView {
     @discardableResult func openLinkedTab(_ url: URL, fragment: String? = nil, in group: UUID? = nil,
                        split: Bool = false, fromTab: Bool = false, replacing: Bool = false,
                        pickedFile: Bool = false) -> Bool {
+        if let root = vaultRoot, Exposition.contains(url, in: root) { return enterExposition(url) }
+        if isExposition { showsReferences = true }
         let key = KasterPathList.key(url)
         let old = besidePanes.groups.first { $0.id == group }?.selected
         if replacing, let old, let previous = linkedTabs.first(where: { $0.id == old }),
@@ -183,7 +193,7 @@ extension ContentView {
                            add: { sidePicker = group },
                            beside: { openLinkedTab($0, in: group.id, split: true, fromTab: true) },
                            makeMain: { url in
-                               if let d = docs.first(where: { $0.url == url }), loadFile(url) { closeSide(d.id, in: group.id); besidePanes.focus(nil) }
+                               if let d = docs.first(where: { $0.url == url }), (!isExposition || leaveExposition()), loadFile(url) { closeSide(d.id, in: group.id); besidePanes.focus(nil) }
                            },
                            follow: { target in followLinkFromTab(target, source: doc, group: group.id) }, editor: paneEditor)
                 .id(doc.id).background(paneBackground)

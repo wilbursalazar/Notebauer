@@ -1,5 +1,6 @@
 @testable import KasterApp
 import AppKit
+import Combine
 import SwiftUI
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
@@ -19,6 +20,18 @@ view.layoutManager!.ensureLayout(for: view.textContainer!)
 private let state = SelectionToolbarState()
 state.refresh(view, in: scroll)
 precondition(state.anchor != nil, "selecting visible body text should show the toolbar")
+let start = scroll.contentView.bounds.origin
+scroll.contentView.scroll(to: NSPoint(x: start.x, y: start.y + 200))
+state.reposition(in: scroll)
+precondition(state.anchor == nil, "the toolbar follows the selection out of view")
+scroll.contentView.scroll(to: start)
+state.reposition(in: scroll)
+precondition(state.anchor != nil && view.selectedRange() == range, "scrolling back restores the toolbar without changing the selection")
+var redundantUpdates = 0
+let subscription = state.objectWillChange.sink { redundantUpdates += 1 }
+for _ in 0..<120 { state.reposition(in: scroll) }
+precondition(redundantUpdates == 0, "unchanged scroll geometry must not redraw the editor")
+subscription.cancel()
 private let host = NSHostingView(rootView: SelectionToolbarButton(title: "B", help: "Bold") { state.apply(.bold) })
 host.frame = NSRect(x: 10, y: 260, width: 36, height: 28)
 window.contentView!.addSubview(host)

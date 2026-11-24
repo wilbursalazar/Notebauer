@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct EditorPaneRow<Main: View, Side: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let groups: [BesidePanes.Group]
     let reveal: UUID?
     let focus: (UUID?) -> Void
@@ -26,7 +27,11 @@ struct EditorPaneRow<Main: View, Side: View>: View {
                             }
                         }
                 }
-                .onChange(of: reveal) { id in if let id { scroll.scrollTo(id, anchor: .trailing) } }
+                .onChange(of: reveal) { id in
+                    if let id {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { scroll.scrollTo(id, anchor: .trailing) }
+                    }
+                }
             }
         }
     }

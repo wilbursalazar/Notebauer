@@ -516,7 +516,7 @@ enum KasterVault {
             return candidate
         }
         for file in markdownFiles(in: root).sorted(by: { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) {
-            guard let relative = relativePath(of: file, in: root) else { continue }
+            guard let relative = relativePath(of: file, in: root), !relative.hasPrefix(Exposition.directory + "/") else { continue }
             let first = relative.split(separator: "/").first.map { String($0).lowercased() } ?? ""
             if relative.contains("/") && managed.contains(first) { continue }
             let path = file.resolvingSymlinksInPath().standardizedFileURL.path

@@ -10,6 +10,7 @@ struct EditorTab: Identifiable, Equatable {
 }
 
 struct EditorTabBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tabs: [EditorTab]
     let currentID: String
     let focused: Bool
@@ -27,7 +28,9 @@ struct EditorTabBar: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) { ForEach(tabs) { tab in tabView(tab).id(tab.id) } }
                 }
-                .onChange(of: currentID) { id in scroll.scrollTo(id) }
+                .onChange(of: currentID) { id in
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { scroll.scrollTo(id) }
+                }
                 .onAppear { scroll.scrollTo(currentID) }
             }
             HStack(spacing: 1) {
@@ -272,7 +275,7 @@ struct KasterStatusBar: View {
             Divider().frame(height: 12)
             HStack(spacing: 4) {
                 Image(systemName: autosaved ? "checkmark" : "circle.fill").font(.system(size: autosaved ? 10 : 6, weight: .bold))
-                    .foregroundStyle(autosaved ? Color.green : Color.orange)
+                    .foregroundStyle(autosaved ? Color.secondary : Color.orange)
                 Text(autosaved ? "Autosaved" : "Draft")
             }
         }

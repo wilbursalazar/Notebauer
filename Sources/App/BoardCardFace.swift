@@ -29,6 +29,7 @@ struct BoardCardFace: View {
     let scale: CGFloat
     @State private var pdf: PDFDocument?
     @State private var page = 0
+    @State private var pageImage: NSImage?
 
     var body: some View {
         let portrait = settings.isPortrait(card)
@@ -38,23 +39,29 @@ struct BoardCardFace: View {
                 .padding(.horizontal, 9).padding(.vertical, 5)
             Divider()
             Group {
-                if let data = pdf?.page(at: page)?.dataRepresentation, let image = NSImage(data: data) {
-                    Image(nsImage: image).resizable().scaledToFit()
+                if let pageImage {
+                    Image(nsImage: pageImage).resizable().scaledToFit()
                 } else { Color.white }
             }.frame(width: width, height: (portrait ? 360 : 216) * scale)
             if let pdf, pdf.pageCount > 1 {
                 HStack {
-                    Button { page -= 1 } label: { Image(systemName: "chevron.left") }.disabled(page == 0)
+                    Button { display(page - 1, in: pdf) } label: { Image(systemName: "chevron.left") }.disabled(page == 0)
                     Text("Page \(page + 1) / \(pdf.pageCount)")
-                    Button { page += 1 } label: { Image(systemName: "chevron.right") }.disabled(page + 1 == pdf.pageCount)
+                    Button { display(page + 1, in: pdf) } label: { Image(systemName: "chevron.right") }.disabled(page + 1 == pdf.pageCount)
                 }.buttonStyle(.plain).padding(4)
             }
         }.frame(width: width, alignment: .leading).foregroundStyle(.black).background(Color.white)
         .task(id: generation) {
             guard let data = await BoardRenderer.shared.render(card, settings: settings, index: index), !Task.isCancelled else { return }
-            pdf = PDFDocument(data: data)
-            page = 0
+            let document = PDFDocument(data: data)
+            pdf = document
+            display(0, in: document)
         }
+    }
+
+    private func display(_ number: Int, in document: PDFDocument?) {
+        page = number
+        pageImage = document?.page(at: number)?.dataRepresentation.flatMap { NSImage(data: $0) }
     }
 }
 
@@ -70,7 +77,7 @@ struct BoardZoomKeys: NSViewRepresentable {
         var embedded = false
         var change: ((Int) -> Void)?
         private var monitoring: Any?
-        private var boardActive = true
+        private var boardActive = false
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()

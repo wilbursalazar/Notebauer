@@ -1,6 +1,6 @@
 # Kaster
 
-**A slip box for your Mac that prints. Write ideas as Markdown cards, link them into a web of thought, and print each one as a typeset 3 × 5-inch index card.**
+**Kaster is a digital and paper slip box for Mac. Capture a passage, give an idea a permanent address, arrange cards on a board, and write the manuscript they support. Print the same cards at 3 × 5 inches.**
 
 [**Download Kaster for Mac**](https://github.com/wilbursalazar/Kaster/releases/latest/download/Kaster-Mac.zip) · free and open source · macOS 13 or later
 
@@ -8,7 +8,7 @@
 
 ## What Kaster is
 
-Kaster is a note app built for one method: the slip box (*Zettelkasten*). You keep one idea per card, give every card a permanent address, and link cards so that lines of thought can branch and meet.
+Kaster brings three index-card practices into one writing workflow. Keep a quotation and its source together as a research card, file a numbered Zettel behind the idea it develops, or collect commonplace entries under a theme. The same card can sit in a digital pile, open beside a manuscript, and print with an address you can find in a physical box.
 
 Most slip-box apps stop at the screen. Kaster goes on to paper. Every card is typeset like a printed page and prints exactly to size on 3 × 5-inch index cards, so the digital box on your Mac and the physical box on your desk stay in step.
 
@@ -23,6 +23,8 @@ flowchart LR
     A["<b>Capture</b><br/>⌘N, type a title.<br/>It saves itself."] --> B["<b>Connect</b><br/>Link with [[ ]].<br/>Branch 1 → 1/1 → 1/1a."]
     B --> C["<b>Typeset</b><br/>Live preview of the<br/>printed card."]
     C --> D["<b>Print</b><br/>One card, a branch,<br/>or everything new."]
+    B --> E["<b>Arrange</b><br/>Sequence cards on a board<br/>or gather them in piles."]
+    E --> F["<b>Write</b><br/>Draft a manuscript<br/>in Exposition."]
     D -. "review the box" .-> B
 ```
 
@@ -30,6 +32,16 @@ flowchart LR
 2. **Connect.** Type `[[` to link another card. A new thought gets filed right behind the card it develops: card `1/1` grows a `1/1a`, and a separate train of thought starts at `2`. Backlinks show what points here.
 3. **Typeset.** The preview pane shows the card as it will print, with headings, math, tables, plots and diagrams set by [Typst](https://typst.app), which is bundled in the app.
 4. **Print.** Print one card, a whole branch in order, a folder, or every card that changed since your last print. Then file them in the box.
+
+## From a reading note to a finished chapter
+
+1. While reading, make a **Research** card for a passage. Add the page and a Zotero citation, then write your response underneath.
+2. Turn the response into a claim on a numbered **Zettel**. Link it to the research card. Use **Branch** to develop the claim or **Continue** for the next thought at the same level.
+3. Open **Library → Boards**. Move the cards into reading order or make a named pile for each section. To follow an entire folder as it changes, right-click it and choose **Open Folder as Board**.
+4. Choose **Workspaces → Exposition** and start drafting. The first line names the initial Markdown file. **References** opens a card, a file beside your draft, or a board. Hide the reference panes to return to the centered writing column.
+5. Return to another manuscript from the title menu. Each manuscript autosaves in `Workspaces/Exposition` inside its vault. **Manuscript actions (…) → Save PDF** exports at document paper size. You can still print the supporting Zettels separately on index cards.
+
+![A chapter in Exposition with its source card open beside the manuscript](docs/images/app-exposition.jpg)
 
 ## Math and physics on a card
 
@@ -72,12 +84,12 @@ Kaster typesets with [Typst](https://typst.app), so a card can hold real mathema
 
 ## Card types
 
-Kaster has four kinds of card. Each lives in its own folder, and you switch a card's type from the editor toolbar.
+The editor offers Research, Zettel and Quick cards. Existing Bibliography cards also appear in the Library.
 
 | Type | What it's for | Saved as |
 | --- | --- | --- |
 | **Research** | What a source says, as a quotation or paraphrase, and your response, with `Source: [[Bibliography card]], p. 42`. | `Research/Title.md` |
-| **Zettel** | One permanent idea, with a permanent address such as `21/1a`. | `Zettel/Title.md` |
+| **Zettel** | One permanent idea, with a permanent address such as `21/1a`. | `Zettel/21-1-Title.md` |
 | **Quick** | Just a title: capture now, develop later, then promote it to a Zettel or Research card. | `Quick/Title.md` |
 | **Bibliography** | One card per source: title, author, year. It shows which Research cards cite it. | `Bibliography/Title.md` |
 
@@ -89,12 +101,14 @@ Kaster has four kinds of card. Each lives in its own folder, and you switch a ca
 
 ## Features
 
-### Write
+### Capture and write
 
+- **Quick Capture** opens from any app with ⌃⌥Space while Kaster is running. Choose another shortcut in Settings if that combination already has a job on your Mac.
+- **Quick Open** (⌘K) searches cards by title, address or words. In Exposition it opens a reference beside the manuscript.
 - **Live mode** styles headings, emphasis, links and tags as you type, and hides Markdown symbols except on the line you're editing. **Source mode** shows plain Markdown.
 - **Lists that continue themselves.** Press Enter in a bullet, checkbox or numbered list and the next item is started for you (`1.` → `2.`).
 - **Selection toolbar** for bold, italic, highlight, headings, lists, code, `[[links]]`, math and Zotero citations.
-- **Editor zoom:** ⌘= and ⌘− make the editor text larger or smaller without changing the printed size.
+- **Interface zoom.** Use ⌘+ (or ⌘=), ⌘− and ⌘0 to resize the Library, file rows, tabs, controls and writing surface together. The PDF preview keeps its own scale, and printed type and paper dimensions stay fixed.
 
 ### Math, plots and diagrams
 
@@ -111,16 +125,26 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 - **Card → Numbered Tree** shows the branches of your slip box. Expand branches or filter by theme. On a numbered card, Control + Up opens its parent, Down its first child, and Left or Right the adjacent sibling. The Card menu lists the same actions if macOS uses those shortcuts.
 - **Library → Boards** or the **Board** tab beside Preview opens your board next to the editor. Use the expand button or **Card → Named Boards** for a separate, resizable Mac window. Right-click a folder in the Library and choose **Open Folder as Board**. Its cards and subfolders stay in sync, and reopening it restores your order, positions, and piles. On a manually curated board, **Add / Remove…** changes which cards are pinned. Choose **Freeform** to drag cards and bring the last one touched to the front, or **Tree** to see branches among the board’s numbered Zettels. Zoom with ⌘−, ⌘+ (or ⌘=), and ⌘0. In the board’s **…** menu, choose **New Pile…**, give it a title, and drop cards onto it. Use its arrows to browse the stack. **Delete Board…** removes the arrangement and keeps its cards in the library.
 - **Index cards** are entry points into a subject and can point to cards anywhere in the box.
-- **Zotero** inserts either a footnote or a linked Source line, using the format selected in Settings → General. Both appear in the card’s Sources and the vault bibliography.
+- **Zotero** inserts a footnote or a linked Source line using the format in Settings → General. Edit a page number from a source chip, open the cited item or its attached PDF, and find other cards citing the same source. **Library → Bibliography** gathers the citations.
+- **Preview, Board, Backlinks and Info** share the inspector beside the editor. Follow a backlink to see a claim in context, or switch to Board to see its neighbors in your chosen reading order.
 
 ![A Research card in Kaster: a quotation and its linked source in the editor, the themes in the library, and the typeset card in the preview](docs/images/app-research.jpg)
+
+### Workspaces
+
+| Workspace | Use it for |
+| --- | --- |
+| **Habit Tracker** | Track a recurring practice and print the tracker on a card. |
+| **To-Do List** | Keep tasks and completion marks together, then print a working list. |
+| **Debate** | Start with a resolution, build affirmative and negative cases, and trace evidence, objections and replies. |
+| **Exposition** | Draft essays, chapters, lectures or talks as separate Markdown manuscripts. Keep multiple reference panes open and follow a citation or wiki link while writing. |
 
 ### Organize and find
 
 - **Library:** All Cards, Recent, Favorites, Unprinted, Search (⌘F), Index, Bibliography, Tags and your folders.
 - **Themes** (optional, in Settings): a card's first `#tag` becomes its theme. It prints as a small header in the card's top-left corner (or top-right, beside the card number), like a divider in a card box, and the Themes list gathers, orders and prints a theme's cards as a stack.
 - **Index:** each subject you want to find again is an index card listing the cards about it. The Index lists the subjects A–Z and prints them as one stack. Right-click a card → **Add to Index…**. An older `Register.md` converts into index cards in one step.
-- **Note list:** each card shows its type, address and last change. Sort by date, address or title, or drag cards into your own order.
+- **Note list.** Hover over a file or folder to highlight it. Clicking selects it. Each card shows its type, address and last change. Sort by date, address or title, or drag cards into your own order.
 - **Folders:** right-click anywhere in the folder pane to make a folder, or right-click a folder for New Card Here, New Folder Inside, Rename, Show in Finder and Print All. Drag cards and folders between folders, and links stay intact.
 - **Organize Vault into Kaster Folders** (File menu) sorts an existing folder of notes into the card-type folders. It shows every move first, makes a zip backup, and repairs links.
 
@@ -137,7 +161,7 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 
 - **Students writing a thesis or dissertation.** Keep a Bibliography card per source and a Research card per passage, then lay the printed cards out on a table to find the shape of a chapter.
 - **Researchers and academics** building a long-term body of ideas that outlives any single paper, linked by permanent addresses.
-- **Writers and essayists** collecting themed cards until a book or essay outline appears, Themes and theme stacks are made for this.
+- **Writers and essayists.** Collect themed cards, arrange the strongest ones on a board, then keep those sources beside the draft in Exposition.
 - **Novelists** drafting scene by scene and deciding the order last, with a folder sorted by hand.
 - **STEM learners and teachers.** Typeset equations, plots and diagrams on cards you can carry, shuffle and review away from a screen.
 - **Obsidian users** who want their vault on paper. Point Kaster at an existing vault and print from it; your Markdown stays compatible.
@@ -164,7 +188,7 @@ The optional browser clipper sends the selected text on a webpage, with its titl
 
 ## Privacy and your files
 
-Your cards are Markdown files in the folder you choose. Drafts and settings stay on your Mac. Typesetting runs locally, and nothing is sent to a Kaster server. The clipper passes the selected text, title and URL through a local URL scheme.
+Cards and manuscripts are Markdown files in the folder you choose. Settings also offers vault snapshots and restoration. Drafts and settings stay on your Mac. Typesetting runs locally, and nothing is sent to a Kaster server. The clipper passes the selected text, title and URL through a local URL scheme.
 
 ## Build from source
 
