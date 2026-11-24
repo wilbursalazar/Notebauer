@@ -3,7 +3,8 @@ import SwiftUI
 struct EditorPaneRow<Main: View, Side: View>: View {
     let groups: [BesidePanes.Group]
     let reveal: UUID?
-    @ViewBuilder let main: () -> Main
+    let focus: (UUID?) -> Void
+    @ViewBuilder let main: (CGFloat) -> Main
     @ViewBuilder let side: (BesidePanes.Group) -> Side
 
     var body: some View {
@@ -13,12 +14,17 @@ struct EditorPaneRow<Main: View, Side: View>: View {
             ScrollViewReader { scroll in
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
-                        main().frame(width: width)
+                        main(width).frame(width: width)
                         ForEach(groups) { group in
                             Divider().frame(width: 1)
                             side(group).frame(width: width).id(group.id)
                         }
                     }.frame(height: geometry.size.height)
+                        .background {
+                            if !groups.isEmpty {
+                                PaneClickArea(paneWidth: width, groupIDs: groups.map(\.id), focus: focus)
+                            }
+                        }
                 }
                 .onChange(of: reveal) { id in if let id { scroll.scrollTo(id, anchor: .trailing) } }
             }
@@ -26,10 +32,46 @@ struct EditorPaneRow<Main: View, Side: View>: View {
     }
 }
 
+/// Observe mouse-down before text views and tab controls handle it, without intercepting the click.
+struct PaneClickArea: NSViewRepresentable {
+    let paneWidth: CGFloat
+    let groupIDs: [UUID]
+    let focus: (UUID?) -> Void
+
+    func makeNSView(context: Context) -> Area { Area() }
+    func updateNSView(_ view: Area, context: Context) {
+        view.clicked = { x in
+            let i = Int(x / (paneWidth + 1))
+            if i == 0 { focus(nil) }
+            else if groupIDs.indices.contains(i - 1) { focus(groupIDs[i - 1]) }
+        }
+    }
+    static func dismantleNSView(_ view: Area, coordinator: ()) { view.stop() }
+
+    final class Area: NSView {
+        var clicked: ((CGFloat) -> Void)?
+        private var monitor: Any?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                guard let self, let window = self.window, event.window === window else { return event }
+                let point = self.convert(event.locationInWindow, from: nil)
+                if self.visibleRect.contains(point) { self.clicked?(point.x) }
+                return event
+            }
+        }
+        func stop() { if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil } }
+    }
+}
+
 struct SideEditorPane: View {
     @Binding var content: String
     let tab: EditorTab
     let tabs: [EditorTab]
+    let focused: Bool
     let writable: Bool
     let select: (EditorTab) -> Void
     let close: (EditorTab) -> Void
@@ -42,7 +84,7 @@ struct SideEditorPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            EditorTabBar(tabs: tabs, currentID: tab.id, onSelect: select, onClose: close, onNew: add,
+            EditorTabBar(tabs: tabs, currentID: tab.id, focused: focused, onSelect: select, onClose: close, onNew: add,
                          newLabel: "Open a card in this pane", onBeside: beside, onMakeMain: makeMain)
             Divider()
             MarkdownEditor(text: $content, editor: editor, onFollowLink: follow,

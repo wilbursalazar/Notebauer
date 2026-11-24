@@ -148,6 +148,7 @@ struct ContentView: View {
     @State var besidePanes = BesidePanes()
     @State var revealedPane: UUID?
     @State var inspectorWithPanes = false
+    @State var showCardTools = false
     @State var sidePicker: BesidePanes.Group?
     @State var sideSaves: [UUID: Task<Void, Never>] = [:]
     @State var research: ResearchClip?
@@ -315,14 +316,16 @@ struct ContentView: View {
             }
             HStack(alignment: .top, spacing: 0) {
                 if showNotesSidebar || showLibraryPane {
-                    CardSidebar(store: library, currentURL: fileURL, openURLs: Array(fileURLs.values), draftTitle: currentCardTitle, draftID: cardMode == "markdown" ? CardMetadata.parse(text).id : cardMode == "outline" ? CardMetadata.parse(outline.markdown).id : nil,
+                    CardSidebar(store: library, currentURL: focusedSideCard?.url ?? fileURL, openURLs: Array(fileURLs.values),
+                                draftTitle: focusedSideCard.map { KasterVault.displayTitle(for: $0.url, text: sideContent($0)) } ?? currentCardTitle,
+                                draftID: focusedSideCard.map { CardMetadata.parse(sideContent($0)).id } ?? (cardMode == "markdown" ? CardMetadata.parse(text).id : cardMode == "outline" ? CardMetadata.parse(outline.markdown).id : nil),
                                 notesFolder: notesFolder, saveFolder: saveFolder,
                                 refreshToken: sidebarRefreshToken, onOpen: { url in
                                     let folder = notesFolder.isEmpty ? saveFolder : notesFolder
                                     guard !folder.isEmpty else { status = "Choose a notes folder before opening a sidebar note."; return false }
                                     let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-                                    return loadFile(url, validating: { CardGraph.canOpen(url, in: root) })
-                                }, onOpenParallel: { url in openLinkedTab(url, split: true) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
+                                    return openInFocusedPane(url, validating: { CardGraph.canOpen(url, in: root) })
+                                }, onOpenParallel: { url in openLinkedTab(url, in: besidePanes.focused, split: true) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
                                 onRename: renameSidebarNote, onTrash: trashSidebarNote,
                                 onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) }, onNew: newDefaultCard, onChooseFolder: chooseNotesFolder,
                                 onSettings: { showSettings = true },
@@ -336,20 +339,30 @@ struct ContentView: View {
                 }
                 WorkspaceSplitView(arrangement: WorkspaceArrangement.stored(storedWorkspaceArrangement),
                                    editorOnly: !besidePanes.groups.isEmpty && !inspectorWithPanes, editor: {
-                EditorPaneRow(groups: besidePanes.groups, reveal: revealedPane, main: {
+                EditorPaneRow(groups: besidePanes.groups, reveal: revealedPane, focus: { id in
+                    if besidePanes.focused != id { besidePanes.focus(id) }
+                }, main: { width in
+                let compact = cardMode == "markdown" && !showDebate && (!besidePanes.groups.isEmpty || width < 460)
                 VStack(spacing: 0) {
                 EditorTabBar(tabs: editorTabs, currentID: fileURL.map(KasterPathList.key) ?? "draft",
-                             onSelect: { tab in if let url = tab.url { _ = loadFile(url) } },
+                             focused: besidePanes.focused == nil,
+                             onSelect: { tab in
+                                 besidePanes.focus(nil)
+                                 if let url = tab.url, tab.id != fileURL.map(KasterPathList.key) { _ = loadFile(url) }
+                             },
                              onClose: closeTab, onNew: newCard,
                              onBeside: { openLinkedTab($0, split: true, fromTab: true) },
-                             onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() })
+                             onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() },
+                             onTools: compact ? { showCardTools = true } : nil)
+                    .popover(isPresented: $showCardTools) { compactCardTools }
                 Divider()
-                if cardMode == "markdown" {
+                if !compact && cardMode == "markdown" {
                     KasterFormatBar(editor: editor, mode: $editorMode, onLinkNote: { showNotes = true }, onZotero: { showZotero = true })
                     Divider()
                 }
                 GeometryReader { editorGeometry in
                 VStack(alignment: .leading) {
+                    if !compact {
                     ScrollView(.vertical) {
                     VStack(alignment: .leading) {
                     HStack(spacing: 8) {
@@ -464,6 +477,7 @@ struct ContentView: View {
                         }
                     }
                     .onPreferenceChange(EditorHeaderHeightKey.self) { editorHeaderHeight = $0 }
+                    }
                     if cardMode == "habits" {
                         HabitTrackerEditor(tracker: Binding(get: { tracker }, set: { setTracker($0) })).padding(.horizontal, 14)
                     } else if cardMode == "todos" {
@@ -478,7 +492,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .padding(.top, 8)
+                .padding(.top, compact ? 0 : 8)
                 }
                 }
                 .background(paneBackground)
@@ -501,14 +515,14 @@ struct ContentView: View {
                                     onFollowLink: { target in
                                         if let linked = activeLinkedTab { followLinkFromTab(target, source: linked) } else { followLink(target) }
                                     },
-                                    onOpen: { url in _ = loadFile(url) },
+                                    onOpen: { url in _ = openInFocusedPane(url) },
                                     documentPDF: typesetSource != nil ? typeset.documentPDF : nil,
                                     documentRevision: PDFPreviewRevision(mode: "document", content: "\(typeset.generation)", portrait: false, fontSize: 11, dotGrid: false, filePath: fileURL?.path),
                                     typesetError: typesetSource != nil ? typeset.error : nil,
                                     onPrintCard: printCards, board: {
                                         if let root = vaultRoot, !showBoards {
                                             BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
-                                                      expand: { showBoards = true }) { _ = loadFile($0) }.id(root)
+                                                      expand: { showBoards = true }) { _ = openInFocusedPane($0) }.id(root)
                                         } else if vaultRoot == nil { Text("Choose a notes folder to open your boards.") }
                                     }) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -613,7 +627,7 @@ struct ContentView: View {
             QuickOpenView(cards: library.index.cards, onOpen: { url in openLinkedTab(url, in: group.id) })
         }
         .sheet(isPresented: $showQuickOpen) {
-            QuickOpenView(cards: library.index.cards, onOpen: { url in _ = loadFile(url) })
+            QuickOpenView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) })
         }
         .environment(\.kasterWindowAccent, windowAccent)
         .environment(\.cardTitleTable, .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles))
@@ -625,7 +639,7 @@ struct ContentView: View {
             NotePicker { link in let completion = outlineLinkCompletion; outlineLinkCompletion = nil; completion?(link); status = "Note link inserted." }
         }
         .sheet(isPresented: $showLibrary) {
-            CardLibrary(currentURL: fileURL, allowInsert: cardMode == "markdown", onOpen: { url in loadFile(url) }, onInsert: { link in editor.insert(link); status = "Note link inserted." })
+            CardLibrary(currentURL: fileURL, allowInsert: cardMode == "markdown", onOpen: { url in openInFocusedPane(url) }, onInsert: { link in editor.insert(link); status = "Note link inserted." })
         }
         .sheet(isPresented: $showSettings) {
             WorkflowSettings(onBeforeRestore: { flushExistingDraft() }, onRestored: {
@@ -643,18 +657,18 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showRegister) {
             IndexView(subjects: indexSubjects, index: library.index, conversion: registerConversion,
-                      onOpen: { url in _ = loadFile(url) },
+                      onOpen: { url in _ = openInFocusedPane(url) },
                       onNewSubject: newIndexSubject,
                       onPrint: printIndex,
                       onPrintSubject: { printBatch([$0.url], label: "") },
                       onConvert: convertRegister)
         }
         .sheet(isPresented: $showTree) {
-            CardTreeView(library: library) { _ = loadFile($0) }
+            CardTreeView(library: library) { _ = openInFocusedPane($0) }
         }
         .sheet(isPresented: $showBoards) {
             if let root = vaultRoot {
-                BoardView(root: root, library: library, settings: printSettings, selection: $boardID) { _ = loadFile($0) }
+                BoardView(root: root, library: library, settings: printSettings, selection: $boardID) { _ = openInFocusedPane($0) }
             } else { Text("Choose a notes folder to create a board.").padding() }
         }
         .sheet(isPresented: $showDiagram) {
@@ -670,7 +684,7 @@ struct ContentView: View {
             ZoteroPicker { pick in insertFootnoteCitation(pick) }
         }
         .sheet(isPresented: $showBibliography) {
-            BibliographyView(cards: library.index.cards, onOpen: { url in _ = loadFile(url) }, onPrint: printBibliography)
+            BibliographyView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) }, onPrint: printBibliography)
         }
     }
     // Luhmann-style card identity, kept on one compact row above the writing area.

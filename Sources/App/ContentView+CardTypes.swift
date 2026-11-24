@@ -5,6 +5,18 @@ import PDFKit
 extension ContentView {
     // MARK: Card-type controls
 
+    var compactCardTools: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            KasterFormatBar(editor: editor, mode: $editorMode, onLinkNote: { showCardTools = false; showNotes = true },
+                           onZotero: { showCardTools = false; showZotero = true })
+            Divider()
+            cardTypeControls
+            sourceChips
+            indexCardKeywords
+        }
+        .controlSize(.small).padding(12).frame(width: 550, alignment: .leading)
+    }
+
     @ViewBuilder var cardTypeControls: some View {
         if cardMode == "markdown" && !showDebate {
             // One row when it fits; the type's own controls wrap below only in a narrow window.

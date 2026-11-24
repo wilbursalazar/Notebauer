@@ -44,24 +44,40 @@ extension ContentView {
             }
         }
     }
-    func openLinkedTab(_ url: URL, fragment: String? = nil, in group: UUID? = nil,
-                       split: Bool = false, fromTab: Bool = false) {
+    var focusedSideCard: LinkedCardTab? {
+        guard let group = besidePanes.groups.first(where: { $0.id == besidePanes.focused }) else { return nil }
+        return linkedTabs.first { $0.id == group.selected }
+    }
+
+    @discardableResult func openInFocusedPane(_ url: URL, pickedFile: Bool = false,
+                                               validating validate: (() -> Bool)? = nil) -> Bool {
+        guard let group = besidePanes.focused else { return loadFile(url, validating: validate) }
+        guard validate?() ?? true else { status = "This file is no longer available."; return false }
+        return openLinkedTab(url, in: group, replacing: true, pickedFile: pickedFile)
+    }
+
+    @discardableResult func openLinkedTab(_ url: URL, fragment: String? = nil, in group: UUID? = nil,
+                       split: Bool = false, fromTab: Bool = false, replacing: Bool = false,
+                       pickedFile: Bool = false) -> Bool {
         let key = KasterPathList.key(url)
+        let old = besidePanes.groups.first { $0.id == group }?.selected
+        if replacing, let old, let previous = linkedTabs.first(where: { $0.id == old }),
+           KasterPathList.key(previous.url) != key, !flushSide(old) { return false }
         let existing = linkedTabs.first { KasterPathList.key($0.url) == key }
         let document: LinkedCardTab
         if let existing {
             if let fragment, CardLinkNavigation.headingRange(fragment, in: sideContent(existing)) == nil {
-                linkError("The linked heading was not found."); return
+                linkError("The linked heading was not found."); return false
             }
             document = existing
         } else {
             let content: String
-            if fromTab && editorTabs.contains(where: { $0.id == key }) {
+            if pickedFile || (fromTab && editorTabs.contains(where: { $0.id == key })) {
                 do { content = try CardFiles.decodeMarkdown(Data(contentsOf: url)) }
-                catch { status = "Could not open card: \\(error.localizedDescription)"; return }
+                catch { status = "Could not open card: \(error.localizedDescription)"; return false }
             } else {
                 switch CardNavigation.readLinked(url, vault: libraryFolder, fragment: fragment) {
-                case .failure(let problem): linkError(problem.message); return
+                case .failure(let problem): linkError(problem.message); return false
                 case .success(let result): content = result
                 }
             }
@@ -69,12 +85,15 @@ extension ContentView {
             linkedTabs.append(document)
         }
         if !split, let target = group ?? besidePanes.groups.first?.id {
-            besidePanes.select(document.id, in: target); revealedPane = target
+            besidePanes.select(document.id, in: target, replacing: replacing)
+            if let old, !besidePanes.contains(old) { closeLinkedTab(old) }
+            revealedPane = target
         } else {
             if besidePanes.groups.isEmpty { inspectorWithPanes = false }
             revealedPane = besidePanes.split(document.id, after: group)
         }
-        status = "Opened \\(document.title) beside."
+        status = "Opened \(document.title) beside."
+        return true
     }
 
     func sharedMode(_ tab: LinkedCardTab) -> String? {
@@ -152,13 +171,13 @@ extension ContentView {
             let active = EditorTab(url: doc.url, title: doc.title)
             SideEditorPane(content: Binding(get: { sideContent(linkedTabs.first { $0.id == doc.id } ?? doc) },
                                             set: { setSideContent($0, id: doc.id) }),
-                           tab: active, tabs: tabs, writable: sharedMode(doc).map { $0 == "markdown" } ?? true,
+                           tab: active, tabs: tabs, focused: besidePanes.focused == group.id, writable: sharedMode(doc).map { $0 == "markdown" } ?? true,
                            select: { tab in if let d = docs.first(where: { $0.url == tab.url }) { besidePanes.select(d.id, in: group.id) } },
                            close: { tab in if let d = docs.first(where: { $0.url == tab.url }) { closeSide(d.id, in: group.id) } },
                            add: { sidePicker = group },
                            beside: { openLinkedTab($0, in: group.id, split: true, fromTab: true) },
                            makeMain: { url in
-                               if let d = docs.first(where: { $0.url == url }), loadFile(url) { closeSide(d.id, in: group.id) }
+                               if let d = docs.first(where: { $0.url == url }), loadFile(url) { closeSide(d.id, in: group.id); besidePanes.focus(nil) }
                            },
                            follow: { target in followLinkFromTab(target, source: doc, group: group.id) })
                 .id(doc.id).background(paneBackground)

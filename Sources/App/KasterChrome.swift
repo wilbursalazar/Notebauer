@@ -10,9 +10,9 @@ struct EditorTab: Identifiable, Equatable {
 }
 
 struct EditorTabBar: View {
-    @AppStorage(AppearancePreference.accentKey) private var accentHex = ""
     let tabs: [EditorTab]
     let currentID: String
+    let focused: Bool
     let onSelect: (EditorTab) -> Void
     let onClose: (EditorTab) -> Void
     let onNew: () -> Void
@@ -20,47 +20,59 @@ struct EditorTabBar: View {
     let onBeside: (URL) -> Void
     var onMakeMain: ((URL) -> Void)? = nil
     var onInspector: (() -> Void)? = nil
-    @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
+    var onTools: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(tabs) { tab in tabView(tab) }
+            ScrollViewReader { scroll in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) { ForEach(tabs) { tab in tabView(tab).id(tab.id) } }
                 }
-                .padding(.horizontal, 8)
+                .onChange(of: currentID) { id in scroll.scrollTo(id) }
+                .onAppear { scroll.scrollTo(currentID) }
             }
-            if let url = tabs.first(where: { $0.id == currentID })?.url {
-                Button { onBeside(url) } label: { Image(systemName: "rectangle.split.2x1") }
-                    .buttonStyle(.borderless).help("Open Beside").accessibilityLabel("Open Beside")
-            }
-            if let onInspector {
-                Button(action: onInspector) { Image(systemName: "sidebar.right") }
-                    .buttonStyle(.borderless).padding(.leading, 8).help("Show or hide Preview and Board")
-            }
-            Button(action: onNew) { Image(systemName: "plus").font(.system(size: 12, weight: .medium)) }
-                .buttonStyle(.borderless).foregroundStyle(.secondary).help(newLabel).accessibilityLabel(newLabel).padding(.horizontal, 10)
+            HStack(spacing: 1) {
+                if let onTools { action("slider.horizontal.3", "Card Tools", onTools) }
+                if let url = tabs.first(where: { $0.id == currentID })?.url {
+                    action("rectangle.split.2x1", "Open Beside") { onBeside(url) }
+                }
+                if let onInspector { action("sidebar.right", "Show or hide Preview and Board", onInspector) }
+                action("plus", newLabel, onNew)
+            }.padding(.horizontal, 4).fixedSize()
         }
-        .frame(height: 36)
+        .frame(height: 34)
+        .background(Color.secondary.opacity(0.055))
+    }
+
+    private func action(_ symbol: String, _ label: String, _ perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Image(systemName: symbol).font(.system(size: 12)).frame(width: 24, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary).help(label).accessibilityLabel(label)
     }
 
     private func tabView(_ tab: EditorTab) -> some View {
         let selected = tab.id == currentID
-        let accent = Color.accentColor
-        return HStack(spacing: 6) {
-            Image(systemName: tab.url == nil ? "square.and.pencil" : "doc.text")
-                .font(.system(size: 11)).foregroundStyle(selected ? accent : .secondary)
-            Text(tab.title).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
-                .frame(maxWidth: 180, alignment: .leading)
-            Button { onClose(tab) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)) }
-                .buttonStyle(.borderless).foregroundStyle(.secondary).help("Close Tab")
-                .opacity(tabs.count > 1 || tab.url != nil ? 1 : 0)
+        return HStack(spacing: 3) {
+            Button { onSelect(tab) } label: {
+                Text(tab.title).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
+                    .truncationMode(.tail).frame(maxWidth: 170, alignment: .leading)
+                    .frame(height: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).foregroundStyle(selected ? .primary : .secondary)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            if tabs.count > 1 || tab.url != nil {
+                Button { onClose(tab) } label: {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .medium)).frame(width: 16, height: 22)
+                }.buttonStyle(.plain).foregroundStyle(.secondary).help("Close Tab")
+            }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(selected ? Color(nsColor: .textBackgroundColor) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(alignment: .bottom) { if selected { Rectangle().fill(accent).frame(height: 2).padding(.horizontal, 6) } }
-        .contentShape(Rectangle())
-        .onTapGesture { if !selected { onSelect(tab) } }
+        .padding(.leading, 11).padding(.trailing, 5).frame(height: 34)
+        .background(selected ? Color.primary.opacity(0.055) : Color.clear)
+        .overlay(alignment: .bottom) {
+            if selected && focused { Rectangle().fill(Color.accentColor).frame(height: 2) }
+        }
+        .overlay(alignment: .trailing) { Divider().padding(.vertical, 7) }
         .contextMenu {
             if let url = tab.url {
                 Button("Open Beside") { onBeside(url) }

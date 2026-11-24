@@ -171,7 +171,7 @@ extension ContentView {
     }
     func openFile() {
         let panel = NSOpenPanel(); panel.allowedContentTypes = [.plainText]; panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url { loadFile(url) }
+        if panel.runModal() == .OK, let url = panel.url { openInFocusedPane(url, pickedFile: true) }
     }
     func navigateHistory(back: Bool) {
         guard let target = back ? history.backTarget : history.forwardTarget else { return }
@@ -191,7 +191,7 @@ extension ContentView {
         }
         switch drafts.open(destination, validating: validate) {
         case .opened:
-            status = "Opened \\(destination.lastPathComponent)."
+            status = "Opened \(destination.lastPathComponent)."
             if !traversingHistory { history.visit(destination) }
             return true
         case .cancelled:
