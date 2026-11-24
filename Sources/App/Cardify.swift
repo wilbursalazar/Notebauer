@@ -108,6 +108,9 @@ struct ContentView: View {
     // Which file each editor mode had open, so a relaunch reconnects instead of treating
     // the restored draft as a brand-new card (which then collides with its own Card ID).
     @AppStorage("kasterOpenFiles") var openFilesStore = ""
+    /// Fingerprints of the open files as last saved, so a remembered draft is put back only
+    /// over the file it was made from (see DraftReattach).
+    @AppStorage("kasterOpenFileDigests") var openFileDigestsStore = ""
     @AppStorage("kasterEditorMode") var editorMode = KasterEditorMode.live.rawValue
     @State var openTabs: [URL] = []
     @AppStorage("kasterLayoutMigrated") var kasterLayoutMigrated = false
@@ -569,6 +572,7 @@ struct ContentView: View {
             if let data = outlineDraft.data(using: .utf8), let saved = try? JSONDecoder().decode(OutlineDocument.self, from: data) { outline = saved }
         }
         .onChange(of: text) { _ in if cardMode == "markdown" { scheduleAutosave() } }
+        .onChange(of: diskSnapshots) { snapshots in openFileDigestsStore = DraftReattach.json(from: snapshots) }
         // Files changed outside Kaster: show the new text in any open card you haven't edited.
         .onChange(of: library.externalChange?.id) { _ in if let files = library.externalChange?.files { reloadOpenCards(files) } }
         .onChange(of: library.generation) { _ in repairDuplicateUIDs() }

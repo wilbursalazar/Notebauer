@@ -13,11 +13,24 @@ extension ContentView {
 
     /// At launch, reconnect each restored draft to the file it came from. Unsaved edits are
     /// kept (and autosaved into that same file); a file that vanished leaves a plain draft.
+    /// A draft is put back only over the file exactly as Kaster last saved it. If the file
+    /// changed since, or the draft is another card's, the file opens as it is on disk and the
+    /// draft is kept in Recovered Drafts, so neither version is lost.
     func reattachOpenFiles() {
         guard let map = (try? JSONSerialization.jsonObject(with: Data(openFilesStore.utf8))) as? [String: String] else { return }
+        let lastSaved = DraftReattach.digests(from: openFileDigestsStore)
+        var recovered: [(card: URL, draft: URL)] = []
         for (mode, path) in map where fileURLs[mode] == nil {
             let url = URL(fileURLWithPath: path)
             guard let data = try? Data(contentsOf: url), let disk = try? decodeMarkdown(data) else { continue }
+            let draft = draftContents(mode)
+            if DraftReattach.decide(draft: draft, disk: disk, diskData: data, lastSaved: lastSaved[mode]) == .keepDisk {
+                guard showDiskVersion(disk, in: mode) else { continue }
+                if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let kept = try? DraftReattach.preserve(draft, for: url) {
+                    recovered.append((url, kept))
+                }
+            }
             fileURLs[mode] = url
             diskSnapshots[mode] = data
             newDraftBaselines.removeValue(forKey: mode)
@@ -36,6 +49,36 @@ extension ContentView {
                 scheduleAutosave()
             } else {
                 status = "Reopened \(fileURL!.lastPathComponent)."
+            }
+        }
+        if !recovered.isEmpty { reportRecoveredDrafts(recovered) }
+    }
+
+    /// Replaces one editor mode's draft with the file's text from disk. False if that editor
+    /// can't show this file (it no longer parses as an outline, tracker or to-do list).
+    private func showDiskVersion(_ disk: String, in mode: String) -> Bool {
+        switch mode {
+        case "markdown": editor.discardUndoHistory(); text = disk
+        case "outline": guard let value = OutlineDocument.fromMarkdown(disk) else { return false }; setOutline(value)
+        case "habits": guard let value = HabitTracker.fromMarkdown(disk) else { return false }; setTracker(value)
+        case "todos": guard let value = TodoList.fromMarkdown(disk) else { return false }; setTodo(value)
+        default: return false
+        }
+        return true
+    }
+
+    private func reportRecoveredDrafts(_ recovered: [(card: URL, draft: URL)]) {
+        let names = recovered.map { "“\($0.card.deletingPathExtension().lastPathComponent)”" }.joined(separator: ", ")
+        status = "Opened \(names) as saved on disk; your earlier Kaster draft is in Recovered Drafts."
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.messageText = recovered.count == 1 ? "\(names) changed outside Kaster" : "Some cards changed outside Kaster"
+            alert.informativeText = "Kaster opened the version on disk instead of writing over it. "
+                + "The unsaved draft Kaster had kept from last time is saved separately, in Recovered Drafts."
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "Show Recovered Draft")
+            if alert.runModal() == .alertSecondButtonReturn {
+                NSWorkspace.shared.activateFileViewerSelecting(recovered.map(\.draft))
             }
         }
     }
