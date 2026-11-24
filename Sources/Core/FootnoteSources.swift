@@ -43,7 +43,18 @@ enum FootnoteSources {
 
     /// The card's sources, in the order their footnotes are defined.
     static func parse(_ text: String) -> [FootnoteSource] {
-        definitions(in: text).compactMap(source(from:))
+        var sources = definitions(in: text).compactMap(source(from:))
+        if text.contains("Source:"), text.contains("zotero://") {
+            let ns = text as NSString
+            let visible = CardSyntax.blankingCode(text)
+            for match in legacyLinePattern.matches(in: visible, range: NSRange(location: 0, length: ns.length)) {
+                let range = match.range(at: 1), body = ns.substring(with: range)
+                guard let item = zotero(in: body) else { continue }
+                sources.append(FootnoteSource(label: "Source line @\(range.location)", kind: .zotero(item.source),
+                                              text: body, range: range, page: item.page, pageEditable: item.editable))
+            }
+        }
+        return sources.sorted { $0.range.location < $1.range.location }
     }
 
     static func source(from definition: Definition) -> FootnoteSource? {
@@ -152,6 +163,9 @@ enum FootnoteSources {
     /// Removes a footnote: every `[^label]` marker and its definition line.
     static func removing(label: String, in text: String) -> [Edit] {
         let ns = text as NSString
+        if label.hasPrefix("Source line @"), let source = parse(text).first(where: { $0.label == label }) {
+            return [(ns.lineRange(for: source.range), "")]
+        }
         let definition = definitions(in: text).first { $0.label == label }
         let marker = try! NSRegularExpression(pattern: "\\[\\^" + NSRegularExpression.escapedPattern(for: label) + "\\](?!:)")
         var edits: [Edit] = marker.matches(in: text, range: NSRange(location: 0, length: ns.length))
@@ -236,7 +250,7 @@ enum FootnoteBibliography {
     /// Every source cited in footnotes across the cards, A–Z, each listing its citing cards.
     static func collect(_ cards: [LibraryCard]) -> [BibliographyEntry] {
         var entries: [String: BibliographyEntry] = [:]
-        for card in cards where card.content.contains("[^") {
+        for card in cards where card.content.contains("[^") || card.content.contains("Source:") {
             for source in FootnoteSources.parse(card.content) {
                 let id: String, text: String
                 if let zotero = source.zotero { id = "zotero:\(zotero.library)/\(zotero.key)"; text = zotero.cite }

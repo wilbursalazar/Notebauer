@@ -94,7 +94,7 @@ struct ContentView: View {
     @StateObject var library = LibraryStore()
     @StateObject var typeset = TypesetPreview()
     @AppStorage("kasterTypesetEngine") var typesetEngine = TypesetEngine.typst.rawValue
-    @AppStorage("kasterPreviewStyle") var previewStyle = PreviewStyle.document.rawValue
+    @AppStorage("kasterPreviewStyle") var previewStyle = PreviewStyle.card.rawValue
     @AppStorage("kasterLastPrint") var lastPrintTime = 0.0
     @AppStorage("kasterLastMode") var lastMode = KasterMode.zettel.rawValue
     @AppStorage("kasterPrintMode") var printMode = PrintColor.black.rawValue
@@ -107,7 +107,6 @@ struct ContentView: View {
     @AppStorage("kasterArtifactFolder.todos") var todosFolder = ""
     @AppStorage("kasterArtifactFolder.debates") var debatesFolder = ""
     @State var kasterMode: KasterMode = .zettel
-    @State var renameTask: Task<Void, Never>?
     @State var showMigration = false
     @State var newCardFolder: URL?
     // Which file each editor mode had open, so a relaunch reconnects instead of treating
@@ -245,6 +244,9 @@ struct ContentView: View {
                 Button { showLibrary = true } label: { Image(systemName: "magnifyingglass") }
                     .help("Library: search every card and insert links")
                 Menu {
+                    Button("Named Boards…") { showBoards = true }.disabled(vaultRoot == nil)
+                    Button("Numbered Tree…") { showTree = true }
+                    Divider()
                     ForEach(WorkspaceArrangement.allCases) { choice in
                         Button {
                             storedWorkspaceArrangement = choice.rawValue
@@ -262,6 +264,7 @@ struct ContentView: View {
                 } label: { Image(systemName: "rectangle.split.3x1") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Layout")
                 Menu {
+                    Button("Insert or Edit Diagram…", action: editDiagram).disabled(cardMode != "markdown" || activeLinkedTab != nil)
                     Button("New Card", action: newCard)
                     Button("Open Markdown…", action: openFile)
                     Button("Research Clipper…") { research = ResearchClip() }
@@ -290,7 +293,7 @@ struct ContentView: View {
                 }
                 .pickerStyle(.menu).labelsHidden().fixedSize()
                 .help("Black only: pure black ink for everything, images in grayscale. Color: black text, purple links, color images. The preview shows what will print.")
-                Button(action: savePDFBesideCard) { Label("Save PDF", systemImage: "doc.richtext").labelStyle(.titleAndIcon) }
+                Button(action: savePDFBesideCard) { Label("Save PDF", systemImage: "square.and.arrow.down").labelStyle(.titleAndIcon) }
                     .fixedSize().help("Save a PDF of this card next to its Markdown file")
                 printButton
             }
@@ -555,8 +558,8 @@ struct ContentView: View {
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 1080, minHeight: 620)
         .background(AppearancePreference.backdrop(for: storedAppearance))
-        .accentColor(AppearancePreference.focusAccent(for: storedAppearance, mode: showDebate && cardMode == "markdown" ? "debate" : cardMode) ?? AppearancePreference.accent(for: storedAppearance))
-        .tint(AppearancePreference.focusAccent(for: storedAppearance, mode: showDebate && cardMode == "markdown" ? "debate" : cardMode) ?? AppearancePreference.tint(for: storedAppearance))
+        .accentColor(windowAccent)
+        .tint(windowAccent)
         .preferredColorScheme(AppearancePreference.colorScheme(for: storedAppearance))
         .onAppear {
             if storedIDMode.isEmpty { storedIDMode = (autoTimestampID ? IDMode.timestamp : IDMode.titleOnly).rawValue }
@@ -589,7 +592,6 @@ struct ContentView: View {
                 kasterMode = KasterMode.infer(url: url, root: vaultRoot, text: text)
                 storedIDMode = kasterMode.idMode.rawValue
             }
-            renameTask?.cancel()
         }
         .onChange(of: typesetRequest) { _ in refreshTypeset() }
         .onChange(of: habitDraft) { _ in if cardMode == "habits" { scheduleAutosave() } }
@@ -615,6 +617,8 @@ struct ContentView: View {
         .sheet(isPresented: $showQuickOpen) {
             QuickOpenView(cards: library.index.cards, onOpen: { url in _ = loadFile(url) })
         }
+        .environment(\.kasterWindowAccent, windowAccent)
+        .environment(\.cardTitleTable, .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles))
         .focusedSceneValue(\.kasterActions, menuActions)
         .sheet(isPresented: $showNotes) {
             NotePicker { link in editor.insert(link); status = "Note link inserted." }
@@ -646,6 +650,23 @@ struct ContentView: View {
                       onPrint: printIndex,
                       onPrintSubject: { printBatch([$0.url], label: "") },
                       onConvert: convertRegister)
+        }
+        .sheet(isPresented: $showTree) {
+            CardTreeView(library: library) { _ = loadFile($0) }
+        }
+        .sheet(isPresented: $showBoards) {
+            if let root = vaultRoot {
+                BoardView(root: root, library: library, settings: printSettings) { _ = loadFile($0) }
+            } else { Text("Choose a notes folder to create a board.").padding() }
+        }
+        .sheet(isPresented: $showDiagram) {
+            DiagramEditor(diagram: initialDiagram, settings: printSettings) { block in
+                guard text == diagramOriginal else { status = "The card changed. Reopen the diagram to apply your edits."; return }
+                let insert = CardDiagram.at(diagramSelection.location, in: text) != nil ? block : "\n\n" + block + "\n\n"
+                if !editor.replace([(diagramSelection, insert)], expected: text) {
+                    text = (text as NSString).replacingCharacters(in: diagramSelection, with: insert)
+                }
+            }
         }
         .sheet(isPresented: $showZotero) {
             ZoteroPicker { pick in insertFootnoteCitation(pick) }
@@ -679,11 +700,58 @@ struct ContentView: View {
         }
     }
     /// What the File and Card menus can do in this window right now.
+    @AppStorage("kasterAccentHex.habits") private var habitAccent = ""
+    @AppStorage("kasterAccentHex.todos") private var todoAccent = ""
+    @AppStorage("kasterAccentHex.debate") private var debateAccent = ""
+
+    var windowAccent: Color {
+        let mode = showDebate && cardMode == "markdown" ? "debate" : cardMode
+        let selected: String
+        switch mode {
+        case "habits": selected = habitAccent
+        case "todos": selected = todoAccent
+        case "debate": selected = debateAccent
+        default: selected = accentHex
+        }
+        if let (r, g, b) = AppearancePreference.rgb(hex: selected) { return Color(.sRGB, red: r, green: g, blue: b) }
+        return AppearancePreference.focusAccent(for: storedAppearance, mode: mode)
+            ?? AppearancePreference.palette(for: storedAppearance)?.accent ?? AppearancePreference.kasterPurple
+    }
+
+    @State private var showTree = false
+    @State private var showBoards = false
+    @State private var showDiagram = false
+    @State private var initialDiagram = CardDiagram(.flowchart)
+    @State private var diagramSelection = NSRange()
+    @State private var diagramOriginal = ""
+
+    var printSettings: BoardPrintSettings {
+        BoardPrintSettings(size: fontSize, dots: dotGrid, portrait: portrait, engine: engine, color: PrintColor.stored(printMode))
+    }
+
+    private func editDiagram() {
+        let selection = editor.view?.selectedRange() ?? NSRange(location: (text as NSString).length,length: 0)
+        let block = CardDiagram.at(selection.location, in: text)
+        initialDiagram = block?.0 ?? CardDiagram(.flowchart)
+        diagramSelection = block?.1 ?? selection
+        diagramOriginal = text
+        showDiagram = true
+    }
+
+    private func navigateTree(_ direction: CardTree.Direction) {
+        guard let current = library.index.card(for: fileURL),
+              let target = CardTree(library.index.cards(in: .zettel)).destination(from: current, direction: direction) else { return }
+        _ = loadFile(target.url)
+    }
+
     var menuActions: KasterActions {
         let writing = cardMode == "markdown" && !showDebate
         let zettel = writing && kasterMode == .zettel
         return KasterActions(
             newCard: newCard, quickOpen: { showQuickOpen = true }, print: printCards, savePDF: savePDFBesideCard,
+            navigateTree: zettel && activeLinkedTab == nil && fileURL != nil ? navigateTree : nil,
+            openTree: { showTree = true }, openBoards: { showBoards = true },
+            editDiagram: writing && activeLinkedTab == nil ? editDiagram : nil,
             continueCard: zettel ? { relatedFromCurrent(continuation: true) } : nil,
             branchCard: zettel ? { relatedFromCurrent(continuation: false) } : nil,
             citeZotero: writing ? { showZotero = true } : nil,

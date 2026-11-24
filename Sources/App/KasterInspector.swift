@@ -19,13 +19,13 @@ struct KasterInspector<CardPreview: View>: View {
     @ViewBuilder let cardPreview: () -> CardPreview
 
     @AppStorage("kasterInspectorTab") private var storedTab = InspectorTab.preview.rawValue
-    @AppStorage("kasterPreviewStyle") private var storedStyle = PreviewStyle.document.rawValue
+    @AppStorage("kasterPreviewStyle") private var storedStyle = PreviewStyle.card.rawValue
     @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
 
     private var tab: InspectorTab { InspectorTab(rawValue: storedTab) ?? .preview }
-    private var style: PreviewStyle { isMarkdownMode ? (PreviewStyle(rawValue: storedStyle) ?? .document) : .card }
+    private var style: PreviewStyle { isMarkdownMode ? (PreviewStyle(rawValue: storedStyle) ?? .card) : .card }
     @AppStorage(AppearancePreference.accentKey) private var accentHex = ""
-    private var accent: Color { AppearancePreference.accent(for: appearance) ?? AppearancePreference.kasterPurple }
+    private var accent: Color { Color.accentColor }
 
     var body: some View {
         let backlinks = store.backlinks(for: currentURL)
@@ -61,14 +61,6 @@ struct KasterInspector<CardPreview: View>: View {
 
     @ViewBuilder private var preview: some View {
         VStack(spacing: 0) {
-            if isMarkdownMode {
-                Picker("Preview", selection: $storedStyle) {
-                    Text("Document").tag(PreviewStyle.document.rawValue)
-                    Text("Index Card").tag(PreviewStyle.card.rawValue)
-                }
-                .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 12).padding(.vertical, 8)
-                .help("Read the note as a document, or see how it prints on 3 × 5 cards")
-            }
             if style == .document {
                 Group {
                     if let documentPDF {
@@ -76,7 +68,7 @@ struct KasterInspector<CardPreview: View>: View {
                         PDFPreview(data: documentPDF, revision: documentRevision, fitWidth: true, onFollowLink: onFollowLink)
                     } else {
                         ScrollView {
-                            KasterDocumentView(markdown: markdown, onFollowLink: onFollowLink)
+                            KasterDocumentView(markdown: markdown, onFollowLink: onFollowLink, linkTitles: store.index.linkTitles)
                                 .padding(.horizontal, 16).padding(.vertical, 12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -221,6 +213,7 @@ struct KasterDocumentView: View {
     let onFollowLink: (CardLinkTarget) -> Void
     static let wikiScheme = "kaster-wiki"
 
+    var linkTitles: [String: String] = [:]
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let blocks = MarkdownBlocks.parse(Self.body(of: markdown))
@@ -317,10 +310,10 @@ struct KasterDocumentView: View {
     }
 
     private func inline(_ text: String) -> Text {
-        Text(Self.attributed(text))
+        Text(Self.attributed(text, titles: linkTitles))
     }
 
-    static func attributed(_ text: String) -> AttributedString {
+    static func attributed(_ text: String, titles: [String: String] = [:]) -> AttributedString {
         // Turn [[target|label]] into ordinary Markdown links with a private scheme.
         var source = text.replacingOccurrences(of: "</?u>", with: "", options: .regularExpression)
         do {
@@ -330,7 +323,7 @@ struct KasterDocumentView: View {
             for link in CardSyntax.wikiLinks(in: source) where !link.target.path.isEmpty {
                 result += ns.substring(with: NSRange(location: last, length: link.range.location - last))
                 let destination = link.target.destination
-                let label = link.target.alias ?? "[[" + destination + "]]"
+                let label = titles.isEmpty ? (link.target.alias ?? "[[" + destination + "]]") : link.target.displayTitle(titles)
                 let encoded = destination.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? destination
                 result += "[\(label.replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]"))](\(wikiScheme):\(encoded))"
                 last = NSMaxRange(link.range)

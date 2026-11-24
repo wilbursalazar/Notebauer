@@ -585,6 +585,7 @@ struct LibraryIndex {
     /// Luhmann numbers by link target, for printing "(1/1)" after links: keys are
     /// "path:<lowercased path>" and, when only one card has that file name, "name:<lowercased name>".
     let linkNumbers: [String: String]
+    let linkTitles: [String: String]
 
     static let empty = LibraryIndex(snapshot: LibrarySnapshot(cards: [], outgoing: [:], incoming: [:], unreadable: 0), root: nil)
 
@@ -636,13 +637,18 @@ struct LibraryIndex {
         self.byMode = byMode.mapValues { $0.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
         var numbers: [String: String] = [:], nameCounts: [String: Int] = [:]
         for card in snapshot.cards { nameCounts[(card.path as NSString).lastPathComponent.lowercased(), default: 0] += 1 }
+        var titles: [String: String] = [:]
         for card in snapshot.cards {
+            let leaf = (card.path as NSString).lastPathComponent.lowercased()
+            if card.path.contains("/") || nameCounts[leaf] == 1 { titles["path:" + card.path.lowercased()] = card.title }
+            if nameCounts[leaf] == 1 { titles["name:" + leaf] = card.title }
             guard let id = card.cardID, LuhmannIDs.isLuhmann(id) else { continue }
             numbers["path:" + card.path.lowercased()] = id
             let name = (card.path as NSString).lastPathComponent.lowercased()
             if nameCounts[name] == 1 { numbers["name:" + name] = id }
         }
         linkNumbers = numbers
+        linkTitles = titles
     }
 
     func card(for url: URL?) -> LibraryCard? {

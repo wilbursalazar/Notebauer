@@ -65,7 +65,7 @@ extension ContentView {
         CardMutationService(
             cards: EditorCards(root: { sidebarRoot }, mode: { cardMode }, urls: { fileURLs }, disk: { diskSnapshots[cardMode] },
                                draft: { currentDraftContents() }, saved: { currentDraftSnapshot() },
-                               save: { flushExistingDraft() }, pause: { autosaveTask?.cancel(); renameTask?.cancel() }),
+                               save: { flushExistingDraft() }, pause: { autosaveTask?.cancel() }),
             prompts: SidebarPrompts())
     }
 

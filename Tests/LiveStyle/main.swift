@@ -30,3 +30,17 @@ view.setSelectedRange(NSRange(location: ns.range(of: "[42]").location, length: 0
 view.updateMarkerVisibility()
 precondition(!hidden("](zotero://select"), "addresses show on the cursor's line")
 print("Live editor: raised footnote numbers and hidden link addresses passed")
+
+let reference = "[[Original]]"
+view.string = reference + "\n\nAnother paragraph"
+view.titleTable = .init(generation: 1, table: [:], titles: ["name:original": "A substantially longer new title"])
+view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0))
+view.applyKasterStyle(live: true)
+let storage = view.textStorage!
+precondition((storage.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat ?? 0) > 40)
+precondition(storage.attribute(.foregroundColor, at: 1, effectiveRange: nil) as? NSColor == .clear)
+view.setSelectedRange(NSRange(location: 3, length: 0))
+view.updateMarkerVisibility()
+precondition(storage.attribute(.kern, at: 0, effectiveRange: nil) == nil)
+precondition(view.string.hasPrefix(reference))
+print("Renamed links reserve room for the current title and reveal their editable destination")

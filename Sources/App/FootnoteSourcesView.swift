@@ -102,17 +102,17 @@ struct SourceChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(source.label).font(.system(size: 9, weight: .bold)).foregroundColor(AppearancePreference.currentAccent).baselineOffset(3)
+            Text(source.label.hasPrefix("Source line @") ? "Source" : source.label).font(.system(size: 9, weight: .bold)).foregroundColor(AppearancePreference.currentAccent).baselineOffset(3)
             Menu {
                 if let url = source.zotero?.selectURL { Button("Show in Zotero") { NSWorkspace.shared.open(url) } }
-                Button("Go to Footnote") { onJump(source) }
+                Button("Go to Source") { onJump(source) }
                 if !others.isEmpty {
                     Menu("Also Cited in \(others.count) Card\(others.count == 1 ? "" : "s")") {
                         ForEach(others.prefix(100)) { card in Button(card.title) { onOpenCard(card.url) } }
                     }
                 }
                 Divider()
-                Button("Remove Footnote") { onRemove(source) }
+                Button("Remove Source") { onRemove(source) }
             } label: { Text(shortTitle).font(.system(size: 12)).lineLimit(1) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
                 .frame(maxWidth: 260, alignment: .leading).fixedSize(horizontal: false, vertical: true)
@@ -181,7 +181,7 @@ struct BibliographyView: View {
                 Spacer()
                 Button("Print Bibliography Cards") { onPrint(shown.map(display)) }.disabled(shown.isEmpty)
             }
-            Text("Every source cited in a footnote, A–Z, with the cards that cite it. Zotero sources show their full entry in your citation style while Zotero is open.")
+            Text("Every source cited on a card, A–Z, with the cards that cite it. Zotero sources show their full entry in your citation style while Zotero is open.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField("Search sources and cards", text: $query)
             if entries == nil {

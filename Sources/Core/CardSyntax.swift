@@ -35,6 +35,12 @@ enum CardSyntax {
         /// The card's own name (no folders), as links show it.
         var name: String { (path as NSString).lastPathComponent }
         /// What a link displays: its label, else the card name (with `#Heading`).
+        func displayTitle(_ titles: [String: String]) -> String {
+            guard alias == nil else { return label }
+            let key = path.lowercased()
+            guard let title = titles["path:" + key] ?? titles["name:" + key] else { return label }
+            return title + (fragment.map { "#" + $0 } ?? "")
+        }
         var label: String { alias ?? ((name.isEmpty ? path : name) + (fragment.map { "#" + $0 } ?? "")) }
     }
 

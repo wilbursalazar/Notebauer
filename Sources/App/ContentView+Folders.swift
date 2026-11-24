@@ -201,7 +201,7 @@ extension ContentView {
         guard !FileManager.default.fileExists(atPath: newPath) else { status = "\(new.lastPathComponent) already exists there."; return }
         guard flushExistingDraft() else { return }
         do {
-            autosaveTask?.cancel(); renameTask?.cancel()
+            autosaveTask?.cancel()
             let updated = try cardChanges.moveFolder(old, to: new, root: root)
             func moved(_ url: URL) -> URL? {
                 let path = url.resolvingSymlinksInPath().standardizedFileURL.path

@@ -10,6 +10,10 @@ struct KasterActions {
     var quickOpen: () -> Void
     var print: () -> Void
     var savePDF: () -> Void
+    var navigateTree: ((CardTree.Direction) -> Void)? = nil
+    var openTree: () -> Void = {}
+    var openBoards: () -> Void = {}
+    var editDiagram: (() -> Void)? = nil
     var continueCard: (() -> Void)?
     var branchCard: (() -> Void)?
     var citeZotero: (() -> Void)?
@@ -40,6 +44,14 @@ struct KasterMenuCommands: Commands {
             Button("Print…") { actions?.print() }.keyboardShortcut("p").disabled(actions == nil)
         }
         CommandMenu("Card") {
+            Button("Named Boards…") { actions?.openBoards() }
+            Button("Numbered Tree…") { actions?.openTree() }
+            Button("Parent Card") { actions?.navigateTree?(.parent) }.keyboardShortcut(.upArrow, modifiers: .control).disabled(actions?.navigateTree == nil)
+            Button("First Child") { actions?.navigateTree?(.child) }.keyboardShortcut(.downArrow, modifiers: .control).disabled(actions?.navigateTree == nil)
+            Button("Previous Sibling") { actions?.navigateTree?(.previous) }.keyboardShortcut(.leftArrow, modifiers: .control).disabled(actions?.navigateTree == nil)
+            Button("Next Sibling") { actions?.navigateTree?(.next) }.keyboardShortcut(.rightArrow, modifiers: .control).disabled(actions?.navigateTree == nil)
+            Divider()
+            Button("Insert or Edit Diagram…") { actions?.editDiagram?() }.disabled(actions?.editDiagram == nil)
             Button("Continue") { actions?.continueCard?() }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(actions?.continueCard == nil)
             Button("Branch") { actions?.branchCard?() }

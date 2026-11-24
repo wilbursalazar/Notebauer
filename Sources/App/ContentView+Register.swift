@@ -146,7 +146,7 @@ extension ContentView {
         sidebarRefreshToken = UUID()
     }
 
-    /// Where a new card saves itself: its type's folder, named from its ID and title.
+    /// Where a new card saves itself: its type's folder, named from the first line the author wrote.
     /// Artifacts use the folder chosen for that artifact (asked once when `prompting`).
     func autoTarget(prompting: Bool) -> URL? {
         var folder: URL?
@@ -157,7 +157,9 @@ extension ContentView {
                let same = library.index.card(uid: uid) {
                 return same.url
             }
-            name = KasterVault.filename(mode: kasterMode, id: CardMetadata.parse(text).id, title: NoteEditing.title(in: text))
+            let template = newDraftBaselines["markdown"].flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            guard let first = NoteEditing.firstLine(in: text, template: template) else { return nil }
+            name = KasterVault.filename(mode: .quick, id: nil, title: first) ?? "Untitled.md"
             folder = newCardFolder ?? root.appendingPathComponent(kasterMode.folder, isDirectory: true)
         } else if cardMode == "habits" || cardMode == "todos" {
             let artifact: KasterArtifact = cardMode == "habits" ? .habits : .todos
@@ -214,28 +216,4 @@ extension ContentView {
         }
     }
 
-    /// After a title change settles, rename the file to match and update links to it.
-    func scheduleTitleRename() {
-        renameTask?.cancel()
-        guard cardMode == "markdown", !showDebate, let root = vaultRoot, let current = fileURL else { return }
-        guard let relative = KasterVault.relativePath(of: current, in: root),
-              let first = relative.split(separator: "/").first,
-              let mode = KasterMode.allCases.first(where: { $0.folder.caseInsensitiveCompare(String(first)) == .orderedSame }) else { return }
-        guard let expected = KasterVault.filename(mode: mode, id: CardMetadata.parse(text).id, title: NoteEditing.title(in: text)),
-              expected != current.lastPathComponent else { return }
-        renameTask = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: 2_000_000_000) } catch { return }
-            guard !Task.isCancelled, fileURL == current, let saved = savedMarkdownSnapshot, Data(saved.utf8) == Data(text.utf8) else { return }
-            let target = KasterVault.uniqueURL(in: current.deletingLastPathComponent(), filename: expected, excluding: current)
-            guard target.lastPathComponent != current.lastPathComponent else { return }
-            do {
-                let updated = try cardChanges.relocate(current, text: nil, to: target, root: root, summary: "Rename \(current.lastPathComponent) to \(target.lastPathComponent)")
-                adoptMovedCurrentCard(from: current, to: target, content: text)
-                reloadOpenCards(updated)
-                status = "Renamed to \(target.lastPathComponent)" + (updated.isEmpty ? "." : "; updated links in \(updated.count) card\(updated.count == 1 ? "" : "s").")
-            } catch {
-                status = "Could not rename the file: \(error.localizedDescription)"
-            }
-        }
-    }
 }

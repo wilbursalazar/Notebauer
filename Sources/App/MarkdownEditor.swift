@@ -125,6 +125,43 @@ final class EditorState: ObservableObject {
 }
 
 final class LinkCompletionTextView: NSTextView {
+    var workspaceInk: NSColor?
+    var titleTable = TypesetPreview.LinkNumberTable.none
+    private var renamedLinks: [(range: NSRange, title: String)] = []
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard kasterLive, let layout = layoutManager, let container = textContainer else { return }
+        for item in renamedLinks where kasterRevealed.map({ NSIntersectionRange(item.range, $0).length == 0 }) == true && NSMaxRange(item.range) <= (string as NSString).length {
+            let glyphs = layout.glyphRange(forCharacterRange: item.range, actualCharacterRange: nil)
+            var rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+            rect.size.width = max(1, min(rect.width + 2, container.containerSize.width + textContainerOrigin.x - rect.minX))
+            guard dirtyRect.intersects(rect) else { continue }
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            (item.title as NSString).draw(in: rect, withAttributes: [.font: bodyFont, .foregroundColor: (workspaceInk ?? Self.purple), .paragraphStyle: style])
+        }
+    }
+
+    private func updateLinkDisplay(_ storage: NSTextStorage, lines: NSRange) {
+        for item in renamedLinks {
+            guard NSMaxRange(item.range) <= storage.length else { continue }
+            storage.removeAttribute(.kern, range: item.range)
+            if NSIntersectionRange(item.range, lines).length > 0 {
+                storage.addAttributes([.font: bodyFont, .foregroundColor: (workspaceInk ?? Self.purple)], range: item.range)
+            } else {
+                let width = (item.title as NSString).size(withAttributes: [.font: bodyFont]).width
+                storage.addAttributes([.font: Self.hiddenFont, .foregroundColor: NSColor.clear, .underlineStyle: 0], range: item.range)
+                let first = NSRange(location: item.range.location, length: 1)
+                let bracketWidth = ("[" as NSString).size(withAttributes: [.font: bodyFont]).width
+                let available = max(1, (textContainer?.containerSize.width ?? width) - 18)
+                storage.addAttributes([.font: bodyFont, .kern: max(0, min(width, available) - bracketWidth)], range: first)
+            }
+        }
+        needsDisplay = true
+    }
+
     private let textUndoManager = UndoManager()
     private let bulletDragID = UUID()
     private var pendingBulletDrag: (location: Int, point: NSPoint)?
@@ -873,7 +910,24 @@ struct SelectionToolbarButton: NSViewRepresentable {
     }
 }
 
+private struct KasterAccentKey: EnvironmentKey { static let defaultValue: Color? = nil }
+private struct CardTitleTableKey: EnvironmentKey {
+    static let defaultValue = TypesetPreview.LinkNumberTable.none
+}
+extension EnvironmentValues {
+    var kasterWindowAccent: Color? {
+        get { self[KasterAccentKey.self] }
+        set { self[KasterAccentKey.self] = newValue }
+    }
+    var cardTitleTable: TypesetPreview.LinkNumberTable {
+        get { self[CardTitleTableKey.self] }
+        set { self[CardTitleTableKey.self] = newValue }
+    }
+}
+
 struct MarkdownEditor: View {
+    @Environment(\.cardTitleTable) private var titleTable
+    @Environment(\.kasterWindowAccent) private var windowAccent
     @Binding var text: String
     let editor: EditorState
     let onFollowLink: (CardLinkTarget) -> Void
@@ -909,7 +963,7 @@ struct MarkdownEditor: View {
                 }.padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
             }
-            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: EditorTextScale.clamped(editorScale), theme: appearance + customAccent, onFollowLink: onFollowLink, onEdit: onEdit)
+            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: EditorTextScale.clamped(editorScale), theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit)
                 .overlay(alignment: .topLeading) {
                     GeometryReader { geometry in
                         if let anchor = selectionToolbar.anchor {
@@ -1006,6 +1060,8 @@ private struct MarkdownTextView: NSViewRepresentable {
     var scale: CGFloat = 1
     /// Theme and accent: restyles the text when either changes.
     var theme = ""
+    var windowAccent: Color?
+    var titleTable = TypesetPreview.LinkNumberTable.none
     let onFollowLink: (CardLinkTarget) -> Void
     var onEdit: (() -> Void)? = nil
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1044,7 +1100,7 @@ private struct MarkdownTextView: NSViewRepresentable {
         if view.string != text { selectionToolbar.clear(); view.replaceEditorText(text); completion.close() }
         view.setFrontmatterHidden(hideFrontmatter)
         if live != context.coordinator.styledLive || view.string != context.coordinator.styledText || hideFrontmatter != context.coordinator.styledHidden
-            || scale != context.coordinator.styledScale || theme != context.coordinator.styledTheme {
+            || windowAccent != context.coordinator.styledAccent || scale != context.coordinator.styledScale || theme != context.coordinator.styledTheme || view.titleTable.generation != titleTable.generation {
             context.coordinator.styledHidden = hideFrontmatter
             context.coordinator.restyle(view, live: live)
         }
@@ -1072,10 +1128,14 @@ private struct MarkdownTextView: NSViewRepresentable {
         var styledLive: Bool?
         var styledText: String?
         var styledHidden: Bool?
+        var styledAccent: Color?
         var styledScale: CGFloat?
         var styledTheme: String?
         init(_ parent: MarkdownTextView) { self.parent = parent }
         func restyle(_ view: LinkCompletionTextView, live: Bool) {
+            styledAccent = parent.windowAccent
+            view.workspaceInk = styledAccent.map { NSColor($0) }
+            view.titleTable = parent.titleTable
             view.kasterScale = parent.scale
             view.applyKasterStyle(live: live)
             styledLive = live; styledText = view.string; styledScale = parent.scale; styledTheme = parent.theme
@@ -1170,6 +1230,7 @@ extension LinkCompletionTextView {
         for marker in kasterMarkers where touches(marker.range, previous) || touches(marker.range, lines) {
             applyMarker(marker, visible: touches(marker.range, lines), to: storage)
         }
+        updateLinkDisplay(storage, lines: lines)
         storage.endEditing()
         fixTypingAttributes()
     }
@@ -1221,8 +1282,14 @@ extension LinkCompletionTextView {
             if let skip, NSIntersectionRange(skip, range).length > 0 { return }
             markers.append((range, font(at: min(max(location, 0), max(ns.length - 1, 0)))))
         }
-        let purple = Self.purple
+        renamedLinks = []
+        let purple = (workspaceInk ?? Self.purple)
         for link in CardLinkParser.links(in: string) {
+            if live, case .wiki(let raw) = link.target {
+                let target = CardSyntax.WikiTarget(raw)
+                let title = target.displayTitle(titleTable.titles)
+                if target.alias == nil, title != target.label { renamedLinks.append((link.range, title)) }
+            }
             set([.foregroundColor: purple], link.range)
             if case .wiki = link.target { set([.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: purple.withAlphaComponent(0.4)], link.labelRange) }
         }
@@ -1336,6 +1403,7 @@ extension LinkCompletionTextView {
         kasterRevealed = lines
         kasterStyledText = string
         for item in markers { applyMarker(item, visible: touches(item.range, lines), to: storage) }
+        updateLinkDisplay(storage, lines: lines)
         storage.endEditing()
         fixTypingAttributes()
     }

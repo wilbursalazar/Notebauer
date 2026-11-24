@@ -34,7 +34,7 @@ struct EditorTabBar: View {
 
     private func tabView(_ tab: EditorTab) -> some View {
         let selected = tab.id == currentID
-        let accent = AppearancePreference.accent(for: appearance) ?? AppearancePreference.kasterPurple
+        let accent = Color.accentColor
         return HStack(spacing: 6) {
             Image(systemName: tab.url == nil ? "square.and.pencil" : "doc.text")
                 .font(.system(size: 11)).foregroundStyle(selected ? accent : .secondary)
@@ -174,7 +174,7 @@ struct KasterModePicker: View {
     @Binding var mode: String
     @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
     var body: some View {
-        let accent = AppearancePreference.accent(for: appearance) ?? AppearancePreference.kasterPurple
+        let accent = Color.accentColor
         HStack(spacing: 0) {
             ForEach(KasterEditorMode.allCases, id: \.rawValue) { option in
                 let selected = (KasterEditorMode(rawValue: mode) ?? .live) == option

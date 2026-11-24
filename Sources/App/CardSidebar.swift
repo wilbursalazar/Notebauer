@@ -76,9 +76,9 @@ struct CardSidebar: View {
     @State private var selectedPaths: Set<String> = []
 
     private var folder: String { notesFolder.isEmpty ? saveFolder : notesFolder }
-    private var accent: Color { AppearancePreference.accent(for: appearance) ?? AppearancePreference.kasterPurple }
+    private var accent: Color { Color.accentColor }
     @AppStorage(AppearancePreference.accentKey) private var accentHex = ""
-    private var selectionFill: Color { AppearancePreference.selectionFill(for: appearance) }
+    private var selectionFill: Color { Color.accentColor.opacity(0.20) }
     private var sort: NoteListSort { NoteListSort(rawValue: storedSort) ?? .modified }
     /// One surface for both left panes, so the library and the card list read as one sidebar.
     private var paneFill: Color {

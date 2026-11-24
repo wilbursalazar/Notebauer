@@ -52,14 +52,14 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     case midnight
 
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+    var title: String { self == .charcoal ? "Dark Mint" : rawValue.capitalized }
     var summary: String {
         switch self {
         case .system: return "Follows macOS light and dark mode"
         case .porcelain: return "Cool grey-white with a deep indigo accent: crisp, never glaring"
         case .sage: return "Soft grey-green with a forest accent: calm and easy on the eyes"
         case .dawn: return "Pale lavender-grey with Kaster violet: Midnight's daytime twin"
-        case .charcoal: return "Warm graphite with a brass accent"
+        case .charcoal: return "Deep evergreen with a mint accent"
         case .slate: return "Cool ink blue with a sky accent"
         case .midnight: return "Near-black easing into violet, with crisp white text"
         }
@@ -75,8 +75,8 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         case .sage: return KasterPalette(background: 0xE9EDE7, gradientEnd: 0xDAE2D8, text: 0x1C2721, accent: 0x2E6A50, onAccent: 0xF3F6F1, scheme: .light)
         // Midnight by day: pale lavender-grey easing into lilac, Kaster violet.
         case .dawn: return KasterPalette(background: 0xEEECF3, gradientEnd: 0xE2DCEC, text: 0x221D2F, accent: 0x5A3DB0, onAccent: 0xF6F4FA, scheme: .light)
-        // Graphite warmed toward brown, lit by brass.
-        case .charcoal: return KasterPalette(background: 0x161513, gradientEnd: 0x2A231C, text: 0xEFE8DC, accent: 0xE0B467, onAccent: 0x161513, scheme: .dark)
+        // Dark Mint keeps the previous theme key for existing preferences.
+        case .charcoal: return KasterPalette(background: 0x101B18, gradientEnd: 0x192E28, text: 0xE3F3EB, accent: 0x8DE4BC, onAccent: 0x10231B, scheme: .dark)
         // Deep ink blue lifting toward dusk, with a sky accent.
         case .slate: return KasterPalette(background: 0x0E1319, gradientEnd: 0x1A2838, text: 0xE8EEF5, accent: 0x8EC3EA, onAccent: 0x0E1319, scheme: .dark)
         // Near-black easing into a faint violet, with crisp near-white text.
@@ -119,6 +119,9 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         return LinearGradient(colors: [base, palette?.gradientEnd ?? base], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
     static func focusAccent(for stored: String, mode: String) -> Color? {
+        if let value = UserDefaults.standard.string(forKey: accentKey + "." + mode), let (r,g,b) = rgb(hex: value) {
+            return Color(.sRGB, red: r, green: g, blue: b)
+        }
         let light = colorScheme(for: stored) == .light
         switch mode {
         case "habits": return light ? Color(red: 0.20, green: 0.42, blue: 0.34) : Color(red: 0.54, green: 0.73, blue: 0.64)
@@ -174,11 +177,13 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 
 /// The Print button on a themed window: the theme's accent with its own text color.
 struct ThemePrimaryButtonStyle: ButtonStyle {
-    let palette: KasterPalette
+    let accent: Color
     func makeBody(configuration: Configuration) -> some View {
-        let accent = AppearancePreference.customAccent() ?? palette.accent
+        let color = NSColor(accent).usingColorSpace(.sRGB) ?? .black
+        let rgb = (Double(color.redComponent), Double(color.greenComponent), Double(color.blueComponent))
+        let ink: Color = KasterPalette.contrast(rgb, (1,1,1)) > KasterPalette.contrast(rgb, (0,0,0)) ? .white : .black
         return configuration.label
-            .foregroundColor(AppearancePreference.customAccent() == nil ? palette.onAccent : .white)
+            .foregroundColor(ink)
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(accent.opacity(configuration.isPressed ? 0.85 : 1), in: RoundedRectangle(cornerRadius: 6))
     }
@@ -186,16 +191,29 @@ struct ThemePrimaryButtonStyle: ButtonStyle {
 
 /// Settings: a small color dot to pick any accent, its hex value, and Reset.
 struct AccentColorSetting: View {
-    @AppStorage(AppearancePreference.accentKey) private var accentHex = ""
+    @AppStorage private var accentHex: String
+    @AppStorage("cardifyAppearance") private var appearance = "system"
+    let workspace: String?
+    let label: String
+
+    init(_ label: String = "Accent color", workspace: String? = nil) {
+        self.workspace = workspace
+        self.label = label
+        _accentHex = AppStorage(wrappedValue: "", AppearancePreference.accentKey + (workspace.map { "." + $0 } ?? ""))
+    }
     @State private var field = ""
     @State private var invalid = false
 
-    private var current: Color { AppearancePreference.customAccent() ?? AppearancePreference.kasterPurple }
+    private var current: Color {
+        if let (r,g,b) = AppearancePreference.rgb(hex: accentHex) { return Color(.sRGB, red: r, green: g, blue: b) }
+        return workspace.flatMap { AppearancePreference.focusAccent(for: appearance, mode: $0) }
+            ?? AppearancePreference.palette(for: appearance)?.accent ?? AppearancePreference.kasterPurple
+    }
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("Accent color")
-            ColorPicker("Accent color", selection: Binding(
+            Text(label)
+            ColorPicker(label, selection: Binding(
                 get: { current },
                 set: { color in
                     if let hex = AppearancePreference.hex(of: NSColor(color)) { accentHex = hex; field = hex; invalid = false }

@@ -165,8 +165,10 @@ struct CardMutationService {
         let folder = destination.deletingLastPathComponent()
         // Worked out before the change: once the card has moved its old path no longer resolves.
         let others = writes.map(\.url).filter { $0.resolvingSymlinksInPath().standardizedFileURL.path != key }
-        try changes.apply(KasterVault.change(summary, writes: writes, moves: moves,
-                                             folders: FileManager.default.fileExists(atPath: folder.path) ? [] : [folder]))
+        var change = KasterVault.change(summary, writes: writes, moves: moves,
+                                        folders: FileManager.default.fileExists(atPath: folder.path) ? [] : [folder])
+        if let boardUpdate = try BoardFiles.following(moves, in: root) { change.steps.append(boardUpdate) }
+        try changes.apply(change)
         return others
     }
 
@@ -181,8 +183,10 @@ struct CardMutationService {
             return (card, URL(fileURLWithPath: newPath + path.dropFirst(oldPath.count)))
         }
         let writes = KasterVault.linkUpdates(root: root, moves: cards)
-        try changes.apply(KasterVault.change("Move folder “\(folder.lastPathComponent)” to \(KasterVault.relativePath(of: destination, in: root) ?? destination.lastPathComponent)",
-                                             writes: writes, moves: [(from: folder, to: destination)]))
+        var change = KasterVault.change("Move folder “\(folder.lastPathComponent)” to \(KasterVault.relativePath(of: destination, in: root) ?? destination.lastPathComponent)",
+                                             writes: writes, moves: [(from: folder, to: destination)])
+        if let boardUpdate = try BoardFiles.following(cards, in: root) { change.steps.append(boardUpdate) }
+        try changes.apply(change)
         return writes.map { write in
             let path = write.url.resolvingSymlinksInPath().standardizedFileURL.path
             return path.hasPrefix(oldPath + "/") ? URL(fileURLWithPath: newPath + path.dropFirst(oldPath.count)) : write.url

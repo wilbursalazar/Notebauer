@@ -8,7 +8,8 @@ struct CardDocument {
     var portrait: Bool
     var fontSize: Double
     var dotGrid: Bool = false
-    var pageSize: CGSize { portrait ? CGSize(width: 216, height: 360) : CGSize(width: 360, height: 216) }
+    var documentPaper: CGSize?
+    var pageSize: CGSize { documentPaper ?? (portrait ? CGSize(width: 216, height: 360) : CGSize(width: 360, height: 216)) }
 
     func pdf(includeLinks: Bool = false) -> Data? {
         let size = pageSize

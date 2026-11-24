@@ -72,7 +72,7 @@ extension ContentView {
         var unreadable: [String] = []
         for url in urls {
             if let content = try? String(contentsOf: url, encoding: .utf8) {
-                cards.append(KasterTypesetter.prepare(content, cardURL: url, links: false, linkNumbers: library.index.linkNumbers))
+                cards.append(KasterTypesetter.prepare(content, cardURL: url, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles))
             } else { unreadable.append(url.lastPathComponent) }
         }
         guard !cards.isEmpty else { status = "Could not read those cards."; return nil }
@@ -109,8 +109,8 @@ extension ContentView {
     // Printing is Kaster's core loop; cards autosave, so Print is the one prominent action.
     @ViewBuilder var printButton: some View {
         let label = Label("Print", systemImage: "printer.fill").labelStyle(.titleAndIcon)
-        if let palette = AppearancePreference.palette(for: storedAppearance) {
-            Button(action: printCards) { label }.fixedSize().buttonStyle(ThemePrimaryButtonStyle(palette: palette)).help("Print this card (⌘P)")
+        if AppearancePreference.palette(for: storedAppearance) != nil {
+            Button(action: printCards) { label }.fixedSize().buttonStyle(ThemePrimaryButtonStyle(accent: windowAccent)).help("Print this card (⌘P)")
         } else {
             Button(action: printCards) { label }.fixedSize().buttonStyle(.borderedProminent).controlSize(.regular).help("Print this card (⌘P)")
         }
@@ -144,10 +144,11 @@ extension ContentView {
 
     @discardableResult
     func runPrint(_ data: Data, portrait: Bool? = nil) -> Bool {
-        let portrait = portrait ?? self.portrait
-        guard let pdf = PDFDocument(data: data) else { status = "Could not prepare cards."; return false }
+        guard let pdf = PDFDocument(data: data), let page = pdf.page(at: 0) else { status = "Could not prepare cards."; return false }
+        let size = page.bounds(for: .mediaBox).size
+        let portrait = portrait ?? (size.height >= size.width)
         let info = NSPrintInfo.shared.copy() as! NSPrintInfo
-        info.paperSize = NSSize(width: 216, height: 360)
+        info.paperSize = NSSize(width: min(size.width, size.height), height: max(size.width, size.height))
         info.orientation = portrait ? .portrait : .landscape
         info.leftMargin = 0; info.rightMargin = 0; info.topMargin = 0; info.bottomMargin = 0
         info.horizontalPagination = .clip; info.verticalPagination = .clip

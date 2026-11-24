@@ -50,7 +50,7 @@ struct TextFlow: Equatable {
 
 enum TypesetLayout: Equatable {
     case card(portrait: Bool, fontSize: Double, dotGrid: Bool)
-    case document(fontSize: Double)
+    case document(fontSize: Double, paper: CGSize? = nil)
 }
 
 struct TypesetCard: Equatable {
@@ -135,7 +135,7 @@ enum KasterTypesetter {
 
     /// `linkNumbers` (from `LibraryIndex.linkNumbers`) prints each linked card's number after the
     /// link when "Print card numbers after links" is on; nil leaves links as they are.
-    static func prepare(_ text: String, cardURL: URL? = nil, links: Bool, themes: Bool? = nil, linkNumbers: [String: String]? = nil) -> TypesetCard {
+    static func prepare(_ text: String, cardURL: URL? = nil, links: Bool, themes: Bool? = nil, linkNumbers: [String: String]? = nil, linkTitles: [String: String] = [:]) -> TypesetCard {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         let metadata = CardMetadata.parse(normalized)
         var body = stripFrontmatter(normalized)
@@ -144,7 +144,7 @@ enum KasterTypesetter {
         let theme = showTheme ? firstTag(in: normalized) : nil
         if theme != nil { body = CardSyntax.removingFirstTag(from: body) }
         body = body.replacingOccurrences(of: "^\\n+", with: "", options: .regularExpression)
-        body = rewriteWikiLinks(body, links: links, numbers: linkNumbersEnabled ? linkNumbers : nil)
+        body = rewriteWikiLinks(body, links: links, numbers: linkNumbersEnabled ? linkNumbers : nil, titles: linkTitles)
         body = rewriteZoteroLinks(body, links: links)
         body = body.replacingOccurrences(of: "==(?=\\S)([^=\\n]+?)(?<=\\S)==", with: "<mark>$1</mark>", options: .regularExpression)
         var images: [String: URL] = [:]
@@ -197,7 +197,7 @@ enum KasterTypesetter {
     /// Whether "Print card numbers after links" is on (Settings; on unless switched off).
     static var linkNumbersEnabled: Bool { UserDefaults.standard.object(forKey: "kasterLinkNumbers") as? Bool ?? true }
 
-    static func rewriteWikiLinks(_ text: String, links: Bool, numbers: [String: String]? = nil) -> String {
+    static func rewriteWikiLinks(_ text: String, links: Bool, numbers: [String: String]? = nil, titles: [String: String] = [:]) -> String {
         let ns = text as NSString
         var result = ""
         var last = 0
@@ -205,7 +205,7 @@ enum KasterTypesetter {
             result += ns.substring(with: NSRange(location: last, length: link.range.location - last))
             // A link shows the card's name, not its folder path ("Zettel/Idea" → "Idea").
             let target = link.target
-            let escaped = target.label.replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
+            let escaped = target.displayTitle(titles).replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
             if links, let action = CardPreviewLinks.action(for: .wiki(target.destination)) {
                 result += "[\(escaped)](\(action.absoluteString))"
             } else {
@@ -343,8 +343,9 @@ enum KasterTypesetter {
             if dotGrid {
                 background = "place(top + left, dx: 27pt, dy: 27pt, rect(width: 100% - 54pt, height: 100% - 54pt, stroke: none, fill: tiling(size: (12pt, 12pt), place(dx: 2.55pt, dy: 2.55pt, circle(radius: 0.45pt, fill: cmyk(0%, 0%, 0%, 28%))))))"
             }
-        case .document(let fontSize):
-            page = "width: 5.5in, height: auto, margin: (x: 0.45in, y: 0.4in)"
+        case .document(let fontSize, let paper):
+            let dimensions = paper.map { "width: \($0.width)pt, height: \($0.height)pt" } ?? "width: 5.5in, height: auto"
+            page = dimensions + ", margin: (x: 0.45in, y: 0.4in)"
             size = fontSize
         }
         var source = """
@@ -511,8 +512,9 @@ enum KasterTypesetter {
             geometry = portrait ? ["paperwidth=3in", "paperheight=5in"] : ["paperwidth=5in", "paperheight=3in"]
             geometry.append("margin=0.375in")
             fontSize = size
-        case .document(let size):
-            geometry = ["paperwidth=5.5in", "paperheight=8.5in", "margin=0.45in"]
+        case .document(let size, let paper):
+            geometry = paper.map { ["paperwidth=\($0.width)bp", "paperheight=\($0.height)bp"] } ?? ["paperwidth=5.5in", "paperheight=8.5in"]
+            geometry.append("margin=0.45in")
             fontSize = size
         }
         func latexEscape(_ value: String) -> String {
@@ -645,6 +647,7 @@ final class TypesetPreview: ObservableObject {
     struct LinkNumberTable: Equatable {
         let generation: Int
         let table: [String: String]
+        var titles: [String: String] = [:]
         static let none = LinkNumberTable(generation: -1, table: [:])
         static func == (a: Self, b: Self) -> Bool { a.generation == b.generation }
     }
@@ -697,7 +700,7 @@ final class TypesetPreview: ObservableObject {
         let renderStart = Date()
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
             let card = KasterTypesetter.prepare(request.text, cardURL: request.cardURL, links: true, themes: request.themes,
-                                                linkNumbers: request.showLinkNumbers ? request.linkNumbers.table : nil)
+                                                linkNumbers: request.showLinkNumbers ? request.linkNumbers.table : nil, linkTitles: request.linkNumbers.titles)
             // Card and document typeset in parallel.
             var cardResult: Result<Data, TypesetError> = .failure(.failed(""))
             var documentResult: Result<Data, TypesetError>?

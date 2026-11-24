@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 
 // The lineup: System, three light themes and three dark ones.
-precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Charcoal", "Slate", "Midnight"])
+precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Dark Mint", "Slate", "Midnight"])
 precondition(AppearancePreference.lightThemes.allSatisfy { $0.palette?.scheme == .light })
 precondition(AppearancePreference.darkThemes.allSatisfy { $0.palette?.scheme == .dark })
 precondition(Set(AppearancePreference.lightThemes + AppearancePreference.darkThemes + [.system]) == Set(AppearancePreference.allCases))

@@ -2,7 +2,7 @@
 
 **A slip box for your Mac that prints. Write ideas as Markdown cards, link them into a web of thought, and print each one as a typeset 3 × 5-inch index card.**
 
-[**Download Kaster for Mac**](https://github.com/wilbursalazar/Cardify/releases/latest/download/Kaster-Mac.zip) · free and open source · macOS 13 or later
+[**Download Kaster for Mac**](https://github.com/wilbursalazar/Kaster/releases/latest/download/Kaster-Mac.zip) · free and open source · macOS 13 or later
 
 ![Kaster showing the example slip box: the library and its themes, the card list, Zettel 1 in the editor, and its typeset index card with a diagram](docs/images/app-hero.jpg)
 
@@ -26,7 +26,7 @@ flowchart LR
     D -. "review the box" .-> B
 ```
 
-1. **Capture.** Press **⌘N** and type a title. The card saves itself into the folder for its type and keeps autosaving. A half-formed idea goes on a **Quick** card to develop later.
+1. **Capture.** Press **⌘N** and start writing. The first line of text supplies the filename, including when it is plain Markdown prose. The card saves itself into the folder for its type and keeps autosaving. A half-formed idea goes on a **Quick** card to develop later.
 2. **Connect.** Type `[[` to link another card. A new thought gets filed right behind the card it develops: card `1/1` grows a `1/1a`, and a separate train of thought starts at `2`. Backlinks show what points here.
 3. **Typeset.** The preview pane shows the card as it will print, with headings, math, tables, plots and diagrams set by [Typst](https://typst.app), which is bundled in the app.
 4. **Print.** Print one card, a whole branch in order, a folder, or every card that changed since your last print. Then file them in the box.
@@ -77,7 +77,7 @@ Kaster has four kinds of card. Each lives in its own folder, and you switch a ca
 | Type | What it's for | Saved as |
 | --- | --- | --- |
 | **Research** | What a source says, as a quotation or paraphrase, and your response, with `Source: [[Bibliography card]], p. 42`. | `Research/Title.md` |
-| **Zettel** | One permanent idea, with a permanent address such as `21/1a`. | `Zettel/21-1a-Title.md` |
+| **Zettel** | One permanent idea, with a permanent address such as `21/1a`. | `Zettel/Title.md` |
 | **Quick** | Just a title: capture now, develop later, then promote it to a Zettel or Research card. | `Quick/Title.md` |
 | **Bibliography** | One card per source: title, author, year. It shows which Research cards cite it. | `Bibliography/Title.md` |
 
@@ -98,17 +98,20 @@ Kaster has four kinds of card. Each lives in its own folder, and you switch a ca
 
 ### Math, plots and diagrams
 
+Choose **Card → Insert or Edit Diagram** for a flowchart, timeline, Cartesian plane, or Venn diagram. Fill in the fields and preview the printed result. Place the cursor in an existing diagram block to reopen its fields.
+
 See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or LaTeX math, Physica's physics notation, and `typst` code blocks drawn with CeTZ, CeTZ-Plot and Fletcher.
 
 ### Connect
 
 - Type `[[` to link a card, and ⌘-click a link to open it. ⌘-click a link to a card that doesn't exist yet and Kaster creates it as a Quick card.
-- **Changing a title renames the file** and updates every link to it across your notes.
+- **Edit a heading** to change the title shown by ordinary links in Live mode and on printed cards. Explicit aliases keep their wording. Use **Rename File…** in the sidebar to rename the Markdown file.
 - **Backlinks and Info** in the inspector show what links here, what this card links to, and the card's details.
 - **Open Beside** puts a second card next to the first, with both editable.
-- **Graph** shows how your cards connect, in a separate window.
+- **Card → Numbered Tree** shows the branches of your slip box. Expand branches or filter by theme. On a numbered card, Control + Up opens its parent, Down its first child, and Left or Right the adjacent sibling. The Card menu lists the same actions if macOS uses those shortcuts.
+- **Card → Named Boards** lets you arrange full card previews into an independent reading order for each project. Drag to insert before a card or drop at the end. Freeform positions are saved separately. **Commit Order** previews the row-by-row reading order before applying it. Boards are stored with the vault in `.kaster-boards.json`.
 - **Index cards** are entry points into a subject and can point to cards anywhere in the box.
-- **Zotero:** add a source from your local Zotero library, from the toolbar or the selection bar.
+- **Zotero** inserts either a footnote or a linked Source line, using the format selected in Settings → General. Both appear in the card’s Sources and the vault bibliography.
 
 ![A Research card in Kaster: a quotation and its linked source in the editor, the themes in the library, and the typeset card in the preview](docs/images/app-research.jpg)
 
@@ -127,6 +130,7 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 - **Card numbers after links:** a link to a numbered card prints its number after the link text, as in "Fixed addresses (1/1)", in a lighter black. The number is read from the linked card, so renumbering updates every printed link.
 - **Black only** (the default) prints text, tables, rules and addresses in pure black ink, plots in black and grays with dashed lines, and images in grayscale; no color ink is ever used. **Color** adds purple links, colored plots and color images.
 - **Batch printing:** selected cards (⌘-click), the current list, a whole folder, a Zettel and its entire branch in order, or every card changed since your last print (the **Unprinted** list).
+- **Card preview and output** in Settings → General selects an index card or document. In Document mode, Print and Save PDF use your default printer’s paper size for the open Markdown card. Batch printing uses index cards.
 - **Save PDF** saves `Card.pdf` next to `Card.md`. Long cards continue onto more cards automatically.
 
 ## Who it's for
@@ -140,7 +144,7 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 
 ## Download and install
 
-1. [Download Kaster-Mac.zip](https://github.com/wilbursalazar/Cardify/releases/latest/download/Kaster-Mac.zip) (always the latest release; earlier versions are on the [Releases page](https://github.com/wilbursalazar/Cardify/releases)) and unzip it.
+1. [Download Kaster-Mac.zip](https://github.com/wilbursalazar/Kaster/releases/latest/download/Kaster-Mac.zip) (always the latest release; earlier versions are on the [Releases page](https://github.com/wilbursalazar/Kaster/releases)) and unzip it.
 2. Move **Kaster.app** to Applications and open it. The first time, Kaster creates your slip box at `~/Documents/Kaster`. To use another folder, such as an Obsidian vault, choose **File → Choose Notes Folder…**.
 3. If macOS says Kaster can't be checked for malicious software, Control-click **Kaster.app** and choose **Open**, or open **System Settings → Privacy & Security** and click **Open Anyway**. You only need to do this once.
 
@@ -148,7 +152,7 @@ Kaster needs **macOS 13 or later**. The app is ad-hoc signed and **not notarized
 
 ## Appearance
 
-Six appearances: System, Light, Dark, Charcoal, Slate and **Midnight**, a high-contrast dark theme (shown above). Settings also has a dot grid for printed cards, the typesetting engine (Typst, or LaTeX through your own Pandoc and TeX installation), Themes, and the folders for artifacts such as habit trackers, to-do lists and debate maps.
+Choose System, Porcelain, Sage, Dawn, Dark Mint, Slate or Midnight. Pick the main accent in Settings → General and individual Habit, To Do and Debate accents in Settings → Workspaces. Settings also has a dot grid for printed cards, the typesetting engine (Typst, or LaTeX through your own Pandoc and TeX installation), Themes, and the folders for artifacts such as habit trackers, to-do lists and debate maps.
 
 ## Clip research from the web
 

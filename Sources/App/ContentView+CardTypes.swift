@@ -198,6 +198,13 @@ extension ContentView {
     func insertFootnoteCitation(_ pick: ZoteroPick) {
         let label = ZoteroFootnote.nextLabel(in: text)
         let citation = ZoteroFootnote.citation(pick.source, page: pick.location)
+        if UserDefaults.standard.bool(forKey: "kasterSourceLine") {
+            let newline = MarkdownSource.lines(in: text).newline
+            let suffix = (text.hasSuffix(newline) ? newline : newline + newline) + "Source: " + citation + newline
+            applyFootnoteEdits([(NSRange(location: (text as NSString).length, length: 0), suffix)])
+            status = "Source added."
+            return
+        }
         guard let view = editor.view, view.string == text else {
             text = ZoteroFootnote.inserting(pick.source, page: pick.location, into: text, at: (text as NSString).length).text
             status = "Footnote \(label) added."; return

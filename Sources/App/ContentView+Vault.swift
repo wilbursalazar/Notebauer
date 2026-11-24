@@ -37,10 +37,10 @@ extension ContentView {
             let id = LuhmannIDs.nextTopLevel(existing: existing)
             if let updated = NoteEditing.addID(id, to: draft) { draft = updated }
             text = draft
-            status = "New Zettel \(id). Type a title; it saves itself."
+            status = "New Zettel \(id). Start writing to save it."
         } else {
             text = draft
-            status = "New \(mode.title) card. Type a title; it saves itself."
+            status = "New \(mode.title) card. Start writing to save it."
         }
         newDraftBaselines["markdown"] = Data(text.utf8)
         placeCursorAfterTitleMarker()
@@ -119,7 +119,7 @@ extension ContentView {
                 alert.addButton(withTitle: "Move"); alert.addButton(withTitle: "Cancel")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
             }
-            autosaveTask?.cancel(); renameTask?.cancel()
+            autosaveTask?.cancel()
             let updatedFiles = try cardChanges.relocate(oldURL, text: newText, to: target, root: root, summary: "Make “\(title)” a \(mode.title) card")
             adoptMovedCurrentCard(from: oldURL, to: target, content: newText)
             reloadOpenCards(updatedFiles)

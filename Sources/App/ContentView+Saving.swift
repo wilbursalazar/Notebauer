@@ -49,13 +49,19 @@ extension ContentView {
         cardMode == "habits" ? HabitTracker().markdown : cardMode == "todos" ? TodoList().markdown : cardMode == "outline" ? OutlineDocument().markdown : ""
     }
     func flushExistingDraft(automatic: Bool = false) -> Bool {
-        guard fileURL != nil else { return true }
+        guard fileURL != nil else {
+            guard cardMode == "markdown", autoTarget(prompting: false) != nil else { return true }
+            return saveMarkdown(automatic: automatic)
+        }
         guard Data(currentDraftContents().utf8) != Data((currentDraftSnapshot() ?? currentDraftInitial()).utf8) else { return true }
         return automatic ? saveMarkdown(automatic: true) : saveMarkdown()
     }
     // When opening a different card type, both drafts can be unsaved. EditorDrafts asks
     // once and applies the same Save/Discard/Cancel choice to both.
     func confirmReplaceDrafts(_ modes: [String], hidden: Bool = false, discarded: inout [String]) -> Bool {
+        if modes.contains(cardMode), fileURL == nil, cardMode == "markdown", autoTarget(prompting: false) != nil {
+            guard saveMarkdown(automatic: true) else { return false }
+        }
         guard let chosen = drafts.confirmReplacing(modes, hidden: hidden) else { discarded = []; return false }
         discarded = chosen
         return true
@@ -272,7 +278,6 @@ extension ContentView {
         case .unchanged(let url, let data):
             fileURL = url; diskSnapshots[mode] = data
             status = automatic ? "Changes saved." : "Saved \(url.lastPathComponent)."
-            scheduleTitleRename()
             return true
         case .saved(let url, let data, let content, _):
             fileURL = url; diskSnapshots[mode] = data; newDraftBaselines.removeValue(forKey: mode)
@@ -287,7 +292,6 @@ extension ContentView {
             if currentURL == nil { sidebarRefreshToken = UUID() } else { library.refresh(files: [url], folder: libraryFolder) }
             status = automatic ? (currentURL == nil ? "Saved as \(url.lastPathComponent)." : "Changes saved.") : "Saved \(url.lastPathComponent)."
             if currentURL == nil && mode == "markdown" { lastMode = kasterMode.rawValue }
-            scheduleTitleRename()
             return true
         }
     }
@@ -311,6 +315,7 @@ extension ContentView {
         let debate = cardMode == "markdown" ? DebateNotes.parse(text) : nil
         let useIDInFilename = idMode != .titleOnly || debate?.role == .aff || debate?.role == .def || debate?.primary != nil
         switch cardMode {
+        case "markdown" where !showDebate: return (NoteEditing.firstLine(in: text).flatMap { KasterVault.filename(mode: .quick, id: nil, title: $0) }) ?? "Untitled.md"
         case "markdown": return NoteEditing.filename(id: useIDInFilename ? CardMetadata.parse(text).id : nil, title: NoteEditing.title(in: text))
         case "todos": return NoteEditing.filename(id: nil, title: todo.title)
         case "outline": return NoteEditing.filename(id: CardMetadata.parse(outline.markdown).id, title: outline.title)
@@ -325,7 +330,7 @@ extension ContentView {
         autosaveTask?.cancel()
         let mode = cardMode
         guard let target = fileURL else {
-            // New cards save themselves into their folder as soon as they have a title.
+            // Save a new card once it contains authored text.
             guard autoTarget(prompting: false) != nil else { return }
             let snapshot = currentDraftContents()
             autosaveTask = Task { @MainActor in

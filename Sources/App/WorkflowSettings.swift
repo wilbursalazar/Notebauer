@@ -42,6 +42,11 @@ struct WorkflowSettings: View {
             TabView {
                 general.tabItem { Label("General", systemImage: "gearshape") }
                 cards.tabItem { Label("Cards", systemImage: "rectangle.stack") }
+                Form {
+                    AccentColorSetting("Habit accent", workspace: "habits")
+                    AccentColorSetting("To Do accent", workspace: "todos")
+                    AccentColorSetting("Debate accent", workspace: "debate")
+                }.tabItem { Label("Workspaces", systemImage: "square.grid.2x2") }
                 folders.tabItem { Label("Folders", systemImage: "folder") }
             }
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
@@ -51,11 +56,19 @@ struct WorkflowSettings: View {
 
     // MARK: Tabs
 
+    @AppStorage("kasterPreviewStyle") private var previewStyle = PreviewStyle.card.rawValue
+    @AppStorage("kasterSourceLine") private var sourceLine = false
+
     private var general: some View {
         Form {
             Section("Appearance") {
                 AppearanceSettings()
                 AccentColorSetting()
+                Picker("Card preview and output", selection: $previewStyle) {
+                    Text("Index Card").tag("card")
+                    Text("Document").tag("document")
+                }
+                .help("Document prints or exports the open Markdown card using your printer’s paper size. Card stacks still print on index cards.")
                 Toggle("Dot grid on cards", isOn: $dotGrid)
                     .help("Show a light dot grid in the preview and on printed cards.")
                 Picker("Editor text size", selection: $editorScale) {
@@ -73,6 +86,10 @@ struct WorkflowSettings: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Zotero") {
+                Picker("Insert citations as", selection: $sourceLine) {
+                    Text("Footnote").tag(false)
+                    Text("Source line").tag(true)
+                }
                 let styles = ZoteroStyle.installed()
                 Picker("Citation style", selection: Binding(get: { ZoteroStyle.current(stored: zoteroStyle, installed: styles) }, set: { zoteroStyle = $0 })) {
                     ForEach(styles) { style in Text(style.title).tag(style.id) }
