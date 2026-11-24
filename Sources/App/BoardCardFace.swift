@@ -1,35 +1,11 @@
 import SwiftUI
 import PDFKit
 
-private struct BoardRefresh: Equatable {
-    let generation: Int
-    let settings: BoardPrintSettings
-}
-
-struct BoardPageInput: Equatable {
-    let source: String
-    let card: TypesetCard
-    let settings: BoardPrintSettings
-
-    func canReuse(_ previous: Self?) -> Bool {
-        // Linked image files can change independently of the Markdown.
-        card.images.isEmpty && self == previous
-    }
-}
-
-private actor BoardRenderer {
-    static let shared = BoardRenderer()
-    func render(_ card: LibraryCard, settings: BoardPrintSettings, index: LibraryIndex,
-                previous: BoardPageInput?) -> (BoardPageInput, Data)? {
-        guard !Task.isCancelled else { return nil }
-        let prepared = KasterTypesetter.prepare(card.content, cardURL: card.url, links: false, themes: settings.themes,
-                                                linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
-        let input = BoardPageInput(source: card.content, card: prepared, settings: settings)
-        guard !input.canReuse(previous), !Task.isCancelled else { return nil }
-        let portrait = settings.isPortrait(card)
-        if case .success(let data) = KasterTypesetter.render([prepared], layout: .card(portrait: portrait, fontSize: settings.size, dotGrid: settings.dots), engine: settings.engine, color: settings.color) { return (input, data) }
-        return CardDocument(text: card.content, portrait: portrait, fontSize: settings.size, dotGrid: settings.dots).pdf().map { (input, $0) }
-    }
+/// Counts for the board benchmark (KASTER_BOARD_BENCH); cheap enough to keep in normal use.
+enum BoardStats {
+    static var renders = 0
+    static var prepares = 0
+    static var lastRender = Date.distantPast
 }
 
 struct BoardPrintSettings: Equatable {
@@ -46,26 +22,36 @@ struct BoardPrintSettings: Equatable {
 
 struct BoardCardFace: View {
     let card: LibraryCard
-    let index: LibraryIndex
-    let generation: Int
+    @ObservedObject var images: BoardImages
     let settings: BoardPrintSettings
     let scale: CGFloat
-    @State private var rendered: BoardPageInput?
     @State private var pdf: PDFDocument?
     @State private var page = 0
     @State private var pageImage: NSImage?
+    @State private var showing: String?
 
     var body: some View {
         let portrait = settings.isPortrait(card)
         let width = (portrait ? 216 : 360) * scale
+        let drawn = images.shown[card.path]
         VStack(alignment: .leading, spacing: 0) {
-            Text(card.title).font(.system(size: 16 * scale, weight: .semibold)).lineLimit(2)
-                .padding(.horizontal, 9).padding(.vertical, 5)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(card.title).font(.system(size: 16 * scale, weight: .semibold)).lineLimit(2)
+                Spacer(minLength: 0)
+                if images.stale.contains(card.path) {
+                    Text(images.drawing.contains(card.path) ? "Updating" : "Changed")
+                        .font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 6).padding(.vertical, 2).background(Color.orange, in: Capsule())
+                        .help("This card changed since it was drawn. It redraws when you pause typing, or press Refresh (⌘R).")
+                }
+            }.padding(.horizontal, 9).padding(.vertical, 5)
             Divider()
             Group {
                 if let pageImage {
                     Image(nsImage: pageImage).resizable().scaledToFit()
-                } else { Color.white }
+                } else {
+                    ZStack { Color.white; if images.drawing.contains(card.path) { ProgressView().controlSize(.small) } }
+                }
             }.frame(width: width, height: (portrait ? 360 : 216) * scale)
             if let pdf, pdf.pageCount > 1 {
                 HStack {
@@ -75,13 +61,18 @@ struct BoardCardFace: View {
                 }.buttonStyle(.plain).padding(4)
             }
         }.frame(width: width, alignment: .leading).foregroundStyle(.black).background(Color.white)
-        .task(id: BoardRefresh(generation: generation, settings: settings)) {
-            guard let (input, data) = await BoardRenderer.shared.render(card, settings: settings, index: index, previous: rendered),
-                  !Task.isCancelled, let document = PDFDocument(data: data) else { return }
-            rendered = input
-            pdf = document
-            display(min(page, max(0, document.pageCount - 1)), in: document)
-        }
+        .onAppear { images.need(card); show(drawn) }
+        .onDisappear { images.gone(card.path) }
+        .onChange(of: card.content) { _ in images.need(card) }
+        .onChange(of: drawn?.key) { _ in show(images.shown[card.path]) }
+    }
+
+    /// Shows a new drawing (PDF parsing happens only when the drawing itself changes).
+    private func show(_ drawing: BoardImages.Drawing?) {
+        guard let drawing, drawing.key != showing, let document = PDFDocument(data: drawing.data) else { return }
+        showing = drawing.key
+        pdf = document
+        display(min(page, max(0, document.pageCount - 1)), in: document)
     }
 
     private func display(_ number: Int, in document: PDFDocument?) {

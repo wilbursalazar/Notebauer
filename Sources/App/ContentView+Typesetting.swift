@@ -37,6 +37,20 @@ extension ContentView {
         NSApp.activate(ignoringOtherApps: true)
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
+            // KASTER_BOARD_BENCH: open the board window first, time how long its cards take to
+            // appear, then count board renders while typing and in the seconds after.
+            let boardBench = ProcessInfo.processInfo.environment["KASTER_BOARD_BENCH"] != nil
+            var boardLines: [String] = []
+            if boardBench {
+                let opened = Date()
+                boardWindowRequest = UUID()
+                while Date().timeIntervalSince(opened) < 120 {
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                    if BoardStats.renders > 0 && Date().timeIntervalSince(BoardStats.lastRender) > 3 { break }
+                }
+                boardLines.append(String(format: "board filled: %.1f s, %d card renders, %d prepares", BoardStats.lastRender.timeIntervalSince(opened), BoardStats.renders, BoardStats.prepares))
+            }
+            let rendersBefore = BoardStats.renders, preparesBefore = BoardStats.prepares
             _ = loadFile(URL(fileURLWithPath: path))
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             if let view = editor.view { view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0)) }
@@ -51,11 +65,18 @@ extension ContentView {
                 try? await Task.sleep(nanoseconds: 120_000_000)
             }
             typist.stop()
+            if boardBench { boardLines.append("board while typing: \(BoardStats.renders - rendersBefore) card renders, \(BoardStats.prepares - preparesBefore) prepares") }
             // The preview waits for a pause in typing: time it from the last keystroke.
             let lastKey = Date().addingTimeInterval(-0.12), generation = typeset.generation
             while typeset.generation == generation && Date().timeIntervalSince(lastKey) < 5 { try? await Task.sleep(nanoseconds: 2_000_000) }
             typist.previews.append(Date().timeIntervalSince(lastKey) * 1000)
             try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if boardBench {
+                let after = BoardStats.renders
+                try? await Task.sleep(nanoseconds: 9_000_000_000)
+                boardLines.append("board in the 9 s after typing: \(BoardStats.renders - after) card renders")
+            }
+            typist.extra = boardLines
             typist.report(TypesetPreview.benchmark)
             NSApp.terminate(nil)
         }

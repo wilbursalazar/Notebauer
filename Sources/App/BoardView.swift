@@ -21,6 +21,8 @@ struct BoardView: View {
     @State private var error = ""
     @State private var dragging: UUID?
     @State private var offset = CGSize.zero
+    /// Card drawings: kept, refreshed when typing pauses, or with Refresh (⌘R). See BoardImages.
+    @StateObject private var images = BoardImages()
 
     private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Pile"; var id: Self { self } }
     private var inPane: Bool { embedded || expand != nil }
@@ -59,6 +61,11 @@ struct BoardView: View {
                         Label(folder, systemImage: "folder").lineLimit(1).help("Cards in this folder and its subfolders appear automatically")
                     } else { Button("Add / Remove…") { adding = true }.popover(isPresented: $adding) { cardPicker } }
                     Spacer(minLength: 0)
+                    Button { images.refreshNow() } label: {
+                        Label(images.stale.isEmpty ? "Refresh" : "Refresh (\(images.stale.count))", systemImage: "arrow.clockwise")
+                    }
+                    .keyboardShortcut("r", modifiers: .command)
+                    .help(images.stale.isEmpty ? "Cards are up to date (⌘R)" : "Redraw the \(images.stale.count) changed card\(images.stale.count == 1 ? "" : "s") now (⌘R)")
                     Button { adjustZoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out (⌘−)")
                     Button(EditorTextScale.label(zoom)) { adjustZoom(0) }.buttonStyle(.plain).help("Actual size (⌘0)")
                     Button { adjustZoom(1) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in (⌘+)")
@@ -81,8 +88,13 @@ struct BoardView: View {
             library.watch(folder: root.path)
             if !library.loading && library.loadedFolder != root.resolvingSymlinksInPath().standardizedFileURL.path { library.scan(folder: root.path) }
             load()
+            images.update(index: library.index, settings: settings)
+            images.appear()
         }
-        .onChange(of: library.generation) { _ in load() }
+        .onDisappear { images.disappear() }
+        // A save doesn't redraw the board: changed cards are marked and redrawn when typing pauses.
+        .onChange(of: library.generation) { _ in load(); images.update(index: library.index, settings: settings) }
+        .onChange(of: settings) { _ in images.update(index: library.index, settings: settings) }
         .onChange(of: selection) { _ in selectedPin = nil; dragging = nil; tree = false; load() }
         .sheet(item: $naming) { kind in
             VStack(alignment: .leading) {
@@ -155,7 +167,7 @@ struct BoardView: View {
     @ViewBuilder private func face(_ pin: BoardPin, on b: NamedBoard) -> some View {
         Group {
             if let card = pin.card(in: library.index) {
-                BoardCardFace(card: card, index: library.index, generation: library.generation, settings: settings, scale: scale)
+                BoardCardFace(card: card, images: images, settings: settings, scale: scale)
                     .onTapGesture(count: 2) { openCard(card.url) }
             } else { Text("Missing card · " + pin.path).frame(width: 225 * scale, height: 110 * scale).background(.regularMaterial) }
         }
@@ -287,7 +299,8 @@ struct BoardView: View {
     }
     private func load() {
         do {
-            boards = try BoardFiles.read(BoardFiles.url(root))
+            let read = try BoardFiles.read(BoardFiles.url(root))
+            if read != boards { boards = read }
             if !boards.contains(where: { $0.id == selection }) { selection = boards.first?.id }
             guard !library.loading, library.loadedFolder == root.resolvingSymlinksInPath().standardizedFileURL.path,
                   let i = boards.firstIndex(where: { $0.id == selection && $0.sourceFolder != nil }) else { return }

@@ -106,6 +106,7 @@ final class TypingBenchmark {
     /// how long the app stays busy because of one keystroke (what makes typing feel slow).
     var settled: [Double] = []
     var activity: NSObjectProtocol?
+    var extra: [String] = []
     private var pending: Date?
     private var busySince: Date?
     private var busy: TimeInterval = 0
@@ -148,7 +149,7 @@ final class TypingBenchmark {
                      String(format: "main thread busy while typing: %.0f%% of %.1f s", span > 0 ? busy / span * 100 : 0, span),
                      "keystroke→render starts: " + summary(typeset?.requested ?? []),
                      "render (Typst): " + summary(typeset?.rendered ?? []),
-                     "last keystroke→preview updated: " + summary(previews)]
+                     "last keystroke→preview updated: " + summary(previews)] + extra
         FileHandle.standardError.write(Data(lines.map { "KASTER_BENCH " + $0 + "\n" }.joined().utf8))
     }
 }

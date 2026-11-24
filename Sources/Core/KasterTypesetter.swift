@@ -455,7 +455,12 @@ enum KasterTypesetter {
 
     /// Redraws a PDF through macOS's Gray Tone filter (vector, not rasterized), then copies the
     /// link annotations back so preview links stay clickable. Nil if the filter isn't available.
+    /// Quartz filters aren't safe to use from two threads at once (CoreGraphics asserts and the app
+    /// aborts), and previews and board cards render in parallel; filter one PDF at a time.
+    private static let grayToneLock = NSLock()
+
     static func grayscalePDF(_ data: Data) -> Data? {
+        grayToneLock.lock(); defer { grayToneLock.unlock() }
         guard let filter = QuartzFilter(url: URL(fileURLWithPath: "/System/Library/Filters/Gray Tone.qfilter")),
               let provider = CGDataProvider(data: data as CFData), let source = CGPDFDocument(provider), source.numberOfPages > 0 else { return nil }
         let output = NSMutableData()
@@ -670,6 +675,9 @@ final class TypesetPreview: ObservableObject {
     private var lastRequest: Request?
     private var queued: Request?
     private var inFlight = false
+    /// Editor previews rendering right now (any window). Board cards wait while this is above zero.
+    /// Only changed on the main thread.
+    nonisolated(unsafe) private(set) static var activeRenders = 0
     private var latexDelay: DispatchWorkItem?
 
     /// Pages in the current preview, counted once per render rather than on every view update.
@@ -720,6 +728,7 @@ final class TypesetPreview: ObservableObject {
         guard !inFlight, let request = queued else { return }
         queued = nil
         inFlight = true
+        Self.activeRenders += 1
         busy = true
         let renderStart = Date()
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
@@ -741,6 +750,7 @@ final class TypesetPreview: ObservableObject {
             let rendered = Date().timeIntervalSince(renderStart) * 1000
             DispatchQueue.main.async {
                 Self.benchmark?.rendered.append(rendered)
+                Self.activeRenders -= 1
                 guard let self else { return }
                 self.inFlight = false
                 // Results are applied in order, so the preview never steps backwards.

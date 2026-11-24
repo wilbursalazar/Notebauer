@@ -12,6 +12,7 @@ struct WorkflowSettings: View {
     @State private var snapshotMessage = ""
     @AppStorage(KasterMode.newCardTypeKey) private var newCardType = ""
     @AppStorage("dotGrid") private var dotGrid = false
+    @AppStorage(BoardImages.delayKey) private var boardRefreshDelay = 5.0
     @AppStorage(TextFlow.justifyKey) private var justify = true
     @AppStorage(TextFlow.hyphenateKey) private var hyphenate = false
     @AppStorage(EditorTextScale.key) private var editorScale = 1.0
@@ -140,6 +141,17 @@ struct WorkflowSettings: View {
             Section("Links") {
                 Toggle("Print card numbers after links", isOn: $linkNumbersOn)
                 Text("A link to a numbered card prints its number after the link text, as in “Fixed addresses (1/1)”. The number is read from the linked card, so renumbering updates every link.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Boards") {
+                Picker("Redraw changed cards", selection: $boardRefreshDelay) {
+                    Text("After 3 seconds without typing").tag(3.0)
+                    Text("After 5 seconds without typing").tag(5.0)
+                    Text("After 10 seconds without typing").tag(10.0)
+                    Text("After 30 seconds without typing").tag(30.0)
+                    Text("Only when I press Refresh").tag(0.0)
+                }
+                Text("Boards keep each card's drawing. A card you edit is marked Changed and redrawn once you pause typing, so the board never slows writing down. Refresh (⌘R) redraws changed cards at once.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Themes") {

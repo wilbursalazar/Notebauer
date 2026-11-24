@@ -1196,6 +1196,7 @@ private struct MarkdownTextView: NSViewRepresentable {
             }
             parent.text = view.string
             parent.onEdit?()
+            NotificationCenter.default.post(name: .kasterDidType, object: nil)
             DispatchQueue.main.async { [weak self, weak view] in if let view { self?.parent.completion.refresh(in: view); self?.updateToolbar(view) } }
         }
         func textViewDidChangeSelection(_ notification: Notification) {
