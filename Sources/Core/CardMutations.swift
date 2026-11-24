@@ -121,7 +121,7 @@ struct CardMutationService {
         let title = entered.trimmingCharacters(in: .whitespacesAndNewlines)
         let root = prepared.snapshot.root
         guard let filename = KasterVault.retitledFilename(for: url, root: root, text: original, title: title) else {
-            throw SidebarFileActions.ActionError.invalidName
+            throw SidebarFileActions.ActionError.invalidTitle
         }
         let newText = NoteEditing.setTitle(title, in: original)
         let others = try validate(prepared)

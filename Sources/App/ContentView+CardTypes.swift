@@ -79,19 +79,19 @@ extension ContentView {
 
     var promoteMenu: some View {
         Menu {
-            Button { relocateCurrentCard(to: .zettel, parentID: nil) } label: { Label("Promote to Zettel (new top-level)", systemImage: "number") }
+            Button { promote(to: .zettel, parentID: nil) } label: { Label("Promote to Zettel (new top-level)", systemImage: "number") }
             let zettels = library.index.zettels
             if !zettels.isEmpty {
                 Menu("Promote to Zettel, Branching From…") {
                     ForEach(zettels.prefix(200)) { card in
-                        Button("\(card.cardID ?? "") \(card.title)") { relocateCurrentCard(to: .zettel, parentID: card.cardID) }
+                        Button("\(card.cardID ?? "") \(card.title)") { promote(to: .zettel, parentID: card.cardID) }
                     }
                 }
             }
-            Button { relocateCurrentCard(to: .research, parentID: nil) } label: { Label("Promote to Research", systemImage: "books.vertical") }
+            Button { promote(to: .research, parentID: nil) } label: { Label("Promote to Research", systemImage: "books.vertical") }
         } label: { Label("Promote", systemImage: "arrow.up.forward.circle") }
-            .menuStyle(.borderlessButton).fixedSize().disabled(fileURL == nil)
-            .help(fileURL == nil ? "Type a title first — the card saves itself, then it can be promoted" : "Turn this Quick card into a Zettel or Research card")
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("Turn this Quick card into a Zettel or Research card")
     }
 
     /// One chip per footnote source, under the card-type row: on Research cards always, and on

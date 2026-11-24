@@ -188,6 +188,23 @@ final class FakePrompts: CardActionPrompts {
         precondition(String(decoding: data(linker)!, as: UTF8.self).contains("[[Goal]] and [[Goal#Part|the part]]"))
         precondition(KeywordRegister.entries(in: String(decoding: data(register)!, as: UTF8.self)).first?.links == ["Goal"], "Register links follow renames")
 
+        // A link's alias is kept: [[Old|my words]] becomes [[New|my words]], [[Old]] becomes [[New]].
+        let aliased = root.appendingPathComponent("Aliased.md")
+        let quickCard = root.appendingPathComponent("test.md")
+        try Data("#replacement\n\n# test\n".utf8).write(to: quickCard)
+        try Data("# Aliased\n\n[[test|the first draft]], [[test]] and [[test#Part]].\n".utf8).write(to: aliased)
+        prompts = FakePrompts(); prompts.title = "Replacement theory"
+        let renamedQuick = try service(linking, prompts).rename(quickCard)!
+        precondition(renamedQuick.to.lastPathComponent == "Replacement theory.md" && data(renamedQuick.to) == Data("#replacement\n\n# Replacement theory\n".utf8))
+        precondition(String(decoding: data(aliased)!, as: UTF8.self) == "# Aliased\n\n[[Replacement theory|the first draft]], [[Replacement theory]] and [[Replacement theory#Part]].\n",
+                     String(decoding: data(aliased)!, as: UTF8.self))
+
+        // A title with nothing usable in it says so plainly, and changes nothing.
+        prompts = FakePrompts(); prompts.title = " #/: "
+        do { _ = try service(linking, prompts).rename(renamedQuick.to); preconditionFailure("an unusable title must not rename") }
+        catch let error as SidebarFileActions.ActionError { precondition(error == .invalidTitle, "\(error)") }
+        precondition(data(renamedQuick.to) != nil)
+
         // A rename that fails partway changes nothing and says so (no silent half-renames).
         final class FailingSecondWrite: VaultFileOperations {
             let real = RealFileOperations(); var writes = 0

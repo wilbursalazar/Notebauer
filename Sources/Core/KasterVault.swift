@@ -44,6 +44,38 @@ enum KasterMode: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The card with the parts of this type's template it lacks added at the end: "## "
+    /// sections with what follows them (Research's Quotation and Response, a Zettel's Related
+    /// cards) and "Field: " lines (a Bibliography card's Author and Year). Used when a card
+    /// changes type. Nothing already in the card is changed, moved or removed.
+    func addingMissingSections(to text: String) -> String {
+        let newline = text.contains("\r\n") ? "\r\n" : "\n"
+        let existing = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+        var fields: [String] = [], sections: [[String]] = []
+        for line in template.components(separatedBy: "\n").dropFirst() {
+            if line.hasPrefix("## ") { sections.append([line]) }
+            else if !sections.isEmpty { sections[sections.count - 1].append(line) }
+            else if let colon = line.firstIndex(of: ":"), colon != line.startIndex { fields.append(line) }
+        }
+        let missingFields = fields.filter { field in
+            let key = field[..<field.firstIndex(of: ":")!].lowercased() + ":"
+            return !existing.contains { $0.hasPrefix(key) }
+        }
+        let missingSections = sections.filter { !existing.contains($0[0].trimmingCharacters(in: .whitespaces).lowercased()) }
+        guard !missingFields.isEmpty || !missingSections.isEmpty else { return text }
+        var blocks: [String] = []
+        if !missingFields.isEmpty { blocks.append(missingFields.joined(separator: newline)) }
+        for section in missingSections {
+            var lines = section
+            while lines.count > 1 && lines.last!.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
+            blocks.append(lines.joined(separator: newline))
+        }
+        var result = text
+        // "\r\n" is one Character in Swift, so check isNewline rather than hasSuffix("\n").
+        while let last = result.last, last.isNewline || last == " " { result.removeLast() }
+        return result + newline + newline + blocks.joined(separator: newline + newline) + newline
+    }
+
     /// The types a new card can be. Bibliography is kept only so existing Bibliography/ cards still
     /// open; sources are footnotes now, gathered in the sidebar's Bibliography view.
     static let creatable: [KasterMode] = [.research, .zettel, .quick]

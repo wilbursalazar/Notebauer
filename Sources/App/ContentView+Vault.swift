@@ -44,7 +44,8 @@ extension ContentView {
         placeCursorAfterTitleMarker()
     }
 
-    /// Picking a type for the current card. Drafts just switch; saved cards move (with confirmation).
+    /// Picking a type for the current card. Saved cards move (with confirmation). A draft not yet
+    /// saved takes the new type's sections and saves itself into that type's folder.
     func changeMode(_ mode: KasterMode) {
         guard mode != kasterMode else { return }
         if fileURL == nil {
@@ -56,21 +57,42 @@ extension ContentView {
                 return
             }
             kasterMode = mode; lastMode = mode.rawValue; storedIDMode = mode.idMode.rawValue
-            if mode == .zettel, CardMetadata.parse(text).id == nil {
+            var draft = mode.addingMissingSections(to: text)
+            if mode == .zettel, CardMetadata.parse(draft).id == nil {
                 let existing = knownIDs(for: nil)
-                if let updated = NoteEditing.addID(LuhmannIDs.nextTopLevel(existing: existing), to: text) { text = updated }
+                if let updated = NoteEditing.addID(LuhmannIDs.nextTopLevel(existing: existing), to: draft) { draft = updated }
+            }
+            if draft != text { text = draft }
+            if NoteEditing.title(in: text).trimmingCharacters(in: .whitespaces).isEmpty {
+                status = "Now a \(mode.title) draft. Give it a title (“# …”) and it saves itself into \(mode.folder)."
+            } else {
+                status = "Now a \(mode.title) card; saving it into \(mode.folder)."
+                scheduleAutosave()
             }
             return
         }
         relocateCurrentCard(to: mode, parentID: nil)
     }
 
+    /// Promote from a Quick card. A saved card moves (with its links); a draft not yet saved
+    /// changes type in place and saves itself. `parentID` files a new Zettel as its branch.
+    func promote(to mode: KasterMode, parentID: String?) {
+        if fileURL != nil { relocateCurrentCard(to: mode, parentID: parentID); return }
+        if mode == .zettel, let parentID, CardMetadata.parse(text).id == nil {
+            guard let id = try? LuhmannIDs.branch(of: parentID, existing: knownIDs(for: nil)),
+                  let updated = NoteEditing.addID(id, to: text) else { relocationFailed("Kaster could not give this card an ID under \(parentID)."); return }
+            text = updated
+        }
+        changeMode(mode)
+    }
+
     /// Moves the open, saved card into another type's folder (Promote), giving a Zettel its ID,
-    /// renaming the file to match and updating every link to it.
+    /// adding the new type's sections, renaming the file to match and updating every link to it.
     func relocateCurrentCard(to mode: KasterMode, parentID: String?, confirm: Bool = true) {
-        guard cardMode == "markdown", let root = vaultRoot, let oldURL = fileURL else { return }
-        guard flushExistingDraft() else { return }
-        var newText = KasterFrontmatter.ensuringUID(in: text)
+        guard cardMode == "markdown", let oldURL = fileURL else { return }
+        guard let root = vaultRoot else { relocationFailed("Choose a notes folder first (File → Choose Notes Folder…)."); return }
+        guard flushExistingDraft() else { relocationFailed("Kaster couldn't save this card's latest changes, so it wasn't moved. Check the message about saving, then try again."); return }
+        var newText = mode.addingMissingSections(to: KasterFrontmatter.ensuringUID(in: text))
         var id = CardMetadata.parse(text).id
         do {
             if mode == .zettel && id == nil {
@@ -164,3 +186,4 @@ extension ContentView {
         recentVaultsStore = KasterPathList.encode(Array(([path] + KasterPathList.decode(recentVaultsStore).filter { $0 != path }).prefix(8)))
     }
 }
+

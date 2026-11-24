@@ -4,13 +4,14 @@ import Foundation
 // A snapshot can safely be held while a confirmation dialog is open.
 enum SidebarFileActions {
     enum ActionError: LocalizedError {
-        case unavailable, changed, open, invalidName, filenameID, invalidMarkdown, idComment, existingDestination, invalidFolder
+        case unavailable, changed, open, invalidName, invalidTitle, filenameID, invalidMarkdown, idComment, existingDestination, invalidFolder
         var errorDescription: String? {
             switch self {
             case .unavailable: return "This note is no longer available in the selected notes folder. Refresh and try again."
             case .changed: return "The note changed while the action was open. Refresh and try again."
             case .open: return "This note is open in Kaster. Open a different note before changing its file."
             case .invalidName: return "Choose a valid Markdown filename without slashes or control characters."
+            case .invalidTitle: return "Type a title with at least one letter or number. Titles can't use / : \\ [ ] | # or ^, because they become the filename."
             case .filenameID: return "Keep the existing filename card ID unchanged. A filename without an ID cannot gain one through Rename."
             case .invalidMarkdown: return "This note's metadata or UTF-8 encoding cannot be safely duplicated."
             case .idComment: return "The card ID has an inline comment. Move the comment to its own line before duplicating, so it is preserved."
