@@ -146,7 +146,14 @@ struct ContentView: View {
     // Exact bytes-as-text read from disk, independent of a structured editor's canonical Markdown.
     @State var diskSnapshots: [String: Data] = [:]
     @State var newDraftBaselines: [String: Data] = [:]
-    @State var autosaveTask: Task<Void, Never>?
+    /// Pending autosave and rename timers. Held in a box the window doesn't observe: restarting a
+    /// timer at every pause in typing must not rebuild the whole window.
+    final class Timers { var autosave: Task<Void, Never>?; var rename: Task<Void, Never>? }
+    @State var timers = Timers()
+    var autosaveTask: Task<Void, Never>? {
+        get { timers.autosave }
+        nonmutating set { timers.autosave = newValue }
+    }
     @State var history = CardHistory()
     @State var traversingHistory = false
     @State var suppressHistorySave = false
@@ -366,6 +373,7 @@ struct ContentView: View {
                     if besidePanes.focused != id { besidePanes.focus(id) }
                 }, main: {
                 VStack(spacing: 0) {
+                DraftObserving(typing: draftText.typing) {
                 EditorTabBar(tabs: editorTabs, currentID: fileURL.map(KasterPathList.key) ?? "draft",
                              focused: besidePanes.focused == nil,
                              onSelect: { tab in
@@ -375,6 +383,7 @@ struct ContentView: View {
                              onClose: closeTab, onNew: newCard,
                              onBeside: { openLinkedTab($0, split: true, fromTab: true) },
                              onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() })
+                }
                 Divider()
                 GeometryReader { editorGeometry in
                 VStack(alignment: .leading) {
@@ -560,10 +569,12 @@ struct ContentView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
+            DraftObserving(typing: draftText.typing) {
             KasterStatusBar(location: statusLocation, contents: currentDraftContents(), status: status, autosaved: isAutosaved,
                             recentVaults: recentVaults, currentVault: notesFolder,
                             onSwitchVault: { switchVault(to: $0) }, onChooseVault: chooseNotesFolder,
                             onOpenVault: vaultRoot.map { root in { _ = NSWorkspace.shared.open(root) } })
+            }
         }
     }
     var body: some View {
@@ -600,6 +611,8 @@ struct ContentView: View {
             if let data = outlineDraft.data(using: .utf8), let saved = try? JSONDecoder().decode(OutlineDocument.self, from: data) { outline = saved }
         }
         .onChange(of: text) { _ in if cardMode == "markdown" { scheduleAutosave() } }
+        // Typing doesn't redraw the window (see DraftText), so autosave listens for pauses directly.
+        .onReceive(draftText.typing.$revision.dropFirst()) { _ in if cardMode == "markdown" { scheduleAutosave() } }
         .onChange(of: diskSnapshots) { snapshots in openFileDigestsStore = DraftReattach.json(from: snapshots) }
         // Files changed outside Kaster: show the new text in any open card you haven't edited.
         .onChange(of: library.externalChange?.id) { _ in if let files = library.externalChange?.files { reloadOpenCards(files); if isExposition { manuscript.refresh() } } }

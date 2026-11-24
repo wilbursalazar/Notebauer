@@ -27,10 +27,13 @@ extension ContentView {
                 KasterFormatBar(editor: ribbonEditor, mode: $editorMode, onLinkNote: { showNotes = true }, onZotero: { showZotero = true })
                 Divider()
             }
-            VStack(alignment: .leading, spacing: 5) {
-                cardTypeControls
-                sourceChips
-                indexCardKeywords
+            // The chips follow the card's text; only they redraw when typing pauses.
+            DraftObserving(typing: draftText.typing) {
+                VStack(alignment: .leading, spacing: 5) {
+                    cardTypeControls
+                    sourceChips
+                    indexCardKeywords
+                }
             }.controlSize(.small).padding(.horizontal, 14 * chromeScale).padding(.vertical, 7 * chromeScale)
         }.disabled(!ribbonWritable)
     }

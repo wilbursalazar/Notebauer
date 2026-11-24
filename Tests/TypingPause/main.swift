@@ -11,12 +11,15 @@ defer { defaults.removePersistentDomain(forName: suite) }
 
 // A first launch shows the sample card; an existing draft comes back.
 precondition(DraftText(defaults: defaults).value == DraftText.fallback)
+precondition(DraftText.typingPause >= 0.5, "text-following views wait for a real pause, not the gap between words")
 defaults.set("# Remembered\n", forKey: DraftText.key)
 let draft = DraftText(defaults: defaults, pause: 0.1)
 precondition(draft.value == "# Remembered\n")
 
-var announced = 0
-let watch = draft.$revision.dropFirst().sink { _ in announced += 1 }
+// `typing` is what the small text-following views watch; `revision` makes the whole window redraw.
+var announced = 0, windowUpdates = 0
+let watch = draft.typing.$revision.dropFirst().sink { _ in announced += 1 }
+let window = draft.$revision.dropFirst().sink { _ in windowUpdates += 1 }
 
 // Keystrokes: the value is exact at once; nothing is announced or saved during the burst.
 for text in ["# R", "# Re", "# Rem"] { draft.typed(text); spin(0.03) }
@@ -25,11 +28,12 @@ precondition(defaults.string(forKey: DraftText.key) == "# Remembered\n", "the dr
 // The pause: one announcement, and the draft is saved.
 spin(0.2)
 precondition(announced == 1 && !draft.isSettling && defaults.string(forKey: DraftText.key) == "# Rem", "one update once typing pauses")
+precondition(windowUpdates == 0, "typing never redraws the whole window")
 
 // A change made by code is announced and saved at once, and cancels a pending typed update.
 draft.typed("# Typed")
 draft.set("# Opened card\n")
-precondition(announced == 2 && defaults.string(forKey: DraftText.key) == "# Opened card\n" && !draft.isSettling)
+precondition(announced == 2 && windowUpdates == 1 && defaults.string(forKey: DraftText.key) == "# Opened card\n" && !draft.isSettling, "code changes redraw the window at once")
 spin(0.2)
 precondition(announced == 2, "the cancelled typed update doesn't fire later")
 
@@ -43,7 +47,8 @@ draft.flush()
 precondition(announced == 3 && defaults.string(forKey: DraftText.key) == "# Last words" && !draft.isSettling)
 draft.flush()
 precondition(announced == 3, "flush with nothing pending does nothing")
-withExtendedLifetime(watch) {}
+precondition(windowUpdates == 1, "typing and flushing never redraw the whole window")
+withExtendedLifetime(watch) {}; withExtendedLifetime(window) {}
 
 // The preview tells an edit to the text from new settings or another card (LaTeX waits longer for edits).
 let base = TypesetPreview.Request(text: "# A", cardURL: nil, portrait: false, fontSize: 9, dotGrid: false, engine: .typst, wantsDocument: false)

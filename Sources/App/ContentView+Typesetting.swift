@@ -63,7 +63,9 @@ extension ContentView {
                 editor.insert(String(character))
                 typist.keys.append(Date().timeIntervalSince(start) * 1000)
                 typist.keystroke(at: start)
-                try? await Task.sleep(nanoseconds: 120_000_000)
+                // KASTER_TYPING_RHYTHM=human: quick letters with longer pauses between words, like real typing.
+                let human = ProcessInfo.processInfo.environment["KASTER_TYPING_RHYTHM"] == "human"
+                try? await Task.sleep(nanoseconds: human ? (character == " " ? 320_000_000 : 85_000_000) : 120_000_000)
             }
             typist.stop()
             if boardBench { boardLines.append("board while typing: \(BoardStats.renders - rendersBefore) card renders, \(BoardStats.prepares - preparesBefore) prepares") }
