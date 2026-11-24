@@ -4,7 +4,7 @@ struct EditorPaneRow<Main: View, Side: View>: View {
     let groups: [BesidePanes.Group]
     let reveal: UUID?
     let focus: (UUID?) -> Void
-    @ViewBuilder let main: (CGFloat) -> Main
+    @ViewBuilder let main: () -> Main
     @ViewBuilder let side: (BesidePanes.Group) -> Side
 
     var body: some View {
@@ -14,7 +14,7 @@ struct EditorPaneRow<Main: View, Side: View>: View {
             ScrollViewReader { scroll in
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
-                        main(width).frame(width: width)
+                        main().frame(width: width)
                         ForEach(groups) { group in
                             Divider().frame(width: 1)
                             side(group).frame(width: width).id(group.id)
@@ -79,7 +79,7 @@ struct SideEditorPane: View {
     let beside: (URL) -> Void
     let makeMain: (URL) -> Void
     let follow: (CardLinkTarget) -> Void
-    @StateObject private var editor = EditorState()
+    let editor: EditorState
     @AppStorage("kasterEditorMode") private var editorMode = KasterEditorMode.live.rawValue
 
     var body: some View {

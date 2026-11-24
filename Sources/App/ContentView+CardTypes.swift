@@ -5,26 +5,53 @@ import PDFKit
 extension ContentView {
     // MARK: Card-type controls
 
-    var compactCardTools: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            KasterFormatBar(editor: editor, mode: $editorMode, onLinkNote: { showCardTools = false; showNotes = true },
-                           onZotero: { showCardTools = false; showZotero = true })
-            Divider()
-            cardTypeControls
-            sourceChips
-            indexCardKeywords
+    var ribbonEditor: EditorState { besidePanes.focused.flatMap { sideEditors[$0] } ?? editor }
+    var ribbonURL: URL? { focusedSideCard?.url ?? fileURL }
+    var ribbonText: String {
+        get { focusedSideCard.map(sideContent) ?? text }
+        nonmutating set {
+            if let card = focusedSideCard { setSideContent(newValue, id: card.id) } else { text = newValue }
         }
-        .controlSize(.small).padding(12).frame(width: 550, alignment: .leading)
+    }
+    var ribbonMode: KasterMode {
+        focusedSideCard.map { KasterMode.infer(url: $0.url, root: vaultRoot, text: sideContent($0)) } ?? kasterMode
+    }
+    var showsCardControls: Bool { focusedSideCard != nil || (cardMode == "markdown" && !showDebate) }
+
+    var ribbonWritable: Bool { focusedSideCard.flatMap(sharedMode).map { $0 == "markdown" } ?? true }
+
+    var sharedRibbon: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if cardMode == "markdown" || focusedSideCard != nil {
+                KasterFormatBar(editor: ribbonEditor, mode: $editorMode, onLinkNote: { showNotes = true }, onZotero: { showZotero = true })
+                Divider()
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                cardTypeControls
+                sourceChips
+                indexCardKeywords
+            }.controlSize(.small).padding(.horizontal, 14).padding(.vertical, 7)
+        }.disabled(!ribbonWritable)
+    }
+
+    func changeRibbonMode(_ mode: KasterMode, parentID: String? = nil) {
+        guard mode != ribbonMode else { return }
+        if let side = focusedSideCard { relocateCurrentCard(to: mode, parentID: parentID, sideID: side.id) }
+        else if parentID != nil { promote(to: mode, parentID: parentID) }
+        else { changeMode(mode) }
     }
 
     @ViewBuilder var cardTypeControls: some View {
-        if cardMode == "markdown" && !showDebate {
+        if showsCardControls {
             // One row when it fits; the type's own controls wrap below only in a narrow window.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { modePicker(labels: true); modeSpecificControls(labels: true); Spacer(minLength: 4); artifactsMenu }
                 HStack(spacing: 6) { modePicker(labels: true); modeSpecificControls(labels: false); Spacer(minLength: 4); artifactsMenu }
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) { modePicker(labels: true); Spacer(minLength: 4); artifactsMenu }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { modePicker(labels: true); Spacer(minLength: 4); artifactsMenu }
+                        HStack(spacing: 6) { modePicker(labels: false); Spacer(minLength: 2); artifactsMenu }
+                    }
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 8) { modeSpecificControls(labels: true); Spacer(minLength: 0) }
                         HStack(spacing: 6) { modeSpecificControls(labels: false); Spacer(minLength: 0) }
@@ -52,8 +79,8 @@ extension ContentView {
         let accent = AppearancePreference.accent(for: storedAppearance) ?? AppearancePreference.kasterPurple
         return HStack(spacing: 0) {
             ForEach(KasterMode.creatable) { mode in
-                let selected = mode == kasterMode
-                Button { changeMode(mode) } label: {
+                let selected = mode == ribbonMode
+                Button { changeRibbonMode(mode) } label: {
                     HStack(spacing: 4) {
                         Image(systemName: mode.systemImage).font(.system(size: 11, weight: .semibold))
                         if labels { Text(mode.title).font(.system(size: 12, weight: selected ? .semibold : .regular)) }
@@ -74,7 +101,7 @@ extension ContentView {
 
     @ViewBuilder func modeSpecificControls(labels: Bool) -> some View {
         if themesEnabled {
-            let theme = KasterTypesetter.firstTag(in: text)
+            let theme = KasterTypesetter.firstTag(in: ribbonText)
             Text(theme.map { "#" + $0 } ?? "No theme")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(theme == nil ? .secondary : AppearancePreference.currentAccent)
@@ -82,7 +109,7 @@ extension ContentView {
                 .background((theme == nil ? Color.secondary : AppearancePreference.currentAccent).opacity(0.12), in: Capsule())
                 .help("Holiday–Greene theme: this card's first #tag")
         }
-        switch kasterMode {
+        switch ribbonMode {
         case .zettel: researchIDRow(labels: labels)
         case .quick: promoteMenu
         case .research, .bibliography: EmptyView()   // Sources are in the row below.
@@ -91,16 +118,16 @@ extension ContentView {
 
     var promoteMenu: some View {
         Menu {
-            Button { promote(to: .zettel, parentID: nil) } label: { Label("Promote to Zettel (new top-level)", systemImage: "number") }
+            Button { changeRibbonMode(.zettel, parentID: nil) } label: { Label("Promote to Zettel (new top-level)", systemImage: "number") }
             let zettels = library.index.zettels
             if !zettels.isEmpty {
                 Menu("Promote to Zettel, Branching From…") {
                     ForEach(zettels.prefix(200)) { card in
-                        Button("\(card.cardID ?? "") \(card.title)") { promote(to: .zettel, parentID: card.cardID) }
+                        Button("\(card.cardID ?? "") \(card.title)") { changeRibbonMode(.zettel, parentID: card.cardID) }
                     }
                 }
             }
-            Button { promote(to: .research, parentID: nil) } label: { Label("Promote to Research", systemImage: "books.vertical") }
+            Button { changeRibbonMode(.research, parentID: nil) } label: { Label("Promote to Research", systemImage: "books.vertical") }
         } label: { Label("Promote", systemImage: "arrow.up.forward.circle") }
             .menuStyle(.borderlessButton).fixedSize()
             .help("Turn this Quick card into a Zettel or Research card")
@@ -109,12 +136,12 @@ extension ContentView {
     /// One chip per footnote source, under the card-type row: on Research cards always, and on
     /// any other card that cites Zotero.
     @ViewBuilder var sourceChips: some View {
-        if cardMode == "markdown" && !showDebate {
-            let sources = FootnoteSources.parse(text)
-            let legacy = FootnoteSources.legacy(in: text)
-            if kasterMode == .research || legacy != nil || sources.contains(where: { $0.zotero != nil }) {
+        if showsCardControls {
+            let sources = FootnoteSources.parse(ribbonText)
+            let legacy = FootnoteSources.legacy(in: ribbonText)
+            if ribbonMode == .research || legacy != nil || sources.contains(where: { $0.zotero != nil }) {
                 SourceChipsRow(sources: sources, alsoCited: { otherCardsCiting($0) }, onSetPage: setFootnotePage, onOpen: openFootnoteSource,
-                               onJump: { editor.reveal($0.range) }, onRemove: removeFootnote, onOpenCard: { _ = loadFile($0) },
+                               onJump: { ribbonEditor.reveal($0.range) }, onRemove: removeFootnote, onOpenCard: { _ = openInFocusedPane($0) },
                                onAdd: { showZotero = true }, legacy: legacy,
                                onOpenLegacy: { if let legacy { openZoteroPage(legacy.source, page: legacy.page) } },
                                onConvertLegacy: convertLegacySource)
@@ -125,8 +152,8 @@ extension ContentView {
 
     /// On an index card: it's a subject in the Index, with how many cards it leads to.
     @ViewBuilder var indexCardKeywords: some View {
-        if cardMode == "markdown" && !showDebate && IndexCardMetadata.isIndex(text) {
-            let count = KasterIndex.entries(in: text).count
+        if showsCardControls && IndexCardMetadata.isIndex(ribbonText) {
+            let count = KasterIndex.entries(in: ribbonText).count
             HStack(spacing: 6) {
                 Label("Index subject", systemImage: "character.book.closed").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 Text(count == 0 ? "Link the cards about this subject." : "Leads to \(count) card\(count == 1 ? "" : "s"); printed links show their numbers.")
@@ -139,26 +166,27 @@ extension ContentView {
     }
 
     func otherCardsCiting(_ zotero: ZoteroSource) -> [LibraryCard] {
-        let current = fileURL.flatMap { library.card(for: $0)?.path }
+        let current = ribbonURL.flatMap { library.card(for: $0)?.path }
         return library.index.cards(citingZotero: zotero.key, library: zotero.library).filter { $0.path != current }
     }
 
     /// Applies footnote edits through the editor, so ⌘Z undoes them and the cursor stays put.
     func applyFootnoteEdits(_ edits: [FootnoteSources.Edit]) {
         guard !edits.isEmpty else { return }
-        if !editor.replace(edits, expected: text) { text = FootnoteSources.apply(edits, to: text) }
+        if !ribbonEditor.replace(edits, expected: ribbonText) { ribbonText = FootnoteSources.apply(edits, to: ribbonText) }
     }
 
     /// A page typed in a chip: rewrites that footnote. A footnote without its PDF asks Zotero for
     /// it, so the page becomes a link that opens the PDF there.
     func setFootnotePage(_ source: FootnoteSource, _ page: String) {
-        guard let edit = FootnoteSources.settingPage(page, label: source.label, in: text) else { return }
+        guard let edit = FootnoteSources.settingPage(page, label: source.label, in: ribbonText) else { return }
         applyFootnoteEdits([edit])
         status = page.isEmpty ? "Removed the page from footnote \(source.label)." : "Footnote \(source.label): page \(page)."
         guard let zotero = source.zotero, zotero.pdf == nil, ZoteroPageOpener.firstPage(page) != nil else { return }
+        let originalURL = ribbonURL, originalEditor = ribbonEditor
         Task { @MainActor in
-            guard let pdf = await zoteroAttachment(for: zotero),
-                  let link = FootnoteSources.linkingPDF(pdf, label: source.label, key: zotero.key, in: text) else { return }
+            guard let pdf = await zoteroAttachment(for: zotero), originalURL == ribbonURL, originalEditor === ribbonEditor,
+                  let link = FootnoteSources.linkingPDF(pdf, label: source.label, key: zotero.key, in: ribbonText) else { return }
             applyFootnoteEdits([link])
         }
     }
@@ -169,10 +197,11 @@ extension ContentView {
         guard zotero.pdf == nil, let page = source.page, ZoteroPageOpener.firstPage(page) != nil else {
             openZoteroPage(zotero, page: source.page); return
         }
+        let originalURL = ribbonURL, originalEditor = ribbonEditor
         Task { @MainActor in
             if let pdf = await zoteroAttachment(for: zotero) {
                 zotero.pdf = pdf
-                if let link = FootnoteSources.linkingPDF(pdf, label: source.label, key: zotero.key, in: text) { applyFootnoteEdits([link]) }
+                if originalURL == ribbonURL, originalEditor === ribbonEditor, let link = FootnoteSources.linkingPDF(pdf, label: source.label, key: zotero.key, in: ribbonText) { applyFootnoteEdits([link]) }
             }
             openZoteroPage(zotero, page: page)
         }
@@ -183,14 +212,14 @@ extension ContentView {
 
     /// An older Research card's Source line → a footnote on its quotation (one undoable edit).
     func convertLegacySource() {
-        guard let converted = FootnoteSources.convertingLegacy(text) else { return }
-        applyFootnoteEdits([(NSRange(location: 0, length: (text as NSString).length), converted.text)])
-        if text == converted.text { editor.reveal(converted.marker) }
+        guard let converted = FootnoteSources.convertingLegacy(ribbonText) else { return }
+        applyFootnoteEdits([(NSRange(location: 0, length: (ribbonText as NSString).length), converted.text)])
+        if ribbonText == converted.text { ribbonEditor.reveal(converted.marker) }
         status = "The source is now footnote \((converted.text as NSString).substring(with: converted.marker).dropFirst(2).dropLast())."
     }
 
     func removeFootnote(_ source: FootnoteSource) {
-        applyFootnoteEdits(FootnoteSources.removing(label: source.label, in: text))
+        applyFootnoteEdits(FootnoteSources.removing(label: source.label, in: ribbonText))
         status = "Removed footnote \(source.label)."
     }
 
@@ -208,17 +237,17 @@ extension ContentView {
     /// A Zotero source as a footnote: [^n] at the cursor, the citation at the bottom of the card.
     /// Both go through the text view, so one ⌘Z removes them.
     func insertFootnoteCitation(_ pick: ZoteroPick) {
-        let label = ZoteroFootnote.nextLabel(in: text)
+        let label = ZoteroFootnote.nextLabel(in: ribbonText)
         let citation = ZoteroFootnote.citation(pick.source, page: pick.location)
         if UserDefaults.standard.bool(forKey: "kasterSourceLine") {
-            let newline = MarkdownSource.lines(in: text).newline
-            let suffix = (text.hasSuffix(newline) ? newline : newline + newline) + "Source: " + citation + newline
-            applyFootnoteEdits([(NSRange(location: (text as NSString).length, length: 0), suffix)])
+            let newline = MarkdownSource.lines(in: ribbonText).newline
+            let suffix = (ribbonText.hasSuffix(newline) ? newline : newline + newline) + "Source: " + citation + newline
+            applyFootnoteEdits([(NSRange(location: (ribbonText as NSString).length, length: 0), suffix)])
             status = "Source added."
             return
         }
-        guard let view = editor.view, view.string == text else {
-            text = ZoteroFootnote.inserting(pick.source, page: pick.location, into: text, at: (text as NSString).length).text
+        guard let view = ribbonEditor.view, view.string == ribbonText else {
+            ribbonText = ZoteroFootnote.inserting(pick.source, page: pick.location, into: ribbonText, at: (ribbonText as NSString).length).text
             status = "Footnote \(label) added."; return
         }
         view.undoManager?.beginUndoGrouping()
@@ -243,7 +272,7 @@ extension ContentView {
     var artifactsMenu: some View {
         Menu {
             ForEach(KasterArtifact.allCases) { artifact in
-                Button { openArtifact(artifact) } label: { Label(artifact.title, systemImage: artifact.systemImage) }
+                Button { besidePanes.focus(nil); openArtifact(artifact) } label: { Label(artifact.title, systemImage: artifact.systemImage) }
             }
         } label: { Label("Workspaces", systemImage: "square.grid.2x2") }
             .menuStyle(.borderlessButton).fixedSize()

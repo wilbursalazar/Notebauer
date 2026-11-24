@@ -7,7 +7,6 @@ struct BoardView: View {
     @Binding var selection: UUID?
     var expand: (() -> Void)? = nil
     let open: (URL) -> Void
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("kasterBoardZoom") private var zoom = 1.0
     @State private var boards: [NamedBoard] = []
     @State private var selectedPin: UUID?
@@ -45,7 +44,6 @@ struct BoardView: View {
                 } label: { Image(systemName: "ellipsis.circle") }.fixedSize().help("Board actions")
                 Spacer(minLength: 2)
                 if let expand { Button(action: expand) { Image(systemName: "arrow.up.left.and.arrow.down.right") }.help("Expand board") }
-                else { Button("Done") { dismiss() } }
             }
             if let board {
                 Picker("Board view", selection: Binding(get: { tree ? "tree" : board.freeform ? "free" : "ordered" }, set: { value in
@@ -55,7 +53,9 @@ struct BoardView: View {
                     Text("Ordered").tag("ordered"); Text("Freeform").tag("free"); Text("Tree").tag("tree")
                 }.labelsHidden().pickerStyle(.segmented)
                 HStack(spacing: 4) {
-                    Button("Add / Remove…") { adding = true }.popover(isPresented: $adding) { cardPicker }
+                    if let folder = board.sourceFolder {
+                        Label(folder, systemImage: "folder").lineLimit(1).help("Cards in this folder and its subfolders appear automatically")
+                    } else { Button("Add / Remove…") { adding = true }.popover(isPresented: $adding) { cardPicker } }
                     Spacer(minLength: 0)
                     Button { adjustZoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out (⌘−)")
                     Button(EditorTextScale.label(zoom)) { adjustZoom(0) }.buttonStyle(.plain).help("Actual size (⌘0)")
@@ -73,11 +73,15 @@ struct BoardView: View {
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
         }.padding(expand == nil ? 14 : 6)
-        .frame(minWidth: expand == nil ? 780 : nil, maxWidth: .infinity, minHeight: expand == nil ? 510 : nil, maxHeight: .infinity)
+        .frame(minWidth: expand == nil ? 500 : nil, maxWidth: .infinity, minHeight: expand == nil ? 340 : nil, maxHeight: .infinity)
         .background(BoardZoomKeys(embedded: expand != nil, change: adjustZoom))
-        .onAppear(perform: load)
+        .onAppear {
+            library.watch(folder: root.path)
+            if !library.loading && library.loadedFolder != root.resolvingSymlinksInPath().standardizedFileURL.path { library.scan(folder: root.path) }
+            load()
+        }
         .onChange(of: library.generation) { _ in load() }
-        .onChange(of: selection) { _ in selectedPin = nil; dragging = nil; tree = false }
+        .onChange(of: selection) { _ in selectedPin = nil; dragging = nil; tree = false; load() }
         .sheet(item: $naming) { kind in
             VStack(alignment: .leading) {
                 Text(kind.rawValue).font(.headline)
@@ -110,7 +114,7 @@ struct BoardView: View {
     private func adjustZoom(_ direction: Int) {
         zoom = direction == 0 ? 1 : direction > 0 ? EditorTextScale.bigger(zoom) : EditorTextScale.smaller(zoom)
     }
-    private func openCard(_ url: URL) { open(url); if expand == nil { dismiss() } }
+    private func openCard(_ url: URL) { open(url) }
 
     private var cardPicker: some View {
         VStack {
@@ -165,7 +169,7 @@ struct BoardView: View {
                 }
             }
             if pin.pileID != nil { Button("Take Out of Pile") { update { $0.put(pin.id, in: nil) } } }
-            Button("Remove from Board") { update { $0.pins.removeAll { $0.id == pin.id } } }
+            if b.sourceFolder == nil { Button("Remove from Board") { update { $0.pins.removeAll { $0.id == pin.id } } } }
         }
     }
 
@@ -283,6 +287,17 @@ struct BoardView: View {
         do {
             boards = try BoardFiles.read(BoardFiles.url(root))
             if !boards.contains(where: { $0.id == selection }) { selection = boards.first?.id }
+            guard !library.loading, library.loadedFolder == root.resolvingSymlinksInPath().standardizedFileURL.path,
+                  let i = boards.firstIndex(where: { $0.id == selection && $0.sourceFolder != nil }) else { return }
+            var next = boards
+            next[i].syncFolder(with: library.index) { pin in
+                FileManager.default.fileExists(atPath: root.appendingPathComponent(pin.path + ".md").path)
+            }
+            if boards != next {
+                try BoardFiles.save(next, replacing: boards, at: BoardFiles.url(root))
+                boards = next
+            }
+            error = ""
         } catch { self.error = error.localizedDescription }
     }
     @discardableResult private func update(_ change: (inout NamedBoard) -> Void) -> Bool {

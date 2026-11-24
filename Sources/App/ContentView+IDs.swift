@@ -114,6 +114,22 @@ extension ContentView {
             guard alert.runModal() == .alertFirstButtonReturn, saveMarkdown() else { return }
         } else if !flushExistingDraft() { return }
         guard let parentURL = fileURL else { return }
+        createRelatedDraft(parentID: parentID, parentURL: parentURL, continuation: continuation)
+    }
+
+    func branchFromRibbon(continuation: Bool) {
+        guard let side = focusedSideCard else { relatedFromCurrent(continuation: continuation); return }
+        guard flushSide(side.id), let saved = linkedTabs.first(where: { $0.id == side.id }) else { return }
+        guard let id = CardMetadata.parse(sideContent(saved)).id ?? BranchIDs.filenameID(for: saved.url) else {
+            status = "Add a card ID before branching."; return
+        }
+        if cardMode != "markdown" { switchMode(to: "markdown") }
+        guard cardMode == "markdown", confirmReplaceDraft() else { return }
+        besidePanes.focus(nil)
+        createRelatedDraft(parentID: id, parentURL: saved.url, continuation: continuation)
+    }
+
+    private func createRelatedDraft(parentID: String, parentURL: URL, continuation: Bool) {
         do {
             let existing = try knownIDs(throwingFor: parentURL)
             let childID = try (continuation ? LuhmannIDs.continuation(of: parentID, existing: existing) : LuhmannIDs.branch(of: parentID, existing: existing))

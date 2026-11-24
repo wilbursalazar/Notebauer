@@ -53,6 +53,7 @@ struct CardSidebar: View {
     let onNewCardIn: (String) -> Void
     let onNewFolderInFinder: (String) -> Void
     let onReorder: ([URL]) -> Void
+    let onOpenFolderBoard: (String) -> Void
     let onOpenBoards: () -> Void
     var onOpenRegister: (() -> Void)? = nil
     var onOpenBibliography: (() -> Void)? = nil
@@ -111,7 +112,6 @@ struct CardSidebar: View {
             revealCurrentCard()
             if let url, store.card(for: url) != nil { recents = KasterPathList.pushRecent(url, into: recents) }
         }
-        .onDisappear { store.cancel() }
     }
 
     // MARK: Library column
@@ -150,6 +150,10 @@ struct CardSidebar: View {
                         HStack {
                             sectionHeading("Folders")
                             Spacer()
+                            if let path = selectedFolderPath {
+                                Button { onOpenFolderBoard(path) } label: { Image(systemName: "rectangle.grid.2x2") }
+                                    .buttonStyle(.borderless).help("Open Folder as Board").accessibilityLabel("Open Folder as Board")
+                            }
                             Button { onNewFolderInFinder(selectedFolderPath ?? "") } label: { Image(systemName: "folder.badge.plus").font(.system(size: 11)) }
                                 .buttonStyle(.borderless).help("Open a Finder panel to make or pick a folder" + (selectedFolderPath.map { " inside \(($0 as NSString).lastPathComponent)" } ?? ""))
                                 .disabled(folder.isEmpty)
@@ -371,6 +375,7 @@ struct CardSidebar: View {
         .onDrag { NSItemProvider(object: (folderURL(row.path) ?? URL(fileURLWithPath: "/")) as NSURL) }
         .help(row.path)
         .contextMenu {
+            Button { onOpenFolderBoard(row.path) } label: { Label("Open Folder as Board", systemImage: "rectangle.grid.2x2") }
             Button { onNewCardIn(row.path) } label: { Label("New Card Here", systemImage: "square.and.pencil") }
             Button { onNewFolder(row.path) } label: { Label("New Folder Inside", systemImage: "folder.badge.plus") }
             Button { onRenameFolder(row.path) } label: { Label("Rename Folder…", systemImage: "pencil") }

@@ -91,12 +91,14 @@ extension ContentView {
 
     /// Moves the open, saved card into another type's folder (Promote), giving a Zettel its ID,
     /// adding the new type's sections, renaming the file to match and updating every link to it.
-    func relocateCurrentCard(to mode: KasterMode, parentID: String?, confirm: Bool = true) {
-        guard cardMode == "markdown", let oldURL = fileURL else { return }
+    func relocateCurrentCard(to mode: KasterMode, parentID: String?, confirm: Bool = true, sideID: UUID? = nil) {
         guard let root = vaultRoot else { relocationFailed("Choose a notes folder first (File → Choose Notes Folder…)."); return }
-        guard flushExistingDraft() else { relocationFailed("Kaster couldn't save this card's latest changes, so it wasn't moved. Check the message about saving, then try again."); return }
-        var newText = mode.addingMissingSections(to: KasterFrontmatter.ensuringUID(in: text))
-        var id = CardMetadata.parse(text).id
+        guard sideID.map(flushSide) ?? flushExistingDraft() else { relocationFailed("The card could not be saved before moving."); return }
+        let side = sideID.flatMap { id in linkedTabs.first { $0.id == id } }
+        guard (side != nil || cardMode == "markdown"), let oldURL = side?.url ?? fileURL else { return }
+        let original = side.map(sideContent) ?? text
+        var newText = mode.addingMissingSections(to: KasterFrontmatter.ensuringUID(in: original))
+        var id = CardMetadata.parse(original).id
         do {
             if mode == .zettel && id == nil {
                 let existing = try BranchIDs.existing(in: scanRoots(for: oldURL))
@@ -116,15 +118,25 @@ extension ContentView {
             if confirm {
                 let alert = NSAlert()
                 alert.messageText = "Make this a \(mode.title) card?"
-                alert.informativeText = "It moves to \(mode.folder)/\(target.lastPathComponent)" + (mode == .zettel && CardMetadata.parse(text).id == nil ? " with ID \(id ?? "")" : "") + ". Links to it are updated."
+                alert.informativeText = "It moves to \(mode.folder)/\(target.lastPathComponent)" + (mode == .zettel && CardMetadata.parse(original).id == nil ? " with ID \(id ?? "")" : "") + ". Links to it are updated."
                 alert.addButton(withTitle: "Move"); alert.addButton(withTitle: "Cancel")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
             }
-            autosaveTask?.cancel()
+            let mainMarkdown = fileURLs["markdown"].map(KasterPathList.key) == KasterPathList.key(oldURL)
+            if mainMarkdown, cardMode == "markdown" { autosaveTask?.cancel() }
             let updatedFiles = try cardChanges.relocate(oldURL, text: newText, to: target, root: root, summary: "Make “\(title)” a \(mode.title) card")
-            adoptMovedCurrentCard(from: oldURL, to: target, content: newText)
-            reloadOpenCards(updatedFiles)
-            kasterMode = mode; storedIDMode = mode.idMode.rawValue; lastMode = mode.rawValue
+            if mainMarkdown && cardMode == "markdown" {
+                adoptMovedCurrentCard(from: oldURL, to: target, content: newText)
+                kasterMode = mode; storedIDMode = mode.idMode.rawValue; lastMode = mode.rawValue
+            } else {
+                if mainMarkdown {
+                    fileURLs["markdown"] = target; text = newText
+                    savedMarkdownSnapshot = newText; diskSnapshots["markdown"] = Data(newText.utf8)
+                }
+                retargetOpenCard(from: oldURL, to: target)
+            }
+            reloadOpenCards(updatedFiles + [target])
+            library.refresh(files: [oldURL, target] + updatedFiles, folder: libraryFolder)
             status = "Now a \(mode.title) card: \(target.lastPathComponent)" + (updatedFiles.isEmpty ? "." : "; updated links in \(updatedFiles.count) card\(updatedFiles.count == 1 ? "" : "s").")
         } catch {
             relocationFailed(error.localizedDescription)

@@ -98,3 +98,45 @@ precondition(KasterVault.filenamePolicy(for: oldTitleURL, previous: "# Column Co
 precondition(KasterVault.filenamePolicy(for: oldTitleURL, previous: "# A different title") == "explicit")
 precondition(KasterVault.generatedFilename(for: oldTitleURL, content: "test") == "test.md")
 print("Board layers, named piles, legacy boards, and replacement first-line titles passed")
+
+// A folder board reopens by path and retains the arrangement while its Library membership changes.
+for folder in ["Reading/Nested", "Reading list", "Other"] {
+    try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+}
+func currentIndex() -> LibraryIndex { LibraryIndex(snapshot: LibrarySnapshot.load(folder: root)!, root: root) }
+try put("Reading/First", "---\nuid: pin-first\n---\n# First")
+try put("Reading/Nested/Second", "# Second")
+try put("Reading list/Elsewhere", "# Elsewhere")
+let liveID = try BoardFiles.openFolder("Reading", in: root)
+let reopened = try BoardFiles.openFolder("Reading", in: root)
+precondition(reopened == liveID)
+var live = try BoardFiles.read(boardURL).first { $0.id == liveID }!
+live.syncFolder(with: currentIndex())
+precondition(Set(live.pins.map(\.path)) == ["Reading/First", "Reading/Nested/Second"])
+let firstPin = live.pins.first { $0.path == "Reading/First" }!.id
+let movedPoint = CGPoint(x: 177, y: 544)
+live.pins[live.pins.firstIndex { $0.id == firstPin }!].position = movedPoint
+live.piles.append(pile)
+live.move(firstPin, before: nil)
+live.put(firstPin, in: pile.id)
+try FileManager.default.moveItem(at: root.appendingPathComponent("Reading/First.md"), to: root.appendingPathComponent("Reading/Renamed.md"))
+try put("Reading/New", "# New")
+live.syncFolder(with: currentIndex())
+precondition(live.pins.map(\.path) == ["Reading/Nested/Second", "Reading/Renamed", "Reading/New"])
+precondition(live.pins[1].id == firstPin && live.pins[1].pileID == pile.id && live.pins[1].position == movedPoint)
+let unchanged = live
+live.syncFolder(with: currentIndex())
+precondition(live == unchanged)
+try FileManager.default.moveItem(at: root.appendingPathComponent("Reading/Renamed.md"), to: root.appendingPathComponent("Other/Renamed.md"))
+try FileManager.default.removeItem(at: root.appendingPathComponent("Reading/New.md"))
+live.syncFolder(with: currentIndex())
+precondition(live.pins.map(\.path) == ["Reading/Nested/Second"])
+let emptyID = try BoardFiles.openFolder("Reading/Nested", in: root)
+let folderMove = (from: root.appendingPathComponent("Reading"), to: root.appendingPathComponent("Renamed Folder"))
+let followFolder = try BoardFiles.following([], in: root, folderMove: folderMove)!
+try VaultChanges(journalFolder: journal).apply(VaultChange(summary: "Rename a board folder", steps: [.move(folderMove.from.path, folderMove.to.path), followFolder]))
+let afterMove = try BoardFiles.read(boardURL)
+precondition(afterMove.first { $0.id == liveID }?.sourceFolder == "Renamed Folder")
+precondition(afterMove.first { $0.id == emptyID }?.sourceFolder == "Renamed Folder/Nested")
+precondition(afterMove.first { $0.id == b.id }?.sourceFolder == nil)
+print("Live folder board membership, reopen, nested folder rename and pile preservation passed")

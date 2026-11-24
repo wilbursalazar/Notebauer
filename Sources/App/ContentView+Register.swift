@@ -140,6 +140,10 @@ extension ContentView {
         savedMarkdownSnapshot = content
         diskSnapshots["markdown"] = Data(content.utf8)
         fileURL = newURL
+        retargetOpenCard(from: oldURL, to: newURL)
+    }
+
+    func retargetOpenCard(from oldURL: URL, to newURL: URL) {
         history.rename(oldURL, to: newURL)
         for index in linkedTabs.indices where linkedTabs[index].url.standardizedFileURL == oldURL.standardizedFileURL { linkedTabs[index].url = newURL }
         if let index = openTabs.firstIndex(where: { KasterPathList.key($0) == KasterPathList.key(oldURL) }) { openTabs[index] = newURL }
@@ -159,9 +163,7 @@ extension ContentView {
             if fileURL?.standardizedFileURL == url.standardizedFileURL {
                 adoptMovedCurrentCard(from: url, to: target, content: saved)
             } else {
-                for i in linkedTabs.indices where linkedTabs[i].url.standardizedFileURL == url.standardizedFileURL { linkedTabs[i].url = target }
-                if let i = openTabs.firstIndex(where: { KasterPathList.key($0) == KasterPathList.key(url) }) { openTabs[i] = target }
-                history.rename(url, to: target)
+                retargetOpenCard(from: url, to: target)
             }
             reloadOpenCards(affected + [target])
             library.refresh(files: [url, target] + affected, folder: libraryFolder)

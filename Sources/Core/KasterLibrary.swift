@@ -24,8 +24,6 @@ final class LibraryStore: ObservableObject {
     private let queue = DispatchQueue(label: "kaster.library", qos: .userInitiated)
     private var queueSnapshot: (root: URL, snapshot: LibrarySnapshot)?
 
-    func cancel() { scanID = UUID() }
-
     // MARK: Watching the folder
     /// Markdown files changed outside Kaster (Finder, Obsidian…), delivered after a short pause.
     @Published private(set) var externalChange: (id: UUID, files: [URL])?

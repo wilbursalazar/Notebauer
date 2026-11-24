@@ -148,7 +148,7 @@ struct ContentView: View {
     @State var besidePanes = BesidePanes()
     @State var revealedPane: UUID?
     @State var inspectorWithPanes = false
-    @State var showCardTools = false
+    @State var sideEditors: [UUID: EditorState] = [:]
     @State var sidePicker: BesidePanes.Group?
     @State var sideSaves: [UUID: Task<Void, Never>] = [:]
     @State var research: ResearchClip?
@@ -253,7 +253,7 @@ struct ContentView: View {
                 Button { showLibrary = true } label: { Image(systemName: "magnifyingglass") }
                     .help("Library: search every card and insert links")
                 Menu {
-                    Button("Named Boards…") { showBoards = true }.disabled(vaultRoot == nil)
+                    Button("Named Boards…") { boardWindowRequest = UUID() }.disabled(vaultRoot == nil)
                     Button("Numbered Tree…") { showTree = true }
                     Divider()
                     ForEach(WorkspaceArrangement.allCases) { choice in
@@ -333,16 +333,18 @@ struct ContentView: View {
                                 lastPrint: Date(timeIntervalSince1970: lastPrintTime),
                                 onNewFolder: createFolder, onRenameFolder: renameFolder,
                                 onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
-                                onOpenBoards: { inspectorWithPanes = true; inspectorTab = InspectorTab.board.rawValue }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
+                                onOpenFolderBoard: openFolderBoard, onOpenBoards: { inspectorWithPanes = true; inspectorTab = InspectorTab.board.rawValue }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
                                 onAddToRegister: { url in addToIndex(url) },
                                 showLibrary: showLibraryPane, showList: showNotesSidebar)
                 }
+                VStack(spacing: 0) {
+                sharedRibbon
+                Divider()
                 WorkspaceSplitView(arrangement: WorkspaceArrangement.stored(storedWorkspaceArrangement),
                                    editorOnly: !besidePanes.groups.isEmpty && !inspectorWithPanes, editor: {
                 EditorPaneRow(groups: besidePanes.groups, reveal: revealedPane, focus: { id in
                     if besidePanes.focused != id { besidePanes.focus(id) }
-                }, main: { width in
-                let compact = cardMode == "markdown" && !showDebate && (!besidePanes.groups.isEmpty || width < 460)
+                }, main: {
                 VStack(spacing: 0) {
                 EditorTabBar(tabs: editorTabs, currentID: fileURL.map(KasterPathList.key) ?? "draft",
                              focused: besidePanes.focused == nil,
@@ -352,26 +354,13 @@ struct ContentView: View {
                              },
                              onClose: closeTab, onNew: newCard,
                              onBeside: { openLinkedTab($0, split: true, fromTab: true) },
-                             onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() },
-                             onTools: compact ? { showCardTools = true } : nil)
-                    .popover(isPresented: $showCardTools) { compactCardTools }
+                             onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() })
                 Divider()
-                if !compact && cardMode == "markdown" {
-                    KasterFormatBar(editor: editor, mode: $editorMode, onLinkNote: { showNotes = true }, onZotero: { showZotero = true })
-                    Divider()
-                }
                 GeometryReader { editorGeometry in
                 VStack(alignment: .leading) {
-                    if !compact {
+                    if cardMode == "markdown" && showDebate {
                     ScrollView(.vertical) {
                     VStack(alignment: .leading) {
-                    HStack(spacing: 8) {
-                        cardTypeControls
-                    }
-                    .controlSize(.small)
-                    sourceChips
-                    indexCardKeywords
-                    if cardMode == "markdown" && showDebate {
                         DebatePanel(text: $text, showBrowser: $showDebateBrowser, currentURL: fileURL, onOpen: { url in loadFile(url) }, onNew: { draft, parent in
                             guard confirmReplaceDraft() else { return false }
                             let info = DebateNotes.parse(draft)
@@ -430,9 +419,6 @@ struct ContentView: View {
                             status = info.role == .project ? "Enter the resolution in the title, then save." : "New debate card. Save it when ready."
                             return true
                         }, onFollowLink: followLink)
-                    }
-                    if cardMode == "markdown" {
-                    if showDebate {
                     HStack {
                         TextField(titlePlaceholder, text: Binding(get: { NoteEditing.title(in: text) }, set: { text = NoteEditing.setTitle($0, in: text) }))
                             .textFieldStyle(.plain).font(.system(size: 17, weight: .semibold)).padding(.vertical, 6)
@@ -442,8 +428,6 @@ struct ContentView: View {
                             ForEach(IDMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
                         }.labelsHidden().frame(width: 110).accessibilityLabel("ID style").help("AFF and DEF points use their own IDs; connected cards inherit their parent’s ID.")
                     }
-                    }
-                    if showDebate {
                     HStack {
                         Text("ID").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         if showDebate || idMode != .titleOnly || CardMetadata.parse(text).id != nil {
@@ -459,8 +443,6 @@ struct ContentView: View {
                             }
                             Button("Branch from card") { relatedFromCurrent(continuation: false) }.fixedSize().help("Create a linked branch from the current card")
                         }
-                    }
-                    }
                     }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -492,7 +474,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                .padding(.top, compact ? 0 : 8)
+                .padding(.top, cardMode == "markdown" && !showDebate ? 0 : 8)
                 }
                 }
                 .background(paneBackground)
@@ -520,10 +502,11 @@ struct ContentView: View {
                                     documentRevision: PDFPreviewRevision(mode: "document", content: "\(typeset.generation)", portrait: false, fontSize: 11, dotGrid: false, filePath: fileURL?.path),
                                     typesetError: typesetSource != nil ? typeset.error : nil,
                                     onPrintCard: printCards, board: {
-                                        if let root = vaultRoot, !showBoards {
+                                        if let root = vaultRoot, boardWindowRequest == nil {
                                             BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
-                                                      expand: { showBoards = true }) { _ = openInFocusedPane($0) }.id(root)
+                                                      expand: { boardWindowRequest = UUID() }) { _ = openInFocusedPane($0) }.id(root)
                                         } else if vaultRoot == nil { Text("Choose a notes folder to open your boards.") }
+                                        else { Button("Show Board Window") { boardWindowRequest = UUID() } }
                                     }) {
                     VStack(alignment: .leading, spacing: 8) {
                     CardPreviewControls(portrait: Binding(get: { portrait }, set: { setPortrait($0) }),
@@ -554,6 +537,7 @@ struct ContentView: View {
                 .background(paneBackground)
                 .frame(maxWidth: .infinity)
                 })
+                }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             KasterStatusBar(location: statusLocation, words: KasterText.wordCount(currentDraftContents()), status: status, autosaved: isAutosaved,
@@ -633,7 +617,7 @@ struct ContentView: View {
         .environment(\.cardTitleTable, .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles))
         .focusedSceneValue(\.kasterActions, menuActions)
         .sheet(isPresented: $showNotes) {
-            NotePicker { link in editor.insert(link); status = "Note link inserted." }
+            NotePicker { link in ribbonEditor.insert(link); status = "Note link inserted." }
         }
         .sheet(isPresented: $showOutlineNotes, onDismiss: { outlineLinkCompletion = nil }) {
             NotePicker { link in let completion = outlineLinkCompletion; outlineLinkCompletion = nil; completion?(link); status = "Note link inserted." }
@@ -666,10 +650,18 @@ struct ContentView: View {
         .sheet(isPresented: $showTree) {
             CardTreeView(library: library) { _ = openInFocusedPane($0) }
         }
-        .sheet(isPresented: $showBoards) {
+        .onChange(of: vaultRoot) { _ in boardWindowRequest = nil; boardID = nil }
+        .background {
             if let root = vaultRoot {
-                BoardView(root: root, library: library, settings: printSettings, selection: $boardID) { _ = openInFocusedPane($0) }
-            } else { Text("Choose a notes folder to create a board.").padding() }
+                BoardWindowPresenter(request: $boardWindowRequest) {
+                    BoardView(root: root, library: library, settings: printSettings, selection: $boardID) { url in
+                        if openInFocusedPane(url) { EditorWindowCoordinator.shared.showExistingWindow() }
+                    }
+                    .id(root).tint(windowAccent)
+                    .preferredColorScheme(AppearancePreference.colorScheme(for: storedAppearance))
+                    .background(AppearancePreference.backdrop(for: storedAppearance))
+                }.frame(width: 0, height: 0)
+            }
         }
         .sheet(isPresented: $showDiagram) {
             DiagramEditor(diagram: initialDiagram, settings: printSettings) { block in
@@ -687,6 +679,20 @@ struct ContentView: View {
             BibliographyView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) }, onPrint: printBibliography)
         }
     }
+    func openFolderBoard(_ path: String) {
+        guard let root = vaultRoot else { return }
+        let folder = root.appendingPathComponent(path, isDirectory: true)
+        var directory: ObjCBool = false
+        guard KasterVault.relativePath(of: folder, in: root) == path,
+              FileManager.default.fileExists(atPath: folder.path, isDirectory: &directory), directory.boolValue else {
+            status = "This folder is no longer available."; return
+        }
+        do {
+            boardID = try BoardFiles.openFolder(path, in: root)
+            boardWindowRequest = UUID()
+        } catch { status = "Could not open folder board: \(error.localizedDescription)" }
+    }
+
     // Luhmann-style card identity, kept on one compact row above the writing area.
     var researchIDControls: some View {
         ViewThatFits(in: .horizontal) {
@@ -695,19 +701,19 @@ struct ContentView: View {
         }
     }
     @ViewBuilder func researchIDRow(labels: Bool) -> some View {
-        if kasterMode == .zettel || CardMetadata.parse(text).id != nil {
-            TextField("Card ID", text: Binding(get: { CardMetadata.parse(text).id ?? "" }, set: { id in
-                if let updated = NoteEditing.setID(id, in: text) { text = updated }
+        if ribbonMode == .zettel || CardMetadata.parse(ribbonText).id != nil {
+            TextField("Card ID", text: Binding(get: { CardMetadata.parse(ribbonText).id ?? "" }, set: { id in
+                if let updated = NoteEditing.setID(id, in: ribbonText) { ribbonText = updated }
                 else { status = "Could not edit card ID in the existing metadata." }
             })).frame(width: labels ? 120 : 80).help("Edit the card ID; existing files are not automatically renamed.")
                 .accessibilityLabel("Card ID")
         }
-        if kasterMode == .zettel {
-            Button { relatedFromCurrent(continuation: true) } label: { if labels { Label("Continue", systemImage: "arrow.down.to.line") } else { Image(systemName: "arrow.down.to.line") } }
+        if ribbonMode == .zettel {
+            Button { branchFromRibbon(continuation: true) } label: { if labels { Label("Continue", systemImage: "arrow.down.to.line") } else { Image(systemName: "arrow.down.to.line") } }
                 .fixedSize().help("Continue: the next card at the same level (21 → 22, 21/1 → 21/2) ⌘⌥↓")
         }
-        if kasterMode == .zettel {
-            Button { relatedFromCurrent(continuation: false) } label: { if labels { Label("Branch", systemImage: "arrow.triangle.branch") } else { Image(systemName: "arrow.triangle.branch") } }
+        if ribbonMode == .zettel {
+            Button { branchFromRibbon(continuation: false) } label: { if labels { Label("Branch", systemImage: "arrow.triangle.branch") } else { Image(systemName: "arrow.triangle.branch") } }
                 .fixedSize().help("Branch: one level deeper (21 → 21/1, 21/1 → 21/1a) ⌘⌥→")
         }
     }
@@ -731,7 +737,7 @@ struct ContentView: View {
     }
 
     @State private var showTree = false
-    @State private var showBoards = false
+    @State private var boardWindowRequest: UUID?
     @State private var boardID: UUID?
     @AppStorage("kasterInspectorTab") private var inspectorTab = InspectorTab.preview.rawValue
     @State private var showDiagram = false
@@ -753,23 +759,23 @@ struct ContentView: View {
     }
 
     private func navigateTree(_ direction: CardTree.Direction) {
-        guard let current = library.index.card(for: fileURL),
+        guard let current = library.index.card(for: ribbonURL),
               let target = CardTree(library.index.cards(in: .zettel)).destination(from: current, direction: direction) else { return }
-        _ = loadFile(target.url)
+        _ = openInFocusedPane(target.url)
     }
 
     var menuActions: KasterActions {
         let writing = cardMode == "markdown" && !showDebate
-        let zettel = writing && kasterMode == .zettel
+        let zettel = showsCardControls && ribbonWritable && ribbonMode == .zettel
         return KasterActions(
             newCard: newDefaultCard, quickOpen: { showQuickOpen = true }, print: printCards, savePDF: savePDFBesideCard,
-            navigateTree: zettel && activeLinkedTab == nil && fileURL != nil ? navigateTree : nil,
-            openTree: { showTree = true }, openBoards: { showBoards = true },
+            navigateTree: zettel && ribbonURL != nil ? navigateTree : nil,
+            openTree: { showTree = true }, openBoards: { boardWindowRequest = UUID() },
             editDiagram: writing && activeLinkedTab == nil ? editDiagram : nil,
-            continueCard: zettel ? { relatedFromCurrent(continuation: true) } : nil,
-            branchCard: zettel ? { relatedFromCurrent(continuation: false) } : nil,
-            citeZotero: writing ? { showZotero = true } : nil,
-            linkCard: writing ? { showNotes = true } : nil,
+            continueCard: zettel ? { branchFromRibbon(continuation: true) } : nil,
+            branchCard: zettel ? { branchFromRibbon(continuation: false) } : nil,
+            citeZotero: showsCardControls && ribbonWritable ? { showZotero = true } : nil,
+            linkCard: showsCardControls && ribbonWritable ? { showNotes = true } : nil,
             toggleLibrary: { showLibraryPane.toggle() }, toggleCardList: { showNotesSidebar.toggle() })
     }
 

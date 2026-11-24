@@ -90,7 +90,9 @@ extension ContentView {
             revealedPane = target
         } else {
             if besidePanes.groups.isEmpty { inspectorWithPanes = false }
-            revealedPane = besidePanes.split(document.id, after: group)
+            let newGroup = besidePanes.split(document.id, after: group)
+            sideEditors[newGroup] = EditorState()
+            revealedPane = newGroup
         }
         status = "Opened \(document.title) beside."
         return true
@@ -154,18 +156,22 @@ extension ContentView {
     func closeSide(_ id: UUID, in group: UUID) {
         guard flushSide(id) else { return }
         besidePanes.close(id, in: group)
+        if !besidePanes.groups.contains(where: { $0.id == group }) { sideEditors.removeValue(forKey: group) }
         if !besidePanes.contains(id) { closeLinkedTab(id) }
     }
 
     func closeLinkedTab(_ id: UUID) {
         sideSaves.removeValue(forKey: id)?.cancel()
-        for group in besidePanes.groups { besidePanes.close(id, in: group.id) }
+        for group in besidePanes.groups where group.tabs.contains(id) {
+            besidePanes.close(id, in: group.id)
+            if group.tabs.count == 1 { sideEditors.removeValue(forKey: group.id) }
+        }
         linkedTabs.removeAll { $0.id == id }
         if selectedLinkedTab == id { selectedLinkedTab = nil }
     }
 
     @ViewBuilder func sidePane(_ group: BesidePanes.Group) -> some View {
-        if let doc = linkedTabs.first(where: { $0.id == group.selected }) {
+        if let doc = linkedTabs.first(where: { $0.id == group.selected }), let paneEditor = sideEditors[group.id] {
             let docs = group.tabs.compactMap { id in linkedTabs.first { $0.id == id } }
             let tabs = docs.map { EditorTab(url: $0.url, title: KasterVault.displayTitle(for: $0.url, text: sideContent($0))) }
             let active = EditorTab(url: doc.url, title: doc.title)
@@ -179,7 +185,7 @@ extension ContentView {
                            makeMain: { url in
                                if let d = docs.first(where: { $0.url == url }), loadFile(url) { closeSide(d.id, in: group.id); besidePanes.focus(nil) }
                            },
-                           follow: { target in followLinkFromTab(target, source: doc, group: group.id) })
+                           follow: { target in followLinkFromTab(target, source: doc, group: group.id) }, editor: paneEditor)
                 .id(doc.id).background(paneBackground)
         }
     }

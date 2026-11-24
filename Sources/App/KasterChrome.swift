@@ -20,7 +20,6 @@ struct EditorTabBar: View {
     let onBeside: (URL) -> Void
     var onMakeMain: ((URL) -> Void)? = nil
     var onInspector: (() -> Void)? = nil
-    var onTools: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 0) {
@@ -32,7 +31,6 @@ struct EditorTabBar: View {
                 .onAppear { scroll.scrollTo(currentID) }
             }
             HStack(spacing: 1) {
-                if let onTools { action("slider.horizontal.3", "Card Tools", onTools) }
                 if let url = tabs.first(where: { $0.id == currentID })?.url {
                     action("rectangle.split.2x1", "Open Beside") { onBeside(url) }
                 }
@@ -141,6 +139,9 @@ struct KasterFormatBar: View {
     private func moreMenu(compact: Bool) -> some View {
             Menu {
                 if compact {
+                    headingMenu
+                    Button("Bold") { editor.wrap("**") }
+                    Button("Italic") { editor.wrap("*") }
                     Button("Underline") { wrap("<u>", "</u>") }
                     Button("Strikethrough") { editor.wrap("~~") }
                     Button("Link a Card…", action: onLinkNote)

@@ -186,7 +186,7 @@ struct CardMutationService {
         let writes = KasterVault.linkUpdates(root: root, moves: cards)
         var change = KasterVault.change("Move folder “\(folder.lastPathComponent)” to \(KasterVault.relativePath(of: destination, in: root) ?? destination.lastPathComponent)",
                                              writes: writes, moves: [(from: folder, to: destination)])
-        if let boardUpdate = try BoardFiles.following(cards, in: root) { change.steps.append(boardUpdate) }
+        if let boardUpdate = try BoardFiles.following(cards, in: root, folderMove: (folder, destination)) { change.steps.append(boardUpdate) }
         try changes.apply(change)
         return writes.map { write in
             let path = write.url.resolvingSymlinksInPath().standardizedFileURL.path

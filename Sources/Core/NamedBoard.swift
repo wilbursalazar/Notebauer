@@ -2,7 +2,7 @@ import Foundation
 
 struct BoardPin: Codable, Identifiable, Equatable {
     var id = UUID()
-    let uid: String?
+    var uid: String?
     var path: String
     var position: CGPoint
     var pileID: UUID?
@@ -28,6 +28,30 @@ struct NamedBoard: Codable, Identifiable, Equatable {
     var freeform = false
     var snap = false
     var piles: [BoardPile] = []
+    var sourceFolder: String?
+
+    /// Membership follows the Library folder, while every surviving pin keeps its order, position and pile.
+    mutating func syncFolder(with index: LibraryIndex, keepMissing: (BoardPin) -> Bool = { _ in false }) {
+        guard let folder = sourceFolder else { return }
+        let prefix = folder + "/"
+        let cards = index.cards.filter { $0.path.hasPrefix(prefix) }
+        var retained = Set<String>()
+        pins = pins.compactMap { pin in
+            let indexed = pin.card(in: index) ?? index.card(path: pin.path)
+            guard let card = indexed else { return keepMissing(pin) ? pin : nil }
+            guard card.path.hasPrefix(prefix), retained.insert(card.path).inserted else { return nil }
+            var updated = pin
+            updated.path = card.path
+            updated.uid = KasterFrontmatter.value("uid", in: card.content)
+            return updated
+        }
+        let additions = index.sortedByOrder(cards.filter { !retained.contains($0.path) })
+        let lastY = (pins.filter { $0.pileID == nil }.map(\.position.y) + piles.map(\.position.y)).max()
+        for (i, card) in additions.enumerated() {
+            let point = CGPoint(x: 20 + CGFloat(i % 2) * 400, y: (lastY.map { $0 + 325 } ?? 20) + CGFloat(i / 2) * 325)
+            pins.append(BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: point))
+        }
+    }
 
     private var nextLayer: Int {
         max(pins.compactMap(\.layer).max() ?? 0, piles.map(\.layer).max() ?? 0) + 1
@@ -99,6 +123,7 @@ extension NamedBoard {
         pins = try fields.decode([BoardPin].self, forKey: .pins)
         freeform = try fields.decode(Bool.self, forKey: .freeform)
         snap = try fields.decode(Bool.self, forKey: .snap)
+        sourceFolder = try fields.decodeIfPresent(String.self, forKey: .sourceFolder)
         piles = try fields.decodeIfPresent([BoardPile].self, forKey: .piles) ?? []
     }
 }
@@ -110,9 +135,18 @@ enum BoardFiles {
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
     }
 
-    static func following(_ moves: [(from: URL, to: URL)], in root: URL) throws -> VaultChange.Step? {
+    static func openFolder(_ path: String, in root: URL) throws -> UUID {
         let file = url(root)
-        guard !moves.isEmpty, FileManager.default.fileExists(atPath: file.path) else { return nil }
+        let previous = try read(file)
+        if let existing = previous.first(where: { $0.sourceFolder == path }) { return existing.id }
+        let board = NamedBoard(name: path, sourceFolder: path)
+        try save(previous + [board], replacing: previous, at: file)
+        return board.id
+    }
+
+    static func following(_ moves: [(from: URL, to: URL)], in root: URL, folderMove: (from: URL, to: URL)? = nil) throws -> VaultChange.Step? {
+        let file = url(root)
+        guard (!moves.isEmpty || folderMove != nil), FileManager.default.fileExists(atPath: file.path) else { return nil }
         let original = try Data(contentsOf: file)
         var boards = try JSONDecoder().decode([NamedBoard].self, from: original)
         var paths: [String: String] = [:]
@@ -122,6 +156,13 @@ enum BoardFiles {
         }
         var changed = false
         for b in boards.indices {
+            if let folderMove, let folder = boards[b].sourceFolder,
+               let from = KasterVault.relativePath(of: folderMove.from, in: root),
+               let to = KasterVault.relativePath(of: folderMove.to, in: root),
+               folder == from || folder.hasPrefix(from + "/") {
+                let path = to + String(folder.dropFirst(from.count))
+                boards[b].sourceFolder = path; boards[b].name = path; changed = true
+            }
             for i in boards[b].pins.indices {
                 if let path = paths[boards[b].pins[i].path] {
                     boards[b].pins[i].path = path
