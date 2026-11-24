@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import CryptoKit
 
 // Library data is read-only: filenames and note contents are never changed by browsing.
 struct LibraryCard: Identifiable {
@@ -18,9 +19,21 @@ struct LibrarySnapshot {
     let incoming: [String: [String]]
     let unreadable: Int
 
-    static func load(folder: URL) -> LibrarySnapshot? {
+    static func load(folder: URL) -> LibrarySnapshot? { load(folder: folder, reusing: nil)?.snapshot }
+
+    /// What a scan found: the cards, each file's modification date, and whether every card was
+    /// taken unchanged from `reusing` (same files, same dates): then nothing needs rebuilding.
+    struct Scan { let snapshot: LibrarySnapshot; let modified: [String: Date]; let unchanged: Bool }
+
+    /// Reads the folder's cards. Cards in `reusing` (the saved library) whose file has the same
+    /// modification date are taken from it without reading the file: a second launch reads only
+    /// what changed since, instead of every card again.
+    static func load(folder: URL, reusing cached: (snapshot: LibrarySnapshot, modified: [String: Date])?) -> Scan? {
         let manager = FileManager.default
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        let reusable = cached.map { Dictionary($0.snapshot.cards.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first }) } ?? [:]
+        var modified: [String: Date] = [:]
+        var reused = 0
         var unreadable = 0
         guard manager.isReadableFile(atPath: folder.path),
               let enumerator = manager.enumerator(at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants], errorHandler: { _, _ in unreadable += 1; return true }) else { return nil }
@@ -37,16 +50,28 @@ struct LibrarySnapshot {
             guard values.isRegularFile == true, url.pathExtension.lowercased() == "md" else { continue }
             let fullPath = url.standardizedFileURL.path
             guard fullPath.hasPrefix(prefix) else { continue }
-            guard let content = try? String(contentsOf: url, encoding: .utf8) else { unreadable += 1; continue }
             let relative = String(fullPath.dropFirst(prefix.count))
             let path = String(relative.dropLast(url.pathExtension.count + 1))
+            if let date = values.contentModificationDate {
+                modified[path] = date
+                if let card = reusable[path], cached?.modified[path] == date {
+                    cards.append(LibraryCard(url: url, path: path, title: card.title, cardID: card.cardID, content: card.content))
+                    reused += 1
+                    continue
+                }
+            }
+            guard let content = try? String(contentsOf: url, encoding: .utf8) else { unreadable += 1; continue }
             let title = KasterVault.displayTitle(for: url, text: content)
             let cardID = CardMetadata.parse(content).id ?? BranchIDs.filenameID(for: url) ?? BranchIDs.luhmannFilenameID(for: url) ?? BranchIDs.debateFilenameID(for: url)
             cards.append(LibraryCard(url: url, path: path, title: title, cardID: cardID, content: content))
         }
         cards.sort { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        if let cached, reused == cards.count, cards.count == cached.snapshot.cards.count, unreadable == 0 {
+            return Scan(snapshot: cached.snapshot, modified: modified, unchanged: true)
+        }
         let links = LibraryLinks.build(cards: cards)
-        return LibrarySnapshot(cards: cards, outgoing: links.outgoing, incoming: links.incoming, unreadable: unreadable)
+        return Scan(snapshot: LibrarySnapshot(cards: cards, outgoing: links.outgoing, incoming: links.incoming, unreadable: unreadable),
+                    modified: modified, unchanged: false)
     }
 }
 
@@ -202,7 +227,9 @@ enum LibraryCache {
 
     static func file(for root: URL) -> URL? {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
-        let name = Data(root.path.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "_").prefix(80)
+        // A digest of the whole path: the old name kept only its first 60 characters, so vaults in
+        // the same deep folder (every iCloud Obsidian vault) shared one file and kept replacing it.
+        let name = SHA256.hash(data: Data(root.standardizedFileURL.path.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
         let bundle = Bundle.main.bundleIdentifier ?? "kaster"
         return caches.appendingPathComponent(bundle).appendingPathComponent("library-\(name).plist")
     }

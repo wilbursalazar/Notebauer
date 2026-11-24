@@ -102,10 +102,28 @@ final class LibraryStore: ObservableObject {
         if !files.isEmpty { externalChange = (UUID(), files) }
     }
 
-    private static func extras(for cards: [LibraryCard]) -> (modified: [String: Date], created: [String: Date], themes: [String: [String]]) {
+    /// What the library read of these cards, for link updates (see KasterVault.remember).
+    /// Runs on the library's queue: resolving every path touches the disk.
+    private static func known(_ cards: [LibraryCard], modified: [String: Date]) -> [String: KasterVault.KnownCard] {
+        var known: [String: KasterVault.KnownCard] = [:]
+        known.reserveCapacity(cards.count)
+        for card in cards {
+            guard let date = modified[card.path] else { continue }
+            known[card.url.resolvingSymlinksInPath().standardizedFileURL.path] = KasterVault.KnownCard(text: card.content, modified: date, size: card.content.utf8.count)
+        }
+        return known
+    }
+
+    /// Dates and themes of these cards. Dates already known (from the scan, or the saved library
+    /// for cards it reused) aren't asked of the disk again.
+    private static func extras(for cards: [LibraryCard], modified known: [String: Date]? = nil, created knownCreated: [String: Date]? = nil) -> (modified: [String: Date], created: [String: Date], themes: [String: [String]]) {
         var modified: [String: Date] = [:], created: [String: Date] = [:], themes: [String: [String]] = [:]
         for card in cards {
             if let theme = KasterTypesetter.firstTag(in: card.content) { themes[theme.lowercased(), default: []].append(card.path) }
+            if let date = known?[card.path], let made = knownCreated?[card.path] {
+                modified[card.path] = date; created[card.path] = made
+                continue
+            }
             let values = try? card.url.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
             modified[card.path] = values?.contentModificationDate
             created[card.path] = values?.creationDate
@@ -134,6 +152,7 @@ final class LibraryStore: ObservableObject {
             })
             let touched = updated.cards.filter { touchedPaths.contains($0.path) }
             let partial = Self.extras(for: touched)
+            KasterVault.remember(Self.known(touched, modified: partial.modified), replacing: false)
             let livePaths = Set(updated.cards.map(\.path))
             DispatchQueue.main.async {
                 guard self.scanID == id, self.loadedFolder == root.path else { return }
@@ -165,24 +184,19 @@ final class LibraryStore: ObservableObject {
         }
         loading = true; message = ""
         queue.async {
-            // A first scan of this folder shows the saved library at once, then scans for real.
-            if rootChanged, let cached = LibraryCache.load(root: root) {
-                let index = LibraryIndex(snapshot: cached.snapshot, root: root)
-                let folders = SidebarFolders.paths(in: root)
-                DispatchQueue.main.async {
-                    guard self.scanID == id, self.snapshot.cards.isEmpty else { return }
-                    self.snapshot = cached.snapshot; self.index = index; self.generation += 1
-                    self.folderPaths = folders; self.modified = cached.modified; self.created = cached.created
-                    self.loadedFolder = root.path
-                }
-            }
-            let found = LibrarySnapshot.load(folder: root)
+            // A first scan of this folder starts from the saved library: only cards changed since
+            // are read (checking the rest takes a fraction of a second at 10,000 cards), and the
+            // index is built once. (Showing the saved library first meant building the index
+            // twice, which made a second launch slower than the first.)
+            let cached = rootChanged ? LibraryCache.load(root: root) : nil
+            let scan = LibrarySnapshot.load(folder: root, reusing: cached.map { ($0.snapshot, $0.modified) })
+            let found = scan?.snapshot
+            let unchanged = scan?.unchanged == true
             self.queueSnapshot = found.map { (root, $0) }
             let folders = found == nil ? [] : SidebarFolders.paths(in: root)
-            let extras = Self.extras(for: found?.cards ?? [])
+            let extras = Self.extras(for: found?.cards ?? [], modified: scan?.modified, created: cached?.created)
             let modified = extras.modified, created = extras.created, themes = extras.themes
             let index = found.map { LibraryIndex(snapshot: $0, root: root) } ?? .empty
-            if let found { LibraryCache.save(found, modified: modified, created: created, root: root) }
             DispatchQueue.main.async {
                 guard self.scanID == id else { return }
                 self.loading = false
@@ -192,11 +206,15 @@ final class LibraryStore: ObservableObject {
                     self.message = "Can't read this folder. Choose it again."
                     return
                 }
-                self.snapshot = found; self.index = index; self.generation += 1; self.folderPaths = folders; self.modified = modified; self.created = created; self.themes = themes
+                self.snapshot = found; self.index = index; self.generation += 1
+                self.folderPaths = folders; self.modified = modified; self.created = created; self.themes = themes
                 self.loadedFolder = root.path
                 self.message = found.unreadable > 0 ? "Some notes could not be read." : ""
                 completion(rootChanged)
             }
+            // After the library shows: save it for the next launch, and tell renames what was read.
+            if let found, !unchanged { LibraryCache.save(found, modified: modified, created: created, root: root) }
+            KasterVault.remember(Self.known(found?.cards ?? [], modified: modified))
         }
     }
 

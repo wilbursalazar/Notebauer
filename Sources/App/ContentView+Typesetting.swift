@@ -36,7 +36,15 @@ extension ContentView {
         typist.activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Typing benchmark")
         NSApp.activate(ignoringOtherApps: true)
         Task { @MainActor in
+            // When the library is ready to use (as an absolute time, so the caller can subtract its launch time).
+            let waitStart = Date()
+            while (library.loading || library.snapshot.cards.isEmpty) && Date().timeIntervalSince(waitStart) < 60 {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            typist.extra.append(String(format: "library ready at %.3f (%d cards)", Date().timeIntervalSince1970, library.snapshot.cards.count))
             try? await Task.sleep(nanoseconds: 4_000_000_000)
+            // KASTER_OPEN_CARDS="a.md|b.md|c.md": time opening each card, then until its preview shows.
+            if let list = ProcessInfo.processInfo.environment["KASTER_OPEN_CARDS"] { typist.extra += await benchmarkOpening(list) }
             // KASTER_BOARD_BENCH: open the board window first, time how long its cards take to
             // appear, then count board renders while typing and in the seconds after.
             let boardBench = ProcessInfo.processInfo.environment["KASTER_BOARD_BENCH"] != nil
@@ -57,6 +65,7 @@ extension ContentView {
             TypesetPreview.benchmark = TypesetPreview.Benchmark()
             typist.watch(typeset)
             typist.start()
+            var spaces = 0
             for character in Array(" The quick brown fox jumps over the lazy dog and keeps on typing to test the preview.") {
                 let start = Date()
                 TypesetPreview.benchmark?.keystroke = start
@@ -64,8 +73,12 @@ extension ContentView {
                 typist.keys.append(Date().timeIntervalSince(start) * 1000)
                 typist.keystroke(at: start)
                 // KASTER_TYPING_RHYTHM=human: quick letters with longer pauses between words, like real typing.
-                let human = ProcessInfo.processInfo.environment["KASTER_TYPING_RHYTHM"] == "human"
-                try? await Task.sleep(nanoseconds: human ? (character == " " ? 320_000_000 : 85_000_000) : 120_000_000)
+                // human-save: also a 1.5 s pause every sixth word, long enough for autosave to run mid-writing.
+                let rhythm = ProcessInfo.processInfo.environment["KASTER_TYPING_RHYTHM"] ?? ""
+                let human = rhythm.hasPrefix("human")
+                if character == " " { spaces += 1 }
+                let sentence = rhythm == "human-save" && character == " " && spaces % 6 == 0
+                try? await Task.sleep(nanoseconds: sentence ? 1_500_000_000 : human ? (character == " " ? 320_000_000 : 85_000_000) : 120_000_000)
             }
             typist.stop()
             if boardBench { boardLines.append("board while typing: \(BoardStats.renders - rendersBefore) card renders, \(BoardStats.prepares - preparesBefore) prepares") }
@@ -79,10 +92,48 @@ extension ContentView {
                 try? await Task.sleep(nanoseconds: 9_000_000_000)
                 boardLines.append("board in the 9 s after typing: \(BoardStats.renders - after) card renders")
             }
-            typist.extra = boardLines
+            typist.extra += boardLines
             typist.report(TypesetPreview.benchmark)
             NSApp.terminate(nil)
         }
+    }
+
+    /// Typing benchmark: opens each card in turn and times the open and its first preview.
+    @MainActor func benchmarkOpening(_ list: String) async -> [String] {
+        var lines: [String] = []
+        var calls: [Double] = [], shown: [Double] = []
+        var steps: [String] = []
+        for path in list.split(separator: "|") {
+            let generation = typeset.generation, start = Date()
+            TypesetPreview.benchmark = TypesetPreview.Benchmark(); TypesetPreview.benchmark?.keystroke = start
+            // Busy stretches of the main run loop after opening (each is one pass of work).
+            var stretches: [(Double, Double)] = []
+            var since: Date? = Date()
+            let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.afterWaiting.rawValue
+            let watcher = CFRunLoopObserverCreateWithHandler(nil, activities, true, CFIndex.max) { _, activity in
+                let now = Date()
+                if activity == .beforeWaiting, let s = since { stretches.append((s.timeIntervalSince(start) * 1000, now.timeIntervalSince(s) * 1000)); since = nil }
+                else if activity == .afterWaiting { since = now }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), watcher, .commonModes)
+            _ = loadFile(URL(fileURLWithPath: String(path)))
+            calls.append(Date().timeIntervalSince(start) * 1000)
+            while typeset.generation == generation && Date().timeIntervalSince(start) < 5 { try? await Task.sleep(nanoseconds: 2_000_000) }
+            shown.append(Date().timeIntervalSince(start) * 1000)
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), watcher, .commonModes)
+            let long = stretches.filter { $0.1 >= 15 }.map { String(format: "%.0f@%.0f", $0.1, $0.0) }
+            lines.append("busy stretches ≥15 ms after opening (duration@start): " + long.joined(separator: " "))
+            let b = TypesetPreview.benchmark
+            let queued: [String] = (b?.requested ?? []).map { String(format: "%.0f", $0) }
+            let renders: [String] = (b?.rendered ?? []).map { String(format: "%.0f", $0) }
+            let published: [String] = (b?.publishedAt ?? []).map { String(format: "%.0f", $0.timeIntervalSince(start) * 1000) }
+            let events: [String] = (b?.events ?? []).map { String(format: "%@+%.0f", $0.1, $0.0.timeIntervalSince(start) * 1000) }
+            steps.append("queued +\(queued.joined(separator: "/")), render \(renders.joined(separator: "/")), published +\(published.joined(separator: "/")) ms; events \(events.joined(separator: " "))")
+            try? await Task.sleep(nanoseconds: 800_000_000)
+        }
+        lines.append("opening steps: " + steps.joined(separator: " | "))
+        lines.append("open card: " + calls.map { String(format: "%.0f", $0) }.joined(separator: ", ") + " ms; until its preview shows: " + shown.map { String(format: "%.0f", $0) }.joined(separator: ", ") + " ms")
+        return lines
     }
 
     func refreshTypeset() { typeset.update(typesetRequest) }

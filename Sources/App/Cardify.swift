@@ -127,14 +127,10 @@ struct ContentView: View {
     @AppStorage("kasterArtifactFolder.todos") var todosFolder = ""
     @AppStorage("kasterArtifactFolder.debates") var debatesFolder = ""
     @State var kasterMode: KasterMode = .zettel
-    @State var showMigration = false
     @State var newCardFolder: URL?
     // Which file each editor mode had open, so a relaunch reconnects instead of treating
     // the restored draft as a brand-new card (which then collides with its own Card ID).
     @AppStorage("kasterOpenFiles") var openFilesStore = ""
-    /// Fingerprints of the open files as last saved, so a remembered draft is put back only
-    /// over the file it was made from (see DraftReattach).
-    @AppStorage("kasterOpenFileDigests") var openFileDigestsStore = ""
     @AppStorage("kasterEditorMode") var editorMode = KasterEditorMode.live.rawValue
     @State var openTabs: [URL] = []
     @AppStorage("kasterLayoutMigrated") var kasterLayoutMigrated = false
@@ -144,8 +140,6 @@ struct ContentView: View {
     @State var savedTodoSnapshot: String?
     @State var savedOutlineSnapshot: String?
     // Exact bytes-as-text read from disk, independent of a structured editor's canonical Markdown.
-    @State var diskSnapshots: [String: Data] = [:]
-    @State var newDraftBaselines: [String: Data] = [:]
     /// Pending autosave and rename timers. Held in a box the window doesn't observe: restarting a
     /// timer at every pause in typing must not rebuild the whole window.
     final class Timers { var autosave: Task<Void, Never>?; var rename: Task<Void, Never>? }
@@ -155,21 +149,10 @@ struct ContentView: View {
         nonmutating set { timers.autosave = newValue }
     }
     @State var history = CardHistory()
-    @State var traversingHistory = false
-    @State var suppressHistorySave = false
-    @State var branchSaveFolders: [String: URL] = [:]
-    @State var showZotero = false
-    @State var showRegister = false
-    @State var showBibliography = false
-    @State var showNotes = false
-    @State var showOutlineNotes = false
-    @State var outlineLinkCompletion: ((String) -> Void)?
-    @State var showLibrary = false
-    @State var showQuickOpen = false
+    /// Sheets and panes showing, and what the editor tracks without drawing (ContentView+State).
+    @State var panels = Panels()
+    @State var books = EditorBookkeeping()
     @State var showDebate = false
-    @State var showDebateBrowser = false
-    @State var showSettings = false
-    @State var linkRequestID = UUID()
     @State var linkedTabs: [LinkedCardTab] = []
     @State var selectedLinkedTab: UUID?
     @State var besidePanes = BesidePanes()
@@ -177,7 +160,6 @@ struct ContentView: View {
     @State var inspectorWithPanes = false
     @State var sideEditors: [UUID: EditorState] = [:]
     @State var sidePicker: BesidePanes.Group?
-    @State var sideSaves: [UUID: Task<Void, Never>] = [:]
     @State var research: ResearchClip?
     @State var status = "Draft saved on this Mac."
     @State var sidebarRefreshToken = UUID()
@@ -390,7 +372,7 @@ struct ContentView: View {
                     if cardMode == "markdown" && showDebate {
                     ScrollView(.vertical) {
                     VStack(alignment: .leading) {
-                        DebatePanel(text: textBinding, showBrowser: $showDebateBrowser, currentURL: fileURL, onOpen: { url in loadFile(url) }, onNew: { draft, parent in
+                        DebatePanel(text: textBinding, showBrowser: $panels.debateBrowser, currentURL: fileURL, onOpen: { url in loadFile(url) }, onNew: { draft, parent in
                             guard confirmReplaceDraft() else { return false }
                             let info = DebateNotes.parse(draft)
                             var prepared = draft
@@ -613,7 +595,6 @@ struct ContentView: View {
         .onChange(of: text) { _ in if cardMode == "markdown" { scheduleAutosave() } }
         // Typing doesn't redraw the window (see DraftText), so autosave listens for pauses directly.
         .onReceive(draftText.typing.$revision.dropFirst()) { _ in if cardMode == "markdown" { scheduleAutosave() } }
-        .onChange(of: diskSnapshots) { snapshots in openFileDigestsStore = DraftReattach.json(from: snapshots) }
         // Files changed outside Kaster: show the new text in any open card you haven't edited.
         .onChange(of: library.externalChange?.id) { _ in if let files = library.externalChange?.files { reloadOpenCards(files); if isExposition { manuscript.refresh() } } }
         .onChange(of: library.generation) { _ in repairDuplicateUIDs() }
@@ -654,36 +635,36 @@ struct ContentView: View {
         .sheet(item: $sidePicker) { group in
             QuickOpenView(cards: library.index.cards, onOpen: { url in openLinkedTab(url, in: group.id) })
         }
-        .sheet(isPresented: $showQuickOpen) {
+        .sheet(isPresented: $panels.quickOpen) {
             QuickOpenView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) })
         }
         .environment(\.kasterWindowAccent, windowAccent)
         .environment(\.cardTitleTable, .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles))
         .focusedSceneValue(\.kasterActions, menuActions)
-        .sheet(isPresented: $showNotes) {
+        .sheet(isPresented: $panels.notes) {
             NotePicker { link in ribbonEditor.insert(link); status = "Note link inserted." }
         }
-        .sheet(isPresented: $showOutlineNotes, onDismiss: { outlineLinkCompletion = nil }) {
+        .sheet(isPresented: $panels.outlineNotes, onDismiss: { outlineLinkCompletion = nil }) {
             NotePicker { link in let completion = outlineLinkCompletion; outlineLinkCompletion = nil; completion?(link); status = "Note link inserted." }
         }
-        .sheet(isPresented: $showLibrary) {
+        .sheet(isPresented: $panels.library) {
             CardLibrary(currentURL: isExposition ? manuscript.file : fileURL, allowInsert: isExposition || cardMode == "markdown", onOpen: { url in openInFocusedPane(url) }, onInsert: { link in ribbonEditor.insert(link); status = "Note link inserted." })
         }
-        .sheet(isPresented: $showSettings) {
+        .sheet(isPresented: $panels.settings) {
             WorkflowSettings(onBeforeRestore: { flushExistingDraft() }, onRestored: {
                 sidebarRefreshToken = UUID()
                 if let url = fileURL, FileManager.default.fileExists(atPath: url.path) { _ = loadFile(url) }
                 status = "Vault restored from a snapshot."
             })
         }
-        .sheet(isPresented: $showMigration) {
+        .sheet(isPresented: $panels.migration) {
             if let root = vaultRoot {
                 MigrationSheet(root: root, artifactFolders: artifactFoldersForMigration(root: root)) { moved in
                     clearAfterMigration(moved)
                 }
             }
         }
-        .sheet(isPresented: $showRegister) {
+        .sheet(isPresented: $panels.register) {
             IndexView(subjects: indexSubjects, index: library.index, conversion: registerConversion,
                       onOpen: { url in _ = openInFocusedPane(url) },
                       onNewSubject: newIndexSubject,
@@ -716,10 +697,10 @@ struct ContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showZotero) {
+        .sheet(isPresented: $panels.zotero) {
             ZoteroPicker { pick in insertFootnoteCitation(pick) }
         }
-        .sheet(isPresented: $showBibliography) {
+        .sheet(isPresented: $panels.bibliography) {
             BibliographyView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) }, onPrint: printBibliography)
         }
     }
@@ -739,12 +720,6 @@ struct ContentView: View {
     }
 
     // Luhmann-style card identity, kept on one compact row above the writing area.
-    var researchIDControls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { researchIDRow(labels: true) }
-            HStack(spacing: 6) { researchIDRow(labels: false) }
-        }
-    }
     @ViewBuilder func researchIDRow(labels: Bool) -> some View {
         if ribbonMode == .zettel || CardMetadata.parse(ribbonText).id != nil {
             TextField("Card ID", text: Binding(get: { CardMetadata.parse(ribbonText).id ?? "" }, set: { id in

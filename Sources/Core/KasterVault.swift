@@ -389,8 +389,74 @@ enum KasterVault {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
+    /// What the library last read of each card: its text, and the file's date and size then.
+    /// Link updates use it to skip files that can't link to a moved card without reading them.
+    struct KnownCard { let text: String; let modified: Date; let size: Int }
+    private static let knownLock = NSLock()
+    private static var known: [String: KnownCard] = [:]
+
+    /// Called by the library after each scan (replacing all) or refresh (just the touched cards),
+    /// keyed by standardized absolute path.
+    static func remember(_ cards: [String: KnownCard], replacing: Bool = true) {
+        knownLock.lock(); defer { knownLock.unlock() }
+        if replacing { known = cards } else { known.merge(cards) { $1 } }
+    }
+    static func knownCard(_ path: String) -> KnownCard? {
+        knownLock.lock(); defer { knownLock.unlock() }; return known[path]
+    }
+
+    /// Paths of many files found under one root: the root's forms are worked out once, and a
+    /// file's own path is used before resolving its symlinks (which touches the disk). Doing that
+    /// for each of 10,000 files took over a second on every rename.
+    struct VaultPaths {
+        private let root: URL
+        private let resolvedRoot: String
+        /// Every spelling of the root (as given, standardized, resolved, with and without
+        /// "/private"), each ending in "/", longest first.
+        private let prefixes: [String]
+        init(root: URL) {
+            self.root = root
+            resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
+            var forms = Set<String>()
+            for path in [root.path, root.standardizedFileURL.path, resolvedRoot] {
+                forms.insert(path)
+                if path.hasPrefix("/private/") { forms.insert(String(path.dropFirst("/private".count))) } else { forms.insert("/private" + path) }
+            }
+            prefixes = forms.map { $0.hasSuffix("/") ? $0 : $0 + "/" }.sorted { $0.count > $1.count }
+        }
+        /// The path below the root, from the URL's own path alone; nil when that can't be trusted.
+        private func plainRelative(_ url: URL) -> String? {
+            let path = url.path
+            guard !Self.hasDotComponent(path) else { return nil }
+            guard let prefix = prefixes.first(where: { path.hasPrefix($0) }) else { return nil }
+            return String(path.dropFirst(prefix.count))
+        }
+        /// True when a component is "." or "..". (Byte scan: `String.contains` was the slowest
+        /// step of a rename in a large vault.)
+        private static func hasDotComponent(_ path: String) -> Bool {
+            let slash = UInt8(ascii: "/"), dot = UInt8(ascii: ".")
+            var before: UInt8 = 0, last: UInt8 = 0   // the two bytes before this one
+            for byte in path.utf8 {
+                // "/./" or "../" (which may be a name ending in "..": then the slow path is used).
+                if byte == slash, last == dot, before == slash || before == dot { return true }
+                before = last; last = byte
+            }
+            return last == dot && (before == slash || before == dot)
+        }
+        /// The file's resolved, standardized path (what `resolvingSymlinksInPath` gives for a file
+        /// that `markdownFiles` found, as it doesn't descend into linked folders).
+        func key(_ file: URL) -> String {
+            if let relative = plainRelative(file) { return (resolvedRoot as NSString).appendingPathComponent(relative) }
+            return file.resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        /// Same as `KasterVault.relativePath(of:in:)`.
+        func relative(_ url: URL) -> String? {
+            plainRelative(url) ?? KasterVault.relativePath(of: url, in: root)
+        }
+    }
+
     static func markdownFiles(in root: URL) -> [URL] {
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey, .fileSizeKey]
         guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
         var files: [URL] = []
         for case let url as URL in enumerator {
@@ -434,17 +500,18 @@ enum KasterVault {
     /// top, and they're always included.
     static func linkUpdates(root: URL, moves: [(from: URL, to: URL)], overrides: [String: String] = [:]) -> [CardWrite] {
         let files = markdownFiles(in: root)
-        let paths = files.compactMap { relativePath(of: $0.deletingPathExtension(), in: root) }
+        let vault = VaultPaths(root: root)
+        let paths = files.compactMap { vault.relative($0.deletingPathExtension()) }
         let beforeNames = Dictionary(grouping: paths) { ($0 as NSString).lastPathComponent.lowercased() }
         var changedPaths: [String: String] = [:]
         for move in moves {
-            if let old = relativePath(of: move.from.deletingPathExtension(), in: root),
-               let new = relativePath(of: move.to.deletingPathExtension(), in: root) { changedPaths[old] = new }
+            if let old = vault.relative(move.from.deletingPathExtension()),
+               let new = vault.relative(move.to.deletingPathExtension()) { changedPaths[old] = new }
         }
         let afterNames = Dictionary(grouping: paths.map { changedPaths[$0] ?? $0 }) { ($0 as NSString).lastPathComponent.lowercased() }
         var mapping: [String: String] = [:]
         for move in moves {
-            guard let oldRelative = relativePath(of: move.from, in: root), let newRelative = relativePath(of: move.to, in: root) else { continue }
+            guard let oldRelative = vault.relative(move.from), let newRelative = vault.relative(move.to) else { continue }
             let oldPath = (oldRelative as NSString).deletingPathExtension, newPath = (newRelative as NSString).deletingPathExtension
             guard oldPath != newPath else { continue }
             if oldPath.contains("/") { mapping[oldPath.lowercased()] = newPath }
@@ -457,9 +524,18 @@ enum KasterVault {
         var updates: [CardWrite] = []
         var covered = Set<String>()
         for file in files {
-            let key = file.resolvingSymlinksInPath().standardizedFileURL.path
-            covered.insert(key)
+            let key = vault.key(file)
+            if !overrides.isEmpty { covered.insert(key) }
             let override = overrides[key]
+            // A file the library has read, unchanged since (same date and size), that the move can't
+            // affect, is skipped without reading it: reading every file made renames take seconds in
+            // large vaults. Anything changed since, or not known, is read from disk as before.
+            if override == nil {
+                if mapping.isEmpty { continue }
+                if let known = knownCard(key), let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+                   values.contentModificationDate == known.modified, values.fileSize == known.size,
+                   rewriteLinks(in: known.text, mapping: mapping) == nil { continue }
+            }
             let disk = override == nil ? (try? String(contentsOf: file, encoding: .utf8)) : nil
             guard let base = override ?? disk else { continue }
             let updated = rewriteLinks(in: base, mapping: mapping) ?? base

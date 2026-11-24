@@ -80,7 +80,9 @@ struct QuickOpenView: View {
     @State private var selection = 0
     @FocusState private var focused: Bool
 
-    private var results: [LibraryCard] { QuickOpen.rank(cards, query: query, limit: 40) }
+    /// Ranked off the main thread after a short pause in typing (it scans every card's text).
+    @State private var results: [LibraryCard] = []
+    @State private var resultsQuery: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -125,11 +127,22 @@ struct QuickOpenView: View {
         .frame(width: 560, height: 380)
         .background(QuickOpenKeys(onUp: { selection = max(0, selection - 1) }, onDown: { selection = min(max(results.count - 1, 0), selection + 1) }, onEscape: { dismiss() }))
         .onAppear { focused = true }
+        .task(id: query) {
+            if !query.isEmpty { do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return } }
+            let all = cards, text = query
+            let ranked = await Task.detached(priority: .userInitiated) { QuickOpen.rank(all, query: text, limit: 40) }.value
+            guard !Task.isCancelled else { return }
+            results = ranked; resultsQuery = text
+            selection = min(selection, max(ranked.count - 1, 0))
+        }
     }
 
     private func openSelected() {
-        guard results.indices.contains(selection) else { return }
-        let url = results[selection].url
+        // Return pressed before the ranking caught up with the typing: rank now.
+        let current = resultsQuery == query ? results : QuickOpen.rank(cards, query: query, limit: 40)
+        let index = resultsQuery == query ? selection : 0
+        guard current.indices.contains(index) else { return }
+        let url = current[index].url
         dismiss()
         onOpen(url)
     }

@@ -73,6 +73,10 @@ struct CardSidebar: View {
     @AppStorage("kasterNoteListWidth") private var listWidth = 238.0
     @State private var selection: SidebarSelection = .all
     @State private var query = ""
+    /// Search runs off the main thread, a moment after typing pauses, so the search field never
+    /// stutters in a large vault (scanning 10,000 cards takes about 0.1 s).
+    @State private var searchResults: [LibraryCard] = []
+    @State private var searchVersion = 0
     @State private var searching = false
     @FocusState private var searchFocused: Bool
     @State private var expandedFolders: Set<String> = []
@@ -423,14 +427,14 @@ struct CardSidebar: View {
     }
 
     private var listedCards: [LibraryCard] {
-        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(query)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)"
+        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)"
         return listCache.value(for: key) { computeListedCards() }
     }
 
     private func computeListedCards() -> [LibraryCard] {
         let base: [LibraryCard]
         if searching {
-            base = store.index.search(query)
+            base = searchResults
         } else {
             switch selection {
             case .all: base = store.snapshot.cards
@@ -458,6 +462,19 @@ struct CardSidebar: View {
     }
 
     private var noteListColumn: some View {
+        noteListContent
+            .task(id: "\(searching)|\(query)|\(store.generation)") {
+                guard searching else { return }
+                if !query.isEmpty { do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return } }
+                let index = store.index, text = query
+                let found = await Task.detached(priority: .userInitiated) { index.search(text) }.value
+                guard !Task.isCancelled else { return }
+                searchResults = found
+                searchVersion &+= 1
+            }
+    }
+
+    private var noteListContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: searching ? "magnifyingglass" : selectionIcon).foregroundStyle(.secondary)

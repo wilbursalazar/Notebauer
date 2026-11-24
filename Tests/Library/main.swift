@@ -69,3 +69,39 @@ check(IndexCardMetadata.isIndex(markedYAML) && CardMetadata.parse(markedYAML).bo
 check(IndexCardMetadata.marking("---\nsummary: |\n  First line\n  ---\n  Last line\n---\n# Body") == nil, "reject ambiguous block delimiters")
 print("Index and prose safety checks passed")
 check(IndexCardMetadata.marking("---\n\"cardify_index\": false\n---\nBody") == nil, "avoid duplicate quoted index key")
+
+// A second launch checks the saved library against the folder: unchanged cards aren't read again,
+// and when nothing changed the saved library stands as it is.
+do {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("kaster-reuse-\(UUID().uuidString)").resolvingSymlinksInPath()
+    try! fm.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root) }
+    let a = root.appendingPathComponent("A.md"), b = root.appendingPathComponent("B.md")
+    try! Data("# A\n\nSee [[B]].\n".utf8).write(to: a)
+    try! Data("# B\n".utf8).write(to: b)
+    let first = LibrarySnapshot.load(folder: root, reusing: nil)!
+    check(!first.unchanged && first.snapshot.cards.count == 2 && first.modified.count == 2, "first scan reads every card")
+    let same = LibrarySnapshot.load(folder: root, reusing: (first.snapshot, first.modified))!
+    check(same.unchanged && same.snapshot.cards.map(\.content) == first.snapshot.cards.map(\.content), "nothing changed: the saved library stands")
+    // A card the saved library holds with an old date is read again; a stale saved text is never used.
+    var stale = first.modified; stale["B"] = Date(timeIntervalSince1970: 0)
+    try! Data("# B changed\n".utf8).write(to: b)
+    let changed = LibrarySnapshot.load(folder: root, reusing: (first.snapshot, stale))!
+    check(!changed.unchanged && changed.snapshot.cards.first { $0.path == "B" }?.content == "# B changed\n", "a changed card is read again")
+    check(changed.snapshot.incoming["B"] == ["A"], "links rebuilt after a change")
+    // A new card and a deleted card both count as changes.
+    try! fm.removeItem(at: b)
+    let removed = LibrarySnapshot.load(folder: root, reusing: (changed.snapshot, changed.modified))!
+    check(!removed.unchanged && removed.snapshot.cards.map(\.path) == ["A"], "a deleted card is a change")
+    print("Library: a second launch reuses unchanged cards and reads changed ones passed")
+}
+
+// Vaults in the same deep folder (every iCloud Obsidian vault) each keep their own saved library.
+do {
+    let base = "/Users/someone/Library/Mobile Documents/iCloud~md~obsidian/Documents/"
+    let one = LibraryCache.file(for: URL(fileURLWithPath: base + "Thesis")), two = LibraryCache.file(for: URL(fileURLWithPath: base + "Reading"))
+    check(one != nil && one != two, "each vault has its own saved library")
+    check(one == LibraryCache.file(for: URL(fileURLWithPath: base + "Thesis")), "the same vault finds its saved library again")
+    print("Library: vaults in the same folder keep separate saved libraries passed")
+}

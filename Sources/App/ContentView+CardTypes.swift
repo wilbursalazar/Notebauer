@@ -48,17 +48,23 @@ extension ContentView {
     @ViewBuilder var cardTypeControls: some View {
         if showsCardControls {
             // One row when it fits; the type's own controls wrap below only in a narrow window.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { modePicker(labels: true); modeSpecificControls(labels: true); Spacer(minLength: 4); artifactsMenu }
-                HStack(spacing: 6) { modePicker(labels: true); modeSpecificControls(labels: false); Spacer(minLength: 4); artifactsMenu }
-                VStack(alignment: .leading, spacing: 8) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { modePicker(labels: true); Spacer(minLength: 4); artifactsMenu }
-                        HStack(spacing: 6) { modePicker(labels: false); Spacer(minLength: 2); artifactsMenu }
-                    }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { modeSpecificControls(labels: true); Spacer(minLength: 0) }
-                        HStack(spacing: 6) { modeSpecificControls(labels: false); Spacer(minLength: 0) }
+            // Only the layout that fits is built (see FirstFitting): building every candidate
+            // made opening a card take up to 0.6 s.
+            let key = "\(ribbonMode)|\(themesEnabled ? KasterTypesetter.firstTag(in: ribbonText) ?? "-" : "")|\(isExposition)|\(chromeScale)"
+            FirstFitting(count: 3, key: key) { layout in
+                switch layout {
+                case 0: HStack(spacing: 8) { modePicker(labels: true); modeSpecificControls(labels: true); Spacer(minLength: 4); artifactsMenu }
+                case 1: HStack(spacing: 6) { modePicker(labels: true); modeSpecificControls(labels: false); Spacer(minLength: 4); artifactsMenu }
+                default:
+                    VStack(alignment: .leading, spacing: 8) {
+                        FirstFitting(count: 2, key: key) { compact in
+                            if compact == 0 { HStack(spacing: 8) { modePicker(labels: true); Spacer(minLength: 4); artifactsMenu } }
+                            else { HStack(spacing: 6) { modePicker(labels: false); Spacer(minLength: 2); artifactsMenu } }
+                        }
+                        FirstFitting(count: 2, key: key) { compact in
+                            if compact == 0 { HStack(spacing: 8) { modeSpecificControls(labels: true); Spacer(minLength: 0) } }
+                            else { HStack(spacing: 6) { modeSpecificControls(labels: false); Spacer(minLength: 0) } }
+                        }
                     }
                 }
             }

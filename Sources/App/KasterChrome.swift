@@ -104,10 +104,13 @@ struct KasterFormatBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 2) { headingMenu; divider; emphasis; divider; inserts; divider; lists; moreMenu(compact: false); Spacer(minLength: 8) }
-                HStack(spacing: 2) { headingMenu; emphasis; icon("link", "Link a card ([[ ]])", action: onLinkNote); moreMenu(compact: true); Spacer(minLength: 4) }
-                HStack(spacing: 2) { moreMenu(compact: true); Spacer(minLength: 4) }
+            // Builds only the layout that fits (ViewThatFits rebuilt all three on every card opened).
+            FirstFitting(count: 3, key: "\(scale)") { layout in
+                switch layout {
+                case 0: HStack(spacing: 2) { headingMenu; divider; emphasis; divider; inserts; divider; lists; moreMenu(compact: false); Spacer(minLength: 8) }
+                case 1: HStack(spacing: 2) { headingMenu; emphasis; icon("link", "Link a card ([[ ]])", action: onLinkNote); moreMenu(compact: true); Spacer(minLength: 4) }
+                default: HStack(spacing: 2) { moreMenu(compact: true); Spacer(minLength: 4) }
+                }
             }
             Button(action: onZotero) { Label("Zotero", systemImage: "books.vertical").font(.system(size: 12 * scale)) }
                 .buttonStyle(.borderless).fixedSize().help("Cite a Zotero source at the cursor (⌘⇧F)").padding(.trailing, 6 * scale)

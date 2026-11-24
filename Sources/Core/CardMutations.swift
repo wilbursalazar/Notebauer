@@ -160,17 +160,39 @@ struct CardMutationService {
     /// Returns the other cards whose links were updated.
     @discardableResult
     func relocate(_ url: URL, text: String?, to destination: URL, root: URL, summary: String) throws -> [URL] {
+        try apply(Self.planRelocation(url, text: text, to: destination, root: root, summary: summary))
+    }
+
+    /// A move worked out ahead: the link updates it needs.
+    struct Relocation {
+        let url: URL, destination: URL, root: URL, summary: String
+        let moves: [(from: URL, to: URL)]
+        let writes: [CardWrite]
+        /// The other cards whose links change, worked out before the move (after it, the card's
+        /// old path no longer resolves).
+        let others: [URL]
+    }
+
+    /// Works out a move's link updates. Reads files only, so it can run off the main thread
+    /// (it reads every card in the vault: a quarter to half a second at 5,000–10,000 cards). Each
+    /// link update is written only if the file still holds the text it was planned from.
+    static func planRelocation(_ url: URL, text: String?, to destination: URL, root: URL, summary: String) -> Relocation {
         let key = url.resolvingSymlinksInPath().standardizedFileURL.path
         let moves = url.standardizedFileURL.path == destination.standardizedFileURL.path ? [] : [(from: url, to: destination)]
         let writes = KasterVault.linkUpdates(root: root, moves: moves, overrides: text.map { [key: $0] } ?? [:])
-        let folder = destination.deletingLastPathComponent()
-        // Worked out before the change: once the card has moved its old path no longer resolves.
         let others = writes.map(\.url).filter { $0.resolvingSymlinksInPath().standardizedFileURL.path != key }
-        var change = KasterVault.change(summary, writes: writes, moves: moves,
+        return Relocation(url: url, destination: destination, root: root, summary: summary, moves: moves, writes: writes, others: others)
+    }
+
+    /// Makes a planned move as one change. Returns the other cards whose links were updated.
+    @discardableResult
+    func apply(_ plan: Relocation) throws -> [URL] {
+        let folder = plan.destination.deletingLastPathComponent()
+        var change = KasterVault.change(plan.summary, writes: plan.writes, moves: plan.moves,
                                         folders: FileManager.default.fileExists(atPath: folder.path) ? [] : [folder])
-        if let boardUpdate = try BoardFiles.following(moves, in: root) { change.steps.append(boardUpdate) }
+        if let boardUpdate = try BoardFiles.following(plan.moves, in: plan.root) { change.steps.append(boardUpdate) }
         try changes.apply(change)
-        return others
+        return plan.others
     }
 
     /// Moves or renames a folder with its cards; links that use its path follow. Returns the

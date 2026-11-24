@@ -782,7 +782,10 @@ final class TypesetPreview: ObservableObject {
     /// Timings for the typing benchmark (KASTER_TYPING_BENCH); nil in normal use.
     struct Benchmark { var keystroke: Date?; var requested: [Double] = []; var rendered: [Double] = []
         /// When the render just published started: every edit made before then is now showing.
-        var publishedStart: Date? }
+        var publishedStart: Date?
+        /// When each preview was published (shown).
+        var publishedAt: [Date] = []
+        var events: [(Date, String)] = [] }
     static var benchmark: Benchmark?
     func update(_ request: Request?) {
         if let request { self.request(request); return }
@@ -794,6 +797,7 @@ final class TypesetPreview: ObservableObject {
     }
 
     func request(_ request: Request) {
+        Self.benchmark?.events.append((Date(), request == lastRequest ? "same" : (lastRequest.map { request.sameSettings(as: $0) } ?? false) ? "edit" : "new"))
         guard request != lastRequest else { return }
         let engineChanged = lastRequest?.engine != request.engine
         let textOnly = lastRequest.map { request.sameSettings(as: $0) } ?? false
@@ -817,6 +821,7 @@ final class TypesetPreview: ObservableObject {
     }
 
     private func startIfIdle() {
+        if queued != nil { Self.benchmark?.events.append((Date(), inFlight ? "wait" : "start")) }
         guard !inFlight, let request = queued else { return }
         queued = nil
         inFlight = true
@@ -858,6 +863,7 @@ final class TypesetPreview: ObservableObject {
                     }
                     if case .success(let data)? = documentResult { self.documentPDF = data }
                     Self.benchmark?.publishedStart = renderStart
+                    Self.benchmark?.publishedAt.append(Date())
                     self.generation += 1
                 }
                 self.busy = self.queued != nil

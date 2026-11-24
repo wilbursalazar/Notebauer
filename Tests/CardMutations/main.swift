@@ -254,5 +254,41 @@ final class FakePrompts: CardActionPrompts {
         precondition(String(decoding: data(promoted)!, as: UTF8.self).hasPrefix("---\ncard_id: 7") && data(quick) == nil)
         print("Card changes: open drafts, conflicts, cancellation, rename, move, Trash, hardlinks and duplicates passed")
         print("Card changes: links and register follow renames and moves, failed renames change nothing, copies get new uids passed")
+        linkScanShortcuts()
     }
+}
+
+/// Renames in large vaults: file paths are worked out without resolving each one, and cards the
+/// library already read are skipped only while their file is unchanged.
+func linkScanShortcuts() {
+    let fm = FileManager.default
+    // Under /tmp, which is itself a link to /private/tmp: both spellings must agree.
+    let root = URL(fileURLWithPath: "/tmp").appendingPathComponent("kaster-linkscan-\(UUID().uuidString)")
+    try! fm.createDirectory(at: root.appendingPathComponent("Sub"), withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: root); KasterVault.remember([:]) }
+    let target = root.appendingPathComponent("Target.md"), linker = root.appendingPathComponent("Sub/Linker.md")
+    try! Data("# Target\n".utf8).write(to: target)
+    try! Data("# Linker\n\nNo links yet.\n".utf8).write(to: linker)
+    for spelling in [root, root.resolvingSymlinksInPath()] {
+        let vault = KasterVault.VaultPaths(root: spelling)
+        for file in KasterVault.markdownFiles(in: spelling) {
+            precondition(vault.key(file) == file.resolvingSymlinksInPath().standardizedFileURL.path, "key of \(file.path)")
+            precondition(vault.relative(file) == KasterVault.relativePath(of: file, in: spelling), "relative path of \(file.path)")
+        }
+        precondition(vault.relative(root.appendingPathComponent("Sub/../Target.md")) == KasterVault.relativePath(of: root.appendingPathComponent("Sub/../Target.md"), in: spelling))
+        precondition(vault.relative(URL(fileURLWithPath: "/elsewhere/Card.md")) == nil)
+    }
+    // The library read Linker without a link; then it changed on disk: the rename must still see it.
+    let key = linker.resolvingSymlinksInPath().standardizedFileURL.path
+    let read = try! linker.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate!
+    KasterVault.remember([key: KasterVault.KnownCard(text: "# Linker\n\nNo links yet.\n", modified: read, size: 23)])
+    let moves = [(from: target, to: root.appendingPathComponent("Renamed.md"))]
+    precondition(KasterVault.linkUpdates(root: root, moves: moves).isEmpty, "an unchanged card without links is skipped")
+    try! Data("# Linker\n\nSee [[Target]].\n".utf8).write(to: linker)
+    let updates = KasterVault.linkUpdates(root: root, moves: moves)
+    precondition(updates.count == 1 && updates[0].text.contains("[[Renamed]]"), "a card changed since the library read it is read again")
+    // Planned off the main thread, applied later: same result as relocating at once.
+    let plan = CardMutationService.planRelocation(target, text: nil, to: root.appendingPathComponent("Renamed.md"), root: root, summary: "Rename")
+    precondition(plan.writes.count == 1 && plan.others.map(\.lastPathComponent) == ["Linker.md"])
+    print("Card changes: renames skip unchanged cards, re-read changed ones, and agree on paths under linked folders passed")
 }

@@ -134,9 +134,11 @@ extension ContentView {
     }
 
     /// Keeps the editor, tabs and history pointed at a card whose file just moved.
-    func adoptMovedCurrentCard(from oldURL: URL, to newURL: URL, content: String) {
+    /// `keepTyping`: the move finished after a pause, so the editor may hold newer typing than
+    /// the file; keep it (it saves to the new file as usual).
+    func adoptMovedCurrentCard(from oldURL: URL, to newURL: URL, content: String, keepTyping: Bool = false) {
         editor.clearPendingSelection()
-        if content != text { text = content }
+        if content != text && !keepTyping { text = content }
         savedMarkdownSnapshot = content
         diskSnapshots["markdown"] = Data(content.utf8)
         fileURL = newURL
@@ -157,19 +159,37 @@ extension ContentView {
               let name = KasterVault.generatedFilename(for: url, content: content),
               !KasterVault.matchesGeneratedName(url, name: name) else { return }
         let target = KasterVault.uniqueURL(in: url.deletingLastPathComponent(), filename: name, excluding: url)
-        do {
-            let affected = try cardChanges.relocate(url, text: nil, to: target, root: root, summary: "Rename card to \(name)")
-            let saved = try String(contentsOf: target, encoding: .utf8)
-            if fileURL?.standardizedFileURL == url.standardizedFileURL {
-                adoptMovedCurrentCard(from: url, to: target, content: saved)
-            } else {
-                retargetOpenCard(from: url, to: target)
+        // Finding the links to update reads every card, so it runs in the background and the
+        // rename lands a moment later; typing carries on meanwhile. One rename per card at a time:
+        // a newer title is followed when it's done.
+        let key = KasterPathList.key(url)
+        guard !TitleRenames.inFlight.contains(key) else { TitleRenames.again.insert(key); return }
+        TitleRenames.inFlight.insert(key)
+        let summary = "Rename card to \(name)"
+        DispatchQueue.global(qos: .userInitiated).async {
+            let plan = CardMutationService.planRelocation(url, text: nil, to: target, root: root, summary: summary)
+            DispatchQueue.main.async {
+                TitleRenames.inFlight.remove(key)
+                let followAgain = TitleRenames.again.remove(key) != nil
+                // The file moved or another card took the name meanwhile: leave it for the next save.
+                let caseOnly = target.path.lowercased() == url.path.lowercased()
+                guard FileManager.default.fileExists(atPath: url.path), caseOnly || !FileManager.default.fileExists(atPath: target.path) else { return }
+                do {
+                    let affected = try cardChanges.apply(plan)
+                    let saved = try String(contentsOf: target, encoding: .utf8)
+                    if fileURL?.standardizedFileURL == url.standardizedFileURL {
+                        adoptMovedCurrentCard(from: url, to: target, content: saved, keepTyping: true)
+                    } else {
+                        retargetOpenCard(from: url, to: target)
+                    }
+                    reloadOpenCards(affected + [target])
+                    library.refresh(files: [url, target] + affected, folder: libraryFolder)
+                    sidebarRefreshToken = UUID()
+                    status = "Saved \(target.lastPathComponent)."
+                    if followAgain { followSavedTitle(target, content: saved) }
+                } catch { status = "Card saved. Could not rename its file: \(error.localizedDescription)" }
             }
-            reloadOpenCards(affected + [target])
-            library.refresh(files: [url, target] + affected, folder: libraryFolder)
-            sidebarRefreshToken = UUID()
-            status = "Saved \(target.lastPathComponent)."
-        } catch { status = "Card saved. Could not rename its file: \(error.localizedDescription)" }
+        }
     }
 
     /// Where a new card saves itself: its type's folder, named from the first line the author wrote.
@@ -242,4 +262,11 @@ extension ContentView {
         }
     }
 
+}
+
+/// Title renames running in the background (main thread only), by card path.
+enum TitleRenames {
+    static var inFlight = Set<String>()
+    /// Cards saved again with a new title while their rename ran.
+    static var again = Set<String>()
 }
