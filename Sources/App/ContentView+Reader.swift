@@ -177,43 +177,14 @@ extension ContentView {
                 parent = chosen
                 model.rememberZettelParent(chosen)
             }
-            id = try? LuhmannIDs.branch(of: parent!, existing: (try? BranchIDs.existing(in: [root])) ?? [])
+            id = model.nextZettelID(parent: parent!)
         }
-        let folder = root.appendingPathComponent(mode.folder, isDirectory: true)
-        let title = highlight.kind == .area ? "Figure from \(model.source.title), \(highlight.pageLabel)" : HighlightCards.title(from: highlight.text)
-        let cleanTitle = KasterVault.cleanTitle(title).isEmpty ? "Highlight" : KasterVault.cleanTitle(title)
-        var name = KasterVault.filename(mode: mode, id: id, title: cleanTitle) ?? "\(cleanTitle).md"
-        var n = 2
-        while FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
-            name = KasterVault.filename(mode: mode, id: id, title: "\(cleanTitle) \(n)") ?? "\(cleanTitle) \(n).md"; n += 1
-        }
-        let cardURL = folder.appendingPathComponent(name)
-        var steps: [VaultChange.Step] = []
-        if !FileManager.default.fileExists(atPath: folder.path) { steps.append(.makeFolder(folder.path)) }
-        var imageLink: String?
-        if let image {
-            let attachments = root.appendingPathComponent(VaultImport.attachmentsFolder, isDirectory: true)
-            if !FileManager.default.fileExists(atPath: attachments.path) { steps.append(.makeFolder(attachments.path)) }
-            let base = KasterVault.cleanTitle("\(model.source.title) p\(highlight.pageLabel) figure")
-            var imageURL = attachments.appendingPathComponent(base + ".png")
-            var i = 2
-            while FileManager.default.fileExists(atPath: imageURL.path) { imageURL = attachments.appendingPathComponent("\(base) \(i).png"); i += 1 }
-            steps.append(.write(imageURL.path, image))
-            imageLink = "!" + VaultImport.link(to: imageURL, from: cardURL, root: root)
-        }
-        var body = HighlightCards.card(highlight, source: model.source, mode: mode, title: cleanTitle, image: imageLink)
-        if let id, let withID = NoteEditing.setID(id, in: body) { body = withID }
-        steps.append(.write(cardURL.path, Data(body.utf8)))
-        do {
-            try VaultChanges(journalFolder: VaultChanges.defaultJournal).apply(VaultChange(summary: "Card from \(model.source.title), p. \(highlight.pageLabel)", steps: steps))
-        } catch {
-            model.status = "Couldn't make the card: \(error.localizedDescription)"
-            return nil
-        }
+        let cardURL: URL
+        do { cardURL = try model.makeCard(highlight, image: image, mode: mode, id: id) }
+        catch { model.status = "Couldn't make the card: \(error.localizedDescription)"; return nil }
         library.refresh(files: [cardURL], folder: root.path)
         // Open it to write the response (the Reader stays beside it).
         if !readerExpanded, flushExistingDraft() { _ = loadFile(cardURL) }
-        model.status = "Made \(id.map { "card \($0)" } ?? "a card"): \(cleanTitle)."
         return KasterVault.relativePath(of: cardURL, in: root).map { ($0 as NSString).deletingPathExtension }
     }
 
