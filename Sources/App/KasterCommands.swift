@@ -279,7 +279,7 @@ struct CaptureView: View {
         }
         .padding(16)
         .frame(width: 440)
-        .background(AppearancePreference.backdrop(for: appearance).opacity(AppearancePreference.palette(for: appearance) == nil ? 0 : 1))
+        .background(Rectangle().fill(AppearancePreference.backdrop(for: appearance)).opacity(AppearancePreference.palette(for: appearance) == nil ? 0 : 1))
         .preferredColorScheme(AppearancePreference.colorScheme(for: appearance))
         .onAppear { titleFocused = true }
     }
