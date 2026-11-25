@@ -14,6 +14,9 @@ struct ReaderSource: Equatable {
     /// For vault PDFs: the PDF's path relative to the vault (where its highlights are kept).
     let vaultPath: String?
 
+    /// An EPUB (read in the book reader) rather than a PDF.
+    var isBook: Bool { pdf.pathExtension.lowercased() == "epub" }
+
     var title: String {
         if let zotero { return zotero.cite }
         if let manual, !manual.title.isEmpty { return manual.title }
@@ -37,8 +40,9 @@ struct ManualCitation: Codable, Equatable {
 
 // MARK: Highlights
 
-/// A highlight in a PDF: a passage of text, or a box around a figure. Positions are in PDF page
-/// coordinates (points, origin at the bottom left), the same as Zotero annotations use.
+/// A highlight in a PDF or an EPUB: a passage of text, or (PDFs) a box around a figure. PDF
+/// positions are in page coordinates (points, origin at the bottom left), as Zotero uses; EPUB
+/// positions are an EPUB CFI (the standard Zotero uses too), with `pageIndex` the chapter.
 struct ReaderHighlight: Codable, Equatable, Identifiable {
     enum Kind: String, Codable { case text, area }
     /// The Zotero annotation key, or a UUID for vault PDFs.
@@ -53,6 +57,12 @@ struct ReaderHighlight: Codable, Equatable, Identifiable {
     /// The card made from it, relative to the vault (without ".md"), when there is one.
     var card: String?
     var created = Date()
+    /// Your note on the passage (Zotero's annotation comment). Goes into its card as your response.
+    var note: String?
+    /// EPUB only: where the passage is ("epubcfi(/6/4!/4/2,/1:0,/1:20)").
+    var cfi: String?
+
+    var hasNote: Bool { !(note ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     static let yellow = "#ffd400"
     static let colors = ["#ffd400", "#ff6666", "#5fb236", "#2ea8e5", "#a28ae5"]
@@ -113,7 +123,12 @@ enum HighlightCards {
             // Point the page link at the highlight itself, so it opens right there.
             if let attachment = zotero.pdf {
                 let base = "zotero://open-pdf/\(zotero.attachmentPath(attachment))"
-                footnote = footnote.replacingOccurrences(of: "(\(base)?page=", with: "(\(base)?annotation=\(highlight.id)&page=")
+                if footnote.contains("(\(base)?page=") {
+                    footnote = footnote.replacingOccurrences(of: "(\(base)?page=", with: "(\(base)?annotation=\(highlight.id)&page=")
+                } else if !highlight.pageLabel.isEmpty, let range = footnote.range(of: ZoteroFootnote.escapeLabel(highlight.pageLabel), options: .backwards) {
+                    // A book location that isn't a page number ("“Chapter One”") links to the highlight too.
+                    footnote.replaceSubrange(range, with: "[\(ZoteroFootnote.escapeLabel(highlight.pageLabel))](\(base)?annotation=\(highlight.id))")
+                }
             }
             return footnote
         }
@@ -132,10 +147,12 @@ enum HighlightCards {
         default: body = quote(highlight.text) + "[^1]"
         }
         let footnote = "[^1]: " + citation(for: source, highlight: highlight) + "\n"
+        // Your note on the highlight is your response to it.
+        let note = highlight.hasNote ? (highlight.note ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
         switch mode {
-        case .research: return "# \(title)\n\n## Quotation\n\n\(body)\n\n## Response\n\n\n\n\(footnote)"
-        case .zettel: return "# \(title)\n\n\(body)\n\n\n\n## Related cards\n\n\(footnote)"
-        case .quick, .bibliography: return "# \(title)\n\n\(body)\n\n\(footnote)"
+        case .research: return "# \(title)\n\n## Quotation\n\n\(body)\n\n## Response\n\n\(note.isEmpty ? "\n" : note + "\n")\n\(footnote)"
+        case .zettel: return "# \(title)\n\n\(body)\n\n\(note.isEmpty ? "\n" : note + "\n")\n## Related cards\n\n\(footnote)"
+        case .quick, .bibliography: return "# \(title)\n\n\(body)\n\n\(note.isEmpty ? "" : note + "\n\n")\(footnote)"
         }
     }
 }
@@ -143,16 +160,22 @@ enum HighlightCards {
 // MARK: Links back to a highlight
 
 enum ReaderLinks {
-    /// A vault PDF link from a card: "Attachments/Lim.pdf#page=42&highlight=ID" (encoded path).
+    /// A vault PDF link from a card: "/Attachments/Lim.pdf#page=42&highlight=ID" (encoded path);
+    /// for an EPUB, "/Attachments/Book.epub#chapter=3&highlight=ID".
     static func vaultLink(path: String, page: Int, highlight: String?) -> String {
         let encoded = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "()#?"))) ?? path
-        return "/" + encoded + "#page=\(page)" + (highlight.map { "&highlight=\($0)" } ?? "")
+        let key = isBook(path) ? "chapter" : "page"
+        return "/" + encoded + "#\(key)=\(page)" + (highlight.map { "&highlight=\($0)" } ?? "")
     }
+
+    /// Files the Reader opens.
+    static func isReadable(_ path: String) -> Bool { ["pdf", "epub"].contains((path as NSString).pathExtension.lowercased()) }
+    static func isBook(_ path: String) -> Bool { (path as NSString).pathExtension.lowercased() == "epub" }
 
     struct Target: Equatable {
         enum PDF: Equatable { case zotero(attachment: String, library: String), vault(String) }
         let pdf: PDF
-        /// 1-based PDF page, when given.
+        /// 1-based PDF page (or EPUB chapter), when given.
         let page: Int?
         let highlight: String?
     }
@@ -172,13 +195,13 @@ enum ReaderLinks {
         }
         guard raw.hasPrefix("/") else { return nil }
         let pieces = raw.dropFirst().split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
-        guard let path = String(pieces[0]).removingPercentEncoding, path.lowercased().hasSuffix(".pdf") else { return nil }
+        guard let path = String(pieces[0]).removingPercentEncoding, isReadable(path) else { return nil }
         var page: Int?, highlight: String?
         if pieces.count == 2 {
             for pair in pieces[1].split(separator: "&") {
                 let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
                 guard kv.count == 2 else { continue }
-                if kv[0] == "page" { page = Int(kv[1]) }
+                if kv[0] == "page" || kv[0] == "chapter" { page = Int(kv[1]) }
                 if kv[0] == "highlight" { highlight = kv[1] }
             }
         }
@@ -239,8 +262,28 @@ enum ZoteroAnnotations {
         String(format: "%05d|%06d|%05d", max(0, pageIndex), max(0, offset), max(0, top))
     }
 
-    /// The annotation item to create, in Zotero's JSON. `pageHeight` gives the top distance.
+    /// Zotero's sort key for EPUBs: chapter (spine) index | character offset.
+    static func bookSortIndex(chapter: Int, offset: Int) -> String {
+        String(format: "%05d|%08d", max(0, chapter), max(0, offset))
+    }
+    static let cfiSelector = "http://www.idpf.org/epub/linking/cfi/epub-cfi.html"
+
+    /// The annotation item to create, in Zotero's JSON. `pageHeight` gives the top distance;
+    /// for EPUB highlights `offset` is the passage's character offset in its chapter.
     static func item(for highlight: ReaderHighlight, attachment: String, pageHeight: CGFloat, offset: Int = 0) -> [String: Any] {
+        if let cfi = highlight.cfi {
+            let position: [String: Any] = ["type": "FragmentSelector", "conformsTo": cfiSelector, "value": cfi]
+            let positionJSON = (try? JSONSerialization.data(withJSONObject: position)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            return [
+                "itemType": "annotation", "parentItem": attachment, "annotationType": "highlight",
+                "annotationText": highlight.text, "annotationComment": highlight.note ?? "",
+                "annotationColor": highlight.color,
+                // Zotero shows a printed page here; a heading isn't a page, so it stays empty then.
+                "annotationPageLabel": highlight.pageLabel.hasPrefix("“") || highlight.pageLabel.hasPrefix("ch. ") ? "" : highlight.pageLabel,
+                "annotationSortIndex": bookSortIndex(chapter: highlight.pageIndex, offset: offset),
+                "annotationPosition": positionJSON,
+            ]
+        }
         let rects = highlight.rects.map { [Double($0.minX), Double($0.minY), Double($0.maxX), Double($0.maxY)] }
         let top = Int(pageHeight - (highlight.rects.map(\.maxY).max() ?? pageHeight))
         let position: [String: Any] = ["pageIndex": highlight.pageIndex, "rects": rects]
@@ -249,7 +292,7 @@ enum ZoteroAnnotations {
             "itemType": "annotation",
             "parentItem": attachment,
             "annotationType": highlight.kind == .area ? "image" : "highlight",
-            "annotationComment": "",
+            "annotationComment": highlight.note ?? "",
             "annotationColor": highlight.color,
             "annotationPageLabel": highlight.pageLabel,
             "annotationSortIndex": sortIndex(pageIndex: highlight.pageIndex, offset: offset, top: top),
@@ -267,8 +310,16 @@ enum ZoteroAnnotations {
                   type == "highlight" || type == "image" || type == "underline",
                   let positionText = data["annotationPosition"] as? String,
                   let positionData = positionText.data(using: .utf8),
-                  let position = try? JSONSerialization.jsonObject(with: positionData) as? [String: Any],
-                  let pageIndex = position["pageIndex"] as? Int else { return nil }
+                  let position = try? JSONSerialization.jsonObject(with: positionData) as? [String: Any] else { return nil }
+            let comment = (data["annotationComment"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            if position["type"] as? String == "FragmentSelector", let cfi = position["value"] as? String {
+                // An EPUB highlight: the chapter is the first part of the sort index.
+                let chapter = (data["annotationSortIndex"] as? String)?.split(separator: "|").first.flatMap { Int($0) } ?? 0
+                return ReaderHighlight(id: key, kind: .text, pageIndex: chapter, pageLabel: data["annotationPageLabel"] as? String ?? "",
+                                       text: data["annotationText"] as? String ?? "", rects: [],
+                                       color: data["annotationColor"] as? String ?? ReaderHighlight.yellow, note: comment, cfi: cfi)
+            }
+            guard let pageIndex = position["pageIndex"] as? Int else { return nil }
             let rects = (position["rects"] as? [[Double]] ?? []).compactMap { r -> CGRect? in
                 guard r.count == 4 else { return nil }
                 return CGRect(x: r[0], y: r[1], width: r[2] - r[0], height: r[3] - r[1])
@@ -276,7 +327,7 @@ enum ZoteroAnnotations {
             return ReaderHighlight(id: key, kind: type == "image" ? .area : .text, pageIndex: pageIndex,
                                    pageLabel: data["annotationPageLabel"] as? String ?? String(pageIndex + 1),
                                    text: data["annotationText"] as? String ?? "", rects: rects,
-                                   color: data["annotationColor"] as? String ?? ReaderHighlight.yellow)
+                                   color: data["annotationColor"] as? String ?? ReaderHighlight.yellow, note: comment)
         }
         .sorted { ($0.pageIndex, -($0.rects.first?.maxY ?? 0)) < ($1.pageIndex, -($1.rects.first?.maxY ?? 0)) }
     }
@@ -344,6 +395,27 @@ struct ZoteroAnnotationService {
         if let success = json["successful"] as? [String: Any], let first = success.values.first as? [String: Any], let created = first["key"] as? String { return created }
         if let success = json["success"] as? [String: String], let created = success.values.first { return created }
         throw Failure.rejected(status, (json["failed"].map { "\($0)" }) ?? "no key returned")
+    }
+
+    /// Changes an annotation's fields (its note or colour). Reads its current version first,
+    /// so a change made meanwhile in Zotero is never overwritten blindly.
+    func update(key annotation: String, fields: [String: Any], library: String, serverID: String) async throws {
+        let key = try await currentKey()
+        let url = base.appendingPathComponent("\(prefix(library))/items/\(annotation)")
+        let (current, _) = try await fetch(URLRequest(url: url))
+        let version = ((try? JSONSerialization.jsonObject(with: current) as? [String: Any])?["version"] as? Int)
+        var request = URLRequest(url: url)
+        request.httpMethod = "PATCH"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(key, forHTTPHeaderField: "Zotero-API-Key")
+        request.setValue(serverID, forHTTPHeaderField: "Zotero-Server-ID")
+        if let version { request.setValue(String(version), forHTTPHeaderField: "If-Unmodified-Since-Version") }
+        request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        let (data, response) = try await fetch(request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { defaults.removeObject(forKey: Self.keyDefaults); throw Failure.needsPermission }
+        guard (200..<300).contains(status) else { throw Failure.rejected(status, String(data: data, encoding: .utf8) ?? "") }
     }
 
     /// Deletes an annotation (used to remove a highlight).

@@ -7,7 +7,7 @@ import Foundation
 enum VaultImport {
     static let attachmentsFolder = "Attachments"
     static let noteExtensions: Set<String> = ["md", "markdown", "txt"]
-    static let attachmentExtensions: Set<String> = ["pdf", "png", "jpg", "jpeg", "gif", "heic", "tif", "tiff", "webp", "svg"]
+    static let attachmentExtensions: Set<String> = ["pdf", "epub", "png", "jpg", "jpeg", "gif", "heic", "tif", "tiff", "webp", "svg"]
 
     enum Kind: Equatable { case note, attachment, unsupported }
 

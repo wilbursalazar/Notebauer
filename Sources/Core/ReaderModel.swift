@@ -14,6 +14,8 @@ final class ReaderModel: ObservableObject, Identifiable {
     let source: ReaderSource
     let root: URL
     @Published private(set) var document: PDFDocument?
+    /// The EPUB being read (book reader), when the source is an EPUB.
+    @Published private(set) var book: EPUBBook?
     @Published private(set) var highlights: [ReaderHighlight] = []
     @Published var status = ""
     @Published var figureMode = false
@@ -30,7 +32,11 @@ final class ReaderModel: ObservableObject, Identifiable {
     init(source: ReaderSource, root: URL) {
         self.source = source
         self.root = root
-        document = PDFDocument(url: source.pdf)
+        if source.isBook {
+            do { book = try EPUBBook.open(source.pdf) } catch { status = error.localizedDescription }
+        } else {
+            document = PDFDocument(url: source.pdf)
+        }
         loadVaultFile()
     }
 
@@ -102,7 +108,7 @@ final class ReaderModel: ObservableObject, Identifiable {
     }
 
     /// Saves a highlight: in Zotero for Zotero PDFs (asking permission once), else in the vault.
-    func add(_ draft: ReaderHighlight, pageHeight: CGFloat) async -> ReaderHighlight? {
+    func add(_ draft: ReaderHighlight, pageHeight: CGFloat, offset: Int = 0) async -> ReaderHighlight? {
         var highlight = draft
         highlight.color = color
         // PDFKit reports infinite bounds for text off the page asked about; never save those.
@@ -111,7 +117,7 @@ final class ReaderModel: ObservableObject, Identifiable {
             do {
                 if serverID == nil { serverID = try await service.list(attachment: attachment, library: zotero.library).serverID }
                 guard let serverID else { status = "Zotero didn't answer."; return nil }
-                let item = ZoteroAnnotations.item(for: highlight, attachment: attachment, pageHeight: pageHeight)
+                let item = ZoteroAnnotations.item(for: highlight, attachment: attachment, pageHeight: pageHeight, offset: offset)
                 do { highlight.id = try await service.create(item, library: zotero.library, serverID: serverID) }
                 catch ZoteroAnnotationService.Failure.needsPermission {
                     highlight.id = try await service.create(item, library: zotero.library, serverID: serverID)
@@ -126,13 +132,89 @@ final class ReaderModel: ObservableObject, Identifiable {
             saveVault { $0.highlights.append(highlight) }
         }
         highlights.append(highlight)
-        highlights.sort { ($0.pageIndex, -($0.rects.first?.maxY ?? 0)) < ($1.pageIndex, -($1.rects.first?.maxY ?? 0)) }
+        sortHighlights()
         return highlight
+    }
+
+    /// Book order: by page (chapter), then top to bottom (PDFs) or by position (EPUBs).
+    private func sortHighlights() {
+        let order = positions
+        highlights.sort {
+            if $0.pageIndex != $1.pageIndex { return $0.pageIndex < $1.pageIndex }
+            if $0.cfi != nil || $1.cfi != nil { return (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
+            return ($0.rects.first?.maxY ?? 0) > ($1.rects.first?.maxY ?? 0)
+        }
+    }
+    /// EPUB highlights' character offsets in their chapters (from the book reader), for ordering.
+    var positions: [String: Int] = [:]
+
+    // MARK: Changing highlights
+
+    /// Removes a highlight (from Zotero, or from the vault file). Its card, if any, stays.
+    func remove(_ highlight: ReaderHighlight) async {
+        if let zotero = source.zotero, zotero.pdf != nil {
+            do {
+                let serverID = try await currentServerID()
+                do { try await service.delete(key: highlight.id, version: nil, library: zotero.library, serverID: serverID) }
+                catch ZoteroAnnotationService.Failure.needsPermission {
+                    try await service.delete(key: highlight.id, version: nil, library: zotero.library, serverID: serverID)
+                }
+            } catch {
+                status = (error as? LocalizedError)?.errorDescription ?? "Couldn't remove the highlight from Zotero."
+                return
+            }
+        } else {
+            saveVault { $0.highlights.removeAll { $0.id == highlight.id } }
+        }
+        highlights.removeAll { $0.id == highlight.id }
+        status = "Highlight removed." + (card(for: highlight) != nil ? " Its card stays in your vault." : "")
+    }
+
+    /// Changes a highlight's note and/or colour (in Zotero, or in the vault file).
+    @discardableResult
+    func change(_ highlight: ReaderHighlight, note: String? = nil, color: String? = nil) async -> ReaderHighlight? {
+        var changed = highlight
+        if let note { changed.note = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note }
+        if let color { changed.color = color }
+        if let zotero = source.zotero, zotero.pdf != nil {
+            var fields: [String: Any] = [:]
+            if note != nil { fields["annotationComment"] = changed.note ?? "" }
+            if let color { fields["annotationColor"] = color }
+            do {
+                let serverID = try await currentServerID()
+                do { try await service.update(key: highlight.id, fields: fields, library: zotero.library, serverID: serverID) }
+                catch ZoteroAnnotationService.Failure.needsPermission {
+                    try await service.update(key: highlight.id, fields: fields, library: zotero.library, serverID: serverID)
+                }
+            } catch {
+                status = (error as? LocalizedError)?.errorDescription ?? "Couldn't change the highlight in Zotero."
+                return nil
+            }
+        } else {
+            saveVault { entry in
+                if let i = entry.highlights.firstIndex(where: { $0.id == highlight.id }) { entry.highlights[i] = changed }
+            }
+        }
+        if let i = highlights.firstIndex(where: { $0.id == highlight.id }) { highlights[i] = changed }
+        return changed
+    }
+
+    private func currentServerID() async throws -> String {
+        if let serverID { return serverID }
+        guard let zotero = source.zotero, let attachment = zotero.pdf else { throw ZoteroAnnotationService.Failure.notRunning }
+        let found = try await service.list(attachment: attachment, library: zotero.library).serverID
+        serverID = found
+        guard let found else { throw ZoteroAnnotationService.Failure.notRunning }
+        return found
     }
 
     func show(_ highlight: ReaderHighlight) { reveal = (UUID(), highlight) }
     func show(page: Int?, highlight id: String?) {
         if let id, let found = highlights.first(where: { $0.id == id }) { show(found); return }
+        if book != nil, let page {
+            show(ReaderHighlight(id: "", kind: .text, pageIndex: max(0, page - 1), pageLabel: "", text: "", rects: []))
+            return
+        }
         if let page, let document, let target = document.page(at: max(0, page - 1)) {
             let draft = ReaderHighlight(id: "", kind: .text, pageIndex: document.index(for: target), pageLabel: label(of: target), text: "", rects: [])
             show(draft)
