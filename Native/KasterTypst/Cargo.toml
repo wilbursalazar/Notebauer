@@ -1,0 +1,24 @@
+[package]
+name = "kaster_typst"
+version = "0.1.0"
+edition = "2021"
+description = "Typst built into Kaster (iPad can't launch the typst program): compiles a card job to PDF."
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+typst = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts"] }
+typst-utils = "=0.15.1"
+typst-layout = "=0.15.1"
+comemo = "0.5.1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"

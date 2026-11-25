@@ -1,0 +1,5 @@
+module KasterTypstFFI {
+    header "kaster_typst.h"
+    link "kaster_typst"
+    export *
+}
