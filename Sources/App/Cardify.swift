@@ -336,7 +336,8 @@ struct ContentView: View {
                                     return openInFocusedPane(url, validating: { CardGraph.canOpen(url, in: root) })
                                 }, onOpenParallel: { url in openLinkedTab(url, in: besidePanes.focused, split: true) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
                                 onRename: renameSidebarNote, onTrash: trashSidebarNote,
-                                onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) }, onNew: newDefaultCard, onChooseFolder: chooseNotesFolder,
+                                onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) },
+                                onImport: { urls, destination in importDroppedFiles(urls, into: destination) }, onNew: newDefaultCard, onChooseFolder: chooseNotesFolder,
                                 onSettings: { showSettings = true },
                                 onPrint: { urls, label in printBatch(urls, label: label) },
                                 lastPrint: Date(timeIntervalSince1970: lastPrintTime),
@@ -578,6 +579,9 @@ struct ContentView: View {
             if storedIDMode.isEmpty { storedIDMode = (autoTimestampID ? IDMode.timestamp : IDMode.titleOnly).rawValue }
             ensureDefaultVault()
             recoverInterruptedChanges()
+            // Files dropped on the card text: notes and attachments from Finder move in; cards from
+            // the sidebar become [[links]].
+            editor.dropFiles = { urls, index in importDroppedFiles(urls, into: nil, linkNotes: true, at: index) }
             reattachOpenFiles()
             rememberTab(fileURL)
             refreshTypeset()

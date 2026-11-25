@@ -51,6 +51,9 @@ struct LinkCompletionContext: Equatable {
 
 final class EditorState: ObservableObject {
     weak var view: NSTextView?
+    /// Files dropped on the text (from Finder or the sidebar) and the character index where they
+    /// landed. True when handled; nil leaves file drops to nobody (no file paths typed in).
+    var dropFiles: (([URL], Int) -> Bool)?
     private var pendingSelection: (range: NSRange, text: String)?
     func selectWhenReady(range: NSRange, text: String) {
         pendingSelection = (range, text)
@@ -125,6 +128,13 @@ final class EditorState: ObservableObject {
 }
 
 final class LinkCompletionTextView: NSTextView {
+    var dropFiles: (([URL], Int) -> Bool)?
+    private func droppedFiles(_ sender: NSDraggingInfo) -> [URL]? {
+        guard sender.draggingPasteboard.string(forType: Self.bulletDragType) == nil,
+              let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !urls.isEmpty else { return nil }
+        return urls
+    }
     var workspaceInk: NSColor?
     var titleTable = TypesetPreview.LinkNumberTable.none
     private var renamedLinks: [(range: NSRange, title: String)] = []
@@ -636,13 +646,23 @@ final class LinkCompletionTextView: NSTextView {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         if let (source, target, after) = bulletDragInfo(sender) { return Self.bulletMove(in: string, from: source, to: target, after: after) == nil ? [] : .move }
+        if droppedFiles(sender) != nil { _ = super.draggingEntered(sender); return dropFiles == nil ? [] : .move }
         return super.draggingEntered(sender)
     }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         if let (source, target, after) = bulletDragInfo(sender) { return Self.bulletMove(in: string, from: source, to: target, after: after) == nil ? [] : .move }
+        // Keep the insertion caret following the pointer, but never type the file path in.
+        if droppedFiles(sender) != nil { _ = super.draggingUpdated(sender); return dropFiles == nil ? [] : .move }
         return super.draggingUpdated(sender)
     }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if let urls = droppedFiles(sender) {
+            guard let dropFiles else { return false }
+            let index = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
+            breakUndoCoalescing()
+            defer { breakUndoCoalescing() }
+            return dropFiles(urls, index)
+        }
         guard let (source, target, after) = bulletDragInfo(sender) else { return super.performDragOperation(sender) }
         guard let (range, replacement) = Self.bulletMove(in: string, from: source, to: target, after: after) else { return false }
         breakUndoCoalescing()
@@ -1105,7 +1125,8 @@ private struct MarkdownTextView: NSViewRepresentable {
         view.font = .systemFont(ofSize: 14, weight: .regular); view.drawsBackground = false
         view.isRichText = false; view.isAutomaticQuoteSubstitutionEnabled = false; view.isAutomaticDashSubstitutionEnabled = false; view.isAutomaticTextReplacementEnabled = false
         view.allowsUndo = true; view.delegate = context.coordinator; view.string = text; view.textContainerInset = NSSize(width: 28, height: 22)
-        view.registerForDraggedTypes([LinkCompletionTextView.bulletDragType])
+        view.registerForDraggedTypes([LinkCompletionTextView.bulletDragType, .fileURL])
+        view.dropFiles = { [weak editor = editor] urls, index in editor?.dropFiles?(urls, index) ?? false }
         view.handleCompletionKey = { [weak coordinator = context.coordinator] event in coordinator?.parent.completion.handleKey(event) ?? false }
         view.handleToolbarKey = { [weak coordinator = context.coordinator] event in
             guard event.keyCode == 53, let selection = coordinator?.parent.selectionToolbar, selection.anchor != nil else { return false }

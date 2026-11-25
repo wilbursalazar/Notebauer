@@ -218,4 +218,47 @@ extension ContentView {
             let alert = NSAlert(); alert.messageText = "Could not move the folder"; alert.informativeText = error.localizedDescription; alert.runModal()
         }
     }
+
+    // MARK: Files dragged in from Finder
+
+    /// Moves notes from Finder into `folder` (nil = the open card's folder) and PDFs or images into
+    /// Attachments, as one vault change. Links to the attachments, and `[[links]]` to the notes
+    /// when `linkNotes` (a drop on the editor), go into the open card at `location` or the cursor.
+    @discardableResult
+    func importDroppedFiles(_ urls: [URL], into folder: URL?, linkNotes: Bool = false, at location: Int? = nil) -> Bool {
+        guard let root = vaultRoot?.resolvingSymlinksInPath().standardizedFileURL else {
+            status = "Choose a notes folder before dragging files in."; return false
+        }
+        let destination = folder ?? fileURL?.deletingLastPathComponent() ?? root
+        guard VaultImport.isInside(destination, root) else { status = "Notes can only be moved into your notes folder."; return false }
+        // Cards already in the vault (dragged from the sidebar onto the text) are linked, not moved.
+        let vaultCards = linkNotes ? urls.filter { VaultImport.isInside($0, root) && $0.pathExtension.lowercased() == "md" } : []
+        let plan = VaultImport.plan(urls, into: destination, root: root)
+        guard !plan.items.isEmpty || !vaultCards.isEmpty else { status = plan.message.isEmpty ? "Nothing to move in." : plan.message; return false }
+        if plan.items.isEmpty {
+            insertDropLinks(vaultCards.map { "[[\($0.deletingPathExtension().lastPathComponent)]]" }, at: location)
+            status = vaultCards.count == 1 ? "Note link inserted." : "\(vaultCards.count) note links inserted."
+            return true
+        }
+        do {
+            try cardChanges.changes.apply(plan.change)
+        } catch {
+            status = "Could not move the files in: \(error.localizedDescription)"
+            let alert = NSAlert(); alert.messageText = "Could not move the files into Kaster"; alert.informativeText = error.localizedDescription; alert.runModal()
+            return false
+        }
+        sidebarRefreshToken = UUID()
+        var links = plan.attachments.map { VaultImport.link(to: $0.to, from: fileURL, root: root) }
+        if linkNotes { links += (plan.notes.map(\.to) + vaultCards).map { "[[\($0.deletingPathExtension().lastPathComponent)]]" } }
+        insertDropLinks(links, at: location)
+        status = plan.message
+        return true
+    }
+
+    /// Inserts dropped files' links into the open card (main editor only), at `location` or the cursor.
+    private func insertDropLinks(_ links: [String], at location: Int?) {
+        guard !links.isEmpty, cardMode == "markdown", fileURL != nil, besidePanes.focused == nil, !isExposition, let view = editor.view else { return }
+        if let location { view.setSelectedRange(NSRange(location: min(location, (view.string as NSString).length), length: 0)) }
+        editor.insert(links.joined(separator: " "))
+    }
 }

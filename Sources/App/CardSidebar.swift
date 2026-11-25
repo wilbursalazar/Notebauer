@@ -44,6 +44,8 @@ struct CardSidebar: View {
     let onTrash: (URL) -> Void
     let onCopyPath: (URL) -> Void
     let onMove: (URL, URL) -> Void
+    /// Files dragged in from Finder (outside the notes folder), and the folder they were dropped on.
+    var onImport: ([URL], URL) -> Void = { _, _ in }
     let onNew: () -> Void
     let onChooseFolder: () -> Void
     let onSettings: () -> Void
@@ -72,6 +74,8 @@ struct CardSidebar: View {
     @AppStorage("kasterLibraryWidth") private var libraryWidth = 196.0
     @AppStorage("kasterNoteListWidth") private var listWidth = 238.0
     @State private var selection: SidebarSelection = .all
+    /// The folder ("" = top level) a drag is hovering over, drawn highlighted.
+    @State private var dropTarget: String?
     @State private var query = ""
     /// Search runs off the main thread, a moment after typing pauses, so the search field never
     /// stutters in a large vault (scanning 10,000 cards takes about 0.1 s).
@@ -165,11 +169,12 @@ struct CardSidebar: View {
                         }
                         .padding(.horizontal, 10 * scale).padding(.top, 16 * scale).padding(.bottom, 4 * scale)
                         .contentShape(Rectangle())
-                        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                        .background(dropHighlight(""), in: RoundedRectangle(cornerRadius: 7))
+                        .onDrop(of: [.fileURL], isTargeted: dropTargeting("")) { providers in
                             // Dropping on "Folders" moves a card or folder to the top of the vault.
                             dropItems(providers, into: "")
                         }
-                        .help("Drop cards or folders here to move them to the top of your notes folder")
+                        .help("Drop cards, folders or notes from Finder here to put them at the top of your notes folder")
                         .contextMenu { if !folder.isEmpty { paneFolderMenu } }
                         if folder.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
@@ -333,18 +338,41 @@ struct CardSidebar: View {
         return nil
     }
 
-    private func dropItems(_ providers: [NSItemProvider], into path: String) -> Bool {
-        guard let provider = providers.first else { return false }
-        _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
-            guard let url = object as? URL else { return }
-            DispatchQueue.main.async {
-                guard !folder.isEmpty else { return }
-                let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-                onMove(url, path.isEmpty ? root : root.appendingPathComponent(path, isDirectory: true))
-            }
+    /// Every dropped item: cards and folders already in the vault move to `path`; files from
+    /// Finder are handed to `onImport` together, as one change.
+    private func dropItems(_ providers: [NSItemProvider], into path: String, movingVaultItems: Bool = true) -> Bool {
+        guard !providers.isEmpty, !folder.isEmpty else { return false }
+        Self.loadURLs(providers) { urls in
+            guard !folder.isEmpty, let destination = folderURL(path) else { return }
+            let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+            let outside = urls.filter { !VaultImport.isInside($0, root) }
+            if movingVaultItems { for url in urls where VaultImport.isInside(url, root) { onMove(url, destination) } }
+            if !outside.isEmpty { onImport(outside, destination) }
         }
         return true
     }
+
+    /// The file URLs of dropped items, in order, delivered on the main thread.
+    static func loadURLs(_ providers: [NSItemProvider], _ done: @escaping ([URL]) -> Void) {
+        var urls = [URL?](repeating: nil, count: providers.count)
+        let group = DispatchGroup()
+        for (index, provider) in providers.enumerated() {
+            group.enter()
+            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
+                DispatchQueue.main.async { urls[index] = object as? URL; group.leave() }
+            }
+        }
+        group.notify(queue: .main) { done(urls.compactMap { $0 }) }
+    }
+
+    private func dropTargeting(_ path: String) -> Binding<Bool> {
+        Binding(get: { dropTarget == path }, set: { hovering in
+            withAnimation(.easeOut(duration: 0.12)) {
+                if hovering { dropTarget = path } else if dropTarget == path { dropTarget = nil }
+            }
+        })
+    }
+    private func dropHighlight(_ path: String) -> Color { dropTarget == path ? accent.opacity(0.22) : .clear }
 
     private func folderURL(_ path: String) -> URL? {
         guard !folder.isEmpty else { return nil }
@@ -376,7 +404,9 @@ struct CardSidebar: View {
         .padding(.horizontal, 6 * scale).padding(.vertical, 4 * scale)
         .padding(.leading, CGFloat(min(row.depth, 12)) * 12)
         .modifier(FileRowBackground(selection: selected ? selectionFill : nil, radius: 7))
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in dropItems(providers, into: row.path) }
+        .background(dropHighlight(row.path), in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(accent.opacity(dropTarget == row.path ? 0.7 : 0), lineWidth: 1.5))
+        .onDrop(of: [.fileURL], isTargeted: dropTargeting(row.path)) { providers in dropItems(providers, into: row.path) }
         .onDrag { NSItemProvider(object: (folderURL(row.path) ?? URL(fileURLWithPath: "/")) as NSURL) }
         .help(row.path)
         .contextMenu {
@@ -523,6 +553,8 @@ struct CardSidebar: View {
                 .padding(6)
                 .frame(maxWidth: .infinity, minHeight: 200, alignment: .topLeading)
                 .contentShape(Rectangle())
+                // Notes from Finder dropped on the list go into the folder it shows (or the top level).
+                .onDrop(of: [.fileURL], isTargeted: nil) { providers in dropItems(providers, into: selectedFolderPath ?? "", movingVaultItems: false) }
                 .contextMenu {
                     Button { onNewCardIn(selectedFolderPath ?? "") } label: { Label("New Card Here", systemImage: "square.and.pencil") }
                     Button { onNewFolder(selectedFolderPath ?? "") } label: { Label("New Folder Here", systemImage: "folder.badge.plus") }
@@ -634,11 +666,14 @@ struct CardSidebar: View {
         }
         .buttonStyle(.plain)
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            // Dropping a card onto another card places it just before that card (manual order).
-            guard let provider = providers.first else { return false }
-            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
-                guard let dragged = object as? URL else { return }
-                DispatchQueue.main.async { reorder(dragged, before: card) }
+            // Dropping a card onto another card places it just before that card (manual order);
+            // notes from Finder land in that card's folder.
+            guard !providers.isEmpty else { return false }
+            Self.loadURLs(providers) { urls in
+                let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+                let outside = urls.filter { !VaultImport.isInside($0, root) }
+                if let dragged = urls.first(where: { VaultImport.isInside($0, root) }) { reorder(dragged, before: card) }
+                if !outside.isEmpty { onImport(outside, card.url.deletingLastPathComponent()) }
             }
             return true
         }

@@ -36,9 +36,27 @@ enum CardLinkNavigation {
             let pieces = value.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
             guard let path = String(pieces[0]).removingPercentEncoding,
                   let fragment = pieces.count == 2 ? String(pieces[1]).removingPercentEncoding : "" else { return .failure("The note link is invalid.") }
-            guard path.isEmpty || (path as NSString).pathExtension.lowercased() == "md" else { return .failure("Only Markdown note links can be opened in Kaster.") }
+            if !path.isEmpty, (path as NSString).pathExtension.lowercased() != "md" {
+                // A PDF or image in the vault (dragged in from Finder) opens in its own app.
+                if let file = attachment(path, folder: folder, currentFile: currentFile) { return .external(file) }
+                return .failure("Only Markdown note links can be opened in Kaster.")
+            }
             return note(path + (pieces.count == 2 ? "#" + fragment : ""), folder: folder, currentFile: currentFile, relativeToCurrent: true)
         }
+    }
+
+    /// A relative link to a PDF or image inside the notes folder, resolved from the current card.
+    private static func attachment(_ path: String, folder: URL?, currentFile: URL?) -> URL? {
+        guard let folder, !path.hasPrefix("/"), !path.contains("\\"),
+              VaultImport.attachmentExtensions.contains((path as NSString).pathExtension.lowercased()) else { return nil }
+        let root = folder.resolvingSymlinksInPath().standardizedFileURL
+        let base = currentFile?.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent() ?? root
+        guard VaultImport.isInside(base, root) else { return nil }
+        let file = base.appendingPathComponent(path).standardizedFileURL
+        var directory: ObjCBool = false
+        guard VaultImport.isInside(file, root), file.resolvingSymlinksInPath().standardizedFileURL.path == file.path,
+              FileManager.default.fileExists(atPath: file.path, isDirectory: &directory), !directory.boolValue else { return nil }
+        return file
     }
 
     private struct Candidate {
