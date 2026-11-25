@@ -14,6 +14,8 @@ struct ReaderView: View {
     let openCard: (String) -> Void
     /// The vault's cards, to find a highlight's card after it was renamed.
     var cards: [LibraryCard] = []
+    /// Pulls the Reader out into its own window (at a screen point); nil inside such a window.
+    var onNewWindow: ((CGPoint?) -> Void)? = nil
     @State private var selectedText = ""
     @State private var menu: ReaderMenuState?
 
@@ -77,9 +79,18 @@ struct ReaderView: View {
 
     private var toolbar: some View {
         HStack(spacing: 10) {
-            Image(systemName: "book").foregroundStyle(.secondary)
-            Text(model.source.title).font(.headline).lineLimit(1)
+            HStack(spacing: 6) {
+                Image(systemName: "book").foregroundStyle(.secondary)
+                Text(model.source.title).font(.headline).lineLimit(1)
+            }
+            .contentShape(Rectangle())
+            .modifier(TearOffDrag(enabled: onNewWindow != nil) { point in onNewWindow?(point) })
+            .help(onNewWindow != nil ? "Drag down to pull this into its own window" : model.source.title)
             Spacer()
+            if let onNewWindow {
+                Button { onNewWindow(nil) } label: { Image(systemName: "macwindow.badge.plus") }
+                    .help("Open in its own window (read several sources side by side)")
+            }
             Button { post(.highlight(card: false, note: nil)) } label: { Image(systemName: "highlighter") }
                 .help("Highlight the selection (⌘⇧H)").keyboardShortcut("h", modifiers: [.command, .shift]).disabled(selectedText.isEmpty)
             Button { post(.highlight(card: true, note: nil)) } label: { Label("Make Card", systemImage: "rectangle.badge.plus") }

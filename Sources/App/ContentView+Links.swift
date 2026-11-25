@@ -204,7 +204,8 @@ extension ContentView {
                            makeMain: { url in
                                if let d = docs.first(where: { $0.url == url }), (!isExposition || leaveExposition()), loadFile(url) { closeSide(d.id, in: group.id); besidePanes.focus(nil) }
                            },
-                           follow: { target in followLinkFromTab(target, source: doc, group: group.id) }, editor: paneEditor)
+                           follow: { target in followLinkFromTab(target, source: doc, group: group.id) }, editor: paneEditor,
+                           tearOff: { url, point in tearOffSideTab(url, group: group.id, at: point) })
                 .id(doc.id).background(paneBackground)
         }
     }

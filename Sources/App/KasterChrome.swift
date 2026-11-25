@@ -23,7 +23,12 @@ struct EditorTabBar: View {
     let onBeside: (URL) -> Void
     var onMakeMain: ((URL) -> Void)? = nil
     var onInspector: (() -> Void)? = nil
+    /// Pulls a tab out into its own window, opened where it was dropped (screen point).
+    var onTearOff: ((URL, CGPoint) -> Void)? = nil
+    /// A torn-off window's tab dragged back onto this bar.
+    var onDropWindow: ((UUID) -> Void)? = nil
     @State private var hovered: String?
+    @State private var dropTargeted = false
     /// Tab width held after closing a tab with the pointer still in the bar (see TabStripLayout).
     @State private var frozen: CGFloat?
     /// The tabs need more room than the bar has, so "+" moves beside the pinned buttons.
@@ -70,7 +75,16 @@ struct EditorTabBar: View {
         }
         .frame(height: height)
         .background(Color.primary.opacity(0.05))
+        .background(dropTargeted ? Color.accentColor.opacity(0.14) : .clear)
         .overlay(alignment: .bottom) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1) }
+        .onDrop(of: [.plainText], isTargeted: onDropWindow == nil ? nil : $dropTargeted) { providers in
+            guard let onDropWindow, let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                guard let text = object as? String, let id = TornOffWindow.id(fromDrag: text) else { return }
+                DispatchQueue.main.async { onDropWindow(id) }
+            }
+            return true
+        }
     }
 
     private func action(_ symbol: String, _ label: String, _ perform: @escaping () -> Void) -> some View {
@@ -132,6 +146,9 @@ struct EditorTabBar: View {
         }
         .zIndex(selected ? 1 : 0)
         .contentShape(Rectangle())
+        .modifier(TearOffDrag(enabled: onTearOff != nil && tab.url != nil) { point in
+            if let url = tab.url { onTearOff?(url, point) }
+        })
         .onTapGesture { onSelect(tab) }
         .onHover { inside in
             withAnimation(KasterMotion.hover) { if inside { hovered = tab.id } else if hovered == tab.id { hovered = nil } }
@@ -143,6 +160,7 @@ struct EditorTabBar: View {
             if let url = tab.url {
                 Button("Open Beside") { onBeside(url) }
                 if let onMakeMain { Button("Move to Main Editor") { onMakeMain(url) } }
+                if let onTearOff { Button("Move to New Window") { onTearOff(url, NSEvent.mouseLocation) } }
             }
             Button("Close Tab") { onClose(tab) }
         }

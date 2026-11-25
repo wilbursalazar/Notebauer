@@ -22,11 +22,13 @@ extension ContentView {
         if model.source.isBook {
             BookReaderView(model: model, expanded: expanded, toggleExpanded: toggle, close: closeReader,
                            makeCard: { highlight, image in readerMakeCard(highlight, image: image, model: model) },
-                           openCard: openReaderCard, cards: library.snapshot.cards)
+                           openCard: openReaderCard, cards: library.snapshot.cards,
+                           onNewWindow: { tearOffReader(model, at: $0) })
         } else {
             ReaderView(model: model, expanded: expanded, toggleExpanded: toggle, close: closeReader,
                        makeCard: { highlight, image in readerMakeCard(highlight, image: image, model: model) },
-                       openCard: openReaderCard, cards: library.snapshot.cards)
+                       openCard: openReaderCard, cards: library.snapshot.cards,
+                       onNewWindow: { tearOffReader(model, at: $0) })
         }
     }
 
@@ -75,6 +77,7 @@ extension ContentView {
             return
         }
         if let current = reader, current.source.pdf == file { show(current, page: page, highlight: highlight); return }
+        if let torn = tornReader(for: file), let model = torn.reader { bringForward(torn.id); model.show(page: page, highlight: highlight); return }
         show(ReaderModel(source: ReaderSource(pdf: file, zotero: source, manual: nil, vaultPath: nil), root: root), page: page, highlight: highlight)
         status = "Reading \(source.cite)."
     }
@@ -94,6 +97,7 @@ extension ContentView {
             return
         }
         if let current = reader, current.source.pdf.standardizedFileURL == url.standardizedFileURL { show(current, page: page, highlight: highlight); return }
+        if let torn = tornReader(for: url), let model = torn.reader { bringForward(torn.id); model.show(page: page, highlight: highlight); return }
         var citation = ReaderVaultFile.read(root).pdfs[path]?.citation
         if citation == nil {
             // A book suggests its own author, title and year.

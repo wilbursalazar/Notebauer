@@ -220,12 +220,13 @@ struct SideEditorPane: View {
     let makeMain: (URL) -> Void
     let follow: (CardLinkTarget) -> Void
     let editor: EditorState
+    var tearOff: ((URL, CGPoint) -> Void)? = nil
     @AppStorage("kasterEditorMode") private var editorMode = KasterEditorMode.live.rawValue
 
     var body: some View {
         VStack(spacing: 0) {
             EditorTabBar(tabs: tabs, currentID: tab.id, focused: focused, onSelect: select, onClose: close, onNew: add,
-                         newLabel: "Open a card in this pane", onBeside: beside, onMakeMain: makeMain)
+                         newLabel: "Open a card in this pane", onBeside: beside, onMakeMain: makeMain, onTearOff: tearOff)
             MarkdownEditor(text: $content, editor: editor, onFollowLink: follow,
                            live: (KasterEditorMode(rawValue: editorMode) ?? .live) == .live)
                 .disabled(!writable)

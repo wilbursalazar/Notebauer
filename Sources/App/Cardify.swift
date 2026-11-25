@@ -162,6 +162,10 @@ struct ContentView: View {
     @State var books = EditorBookkeeping()
     @State var showDebate = false
     @State var linkedTabs: [LinkedCardTab] = []
+    /// Cards and books pulled out into their own windows.
+    @State var tornOff: [TornOffWindow] = []
+    @State var tornEditors: [UUID: EditorState] = [:]
+    @State var raiseTorn: UUID?
     @State var selectedLinkedTab: UUID?
     @State var besidePanes = BesidePanes()
     @State var inspectorWithPanes = false
@@ -372,7 +376,9 @@ struct ContentView: View {
                              },
                              onClose: closeTab, onNew: newCard,
                              onBeside: { openLinkedTab($0, split: true, fromTab: true) },
-                             onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() })
+                             onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() },
+                             onTearOff: { url, point in tearOffMainTab(url, at: point) },
+                             onDropWindow: { returnTorn($0) })
                 }
                 GeometryReader { editorGeometry in
                 VStack(alignment: .leading) {
@@ -701,6 +707,8 @@ struct ContentView: View {
                     .background(AppearancePreference.backdrop(for: storedAppearance))
                 }.frame(width: 0, height: 0)
             }
+            TornOffWindowsPresenter(items: tornOff, title: tornTitle, content: tornContent, onClose: closedTorn, raise: raiseTorn)
+                .frame(width: 0, height: 0)
         }
         .sheet(isPresented: $showDiagram) {
             DiagramEditor(diagram: initialDiagram, settings: printSettings) { block in

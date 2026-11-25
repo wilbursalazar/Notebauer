@@ -15,6 +15,8 @@ struct BookReaderView: View {
     let makeCard: (ReaderHighlight, Data?) -> String?
     let openCard: (String) -> Void
     var cards: [LibraryCard] = []
+    /// Pulls the Reader out into its own window (at a screen point); nil inside such a window.
+    var onNewWindow: ((CGPoint?) -> Void)? = nil
     @StateObject private var controller = BookController()
     @AppStorage("kasterBookLayout") private var layout = "scroll"
     @AppStorage("kasterBookTextScale") private var textScale = 1.0
@@ -97,9 +99,18 @@ struct BookReaderView: View {
         HStack(spacing: 10) {
             Button { withAnimation(KasterMotion.pane) { showContents.toggle() } } label: { Image(systemName: "sidebar.left") }
                 .help(showContents ? "Hide the contents" : "Show the contents")
-            Image(systemName: "book").foregroundStyle(.secondary)
-            Text(model.source.title).font(.headline).lineLimit(1)
+            HStack(spacing: 6) {
+                Image(systemName: "book").foregroundStyle(.secondary)
+                Text(model.source.title).font(.headline).lineLimit(1)
+            }
+            .contentShape(Rectangle())
+            .modifier(TearOffDrag(enabled: onNewWindow != nil) { point in onNewWindow?(point) })
+            .help(onNewWindow != nil ? "Drag down to pull this into its own window" : model.source.title)
             Spacer()
+            if let onNewWindow {
+                Button { onNewWindow(nil) } label: { Image(systemName: "macwindow.badge.plus") }
+                    .help("Open in its own window (read several sources side by side)")
+            }
             Picker("Layout", selection: $layout) {
                 Text("Scroll").tag("scroll")
                 Text("Pages").tag("pages")
