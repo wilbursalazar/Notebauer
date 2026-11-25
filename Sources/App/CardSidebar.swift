@@ -82,6 +82,8 @@ struct CardSidebar: View {
     var onLinkPDF: ((URL) -> Void)? = nil
     /// Renames a PDF or EPUB (links follow).
     var onRenamePDF: ((URL) -> Void)? = nil
+    /// Copies PDFs or EPUBs from anywhere into Attachments.
+    var onAddPDF: (() -> Void)? = nil
     /// The list shown first (tests and snapshots).
     var initialSelection: SidebarSelection? = nil
     var showLibrary = true
@@ -586,6 +588,15 @@ struct CardSidebar: View {
                         // Cards that move (reordered, moved in or out) glide to their new place.
                         .animation(KasterMotion.list, value: store.generation)
                     let pdfs = listedPDFs
+                    if selection == .pdfs, !searching, let onAddPDF {
+                        Button(action: onAddPDF) {
+                            Label("Add PDF or EPUB…", systemImage: "plus.circle").font(.system(size: 12 * scale, weight: .medium))
+                                .padding(.horizontal, 10 * scale).padding(.vertical, 7 * scale)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).foregroundStyle(accent)
+                        .help("Copy PDFs or EPUBs from anywhere (Desktop, Apple Books, Calibre) into Attachments; the originals stay put")
+                    }
                     if !pdfs.isEmpty {
                         if !cards.isEmpty {
                             Text("BOOKS & PDFS").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.secondary)
@@ -693,7 +704,7 @@ struct CardSidebar: View {
         case .favorites: return "Right-click a card and choose Add to Favorites."
         case .recent: return "Cards you open appear here."
         case .unprinted: return "Every card has been printed since it last changed."
-        case .pdfs: return "No PDFs or EPUBs in your notes folder yet. Drag one from Finder onto the sidebar to add it."
+        case .pdfs: return "No PDFs or EPUBs in your notes folder yet. Click Add PDF or EPUB…, or drag one from Finder onto the sidebar."
         default: return "No Markdown cards here yet."
         }
     }

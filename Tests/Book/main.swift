@@ -147,4 +147,18 @@ precondition(ReaderVaultFile.read(root).pdfs["Attachments/Lim — Notecard Syste
 do { _ = try AttachmentRename.plan(plan.destination, to: "  ", root: root, cards: []); fatalError("empty name accepted") } catch {}
 try! Data().write(to: root.appendingPathComponent("Attachments/taken.pdf"))
 do { _ = try AttachmentRename.plan(plan.destination, to: "taken", root: root, cards: []); fatalError("name clash accepted") } catch {}
+// Adding books: EPUBs dragged in from Finder count as attachments; Add… copies (originals stay),
+// with unique names; the library lists PDFs and EPUBs together.
+precondition(VaultImport.kind(of: URL(fileURLWithPath: "/tmp/Bible.EPUB")) == .attachment)
+let outside = work.appendingPathComponent("Desktop", isDirectory: true)
+try! fm.createDirectory(at: outside, withIntermediateDirectories: true)
+try! fm.copyItem(at: epub2, to: outside.appendingPathComponent("Bible.epub"))
+try! Data("%PDF".utf8).write(to: outside.appendingPathComponent("taken.pdf"))
+try! Data("x".utf8).write(to: outside.appendingPathComponent("notes.txt"))
+let copy = try! VaultImport.copyReadables([outside.appendingPathComponent("Bible.epub"), outside.appendingPathComponent("taken.pdf"), outside.appendingPathComponent("notes.txt")], root: root)
+precondition(copy.copies.map(\.lastPathComponent) == ["Bible.epub", "taken 2.pdf"], "\(copy.copies)")
+try! VaultChanges(journalFolder: work.appendingPathComponent("journal2")).apply(copy.change)
+precondition(fm.fileExists(atPath: outside.appendingPathComponent("Bible.epub").path), "the original stays")
+precondition(VaultPDFs.list(in: root).contains("Attachments/Bible.epub") && VaultPDFs.list(in: root).contains("Attachments/taken 2.pdf"), "\(VaultPDFs.list(in: root))")
+precondition((try? EPUBBook.open(root.appendingPathComponent("Attachments/Bible.epub")))?.title == "Ignatius Catholic Study Bible")
 print("Books: EPUB 3 and 2 open (contents, printed pages, citation), highlights cite page or heading with notes, Zotero EPUB annotations, renames carry links")

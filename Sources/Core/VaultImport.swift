@@ -82,6 +82,30 @@ enum VaultImport {
         return Plan(change: VaultChange(summary: summary, steps: steps), items: items, skipped: skipped)
     }
 
+    /// Copies PDFs and EPUBs from anywhere (Desktop, Apple Books, Calibre) into Attachments,
+    /// leaving the originals where they are. Returns the change and where each copy goes.
+    static func copyReadables(_ urls: [URL], root: URL,
+                              exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }) throws -> (change: VaultChange, copies: [URL]) {
+        let root = root.resolvingSymlinksInPath().standardizedFileURL
+        let attachments = root.appendingPathComponent(attachmentsFolder, isDirectory: true)
+        var steps: [VaultChange.Step] = []
+        if !exists(attachments) { steps.append(.makeFolder(attachments.path)) }
+        var copies: [URL] = [], taken = Set<String>()
+        for url in urls where ReaderLinks.isReadable(url.path) {
+            let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+            var destination = attachments.appendingPathComponent(url.lastPathComponent)
+            var n = 2
+            while exists(destination) || taken.contains(destination.path.lowercased()) {
+                destination = attachments.appendingPathComponent("\(base) \(n).\(ext)"); n += 1
+            }
+            taken.insert(destination.path.lowercased())
+            steps.append(.write(destination.path, try Data(contentsOf: url)))
+            copies.append(destination)
+        }
+        let summary = copies.count == 1 ? "Add “\(copies[0].lastPathComponent)”" : "Add \(copies.count) files"
+        return (VaultChange(summary: summary, steps: steps), copies)
+    }
+
     static func isInside(_ url: URL, _ root: URL) -> Bool {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         return path == root.path || path.hasPrefix(root.path.hasSuffix("/") ? root.path : root.path + "/")

@@ -81,8 +81,17 @@ extension ContentView {
 
     /// A PDF in the vault. Asks for its author, title and year the first time.
     func openVaultReader(_ url: URL, page: Int? = nil, highlight: String? = nil) {
-        guard let root = vaultRoot, let path = KasterVault.relativePath(of: url, in: root) else {
-            status = "Only PDFs and EPUBs inside your notes folder open in the Reader."; return
+        guard let root = vaultRoot else { status = "Choose a notes folder first."; return }
+        guard let path = KasterVault.relativePath(of: url, in: root) else {
+            // A file from elsewhere (Desktop, Apple Books): offer to copy it into the vault.
+            let alert = NSAlert()
+            alert.messageText = "Add “\(url.lastPathComponent)” to your notes folder?"
+            alert.informativeText = "Kaster keeps a copy in Attachments so its highlights and cards stay with your vault. The original stays where it is."
+            alert.addButton(withTitle: "Copy and Open")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn, let copy = addReadables([url]).first else { return }
+            openVaultReader(copy, page: page, highlight: highlight)
+            return
         }
         if let current = reader, current.source.pdf.standardizedFileURL == url.standardizedFileURL { show(current, page: page, highlight: highlight); return }
         var citation = ReaderVaultFile.read(root).pdfs[path]?.citation
@@ -130,13 +139,45 @@ extension ContentView {
         }
     }
 
+    /// Copies PDFs or EPUBs into Attachments (originals untouched); returns the copies.
+    @discardableResult
+    func addReadables(_ urls: [URL]) -> [URL] {
+        guard let root = vaultRoot else { status = "Choose a notes folder first."; return [] }
+        do {
+            let plan = try VaultImport.copyReadables(urls, root: root)
+            guard !plan.copies.isEmpty else { status = "Only PDFs and EPUBs can be added to Books & PDFs."; return [] }
+            try cardChanges.changes.apply(plan.change)
+            sidebarRefreshToken = UUID()
+            status = plan.copies.count == 1 ? "Added \(plan.copies[0].lastPathComponent) to Attachments." : "Added \(plan.copies.count) files to Attachments."
+            return plan.copies
+        } catch {
+            let alert = NSAlert(); alert.messageText = "Couldn't add the file"; alert.informativeText = error.localizedDescription; alert.runModal()
+            return []
+        }
+    }
+
+    /// Books & PDFs ▸ Add…: pick PDFs or EPUBs from anywhere; copies go into Attachments and the first opens.
+    func chooseReadablesToAdd() {
+        guard vaultRoot != nil else { status = "Choose a notes folder first."; return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.pdf] + [UTType(filenameExtension: "epub")].compactMap { $0 }
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose PDFs or EPUBs to add. Kaster copies them into Attachments; the originals stay where they are."
+        panel.prompt = "Add"
+        guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+        guard let root = vaultRoot else { return }
+        let inside = panel.urls.filter { KasterVault.relativePath(of: $0, in: root) != nil }
+        let added = addReadables(panel.urls.filter { KasterVault.relativePath(of: $0, in: root) == nil })
+        if let first = (added + inside).first { openVaultReader(first) }
+    }
+
     /// File ▸ Open in Reader…: pick a PDF or EPUB in the vault.
     func chooseVaultPDF() {
         guard let root = vaultRoot else { status = "Choose a notes folder first."; return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf] + [UTType(filenameExtension: "epub")].compactMap { $0 }
         panel.directoryURL = root.appendingPathComponent(VaultImport.attachmentsFolder)
-        panel.message = "Choose a PDF or EPUB in your notes folder to read (drag one into the sidebar first to add it)."
+        panel.message = "Choose a PDF or EPUB to read. One from outside your notes folder is copied into Attachments first."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         openVaultReader(url)
     }

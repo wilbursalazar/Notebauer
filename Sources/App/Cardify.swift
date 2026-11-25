@@ -351,7 +351,7 @@ struct ContentView: View {
                                 onNewFolder: createFolder, onRenameFolder: renameFolder,
                                 onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
                                 onOpenFolderBoard: openFolderBoard, onOpenBoards: { inspectorWithPanes = true; inspectorTab = InspectorTab.board.rawValue }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
-                                onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) },
+                                onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() },
                                 showLibrary: showLibraryPane, showList: showNotesSidebar)
                 }
                 VStack(spacing: 0) {
