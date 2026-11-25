@@ -140,3 +140,21 @@ precondition(afterMove.first { $0.id == liveID }?.sourceFolder == "Renamed Folde
 precondition(afterMove.first { $0.id == emptyID }?.sourceFolder == "Renamed Folder/Nested")
 precondition(afterMove.first { $0.id == b.id }?.sourceFolder == nil)
 print("Live folder board membership, reopen, nested folder rename and pile preservation passed")
+
+// A folder board whose folder was deleted in Finder is hidden from the board menu, not erased;
+// it comes back if the folder does.
+let goneFolder = root.appendingPathComponent("Gone Folder", isDirectory: true)
+try FileManager.default.createDirectory(at: goneFolder, withIntermediateDirectories: true)
+let goneID = try BoardFiles.openFolder("Gone Folder", in: root)
+let beforeDelete = try BoardFiles.read(boardURL)
+precondition(BoardFiles.available(beforeDelete, in: root).contains { $0.id == goneID })
+try FileManager.default.removeItem(at: goneFolder)
+let afterDelete = try BoardFiles.read(boardURL)
+precondition(afterDelete.contains { $0.id == goneID }, "the board's layout is kept")
+let offered = BoardFiles.available(afterDelete, in: root)
+precondition(!offered.contains { $0.id == goneID }, "a deleted folder's board is not offered")
+precondition(offered.contains { $0.id == b.id }, "hand-made boards are always offered")
+try FileManager.default.createDirectory(at: goneFolder, withIntermediateDirectories: true)
+let afterReturn = try BoardFiles.read(boardURL)
+precondition(BoardFiles.available(afterReturn, in: root).contains { $0.id == goneID })
+print("Boards for deleted folders are hidden and return with the folder")

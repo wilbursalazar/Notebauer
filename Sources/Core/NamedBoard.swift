@@ -135,6 +135,16 @@ enum BoardFiles {
         catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
     }
 
+    /// The boards to offer: a folder board whose folder is gone (deleted or renamed in Finder) is
+    /// hidden, not erased, so a folder that only vanishes for a moment (iCloud) gets its layout back.
+    static func available(_ boards: [NamedBoard], in root: URL) -> [NamedBoard] {
+        boards.filter { board in
+            guard let folder = board.sourceFolder else { return true }
+            var directory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: root.appendingPathComponent(folder, isDirectory: true).path, isDirectory: &directory) && directory.boolValue
+        }
+    }
+
     static func openFolder(_ path: String, in root: URL) throws -> UUID {
         let file = url(root)
         let previous = try read(file)

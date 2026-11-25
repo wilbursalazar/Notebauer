@@ -26,15 +26,17 @@ struct BoardView: View {
 
     private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Pile"; var id: Self { self } }
     private var inPane: Bool { embedded || expand != nil }
-    private var board: NamedBoard? { boards.first { $0.id == selection } }
+    private var board: NamedBoard? { shown.first { $0.id == selection } }
+    /// Every board except folder boards whose folder no longer exists.
+    @State private var shown: [NamedBoard] = []
     private var scale: CGFloat { EditorTextScale.clamped(zoom) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Picker("Board", selection: $selection) {
-                    if boards.isEmpty { Text("Boards").tag(Optional<UUID>.none) }
-                    ForEach(boards) { Text($0.name).tag(Optional($0.id)) }
+                    if shown.isEmpty { Text("Boards").tag(Optional<UUID>.none) }
+                    ForEach(shown) { Text($0.name).tag(Optional($0.id)) }
                 }.labelsHidden().accessibilityLabel("Choose board")
                 Menu {
                     Button("New Board…") { prompt(.board) }
@@ -108,7 +110,7 @@ struct BoardView: View {
         .alert(item: $deleting) { target in
             Alert(title: Text("Delete “\(target.name)”?"), message: Text("This removes the board and its piles. The cards stay in your library."),
                   primaryButton: .destructive(Text("Delete Board")) {
-                      if save(boards.filter { $0.id != target.id }) { selection = boards.first?.id }
+                      if save(boards.filter { $0.id != target.id }) { selection = shown.first?.id }
                   }, secondaryButton: .cancel())
         }
         .sheet(isPresented: $committing) {
@@ -301,7 +303,9 @@ struct BoardView: View {
         do {
             let read = try BoardFiles.read(BoardFiles.url(root))
             if read != boards { boards = read }
-            if !boards.contains(where: { $0.id == selection }) { selection = boards.first?.id }
+            let available = BoardFiles.available(boards, in: root)
+            if available != shown { shown = available }
+            if !shown.contains(where: { $0.id == selection }) { selection = shown.first?.id }
             guard !library.loading, library.loadedFolder == root.resolvingSymlinksInPath().standardizedFileURL.path,
                   let i = boards.firstIndex(where: { $0.id == selection && $0.sourceFolder != nil }) else { return }
             var next = boards
@@ -310,7 +314,7 @@ struct BoardView: View {
             }
             if boards != next {
                 try BoardFiles.save(next, replacing: boards, at: BoardFiles.url(root))
-                boards = next
+                boards = next; shown = BoardFiles.available(next, in: root)
             }
             error = ""
         } catch { self.error = error.localizedDescription }
@@ -320,7 +324,10 @@ struct BoardView: View {
         var copy = boards; change(&copy[i]); return save(copy)
     }
     private func save(_ next: [NamedBoard]) -> Bool {
-        do { try BoardFiles.save(next, replacing: boards, at: BoardFiles.url(root)); boards = next; error = ""; return true }
+        do {
+            try BoardFiles.save(next, replacing: boards, at: BoardFiles.url(root))
+            boards = next; shown = BoardFiles.available(next, in: root); error = ""; return true
+        }
         catch { self.error = "Could not save this board. \(error.localizedDescription)"; load(); return false }
     }
 }
