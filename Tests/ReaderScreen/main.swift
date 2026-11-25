@@ -59,6 +59,21 @@ MainActor.assumeIsolated {
 
     // The card it makes cites the PDF and links back to the highlight on page 2.
     let card = HighlightCards.card(saved!, source: source, mode: .quick)
+
+    // A card renamed after it was made is still found, by the highlight link in its citation.
+    let renamed = LibraryCard(url: root.appendingPathComponent("Quick/A Test Quote.md"), path: "Quick/A Test Quote", title: "A Test Quote", cardID: nil, content: card)
+    precondition(model.card(for: saved!, in: [renamed]) == "Quick/A Test Quote")
+    let original = LibraryCard(url: root.appendingPathComponent("Quick/cards for a chapter are pulled.md"), path: "Quick/cards for a chapter are pulled", title: "x", cardID: nil, content: "")
+    precondition(model.card(for: saved!, in: [renamed, original]) == "Quick/cards for a chapter are pulled", "the remembered card wins while it exists")
+
+    // The vault's PDFs for the library: placeholders iCloud hasn't downloaded count; hidden folders don't.
+    try! fm.createDirectory(at: root.appendingPathComponent(".hidden"), withIntermediateDirectories: true)
+    try! Data().write(to: root.appendingPathComponent(".hidden/Secret.pdf"))
+    try! Data().write(to: root.appendingPathComponent("Attachments/.Later.pdf.icloud"))
+    try! Data().write(to: root.appendingPathComponent("Top.PDF"))
+    let pdfs = VaultPDFs.list(in: root)
+    precondition(pdfs == ["Attachments/Later.pdf", "Attachments/Notecard System.pdf", "Top.PDF"], "\(pdfs)")
+    precondition(VaultPDFs.highlightCounts(in: root) == ["Attachments/Notecard System.pdf": 1])
     precondition(card.contains("> cards for a chapter are pulled[^1]"), card)
     precondition(card.contains("[^1]: Lim, *The Notecard System* (2014), [2](/Attachments/Notecard%20System.pdf#page=2&highlight=\(saved!.id))."), card)
 
@@ -82,5 +97,33 @@ MainActor.assumeIsolated {
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("reader.png"))
     }
+    // The library lists the PDFs (Library ▸ PDFs), with their highlights; clicking one opens it.
+    let store = LibraryStore()
+    store.scan(folder: root.path)
+    var opened: URL?
+    for selection in [SidebarSelection.pdfs, .folder("Attachments")] {
+        let sidebar = CardSidebar(store: store, currentURL: nil, openURLs: [], draftTitle: "", draftID: nil, notesFolder: root.path, saveFolder: root.path,
+                                  refreshToken: UUID(), onOpen: { _ in true }, onOpenParallel: { _ in }, onReveal: { _ in }, onDuplicate: { _ in },
+                                  onRename: { _ in }, onTrash: { _ in }, onCopyPath: { _ in }, onMove: { _, _ in }, onNew: {}, onChooseFolder: {},
+                                  onSettings: {}, onPrint: { _, _ in }, lastPrint: Date(), onNewFolder: { _ in }, onRenameFolder: { _ in },
+                                  onNewCardIn: { _ in }, onNewFolderInFinder: { _ in }, onReorder: { _ in }, onOpenFolderBoard: { _ in }, onOpenBoards: {},
+                                  onOpenPDF: { opened = $0 }, initialSelection: selection)
+            .frame(width: 560, height: 520)
+        let sideHost = NSHostingView(rootView: sidebar)
+        sideHost.frame = CGRect(x: 0, y: 0, width: 560, height: 520)
+        sideHost.appearance = NSAppearance(named: .aqua)
+        let sideWindow = NSWindow(contentRect: sideHost.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        sideWindow.contentView = sideHost
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        sideHost.layoutSubtreeIfNeeded()
+        if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+            let rep = sideHost.bitmapImageRepForCachingDisplay(in: sideHost.bounds)!
+            sideHost.cacheDisplay(in: sideHost.bounds, to: rep)
+            let name = selection == .pdfs ? "sidebar-pdfs.png" : "sidebar-folder.png"
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+        }
+    }
+    _ = opened
+
     print("Reader screen: vault highlights saved and reloaded, cards remembered, citation links to the highlight, screen renders")
 }

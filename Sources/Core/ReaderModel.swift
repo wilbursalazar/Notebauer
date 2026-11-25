@@ -40,6 +40,13 @@ final class ReaderModel: ObservableObject, Identifiable {
     }
     var entry: ReaderVaultFile.Entry { vaultFile.pdfs[entryKey] ?? .init() }
     func card(for highlight: ReaderHighlight) -> String? { entry.cards?[highlight.id] }
+    /// The card made from a highlight, still found after it was renamed or moved: the remembered
+    /// path when that card exists, else the card whose citation links to this highlight.
+    func card(for highlight: ReaderHighlight, in cards: [LibraryCard]) -> String? {
+        if let path = card(for: highlight), cards.contains(where: { $0.path == path }) { return path }
+        let marker = "highlight=" + highlight.id
+        return cards.first { $0.content.contains(marker) }?.path ?? card(for: highlight)
+    }
 
     private func loadVaultFile() {
         vaultData = try? Data(contentsOf: ReaderVaultFile.url(root))
@@ -212,5 +219,38 @@ enum ReaderDrawing {
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, image, nil)
         return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+}
+
+
+// MARK: PDFs in the vault
+
+enum VaultPDFs {
+    /// Every PDF in the vault (including ones iCloud hasn't downloaded yet), as vault paths,
+    /// skipping hidden folders.
+    static func list(in root: URL) -> [String] {
+        let fm = FileManager.default
+        guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants]) else { return [] }
+        let base = root.resolvingSymlinksInPath().standardizedFileURL.path
+        var found = Set<String>()
+        for case let url as URL in walker {
+            var name = url.lastPathComponent
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                if name.hasPrefix(".") { walker.skipDescendants() }
+                continue
+            }
+            if name.hasPrefix("."), name.hasSuffix(".icloud") { name = String(name.dropFirst().dropLast(".icloud".count)) }
+            guard name.lowercased().hasSuffix(".pdf") else { continue }
+            let folder = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+            guard folder.hasPrefix(base) else { continue }
+            let relative = String(folder.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            found.insert(relative.isEmpty ? name : relative + "/" + name)
+        }
+        return found.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// How many highlights each vault PDF has (from the Reader's vault file).
+    static func highlightCounts(in root: URL) -> [String: Int] {
+        ReaderVaultFile.read(root).pdfs.mapValues(\.highlights.count).filter { $0.value > 0 }
     }
 }

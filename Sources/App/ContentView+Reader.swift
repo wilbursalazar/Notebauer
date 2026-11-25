@@ -13,7 +13,7 @@ extension ContentView {
         } else {
             ReaderView(model: model, expanded: false, toggleExpanded: { readerExpanded = true }, close: closeReader,
                        makeCard: { highlight, image in readerMakeCard(highlight, image: image, model: model) },
-                       openCard: openReaderCard)
+                       openCard: openReaderCard, cards: library.snapshot.cards)
                 .background(paneBackground)
         }
     }
@@ -23,7 +23,7 @@ extension ContentView {
         HStack(spacing: 0) {
             ReaderView(model: model, expanded: true, toggleExpanded: { readerExpanded = false }, close: closeReader,
                        makeCard: { highlight, image in readerMakeCard(highlight, image: image, model: model) },
-                       openCard: openReaderCard)
+                       openCard: openReaderCard, cards: library.snapshot.cards)
             Divider()
             ReaderCardStrip(model: model, library: library, open: openReaderCard)
                 .frame(width: 260)
@@ -212,7 +212,7 @@ struct ReaderCardStrip: View {
     let open: (String) -> Void
 
     var body: some View {
-        let cards = (model.entry.cards ?? [:]).values.sorted()
+        let cards = Array(Set(model.highlights.compactMap { model.card(for: $0, in: library.snapshot.cards) })).sorted()
         List {
             Section("Cards from this PDF (\(cards.count))") {
                 if cards.isEmpty {

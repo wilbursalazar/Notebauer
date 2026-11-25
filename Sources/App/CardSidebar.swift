@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 enum SidebarSelection: Hashable {
-    case all, recent, favorites, unprinted
+    case all, recent, favorites, unprinted, pdfs
     case theme(String)
     case tags([String])
     case folder(String)
@@ -42,6 +42,7 @@ struct CardSidebar: View {
     /// Built once per library change, not once per row while the list scrolls.
     @State private var branchCache = DerivedCache<[String: Int]>()
     @State private var folderCache = DerivedCache<[String]>()
+    @State private var pdfCache = DerivedCache<(paths: [String], highlights: [String: Int])>()
     @State private var tagsExpanded = false
     let currentURL: URL?
     let openURLs: [URL]
@@ -75,6 +76,10 @@ struct CardSidebar: View {
     var onOpenRegister: (() -> Void)? = nil
     var onOpenBibliography: (() -> Void)? = nil
     var onAddToRegister: ((URL) -> Void)? = nil
+    /// Opens a PDF in the vault in the Reader.
+    var onOpenPDF: ((URL) -> Void)? = nil
+    /// The list shown first (tests and snapshots).
+    var initialSelection: SidebarSelection? = nil
     var showLibrary = true
     var showList = true
     /// Sidebar sections folded by clicking their heading, remembered between launches.
@@ -133,6 +138,7 @@ struct CardSidebar: View {
         .frame(maxHeight: .infinity)
         .onAppear(perform: scan)
         .onChange(of: folder) { _ in selection = .all; selectedPaths = []; scan() }
+        .onAppear { if let initialSelection { selection = initialSelection } }
         .onChange(of: selection) { _ in selectedPaths = [] }
         .onChange(of: refreshToken) { _ in scan() }
         .onChange(of: currentURL) { url in
@@ -154,6 +160,10 @@ struct CardSidebar: View {
                         navRow("Favorites", systemImage: "star", count: favoriteCards.count, target: .favorites)
                         navRow("Unprinted", systemImage: "printer", count: unprintedCards.count, target: .unprinted)
                             .help("Cards created or changed since your last print — keep the paper box in step")
+                        if onOpenPDF != nil {
+                            navRow("PDFs", systemImage: "doc.richtext", count: vaultPDFs.paths.count, target: .pdfs)
+                                .help("The PDFs in your notes folder: click one to read, highlight and make cards")
+                        }
                         actionRow("Search", systemImage: "magnifyingglass", shortcut: "⌘F") { startSearch() }
                             .keyboardShortcut("f", modifiers: .command)
                         actionRow("Boards", systemImage: "rectangle.grid.2x2", action: onOpenBoards)
@@ -459,6 +469,7 @@ struct CardSidebar: View {
         case .recent: return "Recent"
         case .favorites: return "Favorites"
         case .unprinted: return "Unprinted"
+        case .pdfs: return "PDFs"
         case .theme(let theme): return "#" + theme
         case .tags(let names): return names.map { "#" + $0 }.joined(separator: " ")
         case .folder(let path): return (path as NSString).lastPathComponent
@@ -492,6 +503,7 @@ struct CardSidebar: View {
             case .recent: return recentCards
             case .favorites: base = favoriteCards
             case .unprinted: base = unprintedCards
+            case .pdfs: return []
             case .theme(let theme):
                 let paths = Set(store.themes[theme] ?? [])
                 base = store.snapshot.cards.filter { paths.contains($0.path) }
@@ -569,7 +581,15 @@ struct CardSidebar: View {
                     ForEach(cards) { card in noteRow(card) }
                         // Cards that move (reordered, moved in or out) glide to their new place.
                         .animation(KasterMotion.list, value: store.generation)
-                    if cards.isEmpty && !store.loading && !folder.isEmpty {
+                    let pdfs = listedPDFs
+                    if !pdfs.isEmpty {
+                        if !cards.isEmpty {
+                            Text("PDFS").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 10 * scale).padding(.top, 12 * scale).padding(.bottom, 2 * scale)
+                        }
+                        ForEach(pdfs, id: \.self) { path in pdfRow(path) }
+                    }
+                    if cards.isEmpty && pdfs.isEmpty && !store.loading && !folder.isEmpty {
                         Text(emptyMessage).font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(10)
                     }
                 }
@@ -598,6 +618,50 @@ struct CardSidebar: View {
         }
     }
 
+    // MARK: PDFs
+
+    /// The vault's PDFs (and their highlight counts), listed again when the library changes.
+    private var vaultPDFs: (paths: [String], highlights: [String: Int]) {
+        guard onOpenPDF != nil, !folder.isEmpty else { return ([], [:]) }
+        let root = URL(fileURLWithPath: folder, isDirectory: true)
+        return pdfCache.value(for: "\(folder)|\(store.generation)") { (VaultPDFs.list(in: root), VaultPDFs.highlightCounts(in: root)) }
+    }
+
+    /// PDFs shown in the list: all of them under PDFs, or those inside the selected folder.
+    private var listedPDFs: [String] {
+        guard !searching else { return [] }
+        switch selection {
+        case .pdfs: return vaultPDFs.paths
+        case .folder(let path): return vaultPDFs.paths.filter { $0.hasPrefix(path + "/") }
+        default: return []
+        }
+    }
+
+    private func pdfRow(_ path: String) -> some View {
+        let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(path)
+        let count = vaultPDFs.highlights[path] ?? 0
+        let place = (path as NSString).deletingLastPathComponent
+        return Button { onOpenPDF?(url) } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "doc.richtext").font(.system(size: 13 * scale)).foregroundStyle(accent.opacity(0.85)).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(((path as NSString).lastPathComponent as NSString).deletingPathExtension).font(.system(size: 13 * scale, weight: .medium)).lineLimit(2)
+                    Text([place.isEmpty ? nil : place, count > 0 ? "\(count) highlight\(count == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 11 * scale)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 10 * scale).padding(.vertical, 8 * scale)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open in the Reader")
+        .contextMenu {
+            Button { onOpenPDF?(url) } label: { Label("Open in Reader", systemImage: "book") }
+            Button { onReveal(url) } label: { Label("Show in Finder", systemImage: "folder") }
+        }
+    }
+
     // Selected cards print in the order they appear in the list.
     private var selectedCards: [LibraryCard] { listedCards.filter { selectedPaths.contains($0.path) } }
 
@@ -607,6 +671,7 @@ struct CardSidebar: View {
         case .recent: return "clock"
         case .favorites: return "star"
         case .unprinted: return "printer"
+        case .pdfs: return "doc.richtext"
         case .theme: return "tag"
         case .tags: return "number"
         case .folder: return "folder"
@@ -619,6 +684,7 @@ struct CardSidebar: View {
         case .favorites: return "Right-click a card and choose Add to Favorites."
         case .recent: return "Cards you open appear here."
         case .unprinted: return "Every card has been printed since it last changed."
+        case .pdfs: return "No PDFs in your notes folder yet. Drag one from Finder onto the sidebar to add it."
         default: return "No Markdown cards here yet."
         }
     }

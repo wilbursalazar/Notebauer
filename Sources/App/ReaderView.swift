@@ -12,6 +12,8 @@ struct ReaderView: View {
     /// Makes a card from a highlight (and its figure image); returns the card's vault path.
     let makeCard: (ReaderHighlight, Data?) -> String?
     let openCard: (String) -> Void
+    /// The vault's cards, to find a highlight's card after it was renamed.
+    var cards: [LibraryCard] = []
     @State private var selectedText = ""
 
     var body: some View {
@@ -72,7 +74,7 @@ struct ReaderView: View {
                             Circle().fill(Color(nsColor: Self.nsColor(highlight.color))).frame(width: 8, height: 8)
                             Text("p. \(highlight.pageLabel)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                             Spacer()
-                            if let card = model.card(for: highlight) {
+                            if let card = model.card(for: highlight, in: cards) {
                                 Button { openCard(card) } label: { Label("Card", systemImage: "doc.text") }.buttonStyle(.borderless).font(.caption)
                                     .help((card as NSString).lastPathComponent)
                             } else {
