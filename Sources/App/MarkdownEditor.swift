@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import QuartzCore
 import CoreText
 
 // NSTextView uses UTF-16 locations. This also keeps ordinary Markdown editable:
@@ -1182,6 +1183,16 @@ private struct MarkdownTextView: NSViewRepresentable {
         func restyle(_ view: LinkCompletionTextView, live: Bool) {
             pendingStyle?.cancel()
             pendingStyle = nil
+            // Text size changed (⌘+ / ⌘−): keep the line you were reading where it was, and fade
+            // to the new size rather than snapping.
+            let rescaling = styledScale != nil && styledScale != parent.scale
+            let anchor = rescaling ? readingAnchor(view) : nil
+            if rescaling, let scroll, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                scroll.wantsLayer = true
+                let fade = CATransition(); fade.type = .fade; fade.duration = 0.14
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                scroll.layer?.add(fade, forKey: "kasterRescale")
+            }
             styledAccent = parent.windowAccent
             view.workspaceInk = styledAccent.map { NSColor($0) }
             view.titleTable = parent.titleTable
@@ -1189,6 +1200,28 @@ private struct MarkdownTextView: NSViewRepresentable {
             view.kasterScale = parent.scale
             view.applyKasterStyle(live: live)
             styledLive = live; observedText = view.string; styledScale = parent.scale; styledTheme = parent.theme
+            if let anchor { restoreReadingAnchor(anchor, in: view) }
+        }
+        /// The first visible character and how far down the visible area its line sat (0…1 of its height).
+        private func readingAnchor(_ view: NSTextView) -> (index: Int, fraction: CGFloat)? {
+            guard let scroll, let manager = view.layoutManager, let container = view.textContainer, manager.numberOfGlyphs > 0 else { return nil }
+            let visible = scroll.contentView.bounds
+            guard visible.minY > 1 else { return nil }   // at the top: stays at the top anyway
+            let point = NSPoint(x: visible.minX + 1, y: visible.minY - view.textContainerOrigin.y)
+            let glyph = manager.glyphIndex(for: point, in: container)
+            let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let fraction = line.height > 0 ? (visible.minY - view.textContainerOrigin.y - line.minY) / line.height : 0
+            return (manager.characterIndexForGlyph(at: glyph), min(max(fraction, 0), 1))
+        }
+        private func restoreReadingAnchor(_ anchor: (index: Int, fraction: CGFloat), in view: NSTextView) {
+            guard let scroll, let manager = view.layoutManager, anchor.index < (view.string as NSString).length else { return }
+            manager.ensureLayout(forCharacterRange: NSRange(location: 0, length: anchor.index + 1))
+            let glyph = manager.glyphIndexForCharacter(at: anchor.index)
+            let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let y = line.minY + view.textContainerOrigin.y + anchor.fraction * line.height
+            let maxY = max(0, view.frame.height - scroll.contentView.bounds.height)
+            scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: min(max(0, y), maxY)))
+            scroll.reflectScrolledClipView(scroll.contentView)
         }
         @objc func scrolled() {
             if let scroll { parent.selectionToolbar.reposition(in: scroll) }

@@ -20,6 +20,15 @@ enum NoteListSort: String, CaseIterable {
     }
 }
 
+/// One soft, quick motion for the sidebar's folding, hovering and reordering, so every part of it
+/// moves the same way. Off when the Mac is set to reduce motion.
+enum KasterMotion {
+    static var reduce: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static var fold: Animation? { reduce ? nil : .spring(response: 0.28, dampingFraction: 0.9) }
+    static var hover: Animation? { reduce ? nil : .easeOut(duration: 0.12) }
+    static var list: Animation? { reduce ? nil : .easeInOut(duration: 0.22) }
+}
+
 // Kaster's two left columns: the Library (smart lists and folders) and the
 // note list for the current selection. The sidebar never writes files itself;
 // every change goes through the editor's guarded handlers.
@@ -28,6 +37,9 @@ struct CardSidebar: View {
     @ObservedObject var store: LibraryStore
     @State private var listCache = DerivedCache<[LibraryCard]>()
     @State private var favoriteCache = DerivedCache<Set<String>>()
+    /// Built once per library change, not once per row while the list scrolls.
+    @State private var branchCache = DerivedCache<[String: Int]>()
+    @State private var folderCache = DerivedCache<[String]>()
     @State private var tagsExpanded = false
     let currentURL: URL?
     let openURLs: [URL]
@@ -74,6 +86,10 @@ struct CardSidebar: View {
     @AppStorage("kasterLibraryWidth") private var libraryWidth = 196.0
     @AppStorage("kasterNoteListWidth") private var listWidth = 238.0
     @State private var selection: SidebarSelection = .all
+    /// Pane widths while a divider is being dragged; saved to the stored widths only when the drag
+    /// ends, so the window's layout (which reads the stored widths) isn't rebuilt on every frame.
+    @State private var liveLibraryWidth: Double?
+    @State private var liveListWidth: Double?
     /// The folder ("" = top level) a drag is hovering over, drawn highlighted.
     @State private var dropTarget: String?
     @State private var query = ""
@@ -101,15 +117,15 @@ struct CardSidebar: View {
         HStack(spacing: 0) {
             if showLibrary {
                 libraryColumn
-                    .frame(width: libraryWidth * scale)
+                    .frame(width: (liveLibraryWidth ?? libraryWidth) * scale)
                     .background(paneFill)
-                PaneResizeHandle(width: $libraryWidth, range: 150...340)
+                PaneResizeHandle(width: $libraryWidth, live: $liveLibraryWidth, range: 150...340)
             }
             if showList {
                 noteListColumn
-                    .frame(width: listWidth * scale)
+                    .frame(width: (liveListWidth ?? listWidth) * scale)
                     .background(paneFill)
-                PaneResizeHandle(width: $listWidth, range: 180...460)
+                PaneResizeHandle(width: $listWidth, live: $liveListWidth, range: 180...460)
             }
         }
         .frame(maxHeight: .infinity)
@@ -269,7 +285,7 @@ struct CardSidebar: View {
                 .help("Show cards tagged #\(tag.name). ⌘-click to combine tags.")
             }
             if tags.count > 12 {
-                Button(tagsExpanded ? "Show Fewer" : "Show All \(tags.count) Tags") { tagsExpanded.toggle() }
+                Button(tagsExpanded ? "Show Fewer" : "Show All \(tags.count) Tags") { withAnimation(KasterMotion.fold) { tagsExpanded.toggle() } }
                     .font(.system(size: 11 * scale)).buttonStyle(.borderless).padding(.horizontal, 10 * scale)
             }
             }
@@ -280,7 +296,7 @@ struct CardSidebar: View {
 
     /// A section title that folds its section when clicked.
     private func sectionHeading(_ title: String) -> some View {
-        Button { collapsedSections = SidebarSections.toggling(title, in: collapsedSections) } label: {
+        Button { withAnimation(KasterMotion.fold) { collapsedSections = SidebarSections.toggling(title, in: collapsedSections) } } label: {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.right").font(.system(size: 8 * scale, weight: .bold))
                     .rotationEffect(.degrees(isCollapsed(title) ? 0 : 90))
@@ -383,10 +399,13 @@ struct CardSidebar: View {
         let selected = selection == .folder(row.path) && !searching
         return HStack(spacing: 4) {
             Button {
-                if expandedFolders.contains(row.path) { expandedFolders.remove(row.path) } else { expandedFolders.insert(row.path) }
+                withAnimation(KasterMotion.fold) {
+                    if expandedFolders.contains(row.path) { expandedFolders.remove(row.path) } else { expandedFolders.insert(row.path) }
+                }
             } label: {
-                Image(systemName: row.expanded ? "chevron.down" : "chevron.right")
+                Image(systemName: "chevron.right")
                     .font(.system(size: 9 * scale, weight: .semibold)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(row.expanded ? 90 : 0))
                     .frame(width: 12 * scale, height: 16 * scale).contentShape(Rectangle())
                     .opacity(hasSubfolders(row.path) ? 1 : 0)
             }
@@ -546,6 +565,8 @@ struct CardSidebar: View {
                     if currentURL == nil { draftRow }
                     let cards = listedCards
                     ForEach(cards) { card in noteRow(card) }
+                        // Cards that move (reordered, moved in or out) glide to their new place.
+                        .animation(KasterMotion.list, value: store.generation)
                     if cards.isEmpty && !store.loading && !folder.isEmpty {
                         Text(emptyMessage).font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(10)
                     }
@@ -635,6 +656,12 @@ struct CardSidebar: View {
     private var currentPath: String? { currentURL.flatMap { store.index.card(for: $0)?.path } }
     private var openPaths: Set<String> { Set(openURLs.compactMap { store.index.card(for: $0)?.path }) }
     private func isFavorite(_ card: LibraryCard) -> Bool { favoritePaths.contains(card.path) }
+    private var branchSizes: [String: Int] {
+        branchCache.value(for: "\(store.generation)") { KasterSequence.branchSizes(store.snapshot.cards) }
+    }
+    private var sortedFolders: [String] {
+        folderCache.value(for: "\(store.generation)") { store.folderPaths.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
+    }
 
     private func noteRow(_ card: LibraryCard) -> some View {
         let current = isCurrent(card)
@@ -683,7 +710,7 @@ struct CardSidebar: View {
             Button { onNewFolder((card.path as NSString).deletingLastPathComponent) } label: { Label("New Folder Here", systemImage: "folder.badge.plus") }
             Menu {
                 Button("Notes Folder (top level)") { if let root = folderURL("") { onMove(card.url, root) } }
-                ForEach(store.folderPaths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, id: \.self) { path in
+                ForEach(sortedFolders, id: \.self) { path in
                     Button(path) { if let url = folderURL(path) { onMove(card.url, url) } }
                         .disabled((card.path as NSString).deletingLastPathComponent == path)
                 }
@@ -693,10 +720,10 @@ struct CardSidebar: View {
             Divider()
             Button { onPrint([card.url], "") } label: { Label("Print Card", systemImage: "printer") }
             if let onAddToRegister { Button { onAddToRegister(card.url) } label: { Label("Add to Index…", systemImage: "character.book.closed") } }
-            if card.cardID != nil {
-                let branch = KasterSequence.branch(of: card, in: store.snapshot.cards)
-                Button { onPrint(branch.map(\.url), "in the \(card.cardID ?? "") branch") } label: {
-                    Label("Print Card and Its Branch (\(branch.count))", systemImage: "arrow.triangle.branch")
+            if let id = card.cardID {
+                // The branch itself is gathered only when the menu item is chosen.
+                Button { onPrint(KasterSequence.branch(of: card, in: store.snapshot.cards).map(\.url), "in the \(id) branch") } label: {
+                    Label("Print Card and Its Branch (\(branchSizes[id.lowercased()] ?? 1))", systemImage: "arrow.triangle.branch")
                 }
             }
             if selectedPaths.count > 1 && selected {
@@ -800,6 +827,8 @@ private struct FileRowBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(selection ?? (hovering ? Color.primary.opacity(0.08) : .clear), in: RoundedRectangle(cornerRadius: radius))
+            .animation(KasterMotion.hover, value: hovering)
+            .animation(KasterMotion.hover, value: selection != nil)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
     }
@@ -809,20 +838,38 @@ private struct FileRowBackground: ViewModifier {
 /// widths are remembered between launches.
 struct PaneResizeHandle: View {
     @Environment(\.interfaceScale) private var scale
+    /// The remembered width, written once when a drag ends.
     @Binding var width: Double
+    /// The width during a drag (nil otherwise).
+    @Binding var live: Double?
     let range: ClosedRange<Double>
     @State private var start: Double?
+    @State private var hovering = false
     var body: some View {
-        Rectangle().fill(Color(nsColor: .separatorColor).opacity(0.55)).frame(width: 1)
-            .overlay(Color.clear.frame(width: 8).contentShape(Rectangle())
-                .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+        let active = hovering || start != nil
+        Rectangle().fill(active ? Color.accentColor.opacity(0.55) : Color(nsColor: .separatorColor).opacity(0.55))
+            .frame(width: active ? 2 : 1)
+            .animation(.easeOut(duration: 0.15), value: active)
+            .frame(width: 1)
+            .overlay(Color.clear.frame(width: 10).contentShape(Rectangle())
+                .onHover { inside in
+                    hovering = inside
+                    if inside { NSCursor.resizeLeftRight.push() } else if start == nil { NSCursor.pop() }
+                }
                 .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                     .onChanged { value in
                         let base = start ?? width
                         if start == nil { start = width }
-                        width = min(max(base + value.translation.width / scale, range.lowerBound), range.upperBound)
+                        var transaction = Transaction(); transaction.disablesAnimations = true
+                        withTransaction(transaction) {
+                            live = min(max(base + value.translation.width / scale, range.lowerBound), range.upperBound)
+                        }
                     }
-                    .onEnded { _ in start = nil }))
+                    .onEnded { _ in
+                        if let live { width = live }
+                        live = nil; start = nil
+                        if !hovering { NSCursor.pop() }
+                    }))
             .accessibilityLabel("Resize pane")
     }
 }

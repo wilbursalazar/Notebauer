@@ -280,6 +280,23 @@ enum KasterSequence {
         return last.isNumber ? next.isLetter : next.isNumber
     }
 
+    /// For every card ID, how many cards its branch holds (itself plus descendants), counted in
+    /// one pass: each ID adds one to every prefix of it that is an existing ID and an ancestor.
+    static func branchSizes(_ cards: [LibraryCard]) -> [String: Int] {
+        var sizes: [String: Int] = [:]
+        for card in cards { if let id = card.cardID?.lowercased(), !id.isEmpty { sizes[id, default: 0] += 1 } }
+        for card in cards {
+            guard let id = card.cardID?.lowercased(), id.count > 1 else { continue }
+            var end = id.index(before: id.endIndex)
+            while end > id.startIndex {
+                let prefix = String(id[..<end])
+                if sizes[prefix] != nil, isDescendant(id, of: prefix) { sizes[prefix, default: 0] += 1 }
+                end = id.index(before: end)
+            }
+        }
+        return sizes
+    }
+
     /// The card and all its descendants, in sequence order.
     static func branch(of card: LibraryCard, in cards: [LibraryCard]) -> [LibraryCard] {
         guard let id = card.cardID, !id.isEmpty else { return [card] }

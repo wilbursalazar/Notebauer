@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // The panes keep the same SwiftUI identity in every arrangement. This matters
 // for the NSTextView's undo history and the preview's stable PDF view.
@@ -90,6 +91,7 @@ struct WorkspaceSplitView<Editor: View, Preview: View>: View {
     @State private var horizontalFraction: CGFloat = 0.55
     @State private var verticalFraction: CGFloat = 0.55
     @State private var dragStartFraction: CGFloat?
+    @State private var hoveringDivider = false
 
     init(arrangement: WorkspaceArrangement, editorOnly: Bool = false, @ViewBuilder editor: () -> Editor, @ViewBuilder preview: () -> Preview) {
         self.arrangement = arrangement
@@ -116,20 +118,30 @@ struct WorkspaceSplitView<Editor: View, Preview: View>: View {
 
     private func divider(size: CGSize, current: CGFloat) -> some View {
         let vertical = arrangement.isVertical
+        let active = hoveringDivider || dragStartFraction != nil
         return ZStack {
             Color.clear
-            Rectangle().fill(Color.secondary.opacity(0.25))
-                .frame(width: vertical ? nil : 1, height: vertical ? 1 : nil)
+            Rectangle().fill(active ? Color.accentColor.opacity(0.55) : Color.secondary.opacity(0.25))
+                .frame(width: vertical ? nil : (active ? 2 : 1), height: vertical ? (active ? 2 : 1) : nil)
+                .animation(.easeOut(duration: 0.15), value: active)
         }
         .contentShape(Rectangle())
+        .onHover { inside in
+            hoveringDivider = inside
+            if inside { (vertical ? NSCursor.resizeUpDown : NSCursor.resizeLeftRight).push() } else if dragStartFraction == nil { NSCursor.pop() }
+        }
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { value in
                 if dragStartFraction == nil { dragStartFraction = current }
                 let available = max(1, (vertical ? size.height : size.width) - 10)
                 let translation = vertical ? value.translation.height : value.translation.width * (arrangement == .previewLeft ? -1 : 1)
-                setFraction((dragStartFraction ?? current) + translation / available)
+                var transaction = Transaction(); transaction.disablesAnimations = true
+                withTransaction(transaction) { setFraction((dragStartFraction ?? current) + translation / available) }
             }
-            .onEnded { _ in dragStartFraction = nil })
+            .onEnded { _ in
+                dragStartFraction = nil
+                if !hoveringDivider { NSCursor.pop() }
+            })
         .focusable()
         .onMoveCommand { direction in
             let change: CGFloat
