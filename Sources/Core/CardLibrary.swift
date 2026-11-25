@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 import CryptoKit
 
 // Library data is read-only: filenames and note contents are never changed by browsing.

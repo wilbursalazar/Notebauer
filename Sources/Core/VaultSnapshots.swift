@@ -70,10 +70,10 @@ struct VaultSnapshots {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let destination = folder.appendingPathComponent(Self.name(for: now))
             let partial = folder.appendingPathComponent(".partial-" + UUID().uuidString + ".zip")
-            // ditto keeps every file and folder exactly; written under a temporary name so a
-            // half-written zip is never mistaken for a snapshot.
-            let status = Self.ditto(["-c", "-k", "--sequesterRsrc", "--keepParent", root.path, partial.path])
-            guard status == 0 else { try? FileManager.default.removeItem(at: partial); return .failed("Could not compress the vault (ditto \(status)).") }
+            // Written under a temporary name so a half-written zip is never mistaken for a snapshot.
+            do { try ZipArchive.zip(root, to: partial) } catch {
+                try? FileManager.default.removeItem(at: partial); return .failed("Could not compress the vault.")
+            }
             try FileManager.default.moveItem(at: partial, to: destination)
             prune()
             return .taken(destination)
@@ -95,7 +95,7 @@ struct VaultSnapshots {
         defer { try? manager.removeItem(at: work) }
         do {
             try manager.createDirectory(at: work, withIntermediateDirectories: true)
-            guard Self.ditto(["-x", "-k", snapshot.url.path, work.path]) == 0 else { return .failure(.failed("The snapshot could not be unpacked.")) }
+            do { try ZipArchive.unzip(snapshot.url, into: work) } catch { return .failure(.failed("The snapshot could not be unpacked.")) }
             let unpacked = work.appendingPathComponent(root.lastPathComponent, isDirectory: true)
             guard manager.fileExists(atPath: unpacked.path) else { return .failure(.failed("The snapshot doesn't contain this vault.")) }
             let stamp = DateFormatter(); stamp.locale = Locale(identifier: "en_US_POSIX"); stamp.dateFormat = "yyyy-MM-dd HH.mm"
@@ -112,16 +112,6 @@ struct VaultSnapshots {
         }
     }
 
-    private static func ditto(_ arguments: [String]) -> Int32 {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do { try process.run() } catch { return -1 }
-        process.waitUntilExit()
-        return process.terminationStatus
-    }
 }
 
 enum VaultSnapshotError: LocalizedError, Equatable {

@@ -1,6 +1,4 @@
 import Foundation
-import AppKit
-import CoreServices
 import Combine
 
 // One read-only scan of the notes folder, shared by the sidebar, the note list,
@@ -27,19 +25,11 @@ final class LibraryStore: ObservableObject {
     // MARK: Watching the folder
     /// Markdown files changed outside Kaster (Finder, Obsidian…), delivered after a short pause.
     @Published private(set) var externalChange: (id: UUID, files: [URL])?
-    private var stream: FSEventStreamRef?
+    private var watcher: FolderWatching?
     private var watchedFolder = ""
     private var pendingFiles: Set<URL> = []
     private var pendingStructure = false
     private var flushWork: DispatchWorkItem?
-    // FSEvents calls back on this queue with a pointer to `watchTarget`, which refers to the store
-    // only weakly; stopping drains the queue, so no callback can outlive a closed window's store.
-    private let watchQueue = DispatchQueue(label: "kaster.library.watch", qos: .utility)
-    private var watchTarget: WatchTarget?
-    private final class WatchTarget {
-        weak var store: LibraryStore?
-        init(_ store: LibraryStore) { self.store = store }
-    }
 
     deinit { stopWatching() }
 
@@ -50,43 +40,23 @@ final class LibraryStore: ObservableObject {
         stopWatching()
         watchedFolder = folder
         guard !folder.isEmpty else { return }
-        let target = WatchTarget(self)
-        watchTarget = target
-        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(target).toOpaque(), retain: nil, release: nil, copyDescription: nil)
-        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
-            guard let info, let store = Unmanaged<WatchTarget>.fromOpaque(info).takeUnretainedValue().store else { return }
-            let list = Unmanaged<CFArray>.fromOpaque(paths).takeUnretainedValue() as? [String] ?? []
-            let flagList = Array(UnsafeBufferPointer(start: flags, count: count))
-            DispatchQueue.main.async { [weak store] in store?.received(paths: list, flags: flagList) }
-        }
-        let flags = UInt32(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagUseCFTypes)
-        guard let created = FSEventStreamCreate(nil, callback, &context, [folder] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, flags) else { return }
-        stream = created
-        FSEventStreamSetDispatchQueue(created, watchQueue)
-        FSEventStreamStart(created)
+        watcher = FolderWatch.start(folder: folder) { [weak self] changes in self?.received(changes) }
     }
 
     func stopWatching() {
-        if let stream {
-            FSEventStreamStop(stream); FSEventStreamInvalidate(stream)
-            watchQueue.sync {}   // let a callback already in progress finish before its target goes away
-            FSEventStreamRelease(stream)
-        }
-        stream = nil; watchTarget = nil; watchedFolder = ""
+        watcher?.stop()
+        watcher = nil; watchedFolder = ""
         flushWork?.cancel(); flushWork = nil
     }
 
-    private func received(paths: [String], flags: [FSEventStreamEventFlags]) {
-        for (path, flag) in zip(paths, flags) {
-            let isDirectory = flag & UInt32(kFSEventStreamEventFlagItemIsDir) != 0
-            let hidden = path.split(separator: "/").contains { $0.hasPrefix(".") }
+    private func received(_ changes: [FolderChange]) {
+        for change in changes {
+            let hidden = change.path.split(separator: "/").contains { $0.hasPrefix(".") }
             if hidden { continue }
-            if isDirectory {
-                if flag & UInt32(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved | kFSEventStreamEventFlagItemRenamed) != 0 { pendingStructure = true }
-            } else if path.lowercased().hasSuffix(".md") {
-                pendingFiles.insert(URL(fileURLWithPath: path))
+            if change.structural { pendingStructure = true }
+            if !change.isDirectory && change.path.lowercased().hasSuffix(".md") {
+                pendingFiles.insert(URL(fileURLWithPath: change.path))
             }
-            if flag & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged) != 0 { pendingStructure = true }
         }
         flushWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.flushChanges() }

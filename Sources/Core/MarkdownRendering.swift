@@ -1,5 +1,9 @@
-import AppKit
 import Foundation
+#if canImport(AppKit)
+import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 // Converts the supported Markdown syntax into the same attributed text used for
 // both the PDF preview and printing. The original Markdown is never changed.
@@ -67,18 +71,18 @@ enum MarkdownRendering {
                 prefix = "• "
                 body.removeSubrange(match)
             }
-            let baseFont = heading ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
+            let baseFont = heading ? PlatformFont.boldSystemFont(ofSize: size) : PlatformFont.systemFont(ofSize: size)
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: baseFont, .foregroundColor: NSColor.black, .paragraphStyle: paragraph
+                .font: baseFont, .foregroundColor: PlatformColor.black, .paragraphStyle: paragraph
             ]
             if !prefix.isEmpty { result.append(NSAttributedString(string: prefix, attributes: attributes)) }
             appendInline(body, baseFont: baseFont, attributes: attributes, links: entry.links, offset: bodyOffset, to: result)
             if index < lines.count - 1 { result.append(NSAttributedString(string: "\n", attributes: attributes)) }
         }
-        return result.length == 0 ? NSAttributedString(string: " ", attributes: [.font: NSFont.systemFont(ofSize: fontSize)]) : result
+        return result.length == 0 ? NSAttributedString(string: " ", attributes: [.font: PlatformFont.systemFont(ofSize: fontSize)]) : result
     }
 
-    private static func appendInline(_ source: String, baseFont: NSFont, attributes: [NSAttributedString.Key: Any], links: [CardLink], offset: Int, to result: NSMutableAttributedString) {
+    private static func appendInline(_ source: String, baseFont: PlatformFont, attributes: [NSAttributedString.Key: Any], links: [CardLink], offset: Int, to result: NSMutableAttributedString) {
         // Turn Obsidian links into temporary Markdown links so the parser can
         // handle link labels inside bold/italic spans as well as ordinary links.
         var markdown = source
@@ -100,9 +104,9 @@ enum MarkdownRendering {
             var runAttributes = attributes
             var font = baseFont
             let intent = run.inlinePresentationIntent ?? []
-            if intent.contains(.code) { font = NSFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .regular) }
-            if intent.contains(.stronglyEmphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask) }
-            if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+            if intent.contains(.code) { font = PlatformFont.monospacedSystemFont(ofSize: baseFont.pointSize, weight: .regular) }
+            if intent.contains(.stronglyEmphasized) { font = font.adding(bold: true) }
+            if intent.contains(.emphasized) { font = font.adding(italic: true) }
             runAttributes[.font] = font
             if let link = run.link {
                 runAttributes[.underlineStyle] = NSUnderlineStyle.single.rawValue

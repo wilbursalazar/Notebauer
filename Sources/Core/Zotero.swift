@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 import PDFKit
 
 // Read-only access to Zotero's local Web API. No account key or remote service is used.

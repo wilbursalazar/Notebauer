@@ -633,11 +633,10 @@ enum KasterVault {
         let stamp = DateFormatter()
         stamp.locale = Locale(identifier: "en_US_POSIX"); stamp.dateFormat = "yyyyMMdd-HHmmss"
         let archive = root.deletingLastPathComponent().appendingPathComponent("\(root.lastPathComponent) backup \(stamp.string(from: Date())).zip")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-        process.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", root.path, archive.path]
-        try process.run(); process.waitUntilExit()
-        guard process.terminationStatus == 0, FileManager.default.fileExists(atPath: archive.path) else {
+        do { try ZipArchive.zip(root, to: archive) } catch {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Could not create the backup archive."])
+        }
+        guard FileManager.default.fileExists(atPath: archive.path) else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Could not create the backup archive."])
         }
         return archive

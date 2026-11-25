@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 
 struct CardifyNote: Identifiable, Hashable {
     let path: String

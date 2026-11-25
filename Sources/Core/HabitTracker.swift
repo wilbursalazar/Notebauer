@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 import CoreText
 
 struct HabitRow: Codable, Identifiable {
@@ -102,37 +106,37 @@ struct HabitTracker: Codable {
         let bodyFontSize = CGFloat(fontSize)
         // Keep the weekday abbreviations within their narrow cells on portrait cards.
         var dayFontSize = max(6.5, bodyFontSize * 0.72)
-        while dayFontSize > 5 && Self.days.map({ ($0 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: dayFontSize, weight: .medium)]).width }).max()! > cellWidth - 2 {
+        while dayFontSize > 5 && Self.days.map({ ($0 as NSString).size(withAttributes: [.font: PlatformFont.systemFont(ofSize: dayFontSize, weight: .medium)]).width }).max()! > cellWidth - 2 {
             dayFontSize -= 0.25
         }
-        let dayFont = NSFont.systemFont(ofSize: dayFontSize, weight: .medium)
+        let dayFont = PlatformFont.systemFont(ofSize: dayFontSize, weight: .medium)
         let headerHeight = max(16, ceil(dayFont.ascender - dayFont.descender) + 4)
         let heading = title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        let titleText = NSAttributedString(string: heading.isEmpty ? "Weekly habits" : heading, attributes: [.font: NSFont.boldSystemFont(ofSize: bodyFontSize + 1), .foregroundColor: NSColor.black])
+        let titleText = NSAttributedString(string: heading.isEmpty ? "Weekly habits" : heading, attributes: [.font: PlatformFont.boldSystemFont(ofSize: bodyFontSize + 1), .foregroundColor: PlatformColor.black])
         let titleSetter = CTFramesetterCreateWithAttributedString(titleText)
         let titleHeight = ceil(CTFramesetterSuggestFrameSizeWithConstraints(titleSetter, CFRange(location: 0, length: 0), nil, CGSize(width: body.width, height: .greatestFiniteMagnitude), nil).height) + 2
         let topHeight = max(24, titleHeight + 10)
         let maximumRowHeight = body.height - topHeight - headerHeight
         guard maximumRowHeight >= 17 else { return nil }
-        let textFont = NSFont.systemFont(ofSize: bodyFontSize)
-        let attrs: [NSAttributedString.Key: Any] = [.font: textFont, .foregroundColor: NSColor.black]
+        let textFont = PlatformFont.systemFont(ofSize: bodyFontSize)
+        let attrs: [NSAttributedString.Key: Any] = [.font: textFont, .foregroundColor: PlatformColor.black]
         let data = NSMutableData()
         guard let consumer = CGDataConsumer(data: data as CFMutableData) else { return nil }
         var media = CGRect(origin: .zero, size: size)
         guard let context = CGContext(consumer: consumer, mediaBox: &media, nil) else { return nil }
 
-        func line(_ text: String, x: CGFloat, y: CGFloat, font: NSFont) {
-            let a = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
+        func line(_ text: String, x: CGFloat, y: CGFloat, font: PlatformFont) {
+            let a = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: PlatformColor.black])
             let ct = CTLineCreateWithAttributedString(a)
             context.textPosition = CGPoint(x: x, y: y)
             CTLineDraw(ct, context)
         }
         func startPage() -> CGFloat {
             context.beginPDFPage(nil)
-            context.setFillColor(NSColor.white.cgColor); context.fill(media)
+            context.setFillColor(PlatformColor.white.cgColor); context.fill(media)
             context.saveGState(); context.clip(to: body)
             if dotGrid {
-                context.setFillColor(NSColor(calibratedWhite: 0.83, alpha: 1).cgColor)
+                context.setFillColor(PlatformColor(white: 0.83, alpha: 1).cgColor)
                 var x = body.minX + 6
                 while x < body.maxX {
                     var y = body.minY + 6
@@ -143,7 +147,7 @@ struct HabitTracker: Codable {
             let titleFrame = CTFramesetterCreateFrame(titleSetter, CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: body.minX, y: body.maxY - 4 - titleHeight, width: body.width, height: titleHeight), transform: nil), nil)
             CTFrameDraw(titleFrame, context)
             let top = body.maxY - topHeight
-            context.setStrokeColor(NSColor.black.cgColor); context.setLineWidth(0.5)
+            context.setStrokeColor(PlatformColor.black.cgColor); context.setLineWidth(0.5)
             for i in 0..<7 {
                 let rect = CGRect(x: gridX + CGFloat(i) * cellWidth, y: top - headerHeight, width: cellWidth, height: headerHeight)
                 context.stroke(rect)
@@ -177,7 +181,7 @@ struct HabitTracker: Codable {
                 let count = CTFrameGetVisibleStringRange(frame).length
                 guard count > 0 else { endPage(); context.closePDF(); return nil }
                 CTFrameDraw(frame, context)
-                context.setStrokeColor(NSColor.black.cgColor); context.setLineWidth(0.5)
+                context.setStrokeColor(PlatformColor.black.cgColor); context.setLineWidth(0.5)
                 for i in 0..<7 {
                     let box = CGRect(x: gridX + CGFloat(i) * cellWidth, y: top - rowHeight, width: cellWidth, height: rowHeight)
                     context.stroke(box)

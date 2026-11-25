@@ -1,8 +1,10 @@
 import Foundation
-import CryptoKit
-import AppKit
-import PDFKit
+import ImageIO
+#if canImport(Quartz)
 import Quartz
+#endif
+import CryptoKit
+import PDFKit
 
 // Kaster typesets cards with Typst (bundled) or, optionally, LaTeX via Pandoc + XeLaTeX.
 // Cards stay Markdown on disk: tables are GitHub-style pipes, math is $LaTeX$ / $$LaTeX$$.
@@ -359,7 +361,7 @@ enum KasterTypesetter {
         let name = drawingPrefix + key + ".pdf"
         let file = drawingCache.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: file.path) { return (name, file) }
-        guard let typst = typstExecutable(), let packages = packageDirectory() else { return nil }
+        guard TypstEngine.isAvailable, let packages = packageDirectory() else { return nil }
         let job = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-drawing-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: job) }
         do {
@@ -375,8 +377,7 @@ enum KasterTypesetter {
             try source.write(to: job.appendingPathComponent("main.typ"), atomically: true, encoding: .utf8)
         } catch { return nil }
         let output = job.appendingPathComponent("out.pdf")
-        let compiled = run(typst, ["compile", "main.typ", output.path, "--root", job.path, "--package-path", packages.path,
-                                   "--package-cache-path", packages.path, "--ignore-system-fonts", "--diagnostic-format", "short"], in: job, environment: [:])
+        let compiled = TypstEngine.compile(job: job, output: output, packages: packages)
         guard compiled.status == 0, let rendered = try? Data(contentsOf: output) else { return nil }
         let svg = color == .black ? (grayscalePDF(rendered) ?? rendered) : rendered
         drawingLock.lock(); defer { drawingLock.unlock() }
@@ -387,17 +388,17 @@ enum KasterTypesetter {
 
     /// Black-only printing: images are converted to grayscale before typesetting.
     static func writeGrayscale(_ source: URL, to destination: URL) -> Bool {
-        guard let image = NSImage(contentsOf: source),
-              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        guard let imageSource = CGImageSourceCreateWithURL(source as CFURL, nil),
+              let cg = CGImageSourceCreateImageAtIndex(imageSource, 0, nil),
               let context = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
         context.setFillColor(gray: 1, alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
         context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
         guard let gray = context.makeImage() else { return false }
-        let rep = NSBitmapImageRep(cgImage: gray)
-        guard let png = rep.representation(using: .png, properties: [:]) else { return false }
-        return (try? png.write(to: destination)) != nil
+        guard let output = CGImageDestinationCreateWithURL(destination as CFURL, "public.png" as CFString, 1, nil) else { return false }
+        CGImageDestinationAddImage(output, gray, nil)
+        return CGImageDestinationFinalize(output)
     }
 
     /// Bundled Typst packages (Resources/Typst/packages). Physica's physics notation is always
@@ -515,7 +516,7 @@ enum KasterTypesetter {
     }
 
     private static func renderTypst(_ cards: [TypesetCard], layout: TypesetLayout, job: URL, color: PrintColor) -> Result<Data, TypesetError> {
-        guard let typst = typstExecutable() else { return .failure(.engineMissing("Typst isn't available. Reinstall Kaster or install Typst.")) }
+        guard TypstEngine.isAvailable else { return .failure(.engineMissing("Typst isn't available. Reinstall Kaster or install Typst.")) }
         guard let packages = packageDirectory() else { return .failure(.engineMissing("Kaster's Typst packages are missing. Reinstall Kaster.")) }
         do {
             for (index, card) in cards.enumerated() {
@@ -533,10 +534,7 @@ enum KasterTypesetter {
             return .failure(.failed("Could not prepare the card: \(error.localizedDescription)"))
         }
         let output = job.appendingPathComponent("out.pdf")
-        let result = run(typst, ["compile", "main.typ", output.path, "--root", job.path,
-                                 "--package-path", packages.path, "--package-cache-path", packages.path,
-                                 // Kaster's fonts are built into Typst; skipping the system font scan is ~3× faster.
-                                 "--ignore-system-fonts", "--diagnostic-format", "short"], in: job, environment: [:])
+        let result = TypstEngine.compile(job: job, output: output, packages: packages)
         if let data = try? Data(contentsOf: output), result.status == 0 {
             // Black only never uses color ink: drawings may still name colors, so turn them gray.
             if color == .black && cards.contains(where: { $0.graphics }), let gray = grayscalePDF(data) { return .success(gray) }
@@ -552,6 +550,7 @@ enum KasterTypesetter {
     private static let grayToneLock = NSLock()
 
     static func grayscalePDF(_ data: Data) -> Data? {
+        #if canImport(Quartz)
         grayToneLock.lock(); defer { grayToneLock.unlock() }
         guard let filter = QuartzFilter(url: URL(fileURLWithPath: "/System/Library/Filters/Gray Tone.qfilter")),
               let provider = CGDataProvider(data: data as CFData), let source = CGPDFDocument(provider), source.numberOfPages > 0 else { return nil }
@@ -581,6 +580,11 @@ enum KasterTypesetter {
             }
         }
         return gray.dataRepresentation()
+        #else
+        // iPad has no Quartz filters; drawings already default to gray (see KasterTypesetter's
+        // black-only defaults). A vector gray pass for iPad is part of the printing phase.
+        return nil
+        #endif
     }
 
     static func cleanTypstMessage(_ raw: String, cardCount: Int) -> String {
@@ -661,15 +665,23 @@ enum KasterTypesetter {
                     "-V", "documentclass=article"]
         for item in geometry { args += ["-V", "geometry:\(item)"] }
         let path = [tools.texbin.path, tools.pandoc.deletingLastPathComponent().path, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].joined(separator: ":")
+        #if os(macOS)
         let result = run(tools.pandoc, args, in: job, environment: ["PATH": path], timeout: 60)
+        #else
+        let result: (status: Int32, output: String) = (-1, "LaTeX needs Pandoc and MacTeX, which run only on the Mac.")
+        #endif
         if let data = try? Data(contentsOf: output), result.status == 0 { return .success(data) }
         let message = result.output.split(separator: "\n").first { $0.hasPrefix("!") || $0.lowercased().contains("error") }.map(String.init)
         return .failure(.failed(message ?? "LaTeX could not typeset this card."))
     }
 
+    #if os(macOS)
     /// Launches the engine with posix_spawn. Foundation's Process closes every possible file
     /// descriptor before exec, which costs ~70 ms per launch; POSIX_SPAWN_CLOEXEC_DEFAULT does
     /// the same job in microseconds — this is most of a live preview's latency.
+    static func runTool(_ executable: URL, _ arguments: [String], in directory: URL) -> (status: Int32, output: String) {
+        run(executable, arguments, in: directory, environment: [:])
+    }
     private static func run(_ executable: URL, _ arguments: [String], in directory: URL, environment: [String: String], timeout: TimeInterval = 20) -> (status: Int32, output: String) {
         var env = ProcessInfo.processInfo.environment
         for (key, value) in environment { env[key] = value }
@@ -715,6 +727,32 @@ enum KasterTypesetter {
         while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
         let exitCode: Int32 = (status & 0x7f) == 0 ? (status >> 8) & 0xff : -1
         return (exitCode, String(data: collected, encoding: .utf8) ?? "")
+    }
+    #endif
+}
+
+/// Where Typst runs. On the Mac, the bundled typst program (as always). On iPad, which can't
+/// launch programs, Typst is built into Kaster as a library (EmbeddedTypst) and given the same job:
+/// main.typ in `job`, the bundled packages, Typst's own fonts, a PDF out.
+enum TypstEngine {
+    static var isAvailable: Bool {
+        #if os(macOS)
+        return KasterTypesetter.typstExecutable() != nil
+        #else
+        return EmbeddedTypst.isAvailable
+        #endif
+    }
+
+    static func compile(job: URL, output: URL, packages: URL) -> (status: Int32, output: String) {
+        #if os(macOS)
+        guard let typst = KasterTypesetter.typstExecutable() else { return (-1, "Typst isn't available.") }
+        return KasterTypesetter.runTool(typst, ["compile", "main.typ", output.path, "--root", job.path,
+                                                "--package-path", packages.path, "--package-cache-path", packages.path,
+                                                // Kaster's fonts are built into Typst; skipping the system font scan is ~3× faster.
+                                                "--ignore-system-fonts", "--diagnostic-format", "short"], in: job)
+        #else
+        return EmbeddedTypst.compile(job: job, output: output, packages: packages)
+        #endif
     }
 }
 

@@ -1,5 +1,4 @@
 import Foundation
-import AppKit
 
 struct WorkflowDefaults {
     let idMode: IDMode
