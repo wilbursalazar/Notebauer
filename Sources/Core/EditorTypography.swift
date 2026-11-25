@@ -74,3 +74,12 @@ enum ExpositionStyle {
     }
 }
 
+/// Shared zoom steps for the interface and the independent board canvas.
+enum EditorTextScale {
+    static let key = "kasterInterfaceZoom"
+    static let steps: [Double] = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5]
+    static func clamped(_ value: Double) -> CGFloat { CGFloat(min(max(value, steps.first!), steps.last!)) }
+    static func bigger(_ value: Double) -> Double { steps.first { $0 > value + 0.001 } ?? steps.last! }
+    static func smaller(_ value: Double) -> Double { steps.last { $0 < value - 0.001 } ?? steps.first! }
+    static func label(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+}

@@ -6,7 +6,10 @@ import SwiftUI
 @MainActor
 final class PadWorkspace: ObservableObject {
     let library = LibraryStore()
+    let manuscript = Exposition()
     @Published var openPath: String?
+    /// A second card open beside the first (Open Beside).
+    @Published var besidePath: String?
     @Published var status = ""
     @Published var showQuickOpen = false
     private(set) var root: URL?
@@ -18,6 +21,44 @@ final class PadWorkspace: ObservableObject {
         root = URL(fileURLWithPath: path, isDirectory: true)
         library.watch(folder: path)
         library.scan(folder: path)
+        if let root { manuscript.enter(vault: root) }
+    }
+
+    // MARK: Files dropped in from the Files app
+
+    /// Notes (.md, .txt) move into `folder`, PDFs and images into Attachments, as on the Mac
+    /// (Core's VaultImport). Items from Files arrive as copies, so the original stays in Files.
+    func importDropped(_ providers: [NSItemProvider], into folder: String) {
+        guard let root else { return }
+        let destination = folder.isEmpty ? root : root.appendingPathComponent(folder, isDirectory: true)
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-drop-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var staged: [URL] = []
+        for provider in providers {
+            guard let type = provider.registeredTypeIdentifiers.first else { continue }
+            group.enter()
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, _ in
+                defer { group.leave() }
+                guard let url else { return }
+                let copy = staging.appendingPathComponent(provider.suggestedName.map { name in
+                    url.pathExtension.isEmpty || (name as NSString).pathExtension == url.pathExtension ? name : name + "." + url.pathExtension
+                } ?? url.lastPathComponent)
+                if (try? FileManager.default.copyItem(at: url, to: copy)) != nil { lock.lock(); staged.append(copy); lock.unlock() }
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            guard let self else { return }
+            let plan = VaultImport.plan(staged, into: destination, root: root)
+            guard !plan.items.isEmpty else { self.status = plan.message.isEmpty ? "Nothing to add." : plan.message; return }
+            do {
+                try self.changes.apply(plan.change)
+                self.library.scan(folder: root.path)
+                self.status = plan.message.replacingOccurrences(of: "Moved", with: "Added")
+            } catch { self.status = "Couldn't add the files: \(error.localizedDescription)" }
+            try? FileManager.default.removeItem(at: staging)
+        }
     }
 
     var linkTitles: [String] { library.snapshot.cards.map { ($0.path as NSString).lastPathComponent } }

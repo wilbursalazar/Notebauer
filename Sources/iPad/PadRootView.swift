@@ -11,7 +11,9 @@ struct PadRootView: View {
     @State private var query = ""
     @State private var columns = NavigationSplitViewVisibility.all
 
-    enum PadSelection: Hashable { case all, folder(String) }
+    enum PadSelection: Hashable { case all, folder(String), exposition }
+    @AppStorage("cardifyAppearance") private var appearance = "system"
+    @State private var showSettings = false
 
     var body: some View {
         Group {
@@ -22,6 +24,11 @@ struct PadRootView: View {
         }
         .onChange(of: vault.path) { _, path in workspace.open(vault: path) }
         .onAppear { workspace.open(vault: vault.path) }
+        .preferredColorScheme(PadTheme(stored: appearance).scheme)
+        .tint(PadTheme(stored: appearance).accent)
+        .sheet(isPresented: $showSettings) {
+            PadSettings(vaultName: vault.root?.lastPathComponent ?? "", chooseVault: { choosing = true })
+        }
         .sheet(isPresented: $workspace.showQuickOpen) {
             PadQuickOpen(cards: workspace.library.snapshot.cards) { card in
                 workspace.openPath = card.path
@@ -43,7 +50,7 @@ struct PadRootView: View {
 
     private var main: some View {
         PadColumns(workspace: workspace, library: workspace.library, selection: $selection, query: $query,
-                   columns: $columns, choose: { choosing = true })
+                   columns: $columns, choose: { choosing = true }, settings: { showSettings = true })
     }
 }
 
@@ -55,26 +62,39 @@ struct PadColumns: View {
     @Binding var query: String
     @Binding var columns: NavigationSplitViewVisibility
     let choose: () -> Void
+    let settings: () -> Void
+    @AppStorage("cardifyAppearance") private var appearance = "system"
+    private var theme: PadTheme { PadTheme(stored: appearance) }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             List(selection: $selection) {
                 Section("Library") {
                     Label("All Cards", systemImage: "square.stack").tag(PadRootView.PadSelection.all)
+                        .onDrop(of: [.item], isTargeted: nil) { providers in workspace.importDropped(providers, into: ""); return true }
+                }
+                Section("Workspaces") {
+                    Label("Exposition", systemImage: "text.alignleft").tag(PadRootView.PadSelection.exposition)
                 }
                 Section("Folders") {
                     ForEach(library.folderPaths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, id: \.self) { path in
                         Label((path as NSString).lastPathComponent, systemImage: "folder")
                             .padding(.leading, CGFloat(path.split(separator: "/").count - 1) * 14)
                             .tag(PadRootView.PadSelection.folder(path))
+                            .onDrop(of: [.item], isTargeted: nil) { providers in workspace.importDropped(providers, into: path); return true }
                     }
                 }
             }
             .navigationTitle("Kaster")
             .toolbar {
-                ToolbarItem { Button(action: choose) { Image(systemName: "folder.badge.gearshape") }.help("Choose Notes Folder") }
+                ToolbarItem { Button(action: settings) { Image(systemName: "gearshape") }.help("Settings") }
             }
         } content: {
+            if selection == .exposition {
+                PadManuscriptList(manuscript: workspace.manuscript, open: { file in
+                    _ = workspace.manuscript.open(file)
+                }, new: { workspace.manuscript.newManuscript() })
+            } else {
             List(cards, selection: $workspace.openPath) { item in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(.body.weight(.medium)).lineLimit(1)
@@ -85,6 +105,14 @@ struct PadColumns: View {
                 }
                 .padding(.vertical, 3)
                 .tag(item.path)
+                .contextMenu {
+                    Button { workspace.openPath = item.path } label: { Label("Open", systemImage: "doc.text") }
+                    Button { workspace.besidePath = item.path } label: { Label("Open Beside", systemImage: "rectangle.split.2x1") }
+                }
+            }
+            .onDrop(of: [.item], isTargeted: nil) { providers in
+                if case .folder(let path) = selection { workspace.importDropped(providers, into: path) } else { workspace.importDropped(providers, into: "") }
+                return true
             }
             .overlay { if library.loading && cards.isEmpty { ProgressView("Reading cards…") } }
             .searchable(text: $query, prompt: "Search cards")
@@ -92,9 +120,20 @@ struct PadColumns: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) { newMenu }
             }
+            }
         } detail: {
-            if let path = workspace.openPath, let item = library.snapshot.cards.first(where: { $0.path == path }), let root = workspace.root {
-                CardDetailView(url: item.url, root: root, workspace: workspace).id(item.url)
+            if selection == .exposition {
+                PadExpositionEditor(manuscript: workspace.manuscript, theme: theme)
+            } else if let path = workspace.openPath, let item = library.snapshot.cards.first(where: { $0.path == path }), let root = workspace.root {
+                HStack(spacing: 0) {
+                    CardDetailView(url: item.url, root: root, workspace: workspace).id(item.url)
+                    if let beside = workspace.besidePath, beside != path, let other = library.snapshot.cards.first(where: { $0.path == beside }) {
+                        Divider()
+                        CardDetailView(url: other.url, root: root, workspace: workspace, beside: true).id("beside-" + other.path)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .animation(.timingCurve(0, 0.55, 0.45, 1, duration: 0.2), value: workspace.besidePath)
             } else {
                 ContentUnavailableView("No Card Selected", systemImage: "rectangle.on.rectangle",
                                        description: Text("Choose a card, press ⌘N for a new one, or ⌘K to find one."))
@@ -105,7 +144,18 @@ struct PadColumns: View {
         .onChange(of: library.generation) { _, _ in
             guard workspace.openPath == nil, let title = ProcessInfo.processInfo.environment["KASTER_PAD_OPEN"] else { return }
             workspace.openPath = library.snapshot.cards.first { $0.title == title }?.path
+            if let beside = ProcessInfo.processInfo.environment["KASTER_PAD_BESIDE"] {
+                workspace.besidePath = library.snapshot.cards.first { $0.title == beside }?.path
+            }
             if workspace.openPath != nil { columns = .detailOnly }
+        }
+        .onAppear {
+            // KASTER_PAD_EXPOSITION=1 opens Exposition with its first manuscript.
+            if ProcessInfo.processInfo.environment["KASTER_PAD_EXPOSITION"] != nil {
+                selection = .exposition
+                if let first = workspace.manuscript.files.first { _ = workspace.manuscript.open(first) }
+                columns = .detailOnly
+            }
         }
         #endif
         .background {

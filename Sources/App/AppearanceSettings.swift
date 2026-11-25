@@ -76,26 +76,10 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     }
 
     /// Each theme's palette (System uses macOS's own colors).
+    /// Each theme's palette, from the catalog the iPad app shares (System uses macOS's own colors).
     var palette: KasterPalette? {
-        switch self {
-        case .system: return nil
-        // Good stationery: cool grey-white, deep indigo ink.
-        case .porcelain: return KasterPalette(background: 0xEEF0F3, gradientEnd: 0xE1E5EC, text: 0x1D2230, accent: 0x3E4FB0, onAccent: 0xF5F6FA, scheme: .light)
-        // Morning light through leaves: grey-green with a forest accent.
-        case .sage: return KasterPalette(background: 0xE9EDE7, gradientEnd: 0xDAE2D8, text: 0x1C2721, accent: 0x2E6A50, onAccent: 0xF3F6F1, scheme: .light)
-        // Midnight by day: pale lavender-grey easing into lilac, Kaster violet.
-        case .dawn: return KasterPalette(background: 0xEEECF3, gradientEnd: 0xE2DCEC, text: 0x221D2F, accent: 0x5A3DB0, onAccent: 0xF6F4FA, scheme: .light)
-        // Dark Mint keeps the previous theme key for existing preferences.
-        case .charcoal: return KasterPalette(background: 0x101B18, gradientEnd: 0x192E28, text: 0xE3F3EB, accent: 0x8DE4BC, onAccent: 0x10231B, scheme: .dark)
-        // Deep ink blue lifting toward dusk, with a sky accent.
-        case .slate: return KasterPalette(background: 0x0E1319, gradientEnd: 0x1A2838, text: 0xE8EEF5, accent: 0x8EC3EA, onAccent: 0x0E1319, scheme: .dark)
-        // Near-black easing into a faint violet, with crisp near-white text.
-        case .midnight: return KasterPalette(background: 0x0A0A0E, gradientEnd: 0x1B152C, text: 0xF4F2FA, accent: 0xBEA8FF, onAccent: 0x0A0A0E, scheme: .dark)
-        // Bear's calm, nearly white page (kept just below white, Kaster's no-glare rule), graphite text.
-        case .pencil: return KasterPalette(background: 0xF3F4F4, gradientEnd: 0xE9EBED, text: 0x3B3B3B, accent: 0xBD3539, onAccent: 0xFAF8F8, scheme: .light)
-        // Bear's dark page: charcoal, soft off-white text, a gentle blue accent.
-        case .inkwell: return KasterPalette(background: 0x1D1E1F, gradientEnd: 0x26282A, text: 0xDFE0E0, accent: 0x4AA6E8, onAccent: 0x1D1E1F, scheme: .dark)
-        }
+        guard let c = ThemeCatalog.colors(for: rawValue), self != .system else { return nil }
+        return KasterPalette(background: c.background, gradientEnd: c.gradientEnd, text: c.text, accent: c.accent, onAccent: c.onAccent, scheme: c.dark ? .dark : .light)
     }
 
     static let lightThemes: [AppearancePreference] = [.porcelain, .sage, .dawn, .pencil]
@@ -105,14 +89,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 
     /// The stored choice, with retired names mapped forward ("light" → Dawn, "dark" → Midnight).
     static func resolved(_ stored: String) -> AppearancePreference {
-        switch stored {
-        case "light", "paper": return .dawn
-        case "dark": return .midnight
-        // The Pigments themes (1.12–1.13) were retired for Pencil and Inkwell.
-        case "corinth", "cossack", "aizome", "terracotta", "lapis", "madder": return .pencil
-        case "ink-gold", "graphite", "deep-teal", "umber-sky": return .inkwell
-        default: return AppearancePreference(rawValue: stored) ?? .system
-        }
+        AppearancePreference(rawValue: ThemeCatalog.resolve(stored)) ?? .system
     }
     static func palette(for stored: String) -> KasterPalette? { resolved(stored).palette }
 
@@ -279,14 +256,4 @@ struct AppearanceSettings: View {
 struct CharcoalPrimaryTint: ViewModifier {
     @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
     func body(content: Content) -> some View { content.tint(AppearancePreference.tint(for: appearance)) }
-}
-
-/// Shared zoom steps for the interface and the independent board canvas.
-enum EditorTextScale {
-    static let key = "kasterInterfaceZoom"
-    static let steps: [Double] = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5]
-    static func clamped(_ value: Double) -> CGFloat { CGFloat(min(max(value, steps.first!), steps.last!)) }
-    static func bigger(_ value: Double) -> Double { steps.first { $0 > value + 0.001 } ?? steps.last! }
-    static func smaller(_ value: Double) -> Double { steps.last { $0 < value - 0.001 } ?? steps.first! }
-    static func label(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
 }

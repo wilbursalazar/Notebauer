@@ -10,6 +10,9 @@ struct CardDetailView: View {
     @State var url: URL
     let root: URL
     @ObservedObject var workspace: PadWorkspace
+    /// The card opened beside the main one: no preview by default, and a close button.
+    var beside = false
+    @AppStorage("cardifyAppearance") private var appearance = "system"
     @State private var text = ""
     @State private var baseline = Data()
     @State private var loaded = false
@@ -25,10 +28,12 @@ struct CardDetailView: View {
     @AppStorage("portrait") private var portrait = false
     @AppStorage("dotGrid") private var dotGrid = false
 
-    init(url: URL, root: URL, workspace: PadWorkspace) {
+    init(url: URL, root: URL, workspace: PadWorkspace, beside: Bool = false) {
         _url = State(initialValue: url)
         self.root = root
         self.workspace = workspace
+        self.beside = beside
+        _showPreview = State(initialValue: !beside)
     }
 
     var body: some View {
@@ -44,9 +49,10 @@ struct CardDetailView: View {
                 }
             }
         }
-        .navigationTitle(KasterVault.displayTitle(for: url, text: text))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbar }
+        // The main card uses the window's bar; a card beside it has its own slim header, so each
+        // card's buttons sit with that card.
+        .modifier(MainCardChrome(active: !beside, title: KasterVault.displayTitle(for: url, text: text)) { toolbar })
+        .safeAreaInset(edge: .top) { if beside { besideHeader } }
         .safeAreaInset(edge: .bottom) {
             if !workspace.status.isEmpty {
                 Text(workspace.status).font(.footnote).foregroundStyle(.secondary).padding(6)
@@ -60,6 +66,24 @@ struct CardDetailView: View {
         }
         .onDisappear { saveTask?.cancel(); saveNow(rename: false) }
         .sheet(item: $exporting) { export in ShareSheet(items: [export.url]) }
+    }
+
+    private var besideHeader: some View {
+        HStack(spacing: 14) {
+            Text(KasterVault.displayTitle(for: url, text: text)).font(.headline).lineLimit(1)
+            Spacer()
+            Button { showPreview.toggle() } label: { Image(systemName: showPreview ? "rectangle.bottomhalf.inset.filled" : "rectangle") }
+                .help(showPreview ? "Hide Preview" : "Show Preview")
+            Menu {
+                Button { printCard() } label: { Label("Print Card", systemImage: "printer") }
+                Button { exportPDF() } label: { Label("Save PDF…", systemImage: "doc.richtext") }
+            } label: { Image(systemName: "printer") }.disabled(pdf == nil)
+            Button { saveNow(rename: false); workspace.besidePath = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .help("Close This Card")
+        }
+        .font(.body).padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -81,10 +105,10 @@ struct CardDetailView: View {
     }
 
     private var editor: some View {
-        PadMarkdownEditor(text: $text, scale: 1.13, linkTitles: workspace.linkTitles,
+        PadMarkdownEditor(text: $text, scale: 1.13, palette: PadTheme(stored: appearance).editor, linkTitles: workspace.linkTitles,
                           onFollowLink: { target in saveNow(rename: false); workspace.follow(target, from: url) },
                           completion: $completion, insertLink: chosenLink)
-            .background(Color(uiColor: .systemBackground))
+            .background(PadTheme(stored: appearance).backdrop.ignoresSafeArea())
             .background {
                 Button("") { printCard() }.keyboardShortcut("p", modifiers: .command).hidden()
             }
@@ -189,6 +213,20 @@ struct CardDetailView: View {
 }
 
 struct PDFExport: Identifiable { let url: URL; var id: URL { url } }
+
+/// The window's title and toolbar, for the main card only.
+struct MainCardChrome<Items: ToolbarContent>: ViewModifier {
+    let active: Bool
+    let title: String
+    @ToolbarContentBuilder let items: () -> Items
+    func body(content: Content) -> some View {
+        if active {
+            content.navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbar(content: items)
+        } else {
+            content
+        }
+    }
+}
 
 /// Prints on index cards: asks AirPrint for 3×5 in paper (5×3 landscape), the size Kaster typesets.
 enum CardPrinter {
