@@ -156,7 +156,6 @@ struct ContentView: View {
     @State var linkedTabs: [LinkedCardTab] = []
     @State var selectedLinkedTab: UUID?
     @State var besidePanes = BesidePanes()
-    @State var revealedPane: UUID?
     @State var inspectorWithPanes = false
     @State var sideEditors: [UUID: EditorState] = [:]
     @State var sidePicker: BesidePanes.Group?
@@ -352,9 +351,9 @@ struct ContentView: View {
                 Divider()
                 WorkspaceSplitView(arrangement: WorkspaceArrangement.stored(storedWorkspaceArrangement),
                                    editorOnly: !besidePanes.groups.isEmpty && !inspectorWithPanes, editor: {
-                EditorPaneRow(groups: besidePanes.groups, reveal: revealedPane, focus: { id in
+                EditorPaneRow(groups: besidePanes.groups, focused: besidePanes.focused, focus: { id in
                     if besidePanes.focused != id { besidePanes.focus(id) }
-                }, main: {
+                }, title: paneTitle, main: {
                 VStack(spacing: 0) {
                 DraftObserving(typing: draftText.typing) {
                 EditorTabBar(tabs: editorTabs, currentID: fileURL.map(KasterPathList.key) ?? "draft",
@@ -367,7 +366,6 @@ struct ContentView: View {
                              onBeside: { openLinkedTab($0, split: true, fromTab: true) },
                              onInspector: besidePanes.groups.isEmpty ? nil : { inspectorWithPanes.toggle() })
                 }
-                Divider()
                 GeometryReader { editorGeometry in
                 VStack(alignment: .leading) {
                     if cardMode == "markdown" && showDebate {

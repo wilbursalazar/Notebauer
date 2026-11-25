@@ -27,6 +27,8 @@ enum KasterMotion {
     static var fold: Animation? { reduce ? nil : .spring(response: 0.28, dampingFraction: 0.9) }
     static var hover: Animation? { reduce ? nil : .easeOut(duration: 0.12) }
     static var list: Animation? { reduce ? nil : .easeInOut(duration: 0.22) }
+    /// Panes opening, closing and folding: quick to start, soft to settle.
+    static var pane: Animation? { reduce ? nil : .timingCurve(0, 0.55, 0.45, 1, duration: 0.16) }
 }
 
 // Kaster's two left columns: the Library (smart lists and folders) and the

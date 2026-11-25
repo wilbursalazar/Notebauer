@@ -12,6 +12,7 @@ struct EditorTab: Identifiable, Equatable {
 struct EditorTabBar: View {
     @Environment(\.interfaceScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("cardifyAppearance") private var appearance = AppearancePreference.system.rawValue
     let tabs: [EditorTab]
     let currentID: String
     let focused: Bool
@@ -22,59 +23,122 @@ struct EditorTabBar: View {
     let onBeside: (URL) -> Void
     var onMakeMain: ((URL) -> Void)? = nil
     var onInspector: (() -> Void)? = nil
+    @State private var hovered: String?
+    /// Tab width held after closing a tab with the pointer still in the bar (see TabStripLayout).
+    @State private var frozen: CGFloat?
+    /// The tabs need more room than the bar has, so "+" moves beside the pinned buttons.
+    @State private var overflowing = false
+
+    private var height: CGFloat { 34 * scale }
+    /// The active tab is filled with the page behind the editor, so it reads as part of it.
+    private var pageFill: Color { AppearancePreference.background(for: appearance) }
 
     var body: some View {
         HStack(spacing: 0) {
-            ScrollViewReader { scroll in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) { ForEach(tabs) { tab in tabView(tab).id(tab.id) } }
+            GeometryReader { geometry in
+                let newWidth = 28 * scale
+                let active = tabs.firstIndex { $0.id == currentID }
+                let available = geometry.size.width - newWidth - 8 * scale
+                let widths = TabStripLayout.widths(count: tabs.count, active: active, available: available,
+                                                   standard: 200 * scale, minActive: 110 * scale, minInactive: 44 * scale, frozen: frozen)
+                let overflow = widths.reduce(0, +) > available + 0.5
+                HStack(alignment: .bottom, spacing: 0) {
+                    ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                        tabView(tab, index: index, width: widths[index], widths: widths, active: active)
+                            .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .bottom)), removal: .opacity))
+                    }
+                    // Chrome keeps "+" right after the last tab.
+                    if !overflow { action("plus", newLabel, onNew).frame(height: height - 4 * scale) }
+                    Spacer(minLength: 0)
                 }
-                .onChange(of: currentID) { id in
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { scroll.scrollTo(id) }
-                }
-                .onAppear { scroll.scrollTo(currentID) }
+                .onAppear { overflowing = overflow }
+                .onChange(of: overflow) { overflowing = $0 }
+                .padding(.leading, 6 * scale)
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottomLeading)
+                .clipped()
+                .animation(reduceMotion ? nil : KasterMotion.pane, value: tabs.map(\.id))
+                .animation(reduceMotion ? nil : KasterMotion.pane, value: frozen)
             }
+            .onHover { inside in if !inside && frozen != nil { frozen = nil } }
             HStack(spacing: 1) {
                 if let url = tabs.first(where: { $0.id == currentID })?.url {
                     action("rectangle.split.2x1", "Open Beside") { onBeside(url) }
                 }
                 if let onInspector { action("sidebar.right", "Show or hide Preview and Board", onInspector) }
-                action("plus", newLabel, onNew)
-            }.padding(.horizontal, 4 * scale).fixedSize()
+                if overflowing { action("plus", newLabel, onNew) }
+            }.padding(.horizontal, 4 * scale).fixedSize().layoutPriority(1)
         }
-        .frame(height: 34 * scale)
-        .background(Color.secondary.opacity(0.055))
+        .frame(height: height)
+        .background(Color.primary.opacity(0.05))
+        .overlay(alignment: .bottom) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1) }
     }
 
     private func action(_ symbol: String, _ label: String, _ perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             Image(systemName: symbol).font(.system(size: 12 * scale)).frame(width: 24 * scale, height: 26 * scale).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).foregroundStyle(.secondary).help(label).accessibilityLabel(label)
+        .buttonStyle(KasterIconButtonStyle()).foregroundStyle(.secondary).help(label).accessibilityLabel(label)
     }
 
-    private func tabView(_ tab: EditorTab) -> some View {
-        let selected = tab.id == currentID
-        return HStack(spacing: 3) {
-            Button { onSelect(tab) } label: {
-                Text(tab.title).font(.system(size: 12 * scale, weight: selected ? .semibold : .regular)).lineLimit(1)
-                    .truncationMode(.tail).frame(maxWidth: 170 * scale, alignment: .leading)
-                    .frame(height: 32 * scale).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(selected ? .primary : .secondary)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            if tabs.count > 1 || tab.url != nil {
-                Button { onClose(tab) } label: {
-                    Image(systemName: "xmark").font(.system(size: 9 * scale, weight: .medium)).frame(width: 16 * scale, height: 22 * scale)
-                }.buttonStyle(.plain).foregroundStyle(.secondary).help("Close Tab")
+    private func tabView(_ tab: EditorTab, index: Int, width: CGFloat, widths: [CGFloat], active: Int?) -> some View {
+        let selected = index == active
+        let isHovered = hovered == tab.id
+        let closable = tabs.count > 1 || tab.url != nil
+        let showClose = closable && (selected || isHovered || TabStripLayout.showsClose(width: width, threshold: 96 * scale))
+        // Chrome hides the separator beside the active and the hovered tab.
+        let nextQuiet = index + 1 < tabs.count && (index + 1 == active || hovered == tabs[index + 1].id)
+        let separator = !selected && !isHovered && !nextQuiet && index < tabs.count - 1
+        return HStack(spacing: 2 * scale) {
+            Text(tab.title).font(.system(size: 12 * scale, weight: selected ? .semibold : .regular))
+                .lineLimit(1).fixedSize()
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                // Titles fade out at the edge instead of ending in "…".
+                .mask(HStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 14 * scale)
+                })
+                .clipped()
+            if showClose {
+                Button {
+                    // Hold the widths so the next tab's close button slides under the pointer.
+                    if index < tabs.count - 1 { frozen = width }
+                    onClose(tab)
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 8.5 * scale, weight: .semibold))
+                        .frame(width: 18 * scale, height: 18 * scale).contentShape(Circle())
+                }
+                .buttonStyle(KasterIconButtonStyle(circle: true)).foregroundStyle(.secondary).help("Close Tab")
             }
         }
-        .padding(.leading, 11 * scale).padding(.trailing, 5 * scale).frame(height: 34 * scale)
-        .background(selected ? Color.primary.opacity(0.055) : Color.clear)
-        .overlay(alignment: .bottom) {
-            if selected && focused { Rectangle().fill(Color.accentColor).frame(height: 2) }
+        .foregroundStyle(selected ? .primary : .secondary)
+        .padding(.leading, min(12 * scale, width / 5)).padding(.trailing, 6 * scale)
+        .frame(width: width, height: height - 4 * scale)
+        .clipped()
+        .background {
+            if selected {
+                ChromeTabShape(radius: 8 * scale, flare: 6 * scale).fill(pageFill)
+                    .overlay(ChromeTabShape(radius: 8 * scale, flare: 6 * scale).stroke(Color(nsColor: .separatorColor), lineWidth: 1).mask(alignment: .top) { Rectangle().padding(.bottom, 1) })
+                    .overlay(alignment: .top) {
+                        if focused { Capsule().fill(Color.accentColor).frame(height: 2).padding(.horizontal, 10 * scale) }
+                    }
+                    .padding(.bottom, -1)
+            } else if isHovered {
+                RoundedRectangle(cornerRadius: 7 * scale).fill(Color.primary.opacity(0.07))
+                    .padding(.vertical, 3 * scale).padding(.horizontal, 2 * scale)
+            }
         }
-        .overlay(alignment: .trailing) { Divider().padding(.vertical, 7 * scale) }
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 16 * scale).opacity(separator ? 1 : 0)
+        }
+        .zIndex(selected ? 1 : 0)
+        .contentShape(Rectangle())
+        .onTapGesture { onSelect(tab) }
+        .onHover { inside in
+            withAnimation(KasterMotion.hover) { if inside { hovered = tab.id } else if hovered == tab.id { hovered = nil } }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(tab.title)
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .contextMenu {
             if let url = tab.url {
                 Button("Open Beside") { onBeside(url) }
@@ -83,6 +147,49 @@ struct EditorTabBar: View {
             Button("Close Tab") { onClose(tab) }
         }
         .help(tab.url?.path ?? "Unsaved draft")
+    }
+}
+
+/// Chrome's tab: rounded top corners, with small outward curves at the bottom so it flows into
+/// the page beneath.
+struct ChromeTabShape: Shape {
+    let radius: CGFloat
+    let flare: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let r = min(radius, rect.height / 2), f = min(flare, rect.width / 4)
+        p.move(to: CGPoint(x: rect.minX - f, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - f), control: CGPoint(x: rect.minX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX, y: rect.minY + r))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + r, y: rect.minY), control: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - r, y: rect.minY))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + r), control: CGPoint(x: rect.maxX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - f))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX + f, y: rect.maxY), control: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Small icon buttons with a soft rounded (or round) highlight on hover and press, as in Chrome.
+struct KasterIconButtonStyle: ButtonStyle {
+    var circle = false
+    func makeBody(configuration: Configuration) -> some View {
+        IconButtonBody(configuration: configuration, circle: circle)
+    }
+    private struct IconButtonBody: View {
+        let configuration: ButtonStyleConfiguration
+        let circle: Bool
+        @State private var hovering = false
+        var body: some View {
+            configuration.label
+                .background {
+                    let fill = Color.primary.opacity(configuration.isPressed ? 0.16 : hovering ? 0.09 : 0)
+                    if circle { Circle().fill(fill) } else { RoundedRectangle(cornerRadius: 6).fill(fill) }
+                }
+                .onHover { hovering = $0 }
+                .animation(KasterMotion.hover, value: hovering)
+        }
     }
 }
 

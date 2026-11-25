@@ -44,6 +44,13 @@ extension ContentView {
             }
         }
     }
+    /// The title on a folded pane's spine: its selected card (nil = the main editor's card).
+    func paneTitle(_ group: UUID?) -> String {
+        guard let group else { return currentCardTitle }
+        guard let selected = besidePanes.groups.first(where: { $0.id == group })?.selected,
+              let tab = linkedTabs.first(where: { $0.id == selected }) else { return "Card" }
+        return tab.title
+    }
     var focusedSideCard: LinkedCardTab? {
         guard let group = besidePanes.groups.first(where: { $0.id == besidePanes.focused }) else { return nil }
         return linkedTabs.first { $0.id == group.selected }
@@ -97,12 +104,10 @@ extension ContentView {
         if !split, let target = group ?? besidePanes.groups.first?.id {
             besidePanes.select(document.id, in: target, replacing: replacing)
             if let old, !besidePanes.contains(old) { closeLinkedTab(old) }
-            revealedPane = target
         } else {
             if besidePanes.groups.isEmpty { inspectorWithPanes = false }
             let newGroup = besidePanes.split(document.id, after: group)
             sideEditors[newGroup] = EditorState()
-            revealedPane = newGroup
         }
         status = "Opened \(document.title) beside."
         return true

@@ -108,7 +108,7 @@ extension ContentView {
                                onFollowLink: followManuscriptLink, textScale: 1.15, onZotero: { showZotero = true })
                     .frame(maxWidth: 710 * chromeScale).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(paneBackground)
-                    .background(PaneClickArea(paneWidth: .greatestFiniteMagnitude, groupIDs: [], focus: { _ in besidePanes.focus(nil) }))
+                    .background(PaneClickArea { _ in besidePanes.focus(nil) })
             } preview: { expositionReferencePane }
             Divider()
             HStack(spacing: 10) {
@@ -148,11 +148,13 @@ extension ContentView {
                 BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
                           embedded: true) { _ = openInFocusedPane($0) }.id(root)
             } else if let first = besidePanes.groups.first {
-                EditorPaneRow(groups: Array(besidePanes.groups.dropFirst()), reveal: revealedPane,
+                EditorPaneRow(groups: Array(besidePanes.groups.dropFirst()),
+                              focused: besidePanes.focused == first.id ? nil : besidePanes.focused,
                               focus: { besidePanes.focus($0 ?? first.id) },
+                              title: { paneTitle($0 ?? first.id) },
                               main: {
                     sidePane(first).id(first.id)
-                        .background(PaneClickArea(paneWidth: .greatestFiniteMagnitude, groupIDs: [], focus: { _ in besidePanes.focus(first.id) }))
+                        .background(PaneClickArea { _ in besidePanes.focus(first.id) })
                 }, side: sidePane)
             }
         }
