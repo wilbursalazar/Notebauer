@@ -53,6 +53,19 @@ struct ZoteroService {
         return ZoteroSource(key: item.key, library: library.id, pdf: await attachment(for: draft), cite: cite)
     }
 
+    /// The source an attachment belongs to (for a card link that names only the PDF attachment):
+    /// its parent item with Zotero's citation in `style`, and the attachment as its PDF.
+    func source(forAttachment attachment: String, in library: ZoteroLibrary, style: String) async -> ZoteroSource? {
+        struct Attachment: Decodable { struct Details: Decodable { let parentItem: String? }; let data: Details }
+        guard let found = try? await get(ZoteroSearchAPI.request("\(library.prefix)/items/\(attachment)", timeout: 10), as: Attachment.self),
+              let parent = found.data.parentItem else { return nil }
+        var params = [URLQueryItem(name: "include", value: "data,citation")]
+        if !style.isEmpty { params.append(URLQueryItem(name: "style", value: style)) }
+        guard let item = try? await get(ZoteroSearchAPI.request("\(library.prefix)/items/\(parent)", params, timeout: 10), as: ZoteroItem.self) else { return nil }
+        let cite = item.citation.map { ZoteroCitation.markdown(fromHTML: $0) }.flatMap { $0.isEmpty ? nil : $0 } ?? item.description
+        return ZoteroSource(key: item.key, library: library.id, pdf: attachment, cite: cite)
+    }
+
     struct Bibliography: Equatable {
         /// "library/KEY" → the full entry as Markdown.
         var entries: [String: String] = [:]

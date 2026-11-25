@@ -20,6 +20,9 @@ struct KasterActions {
     var continueCard: (() -> Void)?
     var branchCard: (() -> Void)?
     var citeZotero: (() -> Void)?
+    /// Opens a PDF in the Reader (from Zotero or the vault).
+    var readPDF: (() -> Void)? = nil
+    var readZotero: (() -> Void)? = nil
     var linkCard: (() -> Void)?
     var toggleLibrary: () -> Void
     var toggleCardList: () -> Void
@@ -62,6 +65,11 @@ struct KasterMenuCommands: Commands {
             Divider()
             Button("Cite Zotero Source…") { actions?.citeZotero?() }
                 .keyboardShortcut("f", modifiers: [.command, .shift]).disabled(actions?.citeZotero == nil)
+            Divider()
+            Button("Read from Zotero…") { actions?.readZotero?() }
+                .keyboardShortcut("r", modifiers: [.command, .option]).disabled(actions?.readZotero == nil)
+            Button("Open PDF in Reader…") { actions?.readPDF?() }
+                .disabled(actions?.readPDF == nil)
             Button("Link to Card…") { actions?.linkCard?() }.disabled(actions?.linkCard == nil)
         }
         CommandGroup(before: .sidebar) {

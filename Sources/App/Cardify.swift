@@ -102,6 +102,9 @@ struct ContentView: View {
     @AppStorage("showNotesSidebar") var showNotesSidebar = true      // the card list
     @AppStorage("kasterShowLibraryPane") var showLibraryPane = true  // smart lists, tags, folders
     @StateObject var editor = EditorState()
+    /// The PDF open in the Reader (beside the card, or filling the window when expanded).
+    @State var reader: ReaderModel?
+    @State var readerExpanded = false
     @AppStorage("kasterShowFormatRow") var showFormatRow = true
     @AppStorage(ExpositionStyle.faceKey) var expositionFace = EditorTypography.Face.sans.rawValue
     @AppStorage(ExpositionStyle.widthKey) var expositionWidth = ExpositionStyle.Width.medium.rawValue
@@ -496,6 +499,7 @@ struct ContentView: View {
                 .clipped()
                 }, side: sidePane)
                 }, preview: {
+                if let reader { readerPane(reader) } else {
                 VStack(alignment: .leading, spacing: 0) {
                     if !linkedTabs.isEmpty {
                         // Which card the preview shows: the main card or one open beside it.
@@ -551,9 +555,12 @@ struct ContentView: View {
                 }
                 .background(paneBackground)
                 .frame(maxWidth: .infinity)
+                }
                 })
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            // The Reading workspace: the PDF fills the writing area, with the cards made from it.
+            .overlay { if let reader, readerExpanded { readingWorkspace(reader) } }
             Divider()
             DraftObserving(typing: draftText.typing) {
             KasterStatusBar(location: statusLocation, contents: currentDraftContents(), status: status, autosaved: isAutosaved,
@@ -705,7 +712,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $panels.zotero) {
-            ZoteroPicker { pick in insertFootnoteCitation(pick) }
+            ZoteroPicker(onPick: { pick in insertFootnoteCitation(pick) }, onRead: { openZoteroReader($0) })
         }
         .sheet(isPresented: $panels.bibliography) {
             BibliographyView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) }, onPrint: printBibliography)
@@ -810,6 +817,7 @@ struct ContentView: View {
             continueCard: zettel ? { branchFromRibbon(continuation: true) } : nil,
             branchCard: zettel ? { branchFromRibbon(continuation: false) } : nil,
             citeZotero: showsCardControls && ribbonWritable ? { showZotero = true } : nil,
+            readPDF: chooseVaultPDF, readZotero: { showZotero = true },
             linkCard: showsCardControls && ribbonWritable ? { showNotes = true } : nil,
             toggleLibrary: { showLibraryPane.toggle() }, toggleCardList: { showNotesSidebar.toggle() })
     }

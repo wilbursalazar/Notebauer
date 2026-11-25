@@ -23,6 +23,7 @@ struct WorkflowSettings: View {
     @AppStorage("kasterThemes") private var themesEnabled = false
     @AppStorage("kasterLinkNumbers") private var linkNumbersOn = true
     @AppStorage("kasterShowFormatRow") private var showFormatRow = true
+    @AppStorage(HighlightCardMode.key) private var highlightCardMode = HighlightCardMode.quick.rawValue
     @AppStorage("kasterThemeCorner") private var themeCorner = "left"
     @AppStorage("kasterArtifactFolder.habits") private var habitsFolder = ""
     @AppStorage("kasterArtifactFolder.todos") private var todosFolder = ""
@@ -144,6 +145,14 @@ struct WorkflowSettings: View {
                 SelectionToolbarSettings()
             } header: { Text("Selection toolbar") } footer: {
                 Text("The bar that appears over selected text. Every format here prints on cards: superscript, subscript, small caps and underline use Typst (the default engine).")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Section {
+                Picker("Cards from highlights", selection: $highlightCardMode) {
+                    ForEach(HighlightCardMode.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            } header: { Text("Reader") } footer: {
+                Text("What ⌘E makes from a highlight in the Reader. Every card quotes the passage with a footnote citation and page that links back to the highlight. Numbered cards branch under a card you pick once per PDF.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Links") {

@@ -8,6 +8,8 @@ struct ZoteroPick { let source: ZoteroSource; let location: String }
 struct ZoteroPicker: View {
     @Environment(\.dismiss) private var dismiss
     var onPick: (ZoteroPick) -> Void
+    /// Opens the source's PDF in Kaster's Reader (when set).
+    var onRead: ((ZoteroSource) -> Void)? = nil
     @AppStorage(ZoteroStyle.key) private var storedStyle = ""
     @State private var collections: [ZoteroCollection] = []
     @State private var collectionKey = ""
@@ -75,6 +77,18 @@ struct ZoteroPicker: View {
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
+                if let onRead {
+                    Button("Read") {
+                        guard let item = items.first(where: { $0.key == selection }) else { return }
+                        Task { @MainActor in
+                            adding = true
+                            let source = await ZoteroService().source(for: item, in: currentLibrary)
+                            adding = false
+                            if source.pdf == nil { message = "This source has no PDF in Zotero."; return }
+                            onRead(source); dismiss()
+                        }
+                    }.disabled(selection == nil || adding).help("Open its PDF in Kaster's Reader")
+                }
                 Button(adding ? "Adding…" : "Add source") {
                     if let item = items.first(where: { $0.key == selection }) { Task { await add(item) } }
                 }.disabled(selection == nil || adding).keyboardShortcut(.defaultAction)

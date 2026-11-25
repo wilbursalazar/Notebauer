@@ -6,6 +6,8 @@ extension ContentView {
     // MARK: Following links and side-by-side tabs
 
     func followLink(_ target: CardLinkTarget) {
+        // A card's footnote page link (or any vault PDF link) opens Kaster's Reader at the highlight.
+        if case .url(let raw) = target, openReaderLink(raw) { return }
         // A Zotero source clicked in the preview: open the cited page (matched to the PDF's page labels).
         if case .url(let raw) = target, raw.lowercased().hasPrefix("zotero://") {
             // Footnote links: book page → PDF page via the PDF's own page labels.
@@ -31,6 +33,8 @@ extension ContentView {
                     // A link to a card that doesn't exist yet creates it (as a Quick card).
                     if case .wiki(let raw) = target, message == "The linked note was not found." { createCardFromLink(raw) }
                     else { linkError(message) }
+                case .external(let url) where url.isFileURL && url.pathExtension.lowercased() == "pdf":
+                    openVaultReader(url)
                 case .external(let url):
                     if NSWorkspace.shared.open(url) { status = "Opened link." }
                     else { linkError("Could not open this link.") }
@@ -206,6 +210,7 @@ extension ContentView {
     }
 
     func followLinkFromTab(_ target: CardLinkTarget, source: LinkedCardTab, group: UUID? = nil) {
+        if case .url(let raw) = target, openReaderLink(raw) { return }
         let folderPath = CardNavigation.linkFolder(notesFolder: notesFolder, saveFolder: saveFolder)
         let folder = folderPath.isEmpty ? nil : URL(fileURLWithPath: folderPath, isDirectory: true)
         let result = CardLinkNavigation.resolve(target, folder: folder, currentFile: source.url)

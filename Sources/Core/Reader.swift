@@ -194,7 +194,14 @@ struct ReaderVaultFile: Codable, Equatable {
     struct Entry: Codable, Equatable {
         var citation: ManualCitation?
         var highlights: [ReaderHighlight] = []
+        /// Highlight id → the card made from it (vault path without ".md"); Zotero PDFs too.
+        var cards: [String: String]?
+        /// Numbered cards from this PDF branch under this card ID (Settings ▸ Reader ▸ Zettel).
+        var zettelParent: String?
     }
+
+    /// The entry key for a Zotero PDF (its highlights live in Zotero; cards are remembered here).
+    static func zoteroKey(_ attachment: String) -> String { "zotero:" + attachment }
     var pdfs: [String: Entry] = [:]
 
     static func url(_ root: URL) -> URL { root.appendingPathComponent(".kaster-reader.json") }
