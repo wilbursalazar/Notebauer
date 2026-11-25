@@ -75,6 +75,8 @@ struct PadColumns: View {
                 }
                 Section("Workspaces") {
                     Label("Exposition", systemImage: "text.alignleft").tag(PadRootView.PadSelection.exposition)
+                    Button { workspace.showPDFPicker = true } label: { Label("Read a PDF…", systemImage: "book") }
+                        .help("Read a PDF in the Reader (⌘⌥R)")
                 }
                 Section("Folders") {
                     ForEach(library.folderPaths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, id: \.self) { path in
@@ -124,22 +126,50 @@ struct PadColumns: View {
         } detail: {
             if selection == .exposition {
                 PadExpositionEditor(manuscript: workspace.manuscript, theme: theme)
-            } else if let path = workspace.openPath, let item = library.snapshot.cards.first(where: { $0.path == path }), let root = workspace.root {
+            } else if workspace.reader != nil || openCardURL != nil {
+                // The card, with the Reader (or a second card) beside it. The Reader keeps one place
+                // in this layout so switching to the Reading workspace never rebuilds it.
+                let reading = workspace.reader != nil && (workspace.readerExpanded || openCardURL == nil)
                 HStack(spacing: 0) {
-                    CardDetailView(url: item.url, root: root, workspace: workspace).id(item.url)
-                    if let beside = workspace.besidePath, beside != path, let other = library.snapshot.cards.first(where: { $0.path == beside }) {
-                        Divider()
-                        CardDetailView(url: other.url, root: root, workspace: workspace, beside: true).id("beside-" + other.path)
+                    if !reading, let path = workspace.openPath, let url = openCardURL, let root = workspace.root {
+                        CardDetailView(url: url, root: root, workspace: workspace).id(url)
+                        if workspace.reader == nil, let beside = workspace.besidePath, beside != path,
+                           let other = library.snapshot.cards.first(where: { $0.path == beside }) {
+                            Divider()
+                            CardDetailView(url: other.url, root: root, workspace: workspace, beside: true).id("beside-" + other.path)
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
+                    }
+                    if let reader = workspace.reader {
+                        if !reading { Divider() }
+                        PadReaderView(model: reader, workspace: workspace, expanded: reading).id(reader.id)
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
                 .animation(.timingCurve(0, 0.55, 0.45, 1, duration: 0.2), value: workspace.besidePath)
+                .animation(.timingCurve(0, 0.55, 0.45, 1, duration: 0.2), value: workspace.reader?.id)
             } else {
                 ContentUnavailableView("No Card Selected", systemImage: "rectangle.on.rectangle",
                                        description: Text("Choose a card, press ⌘N for a new one, or ⌘K to find one."))
             }
         }
+        .sheet(isPresented: $workspace.showPDFPicker) { PadPDFPicker(workspace: workspace) }
+        .sheet(item: $workspace.citationRequest) { request in
+            PadCitationSheet(request: request) { citation in workspace.provideCitation(citation, for: request) }
+        }
+        .onChange(of: workspace.readerExpanded) { _, expanded in
+            withAnimation(.easeOut(duration: 0.2)) { columns = expanded ? .detailOnly : .automatic }
+        }
         #if DEBUG
+        // Testing in the Simulator: KASTER_PAD_READ=<vault path of a PDF> opens it in the Reader
+        // (KASTER_PAD_READ_EXPANDED=1 as the Reading workspace).
+        .onChange(of: library.generation) { _, _ in
+            let env = ProcessInfo.processInfo.environment
+            guard !Self.debugRead, let pdf = env["KASTER_PAD_READ"], let root = workspace.root else { return }
+            Self.debugRead = true
+            workspace.openVaultPDF(root.appendingPathComponent(pdf))
+            if env["KASTER_PAD_READ_EXPANDED"] != nil { workspace.readerExpanded = true }
+        }
         // Testing in the Simulator: KASTER_PAD_OPEN=<card title> opens that card once the library loads.
         .onChange(of: library.generation) { _, _ in
             guard workspace.openPath == nil, let title = ProcessInfo.processInfo.environment["KASTER_PAD_OPEN"] else { return }
@@ -162,6 +192,7 @@ struct PadColumns: View {
             // Keyboard shortcuts that work anywhere in the window.
             Button("") { workspace.showQuickOpen = true }.keyboardShortcut("k", modifiers: .command).hidden()
             Button("") { workspace.newCard(.zettel) }.keyboardShortcut("n", modifiers: .command).hidden()
+            Button("") { workspace.showPDFPicker = true }.keyboardShortcut("r", modifiers: [.command, .option]).hidden()
         }
     }
 
@@ -172,6 +203,20 @@ struct PadColumns: View {
             Button { workspace.newCard(.quick) } label: { Label("New Quick Card", systemImage: "bolt") }
         } label: { Image(systemName: "square.and.pencil") }
         .help("New Card (⌘N)")
+    }
+
+    #if DEBUG
+    private static var debugRead = false
+    #endif
+
+    /// The open card's file: from the library, or straight from disk for a card the library
+    /// hasn't picked up yet (one just made).
+    private var openCardURL: URL? {
+        guard let path = workspace.openPath else { return nil }
+        if let card = library.snapshot.cards.first(where: { $0.path == path }) { return card.url }
+        guard let root = workspace.root else { return nil }
+        let url = root.appendingPathComponent(path + ".md")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
     private var listTitle: String {

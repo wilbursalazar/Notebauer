@@ -171,6 +171,22 @@ enum PadLiveStyle {
         }
         return found
     }
+
+    /// The address of the Markdown link under a character ("[p. 42](/Attachments/A.pdf#page=42)" →
+    /// "/Attachments/A.pdf#page=42"; "<…>" addresses unwrapped).
+    static func markdownLinkTarget(at index: Int, in text: String) -> String? {
+        let ns = text as NSString
+        guard let pattern = regex("!?\\[(?:[^\\]\\n]|\\\\\\])*\\]\\((<[^>\\n]+>|[^)\\s]+)(?:\\s+\"[^\"\\n]*\")?\\)") else { return nil }
+        var found: String?
+        pattern.enumerateMatches(in: text, range: NSRange(location: 0, length: ns.length)) { match, _, stop in
+            guard let match, NSLocationInRange(index, match.range) else { return }
+            var address = ns.substring(with: match.range(at: 1))
+            if address.hasPrefix("<"), address.hasSuffix(">") { address = String(address.dropFirst().dropLast()) }
+            found = address
+            stop.pointee = true
+        }
+        return found
+    }
 }
 
 struct PadLinkInsert: Equatable {
@@ -198,6 +214,8 @@ struct PadMarkdownEditor: UIViewRepresentable {
     /// Card titles, for [[ completion.
     var linkTitles: [String] = []
     var onFollowLink: (String) -> Void = { _ in }
+    /// A Markdown link's address was tapped ([label](address)), e.g. a highlight's page link.
+    var onOpenLink: (String) -> Void = { _ in }
     @Binding var completion: [String]
     /// Set to insert a chosen [[link]] in place of the typed "[[query".
     var insertLink: PadLinkInsert? = nil
@@ -367,17 +385,32 @@ struct PadMarkdownEditor: UIViewRepresentable {
             setCompletion([])
         }
 
-        // Tapping a link opens its card (put the cursor on the line first to edit the link itself).
-        @objc func tapped(_ gesture: UITapGestureRecognizer) {
-            guard let view else { return }
-            let point = gesture.location(in: view)
-            guard let position = view.closestPosition(to: point) else { return }
+        /// Where a tap touched down and whether that line was being edited, captured before the
+        /// text view moves the cursor (and reveals the line's link syntax, which reflows it).
+        private var touchDown: (index: Int, editingThatLine: Bool)?
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let view, let position = view.closestPosition(to: touch.location(in: view)) else { touchDown = nil; return true }
             let index = view.offset(from: view.beginningOfDocument, to: position)
             let text = view.text as NSString
-            let line = text.paragraphRange(for: NSRange(location: min(index, max(text.length - 1, 0)), length: 0))
-            let cursorLine = text.paragraphRange(for: NSRange(location: min(view.selectedRange.location, max(text.length - 1, 0)), length: 0))
-            guard line != cursorLine || !view.isFirstResponder, let target = PadLiveStyle.wikiTarget(at: index, in: view.text) else { return }
-            parent.onFollowLink(target)
+            let clamp = { (i: Int) in min(i, max(text.length - 1, 0)) }
+            let line = text.paragraphRange(for: NSRange(location: clamp(index), length: 0))
+            let cursorLine = text.paragraphRange(for: NSRange(location: clamp(view.selectedRange.location), length: 0))
+            touchDown = (index, view.isFirstResponder && line == cursorLine)
+            return true
+        }
+
+        // Tapping a link opens it (put the cursor on the line first to edit the link itself).
+        @objc func tapped(_ gesture: UITapGestureRecognizer) {
+            guard let view, let down = touchDown, !down.editingThatLine else { return }
+            touchDown = nil
+            if let target = PadLiveStyle.wikiTarget(at: down.index, in: view.text) {
+                parent.onFollowLink(target)
+            } else if let address = PadLiveStyle.markdownLinkTarget(at: down.index, in: view.text) {
+                // Stay out of editing: the tap was for the link, not to type.
+                view.resignFirstResponder()
+                parent.onOpenLink(address)
+            }
         }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }

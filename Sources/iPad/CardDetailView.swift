@@ -107,6 +107,7 @@ struct CardDetailView: View {
     private var editor: some View {
         PadMarkdownEditor(text: $text, scale: 1.13, palette: PadTheme(stored: appearance).editor, linkTitles: workspace.linkTitles,
                           onFollowLink: { target in saveNow(rename: false); workspace.follow(target, from: url) },
+                          onOpenLink: { address in saveNow(rename: false); workspace.openLink(address, from: url) },
                           completion: $completion, insertLink: chosenLink)
             .background(PadTheme(stored: appearance).backdrop.ignoresSafeArea())
             .background {

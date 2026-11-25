@@ -1,6 +1,8 @@
 import Foundation
 import Combine
 import PDFKit
+import ImageIO
+import UniformTypeIdentifiers
 
 // MARK: The reading session
 
@@ -18,6 +20,8 @@ final class ReaderModel: ObservableObject, Identifiable {
     @Published var color = ReaderHighlight.yellow
     /// Asks the PDF view to show this highlight (page and position).
     @Published var reveal: (id: UUID, highlight: ReaderHighlight)?
+    /// Where the reader was, so a PDF view made again (switching layouts) opens at the same place.
+    var savedDestination: PDFDestination?
     private var serverID: String?
     private var vaultData: Data?
     private(set) var vaultFile = ReaderVaultFile()
@@ -172,5 +176,41 @@ extension ReaderModel {
     /// The next numbered card in this PDF's branch (under its remembered parent).
     func nextZettelID(parent: String) -> String? {
         try? LuhmannIDs.branch(of: parent, existing: (try? BranchIDs.existing(in: [root])) ?? [])
+    }
+}
+
+
+// MARK: Shared drawing helpers (Mac and iPad)
+
+enum ReaderDrawing {
+    /// A highlight colour ("#ffd400") as sRGB components.
+    static func rgb(_ hex: String) -> (red: CGFloat, green: CGFloat, blue: CGFloat) {
+        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0xffd400
+        return (CGFloat((value >> 16) & 0xff) / 255, CGFloat((value >> 8) & 0xff) / 255, CGFloat(value & 0xff) / 255)
+    }
+
+    static func colorName(_ hex: String) -> String {
+        ["#ffd400": "Yellow", "#ff6666": "Red", "#5fb236": "Green", "#2ea8e5": "Blue", "#a28ae5": "Purple"][hex] ?? hex
+    }
+
+    /// A region of a page as a PNG at 3× (sharp when printed), drawn on white without annotations.
+    static func png(of page: PDFPage, rect: CGRect, scale: CGFloat = 3) -> Data? {
+        let width = Int(rect.width * scale), height = Int(rect.height * scale)
+        guard width > 0, height > 0,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -rect.minX, y: -rect.minY)
+        let saved = page.annotations
+        for annotation in saved { page.removeAnnotation(annotation) }
+        page.draw(with: .mediaBox, to: context)
+        for annotation in saved { page.addAnnotation(annotation) }
+        guard let image = context.makeImage() else { return nil }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 }

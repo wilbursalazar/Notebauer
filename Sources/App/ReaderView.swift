@@ -92,12 +92,10 @@ struct ReaderView: View {
         .listStyle(.sidebar)
     }
 
-    private func colorName(_ hex: String) -> String {
-        ["#ffd400": "Yellow", "#ff6666": "Red", "#5fb236": "Green", "#2ea8e5": "Blue", "#a28ae5": "Purple"][hex] ?? hex
-    }
+    private func colorName(_ hex: String) -> String { ReaderDrawing.colorName(hex) }
     static func nsColor(_ hex: String) -> NSColor {
-        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0xffd400
-        return NSColor(srgbRed: CGFloat((value >> 16) & 0xff) / 255, green: CGFloat((value >> 8) & 0xff) / 255, blue: CGFloat(value & 0xff) / 255, alpha: 1)
+        let c = ReaderDrawing.rgb(hex)
+        return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1)
     }
 }
 
@@ -232,24 +230,10 @@ struct PDFReaderView: NSViewRepresentable {
             }
         }
 
-        /// The region of the page as a PNG at 3× (sharp when printed), drawn without annotations.
+        /// The region of the page as a PNG (shared with the iPad).
         func image(of highlight: ReaderHighlight) -> Data? {
             guard let page = view?.document?.page(at: highlight.pageIndex), let rect = highlight.rects.first else { return nil }
-            let scale: CGFloat = 3
-            let width = Int(rect.width * scale), height = Int(rect.height * scale)
-            guard width > 0, height > 0,
-                  let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            context.setFillColor(NSColor.white.cgColor)
-            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            context.scaleBy(x: scale, y: scale)
-            context.translateBy(x: -rect.minX, y: -rect.minY)
-            let saved = page.annotations
-            for annotation in saved { page.removeAnnotation(annotation) }
-            page.draw(with: .mediaBox, to: context)
-            for annotation in saved { page.addAnnotation(annotation) }
-            guard let cg = context.makeImage() else { return nil }
-            return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
+            return ReaderDrawing.png(of: page, rect: rect)
         }
     }
 }
