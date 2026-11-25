@@ -2,11 +2,16 @@
 import AppKit
 import SwiftUI
 
-// The lineup: System, three light themes and three dark ones.
-precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Dark Mint", "Slate", "Midnight"])
-precondition(AppearancePreference.lightThemes.allSatisfy { $0.palette?.scheme == .light })
-precondition(AppearancePreference.darkThemes.allSatisfy { $0.palette?.scheme == .dark })
-precondition(Set(AppearancePreference.lightThemes + AppearancePreference.darkThemes + [.system]) == Set(AppearancePreference.allCases))
+// The lineup: System, Kaster's three light and three dark themes, then ten Pigments themes.
+precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Dark Mint", "Slate", "Midnight",
+    "Corinth", "Cossack", "Aizome", "Terracotta", "Lapis", "Madder", "Ink & Gold", "Graphite", "Deep Teal", "Umber Sky"])
+precondition(AppearancePreference.allLight.allSatisfy { $0.palette?.scheme == .light })
+precondition(AppearancePreference.allDark.allSatisfy { $0.palette?.scheme == .dark })
+precondition(Set(AppearancePreference.allLight + AppearancePreference.allDark + [.system]) == Set(AppearancePreference.allCases))
+precondition(AppearancePreference.allLight.count + AppearancePreference.allDark.count == 16)
+// Midnight is unchanged.
+precondition(AppearancePreference.midnight.palette.map { AppearancePreference.hex(of: NSColor($0.background)) == "#0A0A0E" && AppearancePreference.hex(of: $0.nsAccent) == "#BEA8FF" } == true)
+precondition(AppearancePreference.resolved("ink-gold") == .inkGold && AppearancePreference.resolved("umber-sky").title == "Umber Sky")
 precondition(AppearancePreference.allCases.allSatisfy { !$0.summary.isEmpty })
 
 // Retired and unknown names map forward, so no one's saved choice breaks.
@@ -43,7 +48,7 @@ for theme in AppearancePreference.allCases {
     precondition(AppearancePreference.hex(of: p.nsText) != nil && AppearancePreference.hex(of: p.nsAccent) != nil)
 }
 // Light themes are light without glare: backgrounds stay well below pure white.
-for theme in AppearancePreference.lightThemes {
+for theme in AppearancePreference.allLight {
     let p = theme.palette!
     precondition(max(p.rgb.background.0, p.rgb.background.1, p.rgb.background.2) < 0.96, "\(theme.title) is too bright")
     precondition(AppearancePreference.hex(of: p.nsSurround) != "#FFFFFF")

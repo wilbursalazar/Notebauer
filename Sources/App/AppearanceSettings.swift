@@ -50,9 +50,29 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     case charcoal
     case slate
     case midnight
+    // Pigments: drawn from natural pigments, dyes, ink, paper and stone (Corinth and Cossack from
+    // Sanzo Wada's colour combinations). Quiet grounds, one calm accent.
+    case corinth
+    case cossack
+    case aizome
+    case terracotta
+    case lapis
+    case madder
+    case inkGold = "ink-gold"
+    case graphite
+    case deepTeal = "deep-teal"
+    case umberSky = "umber-sky"
 
     var id: String { rawValue }
-    var title: String { self == .charcoal ? "Dark Mint" : rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .charcoal: return "Dark Mint"
+        case .inkGold: return "Ink & Gold"
+        case .deepTeal: return "Deep Teal"
+        case .umberSky: return "Umber Sky"
+        default: return rawValue.capitalized
+        }
+    }
     var summary: String {
         switch self {
         case .system: return "Follows macOS light and dark mode"
@@ -62,6 +82,16 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         case .charcoal: return "Deep evergreen with a mint accent"
         case .slate: return "Cool ink blue with a sky accent"
         case .midnight: return "Near-black easing into violet, with crisp white text"
+        case .corinth: return "Warm cream easing into blush, with a deep olive accent"
+        case .cossack: return "Warm cream easing into blue-grey, with a Cossack green accent"
+        case .aizome: return "Undyed linen easing into pale indigo, with an indigo-dye accent"
+        case .terracotta: return "Grey river stone easing into clay, with a terracotta accent"
+        case .lapis: return "Chalk white easing into gilding, with a lapis blue accent"
+        case .madder: return "Bone-white gesso easing into blush, with a rose madder accent"
+        case .inkGold: return "Blue-black lacquer with a gold-leaf accent"
+        case .graphite: return "Cool graphite with a coral accent"
+        case .deepTeal: return "Deep teal water with an apricot accent"
+        case .umberSky: return "Burnt umber with a pale evening-sky accent"
         }
     }
 
@@ -81,11 +111,35 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         case .slate: return KasterPalette(background: 0x0E1319, gradientEnd: 0x1A2838, text: 0xE8EEF5, accent: 0x8EC3EA, onAccent: 0x0E1319, scheme: .dark)
         // Near-black easing into a faint violet, with crisp near-white text.
         case .midnight: return KasterPalette(background: 0x0A0A0E, gradientEnd: 0x1B152C, text: 0xF4F2FA, accent: 0xBEA8FF, onAccent: 0x0A0A0E, scheme: .dark)
+        // Olive on sulphur yellow and Corinthian pink (analogous).
+        case .corinth: return KasterPalette(background: 0xF4F0E4, gradientEnd: 0xF4DDDB, text: 0x302F1A, accent: 0x6A6512, onAccent: 0xF7F7F1, scheme: .light)
+        // Cossack green on sulphur yellow and salvia blue (analogous).
+        case .cossack: return KasterPalette(background: 0xF4F0E4, gradientEnd: 0xD8DDE3, text: 0x1D2D1F, accent: 0x386B37, onAccent: 0xF4F8F3, scheme: .light)
+        // Indigo-dyed cotton on undyed linen (complementary).
+        case .aizome: return KasterPalette(background: 0xF4EFE5, gradientEnd: 0xDEE7F2, text: 0x18202A, accent: 0x395995, onAccent: 0xF4F7FC, scheme: .light)
+        // Fired clay against grey river stone (complementary).
+        case .terracotta: return KasterPalette(background: 0xEBF0F4, gradientEnd: 0xF1E3D9, text: 0x281C17, accent: 0x9C4F33, onAccent: 0xFCF5F3, scheme: .light)
+        // Lapis blue and gilding on chalk ground (split complementary).
+        case .lapis: return KasterPalette(background: 0xF4F2EB, gradientEnd: 0xF1E5CC, text: 0x19202A, accent: 0x255691, onAccent: 0xF3F7FC, scheme: .light)
+        // Rose madder lake on bone-white gesso (analogous).
+        case .madder: return KasterPalette(background: 0xF4EEE7, gradientEnd: 0xF3E2DE, text: 0x291B1B, accent: 0x914B52, onAccent: 0xFCF5F5, scheme: .light)
+        // Gold leaf on blue-black lacquer (complementary).
+        case .inkGold: return KasterPalette(background: 0x0F151E, gradientEnd: 0x19202F, text: 0xEEE9E1, accent: 0xDAB975, onAccent: 0x0F151E, scheme: .dark)
+        // Coral pencil on graphite (complementary).
+        case .graphite: return KasterPalette(background: 0x131519, gradientEnd: 0x1B2127, text: 0xF1E7E4, accent: 0xE79A8D, onAccent: 0x131519, scheme: .dark)
+        // Apricot glow on deep teal water (complementary).
+        case .deepTeal: return KasterPalette(background: 0x08181A, gradientEnd: 0x0E2429, text: 0xF0E8E2, accent: 0xE4B383, onAccent: 0x08181A, scheme: .dark)
+        // A pale evening sky over burnt umber (complementary).
+        case .umberSky: return KasterPalette(background: 0x1B130D, gradientEnd: 0x2B1D16, text: 0xE2EBF0, accent: 0x95C5E2, onAccent: 0x1B130D, scheme: .dark)
         }
     }
 
     static let lightThemes: [AppearancePreference] = [.porcelain, .sage, .dawn]
     static let darkThemes: [AppearancePreference] = [.charcoal, .slate, .midnight]
+    static let lightPigments: [AppearancePreference] = [.corinth, .cossack, .aizome, .terracotta, .lapis, .madder]
+    static let darkPigments: [AppearancePreference] = [.inkGold, .graphite, .deepTeal, .umberSky]
+    static var allLight: [AppearancePreference] { lightThemes + lightPigments }
+    static var allDark: [AppearancePreference] { darkThemes + darkPigments }
 
     /// The stored choice, with retired names mapped forward ("light" → Dawn, "dark" → Midnight).
     static func resolved(_ stored: String) -> AppearancePreference {
@@ -250,7 +304,9 @@ struct AppearanceSettings: View {
             Picker("Appearance", selection: Binding(get: { AppearancePreference.resolved(storedAppearance) }, set: { storedAppearance = $0.rawValue })) {
                 Text("System").tag(AppearancePreference.system)
                 Section("Light") { ForEach(AppearancePreference.lightThemes) { Text($0.title).tag($0) } }
+                Section("Light Pigments") { ForEach(AppearancePreference.lightPigments) { Text($0.title).tag($0) } }
                 Section("Dark") { ForEach(AppearancePreference.darkThemes) { Text($0.title).tag($0) } }
+                Section("Dark Pigments") { ForEach(AppearancePreference.darkPigments) { Text($0.title).tag($0) } }
             }.pickerStyle(.menu)
             Text(AppearancePreference.resolved(storedAppearance).summary).font(.caption).foregroundStyle(.secondary)
         }
