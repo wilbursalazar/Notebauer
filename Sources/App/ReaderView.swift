@@ -15,17 +15,27 @@ struct ReaderView: View {
     /// The vault's cards, to find a highlight's card after it was renamed.
     var cards: [LibraryCard] = []
     @State private var selectedText = ""
+    @State private var menu: ReaderMenuState?
 
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
             HSplitView {
-                PDFReaderView(model: model, selectedText: $selectedText, makeCard: { highlight, image in
-                    if let path = makeCard(highlight, image) { model.remember(card: path, for: highlight) }
-                })
+                GeometryReader { geometry in
+                    PDFReaderView(model: model, selectedText: $selectedText, menu: $menu, makeCard: { highlight, image in _ = makeCard(highlight, image) })
+                        .overlay {
+                            if let menu {
+                                HighlightMenuPlacement(rect: menu.rect, size: geometry.size) { highlightMenu(menu) }
+                                    .id(menu.id)
+                            }
+                        }
+                }
                 .frame(minWidth: 320)
-                highlightList.frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
+                ReaderHighlightList(model: model, cards: cards,
+                                    emptyHint: "Select text to highlight it, make a card, or add a note. Click a highlight to change or delete it. Use the figure tool for figures and tables.",
+                                    makeCard: { highlight in post(.card(highlight.id)) }, openCard: openCard)
+                    .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
             }
             if !model.status.isEmpty {
                 Divider()
@@ -36,23 +46,48 @@ struct ReaderView: View {
         .task { await model.load() }
     }
 
+    private func post(_ request: PDFReaderRequest) {
+        NotificationCenter.default.post(name: .kasterReaderRequest, object: model.id, userInfo: ["request": request])
+    }
+
+    private func highlightMenu(_ state: ReaderMenuState) -> some View {
+        let existing = state.existing.flatMap { e in model.highlights.first { $0.id == e.id } } ?? state.existing
+        let card = existing.flatMap { model.card(for: $0, in: cards) }
+        return HighlightMenu(
+            state: state, currentColor: model.color, hasCard: card != nil,
+            onColor: { hex in
+                menu = nil
+                if let existing { Task { @MainActor in await model.change(existing, color: hex) } }
+                else { model.color = hex; post(.highlight(card: false, note: nil)) }
+            },
+            onCard: { note in
+                menu = nil
+                if let existing {
+                    if let card { openCard(card) } else { post(.card(existing.id)) }
+                } else { post(.highlight(card: true, note: note)) }
+            },
+            onNote: { note in
+                menu = nil
+                if let existing { Task { @MainActor in await model.change(existing, note: note) } }
+                else { post(.highlight(card: false, note: note)) }
+            },
+            onDelete: existing.map { highlight in { menu = nil; Task { @MainActor in await model.remove(highlight) } } },
+            onDismiss: { menu = nil })
+    }
+
     private var toolbar: some View {
         HStack(spacing: 10) {
             Image(systemName: "book").foregroundStyle(.secondary)
             Text(model.source.title).font(.headline).lineLimit(1)
             Spacer()
-            Button { NotificationCenter.default.post(name: .kasterReaderHighlight, object: model.id, userInfo: ["card": false]) } label: { Image(systemName: "highlighter") }
+            Button { post(.highlight(card: false, note: nil)) } label: { Image(systemName: "highlighter") }
                 .help("Highlight the selection (⌘⇧H)").keyboardShortcut("h", modifiers: [.command, .shift]).disabled(selectedText.isEmpty)
-            Button { NotificationCenter.default.post(name: .kasterReaderHighlight, object: model.id, userInfo: ["card": true]) } label: { Label("Make Card", systemImage: "rectangle.badge.plus") }
+            Button { post(.highlight(card: true, note: nil)) } label: { Label("Make Card", systemImage: "rectangle.badge.plus") }
                 .help("Highlight the selection and make a card from it (⌘E)").keyboardShortcut("e", modifiers: .command).disabled(selectedText.isEmpty)
+            Button { post(.noteMenu) } label: { Image(systemName: "square.and.pencil") }
+                .help("Highlight with a note (⌘⇧E)").keyboardShortcut("e", modifiers: [.command, .shift]).disabled(selectedText.isEmpty)
             Toggle(isOn: $model.figureMode) { Image(systemName: "rectangle.dashed") }.toggleStyle(.button)
                 .help("Figure tool: drag a box around a figure or table to make a card with its image")
-            Menu {
-                ForEach(ReaderHighlight.colors, id: \.self) { hex in
-                    Button { model.color = hex } label: { Label(colorName(hex), systemImage: model.color == hex ? "checkmark.circle.fill" : "circle.fill") }
-                }
-            } label: { Circle().fill(Color(nsColor: Self.nsColor(model.color))).frame(width: 14, height: 14) }
-                .menuStyle(.borderlessButton).fixedSize().help("Highlight colour")
             Button(action: toggleExpanded) { Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") }
                 .help(expanded ? "Back to reading beside the card" : "Reading workspace: the PDF fills the window")
             Button(action: close) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.help("Close the Reader")
@@ -61,58 +96,32 @@ struct ReaderView: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
-    private var highlightList: some View {
-        List {
-            Section("Highlights (\(model.highlights.count))") {
-                if model.highlights.isEmpty {
-                    Text("Select text and press ⌘E to make a card, or ⌘⇧H to highlight only. Use the figure tool for figures and tables.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                ForEach(model.highlights) { highlight in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Circle().fill(Color(nsColor: Self.nsColor(highlight.color))).frame(width: 8, height: 8)
-                            Text("p. \(highlight.pageLabel)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            Spacer()
-                            if let card = model.card(for: highlight, in: cards) {
-                                Button { openCard(card) } label: { Label("Card", systemImage: "doc.text") }.buttonStyle(.borderless).font(.caption)
-                                    .help((card as NSString).lastPathComponent)
-                            } else {
-                                Button { NotificationCenter.default.post(name: .kasterReaderCardFromHighlight, object: model.id, userInfo: ["id": highlight.id]) } label: {
-                                    Label("Make Card", systemImage: "rectangle.badge.plus")
-                                }.buttonStyle(.borderless).font(.caption)
-                            }
-                        }
-                        Text(highlight.kind == .area ? "Figure" : highlight.text).font(.callout).lineLimit(3)
-                    }
-                    .padding(.vertical, 2)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.show(highlight) }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-    }
-
-    private func colorName(_ hex: String) -> String { ReaderDrawing.colorName(hex) }
     static func nsColor(_ hex: String) -> NSColor {
         let c = ReaderDrawing.rgb(hex)
         return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1)
     }
 }
 
+/// What the reader's buttons and menu ask the PDF view to do.
+enum PDFReaderRequest {
+    case highlight(card: Bool, note: String?)
+    case card(String)
+    /// Open the floating menu with its note field, for the current selection.
+    case noteMenu
+}
+
 extension Notification.Name {
-    static let kasterReaderHighlight = Notification.Name("kasterReaderHighlight")
-    static let kasterReaderCardFromHighlight = Notification.Name("kasterReaderCardFromHighlight")
+    static let kasterReaderRequest = Notification.Name("kasterReaderRequest")
 }
 
 // MARK: The PDF view
 
-/// PDFKit's view with Kaster's highlights drawn on it, text highlighting from the selection, and a
-/// figure tool (drag a box) when the model's figure mode is on.
+/// PDFKit's view with Kaster's highlights drawn on it, the floating menu over a selection or a
+/// clicked highlight, and a figure tool (drag a box) when the model's figure mode is on.
 struct PDFReaderView: NSViewRepresentable {
     @ObservedObject var model: ReaderModel
     @Binding var selectedText: String
+    @Binding var menu: ReaderMenuState?
     let makeCard: (ReaderHighlight, Data?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -123,19 +132,22 @@ struct PDFReaderView: NSViewRepresentable {
         view.displayMode = .singlePageContinuous
         view.displaysPageBreaks = true
         view.document = model.document
-        view.onArea = { [weak coordinator = context.coordinator] page, rect in coordinator?.addArea(page: page, rect: rect) }
-        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.selectionChanged(_:)), name: .PDFViewSelectionChanged, object: view)
-        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.highlightRequested(_:)), name: .kasterReaderHighlight, object: nil)
-        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.cardRequested(_:)), name: .kasterReaderCardFromHighlight, object: nil)
-        context.coordinator.view = view
-        context.coordinator.drawHighlights()
+        let coordinator = context.coordinator
+        view.onArea = { [weak coordinator] page, rect in coordinator?.addArea(page: page, rect: rect) }
+        view.onMouseUp = { [weak coordinator] in coordinator?.mouseUp() }
+        view.onMouseDown = { [weak coordinator] point in coordinator?.mouseDown(at: point) }
+        NotificationCenter.default.addObserver(coordinator, selector: #selector(Coordinator.selectionChanged(_:)), name: .PDFViewSelectionChanged, object: view)
+        NotificationCenter.default.addObserver(coordinator, selector: #selector(Coordinator.requested(_:)), name: .kasterReaderRequest, object: nil)
+        coordinator.view = view
+        coordinator.drawHighlights()
+        DispatchQueue.main.async { coordinator.watchScrolling() }
         return view
     }
 
     func updateNSView(_ view: ReaderPDFView, context: Context) {
         context.coordinator.parent = self
         view.figureMode = model.figureMode
-        if context.coordinator.drawnCount != model.highlights.count { context.coordinator.drawHighlights() }
+        if context.coordinator.drawn != model.highlights { context.coordinator.drawHighlights() }
         if let reveal = model.reveal, reveal.id != context.coordinator.revealed {
             context.coordinator.revealed = reveal.id
             context.coordinator.go(to: reveal.highlight)
@@ -149,21 +161,77 @@ struct PDFReaderView: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject {
         var parent: PDFReaderView
         weak var view: ReaderPDFView?
-        var drawnCount = -1
+        /// The highlights as last drawn (redrawn when any changes: added, recoloured, deleted).
+        var drawn: [ReaderHighlight] = []
         var revealed: UUID?
-        private var drawn: [PDFAnnotation] = []
+        private var annotations: [(annotation: PDFAnnotation, id: String)] = []
+        private var clicked: ReaderHighlight?
         init(_ parent: PDFReaderView) { self.parent = parent }
 
         @objc func selectionChanged(_ note: Notification) {
             let text = view?.currentSelection?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if parent.selectedText != text { parent.selectedText = text }
+            if text.isEmpty, parent.menu?.existing == nil, parent.menu != nil { parent.menu = nil }
+        }
+
+        // MARK: The floating menu
+
+        func mouseDown(at point: NSPoint) {
+            clicked = nil
+            if parent.menu != nil { parent.menu = nil }
+            guard let view, let page = view.page(for: point, nearest: false) else { return }
+            let onPage = view.convert(point, to: page)
+            if let hit = annotations.first(where: { $0.annotation.page == page && $0.annotation.bounds.contains(onPage) }) {
+                clicked = parent.model.highlights.first { $0.id == hit.id }
+            }
+        }
+
+        func mouseUp() {
+            guard let view else { return }
+            if let selection = view.currentSelection, let page = selection.pages.first,
+               let text = selection.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                parent.menu = ReaderMenuState(rect: rectInView(selection.bounds(for: page), on: page), text: text)
+            } else if let clicked, let page = view.document?.page(at: clicked.pageIndex) {
+                let bounds = clicked.rects.reduce(CGRect.null) { $0.union($1) }
+                parent.menu = ReaderMenuState(rect: rectInView(bounds, on: page), text: clicked.text, existing: clicked)
+            }
+        }
+
+        /// A page rectangle in the view's coordinates, top-left origin (for SwiftUI).
+        private func rectInView(_ rect: CGRect, on page: PDFPage) -> CGRect {
+            guard let view else { return .zero }
+            let r = view.convert(rect, from: page)
+            return CGRect(x: r.minX, y: view.bounds.height - r.maxY, width: r.width, height: r.height)
+        }
+
+        /// The menu belongs to a spot on the page: scrolling hides it.
+        func watchScrolling() {
+            guard let clip = view?.documentView?.enclosingScrollView?.contentView else { return }
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
+        }
+        @objc private func scrolled() { if parent.menu != nil { parent.menu = nil } }
+
+        // MARK: Requests from the toolbar, the menu and the list
+
+        @objc func requested(_ note: Notification) {
+            guard note.object as? UUID == parent.model.id, let request = note.userInfo?["request"] as? PDFReaderRequest else { return }
+            switch request {
+            case .highlight(let card, let text): highlightSelection(card: card, note: text)
+            case .card(let id):
+                guard let highlight = parent.model.highlights.first(where: { $0.id == id }) else { return }
+                parent.makeCard(highlight, highlight.kind == .area ? image(of: highlight) : nil)
+            case .noteMenu:
+                mouseUp()
+                if let state = parent.menu { parent.menu = ReaderMenuState(rect: state.rect, text: state.text, existing: state.existing, withNote: true) }
+            }
         }
 
         /// Draws every highlight as a PDF highlight annotation (on screen only; files are untouched).
         func drawHighlights() {
             guard let document = view?.document else { return }
-            for annotation in drawn { annotation.page?.removeAnnotation(annotation) }
-            drawn = []
+            for item in annotations { item.annotation.page?.removeAnnotation(item.annotation) }
+            annotations = []
             for highlight in parent.model.highlights {
                 guard let page = document.page(at: highlight.pageIndex) else { continue }
                 for rect in highlight.rects {
@@ -176,10 +244,10 @@ struct PDFReaderView: NSViewRepresentable {
                         annotation.color = color.withAlphaComponent(0.45)
                     }
                     page.addAnnotation(annotation)
-                    drawn.append(annotation)
+                    annotations.append((annotation, highlight.id))
                 }
             }
-            drawnCount = parent.model.highlights.count
+            drawn = parent.model.highlights
         }
 
         func go(to highlight: ReaderHighlight) {
@@ -191,32 +259,26 @@ struct PDFReaderView: NSViewRepresentable {
             }
         }
 
-        @objc func highlightRequested(_ note: Notification) {
-            guard note.object as? UUID == parent.model.id, let view, let selection = view.currentSelection,
+        func highlightSelection(card makeCard: Bool, note: String?) {
+            guard let view, let selection = view.currentSelection,
                   let text = selection.string?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
-                  let page = selection.pages.first else { return }
-            let makeCard = note.userInfo?["card"] as? Bool ?? false
+                  let page = selection.pages.first, let document = view.document else { return }
             // One rect per line, on the selection's first page.
             let rects = selection.selectionsByLine().compactMap { line -> CGRect? in
                 guard line.pages.first == page else { return nil }
                 return line.bounds(for: page)
             }
-            guard let document = view.document else { return }
-            let draft = ReaderHighlight(id: "", kind: .text, pageIndex: document.index(for: page), pageLabel: parent.model.label(of: page),
+            var draft = ReaderHighlight(id: "", kind: .text, pageIndex: document.index(for: page), pageLabel: parent.model.label(of: page),
                                         text: text, rects: rects.isEmpty ? [selection.bounds(for: page)] : rects)
+            if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft.note = note }
             let height = page.bounds(for: .mediaBox).height
             view.clearSelection()
+            parent.menu = nil
             Task { @MainActor in
                 guard let saved = await parent.model.add(draft, pageHeight: height) else { return }
                 drawHighlights()
                 if makeCard { parent.makeCard(saved, nil) }
             }
-        }
-
-        @objc func cardRequested(_ note: Notification) {
-            guard note.object as? UUID == parent.model.id, let id = note.userInfo?["id"] as? String,
-                  let highlight = parent.model.highlights.first(where: { $0.id == id }) else { return }
-            parent.makeCard(highlight, highlight.kind == .area ? image(of: highlight) : nil)
         }
 
         func addArea(page: PDFPage, rect: CGRect) {
@@ -241,14 +303,23 @@ struct PDFReaderView: NSViewRepresentable {
 }
 
 /// PDFView with a figure tool: in figure mode, dragging draws a box and reports it in page coordinates.
+/// Otherwise it reports clicks (to find a clicked highlight) and the end of a selection.
 final class ReaderPDFView: PDFView {
     var figureMode = false { didSet { if !figureMode { box?.removeFromSuperview(); box = nil } } }
     var onArea: ((PDFPage, CGRect) -> Void)?
+    var onMouseDown: ((NSPoint) -> Void)?
+    var onMouseUp: (() -> Void)?
     private var start: NSPoint?
     private var box: NSView?
 
     override func mouseDown(with event: NSEvent) {
-        guard figureMode else { return super.mouseDown(with: event) }
+        guard figureMode else {
+            onMouseDown?(convert(event.locationInWindow, from: nil))
+            super.mouseDown(with: event)
+            // If PDFView tracked the whole drag inside mouseDown, the button is already up.
+            if NSEvent.pressedMouseButtons & 1 == 0 { onMouseUp?() }
+            return
+        }
         start = convert(event.locationInWindow, from: nil)
     }
     override func mouseDragged(with event: NSEvent) {
@@ -264,7 +335,11 @@ final class ReaderPDFView: PDFView {
         box?.frame = frame
     }
     override func mouseUp(with event: NSEvent) {
-        guard figureMode, let start else { return super.mouseUp(with: event) }
+        guard figureMode, let start else {
+            super.mouseUp(with: event)
+            onMouseUp?()
+            return
+        }
         let end = convert(event.locationInWindow, from: nil)
         self.start = nil
         box?.removeFromSuperview(); box = nil

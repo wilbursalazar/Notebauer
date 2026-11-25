@@ -18,6 +18,11 @@ enum CardLinkNavigation {
         switch target {
         case .wiki(let raw):
             let value = String(raw.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)[0])
+            // [[Book.epub]] or [[Attachments/Lim.pdf]]: a PDF or book in the vault opens in the Reader.
+            if ReaderLinks.isReadable(value.split(separator: "#").first.map(String.init) ?? value), let folder {
+                if let file = readable(String(value.split(separator: "#").first ?? ""), folder: folder) { return .external(file) }
+                return .failure("The linked file was not found in your notes folder.")
+            }
             return note(value, folder: folder, currentFile: currentFile, relativeToCurrent: false)
         case .url(let raw):
             let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -43,6 +48,17 @@ enum CardLinkNavigation {
             }
             return note(path + (pieces.count == 2 ? "#" + fragment : ""), folder: folder, currentFile: currentFile, relativeToCurrent: true)
         }
+    }
+
+    /// A PDF or EPUB named in a [[link]]: by its path in the vault, else by its name anywhere in it.
+    private static func readable(_ name: String, folder: URL) -> URL? {
+        let root = folder.resolvingSymlinksInPath().standardizedFileURL
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, !trimmed.contains("\\"), !trimmed.hasPrefix("/") else { return nil }
+        let direct = root.appendingPathComponent(trimmed).standardizedFileURL
+        if VaultImport.isInside(direct, root), FileManager.default.fileExists(atPath: direct.path) { return direct }
+        let target = (trimmed as NSString).lastPathComponent.lowercased()
+        return VaultPDFs.list(in: root).first { ($0 as NSString).lastPathComponent.lowercased() == target }.map { root.appendingPathComponent($0) }
     }
 
     /// A relative link to a PDF or image inside the notes folder, resolved from the current card.

@@ -68,7 +68,7 @@ struct KasterMenuCommands: Commands {
             Divider()
             Button("Read from Zotero…") { actions?.readZotero?() }
                 .keyboardShortcut("r", modifiers: [.command, .option]).disabled(actions?.readZotero == nil)
-            Button("Open PDF in Reader…") { actions?.readPDF?() }
+            Button("Open PDF or EPUB in Reader…") { actions?.readPDF?() }
                 .disabled(actions?.readPDF == nil)
             Button("Link to Card…") { actions?.linkCard?() }.disabled(actions?.linkCard == nil)
         }

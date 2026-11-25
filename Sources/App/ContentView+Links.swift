@@ -33,7 +33,7 @@ extension ContentView {
                     // A link to a card that doesn't exist yet creates it (as a Quick card).
                     if case .wiki(let raw) = target, message == "The linked note was not found." { createCardFromLink(raw) }
                     else { linkError(message) }
-                case .external(let url) where url.isFileURL && url.pathExtension.lowercased() == "pdf":
+                case .external(let url) where url.isFileURL && ReaderLinks.isReadable(url.path):
                     openVaultReader(url)
                 case .external(let url):
                     if NSWorkspace.shared.open(url) { status = "Opened link." }
@@ -216,6 +216,8 @@ extension ContentView {
         let result = CardLinkNavigation.resolve(target, folder: folder, currentFile: source.url)
         switch result {
         case .failure(let message): linkError(message)
+        case .external(let url) where url.isFileURL && ReaderLinks.isReadable(url.path):
+            openVaultReader(url)
         case .external(let url):
             if !NSWorkspace.shared.open(url) { linkError("Could not open this link.") }
         case .current(let fragment):

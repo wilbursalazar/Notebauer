@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import PDFKit
+import UniformTypeIdentifiers
 
 extension ContentView {
     // MARK: Showing the Reader
@@ -11,19 +12,28 @@ extension ContentView {
             // The Reading workspace covers the window; keep the pane quiet underneath.
             Color.clear
         } else {
-            ReaderView(model: model, expanded: false, toggleExpanded: { readerExpanded = true }, close: closeReader,
+            readerScreen(model, expanded: false).background(paneBackground)
+        }
+    }
+
+    /// The PDF Reader or the book reader (EPUB), with the same actions.
+    @ViewBuilder func readerScreen(_ model: ReaderModel, expanded: Bool) -> some View {
+        let toggle = { readerExpanded = !expanded }
+        if model.source.isBook {
+            BookReaderView(model: model, expanded: expanded, toggleExpanded: toggle, close: closeReader,
+                           makeCard: { highlight, image in readerMakeCard(highlight, image: image, model: model) },
+                           openCard: openReaderCard, cards: library.snapshot.cards)
+        } else {
+            ReaderView(model: model, expanded: expanded, toggleExpanded: toggle, close: closeReader,
                        makeCard: { highlight, image in readerMakeCard(highlight, image: image, model: model) },
                        openCard: openReaderCard, cards: library.snapshot.cards)
-                .background(paneBackground)
         }
     }
 
     /// The Reading workspace: the PDF fills the writing area, with the cards made from it alongside.
     func readingWorkspace(_ model: ReaderModel) -> some View {
         HStack(spacing: 0) {
-            ReaderView(model: model, expanded: true, toggleExpanded: { readerExpanded = false }, close: closeReader,
-                       makeCard: { highlight, image in readerMakeCard(highlight, image: image, model: model) },
-                       openCard: openReaderCard, cards: library.snapshot.cards)
+            readerScreen(model, expanded: true)
             Divider()
             ReaderCardStrip(model: model, library: library, open: openReaderCard)
                 .frame(width: 260)
@@ -60,7 +70,7 @@ extension ContentView {
     func openZoteroReader(_ source: ZoteroSource, page: Int? = nil, highlight: String? = nil) {
         guard let root = vaultRoot else { status = "Choose a notes folder before reading."; return }
         guard let file = ZoteroPageOpener.localFile(for: source) else {
-            status = "Couldn't find this PDF in Zotero's storage folder."
+            status = "Couldn't find this PDF or EPUB in Zotero's storage folder."
             if let url = source.selectURL { NSWorkspace.shared.open(url) }
             return
         }
@@ -72,12 +82,14 @@ extension ContentView {
     /// A PDF in the vault. Asks for its author, title and year the first time.
     func openVaultReader(_ url: URL, page: Int? = nil, highlight: String? = nil) {
         guard let root = vaultRoot, let path = KasterVault.relativePath(of: url, in: root) else {
-            status = "Only PDFs inside your notes folder open in the Reader."; return
+            status = "Only PDFs and EPUBs inside your notes folder open in the Reader."; return
         }
         if let current = reader, current.source.pdf.standardizedFileURL == url.standardizedFileURL { show(current, page: page, highlight: highlight); return }
         var citation = ReaderVaultFile.read(root).pdfs[path]?.citation
         if citation == nil {
-            guard let entered = askCitation(for: url) else { return }
+            // A book suggests its own author, title and year.
+            let suggested = ReaderLinks.isBook(url.path) ? (try? EPUBBook.open(url))?.suggestedCitation : nil
+            guard let entered = askCitation(for: url, suggested: suggested) else { return }
             citation = entered
             var file = ReaderVaultFile.read(root)
             let previous = try? Data(contentsOf: ReaderVaultFile.url(root))
@@ -109,7 +121,7 @@ extension ContentView {
                     return
                 }
                 let pageNumber = target.page.flatMap { printed -> Int? in
-                    guard let file = ZoteroPageOpener.localFile(for: source), let document = PDFDocument(url: file) else { return printed }
+                    guard let file = ZoteroPageOpener.localFile(for: source), !ReaderLinks.isBook(file.path), let document = PDFDocument(url: file) else { return printed }
                     return ZoteroPageOpener.pageIndex(label: String(printed), in: document).map { $0 + 1 } ?? printed
                 }
                 openZoteroReader(source, page: pageNumber, highlight: target.highlight)
@@ -118,22 +130,23 @@ extension ContentView {
         }
     }
 
-    /// File ▸ Open PDF in Reader…: pick a PDF in the vault.
+    /// File ▸ Open in Reader…: pick a PDF or EPUB in the vault.
     func chooseVaultPDF() {
         guard let root = vaultRoot else { status = "Choose a notes folder first."; return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.pdf]
+        panel.allowedContentTypes = [.pdf] + [UTType(filenameExtension: "epub")].compactMap { $0 }
         panel.directoryURL = root.appendingPathComponent(VaultImport.attachmentsFolder)
-        panel.message = "Choose a PDF in your notes folder to read (drag one into the sidebar first to add it)."
+        panel.message = "Choose a PDF or EPUB in your notes folder to read (drag one into the sidebar first to add it)."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         openVaultReader(url)
     }
 
-    private func askCitation(for url: URL) -> ManualCitation? {
+    private func askCitation(for url: URL, suggested: ManualCitation? = nil) -> ManualCitation? {
         let alert = NSAlert()
         alert.messageText = "How should cards cite this PDF?"
         alert.informativeText = "Kaster keeps this with your vault and uses it for every card from \(url.lastPathComponent)."
-        let author = NSTextField(string: ""), title = NSTextField(string: url.deletingPathExtension().lastPathComponent), year = NSTextField(string: "")
+        let author = NSTextField(string: suggested?.author ?? ""), title = NSTextField(string: suggested?.title ?? url.deletingPathExtension().lastPathComponent),
+            year = NSTextField(string: suggested?.year ?? "")
         author.placeholderString = "Author (e.g. Ahrens)"; title.placeholderString = "Title"; year.placeholderString = "Year"
         let stack = NSStackView(views: [author, title, year])
         stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 6
@@ -202,6 +215,47 @@ extension ContentView {
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let id = field.stringValue.trimmingCharacters(in: .whitespaces)
         return id.isEmpty ? nil : id
+    }
+}
+
+extension ContentView {
+    // MARK: PDFs and books in the library
+
+    /// Inserts a link to a PDF or EPUB into the open card, at the cursor.
+    func linkReadableInCard(_ url: URL) {
+        guard let root = vaultRoot else { return }
+        guard cardMode == "markdown", fileURL != nil, besidePanes.focused == nil, !isExposition else {
+            status = "Open a card first, then insert the link."; return
+        }
+        editor.insert(VaultImport.link(to: url, from: fileURL, root: root))
+        status = "Linked \(url.lastPathComponent)."
+    }
+
+    /// Renames a PDF or EPUB; links in cards and its highlights follow.
+    func renameReadable(_ url: URL) {
+        guard let root = vaultRoot else { return }
+        let alert = NSAlert()
+        alert.messageText = "Rename “\(url.lastPathComponent)”"
+        alert.informativeText = "Links to it in your cards, and its highlights, follow the new name."
+        let field = NSTextField(string: url.deletingPathExtension().lastPathComponent)
+        field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard flushExistingDraft() else { return }
+        do {
+            let plan = try AttachmentRename.plan(url, to: field.stringValue, root: root, cards: library.snapshot.cards)
+            try cardChanges.changes.apply(plan.change)
+            reloadOpenCards(plan.cards)
+            if let current = reader, current.source.pdf.standardizedFileURL == url.resolvingSymlinksInPath().standardizedFileURL { closeReader() }
+            library.refresh(files: plan.cards, folder: root.path)
+            sidebarRefreshToken = UUID()
+            status = "Renamed to \(plan.destination.lastPathComponent)" + (plan.cards.isEmpty ? "." : "; updated links in \(plan.cards.count) card\(plan.cards.count == 1 ? "" : "s").")
+        } catch {
+            let failure = NSAlert(); failure.messageText = "Couldn't rename the file"; failure.informativeText = error.localizedDescription; failure.runModal()
+        }
     }
 }
 

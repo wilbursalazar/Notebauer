@@ -233,7 +233,7 @@ enum ZoteroPageOpener {
         guard let pdf = source.pdf else { return nil }
         let folder = ZoteroStyle.dataDirectory().appendingPathComponent("storage").appendingPathComponent(pdf)
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return files.first { $0.pathExtension.lowercased() == "pdf" }
+        return files.first { $0.pathExtension.lowercased() == "pdf" } ?? files.first { $0.pathExtension.lowercased() == "epub" }
     }
 }
 

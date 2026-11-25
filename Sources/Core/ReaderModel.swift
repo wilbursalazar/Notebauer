@@ -308,8 +308,8 @@ enum ReaderDrawing {
 // MARK: PDFs in the vault
 
 enum VaultPDFs {
-    /// Every PDF in the vault (including ones iCloud hasn't downloaded yet), as vault paths,
-    /// skipping hidden folders.
+    /// Every PDF and EPUB in the vault (including ones iCloud hasn't downloaded yet), as vault
+    /// paths, skipping hidden folders.
     static func list(in root: URL) -> [String] {
         let fm = FileManager.default
         guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants]) else { return [] }
@@ -322,7 +322,7 @@ enum VaultPDFs {
                 continue
             }
             if name.hasPrefix("."), name.hasSuffix(".icloud") { name = String(name.dropFirst().dropLast(".icloud".count)) }
-            guard name.lowercased().hasSuffix(".pdf") else { continue }
+            guard ReaderLinks.isReadable(name) else { continue }
             let folder = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
             guard folder.hasPrefix(base) else { continue }
             let relative = String(folder.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))

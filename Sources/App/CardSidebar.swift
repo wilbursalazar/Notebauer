@@ -76,8 +76,12 @@ struct CardSidebar: View {
     var onOpenRegister: (() -> Void)? = nil
     var onOpenBibliography: (() -> Void)? = nil
     var onAddToRegister: ((URL) -> Void)? = nil
-    /// Opens a PDF in the vault in the Reader.
+    /// Opens a PDF or EPUB in the vault in the Reader.
     var onOpenPDF: ((URL) -> Void)? = nil
+    /// Inserts a link to a PDF or EPUB into the open card.
+    var onLinkPDF: ((URL) -> Void)? = nil
+    /// Renames a PDF or EPUB (links follow).
+    var onRenamePDF: ((URL) -> Void)? = nil
     /// The list shown first (tests and snapshots).
     var initialSelection: SidebarSelection? = nil
     var showLibrary = true
@@ -161,8 +165,8 @@ struct CardSidebar: View {
                         navRow("Unprinted", systemImage: "printer", count: unprintedCards.count, target: .unprinted)
                             .help("Cards created or changed since your last print — keep the paper box in step")
                         if onOpenPDF != nil {
-                            navRow("PDFs", systemImage: "doc.richtext", count: vaultPDFs.paths.count, target: .pdfs)
-                                .help("The PDFs in your notes folder: click one to read, highlight and make cards")
+                            navRow("Books & PDFs", systemImage: "books.vertical", count: vaultPDFs.paths.count, target: .pdfs)
+                                .help("The PDFs and EPUBs in your notes folder: click one to read, highlight and make cards")
                         }
                         actionRow("Search", systemImage: "magnifyingglass", shortcut: "⌘F") { startSearch() }
                             .keyboardShortcut("f", modifiers: .command)
@@ -469,7 +473,7 @@ struct CardSidebar: View {
         case .recent: return "Recent"
         case .favorites: return "Favorites"
         case .unprinted: return "Unprinted"
-        case .pdfs: return "PDFs"
+        case .pdfs: return "Books & PDFs"
         case .theme(let theme): return "#" + theme
         case .tags(let names): return names.map { "#" + $0 }.joined(separator: " ")
         case .folder(let path): return (path as NSString).lastPathComponent
@@ -584,7 +588,7 @@ struct CardSidebar: View {
                     let pdfs = listedPDFs
                     if !pdfs.isEmpty {
                         if !cards.isEmpty {
-                            Text("PDFS").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.secondary)
+                            Text("BOOKS & PDFS").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 10 * scale).padding(.top, 12 * scale).padding(.bottom, 2 * scale)
                         }
                         ForEach(pdfs, id: \.self) { path in pdfRow(path) }
@@ -641,9 +645,10 @@ struct CardSidebar: View {
         let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(path)
         let count = vaultPDFs.highlights[path] ?? 0
         let place = (path as NSString).deletingLastPathComponent
+        let isBook = ReaderLinks.isBook(path)
         return Button { onOpenPDF?(url) } label: {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "doc.richtext").font(.system(size: 13 * scale)).foregroundStyle(accent.opacity(0.85)).padding(.top, 1)
+                Image(systemName: isBook ? "book.closed" : "doc.richtext").font(.system(size: 13 * scale)).foregroundStyle(accent.opacity(0.85)).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(((path as NSString).lastPathComponent as NSString).deletingPathExtension).font(.system(size: 13 * scale, weight: .medium)).lineLimit(2)
                     Text([place.isEmpty ? nil : place, count > 0 ? "\(count) highlight\(count == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: " · "))
@@ -655,9 +660,13 @@ struct CardSidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Open in the Reader")
+        .help("Open in the Reader. Drag onto a card to link it.")
+        .onDrag { NSItemProvider(object: url as NSURL) }
         .contextMenu {
             Button { onOpenPDF?(url) } label: { Label("Open in Reader", systemImage: "book") }
+            if let onLinkPDF { Button { onLinkPDF(url) } label: { Label("Insert Link in Card", systemImage: "link") } }
+            if let onRenamePDF { Button { onRenamePDF(url) } label: { Label("Rename…", systemImage: "pencil") } }
+            Divider()
             Button { onReveal(url) } label: { Label("Show in Finder", systemImage: "folder") }
         }
     }
@@ -671,7 +680,7 @@ struct CardSidebar: View {
         case .recent: return "clock"
         case .favorites: return "star"
         case .unprinted: return "printer"
-        case .pdfs: return "doc.richtext"
+        case .pdfs: return "books.vertical"
         case .theme: return "tag"
         case .tags: return "number"
         case .folder: return "folder"
@@ -684,7 +693,7 @@ struct CardSidebar: View {
         case .favorites: return "Right-click a card and choose Add to Favorites."
         case .recent: return "Cards you open appear here."
         case .unprinted: return "Every card has been printed since it last changed."
-        case .pdfs: return "No PDFs in your notes folder yet. Drag one from Finder onto the sidebar to add it."
+        case .pdfs: return "No PDFs or EPUBs in your notes folder yet. Drag one from Finder onto the sidebar to add it."
         default: return "No Markdown cards here yet."
         }
     }

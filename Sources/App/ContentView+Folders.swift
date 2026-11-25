@@ -233,11 +233,14 @@ extension ContentView {
         guard VaultImport.isInside(destination, root) else { status = "Notes can only be moved into your notes folder."; return false }
         // Cards already in the vault (dragged from the sidebar onto the text) are linked, not moved.
         let vaultCards = linkNotes ? urls.filter { VaultImport.isInside($0, root) && $0.pathExtension.lowercased() == "md" } : []
-        let plan = VaultImport.plan(urls, into: destination, root: root)
-        guard !plan.items.isEmpty || !vaultCards.isEmpty else { status = plan.message.isEmpty ? "Nothing to move in." : plan.message; return false }
+        // PDFs and books already in the vault (dragged from the library onto the text) are linked too.
+        let vaultReadables = linkNotes ? urls.filter { VaultImport.isInside($0, root) && ReaderLinks.isReadable($0.path) } : []
+        let plan = VaultImport.plan(urls.filter { !vaultReadables.contains($0) }, into: destination, root: root)
+        guard !plan.items.isEmpty || !vaultCards.isEmpty || !vaultReadables.isEmpty else { status = plan.message.isEmpty ? "Nothing to move in." : plan.message; return false }
         if plan.items.isEmpty {
-            insertDropLinks(vaultCards.map { "[[\($0.deletingPathExtension().lastPathComponent)]]" }, at: location)
-            status = vaultCards.count == 1 ? "Note link inserted." : "\(vaultCards.count) note links inserted."
+            insertDropLinks(vaultReadables.map { VaultImport.link(to: $0, from: fileURL, root: root) } + vaultCards.map { "[[\($0.deletingPathExtension().lastPathComponent)]]" }, at: location)
+            let count = vaultCards.count + vaultReadables.count
+            status = count == 1 ? "Link inserted." : "\(count) links inserted."
             return true
         }
         do {
