@@ -37,6 +37,7 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) KASTER_IPAD"
         OTHER_LDFLAGS: "$(inherited) -lc++"
         CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: JYWCN7XCS7   # Wilbur's Personal Team (free Apple ID)
         DEAD_CODE_STRIPPING: YES
     postBuildScripts:
       - name: Bundle Typst packages
