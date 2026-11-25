@@ -18,7 +18,7 @@ struct VaultSnapshots {
 
     static var defaultBase: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+            ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Application Support")
         return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Kaster", isDirectory: true)
             .appendingPathComponent("Snapshots", isDirectory: true)
     }

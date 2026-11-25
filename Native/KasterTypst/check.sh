@@ -3,7 +3,7 @@
 # exactly as the bundled typst program. Build output lives on the external drive.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-BUILD="${KASTER_BUILD:-/Volumes/Extreme SSD/Kaster Build}"
+BUILD="${KASTER_BUILD:-/Volumes/Extreme SSD/99. Kaster Build}"
 LIB="$BUILD/typst-target/aarch64-apple-darwin/release"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/kaster-typst-check.XXXXXX")"; trap 'rm -rf "$WORK"' EXIT
 FLAGS=(-target arm64-apple-macos13.0 -module-cache-path "$WORK/cache" -I "$ROOT/Native/KasterTypst/include")

@@ -169,7 +169,7 @@ struct ZoteroStyle: Identifiable, Hashable {
     static let preferred = ["chicago-shortened-notes-bibliography", "chicago-notes-bibliography"]
 
     static func dataDirectory() -> URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         let profiles = home.appendingPathComponent("Library/Application Support/Zotero/Profiles")
         if let profile = try? FileManager.default.contentsOfDirectory(at: profiles, includingPropertiesForKeys: nil).first,
            let prefs = try? String(contentsOf: profile.appendingPathComponent("prefs.js"), encoding: .utf8),

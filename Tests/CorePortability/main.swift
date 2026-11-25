@@ -8,7 +8,7 @@ import Foundation
 let macOnly = ["NSFont", "NSColor", "NSImage", "NSBitmapImageRep", "NSFontManager", "NSWorkspace", "NSPasteboard",
                "NSApplication", "NSScreen", "NSView", "NSWindow", "NSAlert", "NSEvent", "NSCursor", "NSPrintOperation",
                "QuartzFilter", "FSEventStream", "Process()", "posix_spawn", "import AppKit", "import Cocoa", "import Quartz",
-               "import CoreServices", ".boldFontMask", ".italicFontMask"]
+               "import CoreServices", ".boldFontMask", ".italicFontMask", "homeDirectoryForCurrentUser"]
 let macBlock = ["#if os(macOS)", "#if canImport(AppKit)", "#if canImport(Quartz)"]
 var problems: [String] = []
 let folder = URL(fileURLWithPath: "Sources/Core")
