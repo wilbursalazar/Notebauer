@@ -104,9 +104,15 @@ extension ContentView {
             Divider()
             WorkspaceSplitView(arrangement: .editorLeft,
                                editorOnly: !showsReferences || (!expositionBoardOpen && besidePanes.groups.isEmpty)) {
+                // Bear-like long-form writing: the column widens with the text size, so lines keep
+                // the chosen length (Settings ▸ Workspaces ▸ Exposition).
+                let width = (ExpositionStyle.Width(rawValue: expositionWidth) ?? .medium).points
                 MarkdownEditor(text: Binding(get: { manuscript.text }, set: manuscript.edit), editor: manuscriptEditor,
-                               onFollowLink: followManuscriptLink, textScale: 1.15, onZotero: { showZotero = true })
-                    .frame(maxWidth: 710 * chromeScale).frame(maxWidth: .infinity, maxHeight: .infinity)
+                               onFollowLink: followManuscriptLink, textScale: EditorTextScale.clamped(expositionTextScale),
+                               typography: ExpositionStyle.typography(face: expositionFace, spacing: expositionSpacing),
+                               onZotero: { showZotero = true })
+                    .frame(maxWidth: (width + 56) * EditorTextScale.clamped(expositionTextScale) * chromeScale)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(paneBackground)
                     .background(PaneClickArea { _ in besidePanes.focus(nil) })
             } preview: { expositionReferencePane }

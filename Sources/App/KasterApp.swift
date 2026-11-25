@@ -87,15 +87,21 @@ struct CardifyApp: App {
 
 /// View menu shortcuts for the main writing workspace.
 struct EditorTextSizeCommands: Commands {
-    @AppStorage(EditorTextScale.key) private var editorScale = 1.0
+    @AppStorage(EditorTextScale.key) private var interfaceScale = 1.0
+    @AppStorage(ExpositionStyle.textScaleKey) private var expositionScale = 1.0
+    @FocusedValue(\.kasterActions) private var actions
+    /// In Exposition, ⌘+ / ⌘− size only the writing; elsewhere they zoom the whole interface.
+    private var scale: Binding<Double> {
+        actions?.textScaleKey == ExpositionStyle.textScaleKey ? $expositionScale : $interfaceScale
+    }
     var body: some Commands {
         CommandGroup(after: .toolbar) {
-            Button("Zoom In") { editorScale = EditorTextScale.bigger(editorScale) }
-                .keyboardShortcut("=", modifiers: .command).disabled(editorScale >= EditorTextScale.steps.last!)
-            Button("Zoom Out") { editorScale = EditorTextScale.smaller(editorScale) }
-                .keyboardShortcut("-", modifiers: .command).disabled(editorScale <= EditorTextScale.steps.first!)
-            Button("Actual Size") { editorScale = 1 }
-                .keyboardShortcut("0", modifiers: .command).disabled(editorScale == 1)
+            Button("Zoom In") { scale.wrappedValue = EditorTextScale.bigger(scale.wrappedValue) }
+                .keyboardShortcut("=", modifiers: .command).disabled(scale.wrappedValue >= EditorTextScale.steps.last!)
+            Button("Zoom Out") { scale.wrappedValue = EditorTextScale.smaller(scale.wrappedValue) }
+                .keyboardShortcut("-", modifiers: .command).disabled(scale.wrappedValue <= EditorTextScale.steps.first!)
+            Button("Actual Size") { scale.wrappedValue = 1 }
+                .keyboardShortcut("0", modifiers: .command).disabled(scale.wrappedValue == 1)
         }
     }
 }

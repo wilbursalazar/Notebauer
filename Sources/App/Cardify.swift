@@ -102,6 +102,11 @@ struct ContentView: View {
     @AppStorage("showNotesSidebar") var showNotesSidebar = true      // the card list
     @AppStorage("kasterShowLibraryPane") var showLibraryPane = true  // smart lists, tags, folders
     @StateObject var editor = EditorState()
+    @AppStorage("kasterShowFormatRow") var showFormatRow = true
+    @AppStorage(ExpositionStyle.faceKey) var expositionFace = EditorTypography.Face.sans.rawValue
+    @AppStorage(ExpositionStyle.widthKey) var expositionWidth = ExpositionStyle.Width.medium.rawValue
+    @AppStorage(ExpositionStyle.spacingKey) var expositionSpacing = ExpositionStyle.Spacing.comfortable.rawValue
+    @AppStorage(ExpositionStyle.textScaleKey) var expositionTextScale = 1.0
     @StateObject var manuscript = Exposition()
     @StateObject var manuscriptEditor = EditorState()
     @State var isExposition = false
@@ -791,7 +796,7 @@ struct ContentView: View {
         let writing = cardMode == "markdown" && !showDebate
         let zettel = showsCardControls && ribbonWritable && ribbonMode == .zettel
         if isExposition {
-            return KasterActions(newCard: newManuscript, newItemTitle: "New Manuscript", quickOpen: { showQuickOpen = true },
+            return KasterActions(newCard: newManuscript, newItemTitle: "New Manuscript", textScaleKey: ExpositionStyle.textScaleKey, quickOpen: { showQuickOpen = true },
                                 print: printCards, savePDF: savePDFBesideCard, openTree: { showTree = true },
                                 openBoards: showExpositionBoard, continueCard: nil, branchCard: nil,
                                 citeZotero: { showZotero = true }, linkCard: { showNotes = true },

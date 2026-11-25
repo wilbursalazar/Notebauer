@@ -8,6 +8,8 @@ import Carbon.HIToolbox
 struct KasterActions {
     var newCard: () -> Void
     var newItemTitle = "New Card"
+    /// Where ⌘+ / ⌘− store the text size (nil = the whole interface's zoom).
+    var textScaleKey: String? = nil
     var quickOpen: () -> Void
     var print: () -> Void
     var savePDF: () -> Void

@@ -23,7 +23,8 @@ extension ContentView {
 
     var sharedRibbon: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if cardMode == "markdown" || focusedSideCard != nil {
+            // The formatting row can be hidden: the selection toolbar and shortcuts do the same.
+            if (cardMode == "markdown" || focusedSideCard != nil) && showFormatRow {
                 KasterFormatBar(editor: ribbonEditor, mode: $editorMode, onLinkNote: { showNotes = true }, onZotero: { showZotero = true })
                 Divider()
             }

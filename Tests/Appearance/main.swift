@@ -2,16 +2,17 @@
 import AppKit
 import SwiftUI
 
-// The lineup: System, Kaster's three light and three dark themes, then ten Pigments themes.
-precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Dark Mint", "Slate", "Midnight",
-    "Corinth", "Cossack", "Aizome", "Terracotta", "Lapis", "Madder", "Ink & Gold", "Graphite", "Deep Teal", "Umber Sky"])
+// The lineup: System, four light themes and four dark ones (Pencil and Inkwell are Bear-inspired).
+precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Dark Mint", "Slate", "Midnight", "Pencil", "Inkwell"])
 precondition(AppearancePreference.allLight.allSatisfy { $0.palette?.scheme == .light })
 precondition(AppearancePreference.allDark.allSatisfy { $0.palette?.scheme == .dark })
 precondition(Set(AppearancePreference.allLight + AppearancePreference.allDark + [.system]) == Set(AppearancePreference.allCases))
-precondition(AppearancePreference.allLight.count + AppearancePreference.allDark.count == 16)
+precondition(AppearancePreference.lightThemes.last == .pencil && AppearancePreference.darkThemes.last == .inkwell)
 // Midnight is unchanged.
 precondition(AppearancePreference.midnight.palette.map { AppearancePreference.hex(of: NSColor($0.background)) == "#0A0A0E" && AppearancePreference.hex(of: $0.nsAccent) == "#BEA8FF" } == true)
-precondition(AppearancePreference.resolved("ink-gold") == .inkGold && AppearancePreference.resolved("umber-sky").title == "Umber Sky")
+// The retired Pigments themes map to the new pair, so no saved choice breaks.
+for name in ["corinth", "cossack", "aizome", "terracotta", "lapis", "madder"] { precondition(AppearancePreference.resolved(name) == .pencil) }
+for name in ["ink-gold", "graphite", "deep-teal", "umber-sky"] { precondition(AppearancePreference.resolved(name) == .inkwell) }
 precondition(AppearancePreference.allCases.allSatisfy { !$0.summary.isEmpty })
 
 // Retired and unknown names map forward, so no one's saved choice breaks.

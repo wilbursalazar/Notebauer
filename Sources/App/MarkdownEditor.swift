@@ -187,6 +187,8 @@ final class LinkCompletionTextView: NSTextView {
     var kasterLive = false
     var kasterStyledText = ""
     var kasterScale: CGFloat = 1
+    /// How type is set: Kaster's card look, or Exposition's long-form rhythm.
+    var typography = EditorTypography.card
     private var originalFrontmatterAttributes: [(NSRange, [NSAttributedString.Key: Any])] = []
 
     static func frontmatterRange(in text: String) -> NSRange? { frontmatterInfo(in: text)?.range }
@@ -978,6 +980,7 @@ struct MarkdownEditor: View {
     let onFollowLink: (CardLinkTarget) -> Void
     var live: Bool = true
     var textScale: CGFloat = 1
+    var typography: EditorTypography = .card
     var onZotero: (() -> Void)? = nil
     /// Called right after each edit, before SwiftUI redraws, so the preview can start at once.
     var onEdit: (() -> Void)? = nil
@@ -1008,7 +1011,7 @@ struct MarkdownEditor: View {
                 }.padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
             }
-            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale * interfaceScale, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit)
+            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale * interfaceScale, typography: typography, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit)
                 .overlay(alignment: .topLeading) {
                     GeometryReader { geometry in
                         if let anchor = selectionToolbar.anchor {
@@ -1103,6 +1106,7 @@ private struct MarkdownTextView: NSViewRepresentable {
     let hideFrontmatter: Bool
     let live: Bool
     var scale: CGFloat = 1
+    var typography: EditorTypography = .card
     /// Theme and accent: restyles the text when either changes.
     var theme = ""
     var windowAccent: Color?
@@ -1146,7 +1150,7 @@ private struct MarkdownTextView: NSViewRepresentable {
         if view.string != text { selectionToolbar.clear(); view.replaceEditorText(text); completion.close() }
         view.setFrontmatterHidden(hideFrontmatter)
         if live != context.coordinator.styledLive || view.string != context.coordinator.observedText || hideFrontmatter != context.coordinator.styledHidden
-            || windowAccent != context.coordinator.styledAccent || scale != context.coordinator.styledScale || theme != context.coordinator.styledTheme || view.titleTable.generation != titleTable.generation {
+            || windowAccent != context.coordinator.styledAccent || scale != context.coordinator.styledScale || typography != context.coordinator.styledTypography || theme != context.coordinator.styledTheme || view.titleTable.generation != titleTable.generation {
             context.coordinator.styledHidden = hideFrontmatter
             context.coordinator.restyle(view, live: live)
         }
@@ -1178,6 +1182,7 @@ private struct MarkdownTextView: NSViewRepresentable {
         var styledHidden: Bool?
         var styledAccent: Color?
         var styledScale: CGFloat?
+        var styledTypography: EditorTypography?
         var styledTheme: String?
         init(_ parent: MarkdownTextView) { self.parent = parent }
         func restyle(_ view: LinkCompletionTextView, live: Bool) {
@@ -1198,8 +1203,10 @@ private struct MarkdownTextView: NSViewRepresentable {
             view.titleTable = parent.titleTable
             view.textContainerInset = NSSize(width: 28 * parent.scale, height: 22 * parent.scale)
             view.kasterScale = parent.scale
+            view.typography = parent.typography
             view.applyKasterStyle(live: live)
             styledLive = live; observedText = view.string; styledScale = parent.scale; styledTheme = parent.theme
+            styledTypography = parent.typography
             if let anchor { restoreReadingAnchor(anchor, in: view) }
         }
         /// The first visible character and how far down the visible area its line sat (0…1 of its height).
@@ -1278,7 +1285,7 @@ extension LinkCompletionTextView {
     static let liveBodyFont = NSFont.systemFont(ofSize: 15)
     static let sourceFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     // The writing surface chooses its base type size independently of printed output.
-    private var bodyFont: NSFont { NSFont.systemFont(ofSize: 15 * kasterScale) }
+    private var bodyFont: NSFont { typography.font(typography.bodySize * kasterScale) }
     private var codeFont: NSFont { NSFont.monospacedSystemFont(ofSize: 13 * kasterScale, weight: .regular) }
     private func mono(_ size: CGFloat) -> NSFont { NSFont.monospacedSystemFont(ofSize: size * kasterScale, weight: .regular) }
     private static let hiddenFont = NSFont.systemFont(ofSize: 0.01)
@@ -1287,11 +1294,19 @@ extension LinkCompletionTextView {
     private static var themePalette: KasterPalette? { AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") }
     /// Markdown symbols, links, tags and footnotes: the custom accent, else the theme's, else Kaster purple.
     private static var purple: NSColor { AppearancePreference.customAccentNSColor() ?? themePalette?.nsAccent ?? defaultPurple }
+    /// ==Highlights==: a soft pastel by day, a muted amber by night.
+    private static let highlight = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(red: 0.40, green: 0.32, blue: 0.18, alpha: 0.85) : NSColor(red: 0.99, green: 0.95, blue: 0.58, alpha: 0.75) }
     /// Body text: the theme's ink, else the system text color.
     private static var ink: NSColor { themePalette?.nsText ?? .textColor }
 
     private func baseParagraph(live: Bool) -> NSParagraphStyle {
         let style = NSMutableParagraphStyle()
+        if live, let lineHeight = typography.lineHeight {
+            style.lineHeightMultiple = lineHeight
+            style.paragraphSpacing = typography.bodySize * kasterScale * typography.paragraphSpacing
+            return style
+        }
         style.lineSpacing = live ? 4 : 3
         style.paragraphSpacing = live ? 2 : 0
         return style
@@ -1313,7 +1328,9 @@ extension LinkCompletionTextView {
     private func applyMarker(_ marker: (range: NSRange, font: NSFont), visible: Bool, to storage: NSTextStorage) {
         guard NSMaxRange(marker.range) <= storage.length else { return }
         if visible {
-            storage.addAttributes([.font: marker.font, .foregroundColor: NSColor.tertiaryLabelColor], range: marker.range)
+            // Exposition draws the symbols on the cursor's line as a whisper, so the words lead.
+            let color = typography.quietSymbols ? Self.ink.withAlphaComponent(0.28) : NSColor.tertiaryLabelColor
+            storage.addAttributes([.font: marker.font, .foregroundColor: color], range: marker.range)
         } else {
             storage.addAttributes([.font: Self.hiddenFont, .foregroundColor: NSColor.clear], range: marker.range)
         }
@@ -1415,13 +1432,22 @@ extension LinkCompletionTextView {
         // Kaster's own markers (<!-- cardify:debate=aff -->) stay out of sight unless the cursor is on them.
         each("^<!-- cardify:[^\\n]*?-->[ \\t]*\\n?") { marker($0.range, fontFrom: $0.range.location) }
         // Headings: the whole line, symbols included, uses the heading's size.
-        let sizes: [CGFloat] = [26, 21, 18, 16, 15, 15]
+        let sizes = typography.headingSizes
+        let gentle = typography.headingScale != nil
         each("^(#{1,6}) +(.*)$") { match in
             let level = match.range(at: 1).length
+            let size = sizes[level - 1] * kasterScale
             let paragraph = NSMutableParagraphStyle()
-            paragraph.paragraphSpacingBefore = level == 1 ? 2 : 6
-            paragraph.paragraphSpacing = 2
-            set([.font: NSFont.systemFont(ofSize: sizes[level - 1] * kasterScale, weight: level == 1 ? .bold : .semibold), .paragraphStyle: paragraph], match.range)
+            if gentle {
+                // Room above a heading and a little below, so sections breathe.
+                paragraph.lineHeightMultiple = 1.3
+                paragraph.paragraphSpacingBefore = size * 0.3
+                paragraph.paragraphSpacing = size * 0.12
+            } else {
+                paragraph.paragraphSpacingBefore = level == 1 ? 2 : 6
+                paragraph.paragraphSpacing = 2
+            }
+            set([.font: typography.font(size, weight: level == 1 && !gentle ? .bold : .semibold), .paragraphStyle: paragraph], match.range)
             marker(NSRange(location: match.range(at: 1).location, length: match.range(at: 2).location - match.range(at: 1).location), fontFrom: match.range(at: 2).location)
         }
         func inline(_ pattern: String, marker size: Int, trait: NSFontTraitMask?, extra: [NSAttributedString.Key: Any] = [:]) {
@@ -1443,7 +1469,7 @@ extension LinkCompletionTextView {
         inline("(?<![*\\w])\\*(?=[^*\\s])([^*\\n]+?)(?<=\\S)\\*(?![*\\w])", marker: 1, trait: .italicFontMask)
         inline("(?<![_\\w])_(?=[^_\\s])([^_\\n]+?)(?<=\\S)_(?![_\\w])", marker: 1, trait: .italicFontMask)
         inline("~~(?=\\S)(.+?)(?<=\\S)~~", marker: 2, trait: nil, extra: [.strikethroughStyle: NSUnderlineStyle.single.rawValue])
-        inline("==(?=\\S)([^=\\n]+?)(?<=\\S)==", marker: 2, trait: nil, extra: [.backgroundColor: NSColor.systemYellow.withAlphaComponent(0.3)])
+        inline("==(?=\\S)([^=\\n]+?)(?<=\\S)==", marker: 2, trait: nil, extra: [.backgroundColor: Self.highlight])
         inline("<u>(.+?)</u>", marker: 3, trait: nil, extra: [.underlineStyle: NSUnderlineStyle.single.rawValue])
         // <sup>, <sub> and <sc>: raised, lowered or small capitals, with the tags out of sight.
         for (tag, offset) in [("sup", 5.0), ("sub", -3.0), ("sc", 0.0)] {

@@ -63,5 +63,31 @@ MainActor.assumeIsolated {
     let many = (0..<12).map { EditorTab(url: URL(fileURLWithPath: "/v/Card \($0).md"), title: "Card number \($0)") }
     _ = render(EditorTabBar(tabs: many, currentID: many[5].id, focused: true, onSelect: { _ in }, onClose: { _ in }, onNew: {}, onBeside: { _ in }, onInspector: {}),
                size: CGSize(width: 520, height: 34), name: "tabs-crowded", dark: false)
+    // Exposition's typography (Bear-like rhythm) in Pencil and Inkwell, sans and serif.
+    let sample = """
+    # The slip box as a partner
+
+    Luhmann treated each card as a partner in conversation. A note is not stored; it is **placed**, beside the notes it answers, so that ==every new thought meets an old one==.
+
+    ## Why it works
+
+    The box surprises its owner. Links such as [[Writing is thinking]] turn a pile into a web, and the web *talks back*.
+
+    > Without writing, one cannot think in a sophisticated, connected way.
+
+    - Capture the thought in your own words
+    - Connect it to an existing card
+    """
+    for (theme, face, dark) in [("pencil", "sans", false), ("inkwell", "serif", true)] {
+        UserDefaults.standard.set(theme, forKey: "cardifyAppearance")
+        let palette = AppearancePreference.palette(for: theme)!
+        let view = MarkdownEditor(text: .constant(sample), editor: EditorState(), onFollowLink: { _ in },
+                                  typography: ExpositionStyle.typography(face: face, spacing: "comfortable"))
+            .frame(width: 736).frame(maxWidth: .infinity)
+            .background(AppearancePreference.backdrop(for: theme))
+            .environment(\.colorScheme, palette.scheme)
+        _ = render(view, size: CGSize(width: 900, height: 640), name: "exposition-\(theme)-\(face)", dark: dark)
+    }
+    UserDefaults.standard.removeObject(forKey: "cardifyAppearance")
     print("Pane row and tab bar render at wide, narrow (spines) and single widths")
 }

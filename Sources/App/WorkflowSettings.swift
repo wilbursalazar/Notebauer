@@ -22,6 +22,7 @@ struct WorkflowSettings: View {
     @AppStorage("kasterTypesetEngine") private var typesetEngine = TypesetEngine.typst.rawValue
     @AppStorage("kasterThemes") private var themesEnabled = false
     @AppStorage("kasterLinkNumbers") private var linkNumbersOn = true
+    @AppStorage("kasterShowFormatRow") private var showFormatRow = true
     @AppStorage("kasterThemeCorner") private var themeCorner = "left"
     @AppStorage("kasterArtifactFolder.habits") private var habitsFolder = ""
     @AppStorage("kasterArtifactFolder.todos") private var todosFolder = ""
@@ -44,6 +45,7 @@ struct WorkflowSettings: View {
                 general.tabItem { Label("General", systemImage: "gearshape") }
                 cards.tabItem { Label("Cards", systemImage: "rectangle.stack") }
                 Form {
+                    Section("Exposition") { ExpositionSettings() }
                     AccentColorSetting("Habit accent", workspace: "habits")
                     AccentColorSetting("To Do accent", workspace: "todos")
                     AccentColorSetting("Debate accent", workspace: "debate")
@@ -131,6 +133,12 @@ struct WorkflowSettings: View {
                     Text("Last used").tag("")
                     ForEach(KasterMode.creatable) { mode in Text(mode.title).tag(mode.rawValue) }
                 }
+            }
+            Section {
+                Toggle("Show formatting row above the editor", isOn: $showFormatRow)
+            } header: { Text("Editor") } footer: {
+                Text("Bold, headings, links and the rest are also in the selection toolbar and keyboard shortcuts. Card type, Continue/Branch and sources stay either way.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section {
                 SelectionToolbarSettings()
