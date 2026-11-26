@@ -119,7 +119,7 @@ private struct ExpositionStackFaces: View {
             ForEach(cards) { card in
                 VStack(alignment: .leading, spacing: 4) {
                     BoardCardFace(card: card, images: images, settings: settings, scale: scale)
-                        .overlay(Rectangle().strokeBorder(Color.secondary.opacity(0.25)))
+                        .overlay(Rectangle().strokeBorder(Color(nsColor: NSColor.separatorColor)))
                         .onTapGesture(count: 2) { open(card) }
                     HStack {
                         Button("Open") { open(card) }

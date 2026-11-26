@@ -165,7 +165,7 @@ extension ContentView {
                                 if !section.stacks.isEmpty { Image(systemName: "folder").font(.caption) }
                             }.padding(.vertical, 5).padding(.leading, CGFloat(section.level - 1) * 10 + 6)
                                 .padding(.trailing, 5)
-                                .background(manuscript.activeSection == section ? Color.accentColor.opacity(0.14) : Color.clear)
+                                .background(manuscript.activeSection == section ? Color(nsColor: NSColor.controlAccentColor.withAlphaComponent(0.14)) : Color.clear)
                         }.buttonStyle(.plain)
                         .contextMenu {
                             Button("Attach Folder…") { manuscript.selectSection(at: section.heading.location); attachExpositionFolder() }
