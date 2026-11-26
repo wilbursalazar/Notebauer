@@ -43,6 +43,7 @@ struct CardSidebar: View {
     @State private var branchCache = DerivedCache<[String: Int]>()
     @State private var folderCache = DerivedCache<[String]>()
     @State private var pdfCache = DerivedCache<(paths: [String], highlights: [String: Int])>()
+    @State private var rowCache = DerivedCache<(ids: [String], cards: [String: LibraryCard])>()
     @State private var tagsExpanded = false
     let currentURL: URL?
     let openURLs: [URL]
@@ -580,44 +581,28 @@ struct CardSidebar: View {
             if !store.message.isEmpty && !folder.isEmpty {
                 Text(store.message).font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(12)
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if currentURL == nil { draftRow }
-                    let cards = listedCards
-                    ForEach(cards) { card in noteRow(card) }
-                        // Cards that move (reordered, moved in or out) glide to their new place.
-                        .animation(KasterMotion.list, value: store.generation)
-                    let pdfs = listedPDFs
-                    if selection == .pdfs, !searching, let onAddPDF {
-                        Button(action: onAddPDF) {
-                            Label("Add PDF or EPUB…", systemImage: "plus.circle").font(.system(size: 12 * scale, weight: .medium))
-                                .padding(.horizontal, 10 * scale).padding(.vertical, 7 * scale)
-                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).foregroundStyle(accent)
-                        .help("Copy PDFs or EPUBs from anywhere (Desktop, Apple Books, Calibre) into Attachments; the originals stay put")
-                    }
-                    if !pdfs.isEmpty {
-                        if !cards.isEmpty {
-                            Text("BOOKS & PDFS").font(.system(size: 10 * scale, weight: .semibold)).foregroundStyle(.secondary)
-                                .padding(.horizontal, 10 * scale).padding(.top, 12 * scale).padding(.bottom, 2 * scale)
-                        }
-                        ForEach(pdfs, id: \.self) { path in pdfRow(path) }
-                    }
-                    if cards.isEmpty && pdfs.isEmpty && !store.loading && !folder.isEmpty {
-                        Text(emptyMessage).font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(10)
-                    }
+            if selection == .pdfs, !searching, let onAddPDF {
+                Button(action: onAddPDF) {
+                    Label("Add PDF or EPUB…", systemImage: "plus.circle").font(.system(size: 12 * scale, weight: .medium))
+                        .padding(.horizontal, 16 * scale).padding(.vertical, 7 * scale)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
-                .padding(6)
-                .frame(maxWidth: .infinity, minHeight: 200, alignment: .topLeading)
-                .contentShape(Rectangle())
-                // Notes from Finder dropped on the list go into the folder it shows (or the top level).
-                .onDrop(of: [.fileURL], isTargeted: nil) { providers in dropItems(providers, into: selectedFolderPath ?? "", movingVaultItems: false) }
-                .contextMenu {
-                    Button { onNewCardIn(selectedFolderPath ?? "") } label: { Label("New Card Here", systemImage: "square.and.pencil") }
-                    Button { onNewFolder(selectedFolderPath ?? "") } label: { Label("New Folder Here", systemImage: "folder.badge.plus") }
-                }
+                .buttonStyle(.plain).foregroundStyle(accent)
+                .help("Copy PDFs or EPUBs from anywhere (Desktop, Apple Books, Calibre) into Attachments; the originals stay put")
             }
+            // The list itself is native (AppKit), as in Bear: smooth scrolling and selection with
+            // thousands of cards.
+            let rows = listRows
+            NativeNoteList(ids: rows.ids, version: listVersion, row: { rowModel(rows.ids[$0]) },
+                           currentID: currentURL == nil ? "draft" : currentPath, printSelection: selectedPaths, scale: scale,
+                           onActivate: activateRow, onPrintSelection: { selectedPaths = $0 },
+                           menu: menuEntries, onDrop: dropOnList)
+                .overlay {
+                    if rows.ids.isEmpty && !store.loading && !folder.isEmpty {
+                        Text(emptyMessage).font(.system(size: 11 * scale)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .padding(20).frame(maxHeight: .infinity, alignment: .top).allowsHitTesting(false)
+                    }
+                }
             if !selectedPaths.isEmpty {
                 Divider()
                 HStack(spacing: 8) {
@@ -680,6 +665,128 @@ struct CardSidebar: View {
             Divider()
             Button { onReveal(url) } label: { Label("Show in Finder", systemImage: "folder") }
         }
+    }
+
+    // MARK: The native list's rows
+
+    /// The list's row identities (cards, then PDFs), and a lookup for the cards.
+    private var listRows: (ids: [String], cards: [String: LibraryCard]) {
+        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(currentURL == nil)|\(folder)"
+        return rowCache.value(for: key) {
+            let cards = listedCards
+            var ids: [String] = currentURL == nil ? ["draft"] : []
+            ids += cards.map(\.path)
+            let pdfs = listedPDFs
+            if !pdfs.isEmpty {
+                if !cards.isEmpty { ids.append("header:Books & PDFs") }
+                ids += pdfs.map { "pdf:" + $0 }
+            }
+            return (ids, Dictionary(cards.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a }))
+        }
+    }
+
+    /// Changes when something shown in a row may have changed (the open card's title as you type,
+    /// favourites, dates), so only rows on screen are drawn again.
+    private var listVersion: String {
+        "\(store.generation)|\(draftTitle)|\(draftID ?? "")|\(favorites)|\(currentPath ?? "-")|\(appearance)|\(scale)"
+    }
+
+    private func rowModel(_ id: String) -> NoteRow {
+        if id == "draft" {
+            return NoteRow(kind: .draft, title: draftTitle, preview: "", meta: draftID.map { "\($0) · Draft" } ?? "Unsaved draft", symbol: "square.and.pencil")
+        }
+        if id.hasPrefix("header:") { return NoteRow(kind: .header, title: String(id.dropFirst(7))) }
+        if id.hasPrefix("pdf:") {
+            let path = String(id.dropFirst(4))
+            let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(path)
+            let count = vaultPDFs.highlights[path] ?? 0
+            let place = (path as NSString).deletingLastPathComponent
+            return NoteRow(kind: .pdf, title: ((path as NSString).lastPathComponent as NSString).deletingPathExtension,
+                           meta: [place.isEmpty ? nil : place, count > 0 ? "\(count) highlight\(count == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: " · "),
+                           symbol: ReaderLinks.isBook(path) ? "book.closed" : "doc.richtext", url: url)
+        }
+        guard let card = listRows.cards[id] else { return NoteRow(kind: .card, title: (id as NSString).lastPathComponent) }
+        let current = isCurrent(card)
+        return NoteRow(kind: .card, title: current ? draftTitle : card.title, preview: NotePreview.text(card.content),
+                       meta: subtitle(for: card), symbol: cardType(card)?.systemImage, favorite: isFavorite(card), url: card.url)
+    }
+
+    private func activateRow(_ id: String) {
+        if id.hasPrefix("pdf:") {
+            onOpenPDF?(URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(String(id.dropFirst(4))))
+        } else if let card = listRows.cards[id] {
+            open(card)
+        }
+    }
+
+    /// Dropping on a card places a dragged card just before it (manual order), and files from
+    /// Finder land in that card's folder; at the end of the list, files go into the folder shown.
+    private func dropOnList(_ urls: [URL], target: String?) -> Bool {
+        guard !folder.isEmpty else { return false }
+        let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let outside = urls.filter { !VaultImport.isInside($0, root) }
+        if let target, let card = listRows.cards[target] {
+            if let dragged = urls.first(where: { VaultImport.isInside($0, root) }) { reorder(dragged, before: card) }
+            if !outside.isEmpty { onImport(outside, card.url.deletingLastPathComponent()) }
+            return true
+        }
+        guard !outside.isEmpty, let destination = folderURL(selectedFolderPath ?? "") else { return false }
+        onImport(outside, destination)
+        return true
+    }
+
+    /// The right-click menu for a row (or the list's empty space).
+    private func menuEntries(_ id: String?) -> [MenuEntry] {
+        let here = selectedFolderPath ?? ""
+        guard let id, id != "draft", !id.hasPrefix("header:") else {
+            return [.item("New Card Here", "square.and.pencil") { onNewCardIn(here) },
+                    .item("New Folder Here", "folder.badge.plus") { onNewFolder(here) }]
+        }
+        if id.hasPrefix("pdf:") {
+            let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(String(id.dropFirst(4)))
+            var entries: [MenuEntry] = [.item("Open in Reader", "book") { onOpenPDF?(url) }]
+            if let onLinkPDF { entries.append(.item("Insert Link in Card", "link") { onLinkPDF(url) }) }
+            if let onRenamePDF { entries.append(.item("Rename…", "pencil") { onRenamePDF(url) }) }
+            entries += [.separator, .item("Show in Finder", "folder") { onReveal(url) }]
+            return entries
+        }
+        guard let card = listRows.cards[id] else { return [] }
+        let current = isCurrent(card), selected = selectedPaths.contains(card.path)
+        let inFolder = (card.path as NSString).deletingLastPathComponent
+        var moves: [MenuEntry] = [.item("Notes Folder (top level)", nil) { if let root = folderURL("") { onMove(card.url, root) } }]
+        moves += sortedFolders.map { path in .item(path, nil, enabled: inFolder != path) { if let url = folderURL(path) { onMove(card.url, url) } } }
+        var entries: [MenuEntry] = [
+            .item("Open", "doc.text", enabled: !current) { open(card) },
+            .item("New Card Here", "square.and.pencil") { onNewCardIn(inFolder) },
+            .item("New Folder Here", "folder.badge.plus") { onNewFolder(inFolder) },
+            .submenu("Move to", "folder", moves),
+            .separator,
+            .item("Open Beside Current Card", "rectangle.split.2x1") { perform(onOpenParallel, for: card) },
+            .separator,
+            .item("Print Card", "printer") { onPrint([card.url], "") },
+        ]
+        if let onAddToRegister { entries.append(.item("Add to Index…", "character.book.closed") { onAddToRegister(card.url) }) }
+        if let cardID = card.cardID {
+            entries.append(.item("Print Card and Its Branch (\(branchSizes[cardID.lowercased()] ?? 1))", "arrow.triangle.branch") {
+                onPrint(KasterSequence.branch(of: card, in: store.snapshot.cards).map(\.url), "in the \(cardID) branch")
+            })
+        }
+        if selectedPaths.count > 1 && selected {
+            entries.append(.item("Print \(selectedPaths.count) Selected Cards", "printer.dotmatrix") { onPrint(selectedCards.map(\.url), "selected") })
+        }
+        let favorite = isFavorite(card)
+        entries += [
+            .separator,
+            .item(favorite ? "Remove from Favorites" : "Add to Favorites", favorite ? "star.slash" : "star") { favorites = KasterPathList.toggle(card.url, in: favorites) },
+            .separator,
+            .item("Show in Finder", "folder") { perform(onReveal, for: card) },
+            .item("Copy Path", "doc.on.doc") { perform(onCopyPath, for: card) },
+            .separator,
+            .item("Duplicate", "plus.square.on.square") { perform(onDuplicate, for: card) },
+            .item("Rename File…", "pencil", enabled: !(isOpen(card) && !current)) { perform(onRename, for: card) },
+            .item("Move to Trash", "trash", enabled: !(isOpen(card) && !current)) { perform(onTrash, for: card) },
+        ]
+        return entries
     }
 
     // Selected cards print in the order they appear in the list.
