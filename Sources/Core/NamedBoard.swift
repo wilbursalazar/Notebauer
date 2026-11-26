@@ -29,6 +29,8 @@ struct NamedBoard: Codable, Identifiable, Equatable {
     var snap = false
     var piles: [BoardPile] = []
     var sourceFolder: String?
+    /// Set for a manuscript's board (Exposition): the manuscript's vault path; its piles are the sections.
+    var manuscript: String?
 
     /// Membership follows the Library folder, while every surviving pin keeps its order, position and pile.
     mutating func syncFolder(with index: LibraryIndex, keepMissing: (BoardPin) -> Bool = { _ in false }) {
@@ -125,6 +127,7 @@ extension NamedBoard {
         snap = try fields.decode(Bool.self, forKey: .snap)
         sourceFolder = try fields.decodeIfPresent(String.self, forKey: .sourceFolder)
         piles = try fields.decodeIfPresent([BoardPile].self, forKey: .piles) ?? []
+        manuscript = try fields.decodeIfPresent(String.self, forKey: .manuscript)
     }
 }
 

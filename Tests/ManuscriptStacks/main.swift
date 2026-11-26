@@ -1,0 +1,85 @@
+@testable import KasterCore
+import Foundation
+
+// Exposition's outline and stacks: # and ## headings (not in code or metadata) are the outline;
+// each manuscript has a board with one pile per section; piles follow their headings through
+// renames; Insert brings a card's writing with renumbered footnotes; Cite adds its source.
+let manuscript = """
+---
+title: Draft
+---
+# Introduction
+
+Why this matters.
+
+# 1. Foundations
+
+## Historical evidence
+
+Text.
+
+```
+# not a heading (code)
+```
+
+## Argument
+
+# Conclusion
+"""
+let sections = ManuscriptOutline.sections(in: manuscript)
+precondition(sections.map(\.title) == ["Introduction", "1. Foundations", "Historical evidence", "Argument", "Conclusion"], "\(sections.map(\.title))")
+precondition(sections.map(\.level) == [1, 1, 2, 2, 1])
+let inEvidence = (manuscript as NSString).range(of: "Text.").location
+precondition(ManuscriptOutline.section(at: inEvidence, in: sections)?.title == "Historical evidence")
+precondition(ManuscriptOutline.section(at: 0, in: sections)?.title == "Introduction", "before the first heading: the first section")
+precondition(ManuscriptOutline.sections(in: "# Notes\n\n# Notes\n").map(\.key) == ["Notes", "Notes (2)"], "repeated titles stay apart")
+
+// The manuscript's board: one pile per section, made once.
+var boards: [NamedBoard] = [NamedBoard(name: "Other board")]
+let first = ManuscriptBoards.sync(&boards, manuscript: "Workspaces/Exposition/Draft.md", title: "Draft", sections: sections)
+precondition(boards.count == 2 && boards[1].manuscript == "Workspaces/Exposition/Draft.md" && boards[1].name == "Exposition · Draft")
+precondition(boards[1].piles.map(\.title) == sections.map(\.key) && first.piles.count == 5)
+let again = ManuscriptBoards.sync(&boards, manuscript: "Workspaces/Exposition/Draft.md", title: "Draft", sections: sections)
+precondition(again.board == first.board && again.piles == first.piles && boards.count == 2, "synced again: nothing new")
+
+// Attach cards to a section's pile; once each.
+func card(_ path: String, _ content: String) -> LibraryCard { LibraryCard(url: URL(fileURLWithPath: "/v/\(path).md"), path: path, title: path, cardID: nil, content: content) }
+let evidencePile = first.piles["Historical evidence"]!
+let testimony = card("Zettel/21-1-Primary testimony", "---\nuid: abc\n---\n# Primary testimony\n\n> Eusebius saw the image.[^1]\n\nIt was early.[^2]\n\n[^1]: Eusebius, *History*, 7.18.\n[^2]: Second note.\n")
+precondition(ManuscriptBoards.attach(testimony, to: evidencePile, in: &boards[1]))
+precondition(!ManuscriptBoards.attach(testimony, to: evidencePile, in: &boards[1]), "already in the stack")
+precondition(boards[1].members(of: evidencePile).map(\.uid) == ["abc"])
+
+// Renaming a heading keeps its pile (and cards); a removed heading's pile stays on the board.
+let renamed = manuscript.replacingOccurrences(of: "## Historical evidence", with: "## Early testimony")
+let afterRename = ManuscriptBoards.sync(&boards, manuscript: "Workspaces/Exposition/Draft.md", title: "Draft", sections: ManuscriptOutline.sections(in: renamed))
+precondition(afterRename.piles["Early testimony"] == evidencePile, "the pile follows its renamed heading")
+precondition(boards[1].members(of: evidencePile).count == 1 && boards[1].piles.count == 5)
+let withNew = renamed.replacingOccurrences(of: "# Conclusion", with: "## Objections\n\n# Conclusion")
+let afterNew = ManuscriptBoards.sync(&boards, manuscript: "Workspaces/Exposition/Draft.md", title: "Draft", sections: ManuscriptOutline.sections(in: withNew))
+precondition(boards[1].piles.count == 6 && afterNew.piles["Objections"] != nil && afterNew.piles["Conclusion"] == first.piles["Conclusion"], "a new section gets a new pile; others keep theirs")
+ManuscriptBoards.detach(testimony.path, from: evidencePile, in: &boards[1])
+precondition(boards[1].members(of: evidencePile).isEmpty)
+
+// Insert: the card's writing (no metadata, title or definitions), footnotes renumbered after the manuscript's.
+let draft = "# Historical evidence\n\nThe record begins early.[^1]\n\n[^1]: Earlier source.\n"
+let at = (draft as NSString).range(of: "early.[^1]").location + 6
+let inserted = ManuscriptInsertion.inserting(card: testimony.content, into: draft, at: (draft as NSString).range(of: "[^1]\n\n[^1]:").location + 4)
+precondition(inserted.text.contains("> Eusebius saw the image.[^2]\n\nIt was early.[^3]"), inserted.text)
+precondition(inserted.text.hasSuffix("[^1]: Earlier source.\n[^2]: Eusebius, *History*, 7.18.\n[^3]: Second note.\n"), inserted.text)
+precondition(!inserted.text.contains("uid: abc") && !inserted.text.contains("# Primary testimony"), "no metadata or title")
+_ = at
+
+// Cite: a footnote carrying the card's source; a card without one is linked instead.
+let cited = ManuscriptInsertion.citing(card: testimony.content, path: testimony.path, into: draft, at: 23)
+precondition(cited.text.contains("[^2]") && cited.text.hasSuffix("[^2]: Eusebius, *History*, 7.18.\n"), cited.text)
+let plain = ManuscriptInsertion.citing(card: "# An idea\n\nNo sources.\n", path: "Zettel/3-An idea", into: draft, at: 23)
+precondition(plain.text.hasSuffix("[^2]: [[Zettel/3-An idea]]\n"), plain.text)
+// The edits rebuild the same text from the original (what the editor applies as one undo).
+func apply(_ edits: [(range: NSRange, replacement: String)], to text: String) -> String {
+    edits.sorted { $0.range.location > $1.range.location }.reduce(text) { ($0 as NSString).replacingCharacters(in: $1.range, with: $1.replacement) }
+}
+precondition(apply(inserted.edits, to: draft) == inserted.text && apply(cited.edits, to: draft) == cited.text)
+let atEnd = ManuscriptInsertion.citing(card: testimony.content, path: testimony.path, into: draft, at: (draft as NSString).length)
+precondition(apply(atEnd.edits, to: draft) == atEnd.text)
+print("Manuscript stacks: outline (# and ##, not code or metadata), one pile per section following renames, attach/detach, Insert renumbers footnotes, Cite adds the source")

@@ -222,6 +222,24 @@ final class LinkCompletionTextView: NSTextView {
     }
     func invalidateStyleEdits() { styleEditsValid = false; pendingStyleEdit = nil }
 
+    // MARK: A centred writing column (Exposition)
+
+    /// Text column width in points; nil = the text fills the view (cards). The view itself spans
+    /// the whole pane (scroll anywhere, scroller at the edge), and the text sits centred in it.
+    var columnWidth: CGFloat? { didSet { if columnWidth != oldValue { updateColumnInset() } } }
+    var baseInset = NSSize(width: 28, height: 22)
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        updateColumnInset()
+    }
+
+    func updateColumnInset() {
+        var inset = baseInset
+        if let columnWidth { inset.width = max(baseInset.width, floor((bounds.width - columnWidth) / 2)) }
+        if textContainerInset != inset { textContainerInset = inset }
+    }
+
     // MARK: Bear's cursor
 
     /// Bear's cursor: 2 pt wide and as tall as the text it sits in, not the line's spacing.
@@ -1209,6 +1227,8 @@ struct MarkdownEditor: View {
     var onEdit: (() -> Void)? = nil
     /// Typewriter mode (Settings ▸ Cards ▸ Editor): the line being typed stays centred.
     @AppStorage("kasterTypewriter") private var typewriter = false
+    /// A centred text column of this width (Exposition); nil = full width.
+    var columnWidth: CGFloat? = nil
     @StateObject private var completion = LinkCompletionState()
     @StateObject private var selectionToolbar = SelectionToolbarState()
     @AppStorage("hideEditorFrontmatter") private var hideFrontmatter = true
@@ -1236,7 +1256,7 @@ struct MarkdownEditor: View {
                 }.padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
             }
-            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale * interfaceScale, typography: typography, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit, typewriter: typewriter)
+            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale * interfaceScale, typography: typography, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit, typewriter: typewriter, columnWidth: columnWidth)
                 .overlay(alignment: .topLeading) {
                     GeometryReader { geometry in
                         if let anchor = selectionToolbar.anchor {
@@ -1340,6 +1360,8 @@ private struct MarkdownTextView: NSViewRepresentable {
     var onEdit: (() -> Void)? = nil
     /// Typewriter mode: the line being typed stays centred.
     var typewriter = false
+    /// A centred text column of this width (Exposition); nil = full width.
+    var columnWidth: CGFloat? = nil
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -1381,6 +1403,7 @@ private struct MarkdownTextView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let view = scroll.documentView as? LinkCompletionTextView else { return }
+        if view.columnWidth != columnWidth { view.columnWidth = columnWidth }
         if view.typewriter != typewriter {
             view.typewriter = typewriter
             context.coordinator.updateInsets()
@@ -1441,7 +1464,9 @@ private struct MarkdownTextView: NSViewRepresentable {
             styledAccent = parent.windowAccent
             view.workspaceInk = styledAccent.map { NSColor($0) }
             view.titleTable = parent.titleTable
-            view.textContainerInset = NSSize(width: 28 * parent.scale, height: 22 * parent.scale)
+            view.baseInset = NSSize(width: 28 * parent.scale, height: 22 * parent.scale)
+            view.columnWidth = parent.columnWidth
+            view.updateColumnInset()
             view.kasterScale = parent.scale
             view.typography = parent.typography
             view.applyKasterStyle(live: live)

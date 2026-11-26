@@ -117,6 +117,15 @@ struct ContentView: View {
     @State var showsReferences = false
     @State var expositionBoardOpen = false
     @State var expositionBoardSelected = false
+    /// Exposition's outline and section stacks.
+    @StateObject var expositionStacks = ExpositionStacks()
+    @State var expositionCaret = 0
+    @State var attachingStack = false
+    @State var outlineCache = OutlineCache()
+    @AppStorage("kasterExpositionOutline") var showOutline = true
+    @AppStorage("kasterExpositionStack") var showStack = true
+    /// The right pane: the section's stack, the manuscript's board, or cards opened beside.
+    @State var expositionRightTab = "stack"
     @StateObject var library = LibraryStore()
     /// Held, not observed: new previews update only the views inside TypesetObserving, so a
     /// preview arriving on every keystroke doesn't rebuild the whole window.

@@ -153,6 +153,21 @@ enum KasterFrontmatter {
 
     /// Every top-level `key: value` in the header, read once (same rules as `value`).
     /// Only the header is split into lines, so long cards cost no more than short ones.
+    /// The metadata block at the top ("---" … "---" and its line end), if any.
+    static func range(in text: String) -> NSRange? {
+        let ns = text as NSString
+        guard ns.hasPrefix("---\n") || ns.hasPrefix("---\r\n") else { return nil }
+        var location = ns.lineRange(for: NSRange(location: 0, length: 0)).length
+        while location < ns.length {
+            let line = ns.lineRange(for: NSRange(location: location, length: 0))
+            if ns.substring(with: line).trimmingCharacters(in: .whitespacesAndNewlines) == "---" {
+                return NSRange(location: 0, length: NSMaxRange(line))
+            }
+            location = NSMaxRange(line)
+        }
+        return nil
+    }
+
     static func fields(in text: String) -> [String: String] {
         var body = Substring(text)
         if body.hasPrefix("\u{feff}") { body = body.dropFirst() }
