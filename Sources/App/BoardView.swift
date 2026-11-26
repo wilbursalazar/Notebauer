@@ -24,7 +24,7 @@ struct BoardView: View {
     /// Card drawings: kept, refreshed when typing pauses, or with Refresh (⌘R). See BoardImages.
     @StateObject private var images = BoardImages()
 
-    private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Pile"; var id: Self { self } }
+    private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Stack"; var id: Self { self } }
     private var inPane: Bool { embedded || expand != nil }
     private var board: NamedBoard? { shown.first { $0.id == selection } }
     /// Every board except folder boards whose folder no longer exists.
@@ -43,7 +43,7 @@ struct BoardView: View {
                     Button("Delete Board…", role: .destructive) { deleting = board }.disabled(board == nil)
                     if let board {
                         Divider()
-                        Button("New Pile…") { prompt(.pile) }
+                        Button("New Stack…") { prompt(.pile) }
                         Toggle("Snap to grid", isOn: Binding(get: { board.snap }, set: { value in update { $0.snap = value } }))
                         Button("Commit Reading Order…") { committing = true }.disabled(!board.freeform || board.pins.isEmpty)
                     }
@@ -101,14 +101,14 @@ struct BoardView: View {
         .sheet(item: $naming) { kind in
             VStack(alignment: .leading) {
                 Text(kind.rawValue).font(.headline)
-                TextField(kind == .board ? "Board name" : "Pile title", text: $name)
+                TextField(kind == .board ? "Board name" : "Stack title", text: $name)
                 HStack { Button("Cancel") { naming = nil }; Spacer()
                     Button("Create") { create(kind) }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }.padding().frame(width: 300)
         }
         .alert(item: $deleting) { target in
-            Alert(title: Text("Delete “\(target.name)”?"), message: Text("This removes the board and its piles. The cards stay in your library."),
+            Alert(title: Text("Delete “\(target.name)”?"), message: Text("This removes the board and its stacks. The cards stay in your library."),
                   primaryButton: .destructive(Text("Delete Board")) {
                       if save(boards.filter { $0.id != target.id }) { selection = shown.first?.id }
                   }, secondaryButton: .cancel())
@@ -116,7 +116,7 @@ struct BoardView: View {
         .sheet(isPresented: $committing) {
             VStack(alignment: .leading) {
                 Text("Commit reading order").font(.headline)
-                Text("Rows read left to right, from top to bottom. Cards in a pile stay together.")
+                Text("Rows read left to right, from top to bottom. Cards in a stack stay together.")
                 List(Array((board?.readingOrder ?? []).enumerated()), id: \.element.id) { item in
                     Text("\(item.offset + 1).  \(item.element.card(in: library.index)?.title ?? item.element.path)")
                 }
@@ -178,13 +178,13 @@ struct BoardView: View {
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { select(pin.id) })
         .contextMenu {
-            Button("New Pile with This Card…") { selectedPin = pin.id; prompt(.pile) }
+            Button("New Stack with This Card…") { selectedPin = pin.id; prompt(.pile) }
             if !b.piles.isEmpty {
-                Menu("Move to Pile") {
+                Menu("Move to Stack") {
                     ForEach(b.piles) { pile in Button(pile.title) { update { $0.put(pin.id, in: pile.id); $0.freeform = true } } }
                 }
             }
-            if pin.pileID != nil { Button("Take Out of Pile") { update { $0.put(pin.id, in: nil) } } }
+            if pin.pileID != nil { Button("Take Out of Stack") { update { $0.put(pin.id, in: nil) } } }
             if b.sourceFolder == nil { Button("Remove from Board") { update { $0.pins.removeAll { $0.id == pin.id } } } }
         }
     }
@@ -227,7 +227,7 @@ struct BoardView: View {
                     Button { select(members[(i + 1) % members.count].id) } label: { Image(systemName: "chevron.right") }.disabled(members.count < 2)
                 }
             }.padding(6).background(.regularMaterial)
-            .contextMenu { Button("Unstack Pile") { update { $0.unstack(pile.id) } } }
+            .contextMenu { Button("Unstack") { update { $0.unstack(pile.id) } } }
             if let top { face(top, on: b).id(top.id) }
             else { Text("Drop cards here").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 68 * scale) }
         }.frame(width: 360 * scale).background(.thinMaterial)

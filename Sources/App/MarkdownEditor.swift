@@ -52,6 +52,8 @@ struct LinkCompletionContext: Equatable {
 
 final class EditorState: ObservableObject {
     weak var view: NSTextView?
+    /// Optional caret callback for Exposition’s contextual research.
+    var onSelectionChange: ((Int) -> Void)?
     /// Files dropped on the text (from Finder or the sidebar) and the character index where they
     /// landed. True when handled; nil leaves file drops to nobody (no file paths typed in).
     var dropFiles: (([URL], Int) -> Bool)?
@@ -1263,7 +1265,11 @@ private struct MarkdownTextView: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
             (view as? LinkCompletionTextView)?.updateMarkerVisibility()
-            DispatchQueue.main.async { [weak self, weak view] in if let view { self?.parent.completion.refresh(in: view); self?.updateToolbar(view) } }
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let view else { return }
+                self.parent.editor.onSelectionChange?(view.selectedRange().location)
+                self.parent.completion.refresh(in: view); self.updateToolbar(view)
+            }
         }
         func textDidBeginEditing(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }

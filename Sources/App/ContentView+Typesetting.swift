@@ -149,7 +149,7 @@ extension ContentView {
     /// The PDF that prints or exports: typeset for cards, the artifact's own renderer otherwise.
     /// If typesetting fails, offer the basic renderer so printing is never blocked.
     func outputPDF() -> Data? {
-        guard let source = isExposition ? manuscript.text : typesetSource else { return activePDF }
+        guard let source = isExposition ? manuscript.publicationText : typesetSource else { return activePDF }
         let document = isExposition || (previewStyle == PreviewStyle.document.rawValue && (cardMode == "markdown" || activeLinkedTab != nil))
         let paper = NSPrintInfo.shared.paperSize
         let paperSize = CGSize(width: min(paper.width, paper.height), height: max(paper.width, paper.height))
