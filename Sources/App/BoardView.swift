@@ -94,6 +94,8 @@ struct BoardView: View {
             }
         }.padding(inPane ? 6 : 14)
         .frame(minWidth: inPane ? nil : 500, maxWidth: .infinity, minHeight: inPane ? nil : 340, maxHeight: .infinity)
+        // A folder dragged in (from the sidebar or Finder) becomes a stack of its cards; cards join the board.
+        .dropDestination(for: URL.self) { urls, _ in dropFiles(urls) }
         .background(BoardZoomKeys(embedded: inPane, change: adjustZoom))
         .onAppear {
             library.watch(folder: root.path)
@@ -435,6 +437,38 @@ struct BoardView: View {
             error = ""
         } catch { self.error = error.localizedDescription }
     }
+    /// Folders become stacks of their cards on this board (or a new board named after the folder
+    /// when none is open, or this one shows a folder by itself); card files are added to the board.
+    private func dropFiles(_ urls: [URL]) -> Bool {
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
+        var next = boards
+        var target = board.flatMap { $0.sourceFolder == nil ? $0.id : nil }
+        var stacked: [String] = [], added = 0
+        for url in urls {
+            let file = url.resolvingSymlinksInPath().standardizedFileURL
+            guard let path = KasterVault.relativePath(of: file, in: base) else { continue }
+            var directory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: file.path, isDirectory: &directory) else { continue }
+            if directory.boolValue {
+                target = BoardStacks.folderStack(path, cards: library.snapshot.cards, onto: target, in: &next)
+                stacked.append(path.isEmpty ? "Notes" : (path as NSString).lastPathComponent)
+            } else if let card = library.index.cards.first(where: { $0.path == path }) {
+                if target == nil { next.append(NamedBoard(name: "Board")); target = next.last?.id }
+                guard let i = next.firstIndex(where: { $0.id == target }),
+                      !next[i].pins.contains(where: { $0.card(in: library.index)?.path == card.path }) else { continue }
+                let pin = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: nextPosition(next[i]))
+                next[i].pins.append(pin); next[i].raise(pin.id); added += 1
+            }
+        }
+        guard (!stacked.isEmpty || added > 0), save(next) else { return false }
+        if selection != target { selection = target }
+        var parts: [String] = []
+        if !stacked.isEmpty { parts.append("Stacked \(stacked.map { "“\($0)”" }.joined(separator: ", "))") }
+        if added > 0 { parts.append("added \(added) card\(added == 1 ? "" : "s")") }
+        notice = parts.joined(separator: "; ") + "."
+        return true
+    }
+
     @discardableResult private func update(_ change: (inout NamedBoard) -> Void) -> Bool {
         guard let i = boards.firstIndex(where: { $0.id == selection }) else { return false }
         var copy = boards; change(&copy[i]); return save(copy)

@@ -106,7 +106,7 @@ MainActor.assumeIsolated {
                                   refreshToken: UUID(), onOpen: { _ in true }, onOpenParallel: { _ in }, onReveal: { _ in }, onDuplicate: { _ in },
                                   onRename: { _ in }, onTrash: { _ in }, onCopyPath: { _ in }, onMove: { _, _ in }, onNew: {}, onChooseFolder: {},
                                   onSettings: {}, onPrint: { _, _ in }, lastPrint: Date(), onNewFolder: { _ in }, onRenameFolder: { _ in },
-                                  onNewCardIn: { _ in }, onNewFolderInFinder: { _ in }, onReorder: { _ in }, onOpenFolderBoard: { _ in }, onOpenBoards: {},
+                                  onNewCardIn: { _ in }, onNewFolderInFinder: { _ in }, onReorder: { _ in }, onOpenFolderBoard: { _ in }, onOpenBoards: { _ in },
                                   onOpenPDF: { opened = $0 }, initialSelection: selection)
             .frame(width: 560, height: 520)
         let sideHost = NSHostingView(rootView: sidebar)

@@ -100,6 +100,51 @@ extension ContentView {
         }
     }
 
+    /// Diagnostics only: `KASTER_CLICK_PROBE=/path/card.md` opens that card, clicks on words through
+    /// the app's real event route and prints where the cursor landed, then quits.
+    func runClickProbeIfRequested() {
+        guard let path = ProcessInfo.processInfo.environment["KASTER_CLICK_PROBE"] else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        Task { @MainActor in
+            let waitStart = Date()
+            while library.loading && Date().timeIntervalSince(waitStart) < 30 { try? await Task.sleep(nanoseconds: 50_000_000) }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            _ = loadFile(URL(fileURLWithPath: path))
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            let activeWait = Date()
+            while !NSApp.isActive && Date().timeIntervalSince(activeWait) < 15 { try? await Task.sleep(nanoseconds: 100_000_000) }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            func log(_ s: String) { FileHandle.standardError.write(("CLICKPROBE " + s + "\n").data(using: .utf8)!) }
+            guard let view = editor.view as? LinkCompletionTextView, let window = view.window, let manager = view.layoutManager, let container = view.textContainer else { log("no editor"); NSApp.terminate(nil); return }
+            log("active \(NSApp.isActive) key \(window.isKeyWindow) responder \(String(describing: window.firstResponder.map { type(of: $0) }))")
+            let words = (ProcessInfo.processInfo.environment["KASTER_CLICK_WORDS"] ?? "principalities|all creation|depth|love of God|After the quote|Romans").split(separator: "|").map(String.init)
+            for word in words {
+                let ns = view.string as NSString
+                let found = ns.range(of: word)
+                guard found.location != NSNotFound else { log("\(word): not in text"); continue }
+                let index = found.location + min(3, found.length - 1)
+                view.scrollRangeToVisible(NSRange(location: index, length: 0))
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                let glyph = manager.glyphIndexForCharacter(at: index)
+                let rect = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+                let inWindow = view.convert(NSPoint(x: rect.minX + 1, y: rect.midY), to: nil)
+                let hit = window.contentView?.superview?.hitTest(inWindow)
+                let before = view.selectedRange()
+                let time = ProcessInfo.processInfo.systemUptime
+                let down = NSEvent.mouseEvent(with: .leftMouseDown, location: inWindow, modifierFlags: [], timestamp: time, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                let up = NSEvent.mouseEvent(with: .leftMouseUp, location: inWindow, modifierFlags: [], timestamp: time + 0.08, windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0)!
+                NSApp.postEvent(up, atStart: false)
+                // An app in the background ignores clicks; then hand the click to the view under it.
+                if NSApp.isActive { NSApp.sendEvent(down) } else { hit?.mouseDown(with: down) }
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                let after = view.selectedRange()
+                let caret = view.caretRect() ?? .zero
+                log("\(word): wanted \(index) before \(before.location) got \(after.location)\(abs(after.location - index) > 2 ? "  ✗ MISSED" : "  ✓") hit \(hit.map { String(describing: type(of: $0)) } ?? "nil") caretFont \(view.visibleFontAtCursor().pointSize) caretHeight \(caret.height)")
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
     /// Typing benchmark: opens each card in turn and times the open and its first preview.
     @MainActor func benchmarkOpening(_ list: String) async -> [String] {
         var lines: [String] = []

@@ -73,7 +73,8 @@ struct CardSidebar: View {
     let onNewFolderInFinder: (String) -> Void
     let onReorder: ([URL]) -> Void
     let onOpenFolderBoard: (String) -> Void
-    let onOpenBoards: () -> Void
+    /// Opens the boards, showing the given board when there is one.
+    let onOpenBoards: (UUID?) -> Void
     var onOpenRegister: (() -> Void)? = nil
     var onOpenBibliography: (() -> Void)? = nil
     var onAddToRegister: ((URL) -> Void)? = nil
@@ -251,7 +252,7 @@ struct CardSidebar: View {
         case "nav:unprinted": show(.unprinted)
         case "nav:pdfs": show(.pdfs)
         case "action:search": startSearch()
-        case "action:boards": onOpenBoards()
+        case "action:boards": onOpenBoards(nil)
         case "action:index": onOpenRegister?()
         case "action:bibliography": onOpenBibliography?()
         case "action:moreTags": withAnimation(KasterMotion.fold) { tagsExpanded.toggle() }
@@ -326,9 +327,9 @@ struct CardSidebar: View {
         do {
             let previous = try BoardFiles.read(url)
             var next = previous
-            BoardStacks.folderStack(path, cards: store.snapshot.cards, onto: board, in: &next)
+            let made = BoardStacks.folderStack(path, cards: store.snapshot.cards, onto: board, in: &next)
             try BoardFiles.save(next, replacing: previous, at: url)
-            onOpenBoards()
+            onOpenBoards(made)
         } catch {
             store.message = "Couldn't make the stack: \(error.localizedDescription)"
         }

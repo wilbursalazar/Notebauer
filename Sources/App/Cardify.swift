@@ -365,7 +365,7 @@ struct ContentView: View {
                                 lastPrint: Date(timeIntervalSince1970: lastPrintTime),
                                 onNewFolder: createFolder, onRenameFolder: renameFolder,
                                 onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
-                                onOpenFolderBoard: openFolderBoard, onOpenBoards: { inspectorWithPanes = true; inspectorTab = InspectorTab.board.rawValue }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
+                                onOpenFolderBoard: openFolderBoard, onOpenBoards: { openBoards($0) }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
                                 onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() }, onFolderChange: { sidebarFolder = $0 },
                                 showLibrary: showLibraryPane, showList: showNotesSidebar)
                 }
@@ -621,6 +621,7 @@ struct ContentView: View {
             if let data = habitDraft.data(using: .utf8), let saved = try? JSONDecoder().decode(HabitTracker.self, from: data) { tracker = saved }
             if let data = todoDraft.data(using: .utf8), let saved = try? JSONDecoder().decode(TodoList.self, from: data) { todo = saved }
             runTypingBenchmarkIfRequested()
+            runClickProbeIfRequested()
             if let data = outlineDraft.data(using: .utf8), let saved = try? JSONDecoder().decode(OutlineDocument.self, from: data) { outline = saved }
         }
         .onChange(of: text) { _ in if cardMode == "markdown" { scheduleAutosave() } }
@@ -736,6 +737,15 @@ struct ContentView: View {
         .sheet(isPresented: $panels.bibliography) {
             BibliographyView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) }, onPrint: printBibliography)
         }
+    }
+
+    /// The sidebar's Boards: in Exposition, the research pane's board; otherwise the Boards window
+    /// (the preview pane may be hidden, showing a reader, or set aside for side-by-side cards).
+    func openBoards(_ board: UUID? = nil) {
+        if let board { boardID = board }
+        if isExposition { showExpositionBoard(); if let board { boardID = board }; return }
+        if boardID == nil, let root = vaultRoot, let first = (try? BoardFiles.read(BoardFiles.url(root))).flatMap({ BoardFiles.available($0, in: root).first }) { boardID = first.id }
+        boardWindowRequest = UUID()
     }
 
     func openFolderBoard(_ path: String) {

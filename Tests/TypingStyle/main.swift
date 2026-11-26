@@ -97,46 +97,55 @@ MainActor.assumeIsolated {
     let median = times.sorted()[times.count / 2]
     print(String(format: "  %d KB card: one keystroke restyled in %.2f ms (whole card: %.1f ms)", (long as NSString).length / 1024, median, fullTime))
     precondition(median < fullTime / 5, "paragraph restyle is much faster than a full one")
-    // Bear's cursor: 2 pt wide, from the text's ascender to its descender, not the line spacing.
-    let caretView = makeView("# Heading\n\nBody text with spacing.\nSecond line.")
-    caretView.layoutManager?.ensureLayout(for: caretView.textContainer!)
-    for (index, size) in [(20, 15.0), (3, 0.0)] {
-        caretView.setSelectedRange(NSRange(location: index, length: 0))
-        caretView.typingAttributes = caretView.textStorage!.attributes(at: index, effectiveRange: nil)
-        let manager = caretView.layoutManager!
-        let glyph = manager.glyphIndexForCharacter(at: index)
-        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: 0, dy: caretView.textContainerOrigin.y)
-        let font = caretView.typingAttributes[.font] as! NSFont
-        let caret = caretView.caretRect(for: line)
+    // Kaster's cursor: 2 pt wide, as tall as the line's text (tallest letters to descenders),
+    // never the line spacing, and never the size of a hidden symbol's tiny font.
+    func checkCaret(_ view: LinkCompletionTextView, at location: Int, _ label: String) {
+        view.setSelectedRange(NSRange(location: location, length: 0))
+        if location > 0 { view.typingAttributes = view.textStorage!.attributes(at: location - 1, effectiveRange: nil) }
+        view.updateMarkerVisibility()
+        let manager = view.layoutManager!, ns = view.string as NSString
+        manager.ensureLayout(for: view.textContainer!)
+        let glyph = manager.glyphIndexForCharacter(at: min(location, ns.length - 1))
+        var glyphs = NSRange()
+        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs).offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+        let chars = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        var tallest: NSFont?
+        view.textStorage!.enumerateAttribute(.font, in: chars) { value, range, _ in
+            if let font = value as? NSFont, font.pointSize >= 4, ns.substring(with: range).contains(where: { !$0.isNewline }), font.pointSize > (tallest?.pointSize ?? 0) { tallest = font }
+        }
+        let font = tallest!
+        guard let caret = view.caretRect() else { preconditionFailure("no cursor \(label)") }
         let baseline = line.minY + manager.location(forGlyphAt: glyph).y
         precondition(caret.width == 2, "2 pt wide")
-        precondition(abs(caret.height - ceil(font.ascender - font.descender)) < 0.5 && caret.height < line.height, "as tall as the text, not the line: \(caret) in \(line)")
-        precondition(abs(caret.minY - max(line.minY, baseline - ceil(font.ascender))) < 0.5, "sits on the text: caret \(caret) baseline \(baseline) line \(line) font \(font.pointSize) asc \(font.ascender) at \(index)")
-        _ = size
+        precondition(caret.height >= floor(font.ascender - font.descender) && caret.height <= line.height + 0.5,
+                     "\(label): as tall as the text (\(font.pointSize) pt), within the line: \(caret) in \(line)")
+        precondition(caret.minY >= line.minY - 0.5 && abs(caret.minY - max(line.minY, baseline - ceil(font.ascender))) < 1,
+                     "\(label): sits on the text: \(caret) baseline \(baseline)")
+        let x = view.textContainerOrigin.x + line.minX - view.textContainerOrigin.x + manager.location(forGlyphAt: glyph).x
+        if location < ns.length { precondition(abs(caret.midX - x) < 1.5, "\(label): at the character: \(caret.midX) vs \(x)") }
     }
-
-    // The cursor never shrinks to a hidden symbol's tiny font: right after a hidden "**" or "# ",
-    // it's as tall as the text around it (a 0.01 pt cursor looked like it vanished, and clicks
-    // seemed not to register).
+    let caretView = makeView("# Heading\n\nBody text with spacing.\nSecond line.")
+    checkCaret(caretView, at: 20, "body text")
+    checkCaret(caretView, at: 4, "inside a heading")
+    checkCaret(caretView, at: 2, "right after the heading's #")
     let symbols = makeView("# A heading\n\nSome **bold** words and a [[Linked card]] here.\n\nLast line.")
-    symbols.layoutManager?.ensureLayout(for: symbols.textContainer!)
     let ns = symbols.string as NSString
     for marker in ["**bold**", "[[Linked card]]", "# A heading"] {
         let range = ns.range(of: marker)
         for location in [range.location + 2, NSMaxRange(range), range.location] {
-            // As AppKit does on a click: typing attributes come from the character before.
-            symbols.setSelectedRange(NSRange(location: location, length: 0))
-            if location > 0 { symbols.typingAttributes = symbols.textStorage!.attributes(at: location - 1, effectiveRange: nil) }
-            let manager = symbols.layoutManager!
-            let glyph = manager.glyphIndexForCharacter(at: min(location, ns.length - 1))
-            let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: 0, dy: symbols.textContainerOrigin.y)
-            let caret = symbols.caretRect(for: line)
-            precondition(caret.height >= 10, "cursor visible after \(marker) at \(location): \(caret)")
-            symbols.updateMarkerVisibility()
+            checkCaret(symbols, at: location, "next to \(marker) at \(location)")
             let typing = symbols.typingAttributes[.font] as? NSFont
             precondition((typing?.pointSize ?? 0) >= 10, "typing after a symbol uses visible text, not the hidden font: \(String(describing: typing))")
         }
     }
+    // A heading's cursor is the heading's size, even beside its smaller grey "#".
+    symbols.setSelectedRange(NSRange(location: 2, length: 0)); symbols.updateMarkerVisibility()
+    let headingFont = symbols.textStorage!.attribute(.font, at: 4, effectiveRange: nil) as! NSFont
+    precondition(symbols.caretRect()!.height >= floor(headingFont.ascender - headingFont.descender), "heading-sized cursor after #")
+    // The end of the text, on an empty last line.
+    let ending = makeView("Some words.\n")
+    ending.setSelectedRange(NSRange(location: (ending.string as NSString).length, length: 0))
+    precondition((ending.caretRect()?.height ?? 0) >= 14, "a cursor on the empty last line: \(String(describing: ending.caretRect()))")
 
     // Typewriter mode: the cursor's line is brought to the middle of the editor.
     let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))

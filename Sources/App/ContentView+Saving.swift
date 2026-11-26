@@ -92,6 +92,8 @@ extension ContentView {
 
     private struct DraftQuestion: DraftPrompts {
         func saveDrafts(_ unsaved: [String], hidden: Bool) -> DraftChoice {
+            // Diagnostics run in an empty test vault: never wait on a question nobody can answer.
+            if ProcessInfo.processInfo.environment["KASTER_CLICK_PROBE"] != nil { return .discard }
             let alert = NSAlert()
             if unsaved.count == 1 {
                 let kind = unsaved[0] == "habits" ? "habit" : unsaved[0] == "todos" ? "to-do" : unsaved[0] == "outline" ? "outline" : "research"

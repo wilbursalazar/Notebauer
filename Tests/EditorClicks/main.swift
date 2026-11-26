@@ -1,0 +1,86 @@
+@testable import KasterApp
+import AppKit
+import SwiftUI
+
+// A click puts the cursor where you click, and the cursor is drawn there (only there), as tall
+// as the text — in quotes, headings and Exposition's larger centred text. (The cursor used to
+// stay painted where it was, so clicks seemed not to register.)
+final class KeyWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+    override var isMainWindow: Bool { true }
+    override var canBecomeKey: Bool { true }
+}
+
+MainActor.assumeIsolated {
+    _ = NSApplication.shared
+    let quote = "# Romans 8\n\nPaul ends the chapter with confidence.\n\n> *For I am sure that neither death, nor life, nor angels, nor principalities, nor things present, nor things to come, nor powers, nor height, nor depth, nor anything else in all creation, will be able to separate us from the love of God in Christ Jesus our Lord.*\n\n## After the quote\n\nThe argument turns to Israel.\n"
+    final class Box: ObservableObject { @Published var text: String; init(_ t: String) { text = t } }
+    struct Host: View {
+        @ObservedObject var box: Box
+        let editor: EditorState
+        let exposition: Bool
+        var body: some View {
+            if exposition {
+                MarkdownEditor(text: $box.text, editor: editor, onFollowLink: { _ in }, textScale: 1.3,
+                               typography: ExpositionStyle.typography(face: "system", spacing: "airy"), columnWidth: 520)
+                    .frame(width: 900, height: 700)
+            } else {
+                MarkdownEditor(text: $box.text, editor: editor, onFollowLink: { _ in }).frame(width: 560, height: 700)
+            }
+        }
+    }
+    for exposition in [false, true] {
+        let box = Box(quote), editor = EditorState()
+        let host = NSHostingView(rootView: Host(box: box, editor: editor, exposition: exposition))
+        host.frame = CGRect(x: 0, y: 0, width: exposition ? 900 : 560, height: 700)
+        let window = KeyWindow(contentRect: host.frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        guard let view = editor.view as? LinkCompletionTextView, let manager = view.layoutManager, let container = view.textContainer else { fatalError("no editor") }
+        window.makeFirstResponder(view)
+        let ns = view.string as NSString
+        let place = exposition ? "Exposition" : "card"
+        for word in ["principalities", "all creation", "depth", "love of God", "After the quote", "Romans", "argument"] {
+            manager.ensureLayout(for: container)
+            let index = ns.range(of: word).location + 3
+            let glyph = manager.glyphIndexForCharacter(at: index)
+            let rect = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+                .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+            let point = view.convert(NSPoint(x: rect.minX + 1, y: rect.midY), to: nil)
+            let time = ProcessInfo.processInfo.systemUptime
+            let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: time, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            let up = NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [], timestamp: time + 0.05, windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0)!
+            NSApp.postEvent(up, atStart: false)
+            view.mouseDown(with: down)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            let got = view.selectedRange().location
+            precondition(abs(got - index) <= 1, "\(place): click on \"\(word)\" put the cursor at \(got), wanted \(index)")
+            // The drawn cursor: shown, at the clicked character, on its line, as tall as its text.
+            manager.ensureLayout(for: container)
+            let caret = view.caretView
+            precondition(!caret.isHidden, "\(place): cursor shown after clicking \"\(word)\"")
+            let at = manager.boundingRect(forGlyphRange: NSRange(location: manager.glyphIndexForCharacter(at: got), length: 1), in: container)
+                .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+            precondition(abs(caret.frame.midX - at.minX) < 2, "\(place): cursor drawn at the click for \"\(word)\": \(caret.frame) vs \(at)")
+            precondition(caret.frame.minY >= at.minY - 2 && caret.frame.maxY <= at.maxY + 2, "\(place): cursor on the clicked line for \"\(word)\": \(caret.frame) vs \(at)")
+            let font = view.textStorage!.attribute(.font, at: got, effectiveRange: nil) as! NSFont
+            precondition(caret.frame.height >= floor(font.ascender - font.descender), "\(place): cursor as tall as the \(font.pointSize) pt text at \"\(word)\": \(caret.frame.height)")
+            let carets = view.subviews.filter { $0 is LinkCompletionTextView.CaretView }
+            precondition(carets.count == 1, "one cursor only")
+            FileHandle.standardError.write("  \(place) \"\(word)\": cursor \(got), drawn \(Int(caret.frame.height)) pt tall for \(Int(font.pointSize)) pt text\n".data(using: .utf8)!)
+        }
+        // Typing moves the drawn cursor along; selecting hides it.
+        let before = view.caretView.frame.minX
+        view.insertText("x", replacementRange: view.selectedRange())
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        precondition(view.caretView.frame.minX > before, "\(place): the cursor follows typing")
+        view.setSelectedRange(NSRange(location: 0, length: 5))
+        precondition(view.caretView.isHidden, "\(place): no cursor over a selection")
+        window.makeFirstResponder(nil)
+        view.setSelectedRange(NSRange(location: 3, length: 0))
+        precondition(view.caretView.isHidden, "\(place): no cursor when the editor doesn't have the keyboard")
+        window.orderOut(nil)
+    }
+    print("Editor clicks: the cursor goes where you click and is drawn there, as tall as the text, in cards and Exposition")
+}
