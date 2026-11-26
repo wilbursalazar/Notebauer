@@ -43,7 +43,7 @@ struct BoardView: View {
                     Button("Delete Board…", role: .destructive) { deleting = board }.disabled(board == nil)
                     if let board {
                         Divider()
-                        Button("New Pile…") { prompt(.pile) }
+                        Button("New Stack…") { prompt(.pile) }
                         Toggle("Snap to grid", isOn: Binding(get: { board.snap }, set: { value in update { $0.snap = value } }))
                         Button("Commit Reading Order…") { committing = true }.disabled(!board.freeform || board.pins.isEmpty)
                     }
@@ -178,13 +178,13 @@ struct BoardView: View {
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { select(pin.id) })
         .contextMenu {
-            Button("New Pile with This Card…") { selectedPin = pin.id; prompt(.pile) }
+            Button("New Stack with This Card…") { selectedPin = pin.id; prompt(.pile) }
             if !b.piles.isEmpty {
-                Menu("Move to Pile") {
+                Menu("Move to Stack") {
                     ForEach(b.piles) { pile in Button(pile.title) { update { $0.put(pin.id, in: pile.id); $0.freeform = true } } }
                 }
             }
-            if pin.pileID != nil { Button("Take Out of Pile") { update { $0.put(pin.id, in: nil) } } }
+            if pin.pileID != nil { Button("Take Out of Stack") { update { $0.put(pin.id, in: nil) } } }
             if b.sourceFolder == nil { Button("Remove from Board") { update { $0.pins.removeAll { $0.id == pin.id } } } }
         }
     }
@@ -227,7 +227,7 @@ struct BoardView: View {
                     Button { select(members[(i + 1) % members.count].id) } label: { Image(systemName: "chevron.right") }.disabled(members.count < 2)
                 }
             }.padding(6).background(.regularMaterial)
-            .contextMenu { Button("Unstack Pile") { update { $0.unstack(pile.id) } } }
+            .contextMenu { Button("Unstack") { update { $0.unstack(pile.id) } } }
             if let top { face(top, on: b).id(top.id) }
             else { Text("Drop cards here").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 68 * scale) }
         }.frame(width: 360 * scale).background(.thinMaterial)

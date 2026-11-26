@@ -8,6 +8,23 @@ final class Exposition: ObservableObject {
     @Published private(set) var file: URL?
     @Published private(set) var files: [URL] = []
     @Published private(set) var problem = ""
+    @Published var showsOutline = true
+    @Published var showsStacks = false
+    @Published private(set) var activeHeading: Int?
+    var sections: [ExpositionSection] { ExpositionSection.headings(in: text) }
+    var activeSection: ExpositionSection? { sections.first { $0.heading.location == activeHeading } ?? sections.first }
+    var publicationText: String { ExpositionSection.publicationText(text) }
+
+    func selectSection(at offset: Int) {
+        let headings = sections
+        let next = (headings.last { $0.start <= offset } ?? headings.first)?.heading.location
+        if activeHeading != next { activeHeading = next }
+    }
+
+    private func resetSectionSelection() {
+        activeHeading = sections.first?.heading.location
+        showsStacks = sections.contains { !$0.stacks.isEmpty }
+    }
     private(set) var folder: URL?
     private var baseline = Data()
     private var pending: DispatchWorkItem?
@@ -39,6 +56,7 @@ final class Exposition: ObservableObject {
                 }
                 baseline = recovery["baseline"] as? Data ?? Data()
                 text = draft
+                resetSectionSelection()
                 problem = "Recovered unsaved writing. Save a copy if the file changed."
             } else if let name = defaults.string(forKey: lastKey), let last = files.first(where: { $0.lastPathComponent == name }) {
                 _ = open(last)
@@ -58,7 +76,7 @@ final class Exposition: ObservableObject {
              .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             if files != list { files = list }
             if let file, !dirty, let data = try CardFiles.diskContents(at: file), data != baseline {
-                text = try CardFiles.decodeMarkdown(data); baseline = data; problem = ""
+                text = try CardFiles.decodeMarkdown(data); baseline = data; problem = ""; resetSectionSelection()
             }
         } catch { problem = error.localizedDescription }
     }
@@ -79,7 +97,7 @@ final class Exposition: ObservableObject {
         do {
             let target: URL
             if let file, !copy { target = file } else {
-                let name = copy ? title + " (copy)" : (NoteEditing.firstLine(in: text) ?? "Manuscript")
+                let name = copy ? title + " (copy)" : (NoteEditing.firstLine(in: publicationText) ?? "Manuscript")
                 target = KasterVault.uniqueURL(in: folder, filename: KasterVault.filename(mode: .quick, id: nil, title: name) ?? "Manuscript.md")
             }
             let bytes = Data(text.utf8)
@@ -118,7 +136,7 @@ final class Exposition: ObservableObject {
         do {
             guard let data = try CardFiles.diskContents(at: url) else { throw CocoaError(.fileReadNoSuchFile) }
             let content = try CardFiles.decodeMarkdown(data)
-            file = url; text = content; baseline = data; problem = ""
+            file = url; text = content; baseline = data; problem = ""; resetSectionSelection()
             defaults.set(url.lastPathComponent, forKey: lastKey)
             return true
         } catch { problem = error.localizedDescription; return false }
@@ -130,5 +148,5 @@ final class Exposition: ObservableObject {
         defaults.removeObject(forKey: lastKey)
     }
 
-    private func reset() { file = nil; text = ""; baseline = Data(); problem = "" }
+    private func reset() { file = nil; text = ""; baseline = Data(); problem = ""; resetSectionSelection() }
 }
