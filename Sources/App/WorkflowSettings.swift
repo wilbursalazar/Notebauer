@@ -23,6 +23,7 @@ struct WorkflowSettings: View {
     @AppStorage("kasterThemes") private var themesEnabled = false
     @AppStorage("kasterLinkNumbers") private var linkNumbersOn = true
     @AppStorage("kasterShowFormatRow") private var showFormatRow = true
+    @AppStorage("kasterTypewriter") private var typewriter = false
     @AppStorage(HighlightCardMode.key) private var highlightCardMode = HighlightCardMode.quick.rawValue
     @AppStorage("kasterThemeCorner") private var themeCorner = "left"
     @AppStorage("kasterArtifactFolder.habits") private var habitsFolder = ""
@@ -137,6 +138,7 @@ struct WorkflowSettings: View {
             }
             Section {
                 Toggle("Show formatting row above the editor", isOn: $showFormatRow)
+                Toggle("Typewriter mode: keep the line you're typing centred", isOn: $typewriter)
             } header: { Text("Editor") } footer: {
                 Text("Bold, headings, links and the rest are also in the selection toolbar and keyboard shortcuts. Card type, Continue/Branch and sources stay either way.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

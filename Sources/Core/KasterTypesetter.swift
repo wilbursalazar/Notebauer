@@ -779,10 +779,17 @@ final class TypesetPreview: ObservableObject {
 
         /// Everything but the text is the same: the change is an edit, which waits for a pause.
         func sameSettings(as other: Request) -> Bool {
-            guard other.text != text else { return false }
-            var copy = other
-            copy.text = text
-            return copy == self
+            guard !FastText.same(other.text, text) else { return false }
+            return settingsMatch(other)
+        }
+
+        /// The text compares by its exact characters (FastText): this runs on every keystroke.
+        static func == (a: Request, b: Request) -> Bool { a.settingsMatch(b) && FastText.same(a.text, b.text) }
+
+        private func settingsMatch(_ o: Request) -> Bool {
+            cardURL == o.cardURL && portrait == o.portrait && fontSize == o.fontSize && dotGrid == o.dotGrid && engine == o.engine
+                && wantsDocument == o.wantsDocument && color == o.color && themes == o.themes && flow == o.flow
+                && linkNumbers == o.linkNumbers && showLinkNumbers == o.showLinkNumbers && themeRight == o.themeRight
         }
     }
 

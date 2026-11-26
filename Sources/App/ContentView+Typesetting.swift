@@ -93,6 +93,7 @@ extension ContentView {
                 boardLines.append("board in the 9 s after typing: \(BoardStats.renders - after) card renders")
             }
             typist.extra += boardLines
+            typist.extra.append("Kaster's own cursor drawn \(LinkCompletionTextView.caretDrawn) times (app active: \(NSApp.isActive), key window: \(NSApp.keyWindow != nil))")
             typist.report(TypesetPreview.benchmark)
             NSApp.terminate(nil)
         }

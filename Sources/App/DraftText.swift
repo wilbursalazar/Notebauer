@@ -44,7 +44,7 @@ final class DraftText: ObservableObject {
     /// A change made by code: views update now.
     func set(_ text: String) {
         pending?.cancel(); pending = nil
-        guard text != value else { return }
+        guard !FastText.same(text, value) else { return }
         value = text
         save()
         revision &+= 1
@@ -53,7 +53,7 @@ final class DraftText: ObservableObject {
 
     /// A change typed in the editor: views update once typing pauses.
     func typed(_ text: String) {
-        guard text != value else { return }
+        guard !FastText.same(text, value) else { return }
         value = text
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in

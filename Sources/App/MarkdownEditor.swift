@@ -142,7 +142,7 @@ final class LinkCompletionTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard kasterLive, !renamedLinks.isEmpty, string == kasterStyledText, let layout = layoutManager, let container = textContainer else { return }
+        guard kasterLive, !renamedLinks.isEmpty, FastText.same(string, kasterStyledText), let layout = layoutManager, let container = textContainer else { return }
         for item in renamedLinks where kasterRevealed.map({ NSIntersectionRange(item.range, $0).length == 0 }) == true && NSMaxRange(item.range) <= (string as NSString).length {
             let glyphs = layout.glyphRange(forCharacterRange: item.range, actualCharacterRange: nil)
             var rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
@@ -186,6 +186,112 @@ final class LinkCompletionTextView: NSTextView {
     var kasterRevealed: NSRange?
     var kasterLive = false
     var kasterStyledText = ""
+
+    // MARK: Restyling only what was typed (as Bear does)
+
+    /// A typed change since the last styling pass, in the text's coordinates.
+    struct StyleEdit { var location: Int; var oldLength: Int; var newLength: Int; var crossesBlocks: Bool }
+    private var pendingStyleEdit: StyleEdit?
+    /// False after a change that wasn't recorded as a single edit: the next pass styles everything.
+    private var styleEditsValid = false
+    /// The text length when it was last styled (a recorded edit must account for any change).
+    var styleBaselineLength = -1
+
+    private func recordStyleEdit(_ range: NSRange, _ replacement: String?) {
+        guard let replacement else { return }   // attributes only
+        if pendingStyleEdit != nil { styleEditsValid = false }
+        let source = textStorage?.mutableString ?? (string as NSString)
+        // The paragraph(s) as they were: deleting one "~" of "~~~" ends a code fence.
+        let before = NSMaxRange(range) <= source.length ? source.substring(with: source.paragraphRange(for: range)) : ""
+        // Edits that can change styling beyond their paragraph (math blocks, code fences, metadata).
+        let crosses = [before, replacement].contains(where: Self.reachesBeyondParagraph)
+        pendingStyleEdit = StyleEdit(location: range.location, oldLength: range.length, newLength: (replacement as NSString).length, crossesBlocks: crosses)
+    }
+
+    /// Text whose edit can restyle other paragraphs: code fences and math blocks change everything
+    /// after them, and "---" may open or close the metadata block.
+    static func reachesBeyondParagraph(_ text: String) -> Bool {
+        text.contains("```") || text.contains("~~~") || text.contains("$$") || text.contains("---")
+    }
+
+    /// The typed edit to restyle around, or nil when everything must be restyled.
+    func takeStyleEdit() -> StyleEdit? {
+        defer { pendingStyleEdit = nil }
+        guard styleEditsValid, let edit = pendingStyleEdit, !edit.crossesBlocks else { return nil }
+        return edit
+    }
+    func invalidateStyleEdits() { styleEditsValid = false; pendingStyleEdit = nil }
+
+    // MARK: Bear's cursor
+
+    /// Bear's cursor: 2 pt wide and as tall as the text it sits in, not the line's spacing.
+    static let caretWidth: CGFloat = 2
+    nonisolated(unsafe) static var caretDrawn = 0   // diagnostics (KASTER_CARET_PROBE)
+
+    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
+        Self.caretDrawn += 1
+        super.drawInsertionPoint(in: caretRect(for: rect), color: color, turnedOn: flag)
+    }
+
+    /// The cursor's rectangle: from the text's ascender to its descender on this line.
+    func caretRect(for rect: NSRect) -> NSRect {
+        let font = (typingAttributes[.font] as? NSFont) ?? self.font ?? .systemFont(ofSize: 15)
+        let height = min(rect.height, ceil(font.ascender - font.descender))
+        var top = rect.maxY - height   // line spacing sits above the text; the text rests on the line's foot
+        if let manager = layoutManager, let container = textContainer, manager.numberOfGlyphs > 0 {
+            let index = min(selectedRange().location, (string as NSString).length)
+            if index < (string as NSString).length || manager.extraLineFragmentTextContainer == nil {
+                let glyph = manager.glyphIndexForCharacter(at: max(0, min(index, (string as NSString).length - 1)))
+                let fragment = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+                let baseline = fragment.minY + manager.location(forGlyphAt: glyph).y + textContainerOrigin.y
+                if baseline > rect.minY - 1, baseline < rect.maxY + 1 { top = baseline - ceil(font.ascender) }
+                _ = container
+            }
+        }
+        return NSRect(x: rect.minX, y: max(rect.minY, top), width: Self.caretWidth, height: height)
+    }
+
+    override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
+        // The wider cursor must be erased fully when it blinks off.
+        var wider = rect
+        wider.size.width += Self.caretWidth
+        super.setNeedsDisplay(wider, avoidAdditionalLayout: flag)
+    }
+
+    // MARK: Typewriter mode
+
+    /// Keeps the line being typed centred in the window (Settings ▸ Cards ▸ Editor).
+    var typewriter = false
+    private var typewriterLine: CGFloat?
+
+    /// Scrolls so the cursor's line sits in the middle of the editor (softly, only when the line moves).
+    func centreCursorLine(animated: Bool = true) {
+        guard typewriter, let clip = enclosingScrollView?.contentView, let manager = layoutManager, let container = textContainer else { return }
+        let index = min(selectedRange().location, (string as NSString).length)
+        let rect: NSRect
+        if index >= (string as NSString).length, manager.extraLineFragmentTextContainer != nil {
+            rect = manager.extraLineFragmentRect
+        } else if manager.numberOfGlyphs > 0 {
+            let glyph = manager.glyphIndexForCharacter(at: max(0, min(index, (string as NSString).length - 1)))
+            rect = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        } else { return }
+        _ = container
+        let lineMid = rect.midY + textContainerOrigin.y
+        guard typewriterLine != lineMid || !animated else { return }
+        typewriterLine = lineMid
+        let target = NSPoint(x: clip.bounds.minX, y: lineMid - clip.bounds.height / 2)
+        guard abs(target.y - clip.bounds.minY) > 0.5 else { return }
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.12
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                clip.animator().setBoundsOrigin(target)
+            }
+        } else {
+            clip.setBoundsOrigin(target)
+        }
+        enclosingScrollView?.reflectScrolledClipView(clip)
+    }
     var kasterScale: CGFloat = 1
     /// How type is set: Kaster's card look, or Exposition's long-form rhythm.
     var typography = EditorTypography.card
@@ -468,7 +574,9 @@ final class LinkCompletionTextView: NSTextView {
                 return false
             }
         }
-        return super.shouldChangeText(in: affectedCharRange, replacementString: replacementString)
+        let allowed = super.shouldChangeText(in: affectedCharRange, replacementString: replacementString)
+        if allowed { recordStyleEdit(affectedCharRange, replacementString) }
+        return allowed
     }
 
     override func didChangeText() {
@@ -707,6 +815,7 @@ final class LinkCompletionTextView: NSTextView {
         restoreFrontmatterAttributes()
         breakUndoCoalescing()
         textUndoManager.removeAllActions()
+        invalidateStyleEdits()
         string = text
         hideFrontmatterIfPossible()
         if let bodySelection { setSelectedRange(bodySelection) }
@@ -984,6 +1093,8 @@ struct MarkdownEditor: View {
     var onZotero: (() -> Void)? = nil
     /// Called right after each edit, before SwiftUI redraws, so the preview can start at once.
     var onEdit: (() -> Void)? = nil
+    /// Typewriter mode (Settings ▸ Cards ▸ Editor): the line being typed stays centred.
+    @AppStorage("kasterTypewriter") private var typewriter = false
     @StateObject private var completion = LinkCompletionState()
     @StateObject private var selectionToolbar = SelectionToolbarState()
     @AppStorage("hideEditorFrontmatter") private var hideFrontmatter = true
@@ -1011,7 +1122,7 @@ struct MarkdownEditor: View {
                 }.padding(.horizontal, 12).padding(.vertical, 6)
                 Divider()
             }
-            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale * interfaceScale, typography: typography, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit)
+            MarkdownTextView(text: $text, editor: editor, completion: completion, selectionToolbar: selectionToolbar, hideFrontmatter: isHidden, live: live, scale: textScale * interfaceScale, typography: typography, theme: appearance + customAccent, windowAccent: windowAccent, titleTable: titleTable, onFollowLink: onFollowLink, onEdit: onEdit, typewriter: typewriter)
                 .overlay(alignment: .topLeading) {
                     GeometryReader { geometry in
                         if let anchor = selectionToolbar.anchor {
@@ -1113,12 +1224,19 @@ private struct MarkdownTextView: NSViewRepresentable {
     var titleTable = TypesetPreview.LinkNumberTable.none
     let onFollowLink: (CardLinkTarget) -> Void
     var onEdit: (() -> Void)? = nil
+    /// Typewriter mode: the line being typed stays centred.
+    var typewriter = false
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder; scroll.drawsBackground = false
         scroll.contentView.postsBoundsChangedNotifications = true
+        scroll.postsFrameChangedNotifications = true
+        // Bear lets the last line scroll up to the middle of the window (and typewriter mode
+        // centres every line): room past the end of the text, kept in step with the window size.
+        scroll.automaticallyAdjustsContentInsets = false
         context.coordinator.scroll = scroll
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.resized), name: NSView.frameDidChangeNotification, object: scroll)
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         let contentSize = scroll.contentSize
         let view = LinkCompletionTextView(frame: NSRect(origin: .zero, size: contentSize))
@@ -1139,6 +1257,8 @@ private struct MarkdownTextView: NSViewRepresentable {
         }
         view.followLink = { [weak coordinator = context.coordinator] target in coordinator?.parent.onFollowLink(target) }
         scroll.documentView = view; editor.view = view; completion.view = view
+        view.typewriter = typewriter
+        context.coordinator.updateInsets()
         view.setFrontmatterHidden(hideFrontmatter)
         context.coordinator.restyle(view, live: live)
         editor.applyPendingSelection()
@@ -1147,9 +1267,15 @@ private struct MarkdownTextView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let view = scroll.documentView as? LinkCompletionTextView else { return }
-        if view.string != text { selectionToolbar.clear(); view.replaceEditorText(text); completion.close() }
+        if view.typewriter != typewriter {
+            view.typewriter = typewriter
+            context.coordinator.updateInsets()
+            view.centreCursorLine(animated: false)
+        }
+        let current = view.string
+        if !FastText.same(current, text) { selectionToolbar.clear(); view.replaceEditorText(text); completion.close() }
         view.setFrontmatterHidden(hideFrontmatter)
-        if live != context.coordinator.styledLive || view.string != context.coordinator.observedText || hideFrontmatter != context.coordinator.styledHidden
+        if live != context.coordinator.styledLive || !FastText.same(view.string, context.coordinator.observedText) || hideFrontmatter != context.coordinator.styledHidden
             || windowAccent != context.coordinator.styledAccent || scale != context.coordinator.styledScale || typography != context.coordinator.styledTypography || theme != context.coordinator.styledTheme || view.titleTable.generation != titleTable.generation {
             context.coordinator.styledHidden = hideFrontmatter
             context.coordinator.restyle(view, live: live)
@@ -1230,6 +1356,15 @@ private struct MarkdownTextView: NSViewRepresentable {
             scroll.contentView.scroll(to: NSPoint(x: scroll.contentView.bounds.minX, y: min(max(0, y), maxY)))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
+        /// Room past the end (and above the start, in typewriter mode) so any line can reach the middle.
+        @objc func resized() { updateInsets() }
+        func updateInsets() {
+            guard let scroll else { return }
+            let half = scroll.contentView.bounds.height / 2
+            let typewriter = (scroll.documentView as? LinkCompletionTextView)?.typewriter ?? false
+            let insets = NSEdgeInsets(top: typewriter ? half : 0, left: 0, bottom: max(0, half - 30), right: 0)
+            if scroll.contentInsets.top != insets.top || scroll.contentInsets.bottom != insets.bottom { scroll.contentInsets = insets }
+        }
         @objc func scrolled() {
             if let scroll { parent.selectionToolbar.reposition(in: scroll) }
         }
@@ -1241,9 +1376,14 @@ private struct MarkdownTextView: NSViewRepresentable {
             guard let view = notification.object as? NSTextView else { return }
             parent.editor.editorTextDidChange(view)
             if let view = view as? LinkCompletionTextView {
-                if (view.textStorage?.length ?? 0) < 4096 {
+                if let edit = view.takeStyleEdit(), view.applyKasterStyle(live: parent.live, edit: edit) {
+                    // Only the paragraphs typed in were restyled (Bear's way): fast on any card.
+                    pendingStyle?.cancel(); pendingStyle = nil
+                    observedText = view.string
+                } else if (view.textStorage?.length ?? 0) < 4096 {
                     restyle(view, live: parent.live)
                 } else {
+                    view.invalidateStyleEdits()
                     // TextKit displays the edit immediately. Coalesce document-wide Markdown styling during a burst.
                     observedText = view.string
                     pendingStyle?.cancel()
@@ -1255,6 +1395,7 @@ private struct MarkdownTextView: NSViewRepresentable {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
                 }
             }
+            (view as? LinkCompletionTextView)?.centreCursorLine()
             parent.text = view.string
             parent.onEdit?()
             NotificationCenter.default.post(name: .kasterDidType, object: nil)
@@ -1339,7 +1480,7 @@ extension LinkCompletionTextView {
     /// Reveals symbols on the cursor's line and hides them on the line it left.
     func updateMarkerVisibility() {
         // Symbol positions belong to the text they were measured in; never apply them to new text.
-        guard kasterLive, let storage = textStorage, !hasMarkedText(), string == kasterStyledText else { return }
+        guard kasterLive, let storage = textStorage, !hasMarkedText(), FastText.same(string, kasterStyledText) else { return }
         let lines = cursorLines()
         guard lines != kasterRevealed else { fixTypingAttributes(); return }
         let previous = kasterRevealed
@@ -1372,11 +1513,49 @@ extension LinkCompletionTextView {
         return compiled
     }
 
-    func applyKasterStyle(live: Bool) {
+    func applyKasterStyle(live: Bool) { style(live: live, area: nil, previousRevealed: nil) }
+
+    /// After a typed edit, restyles only the paragraphs it touched; symbols and renamed links
+    /// elsewhere just move with the text. Returns false when it can't (then style everything).
+    func applyKasterStyle(live: Bool, edit: StyleEdit) -> Bool {
+        guard live == kasterLive, textStorage != nil, !hasMarkedText() else { return false }
+        let text = string
+        let ns = text as NSString
+        let delta = edit.newLength - edit.oldLength
+        guard styleBaselineLength >= 0, styleBaselineLength + delta == ns.length, edit.location <= ns.length else { return false }
+        // Math blocks span paragraphs; metadata is styled as a whole.
+        if ns.range(of: "$$").location != NSNotFound { return false }
+        if let front = Self.frontmatterRange(in: text), edit.location <= NSMaxRange(front) { return false }
+        if let hidden = hiddenFrontmatterRange, edit.location <= NSMaxRange(hidden) { return false }
+        let editEnd = edit.location + edit.oldLength
+        // A range before the edit stays; one after it moves by the change in length; one the edit
+        // touched is dropped (its paragraph is restyled anyway).
+        func shift(_ r: NSRange) -> NSRange? {
+            if NSMaxRange(r) <= edit.location { return r }
+            if r.location >= editEnd { return NSRange(location: r.location + delta, length: r.length) }
+            return nil
+        }
+        let start = min(edit.location, ns.length)
+        // The edited text and the character after it: Return splits a paragraph, and the second
+        // half must lose the first half's style (say, a heading's).
+        let area = ns.paragraphRange(for: NSRange(location: start, length: min(edit.newLength + 1, ns.length - start)))
+        // The paragraph(s) as they are now: splitting a line can make "~~~" a fence line.
+        if Self.reachesBeyondParagraph(ns.substring(with: area)) { return false }
+        func outside(_ r: NSRange) -> Bool { NSMaxRange(r) <= area.location || r.location >= NSMaxRange(area) }
+        kasterMarkers = kasterMarkers.compactMap { m in shift(m.range).flatMap { r in outside(r) ? (r, m.font) : nil } }
+        renamedLinks = renamedLinks.compactMap { l in shift(l.range).flatMap { r in outside(r) ? (r, l.title) : nil } }
+        style(live: live, area: area, previousRevealed: kasterRevealed.flatMap(shift))
+        return true
+    }
+
+    private func style(live: Bool, area scope: NSRange?, previousRevealed: NSRange?) {
         guard let storage = textStorage, !hasMarkedText() else { return }
         kasterLive = live
-        let ns = string as NSString
+        // One snapshot of the text for the whole pass (each `string` read copies it).
+        let text = string
+        let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
+        let area = scope ?? full
         let skip = hiddenFrontmatterRange
         let base: [NSAttributedString.Key: Any] = [
             .font: live ? bodyFont : codeFont,
@@ -1390,15 +1569,19 @@ extension LinkCompletionTextView {
             if let skip, NSIntersectionRange(skip, range).length > 0 { return }
             storage.addAttributes(attrs, range: range)
         }
+        func reset(_ range: NSRange) {
+            let part = NSIntersectionRange(range, area)
+            if part.length > 0 { storage.setAttributes(base, range: part) }
+        }
         if let skip {
-            if skip.location > 0 { storage.setAttributes(base, range: NSRange(location: 0, length: skip.location)) }
+            if skip.location > 0 { reset(NSRange(location: 0, length: skip.location)) }
             let after = NSMaxRange(skip)
-            if after < ns.length { storage.setAttributes(base, range: NSRange(location: after, length: ns.length - after)) }
+            if after < ns.length { reset(NSRange(location: after, length: ns.length - after)) }
         } else {
-            storage.setAttributes(base, range: full)
+            reset(full)
         }
         func each(_ pattern: String, _ body: (NSTextCheckingResult) -> Void) {
-            Self.stylePattern(pattern)?.enumerateMatches(in: string, range: full) { match, _, _ in if let match { body(match) } }
+            Self.stylePattern(pattern)?.enumerateMatches(in: text, range: area) { match, _, _ in if let match { body(match) } }
         }
         func font(at location: Int) -> NSFont {
             guard location < storage.length else { return base[.font] as! NSFont }
@@ -1409,24 +1592,34 @@ extension LinkCompletionTextView {
             if let skip, NSIntersectionRange(skip, range).length > 0 { return }
             markers.append((range, font(at: min(max(location, 0), max(ns.length - 1, 0)))))
         }
-        renamedLinks = []
+        if scope == nil { renamedLinks = [] }
         let purple = (workspaceInk ?? Self.purple)
-        for link in CardLinkParser.links(in: string) {
+        // Links in the styled area (a link never spans paragraphs).
+        // A link inside a code block isn't one, and a code block can open far above the area:
+        // with fences in the card, read its links from the top (and keep those in the area).
+        let fenced = scope != nil && (ns.range(of: "```").location != NSNotFound || ns.range(of: "~~~").location != NSNotFound)
+        let found: [(range: NSRange, label: NSRange, target: CardLinkTarget)] = scope == nil || fenced
+            ? CardLinkParser.links(in: text).filter { NSIntersectionRange($0.range, area).length > 0 || scope == nil }.map { ($0.range, $0.labelRange, $0.target) }
+            : CardLinkParser.links(in: ns.substring(with: area)).map {
+                (NSRange(location: $0.range.location + area.location, length: $0.range.length),
+                 NSRange(location: $0.labelRange.location + area.location, length: $0.labelRange.length), $0.target) }
+        for link in found {
             if live, case .wiki(let raw) = link.target {
                 let target = CardSyntax.WikiTarget(raw)
                 let title = target.displayTitle(titleTable.titles)
                 if target.alias == nil, title != target.label { renamedLinks.append((link.range, title)) }
             }
             set([.foregroundColor: purple], link.range)
-            if case .wiki = link.target { set([.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: purple.withAlphaComponent(0.4)], link.labelRange) }
+            if case .wiki = link.target { set([.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: purple.withAlphaComponent(0.4)], link.label) }
         }
-        if let front = Self.frontmatterRange(in: string), skip == nil {
+        if scope == nil, let front = Self.frontmatterRange(in: text), skip == nil {
             set([.foregroundColor: NSColor.secondaryLabelColor, .font: mono(12)], front)
         }
         guard live else {
             each("^(#{1,6} )") { set([.foregroundColor: purple], $0.range(at: 1)) }
             storage.endEditing()
             kasterMarkers = []; kasterRevealed = nil; kasterStyledText = ""
+            styleBaselineLength = ns.length; styleEditsValid = true
             return
         }
         // Kaster's own markers (<!-- cardify:debate=aff -->) stay out of sight unless the cursor is on them.
@@ -1527,7 +1720,7 @@ extension LinkCompletionTextView {
         }
         each("^\\s*\\|.*\\|\\s*$") { set([.font: mono(13)], $0.range) }
         each("^\\s*\\|?[\\s:|-]*-{3,}[\\s:|-]*$") { set([.foregroundColor: NSColor.tertiaryLabelColor], $0.range) }
-        let codeless = CardSyntax.blankingCode(string) as NSString  // no tags inside code
+        let codeless = CardSyntax.blankingCode(text) as NSString  // no tags inside code
         each("(?<![\\w#&])#[A-Za-z][\\w/-]*") { if codeless.character(at: $0.range.location) == 35 { set([.foregroundColor: purple], $0.range) } }
         // Math is typeset in the preview and on the card; in the editor it reads as code.
         each("\\$\\$[\\s\\S]+?\\$\\$|(?<![\\\\$])\\$(?=\\S)[^$\\n]+?(?<=\\S)\\$(?!\\d)") { match in
@@ -1535,10 +1728,21 @@ extension LinkCompletionTextView {
         }
         // Symbols last, so each keeps the font of the text it wraps.
         let lines = cursorLines()
-        kasterMarkers = markers
+        if scope == nil {
+            kasterMarkers = markers
+            for item in markers { applyMarker(item, visible: touches(item.range, lines), to: storage) }
+        } else {
+            // Symbols outside the area keep their look unless the cursor's line changed around them.
+            for item in kasterMarkers where touches(item.range, previousRevealed) || touches(item.range, lines) {
+                applyMarker(item, visible: touches(item.range, lines), to: storage)
+            }
+            for item in markers { applyMarker(item, visible: touches(item.range, lines), to: storage) }
+            kasterMarkers += markers
+        }
         kasterRevealed = lines
-        kasterStyledText = string
-        for item in markers { applyMarker(item, visible: touches(item.range, lines), to: storage) }
+        kasterStyledText = text
+        styleBaselineLength = ns.length
+        styleEditsValid = true
         updateLinkDisplay(storage, lines: lines)
         storage.endEditing()
         fixTypingAttributes()
