@@ -6,6 +6,8 @@ enum SidebarSelection: Hashable {
     case theme(String)
     case tags([String])
     case folder(String)
+    /// A stack (in a folder, or a manuscript section's): its cards in the stack's order.
+    case stack(board: UUID, pile: UUID)
 }
 
 enum NoteListSort: String, CaseIterable {
@@ -117,6 +119,8 @@ struct CardSidebar: View {
     @State private var searching = false
     @FocusState private var searchFocused: Bool
     @State private var expandedFolders: Set<String> = []
+    @State private var stackBoards: [NamedBoard] = [] { didSet { if stackBoards != oldValue { stackVersion += 1 } } }
+    @State private var stackVersion = 0
     @State private var selectedPaths: Set<String> = []
 
     private var folder: String { notesFolder.isEmpty ? saveFolder : notesFolder }
@@ -173,7 +177,11 @@ struct CardSidebar: View {
                               onFolderExpanded: { path, open in if open { expandedFolders.insert(path) } else { expandedFolders.remove(path) } },
                               menu: libraryMenu,
                               dragURL: { id in id.hasPrefix("folder:") ? folderURL(String(id.dropFirst(7))) : nil },
-                              onDrop: { urls, path in dropURLs(urls, into: path) })
+                              onDrop: { urls, path in dropURLs(urls, into: path) },
+                              onDropOnStack: dropOnStack)
+                .onAppear(perform: loadStackBoards)
+                .onChange(of: store.generation) { _ in loadStackBoards() }
+                .onChange(of: folder) { _ in loadStackBoards() }
             Divider()
             HStack(spacing: 14) {
                 Button(action: onNew) { Image(systemName: "plus") }.help("New Card")
@@ -187,6 +195,69 @@ struct CardSidebar: View {
     }
 
     // MARK: The native Library's rows
+
+    /// The vault's boards (for the stacks shown in folders), read when the library changes.
+    private func loadStackBoards() {
+        guard !folder.isEmpty else { stackBoards = []; return }
+        let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let next = (try? BoardFiles.read(BoardFiles.url(root))) ?? []
+        if next != stackBoards { stackBoards = next }
+    }
+
+    /// Changes the boards file (stacks), then shows the result.
+    private func changeStacks(_ change: (inout [NamedBoard]) -> Void) -> Bool {
+        guard !folder.isEmpty else { return false }
+        let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let url = BoardFiles.url(root)
+        do {
+            let previous = try BoardFiles.read(url)
+            var next = previous
+            change(&next)
+            if next != previous { try BoardFiles.save(next, replacing: previous, at: url) }
+            stackBoards = next
+            return true
+        } catch {
+            store.message = "Couldn't change the stack: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private func stackParts(_ id: String) -> (board: UUID, pile: UUID)? {
+        let parts = id.split(separator: ":")
+        guard parts.count == 3, parts[0] == "stack", let board = UUID(uuidString: String(parts[1])), let pile = UUID(uuidString: String(parts[2])) else { return nil }
+        return (board, pile)
+    }
+
+    private func stackTitle(board: UUID, pile: UUID) -> String {
+        stackBoards.first { $0.id == board }?.piles.first { $0.id == pile }?.title ?? "Stack"
+    }
+
+    /// Cards dropped on a stack in the sidebar join it.
+    private func dropOnStack(_ urls: [URL], _ id: String) -> Bool {
+        guard let (board, pile) = stackParts(id) else { return false }
+        let cards = urls.compactMap { store.index.card(for: $0) }
+        guard !cards.isEmpty else { return false }
+        var added = 0
+        guard changeStacks({ added = BoardStacks.add(cards, to: pile, onBoard: board, in: &$0) }) else { return false }
+        let name = stackTitle(board: board, pile: pile)
+        store.message = added > 0 ? "Added \(added == 1 ? "“\(cards[0].title)”" : "\(added) cards") to \(name)."
+            : "Only cards in this stack's folder can join it."
+        return added > 0
+    }
+
+    private func promptForStackName(_ title: String, initial: String = "") -> String? {
+        let alert = NSAlert()
+        alert.messageText = title
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = initial
+        field.placeholderString = "Stack name"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "OK"); alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : name
+    }
 
     private var libraryNodes: [LibraryNode] {
         var library: [LibraryNode] = [
@@ -217,9 +288,15 @@ struct CardSidebar: View {
             nodes.append(LibraryNode(id: "section:Tags", kind: .group, title: "Tags", children: rows))
         }
         // Folders: the vault's folder tree.
+        let stacksByFolder = BoardStacks.byFolder(stackBoards)
         func children(of parent: String) -> [LibraryNode] {
             let prefix = parent.isEmpty ? "" : parent + "/"
-            return sortedFolders.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") && $0 != parent }.map { path in
+            // A folder's stacks come first, then its folders.
+            let stacks = (stacksByFolder[parent] ?? []).map { stack in
+                LibraryNode(id: "stack:\(stack.board.uuidString):\(stack.pile.uuidString)", kind: .nav, title: stack.title,
+                            symbol: "square.stack.3d.up", count: stack.count)
+            }
+            return stacks + sortedFolders.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") && $0 != parent }.map { path in
                 let selected = selection == .folder(path) && !searching
                 return LibraryNode(id: "folder:" + path, kind: .folder, title: (path as NSString).lastPathComponent,
                                    symbol: selected ? "folder.fill" : "folder", children: children(of: path))
@@ -241,6 +318,7 @@ struct CardSidebar: View {
         case .theme(let theme): return "theme:" + theme
         case .tags(let names): return names.first.map { "tag:" + $0 }
         case .folder(let path): return "folder:" + path
+        case .stack(let board, let pile): return "stack:\(board.uuidString):\(pile.uuidString)"
         }
     }
 
@@ -261,6 +339,7 @@ struct CardSidebar: View {
         default:
             if id.hasPrefix("theme:") { show(.theme(String(id.dropFirst(6)))) }
             else if id.hasPrefix("folder:") { show(.folder(String(id.dropFirst(7)))) }
+            else if id.hasPrefix("stack:"), let (board, pile) = stackParts(id) { show(.stack(board: board, pile: pile)) }
             else if id.hasPrefix("tag:") {
                 let name = String(id.dropFirst(4))
                 let chosen: [String] = { if case .tags(let names) = selection { return names } else { return [] } }()
@@ -279,11 +358,46 @@ struct CardSidebar: View {
     }
 
     private func libraryMenu(_ id: String?) -> [MenuEntry] {
+        if let id, let (board, pile) = stackParts(id) {
+            let manuscript = stackBoards.first { $0.id == board }?.manuscript != nil
+            var entries: [MenuEntry] = [
+                .item("Open on Board", "rectangle.grid.2x2") { onOpenBoards(board) },
+            ]
+            if !manuscript {
+                entries.append(.item("Rename Stack…", "pencil") {
+                    if let name = promptForStackName("Rename Stack", initial: stackTitle(board: board, pile: pile)) {
+                        _ = changeStacks { boards in
+                            guard let b = boards.firstIndex(where: { $0.id == board }), let p = boards[b].piles.firstIndex(where: { $0.id == pile }) else { return }
+                            boards[b].piles[p].title = name
+                        }
+                    }
+                })
+                entries.append(.separator)
+                entries.append(.item("Delete Stack (Cards Stay)", "trash") {
+                    _ = changeStacks { boards in
+                        guard let b = boards.firstIndex(where: { $0.id == board }) else { return }
+                        for pin in boards[b].members(of: pile) { boards[b].put(pin.id, in: nil) }
+                        boards[b].piles.removeAll { $0.id == pile }
+                    }
+                    if case .stack(_, let shown) = selection, shown == pile { selection = .all }
+                })
+            }
+            return entries
+        }
         if let id, id.hasPrefix("folder:") {
             let path = String(id.dropFirst(7))
             let name = (path as NSString).lastPathComponent
             let count = store.index.count(inFolder: path)
             return [
+                .item("New Stack in \(name)…", "square.stack.3d.up.badge.automatic") {
+                    guard let title = promptForStackName("New Stack in \(name)") else { return }
+                    var made: (board: UUID, pile: UUID)?
+                    if changeStacks({ made = BoardStacks.newStack(title, inFolder: path, in: &$0) }), let made {
+                        expandedFolders.insert(path)
+                        selection = .stack(board: made.board, pile: made.pile)
+                        store.message = "New stack “\(title)”. Drag cards from \(name) onto it."
+                    }
+                },
                 .item("Open Folder as Board", "rectangle.grid.2x2") { onOpenFolderBoard(path) },
                 .item("New Card Here", "square.and.pencil") { onNewCardIn(path) },
                 .item("New Folder Inside", "folder.badge.plus") { onNewFolder(path) },
@@ -384,6 +498,7 @@ struct CardSidebar: View {
         case .theme(let theme): return "#" + theme
         case .tags(let names): return names.map { "#" + $0 }.joined(separator: " ")
         case .folder(let path): return (path as NSString).lastPathComponent
+        case .stack(let board, let pile): return stackTitle(board: board, pile: pile)
         }
     }
 
@@ -400,7 +515,7 @@ struct CardSidebar: View {
     }
 
     private var listedCards: [LibraryCard] {
-        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)"
+        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(stackVersion)"
         return listCache.value(for: key) { computeListedCards() }
     }
 
@@ -420,6 +535,10 @@ struct CardSidebar: View {
                 base = store.snapshot.cards.filter { paths.contains($0.path) }
             case .tags(let names): base = store.index.cards(taggedWithAll: names)
             case .folder(let path): base = store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
+            case .stack(let board, let pile):
+                // A stack is its order: shown as stacked, whatever the sort.
+                guard let found = stackBoards.first(where: { $0.id == board }) else { return [] }
+                return found.members(of: pile).compactMap { $0.card(in: store.index) }
             }
         }
         switch sort {
@@ -545,7 +664,7 @@ struct CardSidebar: View {
 
     /// The list's row identities (cards, then PDFs), and a lookup for the cards.
     private var listRows: (ids: [String], cards: [String: LibraryCard]) {
-        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(currentURL == nil)|\(folder)"
+        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(currentURL == nil)|\(folder)|\(stackVersion)"
         return rowCache.value(for: key) {
             let cards = listedCards
             var ids: [String] = currentURL == nil ? ["draft"] : []
@@ -676,6 +795,7 @@ struct CardSidebar: View {
         case .theme: return "tag"
         case .tags: return "number"
         case .folder: return "folder"
+        case .stack: return "square.stack.3d.up"
         }
     }
 

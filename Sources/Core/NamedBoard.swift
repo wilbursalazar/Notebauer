@@ -177,6 +177,59 @@ extension NamedBoard {
 }
 
 enum BoardStacks {
+    /// A stack as the sidebar lists it under its folder.
+    struct Listing: Equatable {
+        let board: UUID
+        let pile: UUID
+        let title: String
+        let count: Int
+        /// The manuscript the stack belongs to (a section's stack), if any.
+        let manuscript: String?
+    }
+
+    /// Stacks live in folders: a folder's stacks are the piles on its folder board (cards from that
+    /// folder); a manuscript's section stacks live in the manuscript's folder.
+    static func byFolder(_ boards: [NamedBoard]) -> [String: [Listing]] {
+        var result: [String: [Listing]] = [:]
+        for board in boards {
+            let folder: String
+            if let source = board.sourceFolder { folder = source }
+            else if let manuscript = board.manuscript { folder = (manuscript as NSString).deletingLastPathComponent }
+            else { continue }
+            let prefix = board.manuscript.map { ((($0 as NSString).lastPathComponent as NSString).deletingPathExtension) + " · " } ?? ""
+            for pile in board.piles {
+                result[folder, default: []].append(Listing(board: board.id, pile: pile.id, title: prefix + pile.title,
+                                                           count: board.members(of: pile.id).count, manuscript: board.manuscript))
+            }
+        }
+        return result
+    }
+
+    /// A new, empty stack in a folder (on its folder board, made if needed).
+    static func newStack(_ title: String, inFolder path: String, in boards: inout [NamedBoard]) -> (board: UUID, pile: UUID) {
+        let index: Int
+        if let found = boards.firstIndex(where: { $0.sourceFolder == path }) { index = found }
+        else { boards.append(NamedBoard(name: path, sourceFolder: path)); index = boards.count - 1 }
+        let pile = BoardPile(title: title, position: boards[index].nextPosition)
+        boards[index].piles.append(pile)
+        return (boards[index].id, pile.id)
+    }
+
+    /// Cards join a stack (once each), at its end. A folder's stack takes only that folder's cards.
+    @discardableResult
+    static func add(_ cards: [LibraryCard], to pile: UUID, onBoard board: UUID, in boards: inout [NamedBoard]) -> Int {
+        guard let i = boards.firstIndex(where: { $0.id == board }), boards[i].piles.contains(where: { $0.id == pile }) else { return 0 }
+        var added = 0
+        for card in cards {
+            if let folder = boards[i].sourceFolder, !card.path.hasPrefix(folder + "/") { continue }
+            if boards[i].members(of: pile).contains(where: { $0.path == card.path }) { continue }
+            if let loose = boards[i].pins.first(where: { $0.path == card.path && $0.pileID == nil }) { boards[i].put(loose.id, in: pile) }
+            else { _ = ManuscriptBoards.attach(card, to: pile, in: &boards[i]) }
+            added += 1
+        }
+        return added
+    }
+
     /// A folder's cards (in ID order, then title) as a stack named after it, on a board (or a new
     /// board named after the folder). A snapshot: later changes to the folder don't follow.
     /// Returns the board it went on.

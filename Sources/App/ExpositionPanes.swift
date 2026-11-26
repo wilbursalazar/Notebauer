@@ -229,12 +229,24 @@ struct StackModePicker: View {
 /// click a section's name to jump there, the arrow to fold it; drag cards to order them or move
 /// them to another section; double-click a card to open it.
 struct ManuscriptStackList: View {
-    typealias Group = (section: ManuscriptSection, ref: StackRef, cards: [LibraryCard])
+    /// A stack in the list: a section's (with its heading), or one from a folder.
+    struct Group {
+        let key: String
+        let title: String
+        let level: Int
+        let ref: StackRef
+        let cards: [LibraryCard]
+        var section: ManuscriptSection? = nil
+        /// The folder a folder's stack lives in.
+        var folder: String? = nil
+    }
     let groups: [Group]
     let current: String?
     let follow: Bool
     @Binding var collapsed: Set<String>
     let jump: (ManuscriptSection) -> Void
+    /// Shows a folder's stack by itself.
+    var showStack: (StackRef) -> Void = { _ in }
     let open: (LibraryCard) -> Void
     let insert: (LibraryCard) -> Void
     let cite: (LibraryCard) -> Void
@@ -243,6 +255,17 @@ struct ManuscriptStackList: View {
     let drop: ([URL], StackRef, LibraryCard?, (path: String, ref: StackRef)?) -> Void
     @State private var dragging: (path: String, ref: StackRef)?
     @State private var target: String?
+    /// Folders' stacks start folded; these were opened.
+    @State private var openedFolderStacks: Set<String> = []
+
+    private func folded(_ group: Group) -> Bool {
+        group.section == nil ? !openedFolderStacks.contains(group.key) : collapsed.contains(group.key)
+    }
+    private func toggle(_ group: Group) {
+        if group.section == nil {
+            if openedFolderStacks.contains(group.key) { openedFolderStacks.remove(group.key) } else { openedFolderStacks.insert(group.key) }
+        } else if collapsed.contains(group.key) { collapsed.remove(group.key) } else { collapsed.insert(group.key) }
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -252,15 +275,23 @@ struct ManuscriptStackList: View {
                         Text("Add a #, ## or ### heading to the manuscript: each gets a stack of cards here.")
                             .font(.caption).foregroundStyle(.secondary).padding(14).fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(groups, id: \.section.key) { group in
-                        header(group).id(group.section.key)
-                        if !collapsed.contains(group.section.key) {
+                    ForEach(Array(groups.enumerated()), id: \.element.key) { offset, group in
+                        if group.section == nil, offset == 0 || groups[offset - 1].section != nil {
+                            Text("FROM FOLDERS").font(.system(size: 10.5, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+                                .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
+                        }
+                        if group.section == nil, let folder = group.folder, offset == 0 || groups[offset - 1].folder != folder {
+                            Label((folder as NSString).lastPathComponent, systemImage: "folder").font(.system(size: 11)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 14).padding(.top, 4)
+                        }
+                        header(group).id(group.key)
+                        if !folded(group) {
                             ForEach(group.cards, id: \.path) { card in row(card, in: group) }
                             if group.cards.isEmpty {
                                 Text("Drop cards here").font(.system(size: 12)).foregroundStyle(.tertiary)
                                     .frame(maxWidth: .infinity, minHeight: 34)
                                     .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                                    .padding(.leading, indent(group.section) + 18).padding(.trailing, 10).padding(.bottom, 6)
+                                    .padding(.leading, indent(group) + 18).padding(.trailing, 10).padding(.bottom, 6)
                                     .onDrop(of: [.fileURL], isTargeted: nil) { providers in
                                         ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, nil, dragging) }
                                         return true
@@ -282,27 +313,27 @@ struct ManuscriptStackList: View {
         if animated { withAnimation(KasterMotion.pane) { proxy.scrollTo(key, anchor: .top) } } else { proxy.scrollTo(key, anchor: .top) }
     }
 
-    private func indent(_ section: ManuscriptSection) -> CGFloat { CGFloat(section.level - 1) * 12 }
+    private func indent(_ group: Group) -> CGFloat { CGFloat(group.level - 1) * 12 }
 
     private func header(_ group: Group) -> some View {
-        let key = group.section.key
-        let folded = collapsed.contains(key)
-        let here = key == current
+        let key = group.key
+        let folded = folded(group)
+        let here = group.section != nil && key == current
         return HStack(spacing: 6) {
             Button {
-                withAnimation(KasterMotion.fold) { if folded { collapsed.remove(key) } else { collapsed.insert(key) } }
+                withAnimation(KasterMotion.fold) { toggle(group) }
             } label: {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                     .rotationEffect(.degrees(folded ? 0 : 90)).frame(width: 14, height: 18).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(.secondary).help(folded ? "Show this stack" : "Fold this stack")
-            Button { jump(group.section) } label: {
-                Text(group.section.title)
-                    .font(.system(size: group.section.level == 3 ? 12 : 13, weight: group.section.level == 1 ? .semibold : .medium))
+            Button { if let section = group.section { jump(section) } else { showStack(group.ref) } } label: {
+                Text(group.title)
+                    .font(.system(size: group.level == 3 ? 12 : 13, weight: group.level == 1 && group.section != nil ? .semibold : .medium))
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Go to this section in the manuscript")
+            }.buttonStyle(.plain).help(group.section == nil ? "Show only this stack" : "Go to this section in the manuscript")
             Text("\(group.cards.count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
         }
-        .padding(.leading, 8 + indent(group.section)).padding(.trailing, 12).padding(.vertical, 5)
+        .padding(.leading, 8 + indent(group)).padding(.trailing, 12).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 6).fill(here ? Color.accentColor.opacity(0.14) : target == "head:" + key ? Color.accentColor.opacity(0.08) : .clear))
         .padding(.horizontal, 6)
         .onDrop(of: [.fileURL], isTargeted: Binding(get: { target == "head:" + key }, set: { target = $0 ? "head:" + key : (target == "head:" + key ? nil : target) })) { providers in
@@ -312,7 +343,7 @@ struct ManuscriptStackList: View {
     }
 
     private func row(_ card: LibraryCard, in group: Group) -> some View {
-        let id = group.section.key + "|" + card.path
+        let id = group.key + "|" + card.path
         return VStack(alignment: .leading, spacing: 3) {
             Text(card.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
             let preview = ExpositionStack<EmptyView>.preview(card.content)
@@ -339,7 +370,7 @@ struct ManuscriptStackList: View {
             ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, card, dragging); dragging = nil }
             return true
         }
-        .padding(.leading, indent(group.section) + 26).padding(.trailing, 10).padding(.vertical, 2)
+        .padding(.leading, indent(group) + 26).padding(.trailing, 10).padding(.vertical, 2)
         .help("Double-click to open. Drag to reorder, or onto another section to move it.")
     }
 }
@@ -658,15 +689,28 @@ struct ManuscriptPanes<Extra: View>: View {
                         if tab == "stack" && stackMode != "one" {
                             ManuscriptStackList(
                                 groups: sections.compactMap { section in
-                                    stacks.ref(forSection: section.key).map { (section, $0, stacks.cards(at: $0, index: library.index)) }
-                                },
+                                    stacks.ref(forSection: section.key).map {
+                                        ManuscriptStackList.Group(key: section.key, title: section.title, level: section.level, ref: $0,
+                                                                  cards: stacks.cards(at: $0, index: library.index), section: section)
+                                    }
+                                } + folderStackGroups(),
                                 current: current?.key, follow: stackMode == "follow", collapsed: $collapsed,
-                                jump: goToSection, open: openCard, insert: insert, cite: cite,
+                                jump: goToSection,
+                                showStack: { ref in pulled = ref; withAnimation(KasterMotion.pane) { stackMode = "one" } },
+                                open: openCard, insert: insert, cite: cite,
                                 remove: { card, ref in stacks.detach(card.path, at: ref) },
                                 drop: { urls, ref, before, from in
+                                    // A folder's stack takes only that folder's cards.
+                                    if let folder = stacks.boards.first(where: { $0.id == ref.board })?.sourceFolder,
+                                       urls.contains(where: { !(library.index.card(for: $0)?.path.hasPrefix(folder + "/") ?? false) }) {
+                                        onStatus("Only cards in \((folder as NSString).lastPathComponent) can join its stacks.")
+                                        return
+                                    }
                                     attachDropped(urls, to: ref, before: before)
-                                    // Dragged from another section's stack: it moves.
-                                    if let from, from.ref != ref, urls.contains(where: { library.index.card(for: $0)?.path == from.path }) {
+                                    // Dragged from another section's stack: it moves (from a folder's stack, it's copied).
+                                    let sectionsBoard = stacks.board?.id
+                                    if let from, from.ref != ref, from.ref.board == sectionsBoard, ref.board == sectionsBoard,
+                                       urls.contains(where: { library.index.card(for: $0)?.path == from.path }) {
                                         stacks.detach(from.path, at: from.ref)
                                     }
                                 })
@@ -756,6 +800,19 @@ struct ManuscriptPanes<Extra: View>: View {
             clip.animator().setBoundsOrigin(target)
         }
         view.enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+
+    /// Stacks living in folders, beside the manuscript's own (folded until opened).
+    private func folderStackGroups() -> [ManuscriptStackList.Group] {
+        stacks.boards.filter { $0.sourceFolder != nil && !$0.piles.isEmpty }
+            .sorted { ($0.sourceFolder ?? "").localizedStandardCompare($1.sourceFolder ?? "") == .orderedAscending }
+            .flatMap { board in
+                board.piles.map { pile in
+                    let ref = StackRef(board: board.id, stack: pile.id)
+                    return ManuscriptStackList.Group(key: "folder:" + pile.id.uuidString, title: pile.title, level: 1, ref: ref,
+                                                     cards: stacks.cards(at: ref, index: library.index), folder: board.sourceFolder)
+                }
+            }
     }
 
     /// Right-click ▸ Make Card from Selection (⌥⌘N) in the manuscript.

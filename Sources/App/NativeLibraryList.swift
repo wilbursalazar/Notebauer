@@ -41,6 +41,8 @@ struct NativeLibraryList: NSViewRepresentable {
     let dragURL: (String) -> URL?
     /// Files dropped on a folder ("" = the top of the notes folder).
     let onDrop: ([URL], String) -> Bool
+    /// Cards dropped on a stack (its row id): they join it.
+    var onDropOnStack: (([URL], String) -> Bool)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -241,6 +243,10 @@ struct NativeLibraryList: NSViewRepresentable {
         func outlineView(_ outlineView: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?,
                          proposedChildIndex index: Int) -> NSDragOperation {
             guard info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return [] }
+            if let id = (item as? LibraryOutlineItem)?.node.id, id.hasPrefix("stack:"), parent.onDropOnStack != nil {
+                if index != NSOutlineViewDropOnItemIndex { outlineView.setDropItem(item, dropChildIndex: NSOutlineViewDropOnItemIndex) }
+                return .copy
+            }
             guard destination(item) != nil else { return [] }
             // Drop onto the folder itself, not between its children.
             if index != NSOutlineViewDropOnItemIndex { outlineView.setDropItem(item, dropChildIndex: NSOutlineViewDropOnItemIndex) }
@@ -248,6 +254,10 @@ struct NativeLibraryList: NSViewRepresentable {
         }
 
         func outlineView(_ outlineView: NSOutlineView, acceptDrop info: NSDraggingInfo, item: Any?, childIndex index: Int) -> Bool {
+            if let id = (item as? LibraryOutlineItem)?.node.id, id.hasPrefix("stack:"), let onDropOnStack = parent.onDropOnStack {
+                let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+                return !urls.isEmpty && onDropOnStack(urls, id)
+            }
             guard let path = destination(item) else { return false }
             let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             return !urls.isEmpty && parent.onDrop(urls, path)
