@@ -158,77 +158,17 @@ struct CardSidebar: View {
 
     private var libraryColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
-            GeometryReader { viewport in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 1) {
-                        sectionHeader("Library", systemImage: "books.vertical.fill", highlighted: true)
-                        navRow("All Cards", systemImage: "square.stack", count: store.snapshot.cards.count, target: .all)
-                        navRow("Recent", systemImage: "clock", count: recentCards.count, target: .recent)
-                        navRow("Favorites", systemImage: "star", count: favoriteCards.count, target: .favorites)
-                        navRow("Unprinted", systemImage: "printer", count: unprintedCards.count, target: .unprinted)
-                            .help("Cards created or changed since your last print — keep the paper box in step")
-                        if onOpenPDF != nil {
-                            navRow("Books & PDFs", systemImage: "books.vertical", count: vaultPDFs.paths.count, target: .pdfs)
-                                .help("The PDFs and EPUBs in your notes folder: click one to read, highlight and make cards")
-                        }
-                        actionRow("Search", systemImage: "magnifyingglass", shortcut: "⌘F") { startSearch() }
-                            .keyboardShortcut("f", modifiers: .command)
-                        actionRow("Boards", systemImage: "rectangle.grid.2x2", action: onOpenBoards)
-                        if let onOpenRegister { actionRow("Index", systemImage: "character.book.closed", action: onOpenRegister) }
-                        if let onOpenBibliography {
-                            actionRow("Bibliography", systemImage: "text.book.closed", action: onOpenBibliography)
-                                .help("Every source cited in your cards' footnotes, with the cards that cite it")
-                        }
-                        if themesEnabled {
-                            sectionHeading("Themes")
-                                .padding(.horizontal, 10 * scale).padding(.top, 16 * scale).padding(.bottom, 4 * scale)
-                            let themes = isCollapsed("Themes") ? [] : store.themes.keys.sorted()
-                            if themes.isEmpty && !isCollapsed("Themes") {
-                                Text("Add a #tag to a card; its first tag is its theme.").font(.system(size: 10 * scale)).foregroundStyle(.secondary).padding(.horizontal, 10 * scale)
-                            }
-                            ForEach(themes, id: \.self) { theme in
-                                navRow("#" + theme, systemImage: "tag", count: store.themes[theme]?.count ?? 0, target: .theme(theme))
-                            }
-                        }
-                        tagsSection
-                        HStack {
-                            sectionHeading("Folders")
-                            Spacer()
-                            if let path = selectedFolderPath {
-                                Button { onOpenFolderBoard(path) } label: { Image(systemName: "rectangle.grid.2x2") }
-                                    .buttonStyle(.borderless).help("Open Folder as Board").accessibilityLabel("Open Folder as Board")
-                            }
-                            Button { onNewFolderInFinder(selectedFolderPath ?? "") } label: { Image(systemName: "folder.badge.plus").font(.system(size: 11 * scale)) }
-                                .buttonStyle(.borderless).help("Open a Finder panel to make or pick a folder" + (selectedFolderPath.map { " inside \(($0 as NSString).lastPathComponent)" } ?? ""))
-                                .disabled(folder.isEmpty)
-                        }
-                        .padding(.horizontal, 10 * scale).padding(.top, 16 * scale).padding(.bottom, 4 * scale)
-                        .contentShape(Rectangle())
-                        .background(dropHighlight(""), in: RoundedRectangle(cornerRadius: 7))
-                        .onDrop(of: [.fileURL], isTargeted: dropTargeting("")) { providers in
-                            // Dropping on "Folders" moves a card or folder to the top of the vault.
-                            dropItems(providers, into: "")
-                        }
-                        .help("Drop cards, folders or notes from Finder here to put them at the top of your notes folder")
-                        .contextMenu { if !folder.isEmpty { paneFolderMenu } }
-                        if folder.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Choose a folder of Markdown notes, such as an Obsidian vault.")
-                                    .font(.system(size: 10 * scale)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                                Button("Choose Notes Folder", action: onChooseFolder)
-                            }.padding(.horizontal, 10 * scale)
-                        } else if !isCollapsed("Folders") {
-                            ForEach(folderRows) { row in folderRow(row) }
-                        }
-                    }
-                    .padding(.horizontal, 8 * scale).padding(.top, 10 * scale)
-                    // Fill the pane so a right-click on its empty space reaches this menu.
-                    // Rows with their own menu (folders, tags) keep theirs.
-                    .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
-                    .contentShape(Rectangle())
-                    .contextMenu { if !folder.isEmpty { paneFolderMenu } }
-                }
-            }
+            // Native (AppKit source list), as in Bear.
+            NativeLibraryList(nodes: libraryNodes, selectedID: selectedLibraryID,
+                              collapsedSections: SidebarSections.collapsed(collapsedSections), expandedFolders: expandedFolders, scale: scale,
+                              onSelect: selectLibraryRow,
+                              onSectionFolded: { title, open in
+                                  if open == isCollapsed(title) { collapsedSections = SidebarSections.toggling(title, in: collapsedSections) }
+                              },
+                              onFolderExpanded: { path, open in if open { expandedFolders.insert(path) } else { expandedFolders.remove(path) } },
+                              menu: libraryMenu,
+                              dragURL: { id in id.hasPrefix("folder:") ? folderURL(String(id.dropFirst(7))) : nil },
+                              onDrop: { urls, path in dropURLs(urls, into: path) })
             Divider()
             HStack(spacing: 14) {
                 Button(action: onNew) { Image(systemName: "plus") }.help("New Card")
@@ -241,150 +181,143 @@ struct CardSidebar: View {
         }
     }
 
-    /// Right-click on the library pane's empty space or the Folders heading.
-    @ViewBuilder private var paneFolderMenu: some View {
-        Button { onNewFolder("") } label: { Label("New Folder…", systemImage: "folder.badge.plus") }
-        if let path = selectedFolderPath {
-            Button { onNewFolder(path) } label: { Label("New Folder Inside \((path as NSString).lastPathComponent)…", systemImage: "folder.badge.plus") }
-        }
-    }
+    // MARK: The native Library's rows
 
-    private func sectionHeader(_ title: String, systemImage: String, highlighted: Bool) -> some View {
-        Button { selection = .all } label: {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage).foregroundStyle(accent).frame(width: 18 * scale)
-                Text(title).font(.system(size: 13 * scale, weight: .semibold))
-                Spacer()
-            }
-            .padding(.horizontal, 8 * scale).padding(.vertical, 6 * scale)
-            .background(highlighted ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
+    private var libraryNodes: [LibraryNode] {
+        var library: [LibraryNode] = [
+            LibraryNode(id: "nav:all", kind: .nav, title: "All Cards", symbol: "square.stack", count: store.snapshot.cards.count),
+            LibraryNode(id: "nav:recent", kind: .nav, title: "Recent", symbol: "clock", count: recentCards.count),
+            LibraryNode(id: "nav:favorites", kind: .nav, title: "Favorites", symbol: "star", count: favoriteCards.count),
+            LibraryNode(id: "nav:unprinted", kind: .nav, title: "Unprinted", symbol: "printer", count: unprintedCards.count),
+        ]
+        if onOpenPDF != nil { library.append(LibraryNode(id: "nav:pdfs", kind: .nav, title: "Books & PDFs", symbol: "books.vertical", count: vaultPDFs.paths.count)) }
+        library.append(LibraryNode(id: "action:search", kind: .action, title: "Search", symbol: "magnifyingglass", detail: "⌘F"))
+        library.append(LibraryNode(id: "action:boards", kind: .action, title: "Boards", symbol: "rectangle.grid.2x2"))
+        if onOpenRegister != nil { library.append(LibraryNode(id: "action:index", kind: .action, title: "Index", symbol: "character.book.closed")) }
+        if onOpenBibliography != nil { library.append(LibraryNode(id: "action:bibliography", kind: .action, title: "Bibliography", symbol: "text.book.closed")) }
+        var nodes = [LibraryNode(id: "section:Library", kind: .group, title: "Library", children: library)]
+        if themesEnabled {
+            let themes = store.themes.keys.sorted().map { LibraryNode(id: "theme:" + $0, kind: .tag, title: "#" + $0, symbol: "tag", count: store.themes[$0]?.count ?? 0) }
+            nodes.append(LibraryNode(id: "section:Themes", kind: .group, title: "Themes",
+                                     children: themes.isEmpty ? [LibraryNode(id: "note:themes", kind: .note, title: "Add a #tag to a card; its first tag is its theme.")] : themes))
         }
-        .buttonStyle(.plain).padding(.bottom, 4 * scale)
-    }
-
-    /// Every #tag with its count. Click to list a tag's cards; ⌘-click to add or remove tags,
-    /// narrowing to cards that carry all of the chosen ones.
-    @ViewBuilder private var tagsSection: some View {
         let tags = store.index.tags
         if !tags.isEmpty {
-            HStack {
-                sectionHeading("Tags")
-                Spacer()
-                if case .tags = selection { Button("Clear") { selection = .all }.font(.system(size: 11 * scale)).buttonStyle(.borderless) }
-            }
-            .padding(.horizontal, 10 * scale).padding(.top, 16 * scale).padding(.bottom, 4 * scale)
-            if !isCollapsed("Tags") {
             let chosen: [String] = { if case .tags(let names) = selection { return names } else { return [] } }()
-            ForEach(tags.prefix(tagsExpanded ? tags.count : 12), id: \.name) { tag in
-                let isChosen = chosen.contains { $0.caseInsensitiveCompare(tag.name) == .orderedSame }
-                Button {
-                    searching = false; query = ""
-                    if NSEvent.modifierFlags.contains(.command) {
-                        var names = chosen.filter { $0.caseInsensitiveCompare(tag.name) != .orderedSame }
-                        if !isChosen { names.append(tag.name) }
-                        selection = names.isEmpty ? .all : .tags(names)
-                    } else {
-                        selection = isChosen && chosen.count == 1 ? .all : .tags([tag.name])
-                    }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "number").foregroundStyle(isChosen ? accent : .secondary).frame(width: 18 * scale)
-                        Text(tag.name).font(.system(size: 13 * scale)).lineLimit(1)
-                        Spacer()
-                        Text("\(tag.count)").font(.system(size: 11 * scale, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
-                            .padding(.horizontal, 6 * scale).padding(.vertical, 1 * scale)
-                            .background(Color.secondary.opacity(0.12), in: Capsule())
-                    }
-                    .padding(.horizontal, 8 * scale).padding(.vertical, 4 * scale)
-                    .background(isChosen && !searching ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Show cards tagged #\(tag.name). ⌘-click to combine tags.")
+            var rows = tags.prefix(tagsExpanded ? tags.count : 12).map { tag in
+                LibraryNode(id: "tag:" + tag.name, kind: .tag, title: tag.name, symbol: "number", count: tag.count,
+                            chosen: chosen.contains { $0.caseInsensitiveCompare(tag.name) == .orderedSame })
             }
-            if tags.count > 12 {
-                Button(tagsExpanded ? "Show Fewer" : "Show All \(tags.count) Tags") { withAnimation(KasterMotion.fold) { tagsExpanded.toggle() } }
-                    .font(.system(size: 11 * scale)).buttonStyle(.borderless).padding(.horizontal, 10 * scale)
-            }
+            if tags.count > 12 { rows.append(LibraryNode(id: "action:moreTags", kind: .action, title: tagsExpanded ? "Show Fewer" : "Show All \(tags.count) Tags", symbol: "ellipsis")) }
+            nodes.append(LibraryNode(id: "section:Tags", kind: .group, title: "Tags", children: rows))
+        }
+        // Folders: the vault's folder tree.
+        func children(of parent: String) -> [LibraryNode] {
+            let prefix = parent.isEmpty ? "" : parent + "/"
+            return sortedFolders.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") && $0 != parent }.map { path in
+                let selected = selection == .folder(path) && !searching
+                return LibraryNode(id: "folder:" + path, kind: .folder, title: (path as NSString).lastPathComponent,
+                                   symbol: selected ? "folder.fill" : "folder", children: children(of: path))
             }
         }
+        let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes, such as an Obsidian vault. Click here.")] : children(of: "")
+        nodes.append(LibraryNode(id: "section:Folders", kind: .group, title: "Folders", children: folders))
+        return nodes
+    }
+
+    private var selectedLibraryID: String? {
+        if searching { return "action:search" }
+        switch selection {
+        case .all: return "nav:all"
+        case .recent: return "nav:recent"
+        case .favorites: return "nav:favorites"
+        case .unprinted: return "nav:unprinted"
+        case .pdfs: return "nav:pdfs"
+        case .theme(let theme): return "theme:" + theme
+        case .tags(let names): return names.first.map { "tag:" + $0 }
+        case .folder(let path): return "folder:" + path
+        }
+    }
+
+    private func selectLibraryRow(_ id: String, command: Bool) {
+        func show(_ target: SidebarSelection) { selection = target; searching = false; query = "" }
+        switch id {
+        case "nav:all": show(.all)
+        case "nav:recent": show(.recent)
+        case "nav:favorites": show(.favorites)
+        case "nav:unprinted": show(.unprinted)
+        case "nav:pdfs": show(.pdfs)
+        case "action:search": startSearch()
+        case "action:boards": onOpenBoards()
+        case "action:index": onOpenRegister?()
+        case "action:bibliography": onOpenBibliography?()
+        case "action:moreTags": withAnimation(KasterMotion.fold) { tagsExpanded.toggle() }
+        case "note:choose": onChooseFolder()
+        default:
+            if id.hasPrefix("theme:") { show(.theme(String(id.dropFirst(6)))) }
+            else if id.hasPrefix("folder:") { show(.folder(String(id.dropFirst(7)))) }
+            else if id.hasPrefix("tag:") {
+                let name = String(id.dropFirst(4))
+                let chosen: [String] = { if case .tags(let names) = selection { return names } else { return [] } }()
+                let isChosen = chosen.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+                searching = false; query = ""
+                if command {
+                    // ⌘-click combines tags: cards carrying all of them.
+                    var names = chosen.filter { $0.caseInsensitiveCompare(name) != .orderedSame }
+                    if !isChosen { names.append(name) }
+                    selection = names.isEmpty ? .all : .tags(names)
+                } else {
+                    selection = isChosen && chosen.count == 1 ? .all : .tags([name])
+                }
+            }
+        }
+    }
+
+    private func libraryMenu(_ id: String?) -> [MenuEntry] {
+        if let id, id.hasPrefix("folder:") {
+            let path = String(id.dropFirst(7))
+            let name = (path as NSString).lastPathComponent
+            let count = store.index.count(inFolder: path)
+            return [
+                .item("Open Folder as Board", "rectangle.grid.2x2") { onOpenFolderBoard(path) },
+                .item("New Card Here", "square.and.pencil") { onNewCardIn(path) },
+                .item("New Folder Inside", "folder.badge.plus") { onNewFolder(path) },
+                .item("Rename Folder…", "pencil") { onRenameFolder(path) },
+                .item("Show in Finder", "folder") { if let url = folderURL(path) { NSWorkspace.shared.activateFileViewerSelecting([url]) } },
+                .separator,
+                .item("Print All Cards in \(name) (\(count))", "printer", enabled: count > 0) {
+                    let cards = store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
+                        .sorted { ($0.cardID ?? "~" + $0.title).localizedStandardCompare($1.cardID ?? "~" + $1.title) == .orderedAscending }
+                    onPrint(cards.map(\.url), "in \(name)")
+                },
+            ]
+        }
+        if id == "section:Tags", case .tags = selection { return [.item("Clear Tag Filter", "xmark.circle") { selection = .all }] }
+        guard !folder.isEmpty else { return [] }
+        var entries: [MenuEntry] = [.item("New Folder…", "folder.badge.plus") { onNewFolder("") }]
+        if let path = selectedFolderPath {
+            entries.append(.item("New Folder Inside \((path as NSString).lastPathComponent)…", "folder.badge.plus") { onNewFolder(path) })
+            entries.append(.item("Open \((path as NSString).lastPathComponent) as Board", "rectangle.grid.2x2") { onOpenFolderBoard(path) })
+        }
+        entries.append(.item("Make or Pick a Folder in Finder…", "folder") { onNewFolderInFinder(selectedFolderPath ?? "") })
+        return entries
+    }
+
+    /// Cards and folders dropped on a folder move there; files from Finder are brought in.
+    private func dropURLs(_ urls: [URL], into path: String) -> Bool {
+        guard !folder.isEmpty, let destination = folderURL(path) else { return false }
+        let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let outside = urls.filter { !VaultImport.isInside($0, root) }
+        for url in urls where VaultImport.isInside(url, root) { onMove(url, destination) }
+        if !outside.isEmpty { onImport(outside, destination) }
+        return true
     }
 
     private func isCollapsed(_ section: String) -> Bool { SidebarSections.collapsed(collapsedSections).contains(section) }
 
-    /// A section title that folds its section when clicked.
-    private func sectionHeading(_ title: String) -> some View {
-        Button { withAnimation(KasterMotion.fold) { collapsedSections = SidebarSections.toggling(title, in: collapsedSections) } } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.right").font(.system(size: 8 * scale, weight: .bold))
-                    .rotationEffect(.degrees(isCollapsed(title) ? 0 : 90))
-                Text(title).font(.system(size: 11 * scale, weight: .semibold))
-            }
-            .foregroundStyle(.secondary).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(isCollapsed(title) ? "Show \(title)" : "Hide \(title)")
-        .accessibilityLabel("\(title), \(isCollapsed(title) ? "collapsed" : "expanded")")
-    }
-
-    private func navRow(_ title: String, systemImage: String, count: Int, target: SidebarSelection) -> some View {
-        Button { selection = target; searching = false; query = "" } label: {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage).foregroundStyle(.secondary).frame(width: 18 * scale)
-                Text(title).font(.system(size: 13 * scale))
-                Spacer()
-                Text("\(count)").font(.system(size: 11 * scale, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
-                    .padding(.horizontal, 6 * scale).padding(.vertical, 1 * scale)
-                    .background(Color.secondary.opacity(0.12), in: Capsule())
-            }
-            .padding(.horizontal, 8 * scale).padding(.vertical, 5 * scale)
-            .background(selection == target && !searching ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func actionRow(_ title: String, systemImage: String, shortcut: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage).foregroundStyle(.secondary).frame(width: 18 * scale)
-                Text(title).font(.system(size: 13 * scale))
-                Spacer()
-                if let shortcut { Text(shortcut).font(.system(size: 11 * scale)).foregroundStyle(.tertiary) }
-            }
-            .padding(.horizontal, 8 * scale).padding(.vertical, 5 * scale)
-            .background(title == "Search" && searching ? selectionFill : .clear, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var folderRows: [SidebarFolders.Row] {
-        SidebarFolders.rows(folders: store.folderPaths, cards: [], expanded: expandedFolders, query: "")
-    }
-
-    private func hasSubfolders(_ path: String) -> Bool {
-        store.folderPaths.contains { ($0 as NSString).deletingLastPathComponent == path }
-    }
-
     private var selectedFolderPath: String? {
         if case .folder(let path) = selection { return path }
         return nil
-    }
-
-    /// Every dropped item: cards and folders already in the vault move to `path`; files from
-    /// Finder are handed to `onImport` together, as one change.
-    private func dropItems(_ providers: [NSItemProvider], into path: String, movingVaultItems: Bool = true) -> Bool {
-        guard !providers.isEmpty, !folder.isEmpty else { return false }
-        Self.loadURLs(providers) { urls in
-            guard !folder.isEmpty, let destination = folderURL(path) else { return }
-            let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-            let outside = urls.filter { !VaultImport.isInside($0, root) }
-            if movingVaultItems { for url in urls where VaultImport.isInside(url, root) { onMove(url, destination) } }
-            if !outside.isEmpty { onImport(outside, destination) }
-        }
-        return true
     }
 
     /// The file URLs of dropped items, in order, delivered on the main thread.
@@ -400,71 +333,9 @@ struct CardSidebar: View {
         group.notify(queue: .main) { done(urls.compactMap { $0 }) }
     }
 
-    private func dropTargeting(_ path: String) -> Binding<Bool> {
-        Binding(get: { dropTarget == path }, set: { hovering in
-            withAnimation(.easeOut(duration: 0.12)) {
-                if hovering { dropTarget = path } else if dropTarget == path { dropTarget = nil }
-            }
-        })
-    }
-    private func dropHighlight(_ path: String) -> Color { dropTarget == path ? accent.opacity(0.22) : .clear }
-
     private func folderURL(_ path: String) -> URL? {
         guard !folder.isEmpty else { return nil }
         return URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent(path, isDirectory: true)
-    }
-
-    private func folderRow(_ row: SidebarFolders.Row) -> some View {
-        let selected = selection == .folder(row.path) && !searching
-        return HStack(spacing: 4) {
-            Button {
-                withAnimation(KasterMotion.fold) {
-                    if expandedFolders.contains(row.path) { expandedFolders.remove(row.path) } else { expandedFolders.insert(row.path) }
-                }
-            } label: {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9 * scale, weight: .semibold)).foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(row.expanded ? 90 : 0))
-                    .frame(width: 12 * scale, height: 16 * scale).contentShape(Rectangle())
-                    .opacity(hasSubfolders(row.path) ? 1 : 0)
-            }
-            .buttonStyle(.plain).disabled(!hasSubfolders(row.path))
-            Button { selection = .folder(row.path); searching = false; query = "" } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: selected ? "folder.fill" : "folder").foregroundStyle(selected ? accent : .secondary)
-                    Text(row.name).font(.system(size: 13 * scale)).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 6 * scale).padding(.vertical, 4 * scale)
-        .padding(.leading, CGFloat(min(row.depth, 12)) * 12)
-        .modifier(FileRowBackground(selection: selected ? selectionFill : nil, radius: 7))
-        .background(dropHighlight(row.path), in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).stroke(accent.opacity(dropTarget == row.path ? 0.7 : 0), lineWidth: 1.5))
-        .onDrop(of: [.fileURL], isTargeted: dropTargeting(row.path)) { providers in dropItems(providers, into: row.path) }
-        .onDrag { NSItemProvider(object: (folderURL(row.path) ?? URL(fileURLWithPath: "/")) as NSURL) }
-        .help(row.path)
-        .contextMenu {
-            Button { onOpenFolderBoard(row.path) } label: { Label("Open Folder as Board", systemImage: "rectangle.grid.2x2") }
-            Button { onNewCardIn(row.path) } label: { Label("New Card Here", systemImage: "square.and.pencil") }
-            Button { onNewFolder(row.path) } label: { Label("New Folder Inside", systemImage: "folder.badge.plus") }
-            Button { onRenameFolder(row.path) } label: { Label("Rename Folder…", systemImage: "pencil") }
-            Button { if let url = folderURL(row.path) { NSWorkspace.shared.activateFileViewerSelecting([url]) } } label: { Label("Show in Finder", systemImage: "folder") }
-            Divider()
-            // Counted from the index; the sorted list is built only when the button is used.
-            let count = store.index.count(inFolder: row.path)
-            Button {
-                let cards = store.snapshot.cards.filter { $0.path.hasPrefix(row.path + "/") }
-                    .sorted { ($0.cardID ?? "~" + $0.title).localizedStandardCompare($1.cardID ?? "~" + $1.title) == .orderedAscending }
-                onPrint(cards.map(\.url), "in \(row.name)")
-            } label: { Label("Print All Cards in \(row.name) (\(count))", systemImage: "printer") }
-                .disabled(count == 0)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Folder \(row.name)")
     }
 
     // MARK: Note list column
@@ -637,36 +508,6 @@ struct CardSidebar: View {
         }
     }
 
-    private func pdfRow(_ path: String) -> some View {
-        let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(path)
-        let count = vaultPDFs.highlights[path] ?? 0
-        let place = (path as NSString).deletingLastPathComponent
-        let isBook = ReaderLinks.isBook(path)
-        return Button { onOpenPDF?(url) } label: {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: isBook ? "book.closed" : "doc.richtext").font(.system(size: 13 * scale)).foregroundStyle(accent.opacity(0.85)).padding(.top, 1)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(((path as NSString).lastPathComponent as NSString).deletingPathExtension).font(.system(size: 13 * scale, weight: .medium)).lineLimit(2)
-                    Text([place.isEmpty ? nil : place, count > 0 ? "\(count) highlight\(count == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 11 * scale)).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 10 * scale).padding(.vertical, 8 * scale)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Open in the Reader. Drag onto a card to link it.")
-        .onDrag { NSItemProvider(object: url as NSURL) }
-        .contextMenu {
-            Button { onOpenPDF?(url) } label: { Label("Open in Reader", systemImage: "book") }
-            if let onLinkPDF { Button { onLinkPDF(url) } label: { Label("Insert Link in Card", systemImage: "link") } }
-            if let onRenamePDF { Button { onRenamePDF(url) } label: { Label("Rename…", systemImage: "pencil") } }
-            Divider()
-            Button { onReveal(url) } label: { Label("Show in Finder", systemImage: "folder") }
-        }
-    }
-
     // MARK: The native list's rows
 
     /// The list's row identities (cards, then PDFs), and a lookup for the cards.
@@ -816,20 +657,6 @@ struct CardSidebar: View {
         }
     }
 
-    private var draftRow: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(draftTitle).font(.system(size: 13 * scale, weight: .semibold)).lineLimit(2)
-            Text(draftID.map { "\($0) · Draft" } ?? "Unsaved draft").font(.system(size: 11 * scale)).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .padding(.horizontal, 10 * scale).padding(.vertical, 8 * scale)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selectionFill, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent.opacity(0.35)))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Current unsaved draft, \(draftTitle)")
-        .accessibilityAddTraits(.isSelected)
-    }
-
     private func subtitle(for card: LibraryCard) -> String {
         let date = KasterDates.relative(store.modified[card.path])
         let id = card.cardID ?? ""
@@ -856,93 +683,6 @@ struct CardSidebar: View {
     }
     private var sortedFolders: [String] {
         folderCache.value(for: "\(store.generation)") { store.folderPaths.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
-    }
-
-    private func noteRow(_ card: LibraryCard) -> some View {
-        let current = isCurrent(card)
-        let selected = selectedPaths.contains(card.path)
-        return Button {
-            // ⌘-click builds a selection for batch printing; a plain click opens the card.
-            if NSEvent.modifierFlags.contains(.command) {
-                if selected { selectedPaths.remove(card.path) } else { selectedPaths.insert(card.path) }
-            } else {
-                selectedPaths = []
-                open(card)
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 4) {
-                    Text(current ? draftTitle : card.title).font(.system(size: 13 * scale, weight: current ? .semibold : .medium)).lineLimit(2)
-                    if isFavorite(card) { Image(systemName: "star.fill").font(.system(size: 9 * scale)).foregroundStyle(accent) }
-                }
-                HStack(spacing: 4) {
-                    if let mode = cardType(card) { Image(systemName: mode.systemImage).font(.system(size: 9 * scale, weight: .semibold)).foregroundStyle(accent.opacity(0.8)).help(mode.title) }
-                    Text(subtitle(for: card)).font(.system(size: 11 * scale)).foregroundStyle(.secondary).lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 10 * scale).padding(.vertical, 8 * scale)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(FileRowBackground(selection: current ? selectionFill : nil, radius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(accent, lineWidth: selected ? 1.5 : 0))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            // Dropping a card onto another card places it just before that card (manual order);
-            // notes from Finder land in that card's folder.
-            guard !providers.isEmpty else { return false }
-            Self.loadURLs(providers) { urls in
-                let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-                let outside = urls.filter { !VaultImport.isInside($0, root) }
-                if let dragged = urls.first(where: { VaultImport.isInside($0, root) }) { reorder(dragged, before: card) }
-                if !outside.isEmpty { onImport(outside, card.url.deletingLastPathComponent()) }
-            }
-            return true
-        }
-        .contextMenu {
-            Button { open(card) } label: { Label("Open", systemImage: "doc.text") }.disabled(current)
-            Button { onNewCardIn((card.path as NSString).deletingLastPathComponent) } label: { Label("New Card Here", systemImage: "square.and.pencil") }
-            Button { onNewFolder((card.path as NSString).deletingLastPathComponent) } label: { Label("New Folder Here", systemImage: "folder.badge.plus") }
-            Menu {
-                Button("Notes Folder (top level)") { if let root = folderURL("") { onMove(card.url, root) } }
-                ForEach(sortedFolders, id: \.self) { path in
-                    Button(path) { if let url = folderURL(path) { onMove(card.url, url) } }
-                        .disabled((card.path as NSString).deletingLastPathComponent == path)
-                }
-            } label: { Label("Move to", systemImage: "folder") }
-            Divider()
-            Button { perform(onOpenParallel, for: card) } label: { Label("Open Beside Current Card", systemImage: "rectangle.split.2x1") }
-            Divider()
-            Button { onPrint([card.url], "") } label: { Label("Print Card", systemImage: "printer") }
-            if let onAddToRegister { Button { onAddToRegister(card.url) } label: { Label("Add to Index…", systemImage: "character.book.closed") } }
-            if let id = card.cardID {
-                // The branch itself is gathered only when the menu item is chosen.
-                Button { onPrint(KasterSequence.branch(of: card, in: store.snapshot.cards).map(\.url), "in the \(id) branch") } label: {
-                    Label("Print Card and Its Branch (\(branchSizes[id.lowercased()] ?? 1))", systemImage: "arrow.triangle.branch")
-                }
-            }
-            if selectedPaths.count > 1 && selected {
-                Button { onPrint(selectedCards.map(\.url), "selected") } label: { Label("Print \(selectedPaths.count) Selected Cards", systemImage: "printer.dotmatrix") }
-            }
-            Divider()
-            Button { favorites = KasterPathList.toggle(card.url, in: favorites) } label: {
-                Label(isFavorite(card) ? "Remove from Favorites" : "Add to Favorites", systemImage: isFavorite(card) ? "star.slash" : "star")
-            }
-            Divider()
-            Button { perform(onReveal, for: card) } label: { Label("Show in Finder", systemImage: "folder") }
-            Button { perform(onCopyPath, for: card) } label: { Label("Copy Path", systemImage: "doc.on.doc") }
-            Divider()
-            Button { perform(onDuplicate, for: card) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
-            Button { perform(onRename, for: card) } label: { Label("Rename File…", systemImage: "pencil") }
-                .disabled(isOpen(card) && !current)
-                .help(isOpen(card) && !current ? "This file is open in another workspace." : "Change the filename, not the note heading.")
-            Button(role: .destructive) { perform(onTrash, for: card) } label: { Label("Move to Trash", systemImage: "trash") }
-                .disabled(isOpen(card) && !current)
-                .help(isOpen(card) && !current ? "This file is open in another workspace." : "Move this file to Trash.")
-        }
-        .help(card.path)
-        .onDrag { NSItemProvider(object: card.url as NSURL) }
-        .accessibilityLabel(card.cardID.map { "\(card.title), ID \($0)" } ?? card.title)
     }
 
     // MARK: Actions
