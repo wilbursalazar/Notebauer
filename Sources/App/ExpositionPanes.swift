@@ -273,3 +273,154 @@ final class OutlineCache {
         return sections
     }
 }
+
+// MARK: The three panes, for the main window and torn-off manuscript windows
+
+/// Outline │ writing (a centred column) │ research (the current section's stack, plus any extra
+/// tabs the window offers, such as the board or cards opened beside).
+struct ManuscriptPanes<Extra: View>: View {
+    @ObservedObject var manuscript: Exposition
+    @ObservedObject var editor: EditorState
+    @ObservedObject var library: LibraryStore
+    @ObservedObject var stacks: ExpositionStacks
+    let root: URL?
+    @Binding var showOutline: Bool
+    @Binding var showStack: Bool
+    @Binding var rightTab: String
+    var extraTabs: [String] = []
+    let followLink: (CardLinkTarget) -> Void
+    let openCard: (LibraryCard) -> Void
+    var onStatus: (String) -> Void = { _ in }
+    var onZotero: (() -> Void)? = nil
+    var onFocus: () -> Void = {}
+    var onBoardTab: () -> Void = {}
+    @ViewBuilder var extra: (String) -> Extra
+    @AppStorage(ExpositionStyle.faceKey) private var face = EditorTypography.Face.sans.rawValue
+    @AppStorage(ExpositionStyle.widthKey) private var width = ExpositionStyle.Width.medium.rawValue
+    @AppStorage(ExpositionStyle.spacingKey) private var spacing = ExpositionStyle.Spacing.comfortable.rawValue
+    @AppStorage(ExpositionStyle.textScaleKey) private var textScale = 1.0
+    @AppStorage(EditorTextScale.key) private var chromeZoom = 1.0
+    @Environment(\.colorScheme) private var scheme
+    @State private var caret = 0
+    @State private var attaching = false
+    @State private var cache = OutlineCache()
+
+    var body: some View {
+        let sections = cache.sections(for: manuscript.text)
+        let current = ManuscriptOutline.section(at: caret, in: sections)
+        let tabs = ["stack"] + extraTabs
+        let tab = tabs.contains(rightTab) ? rightTab : "stack"
+        GeometryReader { geometry in
+            let rightWidth = tab != "stack" ? max(360, geometry.size.width * 0.42) : 290
+            HStack(spacing: 0) {
+                if showOutline {
+                    ExpositionOutline(sections: sections, current: current?.key, select: goToSection)
+                        .frame(width: 210)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                    Divider()
+                }
+                // Bear-like long-form writing: a centred column that widens with the text size, so
+                // lines keep the chosen length (Settings ▸ Workspaces ▸ Exposition).
+                let scale = EditorTextScale.clamped(textScale)
+                MarkdownEditor(text: Binding(get: { manuscript.text }, set: manuscript.edit), editor: editor,
+                               onFollowLink: followLink, textScale: scale,
+                               typography: ExpositionStyle.typography(face: face, spacing: spacing),
+                               onZotero: onZotero,
+                               columnWidth: (ExpositionStyle.Width(rawValue: width) ?? .medium).points * scale * EditorTextScale.clamped(chromeZoom))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(PaneClickArea { _ in onFocus() })
+                if showStack {
+                    Divider()
+                    VStack(spacing: 0) {
+                        if tabs.count > 1 {
+                            Picker("", selection: Binding(get: { tab }, set: { new in
+                                withAnimation(KasterMotion.pane) { rightTab = new }
+                                if new == "board" { onBoardTab() }
+                            })) {
+                                ForEach(tabs, id: \.self) { Text($0.capitalized).tag($0) }
+                            }
+                            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.top, 8)
+                        }
+                        if tab == "stack" {
+                            ExpositionStack(section: current, cards: stacks.cards(for: current?.key, index: library.index),
+                                            insert: insert, cite: cite, open: openCard,
+                                            remove: { card in if let key = current?.key { stacks.detach(card.path, from: key) } },
+                                            attach: { attaching = true },
+                                            drop: { urls in attachDropped(urls, to: current) })
+                        } else {
+                            extra(tab)
+                        }
+                        if !stacks.problem.isEmpty { Text(stacks.problem).font(.caption).foregroundStyle(.red).padding(8) }
+                    }
+                    .frame(width: rightWidth)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .animation(KasterMotion.pane, value: tab)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { note in
+            guard let view = note.object as? NSTextView, view === editor.view else { return }
+            let location = view.selectedRange().location
+            if location != caret { caret = location }
+        }
+        .onChange(of: sections.map(\.key)) { _ in sync() }
+        .onChange(of: manuscript.file) { _ in sync() }
+        .onAppear { sync() }
+        .sheet(isPresented: $attaching) {
+            if let current {
+                ExpositionAttachSheet(section: current.title, cards: library.snapshot.cards,
+                                      attached: Set(stacks.cards(for: current.key, index: library.index).map(\.path))) { cards in
+                    stacks.attach(cards, to: current.key)
+                }
+            }
+        }
+    }
+
+    private func sync() {
+        guard let root else { return }
+        stacks.sync(root: root, manuscript: manuscript.file, title: manuscript.title, sections: cache.sections(for: manuscript.text))
+    }
+
+    /// Jumps to a section: the cursor goes to the end of its heading, the heading near the top.
+    private func goToSection(_ section: ManuscriptSection) {
+        let end = NSMaxRange(section.range)
+        editor.reveal(NSRange(location: end, length: 0))
+        caret = end
+        guard let view = editor.view, let manager = view.layoutManager, let container = view.textContainer,
+              let clip = view.enclosingScrollView?.contentView else { return }
+        let glyphs = manager.glyphRange(forCharacterRange: section.range, actualCharacterRange: nil)
+        let rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
+        let target = NSPoint(x: clip.bounds.minX, y: max(-clip.contentInsets.top, rect.minY + view.textContainerOrigin.y - 60))
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.2
+            clip.animator().setBoundsOrigin(target)
+        }
+        view.enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+
+    private func insert(_ card: LibraryCard) {
+        let text = manuscript.text
+        let result = ManuscriptInsertion.inserting(card: card.content, into: text, at: caret)
+        if editor.replace(result.edits, expected: text) {
+            editor.reveal(NSRange(location: result.caret, length: 0))
+            onStatus("Inserted “\(card.title)”.")
+        }
+    }
+
+    private func cite(_ card: LibraryCard) {
+        let text = manuscript.text
+        let result = ManuscriptInsertion.citing(card: card.content, path: card.path, into: text, at: caret)
+        if editor.replace(result.edits, expected: text) {
+            editor.reveal(NSRange(location: result.caret, length: 0))
+            onStatus("Cited “\(card.title)”.")
+        }
+    }
+
+    private func attachDropped(_ urls: [URL], to section: ManuscriptSection?) {
+        guard let section else { return }
+        let cards = urls.compactMap { library.index.card(for: $0) }
+        guard !cards.isEmpty else { onStatus("Only cards from your notes folder can join a stack."); return }
+        stacks.attach(cards, to: section.key)
+        onStatus(cards.count == 1 ? "Added “\(cards[0].title)” to \(section.title)." : "Added \(cards.count) cards to \(section.title).")
+    }
+}

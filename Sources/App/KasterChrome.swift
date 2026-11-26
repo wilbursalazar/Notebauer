@@ -20,7 +20,7 @@ struct EditorTabBar: View {
     let onClose: (EditorTab) -> Void
     let onNew: () -> Void
     var newLabel = "New Card"
-    let onBeside: (URL) -> Void
+    var onBeside: ((URL) -> Void)? = nil
     var onMakeMain: ((URL) -> Void)? = nil
     var onInspector: (() -> Void)? = nil
     /// Pulls a tab out into its own window, opened where it was dropped (screen point).
@@ -66,7 +66,7 @@ struct EditorTabBar: View {
             }
             .onHover { inside in if !inside && frozen != nil { frozen = nil } }
             HStack(spacing: 1) {
-                if let url = tabs.first(where: { $0.id == currentID })?.url {
+                if let url = tabs.first(where: { $0.id == currentID })?.url, let onBeside {
                     action("rectangle.split.2x1", "Open Beside") { onBeside(url) }
                 }
                 if let onInspector { action("sidebar.right", "Show or hide Preview and Board", onInspector) }
@@ -158,7 +158,7 @@ struct EditorTabBar: View {
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
         .contextMenu {
             if let url = tab.url {
-                Button("Open Beside") { onBeside(url) }
+                if let onBeside { Button("Open Beside") { onBeside(url) } }
                 if let onMakeMain { Button("Move to Main Editor") { onMakeMain(url) } }
                 if let onTearOff { Button("Move to New Window") { onTearOff(url, NSEvent.mouseLocation) } }
             }

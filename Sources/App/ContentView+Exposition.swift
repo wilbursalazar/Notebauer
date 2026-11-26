@@ -59,9 +59,7 @@ extension ContentView {
                     Button("New Manuscript", action: newManuscript)
                     if !manuscript.files.isEmpty { Divider() }
                     ForEach(manuscript.files, id: \.self) { file in
-                        Button {
-                            if manuscript.open(file) { manuscriptEditor.discardUndoHistory(); status = ""; focusManuscript() }
-                        } label: {
+                        Button { openManuscriptTab(file) } label: {
                             if manuscript.file == file { Label(file.deletingPathExtension().lastPathComponent, systemImage: "checkmark") }
                             else { Text(file.deletingPathExtension().lastPathComponent) }
                         }
@@ -102,7 +100,14 @@ extension ContentView {
             }
             .menuStyle(.borderlessButton).buttonStyle(.borderless)
             .padding(.leading, 84).padding(.trailing, 14).frame(height: 40 * chromeScale)
-            Divider()
+            // Manuscripts as tabs: drag one out to write it in its own window.
+            EditorTabBar(tabs: manuscriptEditorTabs, currentID: manuscript.file.map(KasterPathList.key) ?? "draft", focused: true,
+                         onSelect: { tab in if let url = tab.url { openManuscriptTab(url) } },
+                         onClose: { tab in if let url = tab.url { closeManuscriptTab(url) } else if let last = manuscriptTabs.last { openManuscriptTab(last) } },
+                         onNew: newManuscript, newLabel: "New Manuscript",
+                         onTearOff: { url, point in tearOffManuscript(url, at: point) },
+                         onDropWindow: { returnTorn($0) })
+            .onChange(of: manuscript.file) { file in if let file { rememberManuscriptTab(file) } }
             expositionPanes
             Divider()
             HStack(spacing: 10) {
@@ -118,89 +123,77 @@ extension ContentView {
         }
     }
 
-    // MARK: Outline │ writing │ research
+    // MARK: Manuscript tabs
 
-    /// The manuscript's outline on the left, the writing centred, and the current section's stack
-    /// of cards (or the manuscript's board, or cards opened beside) on the right.
-    private var expositionPanes: some View {
-        let sections = outlineCache.sections(for: manuscript.text)
-        let current = ManuscriptOutline.section(at: expositionCaret, in: sections)
-        return GeometryReader { geometry in
-            let rightWide = expositionRightTab != "stack"
-            let rightWidth = rightWide ? max(360, geometry.size.width * 0.42) : 290
-            HStack(spacing: 0) {
-                if showOutline {
-                    ExpositionOutline(sections: sections, current: current?.key, select: goToSection)
-                        .frame(width: 210)
-                        .transition(.move(edge: .leading).combined(with: .opacity))
-                    Divider()
-                }
-                // Bear-like long-form writing: a centred column that widens with the text size, so
-                // lines keep the chosen length (Settings ▸ Workspaces ▸ Exposition).
-                let width = (ExpositionStyle.Width(rawValue: expositionWidth) ?? .medium).points
-                MarkdownEditor(text: Binding(get: { manuscript.text }, set: manuscript.edit), editor: manuscriptEditor,
-                               onFollowLink: followManuscriptLink, textScale: EditorTextScale.clamped(expositionTextScale),
-                               typography: ExpositionStyle.typography(face: expositionFace, spacing: expositionSpacing),
-                               onZotero: { showZotero = true },
-                               columnWidth: width * EditorTextScale.clamped(expositionTextScale) * chromeScale)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(paneBackground)
-                    .background(PaneClickArea { _ in besidePanes.focus(nil) })
-                if showStack {
-                    Divider()
-                    researchPane(current)
-                        .frame(width: rightWidth)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
-            }
-            .animation(KasterMotion.pane, value: rightWide)
+    var manuscriptTabs: [URL] {
+        guard let folder = manuscript.folder else { return [] }
+        return manuscriptTabNames.split(separator: "\n").map { folder.appendingPathComponent(String($0)) }
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    var manuscriptEditorTabs: [EditorTab] {
+        var tabs = manuscriptTabs.map { EditorTab(url: $0, title: $0.deletingPathExtension().lastPathComponent) }
+        if let file = manuscript.file, !tabs.contains(where: { $0.url?.standardizedFileURL == file.standardizedFileURL }) {
+            tabs.append(EditorTab(url: file, title: manuscript.title))
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { note in
-            guard let view = note.object as? NSTextView, view === manuscriptEditor.view else { return }
-            let location = view.selectedRange().location
-            if location != expositionCaret { expositionCaret = location }
-        }
-        .onChange(of: sections.map(\.key)) { _ in syncStacks() }
-        .onChange(of: manuscript.file) { _ in syncStacks() }
-        .onAppear { syncStacks() }
-        .sheet(isPresented: $attachingStack) {
-            if let current {
-                ExpositionAttachSheet(section: current.title, cards: library.snapshot.cards,
-                                      attached: Set(expositionStacks.cards(for: current.key, index: library.index).map(\.path))) { cards in
-                    expositionStacks.attach(cards, to: current.key)
-                }
-            }
+        if manuscript.file == nil { tabs.append(EditorTab(url: nil, title: manuscript.title)) }
+        return tabs
+    }
+
+    func rememberManuscriptTab(_ url: URL) {
+        let name = url.lastPathComponent
+        var names = manuscriptTabNames.split(separator: "\n").map(String.init)
+        guard !names.contains(name) else { return }
+        names.append(name)
+        manuscriptTabNames = names.joined(separator: "\n")
+    }
+
+    func removeManuscriptTab(_ url: URL) {
+        manuscriptTabNames = manuscriptTabNames.split(separator: "\n").map(String.init)
+            .filter { $0 != url.lastPathComponent }.joined(separator: "\n")
+    }
+
+    /// Opens a manuscript in its tab (or brings its own window forward, if it's torn off).
+    func openManuscriptTab(_ url: URL) {
+        if let torn = tornManuscript(for: url) { bringForward(torn.id); return }
+        guard manuscript.file?.standardizedFileURL != url.standardizedFileURL else { focusManuscript(); return }
+        if manuscript.open(url) { manuscriptEditor.discardUndoHistory(); status = ""; rememberManuscriptTab(url); focusManuscript() }
+        else { status = manuscript.problem }
+    }
+
+    /// Closes a manuscript's tab; the tab beside it opens (or a new, empty manuscript).
+    func closeManuscriptTab(_ url: URL) {
+        let tabs = manuscriptTabs
+        let index = tabs.firstIndex { $0.standardizedFileURL == url.standardizedFileURL } ?? tabs.count
+        removeManuscriptTab(url)
+        guard manuscript.file?.standardizedFileURL == url.standardizedFileURL else { return }
+        let remaining = manuscriptTabs
+        if let next = remaining.indices.contains(max(0, index - 1)) ? remaining[max(0, index - 1)] : remaining.first {
+            if manuscript.open(next) { manuscriptEditor.discardUndoHistory() }
+        } else {
+            guard manuscript.flush() else { return }
+            manuscriptEditor.discardUndoHistory()
+            manuscript.newManuscript()
         }
     }
 
-    @ViewBuilder private func researchPane(_ current: ManuscriptSection?) -> some View {
-        VStack(spacing: 0) {
-            let tabs = ["stack"] + ["board"] + (besidePanes.groups.isEmpty ? [] : ["cards"])
-            Picker("", selection: Binding(get: { tabs.contains(expositionRightTab) ? expositionRightTab : "stack" },
-                                          set: { tab in withAnimation(KasterMotion.pane) { openResearchTab(tab) } })) {
-                Text("Stack").tag("stack")
-                Text("Board").tag("board")
-                if !besidePanes.groups.isEmpty { Text("Cards").tag("cards") }
-            }
-            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.top, 8)
-            switch tabs.contains(expositionRightTab) ? expositionRightTab : "stack" {
-            case "board":
-                if let root = vaultRoot {
-                    BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
-                              embedded: true) { _ = openInFocusedPane($0) }.id(root)
-                }
-            case "cards":
+    // MARK: Outline │ writing │ research
+
+    private var expositionPanes: some View {
+        ManuscriptPanes(manuscript: manuscript, editor: manuscriptEditor, library: library, stacks: expositionStacks, root: vaultRoot,
+                        showOutline: $showOutline, showStack: $showStack, rightTab: $expositionRightTab,
+                        extraTabs: ["board"] + (besidePanes.groups.isEmpty ? [] : ["cards"]),
+                        followLink: followManuscriptLink,
+                        openCard: { card in
+                            if openLinkedTab(card.url, split: besidePanes.groups.isEmpty) { withAnimation(KasterMotion.pane) { expositionRightTab = "cards" } }
+                        },
+                        onStatus: { status = $0 }, onZotero: { showZotero = true }, onFocus: { besidePanes.focus(nil) },
+                        onBoardTab: { if let board = expositionStacks.board?.id { boardID = board } }) { tab in
+            if tab == "board", let root = vaultRoot {
+                BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
+                          embedded: true) { _ = openInFocusedPane($0) }.id(root)
+            } else {
                 expositionReferencePane
-            default:
-                ExpositionStack(section: current, cards: expositionStacks.cards(for: current?.key, index: library.index),
-                                insert: insertStackCard, cite: citeStackCard,
-                                open: { _ = openLinkedTab($0.url, split: besidePanes.groups.isEmpty); expositionRightTab = "cards" },
-                                remove: { card in if let key = current?.key { expositionStacks.detach(card.path, from: key) } },
-                                attach: { attachingStack = true },
-                                drop: { urls in attachDropped(urls, to: current) })
-            }
-            if !expositionStacks.problem.isEmpty {
-                Text(expositionStacks.problem).font(.caption).foregroundStyle(.red).padding(8)
             }
         }
     }
@@ -209,56 +202,6 @@ extension ContentView {
         expositionRightTab = tab
         if tab == "board", let board = expositionStacks.board?.id { boardID = board }
         showStack = true
-    }
-
-    private func syncStacks() {
-        guard let root = vaultRoot else { return }
-        expositionStacks.sync(root: root, manuscript: manuscript.file, title: manuscript.title,
-                              sections: outlineCache.sections(for: manuscript.text))
-    }
-
-    /// Jumps to a section: the cursor goes to the end of its heading, the heading near the top.
-    private func goToSection(_ section: ManuscriptSection) {
-        let end = NSMaxRange(section.range)
-        manuscriptEditor.reveal(NSRange(location: end, length: 0))
-        expositionCaret = end
-        if let view = manuscriptEditor.view, let manager = view.layoutManager, let container = view.textContainer,
-           let clip = view.enclosingScrollView?.contentView {
-            let glyphs = manager.glyphRange(forCharacterRange: section.range, actualCharacterRange: nil)
-            let rect = manager.boundingRect(forGlyphRange: glyphs, in: container)
-            let target = NSPoint(x: clip.bounds.minX, y: max(-clip.contentInsets.top, rect.minY + view.textContainerOrigin.y - 60))
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.2
-                clip.animator().setBoundsOrigin(target)
-            }
-            view.enclosingScrollView?.reflectScrolledClipView(clip)
-        }
-    }
-
-    private func insertStackCard(_ card: LibraryCard) {
-        let text = manuscript.text
-        let result = ManuscriptInsertion.inserting(card: card.content, into: text, at: expositionCaret)
-        if manuscriptEditor.replace(result.edits, expected: text) {
-            manuscriptEditor.reveal(NSRange(location: result.caret, length: 0))
-            status = "Inserted “\(card.title)”."
-        }
-    }
-
-    private func citeStackCard(_ card: LibraryCard) {
-        let text = manuscript.text
-        let result = ManuscriptInsertion.citing(card: card.content, path: card.path, into: text, at: expositionCaret)
-        if manuscriptEditor.replace(result.edits, expected: text) {
-            manuscriptEditor.reveal(NSRange(location: result.caret, length: 0))
-            status = "Cited “\(card.title)”."
-        }
-    }
-
-    private func attachDropped(_ urls: [URL], to section: ManuscriptSection?) {
-        guard let section else { return }
-        let cards = urls.compactMap { library.index.card(for: $0) }
-        guard !cards.isEmpty else { status = "Only cards from your notes folder can join a stack."; return }
-        expositionStacks.attach(cards, to: section.key)
-        status = cards.count == 1 ? "Added “\(cards[0].title)” to \(section.title)." : "Added \(cards.count) cards to \(section.title)."
     }
 
     @ViewBuilder private var expositionReferencePane: some View {

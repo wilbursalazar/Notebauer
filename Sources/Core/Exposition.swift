@@ -24,7 +24,7 @@ final class Exposition: ObservableObject {
         KasterVault.relativePath(of: url, in: root)?.hasPrefix(directory + "/") == true
     }
 
-    @discardableResult func enter(vault: URL) -> Bool {
+    @discardableResult func enter(vault: URL, restoring: Bool = true) -> Bool {
         let next = vault.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent(Self.directory, isDirectory: true)
         if folder == next { refresh(); return true }
         guard flush() else { return false }
@@ -33,7 +33,9 @@ final class Exposition: ObservableObject {
             folder = next
             reset()
             refresh()
-            if let recovery = defaults.dictionary(forKey: recoveryKey), let draft = recovery["text"] as? String {
+            if !restoring {
+                // A second window on the same manuscripts: it opens its own file.
+            } else if let recovery = defaults.dictionary(forKey: recoveryKey), let draft = recovery["text"] as? String {
                 if let name = recovery["name"] as? String, name == (name as NSString).lastPathComponent {
                     file = next.appendingPathComponent(name)
                 }

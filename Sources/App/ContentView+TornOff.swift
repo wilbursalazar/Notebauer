@@ -68,6 +68,25 @@ extension ContentView {
         tornOff.first { $0.reader?.source.pdf.standardizedFileURL == file.standardizedFileURL }
     }
 
+    /// A manuscript tab into its own window (outline, writing and stacks).
+    func tearOffManuscript(_ url: URL, at point: CGPoint?) {
+        guard let root = vaultRoot else { return }
+        if let existing = tornOff.first(where: { $0.manuscript?.model.file?.standardizedFileURL == url.standardizedFileURL }) { bringForward(existing.id); return }
+        if manuscript.file?.standardizedFileURL == url.standardizedFileURL {
+            guard manuscript.flush() else { return }
+            closeManuscriptTab(url)
+        } else {
+            removeManuscriptTab(url)
+        }
+        guard let torn = TornManuscript(root: root, file: url) else { status = "Couldn't open the manuscript in its own window."; return }
+        tornOff.append(TornOffWindow(kind: .manuscript(torn), origin: point))
+    }
+
+    /// A manuscript already open in its own window, if any.
+    func tornManuscript(for file: URL) -> TornOffWindow? {
+        tornOff.first { $0.manuscript?.model.file?.standardizedFileURL == file.standardizedFileURL }
+    }
+
     // MARK: Putting back
 
     func returnTorn(_ id: UUID) {
@@ -85,6 +104,14 @@ extension ContentView {
             reader = model
             readerExpanded = false
             if !besidePanes.groups.isEmpty { inspectorWithPanes = true }
+        case .manuscript(let torn):
+            guard torn.model.flush(), let file = torn.model.file else { return }
+            dropTorn(id)
+            if isExposition {
+                if manuscript.open(file) { manuscriptEditor.discardUndoHistory(); rememberManuscriptTab(file) }
+            } else {
+                _ = enterExposition(file)
+            }
         }
         EditorWindowCoordinator.shared.showExistingWindow()
     }
@@ -96,6 +123,7 @@ extension ContentView {
             _ = flushSide(doc)
             if !besidePanes.contains(doc) { closeLinkedTab(doc) }
         }
+        if let torn = item.manuscript { _ = torn.model.flush() }
         dropTorn(id)
     }
 
@@ -110,6 +138,7 @@ extension ContentView {
         switch item.kind {
         case .card(let doc): return linkedTabs.first { $0.id == doc }.map { KasterVault.displayTitle(for: $0.url, text: sideContent($0)) } ?? "Card"
         case .reader(let model): return model.source.title
+        case .manuscript(let torn): return torn.model.title
         }
     }
 
@@ -127,6 +156,15 @@ extension ContentView {
             } else {
                 body = AnyView(Color.clear)
             }
+        case .manuscript(let torn):
+            body = AnyView(TornManuscriptWindow(
+                torn: torn, manuscript: torn.model, library: library, root: vaultRoot, windowID: item.id,
+                followLink: { target in
+                    if case .note(let url, _) = CardLinkNavigation.resolve(target, folder: vaultRoot, currentFile: torn.model.file),
+                       openInFocusedPane(url) { EditorWindowCoordinator.shared.showExistingWindow() }
+                },
+                openCard: { card in if openInFocusedPane(card.url) { EditorWindowCoordinator.shared.showExistingWindow() } },
+                moveToMain: { returnTorn(item.id) }))
         case .reader(let model):
             body = AnyView(VStack(spacing: 0) {
                 TornWindowHeader(title: model.source.title, systemImage: model.source.isBook ? "book.closed" : "doc.richtext",

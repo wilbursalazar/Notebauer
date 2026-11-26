@@ -10,6 +10,8 @@ struct TornOffWindow: Identifiable, Equatable {
         case card(UUID)
         /// A PDF or EPUB in its own Reader.
         case reader(ReaderModel)
+        /// A manuscript with its outline and stacks.
+        case manuscript(TornManuscript)
     }
     let id = UUID()
     var kind: Kind
@@ -19,6 +21,7 @@ struct TornOffWindow: Identifiable, Equatable {
 
     var reader: ReaderModel? { if case .reader(let model) = kind { return model }; return nil }
     var cardTab: UUID? { if case .card(let id) = kind { return id }; return nil }
+    var manuscript: TornManuscript? { if case .manuscript(let m) = kind { return m }; return nil }
 
     /// What a torn-off tab carries when dragged back onto the main tab bar.
     static func dragText(_ id: UUID) -> String { "kaster-window:" + id.uuidString }
@@ -64,7 +67,7 @@ struct TornOffWindowsPresenter: NSViewRepresentable {
                 window.isReleasedWhenClosed = false
                 window.collectionBehavior.insert(.fullScreenPrimary)
                 window.contentMinSize = NSSize(width: 420, height: 320)
-                let isReader = item.reader != nil
+                let isReader = item.reader != nil || item.manuscript != nil
                 window.setContentSize(isReader ? NSSize(width: 1000, height: 760) : NSSize(width: 620, height: 640))
                 if let origin = item.origin {
                     // The pointer lands on the window's tab, near its top-left, as in Chrome.
@@ -190,5 +193,47 @@ struct TornWindowHeader: View {
         .frame(height: 38, alignment: .bottom)
         .background(Color.primary.opacity(0.05))
         .overlay(alignment: .bottom) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1) }
+    }
+}
+
+
+// MARK: A manuscript in its own window
+
+/// A manuscript pulled out of Exposition: its own document, editor and stacks.
+@MainActor
+final class TornManuscript: ObservableObject {
+    let model = Exposition()
+    let editor = EditorState()
+    let stacks = ExpositionStacks()
+    @Published var showOutline = true
+    @Published var showStack = true
+    @Published var rightTab = "stack"
+
+    init?(root: URL, file: URL) {
+        guard model.enter(vault: root, restoring: false), model.open(file) else { return nil }
+    }
+}
+
+struct TornManuscriptWindow: View {
+    @ObservedObject var torn: TornManuscript
+    @ObservedObject var manuscript: Exposition
+    let library: LibraryStore
+    let root: URL?
+    let windowID: UUID
+    let followLink: (CardLinkTarget) -> Void
+    let openCard: (LibraryCard) -> Void
+    let moveToMain: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TornWindowHeader(title: manuscript.title, systemImage: "text.alignleft", windowID: windowID, moveToMain: moveToMain)
+            ManuscriptPanes(manuscript: manuscript, editor: torn.editor, library: library, stacks: torn.stacks, root: root,
+                            showOutline: $torn.showOutline, showStack: $torn.showStack, rightTab: $torn.rightTab,
+                            followLink: followLink, openCard: openCard) { _ in EmptyView() }
+            if !manuscript.problem.isEmpty {
+                Divider()
+                Text(manuscript.problem).font(.caption).foregroundStyle(.secondary).padding(6)
+            }
+        }
     }
 }

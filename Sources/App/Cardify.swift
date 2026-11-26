@@ -123,6 +123,8 @@ struct ContentView: View {
     @State var attachingStack = false
     @State var outlineCache = OutlineCache()
     @AppStorage("kasterExpositionOutline") var showOutline = true
+    /// Manuscripts open as tabs in Exposition (file names in the Exposition folder, one per line).
+    @AppStorage("kasterManuscriptTabs") var manuscriptTabNames = ""
     @AppStorage("kasterExpositionStack") var showStack = true
     /// The right pane: the section's stack, the manuscript's board, or cards opened beside.
     @State var expositionRightTab = "stack"
