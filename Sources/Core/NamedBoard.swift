@@ -21,6 +21,22 @@ struct BoardPile: Codable, Identifiable, Equatable {
     var layer = 0
 }
 
+/// A labelled area on a freeform board (as in Obsidian Canvas): moving it moves what's inside.
+struct BoardGroup: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var title: String
+    var frame: CGRect
+}
+
+/// A line between two things on a board (cards or stacks), with an optional label. It lives on
+/// the board only: the cards' text is untouched.
+struct BoardLink: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var from: UUID
+    var to: UUID
+    var label: String?
+}
+
 struct NamedBoard: Codable, Identifiable, Equatable {
     var id = UUID()
     var name: String
@@ -31,6 +47,41 @@ struct NamedBoard: Codable, Identifiable, Equatable {
     var sourceFolder: String?
     /// Set for a manuscript's board (Exposition): the manuscript's vault path; its piles are the sections.
     var manuscript: String?
+    var groups: [BoardGroup] = []
+    var links: [BoardLink] = []
+
+    /// Things placed on the canvas by themselves: loose cards and stacks (by id and top-left corner).
+    var placed: [(id: UUID, position: CGPoint)] {
+        pins.filter { $0.pileID == nil }.map { ($0.id, $0.position) } + piles.map { ($0.id, $0.position) }
+    }
+
+    /// What a group holds: the loose cards and stacks whose corner sits inside it.
+    func members(ofGroup id: UUID) -> Set<UUID> {
+        guard let group = groups.first(where: { $0.id == id }) else { return [] }
+        return Set(placed.filter { group.frame.contains($0.position) }.map(\.id))
+    }
+
+    /// Moves a group and everything in it.
+    mutating func moveGroup(_ id: UUID, by delta: CGSize) {
+        guard let g = groups.firstIndex(where: { $0.id == id }) else { return }
+        let inside = members(ofGroup: id)
+        func moved(_ p: CGPoint) -> CGPoint { CGPoint(x: max(0, p.x + delta.width), y: max(0, p.y + delta.height)) }
+        for i in pins.indices where inside.contains(pins[i].id) { pins[i].position = moved(pins[i].position) }
+        for i in piles.indices where inside.contains(piles[i].id) { piles[i].position = moved(piles[i].position) }
+        groups[g].frame.origin = moved(groups[g].frame.origin)
+    }
+
+    /// Connects two things once (either way round counts as the same line).
+    mutating func connect(_ from: UUID, _ to: UUID) {
+        guard from != to, !links.contains(where: { ($0.from == from && $0.to == to) || ($0.from == to && $0.to == from) }) else { return }
+        links.append(BoardLink(from: from, to: to))
+    }
+
+    /// Lines whose card or stack is no longer on the board go too.
+    mutating func pruneLinks() {
+        let present = Set(pins.map(\.id) + piles.map(\.id))
+        links.removeAll { !present.contains($0.from) || !present.contains($0.to) }
+    }
 
     /// Membership follows the Library folder, while every surviving pin keeps its order, position and pile.
     mutating func syncFolder(with index: LibraryIndex, keepMissing: (BoardPin) -> Bool = { _ in false }) {
@@ -266,6 +317,8 @@ extension NamedBoard {
         sourceFolder = try fields.decodeIfPresent(String.self, forKey: .sourceFolder)
         piles = try fields.decodeIfPresent([BoardPile].self, forKey: .piles) ?? []
         manuscript = try fields.decodeIfPresent(String.self, forKey: .manuscript)
+        groups = try fields.decodeIfPresent([BoardGroup].self, forKey: .groups) ?? []
+        links = try fields.decodeIfPresent([BoardLink].self, forKey: .links) ?? []
     }
 }
 
