@@ -58,4 +58,25 @@ extension ContentView {
         }
         openTabs.removeAll { KasterPathList.key($0) == key }
     }
+
+    // MARK: Library and card list: one button
+
+    /// Library and card list → card list only → neither (just the writing) → both again.
+    func cycleSidebars() {
+        withAnimation(KasterMotion.pane) {
+            if showLibraryPane && showNotesSidebar { showLibraryPane = false }
+            else if showNotesSidebar { showNotesSidebar = false }
+            else { showLibraryPane = true; showNotesSidebar = true }
+        }
+    }
+    var sidebarCycleIcon: String {
+        if showLibraryPane && showNotesSidebar { return "sidebar.left" }
+        if showNotesSidebar { return "sidebar.squares.left" }
+        return showLibraryPane ? "sidebar.left" : "rectangle"
+    }
+    var sidebarCycleHelp: String {
+        if showLibraryPane && showNotesSidebar { return "Hide the Library (keep the card list)" }
+        if showNotesSidebar { return "Hide the card list too (just the writing)" }
+        return "Show the Library and the card list"
+    }
 }

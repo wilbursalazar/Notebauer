@@ -14,6 +14,7 @@ struct WorkflowSettings: View {
     @AppStorage("dotGrid") private var dotGrid = false
     @AppStorage(BoardImages.delayKey) private var boardRefreshDelay = 0.0
     @AppStorage(TextFlow.justifyKey) private var justify = true
+    @AppStorage(CardMargin.key) private var cardMargin = CardMargin.standard.rawValue
     @AppStorage(TextFlow.hyphenateKey) private var hyphenate = false
     @AppStorage(EditorTextScale.key) private var editorScale = 1.0
     @AppStorage(ZoteroStyle.key) private var zoteroStyle = ""
@@ -104,6 +105,10 @@ struct WorkflowSettings: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Text on cards") {
+                Picker("Margins", selection: $cardMargin) {
+                    ForEach(CardMargin.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .help("The white edge around each printed card. Narrower margins fit more text on a card.")
                 Toggle("Justify text", isOn: $justify)
                     .help("Even left and right edges. Spacing adjusts very slightly so lines stay even without wide gaps.")
                 Toggle("Hyphenate words", isOn: $hyphenate)

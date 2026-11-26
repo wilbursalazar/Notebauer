@@ -73,7 +73,7 @@ struct KasterMenuCommands: Commands {
             Button("Link to Card…") { actions?.linkCard?() }.disabled(actions?.linkCard == nil)
         }
         CommandGroup(before: .sidebar) {
-            Button("Show or Hide Library") { actions?.toggleLibrary() }.keyboardShortcut("1", modifiers: [.control, .command]).disabled(actions == nil)
+            Button("Cycle Library and Card List") { actions?.toggleLibrary() }.keyboardShortcut("1", modifiers: [.control, .command]).disabled(actions == nil)
             Button("Show or Hide Card List") { actions?.toggleCardList() }.keyboardShortcut("2", modifiers: [.control, .command]).disabled(actions == nil)
             Divider()
         }

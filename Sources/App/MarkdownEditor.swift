@@ -579,6 +579,120 @@ final class LinkCompletionTextView: NSTextView {
         return allowed
     }
 
+    // MARK: Tab and Shift-Tab nest list items
+
+    override func insertTab(_ sender: Any?) {
+        if !hasMarkedText(), nestListItems(deeper: true) { return }
+        super.insertTab(sender)
+    }
+    override func insertBacktab(_ sender: Any?) {
+        if !hasMarkedText(), nestListItems(deeper: false) { return }
+        super.insertBacktab(sender)
+    }
+
+    /// Indents (or outdents) the list items on the selected lines one level, as one undoable edit.
+    /// False when the selection isn't on list items (Tab then types a tab as usual).
+    func nestListItems(deeper: Bool) -> Bool {
+        let source = string as NSString
+        guard let change = Self.nestedList(in: string, selection: selectedRange(), deeper: deeper) else { return false }
+        let before = selectedRange()
+        breakUndoCoalescing()
+        insertText(change.text, replacementRange: change.range)   // one undoable edit
+        breakUndoCoalescing()
+        // Keep the cursor on the same text as it moves with the indent.
+        let delta = (change.text as NSString).length - change.range.length
+        let location = max(change.range.location, before.location + change.firstDelta)
+        setSelectedRange(NSRange(location: min(location, (string as NSString).length), length: before.length == 0 ? 0 : max(0, before.length + delta - change.firstDelta)))
+        _ = source
+        return true
+    }
+
+    /// The edit that nests the list items on the selected lines: a deeper item lines up with its
+    /// parent's text (Markdown's rule, so the nesting also prints); numbered items take the next
+    /// number at their new level. Nil when the selection isn't on list items.
+    static func nestedList(in text: String, selection: NSRange, deeper: Bool) -> (range: NSRange, text: String, firstDelta: Int)? {
+        let source = text as NSString
+        guard selection.location != NSNotFound, selection.location <= source.length else { return nil }
+        let item = try! NSRegularExpression(pattern: #"^([ \t]*)([-+*]|(\d+)([.)]))([ \t]+)"#)
+        struct Line { let range: NSRange; let indent: Int; let indentText: String; let marker: String; let number: Int?; let delimiter: String; let gap: String; let body: String }
+        func parse(_ range: NSRange) -> Line? {
+            var content = range
+            while content.length > 0, [10, 13].contains(Int(source.character(at: NSMaxRange(content) - 1))) { content.length -= 1 }
+            let line = source.substring(with: content)
+            guard let m = item.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) else { return nil }
+            let ns = line as NSString
+            let indentText = ns.substring(with: m.range(at: 1))
+            let width = indentText.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+            let number = m.range(at: 3).location != NSNotFound ? Int(ns.substring(with: m.range(at: 3))) : nil
+            return Line(range: content, indent: width, indentText: indentText, marker: ns.substring(with: m.range(at: 2)), number: number,
+                        delimiter: m.range(at: 4).location != NSNotFound ? ns.substring(with: m.range(at: 4)) : "",
+                        gap: ns.substring(with: m.range(at: 5)), body: ns.substring(from: NSMaxRange(m.range)))
+        }
+        // Every list line above the selection, nearest first, to find parents and siblings.
+        func itemsAbove(_ location: Int) -> [Line] {
+            var result: [Line] = []
+            var cursor = location
+            while cursor > 0 {
+                let range = source.lineRange(for: NSRange(location: cursor - 1, length: 0))
+                if let line = parse(range) { result.append(line) }
+                else if source.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false { break }
+                cursor = range.location
+                if result.count > 400 { break }
+            }
+            return result
+        }
+        let first = source.lineRange(for: NSRange(location: selection.location, length: 0))
+        let endLocation = selection.length > 0 ? NSMaxRange(selection) - 1 : selection.location
+        let last = source.lineRange(for: NSRange(location: max(selection.location, endLocation), length: 0))
+        var lines: [NSRange] = []
+        var cursor = first.location
+        while cursor < NSMaxRange(last) || (cursor == first.location && lines.isEmpty) {
+            let range = source.lineRange(for: NSRange(location: cursor, length: 0))
+            lines.append(range)
+            if NSMaxRange(range) <= cursor { break }
+            cursor = NSMaxRange(range)
+            if cursor >= source.length { break }
+        }
+        let parsed = lines.compactMap(parse)
+        guard let lead = parsed.first, parsed.count == lines.filter({ !source.substring(with: $0).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }).count else { return nil }
+        let above = itemsAbove(lead.range.location)
+        // The lead item's new indent; the others in the selection move by the same amount.
+        let target: Int
+        if deeper {
+            guard let parent = above.first(where: { $0.indent <= lead.indent }) else { return nil }
+            target = parent.indent + (parent.marker as NSString).length + (parent.gap as NSString).length
+            guard target > lead.indent else { return nil }
+        } else {
+            guard lead.indent > 0 else { return nil }
+            target = above.first(where: { $0.indent < lead.indent })?.indent ?? 0
+        }
+        let shift = target - lead.indent
+        var output = ""
+        var firstDelta = 0
+        // Numbers continue from the item above at the same level (or start at 1).
+        var numbers: [Int: Int] = [:]
+        for line in above.reversed() { if let n = line.number { numbers[line.indent] = n } }
+        for (index, range) in lines.enumerated() {
+            let original = source.substring(with: range)
+            guard let line = parse(range) else { output += original; continue }
+            let ending = source.substring(with: NSRange(location: NSMaxRange(line.range), length: NSMaxRange(range) - NSMaxRange(line.range)))
+            let indent = max(0, line.indent + shift)
+            var marker = line.marker
+            if let _ = line.number {
+                let next = (numbers.filter { $0.key == indent }.first?.value ?? 0) + 1
+                numbers[indent] = next
+                // Deeper levels restart below this one.
+                for key in numbers.keys where key > indent { numbers.removeValue(forKey: key) }
+                marker = "\(next)\(line.delimiter)"
+            }
+            let rebuilt = String(repeating: " ", count: indent) + marker + line.gap + line.body + ending
+            if index == 0 { firstDelta = (rebuilt as NSString).length - (original as NSString).length }
+            output += rebuilt
+        }
+        let whole = NSRange(location: first.location, length: NSMaxRange(lines.last!) - first.location)
+        return (whole, output, firstDelta)
+    }
+
     override func didChangeText() {
         super.didChangeText()
         if wantsHiddenFrontmatter && hiddenFrontmatterRange == nil { hideFrontmatterIfPossible() }

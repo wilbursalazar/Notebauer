@@ -25,6 +25,23 @@ enum PrintColor: String, CaseIterable, Identifiable {
 }
 
 /// How card text lines up (Settings ▸ Cards): justified or ragged-right, with or without hyphens.
+/// The white margin around a printed card, in eighths of an inch (Settings ▸ Text on cards).
+enum CardMargin: Int, CaseIterable, Identifiable {
+    case narrow = 2, standard = 3, wide = 4
+    static let key = "kasterCardMargin"
+    var id: Int { rawValue }
+    /// Points (72 per inch): 18, 27 or 36.
+    var points: Double { Double(rawValue) * 9 }
+    var title: String {
+        switch self {
+        case .narrow: return "2/8 in (more text per card)"
+        case .standard: return "3/8 in"
+        case .wide: return "4/8 in"
+        }
+    }
+    static var stored: CardMargin { CardMargin(rawValue: UserDefaults.standard.integer(forKey: key)) ?? .standard }
+}
+
 struct TextFlow: Equatable {
     static let justifyKey = "kasterJustify"
     static let hyphenateKey = "kasterHyphenate"
@@ -316,7 +333,7 @@ enum KasterTypesetter {
     /// The width text runs at in a layout: the page minus its side margins.
     static func textWidth(_ layout: TypesetLayout) -> (width: Double, fontSize: Double) {
         switch layout {
-        case .card(let portrait, let fontSize, _): return ((portrait ? 216 : 360) - 54, fontSize)
+        case .card(let portrait, let fontSize, _): return ((portrait ? 216 : 360) - 2 * CardMargin.stored.points, fontSize)
         case .document(let fontSize, let paper): return ((paper.map { Double($0.width) } ?? 396) - 64.8, fontSize)
         }
     }
@@ -431,10 +448,11 @@ enum KasterTypesetter {
         var background = "none"
         switch layout {
         case .card(let portrait, let fontSize, let dotGrid):
-            page = portrait ? "width: 3in, height: 5in, margin: 27pt" : "width: 5in, height: 3in, margin: 27pt"
+            let margin = CardMargin.stored.points
+            page = (portrait ? "width: 3in, height: 5in" : "width: 5in, height: 3in") + ", margin: \(margin)pt"
             size = fontSize
             if dotGrid {
-                background = "place(top + left, dx: 27pt, dy: 27pt, rect(width: 100% - 54pt, height: 100% - 54pt, stroke: none, fill: tiling(size: (12pt, 12pt), place(dx: 2.55pt, dy: 2.55pt, circle(radius: 0.45pt, fill: cmyk(0%, 0%, 0%, 28%))))))"
+                background = "place(top + left, dx: \(margin)pt, dy: \(margin)pt, rect(width: 100% - \(2 * margin)pt, height: 100% - \(2 * margin)pt, stroke: none, fill: tiling(size: (12pt, 12pt), place(dx: 2.55pt, dy: 2.55pt, circle(radius: 0.45pt, fill: cmyk(0%, 0%, 0%, 28%))))))"
             }
         case .document(let fontSize, let paper):
             let dimensions = paper.map { "width: \($0.width)pt, height: \($0.height)pt" } ?? "width: 5.5in, height: auto"
@@ -611,7 +629,7 @@ enum KasterTypesetter {
         switch layout {
         case .card(let portrait, let size, _):
             geometry = portrait ? ["paperwidth=3in", "paperheight=5in"] : ["paperwidth=5in", "paperheight=3in"]
-            geometry.append("margin=0.375in")
+            geometry.append("margin=\(CardMargin.stored.points)bp")
             fontSize = size
         case .document(let size, let paper):
             geometry = paper.map { ["paperwidth=\($0.width)bp", "paperheight=\($0.height)bp"] } ?? ["paperwidth=5.5in", "paperheight=8.5in"]
@@ -776,6 +794,8 @@ final class TypesetPreview: ObservableObject {
         var linkNumbers: LinkNumberTable = .none
         var showLinkNumbers: Bool = true
         var themeRight: Bool = false
+        /// The printed card's margin: the preview re-typesets when it changes.
+        var margin: Double = CardMargin.stored.points
 
         /// Everything but the text is the same: the change is an edit, which waits for a pause.
         func sameSettings(as other: Request) -> Bool {
@@ -789,7 +809,7 @@ final class TypesetPreview: ObservableObject {
         private func settingsMatch(_ o: Request) -> Bool {
             cardURL == o.cardURL && portrait == o.portrait && fontSize == o.fontSize && dotGrid == o.dotGrid && engine == o.engine
                 && wantsDocument == o.wantsDocument && color == o.color && themes == o.themes && flow == o.flow
-                && linkNumbers == o.linkNumbers && showLinkNumbers == o.showLinkNumbers && themeRight == o.themeRight
+                && linkNumbers == o.linkNumbers && showLinkNumbers == o.showLinkNumbers && themeRight == o.themeRight && margin == o.margin
         }
     }
 

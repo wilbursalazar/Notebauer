@@ -82,6 +82,7 @@ struct ContentView: View {
     // Read so the preview re-typesets when justification or hyphenation changes.
     @AppStorage(TextFlow.justifyKey) var justifyText = true
     @AppStorage(TextFlow.hyphenateKey) var hyphenateText = false
+    @AppStorage(CardMargin.key) var cardMarginEighths = CardMargin.standard.rawValue
     @AppStorage("cardMode") var cardMode = "markdown"
     @AppStorage("habitDraft") var habitDraft = ""
     @AppStorage("todoDraft") var todoDraft = ""
@@ -253,14 +254,11 @@ struct ContentView: View {
     private var cardWorkspace: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Button { showLibraryPane.toggle() } label: { Image(systemName: "sidebar.left").symbolVariant(showLibraryPane ? .fill : .none) }
+                // One button, three steps: Library and card list → card list only → just the writing.
+                Button(action: cycleSidebars) { Image(systemName: sidebarCycleIcon).frame(width: 20) }
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .help(showLibraryPane ? "Hide the Library: lists, tags and folders (⌃⌘1)" : "Show the Library: lists, tags and folders (⌃⌘1)")
-                    .accessibilityLabel(showLibraryPane ? "Hide Library" : "Show Library")
-                Button { showNotesSidebar.toggle() } label: { Image(systemName: "rectangle.stack").symbolVariant(showNotesSidebar ? .fill : .none) }
-                    .buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .help(showNotesSidebar ? "Hide the card list (⌃⌘2)" : "Show the card list (⌃⌘2)")
-                    .accessibilityLabel(showNotesSidebar ? "Hide card list" : "Show card list")
+                    .help(sidebarCycleHelp + " (⌃⌘1)")
+                    .accessibilityLabel(sidebarCycleHelp)
                 Text("Kaster").font(.system(size: 15 * chromeScale, weight: .semibold))
                     .foregroundColor(AppearancePreference.foreground(for: storedAppearance))
                 HStack(spacing: 4) {
@@ -827,7 +825,7 @@ struct ContentView: View {
             citeZotero: showsCardControls && ribbonWritable ? { showZotero = true } : nil,
             readPDF: chooseVaultPDF, readZotero: { showZotero = true },
             linkCard: showsCardControls && ribbonWritable ? { showNotes = true } : nil,
-            toggleLibrary: { showLibraryPane.toggle() }, toggleCardList: { showNotesSidebar.toggle() })
+            toggleLibrary: cycleSidebars, toggleCardList: { showNotesSidebar.toggle() })
     }
 
 }

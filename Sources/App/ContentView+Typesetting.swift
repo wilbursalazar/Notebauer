@@ -24,7 +24,8 @@ extension ContentView {
         return .init(text: source, cardURL: activeLinkedTab?.url ?? fileURL, portrait: portrait, fontSize: fontSize, dotGrid: dotGrid,
                      engine: engine, wantsDocument: previewStyle == PreviewStyle.document.rawValue, color: PrintColor.stored(printMode), themes: themesEnabled,
                      flow: TextFlow(justify: justifyText, hyphenate: hyphenateText),
-                     linkNumbers: .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles), showLinkNumbers: linkNumbersOn, themeRight: themeCorner == "right")
+                     linkNumbers: .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles), showLinkNumbers: linkNumbersOn, themeRight: themeCorner == "right",
+                     margin: (CardMargin(rawValue: cardMarginEighths) ?? .standard).points)
     }
     /// Diagnostics only: `KASTER_TYPING_BENCH=/path/card.md` opens that card, types into it like a
     /// person (one character every 120 ms) and prints keystroke→preview timings to stderr, then
