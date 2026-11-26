@@ -123,3 +123,28 @@ precondition(order() == [a1.path, b1.path, d1.path], "to the end")
 ordered.reorder(loose, before: aPin, inStack: st)
 precondition(order() == [a1.path, b1.path, d1.path] && ordered.pins.first { $0.id == loose }?.pileID == nil, "a loose card isn't pulled in")
 print("Manuscript stacks: outline (# and ##, not code or metadata), one pile per section following renames, attach/detach, Insert renumbers footnotes, Cite adds the source")
+
+// Typing a heading one keystroke at a time keeps one pile (no "test [", "test [[t" … left behind),
+// and a heading's link shows as words.
+do {
+    var typed: [NamedBoard] = []
+    var text = "# Intro\n\n## test\n\nBody.\n"
+    let start = ManuscriptBoards.sync(&typed, manuscript: "M.md", title: "M", sections: ManuscriptOutline.sections(in: text))
+    let pile = start.piles["test"]!
+    for heading in ["test [", "test [[", "test [[T", "test [[Te", "test [[Test", "test [[Test]", "test [[Test]]"] {
+        text = "# Intro\n\n## \(heading)\n\nBody.\n"
+        _ = ManuscriptBoards.sync(&typed, manuscript: "M.md", title: "M", sections: ManuscriptOutline.sections(in: text))
+    }
+    let sections = ManuscriptOutline.sections(in: text)
+    precondition(sections.map(\.title) == ["Intro", "test Test"], "\(sections.map(\.title))")
+    let end = ManuscriptBoards.sync(&typed, manuscript: "M.md", title: "M", sections: sections)
+    precondition(typed[0].piles.count == 2, "one pile per heading: \(typed[0].piles.map(\.title))")
+    precondition(end.piles["test Test"] == pile, "the heading kept its pile while typed")
+    precondition(ManuscriptOutline.plainTitle("See [[Clement of Rome|Clement]] and [[Irenaeus]]") == "See Clement and Irenaeus")
+    // A deleted heading's empty pile goes; one with cards stays.
+    let card = LibraryCard(url: URL(fileURLWithPath: "/v/Z/a.md"), path: "Z/a", title: "a", cardID: nil, content: "# a\n")
+    _ = ManuscriptBoards.attach(card, to: end.piles["Intro"]!, in: &typed[0])
+    _ = ManuscriptBoards.sync(&typed, manuscript: "M.md", title: "M", sections: ManuscriptOutline.sections(in: "Body only.\n"))
+    precondition(typed[0].piles.map(\.title) == ["Intro"], "only the pile with cards stays: \(typed[0].piles.map(\.title))")
+    print("Typing a heading keeps one stack; empty leftovers go")
+}

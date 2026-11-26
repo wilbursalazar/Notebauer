@@ -1156,6 +1156,8 @@ final class LinkCompletionTextView: NSTextView {
     var handleCompletionKey: ((NSEvent) -> Bool)?
     var handleToolbarKey: ((NSEvent) -> Bool)?
     var followLink: ((CardLinkTarget) -> Void)?
+    /// True while a ⌘-clicked link is being followed: open it in a new tab.
+    nonisolated(unsafe) static var followingInNewTab = false
     /// Exposition: makes a card from the selected passage (right-click ▸ Make Card from Selection).
     var makeCard: ((NSRange) -> Void)?
 
@@ -1205,6 +1207,8 @@ final class LinkCompletionTextView: NSTextView {
                manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(point) {
                 let location = manager.characterIndexForGlyph(at: glyph)
                 if let link = CardLinkParser.link(in: string, atUTF16: location) {
+                    Self.followingInNewTab = true
+                    defer { Self.followingInNewTab = false }
                     followLink?(link.target)
                     return
                 }
@@ -1834,7 +1838,10 @@ extension LinkCompletionTextView {
 
     private func touches(_ marker: NSRange, _ lines: NSRange?) -> Bool {
         guard let lines else { return false }
-        return NSIntersectionRange(marker, lines).length > 0 || (marker.location >= lines.location && marker.location <= NSMaxRange(lines))
+        // Inside the cursor's line(s); on an empty line (no length) only a symbol right there. A
+        // symbol starting the next line isn't this line's ([[ would show without its ]]).
+        if NSIntersectionRange(marker, lines).length > 0 { return true }
+        return lines.length == 0 && marker.location == lines.location
     }
 
     private func applyMarker(_ marker: (range: NSRange, font: NSFont), visible: Bool, to storage: NSTextStorage) {

@@ -125,12 +125,17 @@ struct NativeNoteList: NSViewRepresentable {
         private var shownCurrent: String?
         init(_ parent: NativeNoteList) { self.parent = parent }
 
+        private var theme = UserDefaults.standard.string(forKey: "cardifyAppearance") ?? ""
         func apply(_ next: NativeNoteList, force: Bool) {
             parent = next
             guard let table else { return }
             let height = (next.scale * 90).rounded()
             if table.rowHeight != height { table.rowHeight = height }
-            if force || next.ids != ids {
+            // Rows take the theme's text colour when drawn: a new theme redraws them.
+            let current = UserDefaults.standard.string(forKey: "cardifyAppearance") ?? ""
+            let recolour = current != theme
+            theme = current
+            if force || recolour || next.ids != ids {
                 ids = next.ids
                 version = next.version
                 table.reloadData()

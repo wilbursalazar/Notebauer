@@ -2,8 +2,8 @@
 import AppKit
 import SwiftUI
 
-// The lineup: System, four light themes and four dark ones (Pencil and Graphite are Bear-inspired).
-precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Dark Mint", "Slate", "Midnight", "Pencil", "Graphite"])
+// The lineup: System, four light themes and four dark ones (Pencil and Slate are Bear-inspired).
+precondition(AppearancePreference.allCases.map(\.title) == ["System", "Porcelain", "Sage", "Dawn", "Dark Mint", "Deep Sea", "Midnight", "Pencil", "Slate"])
 precondition(AppearancePreference.allLight.allSatisfy { $0.palette?.scheme == .light })
 precondition(AppearancePreference.allDark.allSatisfy { $0.palette?.scheme == .dark })
 precondition(Set(AppearancePreference.allLight + AppearancePreference.allDark + [.system]) == Set(AppearancePreference.allCases))
@@ -91,17 +91,17 @@ let source = KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: 
 precondition(source.contains("hyphenate: false") && source.contains("justification-limits"))
 print("Appearance: lineup, legacy names, palette contrast, accents and text flow passed")
 
-// Graphite is Bear's Dark Graphite (from its theme file): a flat charcoal page, a lighter graphite
+// Slate (stored as "inkwell") is Bear's Dark Graphite (from its theme file): a flat charcoal page, a lighter graphite
 // sidebar, blue-grey headings, dim symbols, Bear's blue and its slate selection.
 do {
     let graphite = ThemeCatalog.colors(for: "inkwell")!
-    precondition(AppearancePreference.inkwell.title == "Graphite")
+    precondition(AppearancePreference.inkwell.title == "Slate" && AppearancePreference.slate.title == "Deep Sea")
     precondition(graphite.background == 0x1D1E1F && graphite.gradientEnd == graphite.background, "a flat page")
     precondition(graphite.text == 0xDFE0E0 && graphite.accent == 0x44A2E5)
-    precondition(graphite.sidebar == 0x2C2D2F && graphite.heading == 0xCCDBE5 && graphite.symbols == 0x525354 && graphite.selection == 0x454D56)
+    precondition(graphite.sidebar == 0x2C2D2F && graphite.heading == 0xCCDBE5 && graphite.symbols == 0x7E8082 && graphite.selection == 0x454D56)
     let palette = AppearancePreference.inkwell.palette!
     precondition(palette.sidebar != nil && palette.nsHeading != nil && palette.nsSelection != nil)
     precondition(AppearancePreference.midnight.palette!.sidebar == nil, "other themes keep Kaster's defaults")
     precondition(ThemeCatalog.colors(for: "midnight") == ThemeColors(background: 0x0A0A0E, gradientEnd: 0x1B152C, text: 0xF4F2FA, accent: 0xBEA8FF, onAccent: 0x0A0A0E, dark: true), "Midnight unchanged")
-    print("Graphite: Bear's Dark Graphite colours")
+    print("Slate: Bear's Dark Graphite colours; the ink-blue theme is Deep Sea")
 }

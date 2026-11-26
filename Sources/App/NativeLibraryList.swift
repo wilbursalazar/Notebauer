@@ -90,12 +90,17 @@ struct NativeLibraryList: NSViewRepresentable {
         private var byID: [String: LibraryOutlineItem] = [:]
         private var shown: [LibraryNode] = []
         private var programmatic = false
+        private var theme = UserDefaults.standard.string(forKey: "cardifyAppearance") ?? ""
         init(_ parent: NativeLibraryList) { self.parent = parent }
 
         func apply(_ next: NativeLibraryList, force: Bool) {
             parent = next
             guard let outline else { return }
-            if force || next.nodes != shown {
+            // Rows take the theme's text colour when drawn: a new theme redraws them.
+            let current = UserDefaults.standard.string(forKey: "cardifyAppearance") ?? ""
+            let recolour = current != theme
+            theme = current
+            if force || recolour || next.nodes != shown {
                 shown = next.nodes
                 var reuse = byID
                 byID = [:]

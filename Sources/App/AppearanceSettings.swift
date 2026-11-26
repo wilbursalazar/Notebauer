@@ -63,7 +63,8 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .charcoal: return "Dark Mint"
-        case .inkwell: return "Graphite"
+        case .inkwell: return "Slate"
+        case .slate: return "Deep Sea"
         default: return rawValue.capitalized
         }
     }
@@ -74,7 +75,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         case .sage: return "Soft grey-green with a forest accent: calm and easy on the eyes"
         case .dawn: return "Pale lavender-grey with Kaster violet: Midnight's daytime twin"
         case .charcoal: return "Deep evergreen with a mint accent"
-        case .slate: return "Cool ink blue with a sky accent"
+        case .slate: return "Deep ink blue with a sky accent"
         case .midnight: return "Near-black easing into violet, with crisp white text"
         case .pencil: return "Soft white paper, graphite ink and a pencil-red accent, inspired by Bear"
         case .inkwell: return "Bear's Dark Graphite: a charcoal page, a graphite sidebar and soft blue links"

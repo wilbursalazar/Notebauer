@@ -147,6 +147,18 @@ MainActor.assumeIsolated {
     ending.setSelectedRange(NSRange(location: (ending.string as NSString).length, length: 0))
     precondition((ending.caretRect()?.height ?? 0) >= 14, "a cursor on the empty last line: \(String(describing: ending.caretRect()))")
 
+    // A link starting the next line keeps both brackets hidden while the cursor is on the line
+    // above (its [[ used to show without its ]]).
+    let nextLine = makeView("## test\n[[Test]] after\n")
+    nextLine.setSelectedRange(NSRange(location: 7, length: 0))
+    nextLine.updateMarkerVisibility()
+    let open = nextLine.textStorage!.attribute(.font, at: 8, effectiveRange: nil) as! NSFont
+    let close = nextLine.textStorage!.attribute(.font, at: 14, effectiveRange: nil) as! NSFont
+    precondition(open.pointSize < 1 && close.pointSize < 1, "[[ and ]] both hidden: \(open.pointSize) \(close.pointSize)")
+    nextLine.setSelectedRange(NSRange(location: 10, length: 0))
+    nextLine.updateMarkerVisibility()
+    precondition((nextLine.textStorage!.attribute(.font, at: 8, effectiveRange: nil) as! NSFont).pointSize > 4, "shown on its own line")
+
     // Typewriter mode: the cursor's line is brought to the middle of the editor.
     let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
     let typed = makeView(String(repeating: "A line of writing in the card.\n", count: 80))

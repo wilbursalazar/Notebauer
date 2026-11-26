@@ -28,7 +28,7 @@ enum ManuscriptOutline {
         var result: [ManuscriptSection] = []
         heading.enumerateMatches(in: blanked, range: NSRange(location: start, length: ns.length - start)) { match, _, _ in
             guard let match else { return }
-            let title = (text as NSString).substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
+            let title = plainTitle((text as NSString).substring(with: match.range(at: 2)))
             guard !title.isEmpty else { return }
             let count = (seen[title] ?? 0) + 1
             seen[title] = count
@@ -36,6 +36,16 @@ enum ManuscriptOutline {
                                             index: result.count, key: count == 1 ? title : "\(title) (\(count))"))
         }
         return result
+    }
+
+    /// A heading as words: links show their text ("See [[Clement|him]]" → "See him"), and half-typed
+    /// brackets are left out, so a stack's name stays readable while you type.
+    static func plainTitle(_ raw: String) -> String {
+        var title = raw.replacingOccurrences(of: #"\[\[[^\]|]*\|([^\]]*)\]\]"#, with: "$1", options: .regularExpression)
+        title = title.replacingOccurrences(of: #"\[\[([^\]]*)\]\]"#, with: "$1", options: .regularExpression)
+        title = title.replacingOccurrences(of: "[[", with: "").replacingOccurrences(of: "]]", with: "")
+        title = title.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return title.trimmingCharacters(in: .whitespaces)
     }
 
     /// The section the cursor is in: the last heading at or before it.
@@ -50,7 +60,7 @@ enum ManuscriptBoards {
     /// The manuscript's board (made the first time), with one pile per section in outline order.
     /// Piles follow their headings by title; a renamed heading keeps its pile (an unmatched pile
     /// takes the next unmatched heading, in order). Piles whose heading is gone stay on the board,
-    /// cards and all. Returns the board and each section's pile.
+    /// cards and all; empty ones are removed. Returns the board and each section's pile.
     static func sync(_ boards: inout [NamedBoard], manuscript path: String, title: String,
                      sections: [ManuscriptSection]) -> (board: UUID, piles: [String: UUID]) {
         let index: Int
@@ -90,6 +100,16 @@ enum ManuscriptBoards {
             board.piles.append(pile)
             matched[section.key] = pile.id
         }
+        // Piles whose heading is gone: an empty one goes (a deleted heading, or one left behind
+        // while a heading was typed); one with cards stays, after the outline's piles. The rest
+        // follow the outline's order, so a heading being edited finds its own pile next time.
+        let live = Set(matched.values)
+        let emptied = Set(board.piles.map(\.id).filter { !live.contains($0) && board.members(of: $0).isEmpty })
+        board.piles.removeAll { emptied.contains($0.id) }
+        let order = Dictionary(uniqueKeysWithValues: sections.compactMap { section in matched[section.key].map { ($0, section.index) } })
+        board.piles = board.piles.enumerated().sorted { a, b in
+            (order[a.element.id] ?? Int.max, a.offset) < (order[b.element.id] ?? Int.max, b.offset)
+        }.map(\.element)
         if board.name != "Exposition · " + title { board.name = "Exposition · " + title }
         boards[index] = board
         return (board.id, matched)

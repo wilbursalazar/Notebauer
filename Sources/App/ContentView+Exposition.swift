@@ -261,8 +261,14 @@ extension ContentView {
                 if let range = CardLinkNavigation.headingRange(fragment, in: manuscript.text) { manuscriptEditor.reveal(range) }
             } else if let root = vaultRoot, Exposition.contains(url, in: root) {
                 openManuscriptLink(url, heading: fragment)
-            } else if openLinkedTab(url, fragment: fragment, in: besidePanes.focused) {
-                withAnimation(KasterMotion.pane) { showStack = true; expositionRightTab = "cards" }
+            } else {
+                // A click shows the card in the cards pane beside the writing (in the tab open
+                // there); ⌘-click opens it in a new tab, keeping that one.
+                let newTab = LinkCompletionTextView.followingInNewTab
+                let group = besidePanes.focused ?? besidePanes.groups.first?.id
+                if openLinkedTab(url, fragment: fragment, in: group, split: group == nil, replacing: group != nil && !newTab) {
+                    withAnimation(KasterMotion.pane) { showStack = true; expositionRightTab = "cards" }
+                }
             }
         case .external(let url): _ = NSWorkspace.shared.open(url)
         case .failure(let message): status = message
