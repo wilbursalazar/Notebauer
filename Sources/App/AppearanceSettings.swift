@@ -11,6 +11,11 @@ struct KasterPalette {
     let accent: Color
     let onAccent: Color
     let scheme: ColorScheme
+    /// Graphite's finer colours (nil in themes without them).
+    var sidebar: Color?
+    var nsHeading: NSColor?
+    var nsSymbols: NSColor?
+    var nsSelection: NSColor?
     // The same colors as sRGB components, for contrast checks.
     let rgb: (background: (Double, Double, Double), text: (Double, Double, Double), accent: (Double, Double, Double))
 
@@ -58,6 +63,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .charcoal: return "Dark Mint"
+        case .inkwell: return "Graphite"
         default: return rawValue.capitalized
         }
     }
@@ -71,7 +77,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         case .slate: return "Cool ink blue with a sky accent"
         case .midnight: return "Near-black easing into violet, with crisp white text"
         case .pencil: return "Soft white paper, graphite ink and a pencil-red accent, inspired by Bear"
-        case .inkwell: return "Quiet charcoal with soft blue ink, inspired by Bear's dark theme"
+        case .inkwell: return "Bear's Dark Graphite: a charcoal page, a graphite sidebar and soft blue links"
         }
     }
 
@@ -79,7 +85,13 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     /// Each theme's palette, from the catalog the iPad app shares (System uses macOS's own colors).
     var palette: KasterPalette? {
         guard let c = ThemeCatalog.colors(for: rawValue), self != .system else { return nil }
-        return KasterPalette(background: c.background, gradientEnd: c.gradientEnd, text: c.text, accent: c.accent, onAccent: c.onAccent, scheme: c.dark ? .dark : .light)
+        var palette = KasterPalette(background: c.background, gradientEnd: c.gradientEnd, text: c.text, accent: c.accent, onAccent: c.onAccent, scheme: c.dark ? .dark : .light)
+        func ns(_ hex: UInt32?) -> NSColor? {
+            hex.map { NSColor(srgbRed: CGFloat(($0 >> 16) & 0xff) / 255, green: CGFloat(($0 >> 8) & 0xff) / 255, blue: CGFloat($0 & 0xff) / 255, alpha: 1) }
+        }
+        palette.sidebar = ns(c.sidebar).map { Color(nsColor: $0) }
+        palette.nsHeading = ns(c.heading); palette.nsSymbols = ns(c.symbols); palette.nsSelection = ns(c.selection)
+        return palette
     }
 
     static let lightThemes: [AppearancePreference] = [.porcelain, .sage, .dawn, .pencil]

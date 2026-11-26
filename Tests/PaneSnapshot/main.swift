@@ -63,7 +63,7 @@ MainActor.assumeIsolated {
     let many = (0..<12).map { EditorTab(url: URL(fileURLWithPath: "/v/Card \($0).md"), title: "Card number \($0)") }
     _ = render(EditorTabBar(tabs: many, currentID: many[5].id, focused: true, onSelect: { _ in }, onClose: { _ in }, onNew: {}, onBeside: { _ in }, onInspector: {}),
                size: CGSize(width: 520, height: 34), name: "tabs-crowded", dark: false)
-    // Exposition's typography (Bear-like rhythm) in Pencil and Inkwell, sans and serif.
+    // Exposition's typography (Bear-like rhythm) in Pencil and Graphite, sans and serif.
     let sample = """
     # The slip box as a partner
 

@@ -127,6 +127,7 @@ struct CardSidebar: View {
     /// One surface for both left panes, so the library and the card list read as one sidebar.
     private var paneFill: Color {
         guard let palette = AppearancePreference.palette(for: appearance) else { return Color.primary.opacity(0.035) }
+        if let sidebar = palette.sidebar { return sidebar }
         return palette.scheme == .dark ? Color.white.opacity(0.03) : Color.black.opacity(0.025)
     }
 

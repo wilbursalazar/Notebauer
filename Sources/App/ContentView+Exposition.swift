@@ -240,6 +240,18 @@ extension ContentView {
         }
     }
 
+    /// [[Manuscript]] or [[Manuscript#Chapter 2]] from any card: the manuscript opens in
+    /// Exposition, at that heading (with its stack beside it).
+    func openManuscriptLink(_ url: URL, heading: String?) {
+        guard enterExposition() else { return }
+        openManuscriptTab(url)
+        guard let heading else { return }
+        DispatchQueue.main.async {
+            guard let range = CardLinkNavigation.headingRange(heading, in: manuscript.text) else { status = "The linked heading was not found."; return }
+            manuscriptEditor.selectWhenReady(range: NSRange(location: NSMaxRange(range), length: 0), text: manuscript.text)
+        }
+    }
+
     private func followManuscriptLink(_ target: CardLinkTarget) {
         switch CardLinkNavigation.resolve(target, folder: vaultRoot, currentFile: manuscript.file) {
         case .current(let fragment):
@@ -247,6 +259,8 @@ extension ContentView {
         case .note(let url, let fragment):
             if url.standardizedFileURL == manuscript.file?.standardizedFileURL, let fragment {
                 if let range = CardLinkNavigation.headingRange(fragment, in: manuscript.text) { manuscriptEditor.reveal(range) }
+            } else if let root = vaultRoot, Exposition.contains(url, in: root) {
+                openManuscriptLink(url, heading: fragment)
             } else if openLinkedTab(url, fragment: fragment, in: besidePanes.focused) {
                 withAnimation(KasterMotion.pane) { showStack = true; expositionRightTab = "cards" }
             }

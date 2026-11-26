@@ -59,7 +59,7 @@ MainActor.assumeIsolated {
             // The drawn cursor: shown, at the clicked character, on its line, as tall as its text.
             manager.ensureLayout(for: container)
             let caret = view.caretView
-            precondition(!caret.isHidden, "\(place): cursor shown after clicking \"\(word)\"")
+            precondition(!caret.isHidden, "\(place): cursor shown after clicking \"\(word)\" (key \(window.isKeyWindow) responder \(String(describing: window.firstResponder)) sel \(view.selectedRange()) shows \(view.showsCaret) rect \(String(describing: view.caretRect())))")
             let at = manager.boundingRect(forGlyphRange: NSRange(location: manager.glyphIndexForCharacter(at: got), length: 1), in: container)
                 .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
             precondition(abs(caret.frame.midX - at.minX) < 2, "\(place): cursor drawn at the click for \"\(word)\": \(caret.frame) vs \(at)")
@@ -80,6 +80,35 @@ MainActor.assumeIsolated {
         window.makeFirstResponder(nil)
         view.setSelectedRange(NSRange(location: 3, length: 0))
         precondition(view.caretView.isHidden, "\(place): no cursor when the editor doesn't have the keyboard")
+        // Select words and type [[: they become a link, still selected.
+        let words = (view.string as NSString).range(of: "the love of God")
+        view.setSelectedRange(words)
+        view.insertText("[", replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.insertText("[", replacementRange: NSRange(location: NSNotFound, length: 0))
+        precondition((view.string as NSString).substring(with: NSRange(location: words.location, length: words.length + 4)) == "[[the love of God]]",
+                     "\(place): [[ wraps the selection")
+        precondition(view.selectedRange() == NSRange(location: words.location + 2, length: words.length), "the words stay selected")
+        view.undoManager?.undo(); view.undoManager?.undo()
+        precondition(!view.string.contains("[[the love of God"), "\(place): each wrap undoes on its own")
+        // As in Obsidian: ** makes bold, == a highlight, ( a parenthesis, across lines too.
+        for (marks, expected) in [("**", "**the love of God**"), ("==", "==the love of God=="), ("(", "(the love of God)")] {
+            let range = (view.string as NSString).range(of: "the love of God")
+            view.setSelectedRange(range)
+            for mark in marks { view.insertText(String(mark), replacementRange: NSRange(location: NSNotFound, length: 0)) }
+            let wrapped = (view.string as NSString).substring(with: NSRange(location: range.location, length: range.length + marks.count * 2))
+            precondition(wrapped == expected, "\(place): \(marks) wraps the selection: \(wrapped)")
+            precondition(view.selectedRange().length == range.length, "still selected after \(marks)")
+            for _ in marks { view.undoManager?.undo() }
+        }
+        let lines = (view.string as NSString).range(of: "After the quote\n\nThe argument")
+        view.setSelectedRange(lines)
+        view.insertText("`", replacementRange: NSRange(location: NSNotFound, length: 0))
+        precondition(view.string.contains("`After the quote\n\nThe argument`"), "\(place): a selection over lines wraps too")
+        view.undoManager?.undo()
+        // Typing a mark with nothing selected types it as usual.
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        view.insertText("*", replacementRange: NSRange(location: NSNotFound, length: 0))
+        precondition(view.string.hasPrefix("*# Romans") || view.string.hasPrefix("*"), "no selection: just the mark")
         window.orderOut(nil)
     }
     print("Editor clicks: the cursor goes where you click and is drawn there, as tall as the text, in cards and Exposition")

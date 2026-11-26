@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: The outline
 
-/// A chapter (#) or section (##) of a manuscript.
+/// A chapter (#), section (##) or subsection (###) of a manuscript.
 struct ManuscriptSection: Equatable, Identifiable {
     let title: String
     let level: Int
@@ -16,9 +16,9 @@ struct ManuscriptSection: Equatable, Identifiable {
 }
 
 enum ManuscriptOutline {
-    private static let heading = try! NSRegularExpression(pattern: "^(#{1,2})[ \\t]+(.+?)[ \\t#]*$", options: .anchorsMatchLines)
+    private static let heading = try! NSRegularExpression(pattern: "^(#{1,3})[ \\t]+(.+?)[ \\t#]*$", options: .anchorsMatchLines)
 
-    /// The manuscript's # and ## headings, outside code blocks and the metadata block.
+    /// The manuscript's #, ## and ### headings, outside code blocks and the metadata block.
     static func sections(in text: String) -> [ManuscriptSection] {
         guard text.contains("#") else { return [] }
         let blanked = CardSyntax.blankingCode(text)
@@ -96,6 +96,15 @@ enum ManuscriptBoards {
     }
 
     /// Adds a card to a section's pile (once).
+    /// A card file by its path in the vault (a card just written, before the library reads it).
+    static func attach(path: String, uid: String?, to pile: UUID, in board: inout NamedBoard) -> Bool {
+        guard board.piles.contains(where: { $0.id == pile }), !board.members(of: pile).contains(where: { $0.path == path }) else { return false }
+        let pin = BoardPin(uid: uid, path: path, position: board.piles.first { $0.id == pile }?.position ?? .zero, pileID: pile)
+        board.pins.append(pin)
+        board.raise(pin.id)
+        return true
+    }
+
     static func attach(_ card: LibraryCard, to pile: UUID, in board: inout NamedBoard) -> Bool {
         guard board.piles.contains(where: { $0.id == pile }),
               !board.members(of: pile).contains(where: { $0.path == card.path }) else { return false }
@@ -182,5 +191,27 @@ enum ManuscriptInsertion {
             ? [(NSRange(location: at, length: 0), mark + appendix)]
             : [(NSRange(location: at, length: 0), mark), (NSRange(location: doc.length, length: 0), appendix)]
         return (withMarker + appendix, at + (mark as NSString).length, edits)
+    }
+}
+
+
+// MARK: A card from a passage of the manuscript
+
+enum ManuscriptCards {
+    /// A short title from a passage: its first sentence, at most about eight words.
+    static func title(for passage: String) -> String {
+        let plain = passage.replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: #"[#>*_`\[\]]"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        let sentence = plain.split(whereSeparator: { ".!?;:".contains($0) }).first.map(String.init) ?? plain
+        let words = sentence.split(separator: " ")
+        let title = words.prefix(8).joined(separator: " ") + (words.count > 8 ? "…" : "")
+        return title.isEmpty ? "Passage" : title
+    }
+
+    /// The new card: a title, the passage, and a link back to the manuscript's section.
+    static func content(passage: String, title: String, manuscript: String, section: String?) -> String {
+        let source = section.map { "[[\(manuscript)#\($0)]]" } ?? "[[\(manuscript)]]"
+        return "# \(title)\n\n\(passage.trimmingCharacters(in: .whitespacesAndNewlines))\n\nFrom \(source)\n"
     }
 }

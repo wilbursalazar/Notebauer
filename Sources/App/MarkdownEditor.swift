@@ -762,6 +762,36 @@ final class LinkCompletionTextView: NSTextView {
         return allowed
     }
 
+    // MARK: Wrapping a selection (as Obsidian does)
+
+    /// Typing an opening bracket, quote or Markdown mark with text selected wraps the selection
+    /// and keeps it selected, so typing it again doubles it: [[link]], **bold**, ==highlight==.
+    static let wrapPairs: [String: String] = ["[": "]", "(": ")", "{": "}", "\"": "\"", "`": "`",
+                                              "*": "*", "_": "_", "~": "~", "=": "=", "$": "$"]
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        let typed = (string as? String) ?? (string as? NSAttributedString)?.string
+        let selection = selectedRange()
+        if let typed, !hasMarkedText(), selection.length > 0,
+           replacementRange.location == NSNotFound || replacementRange == selection,
+           let wrapped = Self.wrap(in: self.string, selection: selection, with: typed) {
+            breakUndoCoalescing()
+            super.insertText(wrapped.text, replacementRange: selection)
+            setSelectedRange(wrapped.selection)
+            breakUndoCoalescing()
+            return
+        }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    /// The selection wrapped by `opening` and its partner, and where the selected text ends up.
+    static func wrap(in text: String, selection: NSRange, with opening: String) -> (text: String, selection: NSRange)? {
+        let source = text as NSString
+        guard let closing = wrapPairs[opening], selection.length > 0, NSMaxRange(selection) <= source.length else { return nil }
+        let open = opening as NSString
+        return (opening + source.substring(with: selection) + closing, NSRange(location: selection.location + open.length, length: selection.length))
+    }
+
     // MARK: Tab and Shift-Tab nest list items
 
     override func insertTab(_ sender: Any?) {
@@ -1126,9 +1156,45 @@ final class LinkCompletionTextView: NSTextView {
     var handleCompletionKey: ((NSEvent) -> Bool)?
     var handleToolbarKey: ((NSEvent) -> Bool)?
     var followLink: ((CardLinkTarget) -> Void)?
+    /// Exposition: makes a card from the selected passage (right-click ▸ Make Card from Selection).
+    var makeCard: ((NSRange) -> Void)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let menu = super.menu(for: event)
+        let selection = selectedRange()
+        if let makeCard, selection.length > 0, let menu {
+            menu.insertItem(ClosureMenuItem(title: "Make Card from Selection") { makeCard(selection) }, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
+        return menu
+    }
+
+    /// The link under a click on a line you aren't editing (its brackets hidden): a plain click
+    /// follows it, as in Bear. On the line you're editing, a click just places the cursor.
+    func followableLink(at event: NSEvent) -> CardLink? {
+        guard kasterLive, event.clickCount == 1, event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
+              let manager = layoutManager, let container = textContainer, manager.numberOfGlyphs > 0,
+              FastText.same(string, kasterStyledText) else { return nil }
+        var point = convert(event.locationInWindow, from: nil)
+        point.x -= textContainerOrigin.x; point.y -= textContainerOrigin.y
+        var fraction: CGFloat = 0
+        let glyph = manager.glyphIndex(for: point, in: container, fractionOfDistanceThroughGlyph: &fraction)
+        guard glyph < manager.numberOfGlyphs else { return nil }
+        let location = manager.characterIndexForGlyph(at: glyph)
+        guard let link = CardLinkParser.link(in: string, atUTF16: location),
+              kasterRevealed.map({ NSIntersectionRange($0, link.range).length == 0 && !NSLocationInRange(link.range.location, $0) }) ?? true else { return nil }
+        let glyphs = manager.glyphRange(forCharacterRange: link.range, actualCharacterRange: nil)
+        guard manager.boundingRect(forGlyphRange: glyphs, in: container).contains(point) else { return nil }
+        return link
+    }
+
     override func mouseDown(with event: NSEvent) {
         if !event.modifierFlags.contains(.command), let location = bulletLocation(at: event) {
             pendingBulletDrag = (location, convert(event.locationInWindow, from: nil))
+            return
+        }
+        if let link = followableLink(at: event), let followLink {
+            followLink(link.target)
             return
         }
         if event.modifierFlags.contains(.command), let manager = layoutManager, let container = textContainer, manager.numberOfGlyphs > 0 {
@@ -1775,7 +1841,7 @@ extension LinkCompletionTextView {
         guard NSMaxRange(marker.range) <= storage.length else { return }
         if visible {
             // Exposition draws the symbols on the cursor's line as a whisper, so the words lead.
-            let color = typography.quietSymbols ? Self.ink.withAlphaComponent(0.28) : NSColor.tertiaryLabelColor
+            let color = Self.themePalette?.nsSymbols ?? (typography.quietSymbols ? Self.ink.withAlphaComponent(0.28) : NSColor.tertiaryLabelColor)
             storage.addAttributes([.font: marker.font, .foregroundColor: color], range: marker.range)
         } else {
             storage.addAttributes([.font: Self.hiddenFont, .foregroundColor: NSColor.clear], range: marker.range)
@@ -1878,6 +1944,10 @@ extension LinkCompletionTextView {
             .paragraphStyle: baseParagraph(live: live),
         ]
         var markers: [(range: NSRange, font: NSFont)] = []
+        if scope == nil {
+            let selection = Self.themePalette?.nsSelection ?? NSColor.selectedTextBackgroundColor
+            if (selectedTextAttributes[.backgroundColor] as? NSColor) != selection { selectedTextAttributes = [.backgroundColor: selection] }
+        }
         storage.beginEditing()
         func set(_ attrs: [NSAttributedString.Key: Any], _ range: NSRange) {
             guard range.length > 0, NSMaxRange(range) <= ns.length else { return }
@@ -1956,6 +2026,7 @@ extension LinkCompletionTextView {
                 paragraph.paragraphSpacing = 2
             }
             set([.font: typography.font(size, weight: level == 1 && !gentle ? .bold : .semibold), .paragraphStyle: paragraph], match.range)
+            if let heading = Self.themePalette?.nsHeading, !(workspaceInk != nil) { set([.foregroundColor: heading], match.range(at: 2)) }
             marker(NSRange(location: match.range(at: 1).location, length: match.range(at: 2).location - match.range(at: 1).location), fontFrom: match.range(at: 2).location)
         }
         func inline(_ pattern: String, marker size: Int, trait: NSFontTraitMask?, extra: [NSAttributedString.Key: Any] = [:]) {

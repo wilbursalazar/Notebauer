@@ -43,6 +43,7 @@ extension ContentView {
                     showHeading(fragment)
                 case .note(let url, let fragment):
                     if sourceFile?.standardizedFileURL == url.standardizedFileURL, let fragment { showHeading(fragment) }
+                    else if let root = vaultRoot, Exposition.contains(url, in: root) { openManuscriptLink(url, heading: fragment) }
                     else { openLinkedTab(url, fragment: fragment) }
                 }
             }

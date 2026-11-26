@@ -10,6 +10,12 @@ struct ThemeColors: Equatable {
     let accent: UInt32
     let onAccent: UInt32
     let dark: Bool
+    /// Optional finer colours (Graphite, after Bear): the sidebar, headings, the Markdown symbols
+    /// on the line you're editing, and selected text. Themes without them use Kaster's defaults.
+    var sidebar: UInt32? = nil
+    var heading: UInt32? = nil
+    var symbols: UInt32? = nil
+    var selection: UInt32? = nil
 }
 
 enum ThemeCatalog {
@@ -36,8 +42,11 @@ enum ThemeCatalog {
         Theme(id: "slate", title: "Slate", colors: ThemeColors(background: 0x0E1319, gradientEnd: 0x1A2838, text: 0xE8EEF5, accent: 0x8EC3EA, onAccent: 0x0E1319, dark: true)),
         // Near-black easing into a faint violet, with crisp near-white text.
         Theme(id: "midnight", title: "Midnight", colors: ThemeColors(background: 0x0A0A0E, gradientEnd: 0x1B152C, text: 0xF4F2FA, accent: 0xBEA8FF, onAccent: 0x0A0A0E, dark: true)),
-        // Bear's dark page: charcoal, soft off-white text, a gentle blue accent.
-        Theme(id: "inkwell", title: "Inkwell", colors: ThemeColors(background: 0x1D1E1F, gradientEnd: 0x26282A, text: 0xDFE0E0, accent: 0x4AA6E8, onAccent: 0x1D1E1F, dark: true)),
+        // Bear's Dark Graphite, from its theme file: a flat charcoal page beside a lighter graphite
+        // sidebar, off-white text, blue-grey headings, dim symbols and Bear's blue. (Keeps the
+        // "inkwell" key, so choosing it before carries over.)
+        Theme(id: "inkwell", title: "Graphite", colors: ThemeColors(background: 0x1D1E1F, gradientEnd: 0x1D1E1F, text: 0xDFE0E0, accent: 0x44A2E5, onAccent: 0x1D1E1F, dark: true,
+                                                                     sidebar: 0x2C2D2F, heading: 0xCCDBE5, symbols: 0x525354, selection: 0x454D56)),
     ]
     static var all: [Theme] { light + dark }
 
@@ -46,7 +55,7 @@ enum ThemeCatalog {
         switch stored {
         case "light", "paper": return "dawn"
         case "dark": return "midnight"
-        // The Pigments themes (1.12–1.13) were retired for Pencil and Inkwell.
+        // The Pigments themes (1.12–1.13) were retired for Pencil and Graphite (stored as "inkwell").
         case "corinth", "cossack", "aizome", "terracotta", "lapis", "madder": return "pencil"
         case "ink-gold", "graphite", "deep-teal", "umber-sky": return "inkwell"
         default: return all.contains { $0.id == stored } ? stored : "system"

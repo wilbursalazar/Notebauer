@@ -50,6 +50,15 @@ final class ExpositionStacks: ObservableObject {
         }
     }
 
+    /// A card file just written (the library hasn't read it yet) joins a section's stack.
+    func attachNew(path: String, uid: String? = nil, to key: String) {
+        guard let pile = piles[key] else { return }
+        mutate { boards in
+            guard let i = boards.firstIndex(where: { $0.manuscript == self.manuscriptPath }) else { return }
+            _ = ManuscriptBoards.attach(path: path, uid: uid, to: pile, in: &boards[i])
+        }
+    }
+
     /// The stack's order is yours: puts cards (adding any not yet in it) just before `target`
     /// (nil = at the end).
     func place(_ cards: [LibraryCard], before target: String?, in key: String) {
@@ -172,17 +181,17 @@ struct ExpositionOutline: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if sections.isEmpty {
-                        Text("Start a line with # for a chapter or ## for a section; it appears here with its own stack of cards.")
+                        Text("Start a line with # for a chapter, ## for a section or ### for a subsection; it appears here with its own stack of cards.")
                             .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(sections) { section in
                         let selected = section.key == current
                         Button { select(section) } label: {
                             Text(section.title)
-                                .font(.system(size: 13, weight: section.level == 1 ? .medium : .regular))
+                                .font(.system(size: section.level == 3 ? 12 : 13, weight: section.level == 1 ? .medium : .regular))
                                 .foregroundStyle(selected ? .primary : (section.level == 1 ? .primary : .secondary))
                                 .lineLimit(2)
-                                .padding(.leading, section.level == 2 ? 14 : 0)
+                                .padding(.leading, CGFloat(section.level - 1) * 14)
                                 .padding(.horizontal, 8).padding(.vertical, 5)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor.opacity(0.16) : hovered == section.key ? Color.primary.opacity(0.05) : .clear))
@@ -196,6 +205,34 @@ struct ExpositionOutline: View {
                 .animation(KasterMotion.hover, value: current)
             }
         }
+    }
+}
+
+// MARK: Chapter tabs (above the writing)
+
+struct ChapterTabs: View {
+    let chapters: [ManuscriptSection]
+    let current: String?
+    let select: (ManuscriptSection) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(chapters) { chapter in
+                    let selected = chapter.key == current
+                    Button { select(chapter) } label: {
+                        Text(chapter.title).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
+                            .foregroundStyle(selected ? .primary : .secondary)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Capsule().fill(selected ? Color.primary.opacity(0.1) : .clear))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }.padding(.horizontal, 12).padding(.vertical, 6)
+        }
+        .animation(KasterMotion.hover, value: current)
     }
 }
 
@@ -431,13 +468,22 @@ struct ManuscriptPanes<Extra: View>: View {
                 // Bear-like long-form writing: a centred column that widens with the text size, so
                 // lines keep the chosen length (Settings ▸ Workspaces ▸ Exposition).
                 let scale = EditorTextScale.clamped(textScale)
-                MarkdownEditor(text: Binding(get: { manuscript.text }, set: manuscript.edit), editor: editor,
-                               onFollowLink: followLink, textScale: scale,
-                               typography: ExpositionStyle.typography(face: face, spacing: spacing),
-                               onZotero: onZotero,
-                               columnWidth: (ExpositionStyle.Width(rawValue: width) ?? .medium).points * scale * EditorTextScale.clamped(chromeZoom))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(PaneClickArea { _ in onFocus() })
+                VStack(spacing: 0) {
+                    // Chapter tabs: jump between chapters; the research beside follows.
+                    let chapters = sections.filter { $0.level == 1 }
+                    if chapters.count > 1 {
+                        let chapter = chapters.last { $0.range.location <= (current?.range.location ?? 0) }?.key ?? chapters.first?.key
+                        ChapterTabs(chapters: chapters, current: chapter, select: goToSection)
+                        Divider()
+                    }
+                    MarkdownEditor(text: Binding(get: { manuscript.text }, set: manuscript.edit), editor: editor,
+                                   onFollowLink: followLink, textScale: scale,
+                                   typography: ExpositionStyle.typography(face: face, spacing: spacing),
+                                   onZotero: onZotero,
+                                   columnWidth: (ExpositionStyle.Width(rawValue: width) ?? .medium).points * scale * EditorTextScale.clamped(chromeZoom))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(PaneClickArea { _ in onFocus() })
+                }
                 if showStack {
                     Divider()
                     VStack(spacing: 0) {
@@ -472,8 +518,16 @@ struct ManuscriptPanes<Extra: View>: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { note in
             guard let view = note.object as? NSTextView, view === editor.view else { return }
+            hookCardMaking()
             let location = view.selectedRange().location
             if location != caret { caret = location }
+        }
+        // Moving into another section brings up its stack (a stack pulled up with ⌥⌘K stays
+        // only while you write in the same section).
+        .onChange(of: current?.key) { _ in pulled = nil }
+        .background {
+            Button("") { if let view = editor.view, view.selectedRange().length > 0 { makeCard(from: view.selectedRange()) } }
+                .keyboardShortcut("n", modifiers: [.command, .option]).hidden()
         }
         .background {
             Button("") { stacks.reload(); finding = true }.keyboardShortcut("k", modifiers: [.command, .option]).hidden()
@@ -487,8 +541,13 @@ struct ManuscriptPanes<Extra: View>: View {
         .onChange(of: sections.map(\.key)) { _ in sync() }
         .onChange(of: library.generation) { _ in stacks.reload() }
         .onChange(of: rightTab) { tab in if tab == "stack" { stacks.reload() } }
-        .onChange(of: manuscript.file) { _ in sync() }
-        .onAppear { sync() }
+        // Another document: its sections and their stacks.
+        .onChange(of: manuscript.file) { _ in
+            pulled = nil
+            caret = editor.view.map { min($0.selectedRange().location, ($0.string as NSString).length) } ?? 0
+            sync()
+        }
+        .onAppear { sync(); hookCardMaking() }
         .sheet(isPresented: $attaching) {
             if let shown = pulled ?? stacks.ref(forSection: current?.key) {
                 ExpositionAttachSheet(section: subtitle(shown, current) ?? "this stack", cards: library.snapshot.cards,
@@ -506,6 +565,8 @@ struct ManuscriptPanes<Extra: View>: View {
 
     /// Jumps to a section: the cursor goes to the end of its heading, the heading near the top.
     private func goToSection(_ section: ManuscriptSection) {
+        pulled = nil
+        if !showStack || rightTab != "stack" { withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" } }
         let end = NSMaxRange(section.range)
         editor.reveal(NSRange(location: end, length: 0))
         caret = end
@@ -519,6 +580,41 @@ struct ManuscriptPanes<Extra: View>: View {
             clip.animator().setBoundsOrigin(target)
         }
         view.enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+
+    /// Right-click ▸ Make Card from Selection (⌥⌘N) in the manuscript.
+    private func hookCardMaking() {
+        guard let view = editor.view as? LinkCompletionTextView, view.makeCard == nil else { return }
+        view.makeCard = { [weak view] range in
+            guard view != nil else { return }
+            makeCard(from: range)
+        }
+    }
+
+    /// The manuscript is one big index card: a passage becomes a card in Research, joins the
+    /// stack of the section it came from, and links back to that section. The writing stays.
+    private func makeCard(from range: NSRange) {
+        guard let root, let view = editor.view else { return }
+        let text = view.string as NSString
+        guard range.length > 0, NSMaxRange(range) <= text.length else { return }
+        let passage = text.substring(with: range)
+        guard !passage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let section = ManuscriptOutline.section(at: range.location, in: cache.sections(for: manuscript.text))
+        let title = ManuscriptCards.title(for: passage)
+        let folder = root.appendingPathComponent(KasterMode.research.folder, isDirectory: true)
+        do {
+            try KasterVault.ensureFolder(folder)
+            let url = KasterVault.uniqueURL(in: folder, filename: KasterVault.filename(mode: .research, id: nil, title: title) ?? "Passage.md")
+            let content = ManuscriptCards.content(passage: passage, title: title, manuscript: manuscript.title, section: section?.title)
+            try Data(content.utf8).write(to: url, options: .withoutOverwriting)
+            if let key = section?.key, let path = KasterVault.relativePath(of: url, in: root) { stacks.attachNew(path: path, to: key) }
+            pulled = nil
+            if !showStack || rightTab != "stack" { withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" } }
+            library.refresh(files: [url], folder: root.path)
+            onStatus(section.map { "Made “\(title)” in \($0.title)’s stack." } ?? "Made the card “\(title)” in Research.")
+        } catch {
+            onStatus("Couldn’t make the card: \(error.localizedDescription)")
+        }
     }
 
     private func insert(_ card: LibraryCard) {
@@ -565,7 +661,7 @@ struct ManuscriptPanes<Extra: View>: View {
         if !sections.isEmpty {
             Section("This Manuscript") {
                 ForEach(sections) { section in
-                    Button((section.level == 2 ? "    " : "") + section.title) { pulled = stacks.ref(forSection: section.key) }
+                    Button(String(repeating: "    ", count: section.level - 1) + section.title) { pulled = stacks.ref(forSection: section.key) }
                 }
             }
         }
