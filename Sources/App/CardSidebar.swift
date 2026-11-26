@@ -85,6 +85,8 @@ struct CardSidebar: View {
     var onRenamePDF: ((URL) -> Void)? = nil
     /// Copies PDFs or EPUBs from anywhere into Attachments.
     var onAddPDF: (() -> Void)? = nil
+    /// The folder shown in the card list (nil = not a folder), so ⌘N makes the card there.
+    var onFolderChange: ((String?) -> Void)? = nil
     /// The list shown first (tests and snapshots).
     var initialSelection: SidebarSelection? = nil
     var showLibrary = true
@@ -145,6 +147,7 @@ struct CardSidebar: View {
         .frame(maxHeight: .infinity)
         .onAppear(perform: scan)
         .onChange(of: folder) { _ in selection = .all; selectedPaths = []; scan() }
+        .onChange(of: selection) { _ in onFolderChange?(selectedFolderPath) }
         .onAppear { if let initialSelection { selection = initialSelection } }
         .onChange(of: selection) { _ in selectedPaths = [] }
         .onChange(of: refreshToken) { _ in scan() }
@@ -190,7 +193,7 @@ struct CardSidebar: View {
             LibraryNode(id: "nav:favorites", kind: .nav, title: "Favorites", symbol: "star", count: favoriteCards.count),
             LibraryNode(id: "nav:unprinted", kind: .nav, title: "Unprinted", symbol: "printer", count: unprintedCards.count),
         ]
-        if onOpenPDF != nil { library.append(LibraryNode(id: "nav:pdfs", kind: .nav, title: "Books & PDFs", symbol: "books.vertical", count: vaultPDFs.paths.count)) }
+        if onOpenPDF != nil { library.append(LibraryNode(id: "nav:pdfs", kind: .nav, title: "Media", symbol: "books.vertical", count: vaultPDFs.paths.count)) }
         library.append(LibraryNode(id: "action:search", kind: .action, title: "Search", symbol: "magnifyingglass", detail: "⌘F"))
         library.append(LibraryNode(id: "action:boards", kind: .action, title: "Boards", symbol: "rectangle.grid.2x2"))
         if onOpenRegister != nil { library.append(LibraryNode(id: "action:index", kind: .action, title: "Index", symbol: "character.book.closed")) }
@@ -283,6 +286,7 @@ struct CardSidebar: View {
                 .item("New Card Here", "square.and.pencil") { onNewCardIn(path) },
                 .item("New Folder Inside", "folder.badge.plus") { onNewFolder(path) },
                 .item("Rename Folder…", "pencil") { onRenameFolder(path) },
+                .submenu("Make Stack on Board", "square.stack.3d.up", folderStackTargets(path)),
                 .item("Show in Finder", "folder") { if let url = folderURL(path) { NSWorkspace.shared.activateFileViewerSelecting([url]) } },
                 .separator,
                 .item("Print All Cards in \(name) (\(count))", "printer", enabled: count > 0) {
@@ -301,6 +305,33 @@ struct CardSidebar: View {
         }
         entries.append(.item("Make or Pick a Folder in Finder…", "folder") { onNewFolderInFinder(selectedFolderPath ?? "") })
         return entries
+    }
+
+    /// The boards a folder can become a stack on, plus a new board named after it.
+    private func folderStackTargets(_ path: String) -> [MenuEntry] {
+        let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let boards = (try? BoardFiles.read(BoardFiles.url(root))).map { BoardFiles.available($0, in: root) } ?? []
+        var entries: [MenuEntry] = boards.filter { $0.manuscript == nil && $0.sourceFolder == nil }.map { board in
+            .item(board.name, nil) { makeFolderStack(path, onto: board.id) }
+        }
+        if !entries.isEmpty { entries.append(.separator) }
+        entries.append(.item("New Board “\((path as NSString).lastPathComponent)”", "plus") { makeFolderStack(path, onto: nil) })
+        return entries
+    }
+
+    /// The folder's cards as a stack on a board (a snapshot), then the board opens.
+    private func makeFolderStack(_ path: String, onto board: UUID?) {
+        let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let url = BoardFiles.url(root)
+        do {
+            let previous = try BoardFiles.read(url)
+            var next = previous
+            BoardStacks.folderStack(path, cards: store.snapshot.cards, onto: board, in: &next)
+            try BoardFiles.save(next, replacing: previous, at: url)
+            onOpenBoards()
+        } catch {
+            store.message = "Couldn't make the stack: \(error.localizedDescription)"
+        }
     }
 
     /// Cards and folders dropped on a folder move there; files from Finder are brought in.
@@ -347,7 +378,7 @@ struct CardSidebar: View {
         case .recent: return "Recent"
         case .favorites: return "Favorites"
         case .unprinted: return "Unprinted"
-        case .pdfs: return "Books & PDFs"
+        case .pdfs: return "Media"
         case .theme(let theme): return "#" + theme
         case .tags(let names): return names.map { "#" + $0 }.joined(separator: " ")
         case .folder(let path): return (path as NSString).lastPathComponent
@@ -519,7 +550,7 @@ struct CardSidebar: View {
             ids += cards.map(\.path)
             let pdfs = listedPDFs
             if !pdfs.isEmpty {
-                if !cards.isEmpty { ids.append("header:Books & PDFs") }
+                if !cards.isEmpty { ids.append("header:Media") }
                 ids += pdfs.map { "pdf:" + $0 }
             }
             return (ids, Dictionary(cards.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a }))
@@ -652,7 +683,7 @@ struct CardSidebar: View {
         case .favorites: return "Right-click a card and choose Add to Favorites."
         case .recent: return "Cards you open appear here."
         case .unprinted: return "Every card has been printed since it last changed."
-        case .pdfs: return "No PDFs or EPUBs in your notes folder yet. Click Add PDF or EPUB…, or drag one from Finder onto the sidebar."
+        case .pdfs: return "No media yet: PDFs and EPUBs in your notes folder appear here. Click Add PDF or EPUB…, or drag one from Finder onto the sidebar."
         default: return "No Markdown cards here yet."
         }
     }

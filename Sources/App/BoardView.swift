@@ -11,6 +11,8 @@ struct BoardView: View {
     @AppStorage("kasterBoardZoom") private var zoom = 1.0
     @State private var boards: [NamedBoard] = []
     @State private var selectedPin: UUID?
+    /// Cards chosen together (⌘- or Shift-click) to stack.
+    @State private var chosenPins: Set<UUID> = []
     @State private var adding = false
     @State private var naming: NamePrompt?
     @State private var name = ""
@@ -19,12 +21,13 @@ struct BoardView: View {
     @State private var deleting: NamedBoard?
     @State private var tree = false
     @State private var error = ""
+    @State private var notice = ""
     @State private var dragging: UUID?
     @State private var offset = CGSize.zero
     /// Card drawings: kept, refreshed when typing pauses, or with Refresh (⌘R). See BoardImages.
     @StateObject private var images = BoardImages()
 
-    private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Pile"; var id: Self { self } }
+    private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Stack"; var id: Self { self } }
     private var inPane: Bool { embedded || expand != nil }
     private var board: NamedBoard? { shown.first { $0.id == selection } }
     /// Every board except folder boards whose folder no longer exists.
@@ -43,7 +46,7 @@ struct BoardView: View {
                     Button("Delete Board…", role: .destructive) { deleting = board }.disabled(board == nil)
                     if let board {
                         Divider()
-                        Button("New Pile…") { prompt(.pile) }
+                        Button("New Stack…") { prompt(.pile) }
                         Toggle("Snap to grid", isOn: Binding(get: { board.snap }, set: { value in update { $0.snap = value } }))
                         Button("Commit Reading Order…") { committing = true }.disabled(!board.freeform || board.pins.isEmpty)
                     }
@@ -83,6 +86,10 @@ struct BoardView: View {
                 Spacer()
             }
             if !error.isEmpty { Text(error).foregroundStyle(.red) }
+            if !notice.isEmpty {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+                    .task(id: notice) { try? await Task.sleep(nanoseconds: 4_000_000_000); notice = "" }
+            }
         }.padding(inPane ? 6 : 14)
         .frame(minWidth: inPane ? nil : 500, maxWidth: .infinity, minHeight: inPane ? nil : 340, maxHeight: .infinity)
         .background(BoardZoomKeys(embedded: inPane, change: adjustZoom))
@@ -97,18 +104,18 @@ struct BoardView: View {
         // A save doesn't redraw the board: changed cards are marked and redrawn when typing pauses.
         .onChange(of: library.generation) { _ in load(); images.update(index: library.index, settings: settings) }
         .onChange(of: settings) { _ in images.update(index: library.index, settings: settings) }
-        .onChange(of: selection) { _ in selectedPin = nil; dragging = nil; tree = false; load() }
+        .onChange(of: selection) { _ in selectedPin = nil; chosenPins = []; dragging = nil; tree = false; load() }
         .sheet(item: $naming) { kind in
             VStack(alignment: .leading) {
                 Text(kind.rawValue).font(.headline)
-                TextField(kind == .board ? "Board name" : "Pile title", text: $name)
+                TextField(kind == .board ? "Board name" : "Stack name", text: $name)
                 HStack { Button("Cancel") { naming = nil }; Spacer()
                     Button("Create") { create(kind) }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }.padding().frame(width: 300)
         }
         .alert(item: $deleting) { target in
-            Alert(title: Text("Delete “\(target.name)”?"), message: Text("This removes the board and its piles. The cards stay in your library."),
+            Alert(title: Text("Delete “\(target.name)”?"), message: Text("This removes the board and its stacks. The cards stay in your library."),
                   primaryButton: .destructive(Text("Delete Board")) {
                       if save(boards.filter { $0.id != target.id }) { selection = shown.first?.id }
                   }, secondaryButton: .cancel())
@@ -116,7 +123,7 @@ struct BoardView: View {
         .sheet(isPresented: $committing) {
             VStack(alignment: .leading) {
                 Text("Commit reading order").font(.headline)
-                Text("Rows read left to right, from top to bottom. Cards in a pile stay together.")
+                Text("Rows read left to right, from top to bottom. Cards in a stack stay together.")
                 List(Array((board?.readingOrder ?? []).enumerated()), id: \.element.id) { item in
                     Text("\(item.offset + 1).  \(item.element.card(in: library.index)?.title ?? item.element.path)")
                 }
@@ -166,6 +173,21 @@ struct BoardView: View {
         update { $0.raise(id) }
     }
 
+    /// A click chooses a card; ⌘- or Shift-click adds it to (or takes it from) the cards chosen
+    /// together, ready to stack (right-click ▸ Stack Together).
+    private func tap(_ id: UUID) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.command) || flags.contains(.shift) {
+            if chosenPins.contains(id) { chosenPins.remove(id) } else { chosenPins.insert(id) }
+            if let current = selectedPin, !chosenPins.isEmpty, current != id, !chosenPins.contains(current), flags.contains(.shift) || flags.contains(.command) {
+                chosenPins.insert(current)
+            }
+        } else {
+            chosenPins = [id]
+        }
+        select(id)
+    }
+
     @ViewBuilder private func face(_ pin: BoardPin, on b: NamedBoard) -> some View {
         Group {
             if let card = pin.card(in: library.index) {
@@ -174,17 +196,24 @@ struct BoardView: View {
             } else { Text("Missing card · " + pin.path).frame(width: 225 * scale, height: 110 * scale).background(.regularMaterial) }
         }
         // A crisp edge, like a card on a desk. (A blurred shadow here read as a glow around every card.)
-        .overlay { Rectangle().strokeBorder(selectedPin == pin.id ? Color.accentColor : Color.black.opacity(0.18), lineWidth: selectedPin == pin.id ? 2 : 0.75).allowsHitTesting(false) }
+        .overlay {
+            let marked = selectedPin == pin.id || (chosenPins.count > 1 && chosenPins.contains(pin.id))
+            Rectangle().strokeBorder(marked ? Color.accentColor : Color.black.opacity(0.18), lineWidth: marked ? 2 : 0.75).allowsHitTesting(false)
+        }
         .contentShape(Rectangle())
-        .simultaneousGesture(TapGesture().onEnded { select(pin.id) })
+        .simultaneousGesture(TapGesture().onEnded { tap(pin.id) })
         .contextMenu {
-            Button("New Pile with This Card…") { selectedPin = pin.id; prompt(.pile) }
+            if chosenPins.count > 1 && chosenPins.contains(pin.id) {
+                Button("Stack Together (\(chosenPins.count) cards)…") { prompt(.pile) }
+            } else {
+                Button("New Stack with This Card…") { selectedPin = pin.id; chosenPins = [pin.id]; prompt(.pile) }
+            }
             if !b.piles.isEmpty {
-                Menu("Move to Pile") {
+                Menu("Move to Stack") {
                     ForEach(b.piles) { pile in Button(pile.title) { update { $0.put(pin.id, in: pile.id); $0.freeform = true } } }
                 }
             }
-            if pin.pileID != nil { Button("Take Out of Pile") { update { $0.put(pin.id, in: nil) } } }
+            if pin.pileID != nil { Button("Take Out of Stack") { update { $0.put(pin.id, in: nil) } } }
             if b.sourceFolder == nil { Button("Remove from Board") { update { $0.pins.removeAll { $0.id == pin.id } } } }
         }
     }
@@ -227,7 +256,7 @@ struct BoardView: View {
                     Button { select(members[(i + 1) % members.count].id) } label: { Image(systemName: "chevron.right") }.disabled(members.count < 2)
                 }
             }.padding(6).background(.regularMaterial)
-            .contextMenu { Button("Unstack Pile") { update { $0.unstack(pile.id) } } }
+            .contextMenu { stackMenu(pile, on: b) }
             if let top { face(top, on: b).id(top.id) }
             else { Text("Drop cards here").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 68 * scale) }
         }.frame(width: 360 * scale).background(.thinMaterial)
@@ -279,6 +308,48 @@ struct BoardView: View {
     }
 
     private func prompt(_ kind: NamePrompt) { name = ""; naming = kind }
+
+    // MARK: A stack's menu: unstack, or send its cards to a manuscript section
+
+    @ViewBuilder private func stackMenu(_ pile: BoardPile, on b: NamedBoard) -> some View {
+        let manuscripts = manuscriptOutlines()
+        if !manuscripts.isEmpty && b.manuscript == nil {
+            Menu("Use in Manuscript") {
+                ForEach(manuscripts, id: \.path) { item in
+                    Menu(item.title) {
+                        if item.sections.isEmpty { Text("Add # or ## headings to this manuscript first") }
+                        ForEach(item.sections) { section in
+                            Button((section.level == 2 ? "    " : "") + section.title) { send(pile, on: b, to: item, section: section) }
+                        }
+                    }
+                }
+            }
+            Divider()
+        }
+        Button("Unstack") { update { $0.unstack(pile.id) } }
+    }
+
+    /// Exposition's manuscripts and their sections (read when the menu opens).
+    private func manuscriptOutlines() -> [(path: String, title: String, sections: [ManuscriptSection])] {
+        let folder = root.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent(Exposition.directory, isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+        return files.filter { $0.pathExtension.lowercased() == "md" }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            .compactMap { url in
+                guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+                return (Exposition.directory + "/" + url.lastPathComponent, url.deletingPathExtension().lastPathComponent, ManuscriptOutline.sections(in: text))
+            }
+    }
+
+    private func send(_ pile: BoardPile, on b: NamedBoard, to manuscript: (path: String, title: String, sections: [ManuscriptSection]), section: ManuscriptSection) {
+        let cards = b.members(of: pile.id).compactMap { $0.card(in: library.index) }
+        var next = boards
+        let joined = BoardStacks.send(cards, toManuscript: manuscript.path, title: manuscript.title, sections: manuscript.sections, section: section.key, in: &next)
+        if save(next) {
+            error = ""
+            notice = joined == 0 ? "Those cards are already in “\(section.title)”." : "\(joined) card\(joined == 1 ? "" : "s") joined “\(section.title)” in \(manuscript.title)."
+        }
+    }
     private func create(_ kind: NamePrompt) {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
@@ -287,13 +358,17 @@ struct BoardView: View {
             guard save(boards + [newBoard]) else { return }
             selection = newBoard.id
         } else {
+            let together = chosenPins.count > 1 ? Array(chosenPins) : selectedPin.map { [$0] } ?? []
             let saved = update { b in
-                let pin = b.pins.first { $0.id == selectedPin }
-                let group = BoardPile(title: title, position: pin?.position ?? nextPosition(b))
-                b.piles.append(group)
-                if let pin { b.put(pin.id, in: group.id) }
-                b.raise(group.id); b.freeform = true
+                if together.isEmpty {
+                    let group = BoardPile(title: title, position: nextPosition(b))
+                    b.piles.append(group)
+                    b.raise(group.id); b.freeform = true
+                } else {
+                    b.stack(pins: together, titled: title)
+                }
             }
+            chosenPins = []
             guard saved else { return }
             tree = false
         }

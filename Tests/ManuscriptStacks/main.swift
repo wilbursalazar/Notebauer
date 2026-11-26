@@ -82,4 +82,30 @@ func apply(_ edits: [(range: NSRange, replacement: String)], to text: String) ->
 precondition(apply(inserted.edits, to: draft) == inserted.text && apply(cited.edits, to: draft) == cited.text)
 let atEnd = ManuscriptInsertion.citing(card: testimony.content, path: testimony.path, into: draft, at: (draft as NSString).length)
 precondition(apply(atEnd.edits, to: draft) == atEnd.text)
+// Boards and stacks: chosen cards stack together; a folder becomes a stack (a snapshot) on a board
+// you pick or a new one; a board's stack can join a manuscript section's stack.
+let a1 = card("Zettel/1-A", "# A"), b1 = card("Zettel/2-B", "# B"), c1 = card("Quick/C", "# C"), d1 = card("Zettel/Sub/3-D", "# D")
+var board = NamedBoard(name: "Research")
+for c in [a1, b1, c1] { board.pins.append(BoardPin(path: c.path, position: board.nextPosition)) }
+let chosen = board.pins.filter { $0.path != c1.path }.map(\.id)
+let stackID = board.stack(pins: chosen, titled: "Early witnesses")
+precondition(board.piles.map(\.title) == ["Early witnesses"] && board.members(of: stackID).map(\.path) == [a1.path, b1.path] && board.freeform)
+precondition(board.pins.first { $0.path == c1.path }?.pileID == nil, "unchosen cards stay loose")
+// Re-stacking the whole stack elsewhere leaves no empty stack behind.
+let again2 = board.stack(pins: board.members(of: stackID).map(\.id), titled: "Renamed")
+precondition(board.piles.map(\.title) == ["Renamed"] && board.members(of: again2).count == 2)
+
+var allBoards = [board]
+let target = BoardStacks.folderStack("Zettel", cards: [c1, b1, d1, a1], onto: allBoards[0].id, in: &allBoards)
+precondition(target == allBoards[0].id && allBoards[0].piles.last?.title == "Zettel")
+precondition(allBoards[0].members(of: allBoards[0].piles.last!.id).map(\.path) == [a1.path, b1.path, d1.path], "the folder's cards (with subfolders), in order; Quick/C stays out")
+precondition(allBoards[0].pins.filter { $0.path == a1.path }.count == 1, "a card already on the board moves into the stack, not copied")
+let fresh = BoardStacks.folderStack("Quick", cards: [c1], onto: nil, in: &allBoards)
+precondition(allBoards.count == 2 && allBoards[1].id == fresh && allBoards[1].name == "Quick" && allBoards[1].piles.first?.title == "Quick")
+
+let joined = BoardStacks.send([a1, b1], toManuscript: "Workspaces/Exposition/Draft.md", title: "Draft", sections: sections, section: "Argument", in: &allBoards)
+let draftBoard = allBoards.first { $0.manuscript == "Workspaces/Exposition/Draft.md" }!
+let argument = draftBoard.piles.first { $0.title == "Argument" }!
+precondition(joined == 2 && draftBoard.members(of: argument.id).map(\.path) == [a1.path, b1.path])
+precondition(BoardStacks.send([a1], toManuscript: "Workspaces/Exposition/Draft.md", title: "Draft", sections: sections, section: "Argument", in: &allBoards) == 0, "already there")
 print("Manuscript stacks: outline (# and ##, not code or metadata), one pile per section following renames, attach/detach, Insert renumbers footnotes, Cite adds the source")

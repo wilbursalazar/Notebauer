@@ -149,7 +149,7 @@ extension ContentView {
         guard let root = vaultRoot else { status = "Choose a notes folder first."; return [] }
         do {
             let plan = try VaultImport.copyReadables(urls, root: root)
-            guard !plan.copies.isEmpty else { status = "Only PDFs and EPUBs can be added to Books & PDFs."; return [] }
+            guard !plan.copies.isEmpty else { status = "Only PDFs and EPUBs can be added to Media."; return [] }
             try cardChanges.changes.apply(plan.change)
             sidebarRefreshToken = UUID()
             status = plan.copies.count == 1 ? "Added \(plan.copies[0].lastPathComponent) to Attachments." : "Added \(plan.copies.count) files to Attachments."
@@ -160,7 +160,7 @@ extension ContentView {
         }
     }
 
-    /// Books & PDFs ▸ Add…: pick PDFs or EPUBs from anywhere; copies go into Attachments and the first opens.
+    /// Media ▸ Add…: pick PDFs or EPUBs from anywhere; copies go into Attachments and the first opens.
     func chooseReadablesToAdd() {
         guard vaultRoot != nil else { status = "Choose a notes folder first."; return }
         let panel = NSOpenPanel()

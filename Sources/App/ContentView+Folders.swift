@@ -105,7 +105,10 @@ extension ContentView {
     /// Right-click "New Card Here": a card of the preferred type that saves into that folder.
     func newCardHere(_ path: String) {
         guard let root = vaultRoot else { return }
-        guard newKasterCard(preferredNewCardType) else { return }
+        // In a card-type folder (Zettel, Research, Quick…), a card of that type; elsewhere the usual type.
+        let top = path.split(separator: "/").first.map(String.init) ?? ""
+        let mode = KasterMode.creatable.first { $0.folder.caseInsensitiveCompare(top) == .orderedSame } ?? preferredNewCardType
+        guard newKasterCard(mode) else { return }
         newCardFolder = path.isEmpty ? root : root.appendingPathComponent(path, isDirectory: true)
         status = "New \(kasterMode.title) card in \(path.isEmpty ? "your notes folder" : path). Type a title; it saves itself."
     }

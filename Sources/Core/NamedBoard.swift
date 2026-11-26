@@ -117,6 +117,77 @@ struct NamedBoard: Codable, Identifiable, Equatable {
     }
 }
 
+// MARK: Stacks
+
+extension NamedBoard {
+    /// Where the next loose card or stack goes in the freeform layout (two columns, top to bottom).
+    var nextPosition: CGPoint {
+        let i = pins.filter { $0.pileID == nil }.count + piles.count
+        return CGPoint(x: 20 + CGFloat(i % 2) * 400, y: 20 + CGFloat(i / 2) * 325)
+    }
+
+    /// Gathers these cards into a new stack where the first of them sat. Returns the stack.
+    @discardableResult mutating func stack(pins ids: [UUID], titled title: String) -> UUID {
+        let first = pins.first { ids.contains($0.id) }
+        let position = first.map { pin in pin.pileID.flatMap { id in piles.first { $0.id == id }?.position } ?? pin.position } ?? nextPosition
+        let group = BoardPile(title: title, position: position)
+        piles.append(group)
+        // In board order, so the stack reads as the cards did.
+        for pin in pins where ids.contains(pin.id) { put(pin.id, in: group.id) }
+        // Stacks the cards came from that are now empty go away.
+        // (A manuscript's board keeps them: each stack there is a section.)
+        let emptied = manuscript != nil ? [] : piles.filter { pile in pile.id != group.id && members(of: pile.id).isEmpty }.map(\.id)
+        piles.removeAll { emptied.contains($0.id) }
+        raise(group.id)
+        freeform = true
+        return group.id
+    }
+
+    /// A new stack of these cards: cards already on the board move into it, others join the board.
+    @discardableResult mutating func stack(cards: [LibraryCard], titled title: String) -> UUID {
+        var ids: [UUID] = []
+        let position = nextPosition
+        for card in cards {
+            if let existing = pins.first(where: { $0.path == card.path }) { ids.append(existing.id); continue }
+            let pin = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: position)
+            pins.append(pin)
+            ids.append(pin.id)
+        }
+        let group = BoardPile(title: title, position: position)
+        piles.append(group)
+        for id in ids { put(id, in: group.id) }
+        raise(group.id)
+        freeform = true
+        return group.id
+    }
+}
+
+enum BoardStacks {
+    /// A folder's cards (in ID order, then title) as a stack named after it, on a board (or a new
+    /// board named after the folder). A snapshot: later changes to the folder don't follow.
+    /// Returns the board it went on.
+    @discardableResult
+    static func folderStack(_ folder: String, cards: [LibraryCard], onto boardID: UUID?, in boards: inout [NamedBoard]) -> UUID {
+        let name = (folder as NSString).lastPathComponent.isEmpty ? "Notes" : (folder as NSString).lastPathComponent
+        let ordered = cards.filter { ($0.path as NSString).deletingLastPathComponent == folder || $0.path.hasPrefix(folder + "/") }
+            .sorted { ($0.cardID ?? "~" + $0.title).localizedStandardCompare($1.cardID ?? "~" + $1.title) == .orderedAscending }
+        let index: Int
+        if let boardID, let found = boards.firstIndex(where: { $0.id == boardID }) { index = found }
+        else { boards.append(NamedBoard(name: name)); index = boards.count - 1 }
+        boards[index].stack(cards: ordered, titled: name)
+        return boards[index].id
+    }
+
+    /// A board stack's cards join a manuscript section's stack (Exposition). Returns how many joined.
+    @discardableResult
+    static func send(_ cards: [LibraryCard], toManuscript path: String, title: String, sections: [ManuscriptSection],
+                     section key: String, in boards: inout [NamedBoard]) -> Int {
+        let synced = ManuscriptBoards.sync(&boards, manuscript: path, title: title, sections: sections)
+        guard let pile = synced.piles[key], let i = boards.firstIndex(where: { $0.id == synced.board }) else { return 0 }
+        return cards.filter { ManuscriptBoards.attach($0, to: pile, in: &boards[i]) }.count
+    }
+}
+
 extension NamedBoard {
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)

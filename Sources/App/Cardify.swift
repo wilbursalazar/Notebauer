@@ -128,6 +128,8 @@ struct ContentView: View {
     @AppStorage("kasterExpositionStack") var showStack = true
     /// The right pane: the section's stack, the manuscript's board, or cards opened beside.
     @State var expositionRightTab = "stack"
+    /// The folder open in the card list (nil = a smart list): ⌘N makes the new card there.
+    @State var sidebarFolder: String?
     @StateObject var library = LibraryStore()
     /// Held, not observed: new previews update only the views inside TypesetObserving, so a
     /// preview arriving on every keystroke doesn't rebuild the whole window.
@@ -364,7 +366,7 @@ struct ContentView: View {
                                 onNewFolder: createFolder, onRenameFolder: renameFolder,
                                 onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
                                 onOpenFolderBoard: openFolderBoard, onOpenBoards: { inspectorWithPanes = true; inspectorTab = InspectorTab.board.rawValue }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
-                                onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() },
+                                onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() }, onFolderChange: { sidebarFolder = $0 },
                                 showLibrary: showLibraryPane, showList: showNotesSidebar)
                 }
                 VStack(spacing: 0) {

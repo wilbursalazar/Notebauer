@@ -218,7 +218,16 @@ extension ContentView {
     }
 
     func newCard() {
-        if cardMode == "markdown" && !showDebate { newDefaultCard(); return }
+        if cardMode == "markdown" && !showDebate {
+            // With a folder open in the card list, the new card goes in that folder.
+            if let folder = sidebarFolder, let root = vaultRoot,
+               FileManager.default.fileExists(atPath: root.appendingPathComponent(folder, isDirectory: true).path) {
+                newCardHere(folder)
+            } else {
+                newDefaultCard()
+            }
+            return
+        }
         guard confirmReplaceDraft() else { return }
         fileURL = nil; branchSaveFolder = nil; history.detach()
         if cardMode == "habits" { savedHabitSnapshot = nil; setTracker(HabitTracker()); status = "New draft." }
