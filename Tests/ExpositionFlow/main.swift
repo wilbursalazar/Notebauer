@@ -52,6 +52,11 @@ MainActor.assumeIsolated {
     host.frame = CGRect(x: 0, y: 0, width: 1200, height: 760)
     let window = KeyWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = host
+    if ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] != nil {
+        window.appearance = NSAppearance(named: .darkAqua); host.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = .windowBackgroundColor
+        host.wantsLayer = true; host.layer?.backgroundColor = NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1).cgColor
+    }
     window.makeKeyAndOrderFront(nil)
     let wait = { (s: Double) in RunLoop.main.run(until: Date().addingTimeInterval(s)) }
     wait(1.2)
@@ -100,6 +105,14 @@ MainActor.assumeIsolated {
     view.setSelectedRange(NSRange(location: linkRange.location - 2, length: 0))
     wait(0.3)
     precondition(view.followableLink(at: click) == nil, "editing the link's line: no jump")
+
+    // The research pane: every section's stack at once (Follow mode by default).
+    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+        _ = dir
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("exposition-flow.png"))
+    }
 
     // Another document: its own sections and stacks.
     precondition(manuscript.open(folder.appendingPathComponent("Other.md")))

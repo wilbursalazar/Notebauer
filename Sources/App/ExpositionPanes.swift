@@ -208,6 +208,142 @@ struct ExpositionOutline: View {
     }
 }
 
+// MARK: Every section's stack (research pane)
+
+/// How the research beside the writing behaves.
+struct StackModePicker: View {
+    @Binding var mode: String
+    var body: some View {
+        Picker("Stacks", selection: $mode) {
+            Label("Stay", systemImage: "pin").tag("stay").help("All stacks, left as you arrange them")
+            Label("Follow", systemImage: "text.cursor").tag("follow").help("All stacks; the section you're writing in opens and comes into view")
+            Label("One", systemImage: "square.stack").tag("one").help("Only the stack you choose")
+        }
+        .pickerStyle(.segmented).labelsHidden()
+        .padding(.horizontal, 10).padding(.top, 8)
+        .accessibilityLabel("Stacks beside the writing")
+    }
+}
+
+/// All the manuscript's stacks at once, one collapsible group per section (like folders):
+/// click a section's name to jump there, the arrow to fold it; drag cards to order them or move
+/// them to another section; double-click a card to open it.
+struct ManuscriptStackList: View {
+    typealias Group = (section: ManuscriptSection, ref: StackRef, cards: [LibraryCard])
+    let groups: [Group]
+    let current: String?
+    let follow: Bool
+    @Binding var collapsed: Set<String>
+    let jump: (ManuscriptSection) -> Void
+    let open: (LibraryCard) -> Void
+    let insert: (LibraryCard) -> Void
+    let cite: (LibraryCard) -> Void
+    let remove: (LibraryCard, StackRef) -> Void
+    /// Cards dropped on a stack, before a card (nil = at its end), and where a dragged card came from.
+    let drop: ([URL], StackRef, LibraryCard?, (path: String, ref: StackRef)?) -> Void
+    @State private var dragging: (path: String, ref: StackRef)?
+    @State private var target: String?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if groups.isEmpty {
+                        Text("Add a #, ## or ### heading to the manuscript: each gets a stack of cards here.")
+                            .font(.caption).foregroundStyle(.secondary).padding(14).fixedSize(horizontal: false, vertical: true)
+                    }
+                    ForEach(groups, id: \.section.key) { group in
+                        header(group).id(group.section.key)
+                        if !collapsed.contains(group.section.key) {
+                            ForEach(group.cards, id: \.path) { card in row(card, in: group) }
+                            if group.cards.isEmpty {
+                                Text("Drop cards here").font(.system(size: 12)).foregroundStyle(.tertiary)
+                                    .frame(maxWidth: .infinity, minHeight: 34)
+                                    .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                                    .padding(.leading, indent(group.section) + 18).padding(.trailing, 10).padding(.bottom, 6)
+                                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                                        ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, nil, dragging) }
+                                        return true
+                                    }
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+            .onAppear { reveal(current, proxy, animated: false) }
+            .onChange(of: current) { key in reveal(key, proxy, animated: true) }
+        }
+    }
+
+    private func reveal(_ key: String?, _ proxy: ScrollViewProxy, animated: Bool) {
+        guard follow, let key else { return }
+        collapsed.remove(key)
+        if animated { withAnimation(KasterMotion.pane) { proxy.scrollTo(key, anchor: .top) } } else { proxy.scrollTo(key, anchor: .top) }
+    }
+
+    private func indent(_ section: ManuscriptSection) -> CGFloat { CGFloat(section.level - 1) * 12 }
+
+    private func header(_ group: Group) -> some View {
+        let key = group.section.key
+        let folded = collapsed.contains(key)
+        let here = key == current
+        return HStack(spacing: 6) {
+            Button {
+                withAnimation(KasterMotion.fold) { if folded { collapsed.remove(key) } else { collapsed.insert(key) } }
+            } label: {
+                Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                    .rotationEffect(.degrees(folded ? 0 : 90)).frame(width: 14, height: 18).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(.secondary).help(folded ? "Show this stack" : "Fold this stack")
+            Button { jump(group.section) } label: {
+                Text(group.section.title)
+                    .font(.system(size: group.section.level == 3 ? 12 : 13, weight: group.section.level == 1 ? .semibold : .medium))
+                    .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Go to this section in the manuscript")
+            Text("\(group.cards.count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
+        }
+        .padding(.leading, 8 + indent(group.section)).padding(.trailing, 12).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 6).fill(here ? Color.accentColor.opacity(0.14) : target == "head:" + key ? Color.accentColor.opacity(0.08) : .clear))
+        .padding(.horizontal, 6)
+        .onDrop(of: [.fileURL], isTargeted: Binding(get: { target == "head:" + key }, set: { target = $0 ? "head:" + key : (target == "head:" + key ? nil : target) })) { providers in
+            ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, nil, dragging) }
+            return true
+        }
+    }
+
+    private func row(_ card: LibraryCard, in group: Group) -> some View {
+        let id = group.section.key + "|" + card.path
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(card.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+            let preview = ExpositionStack<EmptyView>.preview(card.content)
+            if !preview.isEmpty { Text(preview).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(2) }
+        }
+        .padding(.horizontal, 9).padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.035)))
+        .overlay(alignment: .top) { if target == id { Capsule().fill(Color.accentColor).frame(height: 3).offset(y: -3) } }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { open(card) }
+        .contextMenu {
+            Button { open(card) } label: { Label("Open Card", systemImage: "doc.text") }
+            Button { insert(card) } label: { Label("Insert at Cursor", systemImage: "text.insert") }
+            Button { cite(card) } label: { Label("Cite at Cursor", systemImage: "quote.bubble") }
+            Divider()
+            Button(role: .destructive) { remove(card, group.ref) } label: { Label("Remove from Stack", systemImage: "minus.circle") }
+        }
+        .onDrag {
+            dragging = (card.path, group.ref)
+            return NSItemProvider(object: card.url as NSURL)
+        }
+        .onDrop(of: [.fileURL], isTargeted: Binding(get: { target == id }, set: { target = $0 ? id : (target == id ? nil : target) })) { providers in
+            ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, card, dragging); dragging = nil }
+            return true
+        }
+        .padding(.leading, indent(group.section) + 26).padding(.trailing, 10).padding(.vertical, 2)
+        .help("Double-click to open. Drag to reorder, or onto another section to move it.")
+    }
+}
+
 // MARK: Chapter tabs (above the writing)
 
 struct ChapterTabs: View {
@@ -450,6 +586,14 @@ struct ManuscriptPanes<Extra: View>: View {
     /// A stack pulled up beside the writing; nil = follow the cursor's section.
     @State private var pulled: StackRef?
     @State private var finding = false
+    /// Pane widths you dragged (remembered), and where a drag started.
+    @AppStorage("kasterExpositionOutlineWidth") private var outlineWidth = 210.0
+    @AppStorage("kasterExpositionResearchWidth") private var researchWidth = 300.0
+    @State private var dragStart: Double?
+    /// The research beside the writing: every section's stack, left as you arrange it ("stay") or
+    /// following the cursor ("follow"); or one stack you choose ("one").
+    @AppStorage("kasterExpositionStackMode") private var stackMode = "follow"
+    @State private var collapsed: Set<String> = []
 
     var body: some View {
         let sections = cache.sections(for: manuscript.text)
@@ -457,13 +601,17 @@ struct ManuscriptPanes<Extra: View>: View {
         let tabs = ["stack"] + extraTabs
         let tab = tabs.contains(rightTab) ? rightTab : "stack"
         GeometryReader { geometry in
-            let rightWidth = tab != "stack" ? max(360, geometry.size.width * 0.42) : 290
+            let widest = max(320, geometry.size.width * 0.6)
+            let rightWidth = min(widest, tab != "stack" ? max(researchWidth, 360) : researchWidth)
             HStack(spacing: 0) {
                 if showOutline {
                     ExpositionOutline(sections: sections, current: current?.key, select: goToSection)
-                        .frame(width: 210)
+                        .frame(width: outlineWidth)
                         .transition(.move(edge: .leading).combined(with: .opacity))
-                    Divider()
+                    PaneDivider(onDrag: { dx in
+                        if dragStart == nil { dragStart = outlineWidth }
+                        outlineWidth = min(420, max(150, (dragStart ?? outlineWidth) + dx))
+                    }, onEnd: { dragStart = nil }, onReset: { outlineWidth = 210 })
                 }
                 // Bear-like long-form writing: a centred column that widens with the text size, so
                 // lines keep the chosen length (Settings ▸ Workspaces ▸ Exposition).
@@ -485,7 +633,10 @@ struct ManuscriptPanes<Extra: View>: View {
                         .background(PaneClickArea { _ in onFocus() })
                 }
                 if showStack {
-                    Divider()
+                    PaneDivider(onDrag: { dx in
+                        if dragStart == nil { dragStart = rightWidth }
+                        researchWidth = min(widest, max(240, (dragStart ?? rightWidth) - dx))
+                    }, onEnd: { dragStart = nil }, onReset: { researchWidth = 300 })
                     VStack(spacing: 0) {
                         if tabs.count > 1 {
                             Picker("", selection: Binding(get: { tab }, set: { new in
@@ -497,6 +648,29 @@ struct ManuscriptPanes<Extra: View>: View {
                             .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.top, 8)
                         }
                         if tab == "stack" {
+                            StackModePicker(mode: Binding(get: { stackMode }, set: { mode in
+                                // One stack: the one you're looking at stays until you choose another.
+                                if mode == "one", pulled == nil { pulled = stacks.ref(forSection: current?.key) }
+                                if mode != "one" { pulled = nil }
+                                withAnimation(KasterMotion.pane) { stackMode = mode }
+                            }))
+                        }
+                        if tab == "stack" && stackMode != "one" {
+                            ManuscriptStackList(
+                                groups: sections.compactMap { section in
+                                    stacks.ref(forSection: section.key).map { (section, $0, stacks.cards(at: $0, index: library.index)) }
+                                },
+                                current: current?.key, follow: stackMode == "follow", collapsed: $collapsed,
+                                jump: goToSection, open: openCard, insert: insert, cite: cite,
+                                remove: { card, ref in stacks.detach(card.path, at: ref) },
+                                drop: { urls, ref, before, from in
+                                    attachDropped(urls, to: ref, before: before)
+                                    // Dragged from another section's stack: it moves.
+                                    if let from, from.ref != ref, urls.contains(where: { library.index.card(for: $0)?.path == from.path }) {
+                                        stacks.detach(from.path, at: from.ref)
+                                    }
+                                })
+                        } else if tab == "stack" {
                             let shown = pulled ?? stacks.ref(forSection: current?.key)
                             ExpositionStack(subtitle: subtitle(shown, current), cards: stacks.cards(at: shown, index: library.index),
                                             insert: insert, cite: cite, open: openCard,
@@ -524,7 +698,7 @@ struct ManuscriptPanes<Extra: View>: View {
         }
         // Moving into another section brings up its stack (a stack pulled up with ⌥⌘K stays
         // only while you write in the same section).
-        .onChange(of: current?.key) { _ in pulled = nil }
+        .onChange(of: current?.key) { _ in if stackMode != "one" { pulled = nil } }
         .background {
             Button("") { if let view = editor.view, view.selectedRange().length > 0 { makeCard(from: view.selectedRange()) } }
                 .keyboardShortcut("n", modifiers: [.command, .option]).hidden()
@@ -535,6 +709,7 @@ struct ManuscriptPanes<Extra: View>: View {
         .sheet(isPresented: $finding) {
             StackFinder(stacks: stacks.allStacks) { ref in
                 pulled = ref
+                stackMode = "one"
                 withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" }
             }
         }
@@ -565,7 +740,8 @@ struct ManuscriptPanes<Extra: View>: View {
 
     /// Jumps to a section: the cursor goes to the end of its heading, the heading near the top.
     private func goToSection(_ section: ManuscriptSection) {
-        pulled = nil
+        pulled = stackMode == "one" ? stacks.ref(forSection: section.key) : nil
+        collapsed.remove(section.key)
         if !showStack || rightTab != "stack" { withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" } }
         let end = NSMaxRange(section.range)
         editor.reveal(NSRange(location: end, length: 0))
