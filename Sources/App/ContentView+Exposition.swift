@@ -184,8 +184,11 @@ extension ContentView {
     }
 
     private func applySectionEdit(_ edit: (range: NSRange, replacement: String), expected: String) -> Bool {
+        let result = (expected as NSString).replacingCharacters(in: edit.range, with: edit.replacement)
         guard manuscript.text == expected,
-              manuscriptEditor.replace([edit], expected: expected) else { status = "The manuscript changed. Try again."; return false }
+              manuscriptEditor.replace([edit], expected: expected), manuscript.text == result else {
+            status = "The manuscript changed. Try again."; return false
+        }
         return true
     }
 
@@ -260,6 +263,28 @@ extension ContentView {
         } catch { status = error.localizedDescription }
     }
 
+    /// Use the card's actual citation and locator. No retyping or guessing a source.
+    private func insertExpositionCitation(_ source: FootnoteSource) {
+        guard let view = manuscriptEditor.view, view.string == manuscript.text else {
+            status = "Place the cursor in the manuscript first."; return
+        }
+        let caret = NSMaxRange(view.selectedRange())
+        guard !manuscript.sections.contains(where: {
+            NSLocationInRange(caret, $0.heading) || ($0.marker.map { NSLocationInRange(caret, $0) } ?? false)
+        }) else { status = "Place the cursor in the prose, not the heading."; return }
+        let label = ZoteroFootnote.nextLabel(in: view.string)
+        view.undoManager?.beginUndoGrouping()
+        view.insertText("[^\(label)]", replacementRange: NSRange(location: caret, length: 0))
+        let after = view.selectedRange()
+        let appendix = ZoteroFootnote.appendix(label: label, citation: source.text, to: view.string)
+        view.insertText(appendix, replacementRange: NSRange(location: (view.string as NSString).length, length: 0))
+        view.undoManager?.endUndoGrouping()
+        view.setSelectedRange(after)
+        view.scrollRangeToVisible(after)
+        focusManuscript()
+        status = "Footnote \(label) added."
+    }
+
     private func detachExpositionStack(_ id: UUID) {
         guard let section = manuscript.activeSection else { return }
         let expected = manuscript.text
@@ -285,7 +310,7 @@ extension ContentView {
                                              if openInFocusedPane(card.url) { manuscript.showsStacks = false; expositionBoardSelected = false }
                                          }, insertLink: { card in
                                              focusManuscript(); manuscriptEditor.insert(CardifyNote(path: card.path).wikiLink)
-                                         }).id(root)
+                                         }, cite: insertExpositionCitation).id(root)
                 } else {
                     Text("Add a Markdown heading to associate research.").foregroundStyle(.secondary).padding()
                 }

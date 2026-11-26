@@ -12,6 +12,7 @@ struct ExpositionStacksView: View {
     let detach: (UUID) -> Void
     let open: (LibraryCard) -> Void
     let insertLink: (LibraryCard) -> Void
+    let cite: (FootnoteSource) -> Void
     @State private var boards: [NamedBoard] = []
     @State private var problem = ""
 
@@ -71,7 +72,7 @@ struct ExpositionStacksView: View {
             if cards.isEmpty { Text("No cards in this folder yet.").font(.caption).foregroundStyle(.secondary) }
             ExpositionStackFaces(cards: cards, library: library, settings: settings,
                                  scale: max(0.2, min(1, (width - 24) / 360)), open: open,
-                                 insertLink: insertLink, move: { card, earlier in move(card, in: board.id, earlier: earlier) })
+                                 insertLink: insertLink, cite: cite, move: { card, earlier in move(card, in: board.id, earlier: earlier) })
                 .id(board.id)
         }
     }
@@ -109,6 +110,7 @@ private struct ExpositionStackFaces: View {
     let scale: CGFloat
     let open: (LibraryCard) -> Void
     let insertLink: (LibraryCard) -> Void
+    let cite: (FootnoteSource) -> Void
     let move: (LibraryCard, Bool) -> Void
     @StateObject private var images = BoardImages()
 
@@ -121,8 +123,16 @@ private struct ExpositionStackFaces: View {
                         .onTapGesture(count: 2) { open(card) }
                     HStack {
                         Button("Open") { open(card) }
-                        Button("Insert Link") { insertLink(card) }.disabled(!card.canLink)
-                        Spacer()
+                        Button("Link") { insertLink(card) }.disabled(!card.canLink)
+                        let sources = FootnoteSources.parse(card.content)
+                        if !sources.isEmpty {
+                            Menu("Cite") {
+                                ForEach(sources) { source in
+                                    Button(source.title) { cite(source) }
+                                }
+                            }.menuStyle(.borderlessButton)
+                        }
+                        Spacer(minLength: 2)
                         Menu {
                             Button("Move Earlier") { move(card, true) }
                             Button("Move Later") { move(card, false) }

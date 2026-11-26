@@ -11,7 +11,15 @@ final class Exposition: ObservableObject {
     @Published var showsOutline = true
     @Published var showsStacks = false
     @Published private(set) var activeHeading: Int?
-    var sections: [ExpositionSection] { ExpositionSection.headings(in: text) }
+    private var cachedSectionText: String?
+    private var cachedSections: [ExpositionSection] = []
+    var sections: [ExpositionSection] {
+        if cachedSectionText != text {
+            cachedSections = ExpositionSection.headings(in: text)
+            cachedSectionText = text
+        }
+        return cachedSections
+    }
     var activeSection: ExpositionSection? { sections.first { $0.heading.location == activeHeading } ?? sections.first }
     var publicationText: String { ExpositionSection.publicationText(text) }
 

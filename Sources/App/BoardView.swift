@@ -24,7 +24,7 @@ struct BoardView: View {
     /// Card drawings: kept, refreshed when typing pauses, or with Refresh (⌘R). See BoardImages.
     @StateObject private var images = BoardImages()
 
-    private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Pile"; var id: Self { self } }
+    private enum NamePrompt: String, Identifiable { case board = "New Board", pile = "New Stack"; var id: Self { self } }
     private var inPane: Bool { embedded || expand != nil }
     private var board: NamedBoard? { shown.first { $0.id == selection } }
     /// Every board except folder boards whose folder no longer exists.
@@ -101,14 +101,14 @@ struct BoardView: View {
         .sheet(item: $naming) { kind in
             VStack(alignment: .leading) {
                 Text(kind.rawValue).font(.headline)
-                TextField(kind == .board ? "Board name" : "Pile title", text: $name)
+                TextField(kind == .board ? "Board name" : "Stack title", text: $name)
                 HStack { Button("Cancel") { naming = nil }; Spacer()
                     Button("Create") { create(kind) }.keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }.padding().frame(width: 300)
         }
         .alert(item: $deleting) { target in
-            Alert(title: Text("Delete “\(target.name)”?"), message: Text("This removes the board and its piles. The cards stay in your library."),
+            Alert(title: Text("Delete “\(target.name)”?"), message: Text("This removes the board and its stacks. The cards stay in your library."),
                   primaryButton: .destructive(Text("Delete Board")) {
                       if save(boards.filter { $0.id != target.id }) { selection = shown.first?.id }
                   }, secondaryButton: .cancel())
@@ -116,7 +116,7 @@ struct BoardView: View {
         .sheet(isPresented: $committing) {
             VStack(alignment: .leading) {
                 Text("Commit reading order").font(.headline)
-                Text("Rows read left to right, from top to bottom. Cards in a pile stay together.")
+                Text("Rows read left to right, from top to bottom. Cards in a stack stay together.")
                 List(Array((board?.readingOrder ?? []).enumerated()), id: \.element.id) { item in
                     Text("\(item.offset + 1).  \(item.element.card(in: library.index)?.title ?? item.element.path)")
                 }
