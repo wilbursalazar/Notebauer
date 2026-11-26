@@ -253,7 +253,7 @@ final class LinkCompletionTextView: NSTextView {
 
     /// The cursor's rectangle: from the text's ascender to its descender on this line.
     func caretRect(for rect: NSRect) -> NSRect {
-        let font = (typingAttributes[.font] as? NSFont) ?? self.font ?? .systemFont(ofSize: 15)
+        let font = visibleFontAtCursor()
         let height = min(rect.height, ceil(font.ascender - font.descender))
         var top = rect.maxY - height   // line spacing sits above the text; the text rests on the line's foot
         if let manager = layoutManager, let container = textContainer, manager.numberOfGlyphs > 0 {
@@ -267,6 +267,27 @@ final class LinkCompletionTextView: NSTextView {
             }
         }
         return NSRect(x: rect.minX, y: max(rect.minY, top), width: Self.caretWidth, height: height)
+    }
+
+    /// The font of the text the cursor is in. Hidden Markdown symbols use a tiny font (so they take
+    /// no room); the cursor and typing must never take that, or the cursor shrinks to nothing.
+    func visibleFontAtCursor() -> NSFont {
+        let visible: (NSFont?) -> NSFont? = { font in font.flatMap { $0.pointSize >= 4 ? $0 : nil } }
+        if let font = visible(typingAttributes[.font] as? NSFont) { return font }
+        if let storage = textStorage, storage.length > 0 {
+            let location = selectedRange().location
+            // The nearest visible character on either side, within the line.
+            let line = (string as NSString).paragraphRange(for: NSRange(location: min(location, storage.length), length: 0))
+            var offset = 0
+            while offset < 200 {
+                for index in [location + offset, location - 1 - offset] where index >= line.location && index < min(NSMaxRange(line), storage.length) {
+                    if let font = visible(storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont) { return font }
+                }
+                if location + offset >= NSMaxRange(line) && location - 1 - offset < line.location { break }
+                offset += 1
+            }
+        }
+        return visible(self.font) ?? .systemFont(ofSize: 15)
     }
 
     override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
@@ -1633,13 +1654,23 @@ extension LinkCompletionTextView {
         fixTypingAttributes()
     }
 
-    /// On an empty line, type at body size (not the heading size of the line above).
+    /// On an empty line, type at body size (not the heading size of the line above); next to a
+    /// hidden symbol, type in the surrounding text's style, never the symbol's invisible one.
     private func fixTypingAttributes() {
         let ns = string as NSString
         let lines = cursorLines()
         let content = ns.substring(with: lines).trimmingCharacters(in: .newlines)
         if content.isEmpty {
             typingAttributes = [.font: kasterLive ? bodyFont : codeFont, .foregroundColor: Self.ink, .paragraphStyle: baseParagraph(live: kasterLive)]
+            return
+        }
+        let font = typingAttributes[.font] as? NSFont
+        let color = typingAttributes[.foregroundColor] as? NSColor
+        if (font?.pointSize ?? 0) < 4 || color == .clear {
+            var attributes = typingAttributes
+            attributes[.font] = visibleFontAtCursor()
+            if color == .clear || color == nil { attributes[.foregroundColor] = Self.ink }
+            typingAttributes = attributes
         }
     }
 

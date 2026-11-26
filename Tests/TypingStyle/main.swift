@@ -115,6 +115,29 @@ MainActor.assumeIsolated {
         _ = size
     }
 
+    // The cursor never shrinks to a hidden symbol's tiny font: right after a hidden "**" or "# ",
+    // it's as tall as the text around it (a 0.01 pt cursor looked like it vanished, and clicks
+    // seemed not to register).
+    let symbols = makeView("# A heading\n\nSome **bold** words and a [[Linked card]] here.\n\nLast line.")
+    symbols.layoutManager?.ensureLayout(for: symbols.textContainer!)
+    let ns = symbols.string as NSString
+    for marker in ["**bold**", "[[Linked card]]", "# A heading"] {
+        let range = ns.range(of: marker)
+        for location in [range.location + 2, NSMaxRange(range), range.location] {
+            // As AppKit does on a click: typing attributes come from the character before.
+            symbols.setSelectedRange(NSRange(location: location, length: 0))
+            if location > 0 { symbols.typingAttributes = symbols.textStorage!.attributes(at: location - 1, effectiveRange: nil) }
+            let manager = symbols.layoutManager!
+            let glyph = manager.glyphIndexForCharacter(at: min(location, ns.length - 1))
+            let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: 0, dy: symbols.textContainerOrigin.y)
+            let caret = symbols.caretRect(for: line)
+            precondition(caret.height >= 10, "cursor visible after \(marker) at \(location): \(caret)")
+            symbols.updateMarkerVisibility()
+            let typing = symbols.typingAttributes[.font] as? NSFont
+            precondition((typing?.pointSize ?? 0) >= 10, "typing after a symbol uses visible text, not the hidden font: \(String(describing: typing))")
+        }
+    }
+
     // Typewriter mode: the cursor's line is brought to the middle of the editor.
     let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
     let typed = makeView(String(repeating: "A line of writing in the card.\n", count: 80))
