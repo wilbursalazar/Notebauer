@@ -13,6 +13,8 @@ struct BoardView: View {
     @State private var selectedPin: UUID?
     /// Cards chosen together (⌘- or Shift-click) to stack.
     @State private var chosenPins: Set<UUID> = []
+    /// Stacks shown as their ordered list (the other side of a stack), to read and reorder.
+    @State private var listedStacks: Set<UUID> = []
     @State private var adding = false
     @State private var naming: NamePrompt?
     @State private var name = ""
@@ -255,8 +257,14 @@ struct BoardView: View {
                     Text("\(i + 1)/\(members.count)").monospacedDigit()
                     Button { select(members[(i + 1) % members.count].id) } label: { Image(systemName: "chevron.right") }.disabled(members.count < 2)
                 }
+                Button {
+                    withAnimation(KasterMotion.fold) { if listedStacks.contains(pile.id) { listedStacks.remove(pile.id) } else { listedStacks.insert(pile.id) } }
+                } label: { Image(systemName: listedStacks.contains(pile.id) ? "list.bullet.circle.fill" : "list.bullet") }
+                    .buttonStyle(.borderless)
+                    .help(listedStacks.contains(pile.id) ? "Hide the stack's order" : "Show the stack in order, to reorder its cards")
             }.padding(6).background(.regularMaterial)
             .contextMenu { stackMenu(pile, on: b) }
+            if listedStacks.contains(pile.id) { stackOrder(pile, members: members, top: top) }
             if let top { face(top, on: b).id(top.id) }
             else { Text("Drop cards here").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 68 * scale) }
         }.frame(width: 360 * scale).background(.thinMaterial)
@@ -308,6 +316,39 @@ struct BoardView: View {
     }
 
     private func prompt(_ kind: NamePrompt) { name = ""; naming = kind }
+
+    // MARK: A stack in order (the other side of the same stack)
+
+    /// The stack's cards in order: drag a row onto another to put it before; click to bring it to the top.
+    private func stackOrder(_ pile: BoardPile, members: [BoardPin], top: BoardPin?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(members.enumerated()), id: \.element.id) { index, pin in
+                HStack(spacing: 6) {
+                    Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 18, alignment: .trailing)
+                    Text(pin.card(in: library.index)?.title ?? pin.path).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "line.3.horizontal").font(.caption).foregroundStyle(.tertiary)
+                }
+                .font(.system(size: 12 * scale))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(top?.id == pin.id ? Color.accentColor.opacity(0.14) : Color.clear)
+                .contentShape(Rectangle())
+                .onTapGesture { select(pin.id) }
+                .draggable(pin.id.uuidString)
+                .dropDestination(for: String.self) { items, _ in reorderStack(pile.id, items, before: pin.id) }
+            }
+            Text("Drop here to put a card last").font(.caption).foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, minHeight: 22)
+                .dropDestination(for: String.self) { items, _ in reorderStack(pile.id, items, before: nil) }
+        }
+        .padding(.vertical, 4)
+        .background(.regularMaterial.opacity(0.6))
+    }
+
+    private func reorderStack(_ stack: UUID, _ items: [String], before target: UUID?) -> Bool {
+        guard let raw = items.first, let id = UUID(uuidString: raw) else { return false }
+        return update { $0.reorder(id, before: target, inStack: stack) }
+    }
 
     // MARK: A stack's menu: unstack, or send its cards to a manuscript section
 

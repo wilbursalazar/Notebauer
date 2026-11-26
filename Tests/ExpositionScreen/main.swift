@@ -24,8 +24,8 @@ MainActor.assumeIsolated {
                        typography: ExpositionStyle.typography(face: "serif", spacing: "comfortable"), columnWidth: 560)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         Divider()
-        ExpositionStack(section: current, cards: cards, insert: { _ in }, cite: { _ in }, open: { _ in }, remove: { _ in },
-                        attach: {}, drop: { _ in }).frame(width: 290)
+        ExpositionStack(subtitle: current?.title, cards: cards, insert: { _ in }, cite: { _ in }, open: { _ in }, remove: { _ in },
+                        attach: {}, drop: { _, _ in }) { EmptyView() }.frame(width: 290)
     }
     .frame(width: 1280, height: 760)
     .background(Color(nsColor: .windowBackgroundColor))

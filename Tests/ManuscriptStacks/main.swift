@@ -108,4 +108,18 @@ let draftBoard = allBoards.first { $0.manuscript == "Workspaces/Exposition/Draft
 let argument = draftBoard.piles.first { $0.title == "Argument" }!
 precondition(joined == 2 && draftBoard.members(of: argument.id).map(\.path) == [a1.path, b1.path])
 precondition(BoardStacks.send([a1], toManuscript: "Workspaces/Exposition/Draft.md", title: "Draft", sections: sections, section: "Argument", in: &allBoards) == 0, "already there")
+// A stack's order is yours: move a card before another, or to the end; loose cards don't move.
+var ordered = NamedBoard(name: "Order")
+for c in [a1, b1, c1, d1] { ordered.pins.append(BoardPin(path: c.path, position: .zero)) }
+let loose = ordered.pins[2].id
+let st = ordered.stack(pins: [ordered.pins[0].id, ordered.pins[1].id, ordered.pins[3].id], titled: "S")
+func order() -> [String] { ordered.members(of: st).map(\.path) }
+precondition(order() == [a1.path, b1.path, d1.path])
+let dPin = ordered.members(of: st)[2].id, aPin = ordered.members(of: st)[0].id
+ordered.reorder(dPin, before: aPin, inStack: st)
+precondition(order() == [d1.path, a1.path, b1.path], "\(order())")
+ordered.reorder(dPin, before: nil, inStack: st)
+precondition(order() == [a1.path, b1.path, d1.path], "to the end")
+ordered.reorder(loose, before: aPin, inStack: st)
+precondition(order() == [a1.path, b1.path, d1.path] && ordered.pins.first { $0.id == loose }?.pileID == nil, "a loose card isn't pulled in")
 print("Manuscript stacks: outline (# and ##, not code or metadata), one pile per section following renames, attach/detach, Insert renumbers footnotes, Cite adds the source")

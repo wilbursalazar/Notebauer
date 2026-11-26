@@ -143,6 +143,20 @@ extension NamedBoard {
         return group.id
     }
 
+    /// A stack is an ordered collection: puts a card before another card of the same stack
+    /// (nil = at the end of the stack). Cards outside the stack are untouched.
+    mutating func reorder(_ id: UUID, before target: UUID?, inStack stack: UUID) {
+        guard target != id, let moving = pins.firstIndex(where: { $0.id == id }), pins[moving].pileID == stack else { return }
+        let pin = pins.remove(at: moving)
+        if let target, let at = pins.firstIndex(where: { $0.id == target && $0.pileID == stack }) {
+            pins.insert(pin, at: at)
+        } else if let last = pins.lastIndex(where: { $0.pileID == stack }) {
+            pins.insert(pin, at: last + 1)
+        } else {
+            pins.append(pin)
+        }
+    }
+
     /// A new stack of these cards: cards already on the board move into it, others join the board.
     @discardableResult mutating func stack(cards: [LibraryCard], titled title: String) -> UUID {
         var ids: [UUID] = []

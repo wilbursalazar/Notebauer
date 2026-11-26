@@ -6,9 +6,17 @@ import UniformTypeIdentifiers
 
 /// The manuscript's board and its section piles, read from and saved to the vault's boards file
 /// (the same file the Board uses, so stacks show there too).
+/// A stack anywhere: on a manuscript's board (a section) or on any other board.
+struct StackRef: Hashable {
+    let board: UUID
+    let stack: UUID
+}
+
 @MainActor
 final class ExpositionStacks: ObservableObject {
     @Published private(set) var board: NamedBoard?
+    /// Every board in the vault (to pull up any stack beside the manuscript).
+    @Published private(set) var boards: [NamedBoard] = []
     @Published private(set) var piles: [String: UUID] = [:]
     @Published var problem = ""
     private var root: URL?
@@ -42,6 +50,78 @@ final class ExpositionStacks: ObservableObject {
         }
     }
 
+    /// The stack's order is yours: puts cards (adding any not yet in it) just before `target`
+    /// (nil = at the end).
+    func place(_ cards: [LibraryCard], before target: String?, in key: String) {
+        guard let pile = piles[key] else { return }
+        mutate { boards in
+            guard let i = boards.firstIndex(where: { $0.manuscript == self.manuscriptPath }) else { return }
+            for card in cards { _ = ManuscriptBoards.attach(card, to: pile, in: &boards[i]) }
+            let members = boards[i].members(of: pile)
+            let targetPin = target.flatMap { path in members.first { $0.path == path }?.id }
+            for card in cards where card.path != target {
+                if let pin = members.first(where: { $0.path == card.path })?.id ?? boards[i].members(of: pile).first(where: { $0.path == card.path })?.id {
+                    boards[i].reorder(pin, before: targetPin, inStack: pile)
+                }
+            }
+        }
+    }
+
+    /// A section's stack, as a reference.
+    func ref(forSection key: String?) -> StackRef? {
+        guard let key, let pile = piles[key], let board else { return nil }
+        return StackRef(board: board.id, stack: pile)
+    }
+
+    func cards(at ref: StackRef?, index: LibraryIndex) -> [LibraryCard] {
+        guard let ref, let board = boards.first(where: { $0.id == ref.board }) else { return [] }
+        return board.members(of: ref.stack).compactMap { $0.card(in: index) }
+    }
+
+    func title(of ref: StackRef) -> (board: String, stack: String)? {
+        guard let board = boards.first(where: { $0.id == ref.board }), let pile = board.piles.first(where: { $0.id == ref.stack }) else { return nil }
+        return (board.manuscript != nil ? board.name.replacingOccurrences(of: "Exposition · ", with: "") : board.name, pile.title)
+    }
+
+    /// Every stack on every board, for the picker: (where, its name, how many cards).
+    var allStacks: [(ref: StackRef, board: String, stack: String, count: Int, manuscript: Bool)] {
+        boards.flatMap { board in
+            board.piles.map { pile in
+                (StackRef(board: board.id, stack: pile.id),
+                 board.manuscript != nil ? board.name.replacingOccurrences(of: "Exposition · ", with: "") : board.name,
+                 pile.title, board.members(of: pile.id).count, board.manuscript != nil)
+            }
+        }
+    }
+
+    /// Puts cards (adding any not yet in it) just before `target` in any stack (nil = at the end).
+    func place(_ cards: [LibraryCard], before target: String?, at ref: StackRef) {
+        mutate { boards in
+            guard let i = boards.firstIndex(where: { $0.id == ref.board }), boards[i].piles.contains(where: { $0.id == ref.stack }) else { return }
+            for card in cards where !boards[i].members(of: ref.stack).contains(where: { $0.path == card.path }) {
+                // A card already loose on that board moves into the stack; otherwise it joins.
+                if let loose = boards[i].pins.first(where: { $0.path == card.path && $0.pileID == nil }) { boards[i].put(loose.id, in: ref.stack) }
+                else { _ = ManuscriptBoards.attach(card, to: ref.stack, in: &boards[i]) }
+            }
+            let targetPin = target.flatMap { path in boards[i].members(of: ref.stack).first { $0.path == path }?.id }
+            for card in cards where card.path != target {
+                if let pin = boards[i].members(of: ref.stack).first(where: { $0.path == card.path })?.id {
+                    boards[i].reorder(pin, before: targetPin, inStack: ref.stack)
+                }
+            }
+        }
+    }
+
+    func detach(_ path: String, at ref: StackRef) {
+        mutate { boards in
+            guard let i = boards.firstIndex(where: { $0.id == ref.board }) else { return }
+            ManuscriptBoards.detach(path, from: ref.stack, in: &boards[i])
+        }
+    }
+
+    /// Reads the boards again (another window or the Board may have changed them).
+    func reload() { mutate { _ in } }
+
     func detach(_ path: String, from key: String) {
         guard let pile = piles[key] else { return }
         mutate { boards in
@@ -62,6 +142,7 @@ final class ExpositionStacks: ObservableObject {
                 let synced = ManuscriptBoards.sync(&boards, manuscript: manuscriptPath, title: title, sections: sections)
                 change(&boards)
                 if boards != previous { try BoardFiles.save(boards, replacing: previous, at: url) }
+                self.boards = boards
                 board = boards.first { $0.id == synced.board }
                 piles = synced.piles
                 problem = ""
@@ -120,32 +201,44 @@ struct ExpositionOutline: View {
 
 // MARK: The section's stack (right)
 
-struct ExpositionStack: View {
-    let section: ManuscriptSection?
+struct ExpositionStack<Picker: View>: View {
+    /// What the stack is (a section's title, or "Board · Stack"); nil = no stack here yet.
+    let subtitle: String?
     let cards: [LibraryCard]
     let insert: (LibraryCard) -> Void
     let cite: (LibraryCard) -> Void
     let open: (LibraryCard) -> Void
     let remove: (LibraryCard) -> Void
     let attach: () -> Void
-    let drop: ([URL]) -> Void
+    /// Cards dropped on the stack: before this card (nil = at the end).
+    let drop: ([URL], LibraryCard?) -> Void
+    /// The menu for choosing which stack to show.
+    @ViewBuilder var picker: () -> Picker
     @State private var targeted = false
+    @State private var dropBefore: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("STACK · \(cards.count) CARD\(cards.count == 1 ? "" : "S")").font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
-                if let section { Text(section.title).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
+            Menu { picker() } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("STACK · \(cards.count) CARD\(cards.count == 1 ? "" : "S")").font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+                        if let subtitle { Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary)
+                }
             }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Pull up another stack (⌥⌘K)")
             .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    if section == nil {
-                        Text("Add a # or ## heading to the manuscript, then gather the cards for that section here.")
+                    if subtitle == nil {
+                        Text("Add a # or ## heading to the manuscript, then gather the cards for that section here, or pull up any stack from the menu above.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(cards, id: \.path) { card in tile(card) }
-                    if section != nil {
+                    if subtitle != nil {
                         Button(action: attach) { Label("Attach cards", systemImage: "plus") }
                             .buttonStyle(.borderless).font(.system(size: 13))
                             .help("Gather cards for this section (or drag cards here from the card list)")
@@ -157,21 +250,25 @@ struct ExpositionStack: View {
             }
         }
         .background(targeted ? Color.accentColor.opacity(0.08) : .clear)
-        .onDrop(of: [.fileURL], isTargeted: section == nil ? nil : $targeted) { providers in
-            guard section != nil else { return false }
-            let group = DispatchGroup()
-            var urls: [URL] = []
-            let lock = NSLock()
-            for provider in providers {
-                group.enter()
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    if let url { lock.lock(); urls.append(url); lock.unlock() }
-                    group.leave()
-                }
-            }
-            group.notify(queue: .main) { drop(urls) }
+        .onDrop(of: [.fileURL], isTargeted: subtitle == nil ? nil : $targeted) { providers in
+            guard subtitle != nil else { return false }
+            Self.load(providers) { drop($0, nil) }
             return true
         }
+    }
+
+    static func load(_ providers: [NSItemProvider], _ done: @escaping ([URL]) -> Void) {
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        let lock = NSLock()
+        for provider in providers {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { lock.lock(); urls.append(url); lock.unlock() }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { done(urls) }
     }
 
     private func tile(_ card: LibraryCard) -> some View {
@@ -204,7 +301,16 @@ struct ExpositionStack: View {
             Button(role: .destructive) { remove(card) } label: { Label("Remove from Stack", systemImage: "minus.circle") }
         }
         .onDrag { NSItemProvider(object: card.url as NSURL) }
-        .help("Double-click to open")
+        // Drag cards to put them in the order you'll write from: a drop goes just before this card.
+        .overlay(alignment: .top) {
+            if dropBefore == card.path { Capsule().fill(Color.accentColor).frame(height: 3).offset(y: -7) }
+        }
+        .onDrop(of: [.fileURL], isTargeted: Binding(get: { dropBefore == card.path },
+                                                    set: { inside in dropBefore = inside ? card.path : (dropBefore == card.path ? nil : dropBefore) })) { providers in
+            Self.load(providers) { drop($0, card) }
+            return true
+        }
+        .help("Double-click to open. Drag to reorder the stack.")
     }
 
     /// The card's first words, without Markdown symbols.
@@ -304,6 +410,9 @@ struct ManuscriptPanes<Extra: View>: View {
     @State private var caret = 0
     @State private var attaching = false
     @State private var cache = OutlineCache()
+    /// A stack pulled up beside the writing; nil = follow the cursor's section.
+    @State private var pulled: StackRef?
+    @State private var finding = false
 
     var body: some View {
         let sections = cache.sections(for: manuscript.text)
@@ -342,11 +451,14 @@ struct ManuscriptPanes<Extra: View>: View {
                             .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.top, 8)
                         }
                         if tab == "stack" {
-                            ExpositionStack(section: current, cards: stacks.cards(for: current?.key, index: library.index),
+                            let shown = pulled ?? stacks.ref(forSection: current?.key)
+                            ExpositionStack(subtitle: subtitle(shown, current), cards: stacks.cards(at: shown, index: library.index),
                                             insert: insert, cite: cite, open: openCard,
-                                            remove: { card in if let key = current?.key { stacks.detach(card.path, from: key) } },
+                                            remove: { card in if let shown { stacks.detach(card.path, at: shown) } },
                                             attach: { attaching = true },
-                                            drop: { urls in attachDropped(urls, to: current) })
+                                            drop: { urls, before in attachDropped(urls, to: shown, before: before) }) {
+                                stackPicker(sections: sections, current: current)
+                            }
                         } else {
                             extra(tab)
                         }
@@ -363,14 +475,25 @@ struct ManuscriptPanes<Extra: View>: View {
             let location = view.selectedRange().location
             if location != caret { caret = location }
         }
+        .background {
+            Button("") { stacks.reload(); finding = true }.keyboardShortcut("k", modifiers: [.command, .option]).hidden()
+        }
+        .sheet(isPresented: $finding) {
+            StackFinder(stacks: stacks.allStacks) { ref in
+                pulled = ref
+                withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" }
+            }
+        }
         .onChange(of: sections.map(\.key)) { _ in sync() }
+        .onChange(of: library.generation) { _ in stacks.reload() }
+        .onChange(of: rightTab) { tab in if tab == "stack" { stacks.reload() } }
         .onChange(of: manuscript.file) { _ in sync() }
         .onAppear { sync() }
         .sheet(isPresented: $attaching) {
-            if let current {
-                ExpositionAttachSheet(section: current.title, cards: library.snapshot.cards,
-                                      attached: Set(stacks.cards(for: current.key, index: library.index).map(\.path))) { cards in
-                    stacks.attach(cards, to: current.key)
+            if let shown = pulled ?? stacks.ref(forSection: current?.key) {
+                ExpositionAttachSheet(section: subtitle(shown, current) ?? "this stack", cards: library.snapshot.cards,
+                                      attached: Set(stacks.cards(at: shown, index: library.index).map(\.path))) { cards in
+                    stacks.place(cards, before: nil, at: shown)
                 }
             }
         }
@@ -416,11 +539,87 @@ struct ManuscriptPanes<Extra: View>: View {
         }
     }
 
-    private func attachDropped(_ urls: [URL], to section: ManuscriptSection?) {
-        guard let section else { return }
+    /// Dropped cards join the stack shown (or move within it) just before `before`.
+    private func attachDropped(_ urls: [URL], to ref: StackRef?, before: LibraryCard?) {
+        guard let ref else { return }
         let cards = urls.compactMap { library.index.card(for: $0) }
         guard !cards.isEmpty else { onStatus("Only cards from your notes folder can join a stack."); return }
-        stacks.attach(cards, to: section.key)
-        onStatus(cards.count == 1 ? "Added “\(cards[0].title)” to \(section.title)." : "Added \(cards.count) cards to \(section.title).")
+        let already = Set(stacks.cards(at: ref, index: library.index).map(\.path))
+        stacks.place(cards, before: before?.path, at: ref)
+        let added = cards.filter { !already.contains($0.path) }.count
+        let name = stacks.title(of: ref)?.stack ?? "the stack"
+        if added > 0 { onStatus(added == 1 ? "Added “\(cards[0].title)” to \(name)." : "Added \(added) cards to \(name).") }
+    }
+
+    /// What the shown stack is: the section's title, or "Board · Stack" for one pulled up.
+    private func subtitle(_ ref: StackRef?, _ current: ManuscriptSection?) -> String? {
+        guard let ref else { return nil }
+        if pulled == nil { return current?.title }
+        guard let names = stacks.title(of: ref) else { return nil }
+        return "\(names.board) · \(names.stack)"
+    }
+
+    /// Choose the stack beside the writing: follow the cursor, another section, or any board's stack.
+    @ViewBuilder private func stackPicker(sections: [ManuscriptSection], current: ManuscriptSection?) -> some View {
+        Button { pulled = nil } label: { Label("Follow the Cursor", systemImage: pulled == nil ? "checkmark" : "text.cursor") }
+        if !sections.isEmpty {
+            Section("This Manuscript") {
+                ForEach(sections) { section in
+                    Button((section.level == 2 ? "    " : "") + section.title) { pulled = stacks.ref(forSection: section.key) }
+                }
+            }
+        }
+        let others = Dictionary(grouping: stacks.allStacks.filter { $0.ref.board != stacks.board?.id }, by: \.board)
+        if !others.isEmpty {
+            Section("Boards") {
+                ForEach(others.keys.sorted(), id: \.self) { name in
+                    Menu(name) {
+                        ForEach(others[name] ?? [], id: \.ref) { item in
+                            Button("\(item.stack) (\(item.count))") { pulled = item.ref }
+                        }
+                    }
+                }
+            }
+        }
+        Divider()
+        Button("Find a Stack… (⌥⌘K)") { stacks.reload(); finding = true }
+    }
+}
+
+
+// MARK: Finding a stack
+
+/// ⌥⌘K: find any stack by its name or its board's, and pull it up beside the writing.
+struct StackFinder: View {
+    let stacks: [(ref: StackRef, board: String, stack: String, count: Int, manuscript: Bool)]
+    let choose: (StackRef) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("Find a stack", text: $query).textFieldStyle(.roundedBorder)
+                .onSubmit { if let first = matches.first { choose(first.ref); dismiss() } }
+            List(matches, id: \.ref) { item in
+                Button { choose(item.ref); dismiss() } label: {
+                    HStack {
+                        Image(systemName: item.manuscript ? "text.alignleft" : "square.stack.3d.up").foregroundStyle(.secondary)
+                        Text(item.stack).lineLimit(1)
+                        Text(item.board).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                        Text("\(item.count)").monospacedDigit().foregroundStyle(.tertiary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            .frame(minHeight: 260)
+            HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
+        }
+        .padding(16).frame(width: 460, height: 400)
+    }
+
+    private var matches: [(ref: StackRef, board: String, stack: String, count: Int, manuscript: Bool)] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let list = q.isEmpty ? stacks : stacks.filter { $0.stack.lowercased().contains(q) || $0.board.lowercased().contains(q) }
+        return list.sorted { $0.manuscript != $1.manuscript ? !$0.manuscript : $0.stack.localizedStandardCompare($1.stack) == .orderedAscending }
     }
 }
