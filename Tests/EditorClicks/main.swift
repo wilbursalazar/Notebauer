@@ -56,6 +56,9 @@ MainActor.assumeIsolated {
             RunLoop.main.run(until: Date().addingTimeInterval(0.25))
             let got = view.selectedRange().location
             precondition(abs(got - index) <= 1, "\(place): click on \"\(word)\" put the cursor at \(got), wanted \(index)")
+            // While a synthesized click is held, AppKit reads the real pointer (wherever the mouse
+            // is on this Mac) and may stretch the selection to it; in use, the pointer is the click.
+            if view.selectedRange().length > 0 { view.setSelectedRange(NSRange(location: got, length: 0)) }
             // The drawn cursor: shown, at the clicked character, on its line, as tall as its text.
             manager.ensureLayout(for: container)
             let caret = view.caretView
@@ -109,6 +112,31 @@ MainActor.assumeIsolated {
         view.setSelectedRange(NSRange(location: 0, length: 0))
         view.insertText("*", replacementRange: NSRange(location: NSNotFound, length: 0))
         precondition(view.string.hasPrefix("*# Romans") || view.string.hasPrefix("*"), "no selection: just the mark")
+        window.orderOut(nil)
+    }
+    // A click in the room below the text (scroll past the end) puts the cursor at the end.
+    do {
+        let box = Box(String(repeating: "A paragraph of the manuscript that runs on.\n\n", count: 60)), editor = EditorState()
+        let host = NSHostingView(rootView: Host(box: box, editor: editor, exposition: false))
+        host.frame = CGRect(x: 0, y: 0, width: 560, height: 700)
+        let window = KeyWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        guard let view = editor.view as? LinkCompletionTextView, let scroll = view.enclosingScrollView else { fatalError("no editor") }
+        let clip = scroll.contentView
+        precondition(clip is WritingClipView, "the writing's clip view")
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        // Scroll as far as it goes: the last line rises toward the middle, with room below it.
+        let bottom = view.frame.maxY + scroll.contentInsets.bottom - clip.bounds.height
+        clip.scroll(to: NSPoint(x: 0, y: bottom)); scroll.reflectScrolledClipView(clip)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let below = NSPoint(x: clip.bounds.midX, y: clip.bounds.maxY - 20)
+        precondition(!view.frame.contains(below), "a point below the text: \(below) vs \(view.frame)")
+        let event = NSEvent.mouseEvent(with: .leftMouseDown, location: clip.convert(below, to: nil), modifierFlags: [], timestamp: 0,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        clip.mouseDown(with: event)
+        precondition(view.selectedRange() == NSRange(location: (view.string as NSString).length, length: 0), "cursor at the end: \(view.selectedRange())")
         window.orderOut(nil)
     }
     print("Editor clicks: the cursor goes where you click and is drawn there, as tall as the text, in cards and Exposition")

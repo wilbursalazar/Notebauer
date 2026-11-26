@@ -208,20 +208,171 @@ struct ExpositionOutline: View {
     }
 }
 
+// MARK: Adding cards to a stack: folders, stacks, boards, cards
+
+/// The + on a stack: browse folders, stacks and boards (or search) and click cards to add them
+/// (click again to take one out); "Add All" takes a whole folder, stack or board at once.
+struct StackAddPicker: View {
+    let title: String
+    let cards: [LibraryCard]
+    let boards: [NamedBoard]
+    let index: LibraryIndex
+    /// The paths already in the stack.
+    let members: Set<String>
+    let toggle: (LibraryCard) -> Void
+    let addAll: ([LibraryCard]) -> Void
+    var done: (() -> Void)? = nil
+    @State private var query = ""
+    @State private var open: Set<String> = []
+
+    private var folders: [String] {
+        Array(Set(cards.map { ($0.path as NSString).deletingLastPathComponent }.filter { !$0.isEmpty }))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+    private func cards(inFolder folder: String) -> [LibraryCard] {
+        cards.filter { ($0.path as NSString).deletingLastPathComponent == folder }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+    private func cards(on board: NamedBoard, pile: UUID?) -> [LibraryCard] {
+        let pins = pile.map { board.members(of: $0) } ?? board.pins.filter { $0.pileID == nil }
+        return pins.compactMap { $0.card(in: index) }
+    }
+    private var stackBoards: [NamedBoard] { boards.filter { ($0.sourceFolder != nil || $0.manuscript != nil) && !$0.piles.isEmpty } }
+    private var plainBoards: [NamedBoard] { boards.filter { $0.sourceFolder == nil && $0.manuscript == nil } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Add to \(title)").font(.headline).lineLimit(1)
+                Spacer()
+                if let done { Button("Done", action: done).keyboardShortcut(.defaultAction) }
+            }
+            TextField("Search cards", text: $query).textFieldStyle(.roundedBorder)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        let found = cards.filter { LibrarySearch.matches($0, query: query) }.prefix(150)
+                        if found.isEmpty { Text("No cards match.").font(.caption).foregroundStyle(.secondary).padding(8) }
+                        ForEach(Array(found), id: \.path) { cardRow($0, depth: 0, showFolder: true) }
+                    } else {
+                        heading("Folders")
+                        ForEach(folders, id: \.self) { folder in
+                            let inside = cards(inFolder: folder)
+                            groupRow(key: "folder:" + folder, title: (folder as NSString).lastPathComponent, symbol: "folder",
+                                     depth: folder.components(separatedBy: "/").count - 1, cards: inside)
+                            if open.contains("folder:" + folder) { ForEach(inside, id: \.path) { cardRow($0, depth: folder.components(separatedBy: "/").count) } }
+                        }
+                        if !stackBoards.isEmpty {
+                            heading("Stacks")
+                            ForEach(stackBoards) { board in
+                                ForEach(board.piles) { pile in
+                                    let inside = cards(on: board, pile: pile.id)
+                                    let place = board.sourceFolder.map { ($0 as NSString).lastPathComponent }
+                                        ?? board.manuscript.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension } ?? ""
+                                    groupRow(key: "stack:" + pile.id.uuidString, title: pile.title, symbol: "square.stack.3d.up", depth: 0, cards: inside, detail: place)
+                                    if open.contains("stack:" + pile.id.uuidString) { ForEach(inside, id: \.path) { cardRow($0, depth: 1) } }
+                                }
+                            }
+                        }
+                        if !plainBoards.isEmpty {
+                            heading("Boards")
+                            ForEach(plainBoards) { board in
+                                let everything = board.pins.compactMap { $0.card(in: index) }
+                                groupRow(key: "board:" + board.id.uuidString, title: board.name, symbol: "rectangle.grid.2x2", depth: 0, cards: everything)
+                                if open.contains("board:" + board.id.uuidString) {
+                                    ForEach(board.piles) { pile in
+                                        let inside = cards(on: board, pile: pile.id)
+                                        groupRow(key: "pile:" + pile.id.uuidString, title: pile.title, symbol: "square.stack.3d.up", depth: 1, cards: inside)
+                                        if open.contains("pile:" + pile.id.uuidString) { ForEach(inside, id: \.path) { cardRow($0, depth: 2) } }
+                                    }
+                                    ForEach(cards(on: board, pile: nil), id: \.path) { cardRow($0, depth: 1) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 380, height: 500)
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text.uppercased()).font(.system(size: 10.5, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+            .padding(.top, 10).padding(.bottom, 2).padding(.horizontal, 4)
+    }
+
+    private func groupRow(key: String, title: String, symbol: String, depth: Int, cards: [LibraryCard], detail: String = "") -> some View {
+        let isOpen = open.contains(key)
+        let missing = cards.filter { !members.contains($0.path) }
+        return HStack(spacing: 6) {
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(isOpen ? 90 : 0))
+                .foregroundStyle(.secondary).frame(width: 12)
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 16)
+            Text(title).lineLimit(1)
+            if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.tertiary).lineLimit(1) }
+            Spacer(minLength: 4)
+            Text("\(cards.count)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+            Button(missing.isEmpty ? "All Added" : "Add All") { addAll(missing) }
+                .buttonStyle(.borderless).font(.caption).disabled(missing.isEmpty)
+                .opacity(cards.isEmpty ? 0 : 1)
+                .help(missing.isEmpty ? "Every card here is in the stack" : "Add the \(missing.count) card\(missing.count == 1 ? "" : "s") not yet in the stack")
+        }
+        .padding(.leading, 4 + CGFloat(depth) * 14).padding(.trailing, 4).padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture { withAnimation(KasterMotion.fold) { if isOpen { open.remove(key) } else { open.insert(key) } } }
+    }
+
+    private func cardRow(_ card: LibraryCard, depth: Int, showFolder: Bool = false) -> some View {
+        let added = members.contains(card.path)
+        return Button { toggle(card) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: added ? "checkmark.circle.fill" : "plus.circle").foregroundStyle(added ? Color.accentColor : .secondary)
+                Text(card.title).lineLimit(1)
+                if showFolder { Text((card.path as NSString).deletingLastPathComponent).font(.caption).foregroundStyle(.tertiary).lineLimit(1) }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 18 + CGFloat(depth) * 14).padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(added ? "In the stack: click to take it out" : "Click to add to the stack")
+    }
+}
+
 // MARK: Every section's stack (research pane)
 
 /// How the research beside the writing behaves.
 struct StackModePicker: View {
     @Binding var mode: String
+    private static let modes: [(tag: String, title: String, symbol: String, help: String)] = [
+        ("follow", "Follow Cursor", "text.cursor", "All stacks; the section you're writing in opens and comes into view"),
+        ("stay", "Stay Put", "pin", "All stacks, left as you arrange them"),
+        ("one", "One Stack", "square.stack", "Only the stack you choose"),
+    ]
     var body: some View {
-        Picker("Stacks", selection: $mode) {
-            Label("Stay", systemImage: "pin").tag("stay").help("All stacks, left as you arrange them")
-            Label("Follow", systemImage: "text.cursor").tag("follow").help("All stacks; the section you're writing in opens and comes into view")
-            Label("One", systemImage: "square.stack").tag("one").help("Only the stack you choose")
+        let current = Self.modes.first { $0.tag == mode } ?? Self.modes[0]
+        HStack(spacing: 4) {
+            Text("STACKS").font(.system(size: 10.5, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(Self.modes, id: \.tag) { item in
+                    Button { mode = item.tag } label: { Label(item.title, systemImage: mode == item.tag ? "checkmark" : item.symbol) }
+                        .help(item.help)
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: current.symbol)
+                    Text(current.title)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                }
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help(current.help)
+            .accessibilityLabel("Stacks beside the writing: \(current.title)")
         }
-        .pickerStyle(.segmented).labelsHidden()
-        .padding(.horizontal, 10).padding(.top, 8)
-        .accessibilityLabel("Stacks beside the writing")
+        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
     }
 }
 
@@ -251,12 +402,18 @@ struct ManuscriptStackList: View {
     let insert: (LibraryCard) -> Void
     let cite: (LibraryCard) -> Void
     let remove: (LibraryCard, StackRef) -> Void
+    /// The + picker for a stack.
+    var addPicker: (Group) -> AnyView = { _ in AnyView(EmptyView()) }
+    /// Moves a card from one stack to another (right-click ▸ Move to Section).
+    var move: (LibraryCard, StackRef, StackRef) -> Void = { _, _, _ in }
     /// Cards dropped on a stack, before a card (nil = at its end), and where a dragged card came from.
     let drop: ([URL], StackRef, LibraryCard?, (path: String, ref: StackRef)?) -> Void
     @State private var dragging: (path: String, ref: StackRef)?
     @State private var target: String?
     /// Folders' stacks start folded; these were opened.
     @State private var openedFolderStacks: Set<String> = []
+    @State private var adding: String?
+    @State private var hoveredRow: String?
 
     private func folded(_ group: Group) -> Bool {
         group.section == nil ? !openedFolderStacks.contains(group.key) : collapsed.contains(group.key)
@@ -332,6 +489,10 @@ struct ManuscriptStackList: View {
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.buttonStyle(.plain).help(group.section == nil ? "Show only this stack" : "Go to this section in the manuscript")
             Text("\(group.cards.count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
+            Button { adding = key } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).frame(width: 18, height: 18).contentShape(Rectangle()) }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .help("Add cards: from folders, stacks, boards, or search")
+                .popover(isPresented: Binding(get: { adding == key }, set: { if !$0 { adding = nil } }), arrowEdge: .leading) { addPicker(group) }
         }
         .padding(.leading, 8 + indent(group)).padding(.trailing, 12).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 6).fill(here ? Color.accentColor.opacity(0.14) : target == "head:" + key ? Color.accentColor.opacity(0.08) : .clear))
@@ -353,12 +514,27 @@ struct ManuscriptStackList: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.035)))
         .overlay(alignment: .top) { if target == id { Capsule().fill(Color.accentColor).frame(height: 3).offset(y: -3) } }
+        .overlay(alignment: .topTrailing) {
+            if hoveredRow == id {
+                Button { remove(card, group.ref) } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(.secondary) }
+                    .buttonStyle(.plain).padding(5).help("Remove from this stack (the card stays in your notes)")
+            }
+        }
+        .onHover { inside in hoveredRow = inside ? id : (hoveredRow == id ? nil : hoveredRow) }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { open(card) }
         .contextMenu {
             Button { open(card) } label: { Label("Open Card", systemImage: "doc.text") }
             Button { insert(card) } label: { Label("Insert at Cursor", systemImage: "text.insert") }
             Button { cite(card) } label: { Label("Cite at Cursor", systemImage: "quote.bubble") }
+            let others = groups.filter { $0.section != nil && $0.ref != group.ref }
+            if !others.isEmpty {
+                Menu("Move to Section") {
+                    ForEach(others, id: \.key) { other in
+                        Button(String(repeating: "  ", count: other.level - 1) + other.title) { move(card, group.ref, other.ref) }
+                    }
+                }
+            }
             Divider()
             Button(role: .destructive) { remove(card, group.ref) } label: { Label("Remove from Stack", systemImage: "minus.circle") }
         }
@@ -699,6 +875,12 @@ struct ManuscriptPanes<Extra: View>: View {
                                 showStack: { ref in pulled = ref; withAnimation(KasterMotion.pane) { stackMode = "one" } },
                                 open: openCard, insert: insert, cite: cite,
                                 remove: { card, ref in stacks.detach(card.path, at: ref) },
+                                addPicker: { group in AnyView(addPicker(for: group.ref, title: group.title)) },
+                                move: { card, from, to in
+                                    stacks.place([card], before: nil, at: to)
+                                    stacks.detach(card.path, at: from)
+                                    onStatus("Moved “\(card.title)” to \(stacks.title(of: to)?.stack ?? "that section").")
+                                },
                                 drop: { urls, ref, before, from in
                                     // A folder's stack takes only that folder's cards.
                                     if let folder = stacks.boards.first(where: { $0.id == ref.board })?.sourceFolder,
@@ -769,10 +951,7 @@ struct ManuscriptPanes<Extra: View>: View {
         .onAppear { sync(); hookCardMaking() }
         .sheet(isPresented: $attaching) {
             if let shown = pulled ?? stacks.ref(forSection: current?.key) {
-                ExpositionAttachSheet(section: subtitle(shown, current) ?? "this stack", cards: library.snapshot.cards,
-                                      attached: Set(stacks.cards(at: shown, index: library.index).map(\.path))) { cards in
-                    stacks.place(cards, before: nil, at: shown)
-                }
+                addPicker(for: shown, title: subtitle(shown, current) ?? "this stack", done: { attaching = false })
             }
         }
     }
@@ -800,6 +979,29 @@ struct ManuscriptPanes<Extra: View>: View {
             clip.animator().setBoundsOrigin(target)
         }
         view.enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+
+    /// The + picker for a stack: click cards to add or take out; Add All for a folder, stack or board.
+    private func addPicker(for ref: StackRef, title: String, done: (() -> Void)? = nil) -> StackAddPicker {
+        let members = Set(stacks.cards(at: ref, index: library.index).map(\.path))
+        let folder = stacks.boards.first { $0.id == ref.board }?.sourceFolder
+        func allowed(_ cards: [LibraryCard]) -> [LibraryCard] {
+            guard let folder else { return cards }
+            let fits = cards.filter { $0.path.hasPrefix(folder + "/") }
+            if fits.count < cards.count { onStatus("Only cards in \((folder as NSString).lastPathComponent) can join its stacks.") }
+            return fits
+        }
+        return StackAddPicker(title: title, cards: library.snapshot.cards, boards: stacks.boards, index: library.index, members: members,
+                              toggle: { card in
+                                  if members.contains(card.path) { stacks.detach(card.path, at: ref) }
+                                  else { stacks.place(allowed([card]), before: nil, at: ref) }
+                              },
+                              addAll: { cards in
+                                  let fitting = allowed(cards)
+                                  stacks.place(fitting, before: nil, at: ref)
+                                  if !fitting.isEmpty { onStatus("Added \(fitting.count) card\(fitting.count == 1 ? "" : "s") to \(title).") }
+                              },
+                              done: done)
     }
 
     /// Stacks living in folders, beside the manuscript's own (folded until opened).

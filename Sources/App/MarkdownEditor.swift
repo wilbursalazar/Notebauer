@@ -186,6 +186,8 @@ final class LinkCompletionTextView: NSTextView {
     var kasterRevealed: NSRange?
     var kasterLive = false
     var kasterStyledText = ""
+    /// True while a click (and its drag) is being tracked.
+    var clickInProgress = false
 
     // MARK: Restyling only what was typed (as Bear does)
 
@@ -1199,6 +1201,13 @@ final class LinkCompletionTextView: NSTextView {
             followLink(link.target)
             return
         }
+        // Symbols appear on the clicked line only once the click is done: revealing them while the
+        // mouse is still down moves the text under it, and the release would select a letter.
+        clickInProgress = true
+        defer {
+            clickInProgress = false
+            updateMarkerVisibility()
+        }
         if event.modifierFlags.contains(.command), let manager = layoutManager, let container = textContainer, manager.numberOfGlyphs > 0 {
             var point = convert(event.locationInWindow, from: nil)
             point.x -= textContainerOrigin.x; point.y -= textContainerOrigin.y
@@ -1601,6 +1610,7 @@ private struct MarkdownTextView: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
+        scroll.contentView = WritingClipView()
         scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder; scroll.drawsBackground = false
         scroll.contentView.postsBoundsChangedNotifications = true
         scroll.postsFrameChangedNotifications = true
@@ -1858,7 +1868,7 @@ extension LinkCompletionTextView {
     /// Reveals symbols on the cursor's line and hides them on the line it left.
     func updateMarkerVisibility() {
         // Symbol positions belong to the text they were measured in; never apply them to new text.
-        guard kasterLive, let storage = textStorage, !hasMarkedText(), FastText.same(string, kasterStyledText) else { return }
+        guard !clickInProgress, kasterLive, let storage = textStorage, !hasMarkedText(), FastText.same(string, kasterStyledText) else { return }
         let lines = cursorLines()
         guard lines != kasterRevealed else { fixTypingAttributes(); return }
         let previous = kasterRevealed
@@ -2142,3 +2152,18 @@ extension LinkCompletionTextView {
     }
 }
 
+
+
+/// The room left to scroll past the end of the text (Bear's) belongs to the writing: a click
+/// there puts the cursor at the end of the text, as a click below the last line does.
+final class WritingClipView: NSClipView {
+    override func mouseDown(with event: NSEvent) {
+        guard let text = documentView as? NSTextView else { super.mouseDown(with: event); return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard !text.frame.contains(point) else { super.mouseDown(with: event); return }
+        window?.makeFirstResponder(text)
+        let length = (text.string as NSString).length
+        text.setSelectedRange(NSRange(location: length, length: 0))
+        text.scrollRangeToVisible(NSRange(location: length, length: 0))
+    }
+}

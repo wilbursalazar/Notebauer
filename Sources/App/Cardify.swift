@@ -264,6 +264,35 @@ struct ContentView: View {
         cardMode = mode
         if let fileURL { history.visit(fileURL) } else { history.detach() }
     }
+    /// The Library and card list: beside the cards, and beside a manuscript in Exposition (so cards
+    /// are always at hand to drag into a section or open beside the writing).
+    var cardSidebar: some View {
+            CardSidebar(store: library, currentURL: focusedSideCard?.url ?? fileURL, openURLs: Array(fileURLs.values),
+                        draftTitle: focusedSideCard.map { KasterVault.displayTitle(for: $0.url, text: sideContent($0)) } ?? currentCardTitle,
+                        draftID: focusedSideCard.map { CardMetadata.parse(sideContent($0)).id } ?? (cardMode == "markdown" ? CardMetadata.parse(text).id : cardMode == "outline" ? CardMetadata.parse(outline.markdown).id : nil),
+                        notesFolder: notesFolder, saveFolder: saveFolder,
+                        refreshToken: sidebarRefreshToken, onOpen: { url in
+                            let folder = notesFolder.isEmpty ? saveFolder : notesFolder
+                            guard !folder.isEmpty else { status = "Choose a notes folder before opening a sidebar note."; return false }
+                            let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+                            guard CardGraph.canOpen(url, in: root) else { return false }
+                // Writing a manuscript: a card opens beside it, in the cards pane.
+                if isExposition { return openCardBeside(url) }
+                return openInFocusedPane(url, validating: { CardGraph.canOpen(url, in: root) })
+                        }, onOpenParallel: { url in openLinkedTab(url, in: besidePanes.focused, split: true) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
+                        onRename: renameSidebarNote, onTrash: trashSidebarNote,
+                        onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) },
+                        onImport: { urls, destination in importDroppedFiles(urls, into: destination) }, onNew: newDefaultCard, onChooseFolder: chooseNotesFolder,
+                        onSettings: { showSettings = true },
+                        onPrint: { urls, label in printBatch(urls, label: label) },
+                        lastPrint: Date(timeIntervalSince1970: lastPrintTime),
+                        onNewFolder: createFolder, onRenameFolder: renameFolder,
+                        onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
+                        onOpenFolderBoard: openFolderBoard, onOpenBoards: { openBoards($0) }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
+                        onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() }, onFolderChange: { sidebarFolder = $0 },
+                        showLibrary: showLibraryPane, showList: showNotesSidebar)
+    }
+
     private var cardWorkspace: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
@@ -347,27 +376,7 @@ struct ContentView: View {
             }
             HStack(alignment: .top, spacing: 0) {
                 if showNotesSidebar || showLibraryPane {
-                    CardSidebar(store: library, currentURL: focusedSideCard?.url ?? fileURL, openURLs: Array(fileURLs.values),
-                                draftTitle: focusedSideCard.map { KasterVault.displayTitle(for: $0.url, text: sideContent($0)) } ?? currentCardTitle,
-                                draftID: focusedSideCard.map { CardMetadata.parse(sideContent($0)).id } ?? (cardMode == "markdown" ? CardMetadata.parse(text).id : cardMode == "outline" ? CardMetadata.parse(outline.markdown).id : nil),
-                                notesFolder: notesFolder, saveFolder: saveFolder,
-                                refreshToken: sidebarRefreshToken, onOpen: { url in
-                                    let folder = notesFolder.isEmpty ? saveFolder : notesFolder
-                                    guard !folder.isEmpty else { status = "Choose a notes folder before opening a sidebar note."; return false }
-                                    let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-                                    return openInFocusedPane(url, validating: { CardGraph.canOpen(url, in: root) })
-                                }, onOpenParallel: { url in openLinkedTab(url, in: besidePanes.focused, split: true) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
-                                onRename: renameSidebarNote, onTrash: trashSidebarNote,
-                                onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) },
-                                onImport: { urls, destination in importDroppedFiles(urls, into: destination) }, onNew: newDefaultCard, onChooseFolder: chooseNotesFolder,
-                                onSettings: { showSettings = true },
-                                onPrint: { urls, label in printBatch(urls, label: label) },
-                                lastPrint: Date(timeIntervalSince1970: lastPrintTime),
-                                onNewFolder: createFolder, onRenameFolder: renameFolder,
-                                onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
-                                onOpenFolderBoard: openFolderBoard, onOpenBoards: { openBoards($0) }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
-                                onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() }, onFolderChange: { sidebarFolder = $0 },
-                                showLibrary: showLibraryPane, showList: showNotesSidebar)
+                    cardSidebar
                 }
                 VStack(spacing: 0) {
                 sharedRibbon
@@ -595,7 +604,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if isExposition { manuscript.refresh() }
         }
-        .modifier(WorkspaceZoom(showLibrary: !isExposition && showLibraryPane, showFiles: !isExposition && showNotesSidebar))
+        .modifier(WorkspaceZoom(showLibrary: showLibraryPane, showFiles: showNotesSidebar))
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 1080, minHeight: 620)
         .background(AppearancePreference.backdrop(for: storedAppearance))

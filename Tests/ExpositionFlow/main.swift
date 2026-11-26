@@ -120,6 +120,22 @@ MainActor.assumeIsolated {
     precondition(stacks.ref(forSection: "Part one") != nil && stacks.ref(forSection: "Historical evidence") == nil, "the other document's stacks")
     precondition(stacks.board?.id != evidence.board, "the other document's board")
 
+    // The + picker: folders, stacks and boards, with their cards (a picture to look at).
+    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+        let picker = StackAddPicker(title: "Historical evidence", cards: library.snapshot.cards, boards: stacks.boards, index: library.index,
+                                    members: ["Zettel/Clement of Rome"], toggle: { _ in }, addAll: { _ in })
+        let pickerHost = NSHostingView(rootView: picker.background(Color(nsColor: .windowBackgroundColor)))
+        pickerHost.frame = CGRect(x: 0, y: 0, width: 380, height: 500)
+        pickerHost.appearance = NSAppearance(named: .darkAqua)
+        let pickerWindow = NSWindow(contentRect: pickerHost.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        pickerWindow.appearance = NSAppearance(named: .darkAqua)
+        pickerWindow.contentView = pickerHost
+        wait(0.5)
+        let rep = pickerHost.bitmapImageRepForCachingDisplay(in: pickerHost.bounds)!
+        pickerHost.cacheDisplay(in: pickerHost.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("stack-add-picker.png"))
+    }
+
     // Card-from-passage titles.
     precondition(ManuscriptCards.title(for: "The earliest witnesses agree. More.") == "The earliest witnesses agree")
     precondition(ManuscriptCards.title(for: "one two three four five six seven eight nine ten") == "one two three four five six seven eight…")

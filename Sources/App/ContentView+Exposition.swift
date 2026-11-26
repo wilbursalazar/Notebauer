@@ -53,6 +53,10 @@ extension ContentView {
     var expositionWorkspace: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
+                // One button, three steps: Library and card list → card list only → just the writing.
+                Button(action: cycleSidebars) { Image(systemName: sidebarCycleIcon).frame(width: 20) }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .help(sidebarCycleHelp + " (⌃⌘1)")
                 artifactsMenu
                 Divider().frame(height: 16)
                 Menu {
@@ -108,7 +112,11 @@ extension ContentView {
                          onTearOff: { url, point in tearOffManuscript(url, at: point) },
                          onDropWindow: { returnTorn($0) })
             .onChange(of: manuscript.file) { file in if let file { rememberManuscriptTab(file) } }
-            expositionPanes
+            HStack(alignment: .top, spacing: 0) {
+                // Your cards stay at hand: the same Library and card list as the card window.
+                if showNotesSidebar || showLibraryPane { cardSidebar }
+                expositionPanes
+            }
             Divider()
             HStack(spacing: 10) {
                 Text("Exposition").fontWeight(.semibold)
@@ -240,6 +248,14 @@ extension ContentView {
         }
     }
 
+    /// A card opens beside the manuscript, in the cards pane (in its open tab, or a new tab).
+    @discardableResult func openCardBeside(_ url: URL, fragment: String? = nil, newTab: Bool = false) -> Bool {
+        let group = besidePanes.focused ?? besidePanes.groups.first?.id
+        guard openLinkedTab(url, fragment: fragment, in: group, split: group == nil, replacing: group != nil && !newTab) else { return false }
+        withAnimation(KasterMotion.pane) { showStack = true; expositionRightTab = "cards" }
+        return true
+    }
+
     /// [[Manuscript]] or [[Manuscript#Chapter 2]] from any card: the manuscript opens in
     /// Exposition, at that heading (with its stack beside it).
     func openManuscriptLink(_ url: URL, heading: String?) {
@@ -264,11 +280,7 @@ extension ContentView {
             } else {
                 // A click shows the card in the cards pane beside the writing (in the tab open
                 // there); ⌘-click opens it in a new tab, keeping that one.
-                let newTab = LinkCompletionTextView.followingInNewTab
-                let group = besidePanes.focused ?? besidePanes.groups.first?.id
-                if openLinkedTab(url, fragment: fragment, in: group, split: group == nil, replacing: group != nil && !newTab) {
-                    withAnimation(KasterMotion.pane) { showStack = true; expositionRightTab = "cards" }
-                }
+                openCardBeside(url, fragment: fragment, newTab: LinkCompletionTextView.followingInNewTab)
             }
         case .external(let url): _ = NSWorkspace.shared.open(url)
         case .failure(let message): status = message
