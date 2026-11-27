@@ -94,7 +94,6 @@ extension ContentView {
                 boardLines.append("board in the 9 s after typing: \(BoardStats.renders - after) card renders")
             }
             typist.extra += boardLines
-            typist.extra.append("Kaster's own cursor drawn \(LinkCompletionTextView.caretDrawn) times (app active: \(NSApp.isActive), key window: \(NSApp.keyWindow != nil))")
             typist.report(TypesetPreview.benchmark)
             NSApp.terminate(nil)
         }
@@ -138,8 +137,7 @@ extension ContentView {
                 if NSApp.isActive { NSApp.sendEvent(down) } else { hit?.mouseDown(with: down) }
                 try? await Task.sleep(nanoseconds: 600_000_000)
                 let after = view.selectedRange()
-                let caret = view.caretRect() ?? .zero
-                log("\(word): wanted \(index) before \(before.location) got \(after.location)\(abs(after.location - index) > 2 ? "  ✗ MISSED" : "  ✓") hit \(hit.map { String(describing: type(of: $0)) } ?? "nil") caretFont \(view.visibleFontAtCursor().pointSize) caretHeight \(caret.height)")
+                log("\(word): wanted \(index) before \(before.location) got \(after.location)\(abs(after.location - index) > 2 ? "  ✗ MISSED" : "  ✓") hit \(hit.map { String(describing: type(of: $0)) } ?? "nil")")
             }
             NSApp.terminate(nil)
         }

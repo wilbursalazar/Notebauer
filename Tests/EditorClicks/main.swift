@@ -2,9 +2,8 @@
 import AppKit
 import SwiftUI
 
-// A click puts the cursor where you click, and the cursor is drawn there (only there), as tall
-// as the text — in quotes, headings and Exposition's larger centred text. (The cursor used to
-// stay painted where it was, so clicks seemed not to register.)
+// A click puts the cursor where you click: in quotes, headings, Exposition's larger centred text,
+// under a horizontal rule, and anywhere in the room left to scroll past the end.
 final class KeyWindow: NSWindow {
     override var isKeyWindow: Bool { true }
     override var isMainWindow: Bool { true }
@@ -61,30 +60,8 @@ MainActor.assumeIsolated {
             // While a synthesized click is held, AppKit reads the real pointer (wherever the mouse
             // is on this Mac) and may stretch the selection to it; in use, the pointer is the click.
             if view.selectedRange().length > 0 { view.setSelectedRange(NSRange(location: got, length: 0)) }
-            // The drawn cursor: shown, at the clicked character, on its line, as tall as its text.
-            manager.ensureLayout(for: container)
-            let caret = view.caretView
-            precondition(!caret.isHidden, "\(place): cursor shown after clicking \"\(word)\" (key \(window.isKeyWindow) responder \(String(describing: window.firstResponder)) sel \(view.selectedRange()) shows \(view.showsCaret) rect \(String(describing: view.caretRect())))")
-            let at = manager.boundingRect(forGlyphRange: NSRange(location: manager.glyphIndexForCharacter(at: got), length: 1), in: container)
-                .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
-            precondition(abs(caret.frame.midX - at.minX) < 2, "\(place): cursor drawn at the click for \"\(word)\": \(caret.frame) vs \(at)")
-            precondition(caret.frame.minY >= at.minY - 2 && caret.frame.maxY <= at.maxY + 2, "\(place): cursor on the clicked line for \"\(word)\": \(caret.frame) vs \(at)")
-            let font = view.textStorage!.attribute(.font, at: got, effectiveRange: nil) as! NSFont
-            precondition(caret.frame.height >= floor(font.ascender - font.descender), "\(place): cursor as tall as the \(font.pointSize) pt text at \"\(word)\": \(caret.frame.height)")
-            let carets = view.subviews.filter { $0 is LinkCompletionTextView.CaretView }
-            precondition(carets.count == 1, "one cursor only")
-            FileHandle.standardError.write("  \(place) \"\(word)\": cursor \(got), drawn \(Int(caret.frame.height)) pt tall for \(Int(font.pointSize)) pt text\n".data(using: .utf8)!)
+            FileHandle.standardError.write("  \(place) \"\(word)\": cursor \(got)\n".data(using: .utf8)!)
         }
-        // Typing moves the drawn cursor along; selecting hides it.
-        let before = view.caretView.frame.minX
-        view.insertText("x", replacementRange: view.selectedRange())
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        precondition(view.caretView.frame.minX > before, "\(place): the cursor follows typing")
-        view.setSelectedRange(NSRange(location: 0, length: 5))
-        precondition(view.caretView.isHidden, "\(place): no cursor over a selection")
-        window.makeFirstResponder(nil)
-        view.setSelectedRange(NSRange(location: 3, length: 0))
-        precondition(view.caretView.isHidden, "\(place): no cursor when the editor doesn't have the keyboard")
         // Select words and type [[: they become a link, still selected.
         let words = (view.string as NSString).range(of: "the love of God")
         view.setSelectedRange(words)
@@ -129,21 +106,37 @@ MainActor.assumeIsolated {
         let clip = scroll.contentView
         precondition(clip is WritingClipView, "the writing's clip view")
         view.setSelectedRange(NSRange(location: 0, length: 0))
-        // Scroll as far as it goes: the last line rises toward the middle, with room below it.
-        let bottom = view.frame.maxY + scroll.contentInsets.bottom - clip.bounds.height
-        clip.scroll(to: NSPoint(x: 0, y: bottom)); scroll.reflectScrolledClipView(clip)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        // The room past the end is part of the text view: nothing below the text is dead.
+        precondition(view.scrollPast > 100, "room past the end: \(view.scrollPast)")
+        precondition(scroll.contentInsets.bottom == 0, "no empty, unclickable margin below the text view")
+        func click(at point: NSPoint) {
+            let time = ProcessInfo.processInfo.systemUptime
+            let down = NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(point, to: nil), modifierFlags: [], timestamp: time,
+                                          windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+            let up = NSEvent.mouseEvent(with: .leftMouseUp, location: view.convert(point, to: nil), modifierFlags: [], timestamp: time + 0.05,
+                                        windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0)!
+            NSApp.postEvent(up, atStart: false)
+            (window.contentView?.superview?.hitTest(view.convert(point, to: nil)) ?? view).mouseDown(with: down)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
+        // A synthesized click held while the real pointer is elsewhere can stretch into a
+        // selection (AppKit reads the real pointer); the click is one end of it.
+        func landed(near want: Int, within tolerance: Int = 1) -> Bool {
+            let picked = view.selectedRange()
+            return abs(picked.location - want) <= tolerance || abs(NSMaxRange(picked) - want) <= tolerance
+        }
+        // Scrolled to the very end: the last line near the middle, room below it. Click in that room.
+        view.scrollToEndOfDocument(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let below = NSPoint(x: clip.bounds.midX, y: clip.bounds.maxY - 20)
-        precondition(!view.frame.contains(below), "a point below the text: \(below) vs \(view.frame)")
-        let event = NSEvent.mouseEvent(with: .leftMouseDown, location: clip.convert(below, to: nil), modifierFlags: [], timestamp: 0,
-                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-        clip.mouseDown(with: event)
-        precondition(view.selectedRange() == NSRange(location: (view.string as NSString).length, length: 0), "cursor at the end: \(view.selectedRange())")
+        precondition(view.frame.contains(below), "the room below the text is the text view's: \(below) vs \(view.frame)")
+        click(at: below)
+        precondition(landed(near: (view.string as NSString).length, within: 0), "cursor at the end: \(view.selectedRange())")
         // A card ending on a line of text (no new line after it), like "## Response": a click
         // below lands on that line, at the column clicked.
         box.text = "# Adoptionism\n\nThe view that Christ was fully human.\n\n## Quotation\n\n> \n\n## Response and more words"
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        clip.scroll(to: .zero); scroll.reflectScrolledClipView(clip)
+        view.scrollToBeginningOfDocument(nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         let ns = view.string as NSString
         let word = ns.range(of: "and")
@@ -151,13 +144,21 @@ MainActor.assumeIsolated {
         manager.ensureLayout(for: container)
         let column = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: NSRange(location: word.location, length: 1), actualCharacterRange: nil), in: container)
             .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
-        let under = NSPoint(x: column.minX + 1, y: view.frame.maxY + 60)
-        precondition(under.y < clip.bounds.maxY, "still on screen: \(under) in \(clip.bounds)")
-        let click = NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(under, to: nil), modifierFlags: [], timestamp: 0,
-                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
-        clip.mouseDown(with: click)
-        precondition(abs(view.selectedRange().location - word.location) <= 1, "on the last line, under the click: \(view.selectedRange()) vs \(word.location)")
+        let under = NSPoint(x: column.minX + 2, y: column.maxY + 120)
+        precondition(view.frame.contains(under), "below the last line, still in the text view: \(under) vs \(view.frame)")
+        click(at: under)
+        precondition(landed(near: word.location, within: 2), "on the last line, under the click: \(view.selectedRange()) vs \(word.location)")
+        // Under a horizontal rule and a footnote, as in a manuscript: clicks land on those lines.
+        box.text = "# Draft\n\nSome writing.\n\n\n\n---\n[^2]: Hahn and Mitch, *Ignatius Catholic Study Bible* (2018). Romans 5:16"
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        manager.ensureLayout(for: container)
+        let footnote = (view.string as NSString).range(of: "Romans")
+        let spot = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: NSRange(location: footnote.location + 2, length: 1), actualCharacterRange: nil), in: container)
+            .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+        let target = NSPoint(x: spot.midX, y: spot.midY)
+        click(at: target)
+        precondition(landed(near: footnote.location + 2), "a click under the rule lands: \(view.selectedRange())")
         window.orderOut(nil)
     }
-    print("Editor clicks: the cursor goes where you click and is drawn there, as tall as the text, in cards and Exposition")
+    print("Editor clicks: the cursor goes where you click, in cards and Exposition, below a rule, and in the room past the end")
 }

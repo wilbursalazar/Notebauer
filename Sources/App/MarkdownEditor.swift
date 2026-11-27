@@ -234,192 +234,28 @@ final class LinkCompletionTextView: NSTextView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         updateColumnInset()
-        queueCaretUpdate()
     }
 
     func updateColumnInset() {
         var inset = baseInset
         if let columnWidth { inset.width = max(baseInset.width, floor((bounds.width - columnWidth) / 2)) }
-        if textContainerInset != inset { textContainerInset = inset; queueCaretUpdate() }
+        // The inset is the same above and below; the text is drawn from the top (see
+        // textContainerOrigin), so the extra lands below the last line.
+        inset.height = baseInset.height + scrollPast / 2
+        if textContainerInset != inset { textContainerInset = inset }
     }
 
-    // MARK: Kaster's cursor
+    // MARK: Room past the end (Bear's), inside the text view
 
-    /// Kaster draws its own cursor: a thin view it places itself whenever the cursor, the text, its
-    /// layout or the window changes. (Resizing AppKit's cursor went through its legacy drawing,
-    /// which on current macOS could leave the cursor painted where it was while the real one had
-    /// moved, so clicks seemed to do nothing.) Like Bear's: 2 pt wide and as tall as the text on
-    /// its line, from the tallest letters' top to their descenders, never the line spacing.
-    static let caretWidth: CGFloat = 2
-    nonisolated(unsafe) static var caretDrawn = 0   // diagnostics: times the cursor was placed
+    /// Room below the last line so it can scroll up toward the middle of the window. It's part of
+    /// the text view (not empty space around it), so a click there lands in the text: on the last
+    /// line, nearest the click, as macOS does below any text.
+    var scrollPast: CGFloat = 0 { didSet { if scrollPast != oldValue { updateColumnInset() } } }
 
-    final class CaretView: NSView {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override var isFlipped: Bool { true }
-    }
-    private(set) lazy var caretView: CaretView = {
-        let view = CaretView(frame: .zero)
-        view.wantsLayer = true
-        view.layer?.cornerRadius = 1
-        view.isHidden = true
-        addSubview(view)
-        return view
-    }()
-    private var caretBlink: Timer?
-    private var caretUpdateQueued = false
-    private var storageObserver: NSObjectProtocol?
-    private var windowObservers: [NSObjectProtocol] = []
-
-    /// AppKit's own cursor stays undrawn; ours replaces it.
-    override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {}
-
-    override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
-        super.updateInsertionPointStateAndRestartTimer(restartFlag)
-        updateCaret()
-    }
-    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
-        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
-        updateCaret()
-    }
-    override func becomeFirstResponder() -> Bool {
-        let accepted = super.becomeFirstResponder()
-        updateCaret()
-        return accepted
-    }
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        updateCaret()
-        return resigned
-    }
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        windowObservers.forEach(NotificationCenter.default.removeObserver)
-        windowObservers = []
-        if let window {
-            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-                windowObservers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.updateCaret() }
-                })
-            }
-        }
-        watchStorage()
-        updateCaret()
-    }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateCaret()
-    }
-    /// Restyling (symbols shown or hidden around the cursor) moves the text after the selection
-    /// has already changed; place the cursor again once the layout has settled.
-    private func watchStorage() {
-        if let storageObserver { NotificationCenter.default.removeObserver(storageObserver) }
-        storageObserver = nil
-        guard window != nil, let storage = textStorage else { return }
-        storageObserver = NotificationCenter.default.addObserver(forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.queueCaretUpdate() }
-        }
-    }
-    func queueCaretUpdate() {
-        guard !caretUpdateQueued else { return }
-        caretUpdateQueued = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.caretUpdateQueued = false
-            self.updateCaret(restartBlink: false)
-        }
-    }
-
-    /// Whether the cursor should show: this editor has the keyboard in the active window, and
-    /// nothing is selected.
-    var showsCaret: Bool {
-        guard let window, window.isKeyWindow, window.firstResponder === self, isEditable else { return false }
-        return selectedRange().length == 0
-    }
-
-    func updateCaret(restartBlink: Bool = true) {
-        guard showsCaret, let rect = caretRect() else {
-            if !caretView.isHidden { caretView.isHidden = true }
-            caretBlink?.invalidate(); caretBlink = nil
-            return
-        }
-        Self.caretDrawn += 1
-        var color = NSColor.controlAccentColor.cgColor
-        effectiveAppearance.performAsCurrentDrawingAppearance { color = self.insertionPointColor.cgColor }
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        caretView.frame = backingAlignedRect(rect, options: .alignAllEdgesNearest)
-        caretView.layer?.backgroundColor = color
-        caretView.isHidden = false
-        if restartBlink || caretBlink == nil { caretView.layer?.opacity = 1 }
-        CATransaction.commit()
-        guard restartBlink || caretBlink == nil else { return }
-        // Solid while moving or typing; blinks once the cursor rests.
-        caretBlink?.invalidate()
-        let blink = Timer(timeInterval: 0.53, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let layer = self.caretView.layer else { return }
-                CATransaction.begin(); CATransaction.setDisableActions(true)
-                layer.opacity = layer.opacity > 0.5 ? 0 : 1
-                CATransaction.commit()
-            }
-        }
-        blink.fireDate = Date().addingTimeInterval(0.8)
-        RunLoop.main.add(blink, forMode: .common)
-        caretBlink = blink
-    }
-
-    /// Where the cursor goes for the current selection, in this view's coordinates.
-    func caretRect() -> NSRect? {
-        guard let manager = layoutManager, let container = textContainer, let storage = textStorage else { return nil }
-        let text = string as NSString
-        let index = min(max(0, selectedRange().location), text.length)
-        let origin = textContainerOrigin
-        // Text heights on one line: the tallest visible letters, ignoring hidden symbols and newlines.
-        func extent(of fonts: [NSFont]) -> (ascent: CGFloat, descent: CGFloat) {
-            (fonts.map(\.ascender).max() ?? 0, fonts.map { -$0.descender }.max() ?? 0)
-        }
-        let onExtraLine = index >= text.length && (text.length == 0 || manager.extraLineFragmentTextContainer != nil)
-        if onExtraLine {
-            manager.ensureLayout(for: container)
-            let line = manager.extraLineFragmentRect
-            let font = visibleFontAtCursor()
-            let (ascent, descent) = extent(of: [font])
-            var top = line.minY + max(0, (line.height - ascent - descent) / 2)
-            // Sit where text sits on the line before (spacing above or below it alike).
-            if text.length > 0 {
-                let glyph = manager.glyphIndexForCharacter(at: text.length - 1)
-                let previous = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-                let offset = manager.location(forGlyphAt: glyph).y   // baseline below the line's top
-                top = line.minY + offset - ceil(ascent)
-                if top + ascent + descent > line.maxY { top = line.maxY - ascent - descent }
-                _ = previous
-            }
-            let paragraph = typingAttributes[.paragraphStyle] as? NSParagraphStyle
-            let x = line.minX + container.lineFragmentPadding + (paragraph?.firstLineHeadIndent ?? 0)
-            return NSRect(x: origin.x + x - Self.caretWidth / 2, y: origin.y + max(line.minY, top),
-                          width: Self.caretWidth, height: ceil(ascent + descent))
-        }
-        guard manager.numberOfGlyphs > 0 else { return nil }
-        let atEnd = index >= text.length
-        let character = atEnd ? text.length - 1 : index
-        let glyph = manager.glyphIndexForCharacter(at: character)
-        var glyphs = NSRange()
-        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
-        let location = manager.location(forGlyphAt: glyph)
-        var x = line.minX + location.x
-        if atEnd { x = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).maxX }
-        let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        var fonts: [NSFont] = []
-        storage.enumerateAttribute(.font, in: characters, options: []) { value, range, _ in
-            guard let font = value as? NSFont, font.pointSize >= 4 else { return }
-            let piece = text.substring(with: range)
-            if piece.contains(where: { !$0.isNewline }) { fonts.append(font) }
-        }
-        if fonts.isEmpty { fonts = [visibleFontAtCursor()] }
-        let (ascent, descent) = extent(of: fonts)
-        let baseline = line.minY + location.y
-        let top = max(line.minY, baseline - ceil(ascent))
-        let height = min(line.maxY - top, ceil(ascent + descent))
-        return NSRect(x: origin.x + x - Self.caretWidth / 2, y: origin.y + top, width: Self.caretWidth, height: height)
+    /// The text starts `baseInset.height` from the top; the rest of the inset is room below it.
+    override var textContainerOrigin: NSPoint {
+        let origin = super.textContainerOrigin
+        return NSPoint(x: origin.x, y: min(origin.y, baseInset.height))
     }
 
     /// The font of the text the cursor is in. Hidden Markdown symbols use a tiny font (so they take
@@ -910,7 +746,6 @@ final class LinkCompletionTextView: NSTextView {
 
     override func didChangeText() {
         super.didChangeText()
-        updateCaret()
         if wantsHiddenFrontmatter && hiddenFrontmatterRange == nil { hideFrontmatterIfPossible() }
     }
 
@@ -1200,6 +1035,19 @@ final class LinkCompletionTextView: NSTextView {
         if let link = followableLink(at: event), let followLink {
             followLink(link.target)
             return
+        }
+        // Below the last line (the room left to scroll past the end): the nearest place on the last
+        // line, under the click, rather than the very end.
+        if event.clickCount == 1, event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
+           let manager = layoutManager, let container = textContainer, manager.numberOfGlyphs > 0 {
+            let point = convert(event.locationInWindow, from: nil)
+            manager.ensureLayout(for: container)
+            if point.y > textContainerOrigin.y + manager.usedRect(for: container).maxY {
+                window?.makeFirstResponder(self)
+                setSelectedRange(NSRange(location: WritingClipView.nearestIndex(in: self, at: point), length: 0))
+                updateMarkerVisibility()
+                return
+            }
         }
         // Symbols appear on the clicked line only once the click is done: revealing them while the
         // mouse is still down moves the text under it, and the release would select a letter.
@@ -1747,8 +1595,11 @@ private struct MarkdownTextView: NSViewRepresentable {
             guard let scroll else { return }
             let half = scroll.contentView.bounds.height / 2
             let typewriter = (scroll.documentView as? LinkCompletionTextView)?.typewriter ?? false
-            let insets = NSEdgeInsets(top: typewriter ? half : 0, left: 0, bottom: max(0, half - 30), right: 0)
+            // Room past the end lives inside the text view (clickable); typewriter mode also lets
+            // the first line come down to the middle.
+            let insets = NSEdgeInsets(top: typewriter ? half : 0, left: 0, bottom: 0, right: 0)
             if scroll.contentInsets.top != insets.top || scroll.contentInsets.bottom != insets.bottom { scroll.contentInsets = insets }
+            (scroll.documentView as? LinkCompletionTextView)?.scrollPast = max(0, half - 30)
         }
         @objc func scrolled() {
             if let scroll { parent.selectionToolbar.reposition(in: scroll) }
