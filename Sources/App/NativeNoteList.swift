@@ -268,7 +268,7 @@ final class NoteTableView: NSTableView {
     override func drawGrid(inClipRect clipRect: NSRect) {}
 }
 
-/// A row: a soft, rounded selection in the accent colour, and a hairline between cards.
+/// A row: a soft, rounded selection in the accent colour, and a faint hairline between cards.
 final class NoteTableRowView: NSTableRowView {
     var isHeader = false
     override func drawSelection(in dirtyRect: NSRect) {
@@ -279,8 +279,11 @@ final class NoteTableRowView: NSTableRowView {
     }
     override func drawBackground(in dirtyRect: NSRect) {
         guard !isHeader, !isSelected else { return }
-        let line = NSRect(x: 18, y: bounds.maxY - 1, width: bounds.width - 36, height: 1)
-        NSColor.separatorColor.withAlphaComponent(0.5).setFill()
+        // A hairline (one screen pixel) in the theme's ink, barely there, as in Bear.
+        let pixel = 1 / (window?.backingScaleFactor ?? 2)
+        let line = NSRect(x: 18, y: bounds.maxY - pixel, width: bounds.width - 36, height: pixel)
+        let ink = AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "")?.nsText ?? .labelColor
+        ink.withAlphaComponent(0.08).setFill()
         line.fill()
     }
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
