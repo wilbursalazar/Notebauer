@@ -94,6 +94,8 @@ struct CardSidebar: View {
     var initialSelection: SidebarSelection? = nil
     var showLibrary = true
     var showList = true
+    /// Cards dropped on a theme or tag take that tag (as their theme).
+    var onTag: (([URL], String) -> Void)? = nil
     /// Sidebar sections folded by clicking their heading, remembered between launches.
     @AppStorage("kasterCollapsedSections") private var collapsedSections = ""
 
@@ -232,8 +234,15 @@ struct CardSidebar: View {
         stackBoards.first { $0.id == board }?.piles.first { $0.id == pile }?.title ?? "Stack"
     }
 
-    /// Cards dropped on a stack in the sidebar join it.
+    /// Cards dropped on a stack in the sidebar join it; on a theme or tag, they take that tag.
     private func dropOnStack(_ urls: [URL], _ id: String) -> Bool {
+        if id.hasPrefix("theme:") || id.hasPrefix("tag:"), let onTag {
+            let name = id.hasPrefix("theme:") ? String(id.dropFirst(6)) : String(id.dropFirst(4))
+            let cards = urls.filter { store.index.card(for: $0) != nil }
+            guard !cards.isEmpty else { return false }
+            onTag(cards, name)
+            return true
+        }
         guard let (board, pile) = stackParts(id) else { return false }
         let cards = urls.compactMap { store.index.card(for: $0) }
         guard !cards.isEmpty else { return false }
@@ -273,7 +282,7 @@ struct CardSidebar: View {
         if onOpenBibliography != nil { library.append(LibraryNode(id: "action:bibliography", kind: .action, title: "Bibliography", symbol: "text.book.closed")) }
         var nodes = [LibraryNode(id: "section:Library", kind: .group, title: "Library", children: library)]
         if themesEnabled {
-            let themes = store.themes.keys.sorted().map { LibraryNode(id: "theme:" + $0, kind: .tag, title: "#" + $0, symbol: "tag", count: store.themes[$0]?.count ?? 0) }
+            let themes = store.themes.keys.sorted().map { LibraryNode(id: "theme:" + $0, kind: .tag, title: $0, symbol: "tag", count: store.themes[$0]?.count ?? 0) }
             nodes.append(LibraryNode(id: "section:Themes", kind: .group, title: "Themes",
                                      children: themes.isEmpty ? [LibraryNode(id: "note:themes", kind: .note, title: "Add a #tag to a card; its first tag is its theme.")] : themes))
         }
@@ -495,7 +504,7 @@ struct CardSidebar: View {
         case .favorites: return "Favorites"
         case .unprinted: return "Unprinted"
         case .pdfs: return "Media"
-        case .theme(let theme): return "#" + theme
+        case .theme(let theme): return theme
         case .tags(let names): return names.map { "#" + $0 }.joined(separator: " ")
         case .folder(let path): return (path as NSString).lastPathComponent
         case .stack(let board, let pile): return stackTitle(board: board, pile: pile)

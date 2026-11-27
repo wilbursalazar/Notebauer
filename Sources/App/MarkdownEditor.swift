@@ -2155,15 +2155,34 @@ extension LinkCompletionTextView {
 
 
 /// The room left to scroll past the end of the text (Bear's) belongs to the writing: a click
-/// there puts the cursor at the end of the text, as a click below the last line does.
+/// there puts the cursor at the nearest place in the text — the last line, at the column clicked
+/// (or the end, when the last line is empty).
 final class WritingClipView: NSClipView {
     override func mouseDown(with event: NSEvent) {
         guard let text = documentView as? NSTextView else { super.mouseDown(with: event); return }
         let point = convert(event.locationInWindow, from: nil)
         guard !text.frame.contains(point) else { super.mouseDown(with: event); return }
         window?.makeFirstResponder(text)
+        let index = Self.nearestIndex(in: text, at: text.convert(event.locationInWindow, from: nil))
+        text.setSelectedRange(NSRange(location: index, length: 0))
+        text.scrollRangeToVisible(NSRange(location: index, length: 0))
+    }
+
+    /// The place in the text nearest a point (in the text view's coordinates), even outside it.
+    static func nearestIndex(in text: NSTextView, at point: NSPoint) -> Int {
         let length = (text.string as NSString).length
-        text.setSelectedRange(NSRange(location: length, length: 0))
-        text.scrollRangeToVisible(NSRange(location: length, length: 0))
+        guard let manager = text.layoutManager, let container = text.textContainer, manager.numberOfGlyphs > 0 else { return length }
+        manager.ensureLayout(for: container)
+        let local = NSPoint(x: point.x - text.textContainerOrigin.x, y: point.y - text.textContainerOrigin.y)
+        let used = manager.usedRect(for: container)
+        // Below an empty last line (the text ends with a new line): the end.
+        if local.y >= used.maxY, manager.extraLineFragmentTextContainer != nil { return length }
+        var fraction: CGFloat = 0
+        let probe = NSPoint(x: local.x, y: min(max(local.y, used.minY), used.maxY - 1))
+        let glyph = manager.glyphIndex(for: probe, in: container, fractionOfDistanceThroughGlyph: &fraction)
+        var index = manager.characterIndexForGlyph(at: glyph)
+        let source = text.string as NSString
+        if fraction > 0.5, index < length, source.character(at: index) != 10 { index += 1 }
+        return min(index, length)
     }
 }

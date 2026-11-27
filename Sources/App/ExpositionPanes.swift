@@ -172,12 +172,24 @@ struct ExpositionOutline: View {
     let sections: [ManuscriptSection]
     let current: String?
     let select: (ManuscriptSection) -> Void
+    /// Kept visible (true) or shown when the pointer reaches the left edge (false); nil = no choice.
+    var pinned: Bool? = nil
+    var togglePinned: () -> Void = {}
     @State private var hovered: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("OUTLINE").font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
-                .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
+            HStack {
+                Text("OUTLINE").font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+                Spacer()
+                if let pinned {
+                    Button(action: togglePinned) { Image(systemName: pinned ? "pin.fill" : "pin").font(.system(size: 11)) }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .help(pinned ? "Show the outline only when the pointer reaches the left edge" : "Keep the outline visible")
+                        .accessibilityLabel(pinned ? "Show the outline on hover" : "Keep the outline visible")
+                }
+            }
+            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if sections.isEmpty {
@@ -800,6 +812,9 @@ struct ManuscriptPanes<Extra: View>: View {
     /// The research beside the writing: every section's stack, left as you arrange it ("stay") or
     /// following the cursor ("follow"); or one stack you choose ("one").
     @AppStorage("kasterExpositionStackMode") private var stackMode = "follow"
+    /// The outline kept visible, or tucked away until the pointer reaches the left edge.
+    @AppStorage("kasterExpositionOutlineHover") private var outlineHover = false
+    @State private var outlinePeek = false
     @State private var collapsed: Set<String> = []
 
     var body: some View {
@@ -811,8 +826,9 @@ struct ManuscriptPanes<Extra: View>: View {
             let widest = max(320, geometry.size.width * 0.6)
             let rightWidth = min(widest, tab != "stack" ? max(researchWidth, 360) : researchWidth)
             HStack(spacing: 0) {
-                if showOutline {
-                    ExpositionOutline(sections: sections, current: current?.key, select: goToSection)
+                if showOutline && !outlineHover {
+                    ExpositionOutline(sections: sections, current: current?.key, select: goToSection,
+                                      pinned: true, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = true; outlinePeek = false } })
                         .frame(width: outlineWidth)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                     PaneDivider(onDrag: { dx in
@@ -915,6 +931,26 @@ struct ManuscriptPanes<Extra: View>: View {
                 }
             }
             .animation(KasterMotion.pane, value: tab)
+            // Tucked away: the left edge brings the outline out over the writing; leaving it, it goes.
+            .overlay(alignment: .leading) {
+                if showOutline && outlineHover {
+                    ZStack(alignment: .leading) {
+                        Color.clear.frame(width: 12).contentShape(Rectangle())
+                            .onHover { inside in if inside { withAnimation(KasterMotion.pane) { outlinePeek = true } } }
+                        if outlinePeek {
+                            ExpositionOutline(sections: sections, current: current?.key, select: goToSection,
+                                              pinned: false, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = false; outlinePeek = false } })
+                                .frame(width: outlineWidth).frame(maxHeight: .infinity)
+                                .background(.regularMaterial)
+                                .overlay(alignment: .trailing) { Divider() }
+                                .shadow(color: .black.opacity(0.18), radius: 8, x: 2)
+                                .onHover { inside in if !inside { withAnimation(KasterMotion.pane) { outlinePeek = false } } }
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
+                    }
+                    .frame(maxHeight: .infinity, alignment: .leading)
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { note in
             guard let view = note.object as? NSTextView, view === editor.view else { return }

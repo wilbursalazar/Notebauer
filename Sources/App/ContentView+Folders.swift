@@ -138,6 +138,29 @@ extension ContentView {
         sidebarRefreshToken = UUID()
     }
 
+    /// Cards dropped on a theme in the sidebar take it: the #tag goes first among their tags (a
+    /// card's first tag is its theme), or on its own line when they have none.
+    func setTheme(_ theme: String, on urls: [URL]) {
+        var changed = 0
+        var others: [CardWrite] = []
+        for url in urls {
+            if let current = fileURL, KasterPathList.key(current) == KasterPathList.key(url), cardMode == "markdown" {
+                guard let updated = CardSyntax.settingTheme(theme, in: text) else { continue }
+                text = updated
+                _ = saveMarkdown(automatic: true)
+                changed += 1
+                continue
+            }
+            guard let content = try? String(contentsOf: url, encoding: .utf8), let updated = CardSyntax.settingTheme(theme, in: content) else { continue }
+            others.append(CardWrite(url: url, text: updated, original: content))
+        }
+        do {
+            if !others.isEmpty { try cardChanges.write(others, summary: "Add #\(theme) to \(others.count) card\(others.count == 1 ? "" : "s")"); changed += others.count }
+            status = changed == 0 ? "Already in \(theme)." : "Added #\(theme) to \(changed) card\(changed == 1 ? "" : "s")."
+        } catch { status = "Could not add #\(theme): \(error.localizedDescription)" }
+        sidebarRefreshToken = UUID()
+    }
+
     func askForName(_ title: String, message: String, initial: String) -> String? {
         let field = NSTextField(string: initial); field.frame.size.width = 300
         let alert = NSAlert(); alert.messageText = title; alert.informativeText = message

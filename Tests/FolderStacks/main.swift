@@ -77,5 +77,12 @@ MainActor.assumeIsolated {
         if let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) { titles.append(all(NSTextField.self, in: cell).map(\.stringValue).first { !$0.isEmpty } ?? "") }
     }
     precondition(titles.filter { $0 != "Unsaved draft" }.prefix(3).map { $0 } == ["Cyprian", "Clement of Rome", "Irenaeus"], "the stack's order: \(titles)")
+    // A card dropped on a theme takes it as its theme (its first tag).
+    let tagged = "---\nuid: a\n---\n# Adoptionism\n\nText.\n\n#heresy #Christology\n"
+    precondition(CardSyntax.settingTheme("councils", in: tagged) == "---\nuid: a\n---\n# Adoptionism\n\nText.\n\n#councils #heresy #Christology\n")
+    precondition(CardSyntax.settingTheme("heresy", in: tagged) == nil, "already its theme")
+    precondition(CardSyntax.settingTheme("quote", in: "# Plain\n\nNo tags here.\n") == "# Plain\n\nNo tags here.\n\n#quote\n", "no tags: a line of its own")
+    precondition(CardSyntax.settingTheme("quote", in: "# Plain\n\n`#notatag` in code") == "# Plain\n\n`#notatag` in code\n\n#quote", "code isn't a tag")
+    precondition(CardSyntax.firstTag(in: CardSyntax.settingTheme("councils", in: tagged)!) == "councils")
     print("Folder stacks: stacks live in their folders, listed in their own order; a folder's stack takes its folder's cards")
 }

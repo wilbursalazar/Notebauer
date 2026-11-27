@@ -92,6 +92,22 @@ enum CardSyntax {
         return seen
     }
 
+    /// The card with `theme` as its theme (its first #tag): before its first tag, or on a line of
+    /// its own at the end when it has none. Nil when it already is the theme. Code is skipped.
+    static func settingTheme(_ theme: String, in text: String) -> String? {
+        let name = theme.hasPrefix("#") ? String(theme.dropFirst()) : theme
+        guard !name.isEmpty else { return nil }
+        if let first = firstTag(in: text), first.caseInsensitiveCompare(name) == .orderedSame { return nil }
+        let ns = text as NSString
+        let start = KasterFrontmatter.range(in: text).map(NSMaxRange) ?? 0
+        let blanked = blankingCode(text)
+        if let match = tagPattern.firstMatch(in: blanked, range: NSRange(location: start, length: ns.length - start)) {
+            return ns.replacingCharacters(in: NSRange(location: match.range.location, length: 0), with: "#\(name) ")
+        }
+        let trimmed = text.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        return trimmed + (trimmed.isEmpty ? "" : "\n\n") + "#\(name)" + (text.hasSuffix("\n") ? "\n" : "")
+    }
+
     /// The first #tag after the frontmatter (a card's Holiday–Greene theme).
     static func firstTag(in text: String) -> String? {
         let body = blankingCode(KasterTypesetter.stripFrontmatter(text))

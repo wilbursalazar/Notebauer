@@ -57,6 +57,7 @@ extension ContentView {
                 Button(action: cycleSidebars) { Image(systemName: sidebarCycleIcon).frame(width: 20) }
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                     .help(sidebarCycleHelp + " (⌃⌘1)")
+                modePicker(labels: true)
                 artifactsMenu
                 Divider().frame(height: 16)
                 Menu {

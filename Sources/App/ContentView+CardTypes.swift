@@ -32,7 +32,6 @@ extension ContentView {
             DraftObserving(typing: draftText.typing) {
                 VStack(alignment: .leading, spacing: 5) {
                     cardTypeControls
-                    sourceChips
                     indexCardKeywords
                 }
             }.controlSize(.small).padding(.horizontal, 14 * chromeScale).padding(.vertical, 7 * chromeScale)
@@ -51,11 +50,20 @@ extension ContentView {
             // One row when it fits; the type's own controls wrap below only in a narrow window.
             // Only the layout that fits is built (see FirstFitting): building every candidate
             // made opening a card take up to 0.6 s.
-            let key = "\(ribbonMode)|\(themesEnabled ? KasterTypesetter.firstTag(in: ribbonText) ?? "-" : "")|\(isExposition)|\(chromeScale)"
-            FirstFitting(count: 3, key: key) { layout in
+            let sources = FootnoteSources.parse(ribbonText)
+            let key = "\(ribbonMode)|\(themesEnabled ? KasterTypesetter.firstTag(in: ribbonText) ?? "-" : "")|\(isExposition)|\(chromeScale)|\(sources.map(\.label).joined(separator: ","))"
+            FirstFitting(count: 4, key: key) { layout in
                 switch layout {
-                case 0: HStack(spacing: 8) { modePicker(labels: true); modeSpecificControls(labels: true); Spacer(minLength: 4); artifactsMenu }
-                case 1: HStack(spacing: 6) { modePicker(labels: true); modeSpecificControls(labels: false); Spacer(minLength: 4); artifactsMenu }
+                // Sources sit on the same line, apart from the card types; in a narrower window, below.
+                case 0: HStack(spacing: 8) { modePicker(labels: true); modeSpecificControls(labels: true); sourceChips.fixedSize(); Spacer(minLength: 4); artifactsMenu }
+                case 1: VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) { modePicker(labels: true); modeSpecificControls(labels: true); Spacer(minLength: 4); artifactsMenu }
+                    sourceChips
+                }
+                case 2: VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) { modePicker(labels: true); modeSpecificControls(labels: false); Spacer(minLength: 4); artifactsMenu }
+                    sourceChips
+                }
                 default:
                     VStack(alignment: .leading, spacing: 8) {
                         FirstFitting(count: 2, key: key) { compact in
@@ -90,8 +98,9 @@ extension ContentView {
         let accent = AppearancePreference.accent(for: storedAppearance) ?? AppearancePreference.kasterPurple
         return HStack(spacing: 0) {
             ForEach(KasterMode.creatable) { mode in
-                let selected = mode == ribbonMode
-                Button { changeRibbonMode(mode) } label: {
+                let selected = !isExposition && mode == ribbonMode
+                // On a card: its type. In Exposition: back to your cards.
+                Button { if isExposition { if leaveExposition() { backToCards() } } else { changeRibbonMode(mode) } } label: {
                     HStack(spacing: 4) {
                         Image(systemName: mode.systemImage).font(.system(size: 11 * chromeScale, weight: .semibold))
                         if labels { Text(mode.title).font(.system(size: 12 * chromeScale, weight: selected ? .semibold : .regular)) }
@@ -101,9 +110,23 @@ extension ContentView {
                     .background(selected ? accent : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help("\(mode.title): \(mode.summary)")
+                .buttonStyle(.plain).help(isExposition ? "Back to your cards" : "\(mode.title): \(mode.summary)")
                 .accessibilityLabel(mode.title).accessibilityAddTraits(selected ? .isSelected : [])
             }
+            // Exposition, the writing workspace, beside the card types.
+            Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: 1, height: 14 * chromeScale).padding(.horizontal, 3)
+            Button { if !isExposition { besidePanes.focus(nil); _ = enterExposition() } } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "doc.text").font(.system(size: 11 * chromeScale, weight: .semibold))
+                    if labels { Text("Exposition").font(.system(size: 12 * chromeScale, weight: isExposition ? .semibold : .regular)) }
+                }
+                .foregroundColor(isExposition ? .white : .primary)
+                .padding(.horizontal, (labels ? 9 : 7) * chromeScale).padding(.vertical, 4 * chromeScale)
+                .background(isExposition ? accent : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Exposition: write a manuscript from your cards")
+            .accessibilityLabel("Exposition").accessibilityAddTraits(isExposition ? .isSelected : [])
         }
         .padding(2)
         .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
@@ -282,14 +305,12 @@ extension ContentView {
 
     var artifactsMenu: some View {
         Menu {
-            if isExposition { Button("Back to Cards") { if leaveExposition() { backToCards() } }; Divider() }
             ForEach(KasterArtifact.allCases) { artifact in
                 Button { if !isExposition || leaveExposition() { besidePanes.focus(nil); openArtifact(artifact) } } label: {
                     Label(artifact.title, systemImage: artifact.systemImage)
                 }
             }
-            Button { _ = enterExposition() } label: { Label("Exposition", systemImage: "doc.text") }
-        } label: { Label(isExposition ? "Exposition" : "Workspaces", systemImage: "square.grid.2x2") }
+        } label: { Label("Workspaces", systemImage: "square.grid.2x2") }
             .menuStyle(.borderlessButton).fixedSize()
             .help("Choose a workspace")
     }

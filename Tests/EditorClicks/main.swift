@@ -54,7 +54,9 @@ MainActor.assumeIsolated {
             NSApp.postEvent(up, atStart: false)
             view.mouseDown(with: down)
             RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-            let got = view.selectedRange().location
+            // (A selection stretched toward the real pointer, see below, has the click at one end.)
+            let picked = view.selectedRange()
+            let got = abs(picked.location - index) <= 1 || picked.length == 0 ? picked.location : NSMaxRange(picked)
             precondition(abs(got - index) <= 1, "\(place): click on \"\(word)\" put the cursor at \(got), wanted \(index)")
             // While a synthesized click is held, AppKit reads the real pointer (wherever the mouse
             // is on this Mac) and may stretch the selection to it; in use, the pointer is the click.
@@ -137,6 +139,24 @@ MainActor.assumeIsolated {
                                        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
         clip.mouseDown(with: event)
         precondition(view.selectedRange() == NSRange(location: (view.string as NSString).length, length: 0), "cursor at the end: \(view.selectedRange())")
+        // A card ending on a line of text (no new line after it), like "## Response": a click
+        // below lands on that line, at the column clicked.
+        box.text = "# Adoptionism\n\nThe view that Christ was fully human.\n\n## Quotation\n\n> \n\n## Response and more words"
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        clip.scroll(to: .zero); scroll.reflectScrolledClipView(clip)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        let ns = view.string as NSString
+        let word = ns.range(of: "and")
+        guard let manager = view.layoutManager, let container = view.textContainer else { fatalError() }
+        manager.ensureLayout(for: container)
+        let column = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: NSRange(location: word.location, length: 1), actualCharacterRange: nil), in: container)
+            .offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y)
+        let under = NSPoint(x: column.minX + 1, y: view.frame.maxY + 60)
+        precondition(under.y < clip.bounds.maxY, "still on screen: \(under) in \(clip.bounds)")
+        let click = NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(under, to: nil), modifierFlags: [], timestamp: 0,
+                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        clip.mouseDown(with: click)
+        precondition(abs(view.selectedRange().location - word.location) <= 1, "on the last line, under the click: \(view.selectedRange()) vs \(word.location)")
         window.orderOut(nil)
     }
     print("Editor clicks: the cursor goes where you click and is drawn there, as tall as the text, in cards and Exposition")
