@@ -160,7 +160,7 @@ struct CardSidebar: View {
         .frame(maxHeight: .infinity)
         .onAppear(perform: scan)
         .onChange(of: folder) { _ in selection = .all; selectedPaths = []; scan() }
-        .onChange(of: selection) { _ in onFolderChange?(selectedFolderPath) }
+        .onChange(of: selection) { _ in onFolderChange?(selection == .manuscripts ? Exposition.directory : selectedFolderPath) }
         .onAppear { if let initialSelection { selection = initialSelection } }
         .onChange(of: selection) { _ in selectedPaths = [] }
         .onChange(of: refreshToken) { _ in scan() }
@@ -327,14 +327,25 @@ struct CardSidebar: View {
                 LibraryNode(id: "stack:\(stack.board.uuidString):\(stack.pile.uuidString)", kind: .nav, title: stack.title,
                             symbol: "square.stack.3d.up", count: stack.count)
             }
-            return stacks + sortedFolders.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") && $0 != parent }.map { path in
+            return stacks + sortedFolders.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") && $0 != parent && !hiddenFolder($0) }.map { path in
                 let selected = selection == .folder(path) && !searching
                 return LibraryNode(id: "folder:" + path, kind: .folder, title: (path as NSString).lastPathComponent,
                                    symbol: selected ? "folder.fill" : "folder", children: children(of: path))
             }
         }
-        // Exposition's manuscripts, first: open one to write in Exposition.
-        let exposition = LibraryNode(id: "nav:manuscripts", kind: .nav, title: "Exposition", symbol: "doc.text", count: manuscriptCards.count)
+        // Exposition's manuscripts, first: open one to write in Exposition. Its folders (a book's
+        // parts, say) sit inside it like any folder: drag manuscripts onto them to file them.
+        func manuscriptFolders(in parent: String) -> [LibraryNode] {
+            let prefix = parent.isEmpty ? "" : parent + "/"
+            return store.manuscriptFolders.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") }.map { inside in
+                let path = Exposition.directory + "/" + inside
+                let selected = selection == .folder(path) && !searching
+                return LibraryNode(id: "folder:" + path, kind: .folder, title: (inside as NSString).lastPathComponent,
+                                   symbol: selected ? "folder.fill" : "folder", count: manuscripts(in: path).count, children: manuscriptFolders(in: inside))
+            }
+        }
+        let exposition = LibraryNode(id: "nav:manuscripts", kind: .nav, title: "Exposition", symbol: "doc.text", count: manuscriptCards.count,
+                                     children: manuscriptFolders(in: ""))
         let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes, such as an Obsidian vault. Click here.")] : [exposition] + children(of: "")
         nodes.append(LibraryNode(id: "section:Folders", kind: .group, title: "Folders", children: folders))
         return nodes
@@ -415,6 +426,17 @@ struct CardSidebar: View {
                     if case .stack(_, let shown) = selection, shown == pile { selection = .all }
                 })
             }
+            return entries
+        }
+        if let id, id == "nav:manuscripts" || (id.hasPrefix("folder:") && isManuscriptFolder(String(id.dropFirst(7)))) {
+            let path = id == "nav:manuscripts" ? Exposition.directory : String(id.dropFirst(7))
+            let name = id == "nav:manuscripts" ? "Exposition" : (path as NSString).lastPathComponent
+            var entries: [MenuEntry] = [
+                .item("New Manuscript in \(name)", "square.and.pencil") { onNewCardIn(path) },
+                .item("New Folder Inside \(name)…", "folder.badge.plus") { onNewFolder(path) },
+            ]
+            if id != "nav:manuscripts" { entries.append(.item("Rename Folder…", "pencil") { onRenameFolder(path) }) }
+            entries.append(.item("Show in Finder", "folder") { if let url = folderURL(path) { NSWorkspace.shared.activateFileViewerSelecting([url]) } })
             return entries
         }
         if let id, id.hasPrefix("folder:") {
@@ -524,9 +546,19 @@ struct CardSidebar: View {
     }
 
     /// Exposition's manuscripts (they open in Exposition).
-    private var manuscriptCards: [LibraryCard] {
-        store.snapshot.cards.filter { $0.path.hasPrefix(Exposition.directory + "/") }
+    private var manuscriptCards: [LibraryCard] { store.manuscripts }
+
+    /// The manuscripts in one of Exposition's folders (and the folders inside it).
+    private func manuscripts(in path: String) -> [LibraryCard] {
+        store.manuscripts.filter { $0.path.hasPrefix(path + "/") }
     }
+
+    /// "Workspaces" holding nothing but Exposition's folder (shown as Exposition) isn't listed.
+    private func hiddenFolder(_ path: String) -> Bool {
+        path == "Workspaces" && store.index.count(inFolder: path) == 0 && !sortedFolders.contains { $0.hasPrefix("Workspaces/") }
+    }
+
+    private func isManuscriptFolder(_ path: String) -> Bool { path == Exposition.directory || path.hasPrefix(Exposition.directory + "/") }
 
     private var unprintedCards: [LibraryCard] {
         store.snapshot.cards.filter { (store.modified[$0.path] ?? .distantPast) > lastPrint }
@@ -541,7 +573,7 @@ struct CardSidebar: View {
     }
 
     private var listedCards: [LibraryCard] {
-        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(stackVersion)"
+        let key = "\(store.generation)|\(store.manuscripts.map(\.path).joined(separator: "|").hashValue)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(stackVersion)"
         return listCache.value(for: key) { computeListedCards() }
     }
 
@@ -557,7 +589,7 @@ struct CardSidebar: View {
             case .unprinted: base = unprintedCards
             case .pdfs: return []
             case .tags(let names): base = store.index.cards(taggedWithAll: names)
-            case .folder(let path): base = store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
+            case .folder(let path): base = isManuscriptFolder(path) ? manuscripts(in: path) : store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
             case .manuscripts: base = manuscriptCards
             case .stack(let board, let pile):
                 // A stack is its order: shown as stacked, whatever the sort.
@@ -879,6 +911,8 @@ struct CardSidebar: View {
         case .favorites: return "Right-click a card and choose Add to Favorites."
         case .recent: return "Cards you open appear here."
         case .unprinted: return "Every card has been printed since it last changed."
+        case .manuscripts: return "No manuscripts yet. Press ⌘N, or right-click Exposition for a new manuscript or folder."
+        case .folder(let path) where isManuscriptFolder(path): return "No manuscripts here yet. Press ⌘N to start one in this folder."
         case .pdfs: return "No media yet: PDFs and EPUBs in your notes folder appear here. Click Add PDF or EPUB…, or drag one from Finder onto the sidebar."
         default: return "No Markdown cards here yet."
         }

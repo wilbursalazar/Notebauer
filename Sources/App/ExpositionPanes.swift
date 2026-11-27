@@ -537,7 +537,9 @@ struct ManuscriptStackList: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                // Not lazy: a section far down must have a place to scroll to when the outline
+                // asks for it (a lazy list only knows the rows it has drawn).
+                VStack(alignment: .leading, spacing: 2) {
                     if groups.isEmpty {
                         Text("Add a #, ## or ### heading to the manuscript: each gets a stack of cards here.")
                             .font(.caption).foregroundStyle(.secondary).padding(14).fixedSize(horizontal: false, vertical: true)
@@ -551,7 +553,7 @@ struct ManuscriptStackList: View {
                             Label((folder as NSString).lastPathComponent, systemImage: "folder").font(.system(size: 11)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 14).padding(.top, 4)
                         }
-                        header(group).id(group.key)
+                        header(group).id(Self.scrollID(group.key))
                         if !group.folders.isEmpty {
                             HStack(spacing: 6) {
                                 ForEach(group.folders, id: \.self) { folder in
@@ -589,12 +591,14 @@ struct ManuscriptStackList: View {
                 .contentShape(Rectangle())
                 .contextMenu { paneMenu }
             }
-            .onAppear { reveal(current, proxy, animated: false) }
+            .onAppear {
+                // Shown by an outline click: go to that section (the request came before the list).
+                if let scrollRequest { scroll(to: scrollRequest.key, proxy, animated: false) } else { reveal(current, proxy, animated: false) }
+            }
             .onChange(of: current) { key in reveal(key, proxy, animated: true) }
             .onChange(of: scrollRequest) { request in
                 guard let request else { return }
-                collapsed.remove(request.key)
-                withAnimation(KasterMotion.pane) { proxy.scrollTo(request.key, anchor: .top) }
+                scroll(to: request.key, proxy, animated: true)
             }
             .background(StackPaneKeys(selectAll: {
                 chosen = Set(groups.flatMap { group in group.cards.map { group.key + "|" + $0.path } })
@@ -615,8 +619,22 @@ struct ManuscriptStackList: View {
 
     private func reveal(_ key: String?, _ proxy: ScrollViewProxy, animated: Bool) {
         guard follow, let key else { return }
+        scroll(to: key, proxy, animated: animated)
+    }
+
+    static func scrollID(_ key: String) -> String { "stack-section:" + key }
+
+    /// Brings a section's stack to the top of the pane, unfolded. The scroll waits a moment so
+    /// the unfolding (and a pane that just appeared) is laid out first.
+    private func scroll(to key: String, _ proxy: ScrollViewProxy, animated: Bool) {
         collapsed.remove(key)
-        if animated { withAnimation(KasterMotion.pane) { proxy.scrollTo(key, anchor: .top) } } else { proxy.scrollTo(key, anchor: .top) }
+        DispatchQueue.main.async {
+            if animated, !KasterMotion.reduce {
+                withAnimation(KasterMotion.pane) { proxy.scrollTo(Self.scrollID(key), anchor: .top) }
+            } else {
+                proxy.scrollTo(Self.scrollID(key), anchor: .top)
+            }
+        }
     }
 
     private func indent(_ group: Group) -> CGFloat { CGFloat(group.level - 1) * 12 }

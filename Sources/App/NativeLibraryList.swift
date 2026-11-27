@@ -239,6 +239,7 @@ struct NativeLibraryList: NSViewRepresentable {
             guard let item else { return "" }
             guard let node = (item as? LibraryOutlineItem)?.node else { return nil }
             if node.kind == .folder { return String(node.id.dropFirst("folder:".count)) }
+            if node.id == "nav:manuscripts" { return Exposition.directory }
             if node.kind == .group && node.title == "Folders" { return "" }
             return nil
         }

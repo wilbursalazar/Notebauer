@@ -592,7 +592,14 @@ struct ContentView: View {
         // Typing doesn't redraw the window (see DraftText), so autosave listens for pauses directly.
         .onReceive(draftText.typing.$revision.dropFirst()) { _ in if cardMode == "markdown" { scheduleAutosave() } }
         // Files changed outside Kaster: show the new text in any open card you haven't edited.
-        .onChange(of: library.externalChange?.id) { _ in if let files = library.externalChange?.files { reloadOpenCards(files); if isExposition { manuscript.refresh() } } }
+        .onChange(of: library.externalChange?.id) { _ in
+            guard let files = library.externalChange?.files else { return }
+            reloadOpenCards(files)
+            if isExposition { manuscript.refresh() }
+            if let root = vaultRoot, files.contains(where: { Exposition.contains($0, in: root) }) { library.refreshManuscripts() }
+        }
+        // A manuscript saved for the first time (or a new one appeared): the sidebar lists it.
+        .onChange(of: manuscript.files) { _ in library.refreshManuscripts() }
         .onChange(of: library.generation) { _ in repairDuplicateUIDs() }
         .onChange(of: fileURL) { url in
             rememberOpenFile(url)

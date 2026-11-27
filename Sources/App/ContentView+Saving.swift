@@ -221,6 +221,8 @@ extension ContentView {
     }
 
     func newCard() {
+        // Exposition's folder (or one inside it) chosen in the sidebar: a new manuscript there.
+        if let subfolder = Self.manuscriptSubfolder(sidebarFolder) { newManuscript(in: subfolder); return }
         if cardMode == "markdown" && !showDebate {
             // With a folder open in the card list, the new card goes in that folder.
             if let folder = sidebarFolder, let root = vaultRoot,

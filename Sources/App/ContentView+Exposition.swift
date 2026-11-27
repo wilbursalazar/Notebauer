@@ -31,12 +31,25 @@ extension ContentView {
         }
     }
 
-    func newManuscript() {
+    /// A new manuscript; with one of Exposition's folders chosen in the sidebar, it's saved there.
+    func newManuscript() { newManuscript(in: Self.manuscriptSubfolder(sidebarFolder)) }
+
+    func newManuscript(in subfolder: String?) {
+        if !isExposition { guard enterExposition() else { return } }
         guard manuscript.flush() else { return }
         manuscriptEditor.discardUndoHistory()
-        manuscript.newManuscript()
+        manuscript.newManuscript(in: subfolder)
+        library.refreshManuscripts()
         status = ""
         focusManuscript()
+    }
+
+    /// A vault folder inside Exposition's, as a path inside it ("" = Exposition itself); nil otherwise.
+    static func manuscriptSubfolder(_ vaultPath: String?) -> String? {
+        guard let vaultPath else { return nil }
+        if vaultPath == Exposition.directory { return "" }
+        guard vaultPath.hasPrefix(Exposition.directory + "/") else { return nil }
+        return String(vaultPath.dropFirst(Exposition.directory.count + 1))
     }
 
     func toggleWritingFocus() {
@@ -65,8 +78,8 @@ extension ContentView {
                     if !manuscript.files.isEmpty { Divider() }
                     ForEach(manuscript.files, id: \.self) { file in
                         Button { openManuscriptTab(file) } label: {
-                            if manuscript.file == file { Label(file.deletingPathExtension().lastPathComponent, systemImage: "checkmark") }
-                            else { Text(file.deletingPathExtension().lastPathComponent) }
+                            if manuscript.file == file { Label(manuscript.displayName(file), systemImage: "checkmark") }
+                            else { Text(manuscript.displayName(file)) }
                         }
                     }
                     Divider()
@@ -130,7 +143,8 @@ extension ContentView {
 
     var manuscriptTabs: [URL] {
         guard let folder = manuscript.folder else { return [] }
-        return manuscriptTabNames.split(separator: "\n").map { folder.appendingPathComponent(String($0)) }
+        return manuscriptTabNames.split(separator: "\n").map(String.init).filter(Exposition.safeRelative)
+            .map { folder.appendingPathComponent($0) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
@@ -144,7 +158,7 @@ extension ContentView {
     }
 
     func rememberManuscriptTab(_ url: URL) {
-        let name = url.lastPathComponent
+        let name = manuscript.relative(url)
         var names = manuscriptTabNames.split(separator: "\n").map(String.init)
         guard !names.contains(name) else { return }
         names.append(name)
@@ -153,7 +167,7 @@ extension ContentView {
 
     func removeManuscriptTab(_ url: URL) {
         manuscriptTabNames = manuscriptTabNames.split(separator: "\n").map(String.init)
-            .filter { $0 != url.lastPathComponent }.joined(separator: "\n")
+            .filter { $0 != manuscript.relative(url) }.joined(separator: "\n")
     }
 
     /// Opens a manuscript in its tab (or brings its own window forward, if it's torn off).

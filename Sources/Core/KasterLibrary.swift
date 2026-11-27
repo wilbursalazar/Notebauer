@@ -6,6 +6,9 @@ import Combine
 final class LibraryStore: ObservableObject {
     @Published private(set) var snapshot = LibrarySnapshot(cards: [], outgoing: [:], incoming: [:], unreadable: 0)
     @Published private(set) var folderPaths: [String] = []
+    /// Exposition's manuscripts (kept out of the cards) and its subfolders, for the sidebar.
+    @Published private(set) var manuscripts: [LibraryCard] = []
+    @Published private(set) var manuscriptFolders: [String] = []
     @Published private(set) var modified: [String: Date] = [:]
     @Published private(set) var created: [String: Date] = [:]
     /// Holiday–Greene themes: each card's first #tag → the card paths carrying it.
@@ -107,6 +110,7 @@ final class LibraryStore: ObservableObject {
         guard !folder.isEmpty, !files.isEmpty else { return }
         let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
         guard root.path == loadedFolder else { scan(folder: folder); return }
+        if files.contains(where: { Exposition.contains($0, in: root) }) { refreshManuscripts() }
         let id = scanID
         queue.async {
             guard let base = self.queueSnapshot, base.root == root else {
@@ -142,7 +146,7 @@ final class LibraryStore: ObservableObject {
         let id = UUID(); scanID = id
         guard !folder.isEmpty else {
             snapshot = LibrarySnapshot(cards: [], outgoing: [:], incoming: [:], unreadable: 0)
-            folderPaths = []; modified = [:]; created = [:]; loadedFolder = ""; loading = false; index = .empty
+            folderPaths = []; manuscripts = []; manuscriptFolders = []; modified = [:]; created = [:]; loadedFolder = ""; loading = false; index = .empty
             message = "Choose a notes folder."
             return
         }
@@ -150,7 +154,7 @@ final class LibraryStore: ObservableObject {
         let rootChanged = root.path != loadedFolder
         if rootChanged {
             snapshot = LibrarySnapshot(cards: [], outgoing: [:], incoming: [:], unreadable: 0)
-            folderPaths = []; modified = [:]; created = [:]; index = .empty
+            folderPaths = []; manuscripts = []; manuscriptFolders = []; modified = [:]; created = [:]; index = .empty
         }
         loading = true; message = ""
         queue.async {
@@ -164,6 +168,7 @@ final class LibraryStore: ObservableObject {
             let unchanged = scan?.unchanged == true
             self.queueSnapshot = found.map { (root, $0) }
             let folders = found == nil ? [] : SidebarFolders.paths(in: root)
+            let shelf = found == nil ? ([], []) : Exposition.catalog(vault: root)
             let extras = Self.extras(for: found?.cards ?? [], modified: scan?.modified, created: cached?.created)
             let modified = extras.modified, created = extras.created, themes = extras.themes
             let index = found.map { LibraryIndex(snapshot: $0, root: root) } ?? .empty
@@ -177,7 +182,7 @@ final class LibraryStore: ObservableObject {
                     return
                 }
                 self.snapshot = found; self.index = index; self.generation += 1
-                self.folderPaths = folders; self.modified = modified; self.created = created; self.themes = themes
+                self.folderPaths = folders; self.publishManuscripts(shelf); self.modified = modified; self.created = created; self.themes = themes
                 self.loadedFolder = root.path
                 self.message = found.unreadable > 0 ? "Some notes could not be read." : ""
                 completion(rootChanged)
@@ -186,6 +191,21 @@ final class LibraryStore: ObservableObject {
             if let found, !unchanged { LibraryCache.save(found, modified: modified, created: created, root: root) }
             KasterVault.remember(Self.known(found?.cards ?? [], modified: modified))
         }
+    }
+
+    /// Reads Exposition's folder again (after a manuscript or folder is made there).
+    func refreshManuscripts() {
+        guard !loadedFolder.isEmpty else { return }
+        let root = URL(fileURLWithPath: loadedFolder, isDirectory: true)
+        queue.async {
+            let shelf = Exposition.catalog(vault: root)
+            DispatchQueue.main.async { if self.loadedFolder == root.path { self.publishManuscripts(shelf) } }
+        }
+    }
+
+    private func publishManuscripts(_ shelf: (cards: [LibraryCard], folders: [String])) {
+        if shelf.cards.map(\.url) != manuscripts.map(\.url) { manuscripts = shelf.cards }
+        if shelf.folders != manuscriptFolders { manuscriptFolders = shelf.folders }
     }
 
     func card(for url: URL?) -> LibraryCard? { index.card(for: url) }

@@ -105,6 +105,8 @@ extension ContentView {
     /// Right-click "New Card Here": a card of the preferred type that saves into that folder.
     func newCardHere(_ path: String) {
         guard let root = vaultRoot else { return }
+        // In Exposition's folder (or one inside it): a new manuscript there.
+        if let subfolder = Self.manuscriptSubfolder(path) { newManuscript(in: subfolder); return }
         // In a card-type folder (Zettel, Research, Quick…), a card of that type; elsewhere the usual type.
         let top = path.split(separator: "/").first.map(String.init) ?? ""
         let mode = KasterMode.creatable.first { $0.folder.caseInsensitiveCompare(top) == .orderedSame } ?? preferredNewCardType
@@ -235,8 +237,28 @@ extension ContentView {
     func moveSidebarItem(_ url: URL, to destination: URL) {
         var isDirectory = ObjCBool(false)
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return }
-        if isDirectory.boolValue { relocateFolder(from: url, to: destination.appendingPathComponent(url.lastPathComponent, isDirectory: true)) }
+        // Manuscripts moving (into, out of or within Exposition): save the open one first, and
+        // let it follow the move.
+        let manuscripts = vaultRoot.map { root in Exposition.contains(url, in: root) || Exposition.contains(destination.appendingPathComponent("x"), in: root) } ?? false
+        if manuscripts, !manuscript.flush() { status = manuscript.problem; return }
+        let target = destination.appendingPathComponent(url.lastPathComponent, isDirectory: isDirectory.boolValue)
+        if isDirectory.boolValue { relocateFolder(from: url, to: target) }
         else { moveSidebarNote(url, to: destination) }
+        if manuscripts, FileManager.default.fileExists(atPath: target.path) {
+            manuscript.relocate(from: url, to: target)
+            if manuscriptTabs.isEmpty == false || manuscript.file != nil { rememberMovedManuscriptTab(from: url, to: target) }
+            library.refreshManuscripts()
+        }
+    }
+
+    /// A moved manuscript keeps its tab.
+    private func rememberMovedManuscriptTab(from old: URL, to new: URL) {
+        guard let folder = manuscript.folder, Exposition.inside(old, folder) else { return }
+        let oldName = manuscript.relative(old)
+        let names = manuscriptTabNames.split(separator: "\n").map(String.init)
+        guard names.contains(oldName) else { return }
+        manuscriptTabNames = names.filter { $0 != oldName }.joined(separator: "\n")
+        if Exposition.inside(new, folder) { rememberManuscriptTab(new) }
     }
 
     func relocateFolder(from old: URL, to new: URL) {
