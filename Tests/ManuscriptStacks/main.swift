@@ -148,3 +148,17 @@ do {
     precondition(typed[0].piles.map(\.title) == ["Intro"], "only the pile with cards stays: \(typed[0].piles.map(\.title))")
     print("Typing a heading keeps one stack; empty leftovers go")
 }
+
+// Dragging a section in the outline moves its heading, text and subsections.
+do {
+    let draft = "# One\n\nFirst.\n\n## One A\n\nSub.\n\n# Two\n\nSecond.\n\n# Three\n\nThird.\n"
+    let moved = ManuscriptOutline.moving("Three", before: "One", in: draft)!
+    precondition(ManuscriptOutline.sections(in: moved).map(\.title) == ["Three", "One", "One A", "Two"], "\(ManuscriptOutline.sections(in: moved).map(\.title))")
+    precondition(moved.contains("# Three\n\nThird.\n# One") || moved.contains("# Three\n\nThird.\n\n# One"), moved)
+    let chapter = ManuscriptOutline.moving("One", before: nil, in: draft)!
+    precondition(ManuscriptOutline.sections(in: chapter).map(\.title) == ["Two", "Three", "One", "One A"], "a chapter carries its section: \(ManuscriptOutline.sections(in: chapter).map(\.title))")
+    precondition(ManuscriptOutline.moving("One", before: "One A", in: draft) == nil, "not into itself")
+    precondition(ManuscriptOutline.moving("Two", before: "Three", in: draft) == nil, "already there: nothing changes")
+    precondition(chapter.contains("Sub.") && chapter.contains("First.") && chapter.count == draft.count, "no text lost")
+    print("Outline: a dragged section moves with its text and subsections")
+}

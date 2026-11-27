@@ -23,7 +23,7 @@ try put(finder.appendingPathComponent("archive.zip"), "zip")
 
 let dropped = ["Idea.md", "Plain note.txt", "Lim report (draft).pdf", "photo.JPG", "archive.zip", "A folder"]
     .map { finder.appendingPathComponent($0) } + [root.appendingPathComponent("Zettel/Card.md")]
-precondition(VaultImport.kind(of: finder.appendingPathComponent("A folder", isDirectory: true)) == .unsupported)
+precondition(VaultImport.kind(of: finder.appendingPathComponent("A folder", isDirectory: true)) == .folder, "folders come in whole")
 let plan = VaultImport.plan(dropped, into: root.appendingPathComponent("Zettel", isDirectory: true), root: root)
 
 // A taken name gets " 2"; .txt becomes a .md card; attachments go to Attachments (made once).
@@ -32,10 +32,11 @@ precondition(plan.notes.allSatisfy { $0.to.deletingLastPathComponent().lastPathC
 precondition(plan.attachments.map { $0.to.lastPathComponent } == ["Lim report (draft).pdf", "photo.JPG"])
 precondition(plan.attachments.allSatisfy { $0.to.deletingLastPathComponent().lastPathComponent == "Attachments" })
 precondition(plan.change.steps.filter { if case .makeFolder = $0 { return true }; return false }.count == 1)
-// The zip and the folder are left alone; the card already in the vault is not part of it.
-precondition(plan.skipped.sorted() == ["A folder", "archive.zip"], "\(plan.skipped)")
+// The zip is left alone (the folder comes in whole); the card already in the vault is not part of it.
+precondition(plan.skipped.sorted() == ["archive.zip"], "\(plan.skipped)")
+precondition(plan.items.contains { $0.kind == .folder && $0.to.lastPathComponent == "A folder" })
 precondition(!plan.items.contains { $0.from.lastPathComponent == "Card.md" })
-precondition(plan.message.hasPrefix("Moved 2 notes and 2 attachments into Kaster."), plan.message)
+precondition(plan.message.hasPrefix("Moved 2 notes, 2 attachments, 1 folder into Kaster."), plan.message)
 precondition(plan.message.contains("archive.zip"))
 
 try VaultChanges(journalFolder: journal).apply(plan.change)
@@ -73,3 +74,21 @@ if case .failure(let message) = CardLinkNavigation.resolve(.url("notes.docx"), f
     precondition(message == "Only Markdown note links can be opened in Kaster.")
 } else { fatalError("non-note link should fail") }
 print("Finder drops: notes and attachments move in safely, links open attachments")
+
+// A folder dragged in from Finder comes in whole, with what's inside it.
+do {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-folder-import-\(UUID().uuidString)", isDirectory: true)
+    let vault = base.appendingPathComponent("Vault", isDirectory: true)
+    let outside = base.appendingPathComponent("Research notes", isDirectory: true)
+    try! FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+    try! FileManager.default.createDirectory(at: outside.appendingPathComponent("Sub"), withIntermediateDirectories: true)
+    try! "# A\n".write(to: outside.appendingPathComponent("A.md"), atomically: true, encoding: .utf8)
+    try! "# B\n".write(to: outside.appendingPathComponent("Sub/B.md"), atomically: true, encoding: .utf8)
+    defer { try? FileManager.default.removeItem(at: base) }
+    precondition(VaultImport.kind(of: outside) == .folder)
+    let plan = VaultImport.plan([outside], into: vault, root: vault)
+    precondition(plan.items.count == 1 && plan.items[0].kind == .folder && plan.items[0].to.lastPathComponent == "Research notes", "\(plan.items)")
+    try! VaultChanges(journalFolder: base.appendingPathComponent("journal")).apply(plan.change)
+    precondition(FileManager.default.fileExists(atPath: vault.appendingPathComponent("Research notes/Sub/B.md").path), "moved in whole")
+    print("Vault import: a folder comes in whole")
+}

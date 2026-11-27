@@ -235,6 +235,8 @@ struct NativeLibraryList: NSViewRepresentable {
 
         /// A folder takes the drop; the Folders heading means the top of the notes folder.
         private func destination(_ item: Any?) -> String? {
+            // Empty space below the folders: the top of the notes folder.
+            guard let item else { return "" }
             guard let node = (item as? LibraryOutlineItem)?.node else { return nil }
             if node.kind == .folder { return String(node.id.dropFirst("folder:".count)) }
             if node.kind == .group && node.title == "Folders" { return "" }

@@ -48,6 +48,41 @@ enum ManuscriptOutline {
         return title.trimmingCharacters(in: .whitespaces)
     }
 
+    /// Where a section's text runs: from its heading to the next heading of the same or a higher
+    /// level (so a chapter carries its sections, a section its subsections), or the end.
+    static func span(of section: ManuscriptSection, in sections: [ManuscriptSection], text: String) -> NSRange {
+        let ns = text as NSString
+        let start = ns.lineRange(for: NSRange(location: section.range.location, length: 0)).location
+        let next = sections.first { $0.index > section.index && $0.level <= section.level }
+        let end = next.map { ns.lineRange(for: NSRange(location: $0.range.location, length: 0)).location } ?? ns.length
+        return NSRange(location: start, length: max(0, end - start))
+    }
+
+    /// The text with a section (and what's under it) moved to just before another section
+    /// (nil = to the end). Nil when nothing would change or the target is inside the section.
+    static func moving(_ key: String, before target: String?, in text: String) -> String? {
+        let sections = sections(in: text)
+        guard let moved = sections.first(where: { $0.key == key }) else { return nil }
+        let ns = text as NSString
+        let block = span(of: moved, in: sections, text: text)
+        var piece = ns.substring(with: block)
+        if !piece.hasSuffix("\n") { piece += "\n" }
+        var rest = ns.replacingCharacters(in: block, with: "") as NSString
+        let insertAt: Int
+        if let target {
+            guard target != key, let place = sections.first(where: { $0.key == target }) else { return nil }
+            let placeStart = ns.lineRange(for: NSRange(location: place.range.location, length: 0)).location
+            // Not into itself (a section under the one being moved).
+            if placeStart >= block.location && placeStart < NSMaxRange(block) { return nil }
+            insertAt = placeStart > block.location ? placeStart - block.length : placeStart
+        } else {
+            if !(rest as String).hasSuffix("\n") && rest.length > 0 { rest = (rest as String + "\n") as NSString }
+            insertAt = rest.length
+        }
+        let result = rest.replacingCharacters(in: NSRange(location: insertAt, length: 0), with: piece)
+        return result == text ? nil : result
+    }
+
     /// The section the cursor is in: the last heading at or before it.
     static func section(at location: Int, in sections: [ManuscriptSection]) -> ManuscriptSection? {
         sections.last { $0.range.location <= location } ?? sections.first

@@ -9,10 +9,14 @@ enum VaultImport {
     static let noteExtensions: Set<String> = ["md", "markdown", "txt"]
     static let attachmentExtensions: Set<String> = ["pdf", "epub", "png", "jpg", "jpeg", "gif", "heic", "tif", "tiff", "webp", "svg"]
 
-    enum Kind: Equatable { case note, attachment, unsupported }
+    enum Kind: Equatable { case note, attachment, folder, unsupported }
 
     static func kind(of url: URL) -> Kind {
-        if url.hasDirectoryPath { return .unsupported }
+        var directory: ObjCBool = false
+        if url.hasDirectoryPath || (FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue) {
+            // A folder comes in whole (an app or package bundle doesn't).
+            return ["app", "bundle", "pkg", "framework"].contains(url.pathExtension.lowercased()) ? .unsupported : .folder
+        }
         let ext = url.pathExtension.lowercased()
         if noteExtensions.contains(ext) { return .note }
         if attachmentExtensions.contains(ext) { return .attachment }
@@ -39,10 +43,12 @@ enum VaultImport {
             var parts: [String] = []
             if !notes.isEmpty { parts.append(count(notes.count, "note")) }
             if !attachments.isEmpty { parts.append(count(attachments.count, "attachment")) }
-            var text = parts.isEmpty ? "" : "Moved \(parts.joined(separator: " and ")) into Kaster."
+            let folders = items.filter { $0.kind == .folder }.count
+            if folders > 0 { parts.append(count(folders, "folder")) }
+            var text = parts.isEmpty ? "" : "Moved \(parts.joined(separator: ", ")) into Kaster."
             if !skipped.isEmpty {
                 let names = skipped.prefix(3).joined(separator: ", ") + (skipped.count > 3 ? "…" : "")
-                text += (text.isEmpty ? "" : " ") + "Left in place (only notes, PDFs and images can be dropped in): \(names)."
+                text += (text.isEmpty ? "" : " ") + "Left in place (only notes, folders, PDFs and images can be dropped in): \(names)."
             }
             return text
         }
@@ -65,6 +71,14 @@ enum VaultImport {
             let kind = kind(of: source)
             guard kind != .unsupported, !isInside(source, root) else {
                 if kind == .unsupported { skipped.append(source.lastPathComponent) }
+                continue
+            }
+            if kind == .folder {
+                // The folder moves in whole, with what's inside it, as a folder of the destination.
+                let destination = free(source.lastPathComponent, "", in: folder.standardizedFileURL, taken: taken, exists: exists)
+                taken.insert(destination.path.lowercased())
+                steps.append(.move(source.path, destination.path))
+                items.append(Item(from: source, to: destination, kind: kind))
                 continue
             }
             let base = source.deletingPathExtension().lastPathComponent

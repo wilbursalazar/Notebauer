@@ -205,6 +205,8 @@ struct ExpositionOutline: View {
     var togglePinned: () -> Void = {}
     /// Cards, folders or stacks dropped on a section: they join its stack.
     var drop: ((ManuscriptSection, [URL]) -> Void)? = nil
+    /// A section dragged in the outline and let go before another (nil = at the end).
+    var moveSection: ((String, String?) -> Void)? = nil
     @State private var dropTarget: String?
     @State private var hovered: String?
 
@@ -243,19 +245,44 @@ struct ExpositionOutline: View {
                         }
                         .buttonStyle(.plain)
                         .onHover { inside in hovered = inside ? section.key : (hovered == section.key ? nil : hovered) }
-                        .onDrop(of: [.fileURL, .url], isTargeted: Binding(get: { dropTarget == section.key },
+                        // Drag a section to move it (with its text) before another.
+                        .onDrag { NSItemProvider(object: ("kaster-section:" + section.key) as NSString) }
+                        .onDrop(of: [.plainText, .fileURL, .url], isTargeted: Binding(get: { dropTarget == section.key },
                                                                          set: { dropTarget = $0 ? section.key : (dropTarget == section.key ? nil : dropTarget) })) { providers in
-                            guard let drop else { return false }
-                            ExpositionStack<EmptyView>.load(providers) { drop(section, $0) }
-                            return true
+                            receive(providers, before: section)
                         }
-                        .help("Drop cards, a folder or a stack here to add them to this section's stack")
+                        .help("Drag to move this section. Drop cards, a folder or a stack here to add them to its stack.")
+                    }
+                    // The end of the outline: a section dropped here moves to the end.
+                    if moveSection != nil && !sections.isEmpty {
+                        Color.clear.frame(height: 40).frame(maxWidth: .infinity)
+                            .overlay(alignment: .top) { if dropTarget == "end" { Capsule().fill(Color.accentColor).frame(height: 3).padding(.horizontal, 10) } }
+                            .contentShape(Rectangle())
+                            .onDrop(of: [.plainText], isTargeted: Binding(get: { dropTarget == "end" }, set: { dropTarget = $0 ? "end" : (dropTarget == "end" ? nil : dropTarget) })) { providers in
+                                receive(providers, before: nil)
+                            }
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 12)
                 .animation(KasterMotion.hover, value: current)
             }
         }
+    }
+
+    /// A dragged section moves before `section` (nil = to the end); cards, folders and stacks
+    /// join that section's stack.
+    private func receive(_ providers: [NSItemProvider], before section: ManuscriptSection?) -> Bool {
+        if let text = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) && !$0.hasItemConformingToTypeIdentifier("public.file-url") }) {
+            _ = text.loadObject(ofClass: NSString.self) { value, _ in
+                guard let raw = value as? String, raw.hasPrefix("kaster-section:") else { return }
+                let key = String(raw.dropFirst("kaster-section:".count))
+                DispatchQueue.main.async { moveSection?(key, section?.key) }
+            }
+            return true
+        }
+        guard let section, let drop else { return false }
+        ExpositionStack<EmptyView>.load(providers) { drop(section, $0) }
+        return true
     }
 }
 
@@ -1028,7 +1055,7 @@ struct ManuscriptPanes<Extra: View>: View {
                 if showOutline && !outlineHover {
                     ExpositionOutline(sections: sections, current: current?.key, select: goToSection,
                                       pinned: true, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = true; outlinePeek = false } },
-                                      drop: { section, urls in dropOnSection(section, urls) })
+                                      drop: { section, urls in dropOnSection(section, urls) }, moveSection: moveSection)
                         .frame(width: outlineWidth)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                     PaneDivider(onDrag: { dx in
@@ -1136,7 +1163,7 @@ struct ManuscriptPanes<Extra: View>: View {
                         if outlinePeek {
                             ExpositionOutline(sections: sections, current: current?.key, select: goToSection,
                                               pinned: false, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = false; outlinePeek = false } },
-                                              drop: { section, urls in dropOnSection(section, urls) })
+                                              drop: { section, urls in dropOnSection(section, urls) }, moveSection: moveSection)
                                 .frame(width: outlineWidth).frame(maxHeight: .infinity)
                                 .background(.regularMaterial)
                                 .overlay(alignment: .trailing) { Divider() }
@@ -1303,6 +1330,16 @@ struct ManuscriptPanes<Extra: View>: View {
     private func droppedCards(_ urls: [URL]) -> [LibraryCard] {
         StackDrops.cards(for: urls, root: root, library: library.snapshot.cards, index: library.index) {
             stacks.cards(at: $0, index: library.index)
+        }
+    }
+
+    /// A section dragged in the outline: its heading, text and subsections move (one undoable
+    /// edit); the research list follows the new order.
+    private func moveSection(_ key: String, before target: String?) {
+        let text = manuscript.text
+        guard let moved = ManuscriptOutline.moving(key, before: target, in: text) else { return }
+        if editor.replace([(range: NSRange(location: 0, length: (text as NSString).length), replacement: moved)], expected: text) {
+            onStatus("Moved “\(ManuscriptOutline.sections(in: moved).first { $0.key == key }?.title ?? key)”.")
         }
     }
 

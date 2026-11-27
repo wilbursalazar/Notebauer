@@ -278,7 +278,7 @@ struct ContentView: View {
                         }, onOpenParallel: { url in openLinkedTab(url, in: besidePanes.focused, split: true) }, onReveal: revealSidebarNote, onDuplicate: duplicateSidebarNote,
                         onRename: renameSidebarNote, onTrash: trashSidebarNote,
                         onCopyPath: copySidebarPath, onMove: { url, destination in moveSidebarItem(url, to: destination) },
-                        onImport: { urls, destination in importDroppedFiles(urls, into: destination) }, onNew: newDefaultCard, onChooseFolder: chooseNotesFolder,
+                        onImport: { urls, destination in importDroppedFiles(urls, into: destination) }, onNew: newCard, onChooseFolder: chooseNotesFolder,
                         onSettings: { showSettings = true },
                         onPrint: { urls, label in printBatch(urls, label: label) },
                         lastPrint: Date(timeIntervalSince1970: lastPrintTime),
@@ -803,7 +803,7 @@ struct ContentView: View {
                                 toggleLibrary: { showQuickOpen = true }, toggleCardList: toggleWritingFocus)
         }
         return KasterActions(
-            newCard: newDefaultCard, quickOpen: { showQuickOpen = true }, print: { showPrintPanel = true }, savePDF: savePDFBesideCard,
+            newCard: newCard, quickOpen: { showQuickOpen = true }, print: { showPrintPanel = true }, savePDF: savePDFBesideCard,
             open: openFile, saveAs: { _ = saveMarkdown(saveAs: true) }, settings: { showSettings = true },
             navigateTree: zettel && ribbonURL != nil ? navigateTree : nil,
             openBoards: { boardWindowRequest = UUID() },
