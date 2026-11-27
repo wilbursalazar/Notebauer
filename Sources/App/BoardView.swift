@@ -26,16 +26,12 @@ struct BoardView: View {
     @State private var notice = ""
     @State private var dragging: UUID?
     @State private var offset = CGSize.zero
-    // The canvas (as in Obsidian Canvas): where it's panned to, and what's being dragged.
-    @State private var pan = CGSize.zero
-    @State private var panStart: CGSize?
-    @State private var canvasSize = CGSize.zero
-    /// A group being moved, with the cards and stacks inside it.
-    @State private var groupMembers: Set<UUID> = []
-    @State private var resizing: UUID?
-    /// A line being drawn from a card or stack to the pointer (in canvas coordinates).
-    @State private var connecting: (from: UUID, to: CGPoint)?
-    @State private var hovered: UUID?
+    /// Asks the canvas to fit everything (or the chosen cards) on screen.
+    @State private var fitRequest = 0
+    @State private var fitChosen = false
+    /// Earlier and later versions of the boards, for undo and redo.
+    @State private var undoStack: [[NamedBoard]] = []
+    @State private var redoStack: [[NamedBoard]] = []
     /// Card drawings: kept, refreshed when typing pauses, or with Refresh (⌘R). See BoardImages.
     @StateObject private var images = BoardImages()
 
@@ -85,6 +81,12 @@ struct BoardView: View {
                     }
                     .keyboardShortcut("r", modifiers: .command)
                     .help(images.stale.isEmpty ? "Cards are up to date (⌘R)" : "Redraw the \(images.stale.count) changed card\(images.stale.count == 1 ? "" : "s") now (⌘R)")
+                    if board.freeform && !tree {
+                        Button { fitChosen = false; fitRequest += 1 } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }
+                            .help("Fit the whole board on screen")
+                        Button { fitChosen = true; fitRequest += 1 } label: { Image(systemName: "scope") }
+                            .help("Focus on the chosen cards").disabled(chosenPins.isEmpty)
+                    }
                     Button { adjustZoom(-1) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out (⌘−)")
                     Button(EditorTextScale.label(zoom)) { adjustZoom(0) }.buttonStyle(.plain).help("Actual size (⌘0)")
                     Button { adjustZoom(1) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in (⌘+)")
@@ -108,7 +110,7 @@ struct BoardView: View {
         .frame(minWidth: inPane ? nil : 500, maxWidth: .infinity, minHeight: inPane ? nil : 340, maxHeight: .infinity)
         // A folder dragged in (from the sidebar or Finder) becomes a stack of its cards; cards join the board.
         .dropDestination(for: URL.self) { urls, _ in dropFiles(urls) }
-        .background(BoardZoomKeys(embedded: inPane, change: adjustZoom))
+        .background(BoardZoomKeys(embedded: inPane, change: adjustZoom, undo: { undoChange(redo: $0) }))
         .onAppear {
             library.watch(folder: root.path)
             if !library.loading && library.loadedFolder != root.resolvingSymlinksInPath().standardizedFileURL.path { library.scan(folder: root.path) }
@@ -285,60 +287,51 @@ struct BoardView: View {
         }.frame(width: 360 * scale).background(.thinMaterial)
     }
 
-    // MARK: The canvas (freeform), as in Obsidian Canvas
+    // MARK: The canvas (freeform)
 
-    /// Drag the background (or scroll) to move around, pinch or ⌘-scroll to zoom; drag cards and
-    /// stacks; groups hold what's inside them; drag from a card's ⊕ to another to connect them.
+    /// The freeform board on a native canvas (see BoardCanvas): smooth drags with snapping and
+    /// guides, selecting several by dragging on empty space, groups and lines.
     private func canvas(_ b: NamedBoard) -> some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .topLeading) {
-                Color.secondary.opacity(0.08).contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 2).onChanged { value in
-                        if panStart == nil { panStart = pan }
-                        let start = panStart ?? pan
-                        pan = CGSize(width: start.width + value.translation.width, height: start.height + value.translation.height)
-                    }.onEnded { _ in panStart = nil })
-                    .onTapGesture { selectedPin = nil; chosenPins = [] }
-                ForEach(b.groups) { group in groupView(group, on: b) }
-                linkLines(b).allowsHitTesting(false)
-                ForEach(b.links) { link in linkHandle(link, on: b) }
-                ForEach(b.pins.filter { $0.pileID == nil }) { pin in
-                    face(pin, on: b).gesture(moveGesture(pin.id, from: pin.position, on: b))
-                        .overlay(alignment: .trailing) { connectHandle(pin.id, on: b) }
-                        .onHover { inside in hovered = inside ? pin.id : (hovered == pin.id ? nil : hovered) }
-                        .offset(pointOffset(pin.id, pin.position)).zIndex(dragging == pin.id ? .infinity : Double(pin.layer ?? 0))
-                }
-                ForEach(b.piles) { pile in
-                    pileView(pile, on: b).gesture(moveGesture(pile.id, from: pile.position, on: b))
-                        .overlay(alignment: .trailing) { connectHandle(pile.id, on: b) }
-                        .onHover { inside in hovered = inside ? pile.id : (hovered == pile.id ? nil : hovered) }
-                        .offset(pointOffset(pile.id, pile.position)).zIndex(dragging == pile.id ? .infinity : Double(pile.layer))
-                }
-                if let connecting, let from = liveRect(connecting.from, on: b) {
-                    Path { path in
-                        path.move(to: CGPoint(x: from.maxX, y: from.midY)); path.addLine(to: connecting.to)
-                    }
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6, 4])).allowsHitTesting(false).zIndex(.infinity)
-                }
-            }
-            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-            .clipped()
-            .coordinateSpace(name: "boardCanvas")
-            .background(CanvasScrollZoom(pan: $pan, zoom: $zoom))
-            .onAppear { canvasSize = geometry.size }
-            .onChange(of: geometry.size) { canvasSize = $0 }
-            .overlay(alignment: .bottomTrailing) {
-                if pan != .zero {
-                    Button { withAnimation(KasterMotion.pane) { pan = .zero } } label: { Label("Back to Start", systemImage: "scope") }
-                        .controlSize(.small).padding(10).help("Move back to the top-left of the board")
-                }
-            }
+        let items = b.pins.filter { $0.pileID == nil }.map { pin in
+            BoardCanvas.Item(id: pin.id, position: pin.position, layer: pin.layer ?? 0, content: AnyView(face(pin, on: b)))
+        } + b.piles.map { pile in
+            BoardCanvas.Item(id: pile.id, position: pile.position, layer: pile.layer, content: AnyView(pileView(pile, on: b)))
         }
+        return BoardCanvas(items: items, groups: b.groups, links: b.links,
+                           groupContent: { AnyView(groupContent($0)) }, linkContent: { AnyView(linkContent($0)) },
+                           scale: scale, snap: b.snap, chosen: chosenPins, fitRequest: fitRequest, fitChosen: fitChosen,
+                           move: { positions, dropPoint in moveItems(positions, dropPoint: dropPoint) },
+                           moveGroup: { id, delta in update { $0.moveGroup(id, by: delta) } },
+                           resizeGroup: { id, size in
+                               update { board in if let i = board.groups.firstIndex(where: { $0.id == id }) { board.groups[i].frame.size = size } }
+                           },
+                           connect: { a, b in update { $0.connect(a, b) } },
+                           choose: { chosen in
+                               chosenPins = chosen
+                               selectedPin = chosen.count == 1 ? chosen.first : (chosen.isEmpty ? nil : selectedPin)
+                           },
+                           zoomTo: { zoom = Double($0) })
     }
 
-    /// A board point (unscaled) from a point on the canvas.
-    private func boardPoint(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: (point.x - pan.width) / scale, y: (point.y - pan.height) / scale)
+    /// Cards and stacks let go on the canvas: their new places; a single card let go on a stack
+    /// joins it.
+    private func moveItems(_ positions: [UUID: CGPoint], dropPoint: CGPoint?) {
+        update { board in
+            for (id, point) in positions {
+                if let i = board.piles.firstIndex(where: { $0.id == id }) { board.piles[i].position = point }
+                else if let i = board.pins.firstIndex(where: { $0.id == id }) { board.pins[i].position = point }
+            }
+            if positions.count == 1, let id = positions.keys.first, let location = dropPoint, board.pins.contains(where: { $0.id == id }) {
+                let hits = board.piles.filter { pile in
+                    let card = board.topCard(in: pile.id)?.card(in: library.index)
+                    let height: CGFloat = card.map { settings.isPortrait($0) ? 440 : 300 } ?? 100
+                    return CGRect(origin: pile.position, size: CGSize(width: 360, height: height)).contains(location)
+                }
+                if let pile = hits.max(by: { $0.layer < $1.layer }) { board.put(id, in: pile.id) }
+            }
+            for id in positions.keys { board.raise(id) }
+        }
+        if positions.count == 1 { selectedPin = positions.keys.first }
     }
 
     /// The size a card or stack takes on the board (unscaled).
@@ -354,42 +347,16 @@ struct BoardView: View {
         return nil
     }
 
-    /// Where a card or stack is drawn right now, on the canvas (moving with a drag).
-    private func liveRect(_ id: UUID, on b: NamedBoard) -> CGRect? {
-        guard let rect = itemRect(id, on: b) else { return nil }
-        let shift = (dragging == id || groupMembers.contains(id)) ? offset : .zero
-        return CGRect(x: rect.minX * scale + pan.width + shift.width, y: rect.minY * scale + pan.height + shift.height,
-                      width: rect.width * scale, height: rect.height * scale)
-    }
+    // Groups: a labelled area behind the cards (the canvas sizes and moves it).
 
-    private func pointOffset(_ id: UUID, _ point: CGPoint) -> CGSize {
-        let moving = dragging == id || groupMembers.contains(id)
-        return CGSize(width: point.x * scale + pan.width + (moving ? offset.width : 0), height: point.y * scale + pan.height + (moving ? offset.height : 0))
-    }
-
-    // Groups
-
-    private func groupView(_ group: BoardGroup, on b: NamedBoard) -> some View {
-        let moving = dragging == group.id
-        let size = CGSize(width: max(160, group.frame.width * scale + (resizing == group.id ? offset.width : 0)),
-                          height: max(100, group.frame.height * scale + (resizing == group.id ? offset.height : 0)))
-        return ZStack(alignment: .topLeading) {
+    private func groupContent(_ group: BoardGroup) -> some View {
+        ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 10).fill(Color.accentColor.opacity(0.05))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.35), lineWidth: 1.5))
-                .allowsHitTesting(false)
             Text(group.title).font(.system(size: 15 * scale, weight: .semibold)).foregroundStyle(.secondary)
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.12)))
                 .padding(8)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(coordinateSpace: .named("boardCanvas")).onChanged { value in
-                    if dragging != group.id { dragging = group.id; groupMembers = b.members(ofGroup: group.id) }
-                    offset = value.translation
-                }.onEnded { value in
-                    let delta = CGSize(width: value.translation.width / scale, height: value.translation.height / scale)
-                    update { $0.moveGroup(group.id, by: delta) }
-                    dragging = nil; groupMembers = []; offset = .zero
-                })
                 .onTapGesture(count: 2) { renameGroup(group) }
                 .contextMenu {
                     Button("Rename Group…") { renameGroup(group) }
@@ -397,23 +364,10 @@ struct BoardView: View {
                 }
                 .help("Drag to move the group and what's in it. Double-click to rename.")
             Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
-                .frame(width: 22, height: 22).contentShape(Rectangle())
+                .frame(width: 22, height: 22)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .gesture(DragGesture(coordinateSpace: .named("boardCanvas")).onChanged { value in
-                    resizing = group.id; offset = value.translation
-                }.onEnded { value in
-                    update { board in
-                        guard let i = board.groups.firstIndex(where: { $0.id == group.id }) else { return }
-                        board.groups[i].frame.size = CGSize(width: max(160, group.frame.width + value.translation.width / scale),
-                                                            height: max(100, group.frame.height + value.translation.height / scale))
-                    }
-                    resizing = nil; offset = .zero
-                })
                 .help("Drag to resize the group")
         }
-        .frame(width: size.width, height: size.height)
-        .offset(x: group.frame.minX * scale + pan.width + (moving ? offset.width : 0), y: group.frame.minY * scale + pan.height + (moving ? offset.height : 0))
-        .zIndex(-1000)
     }
 
     private func renameGroup(_ group: BoardGroup) {
@@ -433,65 +387,25 @@ struct BoardView: View {
         return field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // Lines between cards
+    // Lines: the middle of a line shows its label, or a small handle to label or delete it.
 
-    /// Where a line leaves a box, heading toward a point.
-    private func edge(of rect: CGRect, toward point: CGPoint) -> CGPoint {
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let dx = point.x - center.x, dy = point.y - center.y
-        guard dx != 0 || dy != 0 else { return center }
-        let t = min(dx == 0 ? .infinity : (rect.width / 2) / abs(dx), dy == 0 ? .infinity : (rect.height / 2) / abs(dy))
-        return CGPoint(x: center.x + dx * t, y: center.y + dy * t)
-    }
-
-    private func linkEnds(_ link: BoardLink, on b: NamedBoard) -> (CGPoint, CGPoint)? {
-        guard let from = liveRect(link.from, on: b), let to = liveRect(link.to, on: b) else { return nil }
-        return (edge(of: from, toward: CGPoint(x: to.midX, y: to.midY)), edge(of: to, toward: CGPoint(x: from.midX, y: from.midY)))
-    }
-
-    private func linkLines(_ b: NamedBoard) -> some View {
-        Canvas { context, _ in
-            for link in b.links {
-                guard let (start, end) = linkEnds(link, on: b) else { continue }
-                var path = Path()
-                path.move(to: start); path.addLine(to: end)
-                context.stroke(path, with: .color(Color.primary.opacity(0.55)), lineWidth: 2)
-                // An arrowhead at the far end.
-                let angle = atan2(end.y - start.y, end.x - start.x), size: CGFloat = 10
-                var head = Path()
-                head.move(to: end)
-                head.addLine(to: CGPoint(x: end.x - size * cos(angle - .pi / 7), y: end.y - size * sin(angle - .pi / 7)))
-                head.addLine(to: CGPoint(x: end.x - size * cos(angle + .pi / 7), y: end.y - size * sin(angle + .pi / 7)))
-                head.closeSubpath()
-                context.fill(head, with: .color(Color.primary.opacity(0.65)))
+    private func linkContent(_ link: BoardLink) -> some View {
+        Group {
+            if let label = link.label, !label.isEmpty {
+                Text(label).font(.system(size: 12 * scale)).padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Capsule().fill(.regularMaterial))
+            } else {
+                Circle().fill(Color.secondary.opacity(0.8)).frame(width: 9, height: 9).padding(6)
             }
         }
-    }
-
-    /// The line's middle: its label (if any), and a handle to label or delete it.
-    @ViewBuilder private func linkHandle(_ link: BoardLink, on b: NamedBoard) -> some View {
-        if let (start, end) = linkEnds(link, on: b) {
-            let middle = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
-            Group {
-                if let label = link.label, !label.isEmpty {
-                    Text(label).font(.system(size: 12 * scale)).padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Capsule().fill(.regularMaterial))
-                } else {
-                    Circle().fill(Color.secondary.opacity(0.8)).frame(width: 9, height: 9).padding(6)
-                }
-            }
-            .contentShape(Rectangle())
-            .fixedSize()
-            .alignmentGuide(.leading) { $0.width / 2 }.alignmentGuide(.top) { $0.height / 2 }
-            .offset(x: middle.x, y: middle.y)
-            .onTapGesture(count: 2) { labelLink(link) }
-            .contextMenu {
-                Button("Label…") { labelLink(link) }
-                Button("Delete Line", role: .destructive) { update { $0.links.removeAll { $0.id == link.id } } }
-            }
-            .help("Double-click to label this line; right-click to delete it")
-            .zIndex(5000)
+        .contentShape(Rectangle())
+        .fixedSize()
+        .onTapGesture(count: 2) { labelLink(link) }
+        .contextMenu {
+            Button("Label…") { labelLink(link) }
+            Button("Delete Line", role: .destructive) { update { $0.links.removeAll { $0.id == link.id } } }
         }
+        .help("Double-click to label this line; right-click to delete it")
     }
 
     private func labelLink(_ link: BoardLink) {
@@ -499,47 +413,17 @@ struct BoardView: View {
         update { board in if let i = board.links.firstIndex(where: { $0.id == link.id }) { board.links[i].label = label.isEmpty ? nil : label } }
     }
 
-    /// ⊕ at a card's edge (on hover or when chosen): drag it to another card or stack to connect them.
-    @ViewBuilder private func connectHandle(_ id: UUID, on b: NamedBoard) -> some View {
-        if hovered == id || selectedPin == id || connecting?.from == id {
-            Image(systemName: "plus.circle.fill").font(.system(size: 18)).foregroundStyle(Color.accentColor)
-                .background(Circle().fill(.background))
-                .offset(x: 9)
-                .gesture(DragGesture(coordinateSpace: .named("boardCanvas")).onChanged { value in
-                    connecting = (id, value.location)
-                }.onEnded { value in
-                    let point = boardPoint(value.location)
-                    let target = b.placed.filter { $0.id != id }.compactMap { item in itemRect(item.id, on: b).map { (item.id, $0) } }
-                        .last { $0.1.contains(point) }?.0
-                    if let target { update { $0.connect(id, target) } }
-                    connecting = nil
-                })
-                .help("Drag to another card or stack to connect them")
-        }
-    }
+    // Undo and redo (⌘Z, ⇧⌘Z): every change to the board can be taken back.
 
-    private func moveGesture(_ id: UUID, from start: CGPoint, on b: NamedBoard) -> some Gesture {
-        DragGesture(coordinateSpace: .named("boardCanvas")).onChanged { value in
-            dragging = id; offset = value.translation
-        }.onEnded { value in
-            func placed(_ n: CGFloat) -> CGFloat { max(0, b.snap ? (n / 20).rounded() * 20 : n) }
-            let point = CGPoint(x: placed(start.x + value.translation.width / scale), y: placed(start.y + value.translation.height / scale))
-            update { board in
-                if let i = board.piles.firstIndex(where: { $0.id == id }) { board.piles[i].position = point }
-                else if let i = board.pins.firstIndex(where: { $0.id == id }) {
-                    board.pins[i].position = point
-                    let location = boardPoint(value.location)
-                    let hits = board.piles.filter { pile in
-                        let card = board.topCard(in: pile.id)?.card(in: library.index)
-                        let height: CGFloat = card.map { settings.isPortrait($0) ? 440 : 300 } ?? 100
-                        return CGRect(origin: pile.position, size: CGSize(width: 360, height: height)).contains(location)
-                    }
-                    if let group = hits.max(by: { $0.layer < $1.layer }) { board.put(id, in: group.id) }
-                    selectedPin = id
-                }
-                board.raise(id)
-            }
-            dragging = nil; offset = .zero
+    private func undoChange(redo: Bool) {
+        if redo {
+            guard let next = redoStack.popLast() else { return }
+            let current = boards
+            if save(next) { undoStack.append(current) }
+        } else {
+            guard let previous = undoStack.popLast() else { return }
+            let current = boards
+            if save(previous) { redoStack.append(current) }
         }
     }
 
@@ -634,8 +518,9 @@ struct BoardView: View {
             if chosen.count > 1, let first = chosen.first {
                 frame = chosen.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: -28, dy: -28).offsetBy(dx: 0, dy: -16)
             } else {
-                let middle = boardPoint(CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2))
-                frame = CGRect(x: max(0, middle.x - 350), y: max(0, middle.y - 240), width: 700, height: 480)
+                // Below everything on the board, so it doesn't swallow cards by accident.
+                let bottom = b.placed.compactMap { itemRect($0.id, on: b)?.maxY }.max() ?? 0
+                frame = CGRect(x: 40, y: bottom + 60, width: 700, height: 480)
             }
             guard update({ $0.groups.append(BoardGroup(title: title, frame: frame)); $0.freeform = true }) else { return }
             chosenPins = []
@@ -710,7 +595,14 @@ struct BoardView: View {
 
     @discardableResult private func update(_ change: (inout NamedBoard) -> Void) -> Bool {
         guard let i = boards.firstIndex(where: { $0.id == selection }) else { return false }
-        var copy = boards; change(&copy[i]); copy[i].pruneLinks(); return save(copy)
+        let before = boards
+        var copy = boards; change(&copy[i]); copy[i].pruneLinks()
+        guard copy != before else { return true }
+        guard save(copy) else { return false }
+        undoStack.append(before)
+        if undoStack.count > 100 { undoStack.removeFirst() }
+        redoStack = []
+        return true
     }
     private func save(_ next: [NamedBoard]) -> Bool {
         do {

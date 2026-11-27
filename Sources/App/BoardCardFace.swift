@@ -85,13 +85,16 @@ struct BoardCardFace: View {
 struct BoardZoomKeys: NSViewRepresentable {
     let embedded: Bool
     let change: (Int) -> Void
+    /// ⌘Z (false) and ⇧⌘Z (true).
+    var undo: ((Bool) -> Void)? = nil
     func makeNSView(context: Context) -> KeyArea { KeyArea() }
-    func updateNSView(_ view: KeyArea, context: Context) { view.embedded = embedded; view.change = change }
+    func updateNSView(_ view: KeyArea, context: Context) { view.embedded = embedded; view.change = change; view.undo = undo }
     static func dismantleNSView(_ view: KeyArea, coordinator: ()) { view.stop() }
 
     final class KeyArea: NSView {
         var embedded = false
         var change: ((Int) -> Void)?
+        var undo: ((Bool) -> Void)?
         private var monitoring: Any?
         private var boardActive = false
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -105,8 +108,14 @@ struct BoardZoomKeys: NSViewRepresentable {
                     self.boardActive = self.bounds.contains(self.convert(event.locationInWindow, from: nil))
                     return event
                 }
-                guard !self.embedded || self.boardActive,
-                      event.modifierFlags.intersection([.command, .option, .control]) == .command else { return event }
+                guard !self.embedded || self.boardActive else { return event }
+                // Undo on the board, unless a text field (a card being edited, a search) has the keyboard.
+                if let undo = self.undo, event.charactersIgnoringModifiers?.lowercased() == "z",
+                   event.modifierFlags.intersection([.command, .option, .control]) == .command, !(window.firstResponder is NSText) {
+                    undo(event.modifierFlags.contains(.shift))
+                    return nil
+                }
+                guard event.modifierFlags.intersection([.command, .option, .control]) == .command else { return event }
                 switch event.charactersIgnoringModifiers {
                 case "=", "+": self.change?(1)
                 case "-": self.change?(-1)
