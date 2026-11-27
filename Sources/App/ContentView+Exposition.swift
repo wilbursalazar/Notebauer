@@ -44,6 +44,44 @@ extension ContentView {
         focusManuscript()
     }
 
+    /// Renames a manuscript's file; the writing inside stays as it is.
+    func renameManuscript(_ url: URL) {
+        guard let name = askForName("Rename Manuscript", message: "The file is renamed; the writing inside stays as it is.",
+                                    initial: url.deletingPathExtension().lastPathComponent) else { return }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        guard !clean.isEmpty else { return }
+        let target = url.deletingLastPathComponent().appendingPathComponent(clean + ".md")
+        guard target.standardizedFileURL != url.standardizedFileURL else { return }
+        guard !FileManager.default.fileExists(atPath: target.path) else { status = "A manuscript named “\(clean)” is already there."; return }
+        guard manuscript.flush() else { status = manuscript.problem; return }
+        do { try FileManager.default.moveItem(at: url, to: target) } catch { status = "Couldn't rename it: \(error.localizedDescription)"; return }
+        followManuscriptMove(from: url, to: target)
+        status = "Renamed to “\(clean)”."
+    }
+
+    /// Moves a manuscript, or one of Exposition's folders (after asking), to the Trash.
+    func trashManuscriptItem(_ url: URL) {
+        let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        if isFolder {
+            let count = Exposition.scan(url).files.count
+            let alert = NSAlert()
+            alert.messageText = "Move “\(url.lastPathComponent)” to the Trash?"
+            alert.informativeText = count == 0 ? "The folder is empty." : "The \(count) manuscript\(count == 1 ? "" : "s") in it go too. You can put them back from the Trash."
+            alert.addButton(withTitle: "Move to Trash")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        guard manuscript.flush() else { status = manuscript.problem; return }
+        let openInside = manuscript.file.map { $0.standardizedFileURL == url.standardizedFileURL || Exposition.inside($0, url) } ?? false
+        let tabs = manuscriptTabs.filter { $0.standardizedFileURL == url.standardizedFileURL || Exposition.inside($0, url) }
+        do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch { status = "Couldn't move it to the Trash: \(error.localizedDescription)"; return }
+        for tab in tabs { removeManuscriptTab(tab) }
+        if openInside { manuscriptEditor.discardUndoHistory(); manuscript.newManuscript() }
+        manuscript.refresh()
+        library.refreshManuscripts()
+        status = "Moved “\(url.deletingPathExtension().lastPathComponent)” to the Trash."
+    }
+
     /// A vault folder inside Exposition's, as a path inside it ("" = Exposition itself); nil otherwise.
     static func manuscriptSubfolder(_ vaultPath: String?) -> String? {
         guard let vaultPath else { return nil }

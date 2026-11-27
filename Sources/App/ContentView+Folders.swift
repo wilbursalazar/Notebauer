@@ -244,11 +244,16 @@ extension ContentView {
         let target = destination.appendingPathComponent(url.lastPathComponent, isDirectory: isDirectory.boolValue)
         if isDirectory.boolValue { relocateFolder(from: url, to: target) }
         else { moveSidebarNote(url, to: destination) }
-        if manuscripts, FileManager.default.fileExists(atPath: target.path) {
-            manuscript.relocate(from: url, to: target)
-            if manuscriptTabs.isEmpty == false || manuscript.file != nil { rememberMovedManuscriptTab(from: url, to: target) }
-            library.refreshManuscripts()
-        }
+        if manuscripts, FileManager.default.fileExists(atPath: target.path) { followManuscriptMove(from: url, to: target) }
+    }
+
+    /// A manuscript (or a folder of them) moved or renamed: the open one, its tab and its place
+    /// in the folder's order follow it.
+    func followManuscriptMove(from old: URL, to new: URL) {
+        ManuscriptOrder.renamed(from: old, to: new)
+        manuscript.relocate(from: old, to: new)
+        rememberMovedManuscriptTab(from: old, to: new)
+        library.refreshManuscripts()
     }
 
     /// A moved manuscript keeps its tab.
@@ -282,6 +287,7 @@ extension ContentView {
             if let current = fileURL, let destination = moved(current) { adoptMovedCurrentCard(from: current, to: destination, content: text) }
             openTabs = openTabs.map { moved($0) ?? $0 }
             for index in linkedTabs.indices { if let destination = moved(linkedTabs[index].url) { linkedTabs[index].url = destination } }
+            if Exposition.contains(old, in: root) || Exposition.contains(new, in: root) { followManuscriptMove(from: old, to: new) }
             sidebarRefreshToken = UUID()
             status = "Moved folder to \(KasterVault.relativePath(of: new, in: root) ?? new.lastPathComponent)" + (updated.isEmpty ? "." : "; updated links in \(updated.count) card\(updated.count == 1 ? "" : "s").")
         } catch {

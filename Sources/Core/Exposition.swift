@@ -222,3 +222,64 @@ final class Exposition: ObservableObject {
         return (cards, found.folders)
     }
 }
+
+/// The order of the manuscripts and folders in one of Exposition's folders, as you arranged
+/// them: a hidden ".kaster-order" file there, one name per line, so the manuscripts themselves
+/// stay plain text. Names it doesn't list (new ones) follow, by name; with no file, it's by name.
+/// A book made from a folder later reads its chapters in this order.
+enum ManuscriptOrder {
+    static let filename = ".kaster-order"
+
+    static func read(_ folder: URL) -> [String] {
+        guard let text = try? String(contentsOf: folder.appendingPathComponent(filename), encoding: .utf8) else { return [] }
+        return text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.isEmpty }
+    }
+
+    static func write(_ names: [String], in folder: URL) throws {
+        let text = names.joined(separator: "\n") + "\n"
+        try Data(text.utf8).write(to: folder.appendingPathComponent(filename), options: .atomic)
+    }
+
+    /// A file or folder renamed in place keeps its place in the order.
+    static func renamed(from old: URL, to new: URL) {
+        let folder = old.deletingLastPathComponent()
+        guard folder.standardizedFileURL.path == new.deletingLastPathComponent().standardizedFileURL.path else { return }
+        let saved = read(folder)
+        guard let index = saved.firstIndex(of: old.lastPathComponent) else { return }
+        var names = saved
+        names[index] = new.lastPathComponent
+        try? write(names, in: folder)
+    }
+
+    /// `names` in the saved order; the rest after them, by name.
+    static func arrange(_ names: [String], saved: [String]) -> [String] {
+        let present = Set(names)
+        var seen = Set<String>()
+        let listed = saved.filter { present.contains($0) && seen.insert($0).inserted }
+        let rest = names.filter { !seen.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return listed + rest
+    }
+
+    /// The order after moving `moved` just before `before` (nil = to the end).
+    static func moving(_ moved: [String], before: String?, in order: [String]) -> [String] {
+        let set = Set(moved)
+        var result = order.filter { !set.contains($0) }
+        let index = before.flatMap { b in set.contains(b) ? nil : result.firstIndex(of: b) } ?? result.count
+        result.insert(contentsOf: moved, at: index)
+        return result
+    }
+
+    /// The folders and manuscripts directly in `folder` (a path inside Exposition's, "" = the
+    /// top), folders first, each group in the saved order.
+    static func contents(of folder: String, folders: [String], manuscripts: [LibraryCard], base: URL) -> (folders: [String], manuscripts: [LibraryCard]) {
+        let prefix = folder.isEmpty ? "" : folder + "/"
+        let childFolders = folders.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).isEmpty && !$0.dropFirst(prefix.count).contains("/") }
+        let inside = Exposition.directory + "/" + prefix
+        let childCards = manuscripts.filter { $0.path.hasPrefix(inside) && !$0.path.dropFirst(inside.count).contains("/") }
+        let saved = read(folder.isEmpty ? base : base.appendingPathComponent(folder, isDirectory: true))
+        let folderOrder = arrange(childFolders.map { ($0 as NSString).lastPathComponent }, saved: saved)
+        let cardOrder = arrange(childCards.map(\.url.lastPathComponent), saved: saved)
+        let cardsByName = Dictionary(childCards.map { ($0.url.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
+        return (folderOrder.map { prefix + $0 }, cardOrder.compactMap { cardsByName[$0] })
+    }
+}

@@ -286,6 +286,7 @@ struct ContentView: View {
                         onNewCardIn: newCardHere, onNewFolderInFinder: makeFolderInFinder, onReorder: saveManualOrder,
                         onOpenFolderBoard: openFolderBoard, onOpenBoards: { openBoards($0) }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
                         onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() }, onFolderChange: { sidebarFolder = $0 },
+                        onRenameManuscript: renameManuscript, onTrashManuscriptItem: trashManuscriptItem,
                         showLibrary: showLibraryPane, showList: showNotesSidebar,
                     onTag: { urls, theme in setTheme(theme, on: urls) },
                     onSetColor: { urls, label in setColor(label, on: urls) })

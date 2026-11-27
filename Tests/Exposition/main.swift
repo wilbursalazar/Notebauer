@@ -77,3 +77,31 @@ precondition(book.flush() && book.file == movedChapter && !FileManager.default.f
 precondition(try! String(contentsOf: movedChapter) == "# Chapter 1\n\nIt begins again.")
 precondition(LibrarySnapshot.load(folder: vault)!.cards.map(\.path) == ["Evidence"])
 print("Manuscripts in Exposition's folders save there, reopen, follow moves and are listed with their folders.")
+
+// A folder's order: by name until arranged; arranged names first, new ones after; renames keep
+// their place; contents list folders first, then manuscripts, directly inside only.
+precondition(ManuscriptOrder.arrange(["b.md", "a.md", "c.md"], saved: []) == ["a.md", "b.md", "c.md"])
+precondition(ManuscriptOrder.arrange(["b.md", "a.md", "c.md", "d.md"], saved: ["c.md", "gone.md", "a.md"]) == ["c.md", "a.md", "b.md", "d.md"])
+precondition(ManuscriptOrder.moving(["c.md"], before: "a.md", in: ["a.md", "b.md", "c.md"]) == ["c.md", "a.md", "b.md"])
+precondition(ManuscriptOrder.moving(["a.md"], before: nil, in: ["a.md", "b.md", "c.md"]) == ["b.md", "c.md", "a.md"])
+precondition(ManuscriptOrder.moving(["a.md"], before: "a.md", in: ["a.md", "b.md"]) == ["b.md", "a.md"])
+let shelfRoot = vault.appendingPathComponent(Exposition.directory, isDirectory: true)
+let bookFolder = shelfRoot.appendingPathComponent("My Book", isDirectory: true)
+for name in ["Zeta.md", "Alpha.md"] { try Data("# \(name)".utf8).write(to: bookFolder.appendingPathComponent(name)) }
+var listing = Exposition.catalog(vault: vault)
+var inBook = ManuscriptOrder.contents(of: "My Book", folders: listing.folders, manuscripts: listing.cards, base: shelfRoot)
+precondition(inBook.folders == ["My Book/Part One", "My Book/Part Two"])
+precondition(inBook.manuscripts.map(\.title) == ["Alpha", "Zeta"])
+try ManuscriptOrder.write(["Zeta.md", "Part Two", "Alpha.md", "Part One"], in: bookFolder)
+precondition(Exposition.catalog(vault: vault).cards.count == listing.cards.count)   // the order file isn't a manuscript
+inBook = ManuscriptOrder.contents(of: "My Book", folders: listing.folders, manuscripts: listing.cards, base: shelfRoot)
+precondition(inBook.folders == ["My Book/Part Two", "My Book/Part One"] && inBook.manuscripts.map(\.title) == ["Zeta", "Alpha"])
+let renamedZeta = bookFolder.appendingPathComponent("Omega.md")
+try FileManager.default.moveItem(at: bookFolder.appendingPathComponent("Zeta.md"), to: renamedZeta)
+ManuscriptOrder.renamed(from: bookFolder.appendingPathComponent("Zeta.md"), to: renamedZeta)
+listing = Exposition.catalog(vault: vault)
+inBook = ManuscriptOrder.contents(of: "My Book", folders: listing.folders, manuscripts: listing.cards, base: shelfRoot)
+precondition(inBook.manuscripts.map(\.title) == ["Omega", "Alpha"])
+let top = ManuscriptOrder.contents(of: "", folders: listing.folders, manuscripts: listing.cards, base: shelfRoot)
+precondition(top.folders == ["My Book"] && !top.manuscripts.contains { $0.path.contains("My Book/") })
+print("Exposition folders keep the order you arrange, list folders first and keep renamed items in place.")

@@ -47,6 +47,10 @@ struct CardSidebar: View {
     @State private var folderCache = DerivedCache<[String]>()
     @State private var pdfCache = DerivedCache<(paths: [String], highlights: [String: Int])>()
     @State private var rowCache = DerivedCache<(ids: [String], cards: [String: LibraryCard])>()
+    /// Browsing Exposition: which way the list slides (deeper comes in from the right).
+    @State private var slideForward = true
+    /// Bumped when a folder's saved order is written.
+    @State private var orderVersion = 0
     @State private var tagsExpanded = false
     let currentURL: URL?
     let openURLs: [URL]
@@ -91,6 +95,9 @@ struct CardSidebar: View {
     var onAddPDF: (() -> Void)? = nil
     /// The folder shown in the card list (nil = not a folder), so ⌘N makes the card there.
     var onFolderChange: ((String?) -> Void)? = nil
+    /// Renames a manuscript's file; moves a manuscript or one of Exposition's folders to the Trash.
+    var onRenameManuscript: ((URL) -> Void)? = nil
+    var onTrashManuscriptItem: ((URL) -> Void)? = nil
     /// The list shown first (tests and snapshots).
     var initialSelection: SidebarSelection? = nil
     var showLibrary = true
@@ -160,7 +167,7 @@ struct CardSidebar: View {
         .frame(maxHeight: .infinity)
         .onAppear(perform: scan)
         .onChange(of: folder) { _ in selection = .all; selectedPaths = []; scan() }
-        .onChange(of: selection) { _ in onFolderChange?(selection == .manuscripts ? Exposition.directory : selectedFolderPath) }
+        .onChange(of: selection) { _ in onFolderChange?(currentFolderPath) }
         .onAppear { if let initialSelection { selection = initialSelection } }
         .onChange(of: selection) { _ in selectedPaths = [] }
         .onChange(of: refreshToken) { _ in scan() }
@@ -333,19 +340,8 @@ struct CardSidebar: View {
                                    symbol: selected ? "folder.fill" : "folder", children: children(of: path))
             }
         }
-        // Exposition's manuscripts, first: open one to write in Exposition. Its folders (a book's
-        // parts, say) sit inside it like any folder: drag manuscripts onto them to file them.
-        func manuscriptFolders(in parent: String) -> [LibraryNode] {
-            let prefix = parent.isEmpty ? "" : parent + "/"
-            return store.manuscriptFolders.filter { $0.hasPrefix(prefix) && !$0.dropFirst(prefix.count).contains("/") }.map { inside in
-                let path = Exposition.directory + "/" + inside
-                let selected = selection == .folder(path) && !searching
-                return LibraryNode(id: "folder:" + path, kind: .folder, title: (inside as NSString).lastPathComponent,
-                                   symbol: selected ? "folder.fill" : "folder", count: manuscripts(in: path).count, children: manuscriptFolders(in: inside))
-            }
-        }
-        let exposition = LibraryNode(id: "nav:manuscripts", kind: .nav, title: "Exposition", symbol: "doc.text", count: manuscriptCards.count,
-                                     children: manuscriptFolders(in: ""))
+        // Exposition's manuscripts, first: one row; its folders are browsed in the list beside.
+        let exposition = LibraryNode(id: "nav:manuscripts", kind: .nav, title: "Exposition", symbol: "doc.text", count: manuscriptCards.count)
         let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes, such as an Obsidian vault. Click here.")] : [exposition] + children(of: "")
         nodes.append(LibraryNode(id: "section:Folders", kind: .group, title: "Folders", children: folders))
         return nodes
@@ -360,7 +356,7 @@ struct CardSidebar: View {
         case .unprinted: return "nav:unprinted"
         case .pdfs: return "nav:pdfs"
         case .tags(let names): return names.first.map { "tag:" + $0 }
-        case .folder(let path): return "folder:" + path
+        case .folder(let path): return isManuscriptFolder(path) ? "nav:manuscripts" : "folder:" + path
         case .stack(let board, let pile): return "stack:\(board.uuidString):\(pile.uuidString)"
         case .manuscripts: return "nav:manuscripts"
         }
@@ -374,7 +370,8 @@ struct CardSidebar: View {
         case "nav:favorites": show(.favorites)
         case "nav:unprinted": show(.unprinted)
         case "nav:pdfs": show(.pdfs)
-        case "nav:manuscripts": show(.manuscripts)
+        case "nav:manuscripts":
+            if let place = manuscriptPlace, !place.isEmpty { browseManuscripts("") } else { show(.manuscripts) }
         case "action:search": startSearch()
         case "action:boards": onOpenBoards(nil)
         case "action:index": onOpenRegister?()
@@ -470,7 +467,15 @@ struct CardSidebar: View {
         }
         if id == "section:Tags", case .tags = selection { return [.item("Clear Tag Filter", "xmark.circle") { selection = .all }] }
         guard !folder.isEmpty else { return [] }
-        var entries: [MenuEntry] = [.item("New Folder…", "folder.badge.plus") { onNewFolder("") }]
+        var entries: [MenuEntry] = []
+        // Browsing Exposition: new things go in the folder shown there first.
+        if let place = manuscriptPlace {
+            let path = Self.vaultPath(ofManuscriptFolder: place)
+            let name = place.isEmpty ? "Exposition" : (place as NSString).lastPathComponent
+            entries += [.item("New Manuscript in \(name)", "square.and.pencil") { onNewCardIn(path) },
+                        .item("New Folder in \(name)…", "folder.badge.plus") { onNewFolder(path) }, .separator]
+        }
+        entries.append(.item(manuscriptPlace == nil ? "New Folder…" : "New Folder in Notes…", "folder.badge.plus") { onNewFolder("") })
         if let path = selectedFolderPath {
             entries.append(.item("New Folder Inside \((path as NSString).lastPathComponent)…", "folder.badge.plus") { onNewFolder(path) })
             entries.append(.item("Open \((path as NSString).lastPathComponent) as Board", "rectangle.grid.2x2") { onOpenFolderBoard(path) })
@@ -548,9 +553,17 @@ struct CardSidebar: View {
     /// Exposition's manuscripts (they open in Exposition).
     private var manuscriptCards: [LibraryCard] { store.manuscripts }
 
-    /// The manuscripts in one of Exposition's folders (and the folders inside it).
-    private func manuscripts(in path: String) -> [LibraryCard] {
-        store.manuscripts.filter { $0.path.hasPrefix(path + "/") }
+    /// The file URLs of dropped items, in order, on the main thread.
+    static func fileURLs(_ providers: [NSItemProvider], _ done: @escaping ([URL]) -> Void) {
+        var urls = [URL?](repeating: nil, count: providers.count)
+        let group = DispatchGroup()
+        for (index, provider) in providers.enumerated() {
+            group.enter()
+            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
+                DispatchQueue.main.async { urls[index] = object as? URL; group.leave() }
+            }
+        }
+        group.notify(queue: .main) { done(urls.compactMap { $0 }) }
     }
 
     /// "Workspaces" holding nothing but Exposition's folder (shown as Exposition) isn't listed.
@@ -559,6 +572,156 @@ struct CardSidebar: View {
     }
 
     private func isManuscriptFolder(_ path: String) -> Bool { path == Exposition.directory || path.hasPrefix(Exposition.directory + "/") }
+
+    /// Where you are in Exposition: nil when not browsing it, "" at its top, "My Book/Part One" inside.
+    private var manuscriptPlace: String? {
+        guard !searching else { return nil }
+        switch selection {
+        case .manuscripts: return ""
+        case .folder(let path) where isManuscriptFolder(path): return path == Exposition.directory ? "" : String(path.dropFirst(Exposition.directory.count + 1))
+        default: return nil
+        }
+    }
+
+    static func vaultPath(ofManuscriptFolder place: String) -> String { place.isEmpty ? Exposition.directory : Exposition.directory + "/" + place }
+
+    /// The folder new cards and folders go in: the one shown (Exposition's, when browsing it).
+    private var currentFolderPath: String? {
+        if let place = manuscriptPlace { return Self.vaultPath(ofManuscriptFolder: place) }
+        return selectedFolderPath
+    }
+
+    /// What's directly in the Exposition folder shown: its folders, then its manuscripts, as arranged.
+    private func manuscriptContents(_ place: String) -> (folders: [String], manuscripts: [LibraryCard]) {
+        guard let base = folderURL(Exposition.directory) else { return ([], []) }
+        return ManuscriptOrder.contents(of: place, folders: store.manuscriptFolders, manuscripts: store.manuscripts, base: base)
+    }
+
+    /// Goes to a folder in Exposition ("" = its top), sliding deeper in from the right.
+    private func browseManuscripts(_ place: String) {
+        let current = manuscriptPlace ?? ""
+        slideForward = place.count >= current.count && place != current || manuscriptPlace == nil
+        let target: SidebarSelection = place.isEmpty ? .manuscripts : .folder(Self.vaultPath(ofManuscriptFolder: place))
+        // The new direction is drawn first, so the outgoing list leaves the right way.
+        DispatchQueue.main.async { withAnimation(KasterMotion.pane) { selection = target; searching = false } }
+    }
+
+    private func browseUp() {
+        guard let place = manuscriptPlace, !place.isEmpty else { return }
+        let parent = (place as NSString).deletingLastPathComponent
+        browseManuscripts(parent)
+    }
+
+    /// The back path above the list: ‹ Exposition / My Book / Part One. Each part is a place to
+    /// go back to, and a place to drop manuscripts.
+    @ViewBuilder private var manuscriptPath: some View {
+        if let place = manuscriptPlace, !place.isEmpty {
+            let parts = place.split(separator: "/").map(String.init)
+            HStack(spacing: 3) {
+                Button(action: browseUp) { Image(systemName: "chevron.left").font(.system(size: 11 * scale, weight: .semibold)) }
+                    .buttonStyle(.borderless).help("Back to the folder above (⌘↑, or swipe right with two fingers)")
+                crumb("Exposition", place: "")
+                ForEach(parts.indices, id: \.self) { i in
+                    Image(systemName: "chevron.compact.right").font(.system(size: 9 * scale)).foregroundStyle(.tertiary)
+                    crumb(parts[i], place: parts[...i].joined(separator: "/"), last: i == parts.count - 1)
+                }
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 12 * scale).padding(.vertical, 6 * scale)
+            .transition(.opacity)
+        }
+    }
+
+    private func crumb(_ title: String, place: String, last: Bool = false) -> some View {
+        Button { if !last { browseManuscripts(place) } } label: {
+            Text(title).font(.system(size: 11.5 * scale, weight: last ? .semibold : .regular))
+                .foregroundStyle(last ? .primary : .secondary).truncationMode(.middle)
+        }
+        .buttonStyle(.plain)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            guard let destination = folderURL(Self.vaultPath(ofManuscriptFolder: place)) else { return false }
+            Self.fileURLs(providers) { urls in moveIntoManuscriptFolder(urls, destination) }
+            return true
+        }
+        .help(last ? title : "Go back to \(title); drop manuscripts here to move them")
+    }
+
+    private func moveIntoManuscriptFolder(_ urls: [URL], _ destination: URL) {
+        guard !folder.isEmpty else { return }
+        let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        for url in urls where VaultImport.isInside(url, root) && url.deletingLastPathComponent().standardizedFileURL.path != destination.standardizedFileURL.path {
+            onMove(url, destination)
+        }
+        let outside = urls.filter { !VaultImport.isInside($0, root) }
+        if !outside.isEmpty { onImport(outside, destination) }
+        store.refreshManuscripts()
+    }
+
+    /// A drop in the Exposition list: onto a folder row moves things into it; between rows
+    /// places them there (moving them into this folder first, if they're elsewhere).
+    private func dropInManuscripts(_ urls: [URL], target: String?, place: String) -> Bool {
+        guard let here = folderURL(Self.vaultPath(ofManuscriptFolder: place)) else { return false }
+        if let target, target.hasPrefix("into:mfolder:") {
+            guard let destination = folderURL(String(target.dropFirst("into:mfolder:".count))) else { return false }
+            moveIntoManuscriptFolder(urls, destination)
+            return true
+        }
+        moveIntoManuscriptFolder(urls, here)
+        let contents = manuscriptContents(place)
+        let shown = contents.folders.map { ($0 as NSString).lastPathComponent } + contents.manuscripts.map(\.url.lastPathComponent)
+        let names = urls.map(\.lastPathComponent)
+        let before: String? = target.flatMap { id in
+            if id.hasPrefix("mfolder:") { return (id as NSString).lastPathComponent }
+            return listRows.cards[id]?.url.lastPathComponent
+        }
+        let order = ManuscriptOrder.moving(names, before: before, in: shown + names.filter { !shown.contains($0) })
+        do { try ManuscriptOrder.write(order, in: here) } catch { store.message = "Couldn't save the order: \(error.localizedDescription)" }
+        orderVersion += 1
+        store.refreshManuscripts()
+        return true
+    }
+
+    private func manuscriptFolderMenu(_ path: String) -> [MenuEntry] {
+        let name = (path as NSString).lastPathComponent
+        let place = String(path.dropFirst(Exposition.directory.count + 1))
+        var entries: [MenuEntry] = [
+            .item("Open", "folder") { browseManuscripts(place) },
+            .separator,
+            .item("New Manuscript in \(name)", "square.and.pencil") { onNewCardIn(path) },
+            .item("New Folder Inside \(name)…", "folder.badge.plus") { onNewFolder(path) },
+            .item("Rename Folder…", "pencil") { onRenameFolder(path) },
+            .item("Show in Finder", "folder") { if let url = folderURL(path) { NSWorkspace.shared.activateFileViewerSelecting([url]) } },
+        ]
+        if let onTrashManuscriptItem, let url = folderURL(path) {
+            entries += [.separator, .item("Move to Trash", "trash") { onTrashManuscriptItem(url) }]
+        }
+        return entries
+    }
+
+    private func manuscriptMenu(_ card: LibraryCard) -> [MenuEntry] {
+        let inFolder = (card.path as NSString).deletingLastPathComponent
+        var moves: [MenuEntry] = [.item("Exposition (top)", nil, enabled: inFolder != Exposition.directory) {
+            if let url = folderURL(Exposition.directory) { moveIntoManuscriptFolder([card.url], url) }
+        }]
+        moves += store.manuscriptFolders.map { inside in
+            let path = Exposition.directory + "/" + inside
+            return .item(inside, nil, enabled: inFolder != path) { if let url = folderURL(path) { moveIntoManuscriptFolder([card.url], url) } }
+        }
+        var entries: [MenuEntry] = [
+            .item("Open", "doc.text") { open(card) },
+            .submenu("Move to", "folder", moves),
+            .separator,
+            .item("New Manuscript Here", "square.and.pencil") { onNewCardIn(inFolder) },
+            .item("New Folder Here…", "folder.badge.plus") { onNewFolder(inFolder) },
+            .separator,
+            .item("Print", "printer") { onPrint([card.url], "") },
+            .item("Show in Finder", "folder") { onReveal(card.url) },
+        ]
+        if let onRenameManuscript { entries.append(.item("Rename…", "pencil") { onRenameManuscript(card.url) }) }
+        if let onTrashManuscriptItem { entries += [.separator, .item("Move to Trash", "trash") { onTrashManuscriptItem(card.url) }] }
+        return entries
+    }
 
     private var unprintedCards: [LibraryCard] {
         store.snapshot.cards.filter { (store.modified[$0.path] ?? .distantPast) > lastPrint }
@@ -573,7 +736,7 @@ struct CardSidebar: View {
     }
 
     private var listedCards: [LibraryCard] {
-        let key = "\(store.generation)|\(store.manuscripts.map(\.path).joined(separator: "|").hashValue)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(stackVersion)"
+        let key = "\(store.generation)|\(manuscriptsKey)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(stackVersion)"
         return listCache.value(for: key) { computeListedCards() }
     }
 
@@ -589,8 +752,9 @@ struct CardSidebar: View {
             case .unprinted: base = unprintedCards
             case .pdfs: return []
             case .tags(let names): base = store.index.cards(taggedWithAll: names)
-            case .folder(let path): base = isManuscriptFolder(path) ? manuscripts(in: path) : store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
-            case .manuscripts: base = manuscriptCards
+            case .folder(let path) where isManuscriptFolder(path): return manuscriptContents(manuscriptPlace ?? "").manuscripts
+            case .folder(let path): base = store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
+            case .manuscripts: return manuscriptContents("").manuscripts
             case .stack(let board, let pile):
                 // A stack is its order: shown as stacked, whatever the sort.
                 guard let found = stackBoards.first(where: { $0.id == board }) else { return [] }
@@ -635,7 +799,10 @@ struct CardSidebar: View {
                 Text(listTitle).font(.system(size: 13 * scale, weight: .semibold)).lineLimit(1)
                     .foregroundColor(AppearancePreference.foreground(for: appearance))
                 Spacer(minLength: 0)
-                Button(action: onNew) { Image(systemName: "plus") }.help("New Card")
+                Button(action: onNew) { Image(systemName: "plus") }.help(manuscriptPlace != nil ? "New Manuscript here (⌘N)" : "New Card")
+                // ⇧⌘N: a new folder in the folder shown.
+                Button { onNewFolder(currentFolderPath ?? "") } label: { EmptyView() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift]).frame(width: 0).opacity(0).accessibilityHidden(true)
                 Button { onPrint(listedCards.map(\.url), "from \(listTitle)") } label: { Image(systemName: "printer") }
                     .help("Print every card in this list").disabled(listedCards.isEmpty)
                 Menu {
@@ -681,11 +848,23 @@ struct CardSidebar: View {
             }
             // The list itself is native (AppKit), as in Bear: smooth scrolling and selection with
             // thousands of cards.
+            manuscriptPath
             let rows = listRows
+            let browsing = manuscriptPlace
+            ZStack {
             NativeNoteList(ids: rows.ids, version: listVersion, row: { rowModel(rows.ids[$0]) },
                            currentID: currentURL == nil ? "draft" : currentPath, printSelection: selectedPaths, scale: scale,
                            onActivate: activateRow, onPrintSelection: { selectedPaths = $0 },
-                           menu: menuEntries, onDrop: dropOnList)
+                           menu: menuEntries, onDrop: dropOnList,
+                           dropsInto: { $0.hasPrefix("mfolder:") },
+                           onBack: browsing.map { $0.isEmpty ? nil : browseUp } ?? nil)
+                // Each Exposition folder is its own list, sliding in from the side you went.
+                .id(browsing.map { "manuscripts:" + $0 } ?? "cards")
+                .transition(browsing == nil ? .identity : .asymmetric(
+                    insertion: .move(edge: slideForward ? .trailing : .leading).combined(with: .opacity),
+                    removal: .move(edge: slideForward ? .leading : .trailing).combined(with: .opacity)))
+            }
+            .clipped()
                 .overlay {
                     if rows.ids.isEmpty && !store.loading && !folder.isEmpty {
                         Text(emptyMessage).font(.system(size: 11 * scale)).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -730,10 +909,12 @@ struct CardSidebar: View {
 
     /// The list's row identities (cards, then PDFs), and a lookup for the cards.
     private var listRows: (ids: [String], cards: [String: LibraryCard]) {
-        let key = "\(store.generation)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(currentURL == nil)|\(folder)|\(stackVersion)"
+        let key = "\(store.generation)|\(manuscriptsKey)|\(selection)|\(sort)|\(searching)|\(searchVersion)|\(recents)|\(favorites)|\(lastPrint.timeIntervalSince1970)|\(currentURL == nil)|\(folder)|\(stackVersion)"
         return rowCache.value(for: key) {
             let cards = listedCards
-            var ids: [String] = currentURL == nil ? ["draft"] : []
+            var ids: [String] = currentURL == nil && manuscriptPlace == nil ? ["draft"] : []
+            // In Exposition: its folders first, to open like folders in Finder.
+            if let place = manuscriptPlace { ids += manuscriptContents(place).folders.map { "mfolder:" + Self.vaultPath(ofManuscriptFolder: $0) } }
             ids += cards.map(\.path)
             let pdfs = listedPDFs
             if !pdfs.isEmpty {
@@ -746,6 +927,11 @@ struct CardSidebar: View {
 
     /// Changes when something shown in a row may have changed (the open card's title as you type,
     /// favourites, dates), so only rows on screen are drawn again.
+    /// Changes when Exposition's manuscripts, folders or saved order change.
+    private var manuscriptsKey: String {
+        "\(store.manuscripts.map(\.path).joined(separator: "|").hashValue)|\(store.manuscriptFolders.joined(separator: "|").hashValue)|\(orderVersion)"
+    }
+
     private var listVersion: String {
         "\(store.generation)|\(draftTitle)|\(draftID ?? "")|\(favorites)|\(currentPath ?? "-")|\(appearance)|\(scale)"
     }
@@ -755,6 +941,15 @@ struct CardSidebar: View {
             return NoteRow(kind: .draft, title: draftTitle, preview: "", meta: draftID.map { "\($0) · Draft" } ?? "Unsaved draft", symbol: "square.and.pencil")
         }
         if id.hasPrefix("header:") { return NoteRow(kind: .header, title: String(id.dropFirst(7))) }
+        if id.hasPrefix("mfolder:") {
+            let path = String(id.dropFirst(8))
+            let place = String(path.dropFirst(Exposition.directory.count + 1))
+            let inside = manuscriptContents(place)
+            let count = inside.manuscripts.count, folders = inside.folders.count
+            let meta = [count > 0 || folders == 0 ? "\(count) manuscript\(count == 1 ? "" : "s")" : nil, folders > 0 ? "\(folders) folder\(folders == 1 ? "" : "s")" : nil]
+                .compactMap { $0 }.joined(separator: " · ")
+            return NoteRow(kind: .folder, title: (path as NSString).lastPathComponent, meta: meta, symbol: "folder", url: folderURL(path))
+        }
         if id.hasPrefix("pdf:") {
             let path = String(id.dropFirst(4))
             let url = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(path)
@@ -772,7 +967,9 @@ struct CardSidebar: View {
     }
 
     private func activateRow(_ id: String) {
-        if id.hasPrefix("pdf:") {
+        if id.hasPrefix("mfolder:") {
+            browseManuscripts(String(id.dropFirst(8 + Exposition.directory.count + 1)))
+        } else if id.hasPrefix("pdf:") {
             onOpenPDF?(URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(String(id.dropFirst(4))))
         } else if let card = listRows.cards[id] {
             open(card)
@@ -783,6 +980,8 @@ struct CardSidebar: View {
     /// Finder land in that card's folder; at the end of the list, files go into the folder shown.
     private func dropOnList(_ urls: [URL], target: String?) -> Bool {
         guard !folder.isEmpty else { return false }
+        if let place = manuscriptPlace { return dropInManuscripts(urls, target: target, place: place) }
+        let target = target.map { $0.hasPrefix("into:") ? String($0.dropFirst(5)) : $0 }
         let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
         // A folder from Finder becomes a folder of its own at the top of Folders, contents and all
         // (drop it on a folder row to put it inside that folder instead).
@@ -808,7 +1007,13 @@ struct CardSidebar: View {
 
     /// The right-click menu for a row (or the list's empty space).
     private func menuEntries(_ id: String?) -> [MenuEntry] {
-        let here = selectedFolderPath ?? ""
+        let here = currentFolderPath ?? ""
+        if let id, id.hasPrefix("mfolder:") { return manuscriptFolderMenu(String(id.dropFirst(8))) }
+        if let id, manuscriptPlace != nil, let card = listRows.cards[id] { return manuscriptMenu(card) }
+        if id == nil, manuscriptPlace != nil {
+            return [.item("New Manuscript Here", "square.and.pencil") { onNewCardIn(here) },
+                    .item("New Folder Here…", "folder.badge.plus") { onNewFolder(here) }]
+        }
         guard let id, id != "draft", !id.hasPrefix("header:") else {
             return [.item("New Card Here", "square.and.pencil") { onNewCardIn(here) },
                     .item("New Folder Here", "folder.badge.plus") { onNewFolder(here) }]

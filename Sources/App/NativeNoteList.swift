@@ -5,7 +5,7 @@ import AppKit
 
 /// One row of the card list. Built only for rows on screen.
 struct NoteRow {
-    enum Kind { case draft, card, header, pdf }
+    enum Kind { case draft, card, header, pdf, folder }
     let kind: Kind
     var title: String
     var preview: String = ""
@@ -121,6 +121,10 @@ struct NativeNoteList: NSViewRepresentable {
     let onPrintSelection: (Set<String>) -> Void
     let menu: (String?) -> [MenuEntry]
     let onDrop: ([URL], String?) -> Bool
+    /// Rows that take a drop onto them (folders); the drop target then arrives as "into:" + id.
+    var dropsInto: (String) -> Bool = { _ in false }
+    /// Back to the folder above (⌘↑ or a two-finger swipe right), when there is one.
+    var onBack: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -178,6 +182,7 @@ struct NativeNoteList: NSViewRepresentable {
         func apply(_ next: NativeNoteList, force: Bool) {
             parent = next
             guard let table else { return }
+            (table as? NoteTableView)?.onBack = next.onBack
             let height = (next.scale * 90).rounded()
             if table.rowHeight != height { table.rowHeight = height }
             // Rows take the theme's text colour when drawn: a new theme redraws them.
@@ -256,7 +261,7 @@ struct NativeNoteList: NSViewRepresentable {
             let id = ids[row]
             if id.hasPrefix("header:") { return (parent.scale * 30).rounded() }
             // Books, PDFs and the unsaved draft have no preview: a compact row.
-            if id.hasPrefix("pdf:") || id == "draft" { return (parent.scale * 52).rounded() }
+            if id.hasPrefix("pdf:") || id.hasPrefix("mfolder:") || id == "draft" { return (parent.scale * 52).rounded() }
             return tableView.rowHeight
         }
 
@@ -297,7 +302,10 @@ struct NativeNoteList: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                        proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
             guard info.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) else { return [] }
-            // Dropping on a card places the dragged card just before it.
+            // Onto a folder: into it. Dropping on a card places the dragged card just before it.
+            if dropOperation == .on, row < ids.count, parent.dropsInto(ids[row]) {
+                return info.draggingSource as? NSTableView === tableView ? .move : .copy
+            }
             if dropOperation == .on { tableView.setDropRow(row, dropOperation: .above) }
             return info.draggingSource as? NSTableView === tableView ? .move : .copy
         }
@@ -307,6 +315,7 @@ struct NativeNoteList: NSViewRepresentable {
             let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             guard !urls.isEmpty else { return false }
             let target = row < ids.count ? ids[row] : nil
+            if dropOperation == .on, let target, parent.dropsInto(target) { return parent.onDrop(urls, "into:" + target) }
             return parent.onDrop(urls, target)
         }
     }
@@ -315,6 +324,26 @@ struct NativeNoteList: NSViewRepresentable {
 /// The table: no type-select beeps, and Return opens the selected card's text.
 final class NoteTableView: NSTableView {
     override func drawGrid(inClipRect clipRect: NSRect) {}
+
+    /// Back to the folder above, as in Finder: ⌘↑, or two fingers swiping right.
+    var onBack: (() -> Void)?
+    private var swipe: CGFloat = 0
+    private var swiped = false
+    override func keyDown(with event: NSEvent) {
+        if let onBack, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.keyCode == 126 { onBack(); return }
+        super.keyDown(with: event)
+    }
+    override func scrollWheel(with event: NSEvent) {
+        guard let onBack, event.hasPreciseScrollingDeltas else { super.scrollWheel(with: event); return }
+        if event.phase == .began { swipe = 0; swiped = false }
+        // Mostly sideways: the fingers' own direction (natural scrolling flips the deltas).
+        if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 2 {
+            swipe += event.isDirectionInvertedFromDevice ? event.scrollingDeltaX : -event.scrollingDeltaX
+            if !swiped, swipe > 60 { swiped = true; onBack() }
+            return
+        }
+        super.scrollWheel(with: event)
+    }
 }
 
 /// A row: a soft, rounded selection in the accent colour, and a faint hairline between cards.
@@ -360,12 +389,14 @@ final class NoteRowCell: NSTableCellView {
     private let meta = NSTextField(labelWithString: "")
     private let symbol = NSImageView()
     private let star = NSImageView()
+    /// A folder's › (it opens like a folder in Finder).
+    private let chevron = NSImageView()
     /// The colour label: a thin bar along the top of the card.
     private let label = NSView()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        for view in [title, preview, meta, symbol, star, label] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false; addSubview(view) }
+        for view in [title, preview, meta, symbol, star, label, chevron] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false; addSubview(view) }
         label.wantsLayer = true
         label.layer?.cornerRadius = 1.5
         label.isHidden = true
@@ -405,7 +436,12 @@ final class NoteRowCell: NSTableCellView {
             meta.leadingAnchor.constraint(equalTo: symbol.trailingAnchor, constant: 4),
             meta.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
             meta.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -9),
+            chevron.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            chevron.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Opens")
+        chevron.contentTintColor = .tertiaryLabelColor
+        chevron.isHidden = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -431,6 +467,7 @@ final class NoteRowCell: NSTableCellView {
         meta.textColor = .tertiaryLabelColor
         meta.stringValue = row.meta
         star.isHidden = !row.favorite
+        chevron.isHidden = row.kind != .folder
         if let name = row.symbol {
             symbol.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: 9 * scale, weight: .semibold))
