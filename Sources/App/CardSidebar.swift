@@ -304,20 +304,10 @@ struct CardSidebar: View {
         return library
     }
 
-    /// Folders (with the stacks that live in them), then tags: the top of the card list pane.
+    /// Folders, with the stacks that live in them: the top of the card list pane.
     private var libraryNodes: [LibraryNode] {
         var nodes: [LibraryNode] = []
-        var tagNodes: [LibraryNode] = []
-        let tags = store.index.tags
-        if !tags.isEmpty {
-            let chosen: [String] = { if case .tags(let names) = selection { return names } else { return [] } }()
-            var rows = tags.prefix(tagsExpanded ? tags.count : 12).map { tag in
-                LibraryNode(id: "tag:" + tag.name, kind: .tag, title: tag.name, symbol: "number", count: tag.count,
-                            chosen: chosen.contains { $0.caseInsensitiveCompare(tag.name) == .orderedSame })
-            }
-            if tags.count > 12 { rows.append(LibraryNode(id: "action:moreTags", kind: .action, title: tagsExpanded ? "Show Fewer" : "Show All \(tags.count) Tags", symbol: "ellipsis")) }
-            tagNodes.append(LibraryNode(id: "section:Tags", kind: .group, title: "Tags", children: rows))
-        }
+        // Tags aren't listed: search for them (#heresy).
         // Folders: the vault's folder tree.
         let stacksByFolder = BoardStacks.byFolder(stackBoards)
         func children(of parent: String) -> [LibraryNode] {
@@ -335,7 +325,7 @@ struct CardSidebar: View {
         }
         let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes, such as an Obsidian vault. Click here.")] : children(of: "")
         nodes.append(LibraryNode(id: "section:Folders", kind: .group, title: "Folders", children: folders))
-        return nodes + tagNodes
+        return nodes
     }
 
     private var selectedLibraryID: String? {
@@ -585,7 +575,12 @@ struct CardSidebar: View {
                 guard searching else { return }
                 if !query.isEmpty { do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return } }
                 let index = store.index, text = query
-                let found = await Task.detached(priority: .userInitiated) { index.search(text) }.value
+                // "#heresy" (or "#heresy #quote"): exactly the cards with those tags.
+                let words = text.split(separator: " ").map(String.init)
+                let tagSearch = !words.isEmpty && words.allSatisfy { $0.count > 1 && $0.hasPrefix("#") }
+                let found = await Task.detached(priority: .userInitiated) {
+                    tagSearch ? index.cards(taggedWithAll: words.map { String($0.dropFirst()) }) : index.search(text)
+                }.value
                 guard !Task.isCancelled else { return }
                 searchResults = found
                 searchVersion &+= 1
@@ -618,7 +613,7 @@ struct CardSidebar: View {
             }
             if searching {
                 HStack(spacing: 6) {
-                    TextField("Search titles, IDs, and text", text: $query)
+                    TextField("Search titles, IDs, text, or #tags", text: $query)
                         .textFieldStyle(.roundedBorder).focused($searchFocused)
                         .onExitCommand { endSearch() }
                     Button { endSearch() } label: { Image(systemName: "xmark.circle.fill") }
