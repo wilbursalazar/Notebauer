@@ -76,7 +76,7 @@ struct BoardView: View {
                         Label(folder, systemImage: "folder").lineLimit(1).help("Cards in this folder and its subfolders appear automatically")
                     } else { Button("Add / Remove…") { adding = true }.popover(isPresented: $adding) { cardPicker } }
                     Spacer(minLength: 0)
-                    Button { images.refreshNow() } label: {
+                    Button { removeMissingCards(); images.refreshNow() } label: {
                         Label(images.stale.isEmpty ? "Refresh" : "Refresh (\(images.stale.count))", systemImage: "arrow.clockwise")
                     }
                     .keyboardShortcut("r", modifiers: .command)
@@ -591,6 +591,16 @@ struct BoardView: View {
         if added > 0 { parts.append("added \(added) card\(added == 1 ? "" : "s")") }
         notice = parts.joined(separator: "; ") + "."
         return true
+    }
+
+    /// Refresh also clears away cards that no longer exist (deleted or moved out of the vault).
+    private func removeMissingCards() {
+        guard !library.loading, let b = board else { return }
+        let missing = Set(b.pins.filter { $0.card(in: library.index) == nil }.map(\.id))
+        guard !missing.isEmpty else { return }
+        if update({ $0.pins.removeAll { missing.contains($0.id) } }) {
+            notice = "Removed \(missing.count) card\(missing.count == 1 ? "" : "s") that no longer exist\(missing.count == 1 ? "s" : "")."
+        }
     }
 
     @discardableResult private func update(_ change: (inout NamedBoard) -> Void) -> Bool {

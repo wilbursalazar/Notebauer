@@ -70,6 +70,7 @@ MainActor.assumeIsolated {
         fatalError("stack under its folder: \(ids)")
     }
     precondition(research < stackRow && stackRow < sub, "the stack sits under Research, above its subfolders: \(ids)")
+    precondition(ids.firstIndex(of: "nav:manuscripts").map { $0 < research } == true, "Exposition is first in Folders: \(ids)")
     // The card list: the stack's cards in its order.
     guard let table = all(NSTableView.self, in: host).first(where: { !($0 is NSOutlineView) }) else { fatalError("no card list") }
     var titles: [String] = []

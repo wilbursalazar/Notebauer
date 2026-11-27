@@ -307,7 +307,6 @@ struct CardSidebar: View {
             LibraryNode(id: "nav:unprinted", kind: .nav, title: "Unprinted", symbol: "printer", count: unprintedCards.count),
         ]
         if onOpenPDF != nil { library.append(LibraryNode(id: "nav:pdfs", kind: .nav, title: "Media", symbol: "books.vertical", count: vaultPDFs.paths.count)) }
-        library.append(LibraryNode(id: "nav:manuscripts", kind: .nav, title: "Manuscripts", symbol: "doc.text", count: manuscriptCards.count))
         library.append(LibraryNode(id: "action:search", kind: .action, title: "Search", symbol: "magnifyingglass", detail: "⌥⌘F"))
         library.append(LibraryNode(id: "action:boards", kind: .action, title: "Boards", symbol: "rectangle.grid.2x2"))
         if onOpenRegister != nil { library.append(LibraryNode(id: "action:index", kind: .action, title: "Index", symbol: "character.book.closed")) }
@@ -334,7 +333,9 @@ struct CardSidebar: View {
                                    symbol: selected ? "folder.fill" : "folder", children: children(of: path))
             }
         }
-        let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes, such as an Obsidian vault. Click here.")] : children(of: "")
+        // Exposition's manuscripts, first: open one to write in Exposition.
+        let exposition = LibraryNode(id: "nav:manuscripts", kind: .nav, title: "Exposition", symbol: "doc.text", count: manuscriptCards.count)
+        let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes, such as an Obsidian vault. Click here.")] : [exposition] + children(of: "")
         nodes.append(LibraryNode(id: "section:Folders", kind: .group, title: "Folders", children: folders))
         return nodes
     }
@@ -531,7 +532,7 @@ struct CardSidebar: View {
         case .tags(let names): return names.map { "#" + $0 }.joined(separator: " ")
         case .folder(let path): return (path as NSString).lastPathComponent
         case .stack(let board, let pile): return stackTitle(board: board, pile: pile)
-        case .manuscripts: return "Manuscripts"
+        case .manuscripts: return "Exposition"
         }
     }
 
