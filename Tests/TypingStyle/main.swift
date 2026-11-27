@@ -124,6 +124,35 @@ MainActor.assumeIsolated {
     nextLine.updateMarkerVisibility()
     precondition((nextLine.textStorage!.attribute(.font, at: 8, effectiveRange: nil) as! NSFont).pointSize > 4, "shown on its own line")
 
+    // Keyboard formatting: ⌘B wraps the selection and takes it off again; with nothing selected,
+    // the marks go in with the cursor between. ⌘2 makes a heading, ⌥⌘0 body text. ⌘K a web link.
+    do {
+        let view = makeView("Some words here.\n")
+        view.setSelectedRange(NSRange(location: 5, length: 5))
+        view.applyShortcut(.bold)
+        precondition(view.string == "Some **words** here.\n" && view.selectedRange() == NSRange(location: 7, length: 5), view.string)
+        view.applyShortcut(.bold)
+        precondition(view.string == "Some words here.\n", "bold again takes it off: \(view.string)")
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        view.applyShortcut(.italic)
+        precondition(view.string == "**Some words here.\n" && view.selectedRange().location == 1, "empty italic marks (*|*), cursor between: \(view.string)")
+        view.string = "A line\n"
+        view.setSelectedRange(NSRange(location: 3, length: 0))
+        view.setHeading(2)
+        precondition(view.string == "## A line\n", view.string)
+        view.setHeading(0)
+        precondition(view.string == "A line\n", view.string)
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString("https://example.org/page", forType: .string)
+        view.setSelectedRange(NSRange(location: 2, length: 4))
+        view.insertWebLink()
+        precondition(view.string == "A [line](https://example.org/page)\n", "a copied address fills in: \(view.string)")
+        NSPasteboard.general.clearContents()
+        view.string = "x"
+        view.setSelectedRange(NSRange(location: 1, length: 0))
+        view.insertWebLink()
+        precondition(view.string == "x[]()" && view.selectedRange().location == 2, "nothing selected: [](), cursor in the text: \(view.string)")
+    }
+
     // Typewriter mode: the cursor's line is brought to the middle of the editor.
     let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 500, height: 300))
     let typed = makeView(String(repeating: "A line of writing in the card.\n", count: 80))

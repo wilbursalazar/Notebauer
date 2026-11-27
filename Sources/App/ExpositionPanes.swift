@@ -23,6 +23,9 @@ final class ExpositionStacks: ObservableObject {
     private var manuscriptPath: String?
     private var title = ""
     private var sections: [ManuscriptSection] = []
+    /// The library, for keeping linked folders' stacks in step.
+    var libraryCards: [LibraryCard] = []
+    var libraryIndex: LibraryIndex?
 
     /// Finds (or makes) the manuscript's board and its piles for these sections.
     func sync(root: URL, manuscript: URL?, title: String, sections: [ManuscriptSection]) {
@@ -131,6 +134,27 @@ final class ExpositionStacks: ObservableObject {
     /// Reads the boards again (another window or the Board may have changed them).
     func reload() { mutate { _ in } }
 
+    /// Links a folder to a section's stack (its cards join and stay in step with it).
+    func link(folder: String, to ref: StackRef) {
+        guard let index = libraryIndex else { return }
+        mutate { boards in
+            guard let i = boards.firstIndex(where: { $0.id == ref.board }) else { return }
+            ManuscriptBoards.link(folder: folder, to: ref.stack, in: &boards[i], cards: self.libraryCards, index: index)
+        }
+    }
+
+    func unlink(folder: String, from ref: StackRef) {
+        mutate { boards in
+            guard let i = boards.firstIndex(where: { $0.id == ref.board }) else { return }
+            ManuscriptBoards.unlink(folder: folder, from: ref.stack, in: &boards[i])
+        }
+    }
+
+    /// The folders linked to a stack.
+    func folders(of ref: StackRef) -> [String] {
+        boards.first { $0.id == ref.board }?.piles.first { $0.id == ref.stack }?.folders ?? []
+    }
+
     func detach(_ path: String, from key: String) {
         guard let pile = piles[key] else { return }
         mutate { boards in
@@ -150,6 +174,10 @@ final class ExpositionStacks: ObservableObject {
                 var boards = previous
                 let synced = ManuscriptBoards.sync(&boards, manuscript: manuscriptPath, title: title, sections: sections)
                 change(&boards)
+                // Linked folders: new cards join, cards that left go.
+                if let index = libraryIndex, let i = boards.firstIndex(where: { $0.id == synced.board }) {
+                    ManuscriptBoards.syncLinkedFolders(&boards[i], cards: libraryCards, index: index)
+                }
                 if boards != previous { try BoardFiles.save(boards, replacing: previous, at: url) }
                 self.boards = boards
                 board = boards.first { $0.id == synced.board }
@@ -443,13 +471,18 @@ struct ManuscriptStackList: View {
         var section: ManuscriptSection? = nil
         /// The folder a folder's stack lives in.
         var folder: String? = nil
+        /// Folders linked to this stack (their cards stay in step).
+        var folders: [String] = []
     }
+    /// Scroll to a section's stack (a new token each click).
+    struct ScrollRequest: Equatable { let key: String; let token: Int }
     let groups: [Group]
     let current: String?
     let follow: Bool
     /// The stack of the section you're writing in (drops on empty space go there).
     var currentRef: StackRef? = nil
     @Binding var collapsed: Set<String>
+    var scrollRequest: ScrollRequest? = nil
     let jump: (ManuscriptSection) -> Void
     /// Shows a folder's stack by itself.
     var showStack: (StackRef) -> Void = { _ in }
@@ -457,6 +490,8 @@ struct ManuscriptStackList: View {
     let insert: (LibraryCard) -> Void
     let cite: (LibraryCard) -> Void
     let remove: (LibraryCard, StackRef) -> Void
+    /// Unlinks a folder from a stack.
+    var unlink: (String, StackRef) -> Void = { _, _ in }
     /// The + picker for a stack.
     var addPicker: (Group) -> AnyView = { _ in AnyView(EmptyView()) }
     /// Moves a card from one stack to another (right-click ▸ Move to Section).
@@ -497,6 +532,23 @@ struct ManuscriptStackList: View {
                                 .padding(.horizontal, 14).padding(.top, 4)
                         }
                         header(group).id(group.key)
+                        if !group.folders.isEmpty {
+                            HStack(spacing: 6) {
+                                ForEach(group.folders, id: \.self) { folder in
+                                    HStack(spacing: 3) {
+                                        Image(systemName: "folder").font(.system(size: 10))
+                                        Text(folder.isEmpty ? "Notes" : (folder as NSString).lastPathComponent).font(.system(size: 11)).lineLimit(1)
+                                        Button { unlink(folder, group.ref) } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+                                            .buttonStyle(.plain).help("Unlink this folder (cards you added yourself stay)")
+                                    }
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 7).padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+                                    .help("Linked folder: its cards are in this stack and stay in step with it")
+                                }
+                            }
+                            .padding(.leading, indent(group) + 30).padding(.bottom, 4)
+                        }
                         if !folded(group) {
                             ForEach(group.cards, id: \.path) { card in row(card, in: group) }
                             if group.cards.isEmpty {
@@ -516,6 +568,11 @@ struct ManuscriptStackList: View {
             }
             .onAppear { reveal(current, proxy, animated: false) }
             .onChange(of: current) { key in reveal(key, proxy, animated: true) }
+            .onChange(of: scrollRequest) { request in
+                guard let request else { return }
+                collapsed.remove(request.key)
+                withAnimation(KasterMotion.pane) { proxy.scrollTo(request.key, anchor: .top) }
+            }
             // Anywhere else in the panel: the stack of the section you're writing in.
             .onDrop(of: [.fileURL, .url], isTargeted: nil) { providers in
                 guard let currentRef else { return false }
@@ -865,6 +922,8 @@ struct ManuscriptPanes<Extra: View>: View {
     @AppStorage("kasterExpositionOutlineHover") private var outlineHover = false
     @State private var outlinePeek = false
     @State private var collapsed: Set<String> = []
+    /// Set when a section is clicked: the research list scrolls to its stack.
+    @State private var scrollRequest: ManuscriptStackList.ScrollRequest?
 
     var body: some View {
         let sections = cache.sections(for: manuscript.text)
@@ -921,27 +980,36 @@ struct ManuscriptPanes<Extra: View>: View {
                             .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10).padding(.top, 8)
                         }
                         if tab == "stack" {
-                            StackModePicker(mode: Binding(get: { stackMode }, set: { mode in
-                                // One stack: the one you're looking at stays until you choose another.
-                                if mode == "one", pulled == nil { pulled = stacks.ref(forSection: current?.key) }
-                                if mode != "one" { pulled = nil }
-                                withAnimation(KasterMotion.pane) { stackMode = mode }
-                            }))
-                        }
-                        if tab == "stack" && stackMode != "one" {
+                            // Every section's research at once; clicking a section scrolls to its stack.
+                            HStack(spacing: 6) {
+                                Text("RESEARCH").font(.system(size: 10.5, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+                                Spacer()
+                                let allFolded = !sections.isEmpty && sections.allSatisfy { collapsed.contains($0.key) }
+                                Button(allFolded ? "Open All" : "Fold All") {
+                                    withAnimation(KasterMotion.fold) { collapsed = allFolded ? [] : Set(sections.map(\.key)) }
+                                }
+                                .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(.secondary)
+                                .disabled(sections.isEmpty)
+                            }
+                            .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
                             ManuscriptStackList(
                                 groups: sections.compactMap { section in
                                     stacks.ref(forSection: section.key).map {
                                         ManuscriptStackList.Group(key: section.key, title: section.title, level: section.level, ref: $0,
-                                                                  cards: stacks.cards(at: $0, index: library.index), section: section)
+                                                                  cards: stacks.cards(at: $0, index: library.index), section: section,
+                                                                  folders: stacks.folders(of: $0))
                                     }
                                 },
-                                current: current?.key, follow: stackMode == "follow",
+                                current: current?.key, follow: false,
                                 currentRef: stacks.ref(forSection: current?.key), collapsed: $collapsed,
+                                scrollRequest: scrollRequest,
                                 jump: goToSection,
-                                showStack: { ref in pulled = ref; withAnimation(KasterMotion.pane) { stackMode = "one" } },
                                 open: openCard, insert: insert, cite: cite,
                                 remove: { card, ref in stacks.detach(card.path, at: ref) },
+                                unlink: { folder, ref in
+                                    stacks.unlink(folder: folder, from: ref)
+                                    onStatus("Unlinked “\((folder as NSString).lastPathComponent)”; the cards you added yourself stay.")
+                                },
                                 addPicker: { group in AnyView(addPicker(for: group.ref, title: group.title)) },
                                 move: { card, from, to in
                                     stacks.place([card], before: nil, at: to)
@@ -950,22 +1018,13 @@ struct ManuscriptPanes<Extra: View>: View {
                                 },
                                 drop: { urls, ref, before, from in
                                     attachDropped(urls, to: ref, before: before)
-                                    // Dragged from another section's stack: it moves (from a folder's stack, it's copied).
+                                    // Dragged from another section's stack: it moves.
                                     let sectionsBoard = stacks.board?.id
                                     if let from, from.ref != ref, from.ref.board == sectionsBoard, ref.board == sectionsBoard,
                                        urls.contains(where: { library.index.card(for: $0)?.path == from.path }) {
                                         stacks.detach(from.path, at: from.ref)
                                     }
                                 })
-                        } else if tab == "stack" {
-                            let shown = pulled ?? stacks.ref(forSection: current?.key)
-                            ExpositionStack(subtitle: subtitle(shown, current), cards: stacks.cards(at: shown, index: library.index),
-                                            insert: insert, cite: cite, open: openCard,
-                                            remove: { card in if let shown { stacks.detach(card.path, at: shown) } },
-                                            attach: { attaching = true },
-                                            drop: { urls, before in attachDropped(urls, to: shown, before: before) }) {
-                                stackPicker(sections: sections, current: current)
-                            }
                         } else {
                             extra(tab)
                         }
@@ -1012,7 +1071,6 @@ struct ManuscriptPanes<Extra: View>: View {
                 .keyboardShortcut("n", modifiers: [.command, .option]).hidden()
         }
         .background {
-            Button("") { stacks.reload(); finding = true }.keyboardShortcut("k", modifiers: [.command, .option]).hidden()
         }
         .sheet(isPresented: $finding) {
             StackFinder(stacks: stacks.allStacks) { ref in
@@ -1022,7 +1080,7 @@ struct ManuscriptPanes<Extra: View>: View {
             }
         }
         .onChange(of: sections.map(\.key)) { _ in sync() }
-        .onChange(of: library.generation) { _ in stacks.reload() }
+        .onChange(of: library.generation) { _ in feedLibrary(); stacks.reload() }
         .onChange(of: rightTab) { tab in if tab == "stack" { stacks.reload() } }
         // Another document: its sections and their stacks.
         .onChange(of: manuscript.file) { _ in
@@ -1038,15 +1096,23 @@ struct ManuscriptPanes<Extra: View>: View {
         }
     }
 
+    /// The stacks keep linked folders in step with the library.
+    private func feedLibrary() {
+        stacks.libraryCards = library.snapshot.cards
+        stacks.libraryIndex = library.index
+    }
+
     private func sync() {
         guard let root else { return }
+        feedLibrary()
         stacks.sync(root: root, manuscript: manuscript.file, title: manuscript.title, sections: cache.sections(for: manuscript.text))
     }
 
     /// Jumps to a section: the cursor goes to the end of its heading, the heading near the top.
     private func goToSection(_ section: ManuscriptSection) {
-        pulled = stackMode == "one" ? stacks.ref(forSection: section.key) : nil
+        pulled = nil
         collapsed.remove(section.key)
+        scrollRequest = .init(key: section.key, token: (scrollRequest?.token ?? 0) + 1)
         if !showStack || rightTab != "stack" { withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" } }
         let end = NSMaxRange(section.range)
         editor.reveal(NSRange(location: end, length: 0))
@@ -1159,7 +1225,27 @@ struct ManuscriptPanes<Extra: View>: View {
 
     private func attachDropped(_ urls: [URL], to ref: StackRef?, before: LibraryCard?) {
         guard let ref else { return }
-        let cards = droppedCards(urls)
+        // A folder dropped on a section's stack is linked to it (kept in step); cards and stacks join.
+        var rest: [URL] = []
+        var linked: [String] = []
+        for url in urls {
+            var directory: ObjCBool = false
+            if ref.board == stacks.board?.id, url.isFileURL, let root,
+               FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue,
+               let path = KasterVault.relativePath(of: url.resolvingSymlinksInPath().standardizedFileURL, in: root.resolvingSymlinksInPath().standardizedFileURL) {
+                feedLibrary()
+                stacks.link(folder: path, to: ref)
+                linked.append(path.isEmpty ? "your notes folder" : (path as NSString).lastPathComponent)
+            } else {
+                rest.append(url)
+            }
+        }
+        if !linked.isEmpty {
+            let name = stacks.title(of: ref)?.stack ?? "this section"
+            onStatus("Linked \(linked.map { "“\($0)”" }.joined(separator: ", ")) to \(name): its cards stay in step with the folder.")
+        }
+        guard !rest.isEmpty else { return }
+        let cards = droppedCards(rest)
         guard !cards.isEmpty else { onStatus("Only cards from your notes folder can join a stack."); return }
         let already = Set(stacks.cards(at: ref, index: library.index).map(\.path))
         stacks.place(cards, before: before?.path, at: ref)

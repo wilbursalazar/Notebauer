@@ -7,6 +7,8 @@ struct BoardPin: Codable, Identifiable, Equatable {
     var position: CGPoint
     var pileID: UUID?
     var layer: Int?
+    /// Put in its stack by a linked folder (and taken out again if it leaves the folder).
+    var fromFolder: Bool?
 
     func card(in index: LibraryIndex) -> LibraryCard? {
         if let uid { return index.card(uid: uid) }
@@ -19,6 +21,23 @@ struct BoardPile: Codable, Identifiable, Equatable {
     var title: String
     var position: CGPoint
     var layer = 0
+    /// Folders linked to this stack: their cards are in it, kept in step as cards come and go.
+    var folders: [String]? = nil
+    /// Cards from a linked folder taken out of the stack by hand (they stay out).
+    var excluded: [String]? = nil
+
+    init(id: UUID = UUID(), title: String, position: CGPoint, layer: Int = 0) {
+        self.id = id; self.title = title; self.position = position; self.layer = layer
+    }
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        id = try fields.decode(UUID.self, forKey: .id)
+        title = try fields.decode(String.self, forKey: .title)
+        position = try fields.decode(CGPoint.self, forKey: .position)
+        layer = try fields.decodeIfPresent(Int.self, forKey: .layer) ?? 0
+        folders = try fields.decodeIfPresent([String].self, forKey: .folders)
+        excluded = try fields.decodeIfPresent([String].self, forKey: .excluded)
+    }
 }
 
 /// A labelled area on a freeform board (as in Obsidian Canvas): moving it moves what's inside.

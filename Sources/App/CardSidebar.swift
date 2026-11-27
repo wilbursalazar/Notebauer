@@ -160,6 +160,7 @@ struct CardSidebar: View {
         .onAppear { if let initialSelection { selection = initialSelection } }
         .onChange(of: selection) { _ in selectedPaths = [] }
         .onChange(of: refreshToken) { _ in scan() }
+        .onReceive(NotificationCenter.default.publisher(for: .kasterSearchCards)) { _ in if showList { startSearch() } }
         .onChange(of: currentURL) { url in
             revealCurrentCard()
             if let url, store.card(for: url) != nil { recents = KasterPathList.pushRecent(url, into: recents) }
@@ -302,7 +303,7 @@ struct CardSidebar: View {
             LibraryNode(id: "nav:unprinted", kind: .nav, title: "Unprinted", symbol: "printer", count: unprintedCards.count),
         ]
         if onOpenPDF != nil { library.append(LibraryNode(id: "nav:pdfs", kind: .nav, title: "Media", symbol: "books.vertical", count: vaultPDFs.paths.count)) }
-        library.append(LibraryNode(id: "action:search", kind: .action, title: "Search", symbol: "magnifyingglass", detail: "⌘F"))
+        library.append(LibraryNode(id: "action:search", kind: .action, title: "Search", symbol: "magnifyingglass", detail: "⌥⌘F"))
         library.append(LibraryNode(id: "action:boards", kind: .action, title: "Boards", symbol: "rectangle.grid.2x2"))
         if onOpenRegister != nil { library.append(LibraryNode(id: "action:index", kind: .action, title: "Index", symbol: "character.book.closed")) }
         if onOpenBibliography != nil { library.append(LibraryNode(id: "action:bibliography", kind: .action, title: "Bibliography", symbol: "text.book.closed")) }

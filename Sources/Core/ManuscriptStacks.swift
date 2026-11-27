@@ -138,7 +138,54 @@ enum ManuscriptBoards {
 
     /// Removes a card from a pile (the card itself is untouched).
     static func detach(_ path: String, from pile: UUID, in board: inout NamedBoard) {
+        // A card from a linked folder stays out (it isn't brought back by the link).
+        if let i = board.piles.firstIndex(where: { $0.id == pile }), let folders = board.piles[i].folders,
+           folders.contains(where: { path.hasPrefix($0 + "/") || $0.isEmpty }) {
+            board.piles[i].excluded = Array(Set((board.piles[i].excluded ?? []) + [path])).sorted()
+        }
         board.pins.removeAll { $0.pileID == pile && $0.path == path }
+    }
+
+    /// Links a folder to a stack: its cards join (and stay in step with the folder).
+    static func link(folder: String, to pile: UUID, in board: inout NamedBoard, cards: [LibraryCard], index: LibraryIndex) {
+        guard let i = board.piles.firstIndex(where: { $0.id == pile }) else { return }
+        var folders = board.piles[i].folders ?? []
+        if !folders.contains(folder) { folders.append(folder) }
+        board.piles[i].folders = folders
+        board.piles[i].excluded = board.piles[i].excluded?.filter { !($0.hasPrefix(folder + "/") || folder.isEmpty) }
+        syncLinkedFolders(&board, cards: cards, index: index)
+    }
+
+    /// Unlinks a folder: the cards it brought leave the stack (cards you added yourself stay).
+    static func unlink(folder: String, from pile: UUID, in board: inout NamedBoard) {
+        guard let i = board.piles.firstIndex(where: { $0.id == pile }) else { return }
+        let remaining = (board.piles[i].folders ?? []).filter { $0 != folder }
+        board.piles[i].folders = remaining.isEmpty ? nil : remaining
+        func inRemaining(_ path: String) -> Bool { remaining.contains { $0.isEmpty || path.hasPrefix($0 + "/") } }
+        board.pins.removeAll { $0.pileID == pile && $0.fromFolder == true && (folder.isEmpty || $0.path.hasPrefix(folder + "/")) && !inRemaining($0.path) }
+    }
+
+    /// Keeps every linked folder's stack in step with the library: new cards in the folder join at
+    /// the end (in the folder's order), cards that left the folder go; the order you set stays.
+    @discardableResult
+    static func syncLinkedFolders(_ board: inout NamedBoard, cards: [LibraryCard], index: LibraryIndex) -> Bool {
+        let before = board
+        for pile in board.piles {
+            guard let folders = pile.folders, !folders.isEmpty else { continue }
+            let excluded = Set(pile.excluded ?? [])
+            let wanted = index.sortedByOrder(cards.filter { card in
+                folders.contains { $0.isEmpty || card.path.hasPrefix($0 + "/") } && !excluded.contains(card.path)
+            })
+            let wantedPaths = Set(wanted.map(\.path))
+            board.pins.removeAll { $0.pileID == pile.id && $0.fromFolder == true && !wantedPaths.contains($0.path) }
+            let present = Set(board.members(of: pile.id).map(\.path))
+            for card in wanted where !present.contains(card.path) {
+                var pin = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: pile.position, pileID: pile.id)
+                pin.fromFolder = true
+                board.pins.append(pin)
+            }
+        }
+        return board != before
     }
 }
 

@@ -428,6 +428,62 @@ final class LinkCompletionTextView: NSTextView {
         }
     }
 
+    // MARK: Keyboard formatting (⌘B, ⌘I, ⌘U, ⇧⌘X, ⇧⌘H, ⌥⌘C, ⌘1–3, ⌥⌘0, ⌘K)
+
+    /// A format from the keyboard: wraps the selection (or takes the marks off it if it's
+    /// already formatted); with nothing selected, puts the marks in with the cursor between.
+    func applyShortcut(_ format: SelectionFormat) {
+        guard !hasMarkedText() else { return }
+        let range = selectedRange()
+        if range.length > 0 {
+            if formatSelection(format, range: range, expectedText: Data(string.utf8)) { return }
+            NSSound.beep(); return
+        }
+        guard let (prefix, suffix) = format.wrap else { return }
+        breakUndoCoalescing()
+        insertText(prefix + suffix, replacementRange: range)
+        setSelectedRange(NSRange(location: range.location + (prefix as NSString).length, length: 0))
+        breakUndoCoalescing()
+    }
+
+    /// ⌘1–⌘3 make the cursor's line a heading of that level; ⌥⌘0 makes it body text.
+    func setHeading(_ level: Int) {
+        guard !hasMarkedText() else { return }
+        let source = string as NSString
+        let selection = selectedRange()
+        let line = source.lineRange(for: NSRange(location: min(selection.location, source.length), length: 0))
+        let text = source.substring(with: line)
+        let marks = text.prefix { $0 == "#" }
+        let existing = marks.count + (text.dropFirst(marks.count).first == " " && !marks.isEmpty ? 1 : 0)
+        let wanted = level > 0 ? String(repeating: "#", count: level) + " " : ""
+        let old = NSRange(location: line.location, length: existing)
+        guard source.substring(with: old) != wanted else { return }
+        breakUndoCoalescing()
+        insertText(wanted, replacementRange: old)
+        let shift = (wanted as NSString).length - existing
+        setSelectedRange(NSRange(location: max(line.location + (wanted as NSString).length, selection.location + shift), length: selection.length))
+        breakUndoCoalescing()
+    }
+
+    /// ⌘K: a web link. The selection becomes its text; a copied web address fills in the address.
+    func insertWebLink() {
+        guard !hasMarkedText() else { return }
+        let range = selectedRange()
+        let selected = (string as NSString).substring(with: range)
+        guard !selected.contains(where: \.isNewline) else { NSSound.beep(); return }
+        let copied = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let address = (copied.hasPrefix("http://") || copied.hasPrefix("https://")) && !copied.contains(where: \.isWhitespace) ? copied : ""
+        let label = selected.replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
+        let link = "[\(label)](\(address))"
+        breakUndoCoalescing()
+        insertText(link, replacementRange: range)
+        let start = range.location
+        if label.isEmpty { setSelectedRange(NSRange(location: start + 1, length: 0)) }                     // type the text
+        else if address.isEmpty { setSelectedRange(NSRange(location: start + (link as NSString).length - 1, length: 0)) }  // type the address
+        else { setSelectedRange(NSRange(location: start + (link as NSString).length, length: 0)) }
+        breakUndoCoalescing()
+    }
+
     // One replacement keeps each toolbar action as an ordinary text edit, so
     // AppKit's undo and UTF-16 selections continue to work as they do while typing.
     @discardableResult func formatSelection(_ format: SelectionFormat, range: NSRange, expectedText: Data) -> Bool {
@@ -1478,6 +1534,8 @@ private struct MarkdownTextView: NSViewRepresentable {
         view.font = .systemFont(ofSize: 14, weight: .regular); view.drawsBackground = false
         view.isRichText = false; view.isAutomaticQuoteSubstitutionEnabled = false; view.isAutomaticDashSubstitutionEnabled = false; view.isAutomaticTextReplacementEnabled = false
         view.allowsUndo = true; view.delegate = context.coordinator; view.string = text; view.textContainerInset = NSSize(width: 28, height: 22)
+        // ⌘F finds in this text, with the Mac's find bar (next, previous, replace).
+        view.usesFindBar = true; view.isIncrementalSearchingEnabled = true
         view.registerForDraggedTypes([LinkCompletionTextView.bulletDragType, .fileURL])
         view.dropFiles = { [weak editor = editor] urls, index in editor?.dropFiles?(urls, index) ?? false }
         view.handleCompletionKey = { [weak coordinator = context.coordinator] event in coordinator?.parent.completion.handleKey(event) ?? false }

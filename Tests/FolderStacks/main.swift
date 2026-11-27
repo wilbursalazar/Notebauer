@@ -84,5 +84,44 @@ MainActor.assumeIsolated {
     precondition(CardSyntax.settingTheme("quote", in: "# Plain\n\nNo tags here.\n") == "# Plain\n\nNo tags here.\n\n#quote\n", "no tags: a line of its own")
     precondition(CardSyntax.settingTheme("quote", in: "# Plain\n\n`#notatag` in code") == "# Plain\n\n`#notatag` in code\n\n#quote", "code isn't a tag")
     precondition(CardSyntax.firstTag(in: CardSyntax.settingTheme("councils", in: tagged)!) == "councils")
+    // A folder linked to a manuscript section: its cards join and stay in step with it.
+    do {
+        let linkVault = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-link-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: linkVault) }
+        try! FileManager.default.createDirectory(at: linkVault.appendingPathComponent("Evidence"), withIntermediateDirectories: true)
+        for title in ["Clement", "Irenaeus"] { try! "# \(title)\n".write(to: linkVault.appendingPathComponent("Evidence/\(title).md"), atomically: true, encoding: .utf8) }
+        try! "# Mine\n".write(to: linkVault.appendingPathComponent("Mine.md"), atomically: true, encoding: .utf8)
+        func index() -> LibraryIndex { LibraryIndex(snapshot: LibrarySnapshot.load(folder: linkVault)!, root: linkVault) }
+        var board = NamedBoard(name: "Exposition · Draft"); board.manuscript = "Workspaces/Exposition/Draft.md"
+        let pile = BoardPile(title: "Chapter 2", position: .zero)
+        board.piles = [pile]
+        var idx = index()
+        ManuscriptBoards.link(folder: "Evidence", to: pile.id, in: &board, cards: idx.cards, index: idx)
+        precondition(Set(board.members(of: pile.id).map(\.path)) == ["Evidence/Clement", "Evidence/Irenaeus"], "the folder's cards joined")
+        precondition(board.piles[0].folders == ["Evidence"])
+        // A card added by hand, and your own order (Irenaeus first).
+        _ = ManuscriptBoards.attach(idx.cards.first { $0.path == "Mine" }!, to: pile.id, in: &board)
+        let irenaeus = board.members(of: pile.id).first { $0.path == "Evidence/Irenaeus" }!
+        board.reorder(irenaeus.id, before: board.members(of: pile.id).first!.id, inStack: pile.id)
+        // A new card in the folder arrives at the end; the order you set stays.
+        try! "# Cyprian\n".write(to: linkVault.appendingPathComponent("Evidence/Cyprian.md"), atomically: true, encoding: .utf8)
+        idx = index()
+        ManuscriptBoards.syncLinkedFolders(&board, cards: idx.cards, index: idx)
+        precondition(board.members(of: pile.id).map(\.path) == ["Evidence/Irenaeus", "Evidence/Clement", "Mine", "Evidence/Cyprian"], "\(board.members(of: pile.id).map(\.path))")
+        // A card moved out of the folder leaves the stack; one taken out by hand stays out.
+        try! FileManager.default.moveItem(at: linkVault.appendingPathComponent("Evidence/Clement.md"), to: linkVault.appendingPathComponent("Clement.md"))
+        ManuscriptBoards.detach("Evidence/Cyprian", from: pile.id, in: &board)
+        idx = index()
+        ManuscriptBoards.syncLinkedFolders(&board, cards: idx.cards, index: idx)
+        precondition(board.members(of: pile.id).map(\.path) == ["Evidence/Irenaeus", "Mine"], "moved out and taken out: \(board.members(of: pile.id).map(\.path))")
+        // Unlinking takes the folder's cards out; the card added by hand stays.
+        ManuscriptBoards.unlink(folder: "Evidence", from: pile.id, in: &board)
+        precondition(board.members(of: pile.id).map(\.path) == ["Mine"] && board.piles[0].folders == nil, "unlinked")
+        // Saved and read back.
+        let data = try! JSONEncoder().encode([board])
+        precondition(try! JSONDecoder().decode([NamedBoard].self, from: data) == [board])
+        print("  linked folder: joins, keeps your order, follows the folder, unlinks")
+    }
+
     print("Folder stacks: stacks live in their folders, listed in their own order; a folder's stack takes its folder's cards")
 }

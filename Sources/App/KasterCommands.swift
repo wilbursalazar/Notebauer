@@ -46,12 +46,38 @@ struct KasterMenuCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button(actions?.newItemTitle ?? "New Card") { actions?.newCard() }.keyboardShortcut("n").disabled(actions == nil)
             Button("New Quick Card… (\(QuickCaptureHotKey.current.label))") { KasterAppDelegate.shared?.showCapture() }
-            Button("Go to Card…") { actions?.quickOpen() }.keyboardShortcut("k").disabled(actions == nil)
+            Button("Go to Card…") { actions?.quickOpen() }.keyboardShortcut("o").disabled(actions == nil)
             Divider()
-            Button("Open…") { actions?.open?() }.keyboardShortcut("o").disabled(actions?.open == nil)
+            Button("Search All Cards…") { NotificationCenter.default.post(name: .kasterSearchCards, object: nil) }
+                .keyboardShortcut("f", modifiers: [.command, .option])
+            Button("Open Markdown File…") { actions?.open?() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(actions?.open == nil)
         }
         CommandGroup(after: .saveItem) {
             Button("Save As…") { actions?.saveAs?() }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(actions?.saveAs == nil)
+        }
+        // Find in the text you're in (the Mac's find bar).
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Find…") { KasterFind.perform(.showFindInterface) }.keyboardShortcut("f")
+            Button("Find Next") { KasterFind.perform(.nextMatch) }.keyboardShortcut("g")
+            Button("Find Previous") { KasterFind.perform(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
+            Button("Use Selection for Find") { KasterFind.perform(.setSearchString) }.keyboardShortcut("e")
+            Button("Find and Replace…") { KasterFind.perform(.showReplaceInterface) }.keyboardShortcut("f", modifiers: [.command, .option, .shift])
+        }
+        CommandMenu("Format") {
+            Button("Bold") { KasterFormat.apply(.bold) }.keyboardShortcut("b")
+            Button("Italic") { KasterFormat.apply(.italic) }.keyboardShortcut("i")
+            Button("Underline") { KasterFormat.apply(.underline) }.keyboardShortcut("u")
+            Button("Strikethrough") { KasterFormat.apply(.strike) }.keyboardShortcut("x", modifiers: [.command, .shift])
+            Button("Highlight") { KasterFormat.apply(.highlight) }.keyboardShortcut("h", modifiers: [.command, .shift])
+            Button("Inline Code") { KasterFormat.apply(.code) }.keyboardShortcut("c", modifiers: [.command, .option])
+            Divider()
+            Button("Heading 1") { KasterFormat.heading(1) }.keyboardShortcut("1")
+            Button("Heading 2") { KasterFormat.heading(2) }.keyboardShortcut("2")
+            Button("Heading 3") { KasterFormat.heading(3) }.keyboardShortcut("3")
+            Button("Body Text") { KasterFormat.heading(0) }.keyboardShortcut("0", modifiers: [.command, .option])
+            Divider()
+            Button("Web Link") { KasterFormat.webLink() }.keyboardShortcut("k")
         }
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { actions?.settings?() }.keyboardShortcut(",").disabled(actions?.settings == nil)
@@ -430,4 +456,28 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
     }
+}
+
+
+/// The Format menu acts on the text editor that has the keyboard.
+@MainActor enum KasterFormat {
+    private static var editor: LinkCompletionTextView? { NSApp.keyWindow?.firstResponder as? LinkCompletionTextView }
+    static func apply(_ format: LinkCompletionTextView.SelectionFormat) { editor?.applyShortcut(format) }
+    static func heading(_ level: Int) { editor?.setHeading(level) }
+    static func webLink() { editor?.insertWebLink() }
+}
+
+/// Edit ▸ Find acts on the text the keyboard is in (an editor or a text field).
+@MainActor enum KasterFind {
+    static func perform(_ action: NSTextFinder.Action) {
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        NSApp.sendAction(#selector(NSTextView.performFindPanelAction(_:)), to: nil, from: item)
+    }
+}
+
+
+extension Notification.Name {
+    /// ⌥⌘F: the card list's search, across every card.
+    static let kasterSearchCards = Notification.Name("kasterSearchCards")
 }
