@@ -191,7 +191,8 @@ extension ContentView {
                             if openLinkedTab(card.url, split: besidePanes.groups.isEmpty) { withAnimation(KasterMotion.pane) { expositionRightTab = "cards" } }
                         },
                         onStatus: { status = $0 }, onZotero: { showZotero = true }, onFocus: { besidePanes.focus(nil) },
-                        printCards: { urls in printBatch(urls, label: urls.count == 1 ? "" : "from the manuscript's stacks") }) { _ in
+                        printCards: { urls in printBatch(urls, label: urls.count == 1 ? "" : "from the manuscript's stacks") },
+                        onOpenBoard: { id in boardID = id; boardWindowRequest = UUID() }) { _ in
             expositionReferencePane
         }
     }

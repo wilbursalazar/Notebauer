@@ -151,6 +151,13 @@ MainActor.assumeIsolated {
     let mixed = StackDrops.cards(for: [zettel, zettel.appendingPathComponent("Irenaeus.md")], root: vault, library: library.snapshot.cards, index: library.index) { _ in [] }
     precondition(mixed.count == 2, "each card once: \(mixed.map(\.title))")
 
+    // A board from research cards: one stack per section, in order.
+    let researchCards = library.snapshot.cards.filter { $0.path.hasPrefix("Zettel/") }
+    let madeBoard = stacks.makeBoard(named: "Draft · Research", groups: [("Chapter 2", researchCards), ("Empty", [])])!
+    let savedBoard = try! BoardFiles.read(BoardFiles.url(vault)).first { $0.id == madeBoard }!
+    precondition(savedBoard.name == "Draft · Research" && savedBoard.piles.map(\.title) == ["Chapter 2"], "one stack per section with cards")
+    precondition(savedBoard.members(of: savedBoard.piles[0].id).count == researchCards.count)
+
     // Card-from-passage titles.
     precondition(ManuscriptCards.title(for: "The earliest witnesses agree. More.") == "The earliest witnesses agree")
     precondition(ManuscriptCards.title(for: "one two three four five six seven eight nine ten") == "one two three four five six seven eight…")

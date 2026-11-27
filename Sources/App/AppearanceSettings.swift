@@ -49,33 +49,28 @@ struct KasterPalette {
 
 enum AppearancePreference: String, CaseIterable, Identifiable {
     case system
-    case porcelain
-    case sage
-    case dawn
-    case charcoal
-    case slate
-    case midnight
-    // Bear-inspired: quiet paper with graphite ink and a pencil-red accent, and its night twin.
+    // Day: Bear's pencil paper, warm paper, sage fog.
     case pencil
+    case paper
+    case fog
+    // Night: Slate (Bear's Dark Graphite, stored as "inkwell"), Midnight, Harbor.
     case inkwell
+    case midnight
+    case harbor
 
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .charcoal: return "Dark Mint"
         case .inkwell: return "Slate"
-        case .slate: return "Deep Sea"
         default: return rawValue.capitalized
         }
     }
     var summary: String {
         switch self {
         case .system: return "Follows macOS light and dark mode"
-        case .porcelain: return "Cool grey-white with a deep indigo accent: crisp, never glaring"
-        case .sage: return "Soft grey-green with a forest accent: calm and easy on the eyes"
-        case .dawn: return "Pale lavender-grey with Kaster violet: Midnight's daytime twin"
-        case .charcoal: return "Deep evergreen with a mint accent"
-        case .slate: return "Deep ink blue with a sky accent"
+        case .paper: return "Warm off-white paper with ink-blue links"
+        case .fog: return "Sage-tinted grey with green links"
+        case .harbor: return "Deep blue-grey with teal links: cool but soft at night"
         case .midnight: return "Near-black easing into violet, with crisp white text"
         case .pencil: return "Soft white paper, graphite ink and a pencil-red accent, inspired by Bear"
         case .inkwell: return "Bear's Dark Graphite: a charcoal page, a graphite sidebar and soft blue links"
@@ -95,8 +90,8 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         return palette
     }
 
-    static let lightThemes: [AppearancePreference] = [.porcelain, .sage, .dawn, .pencil]
-    static let darkThemes: [AppearancePreference] = [.charcoal, .slate, .midnight, .inkwell]
+    static let lightThemes: [AppearancePreference] = [.pencil, .paper, .fog]
+    static let darkThemes: [AppearancePreference] = [.inkwell, .midnight, .harbor]
     static var allLight: [AppearancePreference] { lightThemes }
     static var allDark: [AppearancePreference] { darkThemes }
 

@@ -764,7 +764,18 @@ struct CardSidebar: View {
     private func dropOnList(_ urls: [URL], target: String?) -> Bool {
         guard !folder.isEmpty else { return false }
         let root = URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
-        let outside = urls.filter { !VaultImport.isInside($0, root) }
+        // A folder from Finder becomes a folder of its own at the top of Folders, contents and all
+        // (drop it on a folder row to put it inside that folder instead).
+        let folders = urls.filter { !VaultImport.isInside($0, root) && VaultImport.kind(of: $0) == .folder }
+        if !folders.isEmpty, let top = folderURL("") {
+            onImport(folders, top)
+            for folder in folders { expandedFolders.insert(folder.lastPathComponent) }
+            if let first = folders.first, urls.count == folders.count {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { selection = .folder(first.lastPathComponent) }
+                return true
+            }
+        }
+        let outside = urls.filter { !VaultImport.isInside($0, root) && VaultImport.kind(of: $0) != .folder }
         if let target, let card = listRows.cards[target] {
             if let dragged = urls.first(where: { VaultImport.isInside($0, root) }) { reorder(dragged, before: card) }
             if !outside.isEmpty { onImport(outside, card.url.deletingLastPathComponent()) }

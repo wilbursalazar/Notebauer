@@ -150,6 +150,25 @@ final class ExpositionStacks: ObservableObject {
         }
     }
 
+    /// A new board from research cards: one stack per section (in order), laid out in rows.
+    /// Returns the board's id.
+    @discardableResult
+    func makeBoard(named name: String, groups: [(title: String, cards: [LibraryCard])]) -> UUID? {
+        var made: UUID?
+        mutate { boards in
+            var board = NamedBoard(name: name)
+            board.freeform = true
+            for (i, group) in groups.enumerated() where !group.cards.isEmpty {
+                let pile = BoardPile(title: group.title, position: CGPoint(x: 20 + CGFloat(i % 3) * 400, y: 20 + CGFloat(i / 3) * 520))
+                board.piles.append(pile)
+                for card in group.cards { _ = ManuscriptBoards.attach(card, to: pile.id, in: &board) }
+            }
+            boards.append(board)
+            made = board.id
+        }
+        return made
+    }
+
     /// The folders linked to a stack.
     func folders(of ref: StackRef) -> [String] {
         boards.first { $0.id == ref.board }?.piles.first { $0.id == ref.stack }?.folders ?? []
@@ -521,6 +540,10 @@ struct ManuscriptStackList: View {
     var unlink: (String, StackRef) -> Void = { _, _ in }
     /// Prints cards (the chosen ones, or one).
     var printCards: (([LibraryCard]) -> Void)? = nil
+    /// A section's stack dragged onto another: the section moves before it in the manuscript.
+    var moveSection: ((String, String?) -> Void)? = nil
+    /// Makes a board from these cards (grouped by section).
+    var makeBoard: (([(title: String, cards: [LibraryCard])]) -> Void)? = nil
     /// The + picker for a stack.
     var addPicker: (Group) -> AnyView = { _ in AnyView(EmptyView()) }
     /// Moves a card from one stack to another (right-click ▸ Move to Section).
@@ -596,6 +619,9 @@ struct ManuscriptStackList: View {
                     }
                 }
                 .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, minHeight: 200, alignment: .top)
+                .contentShape(Rectangle())
+                .contextMenu { paneMenu }
             }
             .onAppear { reveal(current, proxy, animated: false) }
             .onChange(of: current) { key in reveal(key, proxy, animated: true) }
@@ -654,10 +680,21 @@ struct ManuscriptStackList: View {
         .padding(.leading, 8 + indent(group)).padding(.trailing, 12).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 6).fill(here ? Color.accentColor.opacity(0.14) : target == "head:" + key ? Color.accentColor.opacity(0.08) : .clear))
         .padding(.horizontal, 6)
-        .onDrop(of: [.fileURL, .url], isTargeted: Binding(get: { target == "head:" + key }, set: { target = $0 ? "head:" + key : (target == "head:" + key ? nil : target) })) { providers in
+        // Drag a section's stack onto another to move the section (and its text) before it.
+        .onDrag { NSItemProvider(object: ("kaster-section:" + key) as NSString) }
+        .onDrop(of: [.plainText, .fileURL, .url], isTargeted: Binding(get: { target == "head:" + key }, set: { target = $0 ? "head:" + key : (target == "head:" + key ? nil : target) })) { providers in
+            if let text = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) && !$0.hasItemConformingToTypeIdentifier("public.file-url") && !$0.hasItemConformingToTypeIdentifier("public.url") }) {
+                _ = text.loadObject(ofClass: NSString.self) { value, _ in
+                    guard let raw = value as? String, raw.hasPrefix("kaster-section:") else { return }
+                    let moved = String(raw.dropFirst("kaster-section:".count))
+                    DispatchQueue.main.async { if moved != key { moveSection?(moved, key) } }
+                }
+                return true
+            }
             ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, nil, dragging) }
             return true
         }
+        .contextMenu { paneMenu }
     }
 
     private func row(_ card: LibraryCard, in group: Group) -> some View {
@@ -707,6 +744,8 @@ struct ManuscriptStackList: View {
             }
             Divider()
             Button(role: .destructive) { remove(card, group.ref) } label: { Label("Remove from Stack", systemImage: "minus.circle") }
+            Divider()
+            paneMenu
         }
         .onDrag {
             dragging = (card.path, group.ref)
@@ -718,6 +757,37 @@ struct ManuscriptStackList: View {
         }
         .padding(.leading, indent(group) + 26).padding(.trailing, 10).padding(.vertical, 2)
         .help("Click to choose (⌘- or ⇧-click for more, ⌘A for all, ⌘P to print). Double-click to open. Drag to reorder, or onto another section to add it there too (⌥-drag to move it).")
+    }
+
+    /// Right-click anywhere in the research pane.
+    @ViewBuilder private var paneMenu: some View {
+        let all = allCards
+        let chosenNow = chosenCards
+        Button { printCards?(all) } label: { Label("Print All Research Cards (\(all.count))", systemImage: "printer") }
+            .disabled(all.isEmpty || printCards == nil)
+        if chosenNow.count > 1 {
+            Button { printCards?(chosenNow) } label: { Label("Print \(chosenNow.count) Chosen Cards", systemImage: "printer.dotmatrix") }
+        }
+        Divider()
+        Button {
+            let groupsForBoard: [(title: String, cards: [LibraryCard])] = groups.compactMap { group in
+                let cards = chosenNow.isEmpty ? group.cards : group.cards.filter { chosen.contains(group.key + "|" + $0.path) }
+                return cards.isEmpty ? nil : (group.title, cards)
+            }
+            makeBoard?(groupsForBoard)
+        } label: {
+            Label(chosenNow.isEmpty ? "Make a Board from These Cards" : "Make a Board from \(chosenNow.count) Chosen Cards", systemImage: "rectangle.grid.2x2")
+        }
+        .disabled(all.isEmpty || makeBoard == nil)
+        Divider()
+        Button("Choose All Cards (⌘A)") { chosen = Set(groups.flatMap { group in group.cards.map { group.key + "|" + $0.path } }) }
+            .disabled(all.isEmpty)
+    }
+
+    /// Every research card, in order (each once).
+    private var allCards: [LibraryCard] {
+        var seen = Set<String>()
+        return groups.flatMap(\.cards).filter { seen.insert($0.path).inserted }
     }
 
     /// A card's whole text, without Markdown symbols, paragraphs kept.
@@ -1016,6 +1086,8 @@ struct ManuscriptPanes<Extra: View>: View {
     var onBoardTab: () -> Void = {}
     /// Prints cards chosen in the research pane.
     var printCards: (([URL]) -> Void)? = nil
+    /// Opens a board (one just made from research cards).
+    var onOpenBoard: (UUID) -> Void = { _ in }
     @ViewBuilder var extra: (String) -> Extra
     @AppStorage(ExpositionStyle.faceKey) private var face = EditorTypography.Face.sans.rawValue
     @AppStorage(ExpositionStyle.widthKey) private var width = ExpositionStyle.Width.medium.rawValue
@@ -1129,6 +1201,13 @@ struct ManuscriptPanes<Extra: View>: View {
                                     onStatus("Unlinked “\((folder as NSString).lastPathComponent)”; the cards you added yourself stay.")
                                 },
                                 printCards: printCards.map { print in { cards in print(cards.map(\.url)) } },
+                                moveSection: moveSection,
+                                makeBoard: { groups in
+                                    if let id = stacks.makeBoard(named: manuscript.title + " · Research", groups: groups) {
+                                        onStatus("Made the board “\(manuscript.title) · Research” with \(groups.reduce(0) { $0 + $1.cards.count }) cards.")
+                                        onOpenBoard(id)
+                                    }
+                                },
                                 addPicker: { group in AnyView(addPicker(for: group.ref, title: group.title)) },
                                 move: { card, from, to in
                                     stacks.place([card], before: nil, at: to)
