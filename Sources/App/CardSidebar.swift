@@ -7,6 +7,8 @@ enum SidebarSelection: Hashable {
     case folder(String)
     /// A stack (in a folder, or a manuscript section's): its cards in the stack's order.
     case stack(board: UUID, pile: UUID)
+    /// Every Exposition manuscript.
+    case manuscripts
 }
 
 enum NoteListSort: String, CaseIterable {
@@ -95,6 +97,8 @@ struct CardSidebar: View {
     var showList = true
     /// Cards dropped on a theme or tag take that tag (as their theme).
     var onTag: (([URL], String) -> Void)? = nil
+    /// Sets (or clears, with nil) the cards' colour label.
+    var onSetColor: (([URL], CardLabel?) -> Void)? = nil
     /// Sidebar sections folded by clicking their heading, remembered between launches.
     @AppStorage("kasterCollapsedSections") private var collapsedSections = ""
 
@@ -303,6 +307,7 @@ struct CardSidebar: View {
             LibraryNode(id: "nav:unprinted", kind: .nav, title: "Unprinted", symbol: "printer", count: unprintedCards.count),
         ]
         if onOpenPDF != nil { library.append(LibraryNode(id: "nav:pdfs", kind: .nav, title: "Media", symbol: "books.vertical", count: vaultPDFs.paths.count)) }
+        library.append(LibraryNode(id: "nav:manuscripts", kind: .nav, title: "Manuscripts", symbol: "doc.text", count: manuscriptCards.count))
         library.append(LibraryNode(id: "action:search", kind: .action, title: "Search", symbol: "magnifyingglass", detail: "⌥⌘F"))
         library.append(LibraryNode(id: "action:boards", kind: .action, title: "Boards", symbol: "rectangle.grid.2x2"))
         if onOpenRegister != nil { library.append(LibraryNode(id: "action:index", kind: .action, title: "Index", symbol: "character.book.closed")) }
@@ -345,6 +350,7 @@ struct CardSidebar: View {
         case .tags(let names): return names.first.map { "tag:" + $0 }
         case .folder(let path): return "folder:" + path
         case .stack(let board, let pile): return "stack:\(board.uuidString):\(pile.uuidString)"
+        case .manuscripts: return "nav:manuscripts"
         }
     }
 
@@ -356,6 +362,7 @@ struct CardSidebar: View {
         case "nav:favorites": show(.favorites)
         case "nav:unprinted": show(.unprinted)
         case "nav:pdfs": show(.pdfs)
+        case "nav:manuscripts": show(.manuscripts)
         case "action:search": startSearch()
         case "action:boards": onOpenBoards(nil)
         case "action:index": onOpenRegister?()
@@ -414,6 +421,12 @@ struct CardSidebar: View {
             let name = (path as NSString).lastPathComponent
             let count = store.index.count(inFolder: path)
             return [
+                .item("Print All Cards in \(name) (\(count))", "printer", enabled: count > 0) {
+                    let cards = store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
+                        .sorted { ($0.cardID ?? "~" + $0.title).localizedStandardCompare($1.cardID ?? "~" + $1.title) == .orderedAscending }
+                    onPrint(cards.map(\.url), "in \(name)")
+                },
+                .separator,
                 .item("New Stack in \(name)…", "square.stack.3d.up.badge.automatic") {
                     guard let title = promptForStackName("New Stack in \(name)") else { return }
                     var made: (board: UUID, pile: UUID)?
@@ -430,11 +443,6 @@ struct CardSidebar: View {
                 .submenu("Make Stack on Board", "square.stack.3d.up", folderStackTargets(path)),
                 .item("Show in Finder", "folder") { if let url = folderURL(path) { NSWorkspace.shared.activateFileViewerSelecting([url]) } },
                 .separator,
-                .item("Print All Cards in \(name) (\(count))", "printer", enabled: count > 0) {
-                    let cards = store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
-                        .sorted { ($0.cardID ?? "~" + $0.title).localizedStandardCompare($1.cardID ?? "~" + $1.title) == .orderedAscending }
-                    onPrint(cards.map(\.url), "in \(name)")
-                },
             ]
         }
         if id == "section:Tags", case .tags = selection { return [.item("Clear Tag Filter", "xmark.circle") { selection = .all }] }
@@ -523,7 +531,13 @@ struct CardSidebar: View {
         case .tags(let names): return names.map { "#" + $0 }.joined(separator: " ")
         case .folder(let path): return (path as NSString).lastPathComponent
         case .stack(let board, let pile): return stackTitle(board: board, pile: pile)
+        case .manuscripts: return "Manuscripts"
         }
+    }
+
+    /// Exposition's manuscripts (they open in Exposition).
+    private var manuscriptCards: [LibraryCard] {
+        store.snapshot.cards.filter { $0.path.hasPrefix(Exposition.directory + "/") }
     }
 
     private var unprintedCards: [LibraryCard] {
@@ -556,6 +570,7 @@ struct CardSidebar: View {
             case .pdfs: return []
             case .tags(let names): base = store.index.cards(taggedWithAll: names)
             case .folder(let path): base = store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
+            case .manuscripts: base = manuscriptCards
             case .stack(let board, let pile):
                 // A stack is its order: shown as stacked, whatever the sort.
                 guard let found = stackBoards.first(where: { $0.id == board }) else { return [] }
@@ -732,7 +747,8 @@ struct CardSidebar: View {
         guard let card = listRows.cards[id] else { return NoteRow(kind: .card, title: (id as NSString).lastPathComponent) }
         let current = isCurrent(card)
         return NoteRow(kind: .card, title: current ? draftTitle : card.title, preview: NotePreview.text(card.content),
-                       meta: subtitle(for: card), symbol: cardType(card)?.systemImage, favorite: isFavorite(card), url: card.url)
+                       meta: subtitle(for: card), symbol: card.path.hasPrefix(Exposition.directory + "/") ? "doc.text" : cardType(card)?.systemImage,
+                       favorite: isFavorite(card), url: card.url, color: CardLabel.of(card.content))
     }
 
     private func activateRow(_ id: String) {
@@ -795,8 +811,23 @@ struct CardSidebar: View {
                 onPrint(KasterSequence.branch(of: card, in: store.snapshot.cards).map(\.url), "in the \(cardID) branch")
             })
         }
+        // The cards this acts on: the selection when this card is part of it, else this card.
+        let targets = selectedPaths.count > 1 && selected ? selectedCards : [card]
         if selectedPaths.count > 1 && selected {
             entries.append(.item("Print \(selectedPaths.count) Selected Cards", "printer.dotmatrix") { onPrint(selectedCards.map(\.url), "selected") })
+            var groupMoves: [MenuEntry] = [.item("New Folder…", "folder.badge.plus") { moveToNewFolder(selectedCards) }, .separator]
+            groupMoves += sortedFolders.map { path in .item(path, nil) { if let url = folderURL(path) { for c in selectedCards { onMove(c.url, url) } } } }
+            entries.append(.submenu("Move \(selectedPaths.count) Cards to", "folder", groupMoves))
+        } else {
+            entries.append(.item("Move to New Folder…", "folder.badge.plus") { moveToNewFolder([card]) })
+        }
+        if let onSetColor {
+            let now = CardLabel.of(card.content)
+            var colours: [MenuEntry] = CardLabel.allCases.map { label in
+                .item(label.rawValue.capitalized, now == label ? "checkmark" : "circle.fill") { onSetColor(targets.map(\.url), label) }
+            }
+            colours += [.separator, .item("No Colour", nil, enabled: targets.contains { CardLabel.of($0.content) != nil }) { onSetColor(targets.map(\.url), nil) }]
+            entries.append(.submenu("Colour", "paintpalette", colours))
         }
         let favorite = isFavorite(card)
         entries += [
@@ -813,6 +844,19 @@ struct CardSidebar: View {
         return entries
     }
 
+    /// Makes a folder (asking its name) at the top of the vault and moves the cards into it.
+    private func moveToNewFolder(_ cards: [LibraryCard]) {
+        guard !cards.isEmpty, let root = folderURL(""), let name = promptForStackName("Move \(cards.count == 1 ? "“\(cards[0].title)”" : "\(cards.count) Cards") to a New Folder") else { return }
+        let clean = name.replacingOccurrences(of: "/", with: "-")
+        let destination = root.appendingPathComponent(clean, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            for card in cards { onMove(card.url, destination) }
+            selectedPaths = []
+            store.message = "Moved \(cards.count) card\(cards.count == 1 ? "" : "s") to \(clean)."
+        } catch { store.message = "Couldn't make the folder: \(error.localizedDescription)" }
+    }
+
     // Selected cards print in the order they appear in the list.
     private var selectedCards: [LibraryCard] { listedCards.filter { selectedPaths.contains($0.path) } }
 
@@ -826,6 +870,7 @@ struct CardSidebar: View {
         case .tags: return "number"
         case .folder: return "folder"
         case .stack: return "square.stack.3d.up"
+        case .manuscripts: return "doc.text"
         }
     }
 

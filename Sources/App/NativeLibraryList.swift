@@ -267,11 +267,15 @@ struct NativeLibraryList: NSViewRepresentable {
 }
 
 /// A Library row: the same soft accent selection as the card list, so the two panes match.
-final class LibraryRowView: NSTableRowView {
+final class LibraryRowView: HoverRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
-        NSColor.controlAccentColor.withAlphaComponent(isEmphasized ? 0.22 : 0.16).setFill()
+        KasterAccent.ns.withAlphaComponent(isEmphasized ? 0.24 : 0.18).setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 7, yRadius: 7).fill()
+    }
+    override func drawBackground(in dirtyRect: NSRect) {
+        super.drawBackground(in: dirtyRect)
+        drawHover(in: bounds.insetBy(dx: 6, dy: 1))
     }
     override var interiorBackgroundStyle: NSView.BackgroundStyle { .normal }
     override var isEmphasized: Bool { get { super.isEmphasized } set { super.isEmphasized = newValue } }

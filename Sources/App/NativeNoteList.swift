@@ -13,6 +13,55 @@ struct NoteRow {
     var symbol: String? = nil
     var favorite = false
     var url: URL? = nil
+    /// The card's colour label (a thin bar along the top).
+    var color: CardLabel? = nil
+}
+
+/// Six unnamed colour labels a card can carry (saved as `color:` in its metadata, never printed).
+enum CardLabel: String, CaseIterable, Identifiable {
+    case red, orange, yellow, green, blue, purple
+    var id: String { rawValue }
+    var ns: NSColor {
+        switch self {
+        case .red: return .systemRed
+        case .orange: return .systemOrange
+        case .yellow: return .systemYellow
+        case .green: return .systemGreen
+        case .blue: return .systemBlue
+        case .purple: return .systemPurple
+        }
+    }
+    var color: Color { Color(nsColor: ns) }
+    static func of(_ text: String) -> CardLabel? { KasterFrontmatter.value("color", in: text).flatMap { CardLabel(rawValue: $0.lowercased()) } }
+}
+
+/// Highlights in the lists use your accent colour (your own, else the theme's, else the Mac's).
+enum KasterAccent {
+    static var ns: NSColor {
+        AppearancePreference.customAccentNSColor()
+            ?? AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "")?.nsAccent
+            ?? .controlAccentColor
+    }
+}
+
+/// A row that lights up under the pointer.
+class HoverRowView: NSTableRowView {
+    var hovering = false { didSet { if hovering != oldValue { needsDisplay = true } } }
+    private var area: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let area { removeTrackingArea(area) }
+        let next = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self)
+        addTrackingArea(next); area = next
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func prepareForReuse() { super.prepareForReuse(); hovering = false }
+    func drawHover(in rect: NSRect) {
+        guard hovering, !isSelected else { return }
+        KasterAccent.ns.withAlphaComponent(0.08).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+    }
 }
 
 /// A right-click menu, described in SwiftUI terms and built as an NSMenu.
@@ -269,15 +318,16 @@ final class NoteTableView: NSTableView {
 }
 
 /// A row: a soft, rounded selection in the accent colour, and a faint hairline between cards.
-final class NoteTableRowView: NSTableRowView {
+final class NoteTableRowView: HoverRowView {
     var isHeader = false
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none, !isHeader else { return }
         let rect = bounds.insetBy(dx: 8, dy: 2)
-        NSColor.controlAccentColor.withAlphaComponent(isEmphasized ? 0.22 : 0.16).setFill()
+        KasterAccent.ns.withAlphaComponent(isEmphasized ? 0.24 : 0.18).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
     }
     override func drawBackground(in dirtyRect: NSRect) {
+        if !isHeader { drawHover(in: bounds.insetBy(dx: 8, dy: 2)) }
         guard !isHeader, !isSelected else { return }
         // A hairline (one screen pixel) in the theme's ink, barely there, as in Bear.
         let pixel = 1 / (window?.backingScaleFactor ?? 2)
@@ -310,10 +360,21 @@ final class NoteRowCell: NSTableCellView {
     private let meta = NSTextField(labelWithString: "")
     private let symbol = NSImageView()
     private let star = NSImageView()
+    /// The colour label: a thin bar along the top of the card.
+    private let label = NSView()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        for view in [title, preview, meta, symbol, star] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false; addSubview(view) }
+        for view in [title, preview, meta, symbol, star, label] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false; addSubview(view) }
+        label.wantsLayer = true
+        label.layer?.cornerRadius = 1.5
+        label.isHidden = true
+        NSLayoutConstraint.activate([
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -16),
+            label.heightAnchor.constraint(equalToConstant: 3),
+        ])
         title.lineBreakMode = .byTruncatingTail
         title.maximumNumberOfLines = 1
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -356,6 +417,8 @@ final class NoteRowCell: NSTableCellView {
     }
 
     func show(_ row: NoteRow, scale: CGFloat) {
+        label.isHidden = row.color == nil
+        label.layer?.backgroundColor = row.color?.ns.withAlphaComponent(0.85).cgColor
         let ink = AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "")?.nsText ?? .labelColor
         title.font = .systemFont(ofSize: 14 * scale, weight: .semibold)
         title.textColor = ink

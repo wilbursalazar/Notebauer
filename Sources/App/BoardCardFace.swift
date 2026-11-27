@@ -61,6 +61,10 @@ struct BoardCardFace: View {
                 }.buttonStyle(.plain).padding(4)
             }
         }.frame(width: width, alignment: .leading).foregroundStyle(.black).background(Color.white)
+        // The card's colour label, as a thin bar along the top.
+        .overlay(alignment: .top) {
+            if let label = CardLabel.of(card.content) { Rectangle().fill(label.color.opacity(0.9)).frame(height: 4 * scale).allowsHitTesting(false) }
+        }
         .onAppear { images.need(card); show(drawn) }
         .onDisappear { images.gone(card.path) }
         .onChange(of: card.content) { _ in images.need(card) }

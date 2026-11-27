@@ -128,7 +128,34 @@ extension ContentView {
         .fixedSize()
     }
 
+    /// The card's colour label: a dot that opens the six colours.
+    var colorMenu: some View {
+        let current = CardLabel.of(ribbonText)
+        return Menu {
+            ForEach(CardLabel.allCases) { label in
+                Button { setRibbonColor(label) } label: {
+                    Label(label.rawValue.capitalized, systemImage: current == label ? "checkmark.circle.fill" : "circle.fill")
+                }
+                .tint(label.color)
+            }
+            Divider()
+            Button("No Colour") { setRibbonColor(nil) }.disabled(current == nil)
+        } label: {
+            Image(systemName: current == nil ? "circle.dashed" : "circle.fill")
+                .foregroundStyle(current?.color ?? .secondary)
+                .font(.system(size: 12 * chromeScale))
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("Colour label")
+        .accessibilityLabel("Colour label: \(current?.rawValue ?? "none")")
+    }
+
+    func setRibbonColor(_ label: CardLabel?) {
+        if let updated = KasterFrontmatter.setting("color", to: label?.rawValue, in: ribbonText) { ribbonText = updated }
+    }
+
     @ViewBuilder func modeSpecificControls(labels: Bool) -> some View {
+        colorMenu
         switch ribbonMode {
         case .zettel: researchIDRow(labels: labels)
         case .quick:

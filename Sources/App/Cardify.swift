@@ -287,7 +287,8 @@ struct ContentView: View {
                         onOpenFolderBoard: openFolderBoard, onOpenBoards: { openBoards($0) }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
                         onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() }, onFolderChange: { sidebarFolder = $0 },
                         showLibrary: showLibraryPane, showList: showNotesSidebar,
-                    onTag: { urls, theme in setTheme(theme, on: urls) })
+                    onTag: { urls, theme in setTheme(theme, on: urls) },
+                    onSetColor: { urls, label in setColor(label, on: urls) })
     }
 
     private var cardWorkspace: some View {
@@ -472,6 +473,10 @@ struct ContentView: View {
                     MarkdownEditor(text: typedText, editor: editor, onFollowLink: followLink, live: (KasterEditorMode(rawValue: editorMode) ?? .live) == .live,
                                    onZotero: { showZotero = true }, onEdit: { refreshTypeset() })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // The card's colour label, as a thin bar along the top.
+                        .overlay(alignment: .top) {
+                            if let label = CardLabel.of(text) { Rectangle().fill(label.color.opacity(0.85)).frame(height: 3).allowsHitTesting(false) }
+                        }
                     }
                 }
                 .padding(.top, cardMode == "markdown" && !showDebate ? 0 : 8)

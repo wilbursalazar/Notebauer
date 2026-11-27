@@ -161,6 +161,29 @@ extension ContentView {
         sidebarRefreshToken = UUID()
     }
 
+    /// Sets (or clears) cards' colour label (`color:` in their metadata).
+    func setColor(_ label: CardLabel?, on urls: [URL]) {
+        var changed = 0
+        var others: [CardWrite] = []
+        for url in urls {
+            if let current = fileURL, KasterPathList.key(current) == KasterPathList.key(url), cardMode == "markdown" {
+                guard let updated = KasterFrontmatter.setting("color", to: label?.rawValue, in: text), updated != text else { continue }
+                text = updated
+                _ = saveMarkdown(automatic: true)
+                changed += 1
+                continue
+            }
+            guard let content = try? String(contentsOf: url, encoding: .utf8),
+                  let updated = KasterFrontmatter.setting("color", to: label?.rawValue, in: content), updated != content else { continue }
+            others.append(CardWrite(url: url, text: updated, original: content))
+        }
+        do {
+            if !others.isEmpty { try cardChanges.write(others, summary: "Colour \(others.count) card\(others.count == 1 ? "" : "s")"); changed += others.count }
+            if changed > 0 { status = label == nil ? "Colour removed." : "Coloured \(changed) card\(changed == 1 ? "" : "s")." }
+        } catch { status = "Could not change the colour: \(error.localizedDescription)" }
+        sidebarRefreshToken = UUID()
+    }
+
     func askForName(_ title: String, message: String, initial: String) -> String? {
         let field = NSTextField(string: initial); field.frame.size.width = 300
         let alert = NSAlert(); alert.messageText = title; alert.informativeText = message

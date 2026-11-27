@@ -492,6 +492,8 @@ struct ManuscriptStackList: View {
     let remove: (LibraryCard, StackRef) -> Void
     /// Unlinks a folder from a stack.
     var unlink: (String, StackRef) -> Void = { _, _ in }
+    /// Prints cards (the chosen ones, or one).
+    var printCards: (([LibraryCard]) -> Void)? = nil
     /// The + picker for a stack.
     var addPicker: (Group) -> AnyView = { _ in AnyView(EmptyView()) }
     /// Moves a card from one stack to another (right-click ▸ Move to Section).
@@ -504,6 +506,8 @@ struct ManuscriptStackList: View {
     @State private var openedFolderStacks: Set<String> = []
     @State private var adding: String?
     @State private var hoveredRow: String?
+    /// Cards chosen in the pane ("section|path"), to print together.
+    @State private var chosen: Set<String> = []
 
     private func folded(_ group: Group) -> Bool {
         group.section == nil ? !openedFolderStacks.contains(group.key) : collapsed.contains(group.key)
@@ -573,6 +577,14 @@ struct ManuscriptStackList: View {
                 collapsed.remove(request.key)
                 withAnimation(KasterMotion.pane) { proxy.scrollTo(request.key, anchor: .top) }
             }
+            .background(StackPaneKeys(selectAll: {
+                chosen = Set(groups.flatMap { group in group.cards.map { group.key + "|" + $0.path } })
+            }, print: {
+                let cards = chosenCards
+                guard !cards.isEmpty, let printCards else { return false }
+                printCards(cards)
+                return true
+            }))
             // Anywhere else in the panel: the stack of the section you're writing in.
             .onDrop(of: [.fileURL, .url], isTargeted: nil) { providers in
                 guard let currentRef else { return false }
@@ -623,14 +635,20 @@ struct ManuscriptStackList: View {
 
     private func row(_ card: LibraryCard, in group: Group) -> some View {
         let id = group.key + "|" + card.path
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(card.title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
-            let preview = ExpositionStack<EmptyView>.preview(card.content)
-            if !preview.isEmpty { Text(preview).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(2) }
+        let isChosen = chosen.contains(id)
+        let label = CardLabel.of(card.content)
+        return VStack(alignment: .leading, spacing: 4) {
+            if let label { Capsule().fill(label.color.opacity(0.85)).frame(height: 3) }
+            Text(card.title).font(.system(size: 12.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            let text = Self.fullText(card.content)
+            if !text.isEmpty {
+                Text(text).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, 9).padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.035)))
+        .background(RoundedRectangle(cornerRadius: 7).fill(isChosen ? Color.accentColor.opacity(0.16) : Color.primary.opacity(0.035)))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accentColor.opacity(isChosen ? 0.6 : 0), lineWidth: 1))
         .overlay(alignment: .top) { if target == id { Capsule().fill(Color.accentColor).frame(height: 3).offset(y: -3) } }
         .overlay(alignment: .topTrailing) {
             if hoveredRow == id {
@@ -641,10 +659,17 @@ struct ManuscriptStackList: View {
         .onHover { inside in hoveredRow = inside ? id : (hoveredRow == id ? nil : hoveredRow) }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { open(card) }
+        .simultaneousGesture(TapGesture().onEnded { choose(id) })
         .contextMenu {
+            let selection = chosenCards
+            if selection.count > 1 && isChosen {
+                Button { printCards?(selection) } label: { Label("Print \(selection.count) Cards", systemImage: "printer") }
+                Divider()
+            }
             Button { open(card) } label: { Label("Open Card", systemImage: "doc.text") }
             Button { insert(card) } label: { Label("Insert at Cursor", systemImage: "text.insert") }
             Button { cite(card) } label: { Label("Cite at Cursor", systemImage: "quote.bubble") }
+            if !(selection.count > 1 && isChosen) { Button { printCards?([card]) } label: { Label("Print Card", systemImage: "printer") } }
             let others = groups.filter { $0.section != nil && $0.ref != group.ref }
             if !others.isEmpty {
                 Menu("Move to Section") {
@@ -665,7 +690,71 @@ struct ManuscriptStackList: View {
             return true
         }
         .padding(.leading, indent(group) + 26).padding(.trailing, 10).padding(.vertical, 2)
-        .help("Double-click to open. Drag to reorder, or onto another section to move it.")
+        .help("Click to choose (⌘- or ⇧-click for more, ⌘A for all, ⌘P to print). Double-click to open. Drag to reorder, or onto another section to add it there too (⌥-drag to move it).")
+    }
+
+    /// A card's whole text, without Markdown symbols, paragraphs kept.
+    static func fullText(_ content: String) -> String {
+        let body = ManuscriptInsertion.body(of: content)
+        let lines = body.components(separatedBy: "\n").map { line in
+            line.replacingOccurrences(of: "^#{1,6} +|^> ?|\\[\\^[^\\]]+\\]|[*_=~`]|\\[\\[|\\]\\]", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+        }
+        var out: [String] = []
+        for line in lines where !(line.isEmpty && (out.last?.isEmpty ?? true)) { out.append(line) }
+        return out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The chosen cards, in the order they're listed (each once).
+    private var chosenCards: [LibraryCard] {
+        var seen = Set<String>()
+        return groups.flatMap { group in group.cards.filter { chosen.contains(group.key + "|" + $0.path) } }.filter { seen.insert($0.path).inserted }
+    }
+
+    /// A click chooses a card; ⌘-click adds or takes one away; ⇧-click adds.
+    private func choose(_ id: String) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.command) { if chosen.contains(id) { chosen.remove(id) } else { chosen.insert(id) } }
+        else if flags.contains(.shift) { chosen.insert(id) }
+        else { chosen = [id] }
+    }
+}
+
+/// ⌘A chooses every card in the research pane and ⌘P prints the chosen ones, while the pane is
+/// the last thing clicked (not while typing in the manuscript).
+struct StackPaneKeys: NSViewRepresentable {
+    let selectAll: () -> Void
+    /// True when it printed (something was chosen).
+    let print: () -> Bool
+    func makeNSView(context: Context) -> Area { Area() }
+    func updateNSView(_ view: Area, context: Context) { view.selectAll = selectAll; view.print = print }
+    static func dismantleNSView(_ view: Area, coordinator: ()) { view.stop() }
+    final class Area: NSView {
+        var selectAll: (() -> Void)?
+        var print: (() -> Bool)?
+        private var active = false
+        private var monitor: Any?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] event in
+                guard let self, let window = self.window, event.window === window else { return event }
+                if event.type != .keyDown {
+                    self.active = self.bounds.contains(self.convert(event.locationInWindow, from: nil))
+                    return event
+                }
+                guard self.active, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+                      !(window.firstResponder is NSText) else { return event }
+                switch event.charactersIgnoringModifiers {
+                case "a": self.selectAll?(); return nil
+                case "p": return self.print?() == true ? nil : event
+                default: return event
+                }
+            }
+        }
+        func stop() { if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil } }
     }
 }
 
@@ -898,6 +987,8 @@ struct ManuscriptPanes<Extra: View>: View {
     var onZotero: (() -> Void)? = nil
     var onFocus: () -> Void = {}
     var onBoardTab: () -> Void = {}
+    /// Prints cards chosen in the research pane.
+    var printCards: (([URL]) -> Void)? = nil
     @ViewBuilder var extra: (String) -> Extra
     @AppStorage(ExpositionStyle.faceKey) private var face = EditorTypography.Face.sans.rawValue
     @AppStorage(ExpositionStyle.widthKey) private var width = ExpositionStyle.Width.medium.rawValue
@@ -1010,6 +1101,7 @@ struct ManuscriptPanes<Extra: View>: View {
                                     stacks.unlink(folder: folder, from: ref)
                                     onStatus("Unlinked “\((folder as NSString).lastPathComponent)”; the cards you added yourself stay.")
                                 },
+                                printCards: printCards.map { print in { cards in print(cards.map(\.url)) } },
                                 addPicker: { group in AnyView(addPicker(for: group.ref, title: group.title)) },
                                 move: { card, from, to in
                                     stacks.place([card], before: nil, at: to)
@@ -1018,9 +1110,9 @@ struct ManuscriptPanes<Extra: View>: View {
                                 },
                                 drop: { urls, ref, before, from in
                                     attachDropped(urls, to: ref, before: before)
-                                    // Dragged from another section's stack: it moves.
+                                    // Dragged from another section's stack: it's in both (⌥-drag moves it).
                                     let sectionsBoard = stacks.board?.id
-                                    if let from, from.ref != ref, from.ref.board == sectionsBoard, ref.board == sectionsBoard,
+                                    if NSEvent.modifierFlags.contains(.option), let from, from.ref != ref, from.ref.board == sectionsBoard, ref.board == sectionsBoard,
                                        urls.contains(where: { library.index.card(for: $0)?.path == from.path }) {
                                         stacks.detach(from.path, at: from.ref)
                                     }
