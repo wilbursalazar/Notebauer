@@ -21,6 +21,7 @@ struct Panels {
     var settings = false
     var migration = false
     var debateBrowser = false
+    var print = false
 }
 
 /// What the editor tracks without drawing it. Main thread only.
@@ -59,6 +60,7 @@ extension ContentView {
     var showQuickOpen: Bool { get { panels.quickOpen } nonmutating set { panels.quickOpen = newValue } }
     var showSettings: Bool { get { panels.settings } nonmutating set { panels.settings = newValue } }
     var showMigration: Bool { get { panels.migration } nonmutating set { panels.migration = newValue } }
+    var showPrintPanel: Bool { get { panels.print } nonmutating set { panels.print = newValue } }
     var showDebateBrowser: Bool { get { panels.debateBrowser } nonmutating set { panels.debateBrowser = newValue } }
 
     var diskSnapshots: [String: Data] { get { books.diskSnapshots } nonmutating set { books.diskSnapshots = newValue } }

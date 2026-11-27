@@ -44,10 +44,10 @@ extension ContentView {
         if !showStack { focusManuscript() }
     }
 
+    /// The manuscript's board (one stack per section), in the Boards window.
     func showExpositionBoard() {
-        boardWindowRequest = nil
-        withAnimation(KasterMotion.pane) { openResearchTab("board") }
-        focusManuscript()
+        if let board = expositionStacks.board?.id { boardID = board }
+        boardWindowRequest = UUID()
     }
 
     var expositionWorkspace: some View {
@@ -84,12 +84,11 @@ extension ContentView {
                 Menu {
                     Button("Find a Card…") { showQuickOpen = true }
                     Button("Open File Beside…", action: openFile)
-                    Button("Open Board Beside", action: showExpositionBoard)
                     Divider()
-                    Button("Insert Card Link…") { focusManuscript(); showNotes = true }
+                    Button("Insert Card Link") { focusManuscript(); manuscriptEditor.insert("[[") }
                     Button("Cite Zotero Source…") { focusManuscript(); showZotero = true }
                 } label: { Label("References", systemImage: "books.vertical") }
-                if expositionBoardOpen || !besidePanes.groups.isEmpty {
+                if !besidePanes.groups.isEmpty {
                     Button(action: toggleWritingFocus) {
                         Image(systemName: showsReferences ? "text.alignleft" : "rectangle.split.2x1")
                     }.help(showsReferences ? "Focus on manuscript" : "Show reference panes")
@@ -191,52 +190,24 @@ extension ContentView {
     private var expositionPanes: some View {
         ManuscriptPanes(manuscript: manuscript, editor: manuscriptEditor, library: library, stacks: expositionStacks, root: vaultRoot,
                         showOutline: $showOutline, showStack: $showStack, rightTab: $expositionRightTab,
-                        extraTabs: ["board"] + (besidePanes.groups.isEmpty ? [] : ["cards"]),
+                        extraTabs: besidePanes.groups.isEmpty ? [] : ["cards"],
                         followLink: followManuscriptLink,
                         openCard: { card in
                             if openLinkedTab(card.url, split: besidePanes.groups.isEmpty) { withAnimation(KasterMotion.pane) { expositionRightTab = "cards" } }
                         },
-                        onStatus: { status = $0 }, onZotero: { showZotero = true }, onFocus: { besidePanes.focus(nil) },
-                        onBoardTab: { if let board = expositionStacks.board?.id { boardID = board } }) { tab in
-            if tab == "board", let root = vaultRoot {
-                BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
-                          embedded: true) { _ = openInFocusedPane($0) }.id(root)
-            } else {
-                expositionReferencePane
-            }
+                        onStatus: { status = $0 }, onZotero: { showZotero = true }, onFocus: { besidePanes.focus(nil) }) { _ in
+            expositionReferencePane
         }
     }
 
     func openResearchTab(_ tab: String) {
         expositionRightTab = tab
-        if tab == "board", let board = expositionStacks.board?.id { boardID = board }
         showStack = true
     }
 
     @ViewBuilder private var expositionReferencePane: some View {
         VStack(spacing: 0) {
-            if expositionBoardOpen {
-                let boardActive = expositionBoardSelected || besidePanes.groups.isEmpty
-                HStack(spacing: 12) {
-                    Button("Board") { expositionBoardSelected = true; focusManuscript() }
-                        .fontWeight(boardActive ? .semibold : .regular)
-                    Button {
-                        expositionBoardOpen = false
-                        if besidePanes.groups.isEmpty { showsReferences = false; focusManuscript() }
-                    } label: { Image(systemName: "xmark") }.accessibilityLabel("Close board tab")
-                    if !besidePanes.groups.isEmpty {
-                        Divider().frame(height: 14)
-                        Button("Cards") { expositionBoardSelected = false }
-                            .fontWeight(boardActive ? .regular : .semibold)
-                    }
-                    Spacer()
-                }.buttonStyle(.plain).padding(.horizontal, 12).frame(height: 32 * chromeScale)
-                Divider()
-            }
-            if expositionBoardOpen && (expositionBoardSelected || besidePanes.groups.isEmpty), let root = vaultRoot {
-                BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
-                          embedded: true) { _ = openInFocusedPane($0) }.id(root)
-            } else if let first = besidePanes.groups.first {
+            if let first = besidePanes.groups.first {
                 EditorPaneRow(groups: Array(besidePanes.groups.dropFirst()),
                               focused: besidePanes.focused == first.id ? nil : besidePanes.focused,
                               focus: { besidePanes.focus($0 ?? first.id) },

@@ -115,8 +115,6 @@ struct ContentView: View {
     @StateObject var manuscriptEditor = EditorState()
     @State var isExposition = false
     @State var showsReferences = false
-    @State var expositionBoardOpen = false
-    @State var expositionBoardSelected = false
     /// Exposition's outline and section stacks.
     @StateObject var expositionStacks = ExpositionStacks()
     @State var expositionCaret = 0
@@ -140,10 +138,8 @@ struct ContentView: View {
     @AppStorage(KasterMode.newCardTypeKey) var newCardType = ""
     @AppStorage("kasterLastMode") var lastMode = KasterMode.zettel.rawValue
     @AppStorage("kasterPrintMode") var printMode = PrintColor.black.rawValue
-    @AppStorage("kasterThemes") var themesEnabled = false
     /// "Print card numbers after links" (Settings → Cards); on by default.
     @AppStorage("kasterLinkNumbers") var linkNumbersOn = true
-    @AppStorage("kasterThemeCorner") var themeCorner = "left"
     @AppStorage(AppearancePreference.accentKey) var accentHex = ""
     @AppStorage("kasterArtifactFolder.habits") var habitsFolder = ""
     @AppStorage("kasterArtifactFolder.todos") var todosFolder = ""
@@ -311,60 +307,19 @@ struct ContentView: View {
                         .help("Forward to the next visited card").keyboardShortcut("]", modifiers: .command).disabled(history.forwardTarget == nil)
                 }
                 Spacer(minLength: 8)
-                Button { showLibrary = true } label: { Image(systemName: "magnifyingglass") }
-                    .help("Library: search every card and insert links")
+                Button { showQuickOpen = true } label: { Image(systemName: "magnifyingglass") }
+                    .help("Go to a card (⌘K)")
+                // Card actions only; files, folders and settings are in the menu bar and Settings.
                 Menu {
-                    Button("Named Boards…") { boardWindowRequest = UUID() }.disabled(vaultRoot == nil)
-                    Button("Numbered Tree…") { showTree = true }
-                    Divider()
-                    ForEach(WorkspaceArrangement.allCases) { choice in
-                        Button {
-                            storedWorkspaceArrangement = choice.rawValue
-                        } label: {
-                            if WorkspaceArrangement.stored(storedWorkspaceArrangement) == choice {
-                                Label(choice.title, systemImage: "checkmark")
-                            } else {
-                                Text(choice.title)
-                            }
-                        }
-                    }
-                    Divider()
-                    Toggle("Show Library (⌃⌘1)", isOn: $showLibraryPane)
-                    Toggle("Show Card List (⌃⌘2)", isOn: $showNotesSidebar)
-                } label: { Image(systemName: "rectangle.split.3x1") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Layout")
-                Menu {
-                    Button("Insert or Edit Diagram…", action: editDiagram).disabled(cardMode != "markdown" || activeLinkedTab != nil)
-                    Button("New Card", action: newDefaultCard)
-                    Button("Open Markdown…", action: openFile)
-                    Button("Research Clipper…") { research = ResearchClip() }
-                    Button("Mark as Index Card") { markIndexCard() }.disabled(cardMode != "markdown")
-                    Button("Index…") { showRegister = true }.disabled(vaultRoot == nil)
-                    Button("Add This Card to Index…") { if let url = fileURL { addToIndex(url) } }.disabled(fileURL == nil || cardMode != "markdown")
                     Button("New Linked Idea from Current…") { ideaFromCurrent() }.disabled(cardMode != "markdown")
-                    Button("Save As…") { _ = saveMarkdown(saveAs: true) }
+                    Button("Insert or Edit Diagram…", action: editDiagram).disabled(cardMode != "markdown" || activeLinkedTab != nil)
+                    Button("Research Clipper…") { research = ResearchClip() }
                     Divider()
-                    Button("Export PDF…", action: exportPDF)
-                    Button("Print Cards Changed Since Last Print…") { printBatch(unprintedCardURLs(), label: "changed since your last print") }
-                        .disabled(notesFolder.isEmpty && saveFolder.isEmpty)
-                    Divider()
-                    Button("Choose Save Folder…", action: chooseFolder)
-                    Button("Choose Notes Folder…", action: chooseNotesFolder)
-                    Button("Organize Vault into Kaster Folders…") { if flushExistingDraft() { showMigration = true } }.disabled(vaultRoot == nil)
-                    Divider()
-                    Button("Settings…") { showSettings = true }
+                    Button("Mark as Index Card") { markIndexCard() }.disabled(cardMode != "markdown")
+                    Button("Add This Card to Index…") { if let url = fileURL { addToIndex(url) } }.disabled(fileURL == nil || cardMode != "markdown")
                 } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("File")
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Card actions")
                 Button { _ = saveMarkdown() } label: { EmptyView() }.keyboardShortcut("s").frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
-                Picker("Print colors", selection: $printMode) {
-                    ForEach(PrintColor.allCases) { mode in
-                        Label(mode.title, systemImage: mode == .black ? "circle.lefthalf.filled" : "paintpalette").tag(mode.rawValue)
-                    }
-                }
-                .pickerStyle(.menu).labelsHidden().fixedSize()
-                .help("Black only: pure black ink for everything, images in grayscale. Color: black text, purple links, color images. The preview shows what will print.")
-                Button(action: savePDFBesideCard) { Label("Save PDF", systemImage: "square.and.arrow.down").labelStyle(.titleAndIcon) }
-                    .fixedSize().help("Save a PDF of this card next to its Markdown file")
                 printButton
             }
             .buttonStyle(.borderless)
@@ -545,13 +500,7 @@ struct ContentView: View {
                                     },
                                     onOpen: { url in _ = openInFocusedPane(url) },
                                     typeset: typesetSource != nil ? typeset : nil, documentFilePath: fileURL?.path,
-                                    onPrintCard: printCards, board: {
-                                        if let root = vaultRoot, boardWindowRequest == nil {
-                                            BoardView(root: root, library: library, settings: printSettings, selection: $boardID,
-                                                      expand: { boardWindowRequest = UUID() }) { _ = openInFocusedPane($0) }.id(root)
-                                        } else if vaultRoot == nil { Text("Choose a notes folder to open your boards.") }
-                                        else { Button("Show Board Window") { boardWindowRequest = UUID() } }
-                                    }) {
+                                    onPrintCard: printCards) {
                     TypesetObserving(typeset: typeset) { _ in
                     VStack(alignment: .leading, spacing: 8) {
                     CardPreviewControls(portrait: Binding(get: { portrait }, set: { setPortrait($0) }),
@@ -692,8 +641,12 @@ struct ContentView: View {
         .sheet(isPresented: $panels.library) {
             CardLibrary(currentURL: isExposition ? manuscript.file : fileURL, allowInsert: isExposition || cardMode == "markdown", onOpen: { url in openInFocusedPane(url) }, onInsert: { link in ribbonEditor.insert(link); status = "Note link inserted." })
         }
+        .sheet(isPresented: $panels.print) { printPanel }
         .sheet(isPresented: $panels.settings) {
-            WorkflowSettings(onBeforeRestore: { flushExistingDraft() }, onRestored: {
+            WorkflowSettings(onBeforeRestore: { flushExistingDraft() }, onOrganize: vaultRoot == nil ? nil : {
+                showSettings = false
+                if flushExistingDraft() { DispatchQueue.main.async { showMigration = true } }
+            }, onRestored: {
                 sidebarRefreshToken = UUID()
                 if let url = fileURL, FileManager.default.fileExists(atPath: url.path) { _ = loadFile(url) }
                 status = "Vault restored from a snapshot."
@@ -713,9 +666,6 @@ struct ContentView: View {
                       onPrint: printIndex,
                       onPrintSubject: { printBatch([$0.url], label: "") },
                       onConvert: convertRegister)
-        }
-        .sheet(isPresented: $showTree) {
-            CardTreeView(library: library) { _ = openInFocusedPane($0) }
         }
         .onChange(of: vaultRoot) { _ in boardWindowRequest = nil; boardID = nil }
         .background {
@@ -809,7 +759,6 @@ struct ContentView: View {
             ?? AppearancePreference.palette(for: storedAppearance)?.accent ?? AppearancePreference.kasterPurple
     }
 
-    @State private var showTree = false
     @State var boardWindowRequest: UUID?
     @State var boardID: UUID?
     @AppStorage("kasterInspectorTab") var inspectorTab = InspectorTab.preview.rawValue
@@ -820,7 +769,7 @@ struct ContentView: View {
 
     var printSettings: BoardPrintSettings {
         BoardPrintSettings(size: fontSize, dots: dotGrid, portrait: portrait, engine: engine, color: PrintColor.stored(printMode),
-                           themes: themesEnabled, themeRight: themeCorner == "right", linkNumbers: linkNumbersOn)
+                           linkNumbers: linkNumbersOn)
     }
 
     private func editDiagram() {
@@ -843,21 +792,22 @@ struct ContentView: View {
         let zettel = showsCardControls && ribbonWritable && ribbonMode == .zettel
         if isExposition {
             return KasterActions(newCard: newManuscript, newItemTitle: "New Manuscript", textScaleKey: ExpositionStyle.textScaleKey, quickOpen: { showQuickOpen = true },
-                                print: printCards, savePDF: savePDFBesideCard, openTree: { showTree = true },
+                                print: { showPrintPanel = true }, savePDF: savePDFBesideCard,
                                 openBoards: showExpositionBoard, continueCard: nil, branchCard: nil,
-                                citeZotero: { showZotero = true }, linkCard: { showNotes = true },
+                                citeZotero: { showZotero = true }, linkCard: { manuscriptEditor.insert("[[") },
                                 toggleLibrary: { showQuickOpen = true }, toggleCardList: toggleWritingFocus)
         }
         return KasterActions(
-            newCard: newDefaultCard, quickOpen: { showQuickOpen = true }, print: printCards, savePDF: savePDFBesideCard,
+            newCard: newDefaultCard, quickOpen: { showQuickOpen = true }, print: { showPrintPanel = true }, savePDF: savePDFBesideCard,
+            open: openFile, saveAs: { _ = saveMarkdown(saveAs: true) }, settings: { showSettings = true },
             navigateTree: zettel && ribbonURL != nil ? navigateTree : nil,
-            openTree: { showTree = true }, openBoards: { boardWindowRequest = UUID() },
+            openBoards: { boardWindowRequest = UUID() },
             editDiagram: writing && activeLinkedTab == nil ? editDiagram : nil,
             continueCard: zettel ? { branchFromRibbon(continuation: true) } : nil,
             branchCard: zettel ? { branchFromRibbon(continuation: false) } : nil,
             citeZotero: showsCardControls && ribbonWritable ? { showZotero = true } : nil,
             readPDF: chooseVaultPDF, readZotero: { showZotero = true },
-            linkCard: showsCardControls && ribbonWritable ? { showNotes = true } : nil,
+            linkCard: showsCardControls && ribbonWritable ? { ribbonEditor.insert("[[") } : nil,
             toggleLibrary: cycleSidebars, toggleCardList: { showNotesSidebar.toggle() })
     }
 
@@ -866,3 +816,4 @@ struct ContentView: View {
 // WindowGroup preserves macOS URL routing and reopening behavior, but the editor's
 // persisted draft is shared. Only mount one editor so its file destination cannot
 // diverge from a second window displaying the same draft.
+

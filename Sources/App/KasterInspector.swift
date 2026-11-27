@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-enum InspectorTab: String, CaseIterable { case preview, board, backlinks, info }
+enum InspectorTab: String, CaseIterable { case preview, backlinks, info }
 enum PreviewStyle: String, CaseIterable { case document, card }
 
 struct CardPreviewControls: View {
@@ -44,7 +44,7 @@ struct CardPreviewControls: View {
     }
 }
 
-struct KasterInspector<CardPreview: View, Board: View>: View {
+struct KasterInspector<CardPreview: View>: View {
     @Environment(\.interfaceScale) private var scale
     @ObservedObject var store: LibraryStore
     let markdown: String
@@ -58,7 +58,6 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
     var typeset: TypesetPreview? = nil
     var documentFilePath: String? = nil
     var onPrintCard: () -> Void = {}
-    @ViewBuilder let board: () -> Board
     @ViewBuilder let cardPreview: () -> CardPreview
 
     @AppStorage("kasterInspectorTab") private var storedTab = InspectorTab.preview.rawValue
@@ -76,7 +75,6 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
                     tabButton(.preview, "Preview")
-                    tabButton(.board, "Board")
                     tabButton(.backlinks, "Backlinks (\(backlinks.count))")
                     tabButton(.info, "Info")
                 }.padding(.horizontal, 10 * scale)
@@ -84,7 +82,6 @@ struct KasterInspector<CardPreview: View, Board: View>: View {
             Divider()
             switch tab {
             case .preview: preview
-            case .board: board()
             case .backlinks: backlinksView(backlinks)
             case .info: infoView(backlinks: backlinks.count)
             }

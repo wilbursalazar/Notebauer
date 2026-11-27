@@ -3,7 +3,6 @@ import AppKit
 
 enum SidebarSelection: Hashable {
     case all, recent, favorites, unprinted, pdfs
-    case theme(String)
     case tags([String])
     case folder(String)
     /// A stack (in a folder, or a manuscript section's): its cards in the stack's order.
@@ -103,7 +102,6 @@ struct CardSidebar: View {
     @AppStorage("kasterFavorites") private var favorites = ""
     @AppStorage("kasterRecents") private var recents = ""
     @AppStorage("kasterNoteSort") private var storedSort = NoteListSort.modified.rawValue
-    @AppStorage("kasterThemes") private var themesEnabled = false
     @AppStorage("kasterLibraryWidth") private var libraryWidth = 196.0
     @AppStorage("kasterNoteListWidth") private var listWidth = 238.0
     @State private var selection: SidebarSelection = .all
@@ -121,6 +119,9 @@ struct CardSidebar: View {
     @State private var searching = false
     @FocusState private var searchFocused: Bool
     @State private var expandedFolders: Set<String> = []
+    /// The height of the folders and tags at the top of the card list pane (remembered).
+    @AppStorage("kasterFolderBrowserHeight") private var browserHeight = 230.0
+    @State private var liveBrowserHeight: Double?
     @State private var stackBoards: [NamedBoard] = [] { didSet { if stackBoards != oldValue { stackVersion += 1 } } }
     @State private var stackVersion = 0
     @State private var selectedPaths: Set<String> = []
@@ -140,10 +141,10 @@ struct CardSidebar: View {
     var body: some View {
         HStack(spacing: 0) {
             if showLibrary {
-                libraryColumn
-                    .frame(width: (liveLibraryWidth ?? libraryWidth) * scale)
+                iconRail
+                    .frame(width: 46 * scale)
                     .background(paneFill)
-                PaneResizeHandle(width: $libraryWidth, live: $liveLibraryWidth, range: 150...340)
+                Divider()
             }
             if showList {
                 noteListColumn
@@ -167,7 +168,35 @@ struct CardSidebar: View {
 
     // MARK: Library column
 
-    private var libraryColumn: some View {
+    /// Lists and places as icons, one click each; the current one is highlighted.
+    private var iconRail: some View {
+        VStack(spacing: 4 * scale) {
+            ForEach(railNodes, id: \.id) { node in
+                let current = selectedLibraryID == node.id
+                Button { selectLibraryRow(node.id, command: false) } label: {
+                    Image(systemName: node.symbol ?? "circle")
+                        .font(.system(size: 15 * scale, weight: current ? .semibold : .regular))
+                        .foregroundStyle(current ? Color.accentColor : .secondary)
+                        .frame(width: 34 * scale, height: 30 * scale)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(current ? Color.accentColor.opacity(0.16) : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(node.title + (node.count.map { " (\($0))" } ?? "") + (node.detail.map { "  \($0)" } ?? ""))
+                .accessibilityLabel(node.title + (node.count.map { ", \($0)" } ?? ""))
+            }
+            Spacer(minLength: 8)
+            Button(action: scan) { Image(systemName: "arrow.clockwise").frame(width: 34 * scale, height: 28 * scale) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).help("Refresh Notes").disabled(folder.isEmpty || store.loading)
+            Button(action: onSettings) { Image(systemName: "gearshape").frame(width: 34 * scale, height: 28 * scale) }
+                .buttonStyle(.plain).foregroundStyle(.secondary).help("Settings")
+        }
+        .padding(.vertical, 10 * scale)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Folders and tags, at the top of the card list pane, scrolling on their own.
+    private var folderBrowser: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Native (AppKit source list), as in Bear.
             NativeLibraryList(nodes: libraryNodes, selectedID: selectedLibraryID,
@@ -184,15 +213,6 @@ struct CardSidebar: View {
                 .onAppear(perform: loadStackBoards)
                 .onChange(of: store.generation) { _ in loadStackBoards() }
                 .onChange(of: folder) { _ in loadStackBoards() }
-            Divider()
-            HStack(spacing: 14) {
-                Button(action: onNew) { Image(systemName: "plus") }.help("New Card")
-                Spacer()
-                Button(action: scan) { Image(systemName: "arrow.clockwise") }.help("Refresh Notes").disabled(folder.isEmpty || store.loading)
-                Button(action: onSettings) { Image(systemName: "gearshape") }.help("Settings")
-            }
-            .buttonStyle(.borderless).foregroundStyle(.secondary)
-            .padding(.horizontal, 14 * scale).padding(.vertical, 9 * scale)
         }
     }
 
@@ -268,7 +288,8 @@ struct CardSidebar: View {
         return name.isEmpty ? nil : name
     }
 
-    private var libraryNodes: [LibraryNode] {
+    /// The icon strip on the left: the lists and places (names and counts show on hover).
+    private var railNodes: [LibraryNode] {
         var library: [LibraryNode] = [
             LibraryNode(id: "nav:all", kind: .nav, title: "All Cards", symbol: "square.stack", count: store.snapshot.cards.count),
             LibraryNode(id: "nav:recent", kind: .nav, title: "Recent", symbol: "clock", count: recentCards.count),
@@ -280,12 +301,13 @@ struct CardSidebar: View {
         library.append(LibraryNode(id: "action:boards", kind: .action, title: "Boards", symbol: "rectangle.grid.2x2"))
         if onOpenRegister != nil { library.append(LibraryNode(id: "action:index", kind: .action, title: "Index", symbol: "character.book.closed")) }
         if onOpenBibliography != nil { library.append(LibraryNode(id: "action:bibliography", kind: .action, title: "Bibliography", symbol: "text.book.closed")) }
-        var nodes = [LibraryNode(id: "section:Library", kind: .group, title: "Library", children: library)]
-        if themesEnabled {
-            let themes = store.themes.keys.sorted().map { LibraryNode(id: "theme:" + $0, kind: .tag, title: $0, symbol: "tag", count: store.themes[$0]?.count ?? 0) }
-            nodes.append(LibraryNode(id: "section:Themes", kind: .group, title: "Themes",
-                                     children: themes.isEmpty ? [LibraryNode(id: "note:themes", kind: .note, title: "Add a #tag to a card; its first tag is its theme.")] : themes))
-        }
+        return library
+    }
+
+    /// Folders (with the stacks that live in them), then tags: the top of the card list pane.
+    private var libraryNodes: [LibraryNode] {
+        var nodes: [LibraryNode] = []
+        var tagNodes: [LibraryNode] = []
         let tags = store.index.tags
         if !tags.isEmpty {
             let chosen: [String] = { if case .tags(let names) = selection { return names } else { return [] } }()
@@ -294,7 +316,7 @@ struct CardSidebar: View {
                             chosen: chosen.contains { $0.caseInsensitiveCompare(tag.name) == .orderedSame })
             }
             if tags.count > 12 { rows.append(LibraryNode(id: "action:moreTags", kind: .action, title: tagsExpanded ? "Show Fewer" : "Show All \(tags.count) Tags", symbol: "ellipsis")) }
-            nodes.append(LibraryNode(id: "section:Tags", kind: .group, title: "Tags", children: rows))
+            tagNodes.append(LibraryNode(id: "section:Tags", kind: .group, title: "Tags", children: rows))
         }
         // Folders: the vault's folder tree.
         let stacksByFolder = BoardStacks.byFolder(stackBoards)
@@ -313,7 +335,7 @@ struct CardSidebar: View {
         }
         let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes, such as an Obsidian vault. Click here.")] : children(of: "")
         nodes.append(LibraryNode(id: "section:Folders", kind: .group, title: "Folders", children: folders))
-        return nodes
+        return nodes + tagNodes
     }
 
     private var selectedLibraryID: String? {
@@ -324,7 +346,6 @@ struct CardSidebar: View {
         case .favorites: return "nav:favorites"
         case .unprinted: return "nav:unprinted"
         case .pdfs: return "nav:pdfs"
-        case .theme(let theme): return "theme:" + theme
         case .tags(let names): return names.first.map { "tag:" + $0 }
         case .folder(let path): return "folder:" + path
         case .stack(let board, let pile): return "stack:\(board.uuidString):\(pile.uuidString)"
@@ -346,8 +367,7 @@ struct CardSidebar: View {
         case "action:moreTags": withAnimation(KasterMotion.fold) { tagsExpanded.toggle() }
         case "note:choose": onChooseFolder()
         default:
-            if id.hasPrefix("theme:") { show(.theme(String(id.dropFirst(6)))) }
-            else if id.hasPrefix("folder:") { show(.folder(String(id.dropFirst(7)))) }
+            if id.hasPrefix("folder:") { show(.folder(String(id.dropFirst(7)))) }
             else if id.hasPrefix("stack:"), let (board, pile) = stackParts(id) { show(.stack(board: board, pile: pile)) }
             else if id.hasPrefix("tag:") {
                 let name = String(id.dropFirst(4))
@@ -504,7 +524,6 @@ struct CardSidebar: View {
         case .favorites: return "Favorites"
         case .unprinted: return "Unprinted"
         case .pdfs: return "Media"
-        case .theme(let theme): return theme
         case .tags(let names): return names.map { "#" + $0 }.joined(separator: " ")
         case .folder(let path): return (path as NSString).lastPathComponent
         case .stack(let board, let pile): return stackTitle(board: board, pile: pile)
@@ -539,9 +558,6 @@ struct CardSidebar: View {
             case .favorites: base = favoriteCards
             case .unprinted: base = unprintedCards
             case .pdfs: return []
-            case .theme(let theme):
-                let paths = Set(store.themes[theme] ?? [])
-                base = store.snapshot.cards.filter { paths.contains($0.path) }
             case .tags(let names): base = store.index.cards(taggedWithAll: names)
             case .folder(let path): base = store.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }
             case .stack(let board, let pile):
@@ -595,6 +611,11 @@ struct CardSidebar: View {
             }
             .buttonStyle(.borderless)
             .padding(.horizontal, 12 * scale).padding(.vertical, 10 * scale)
+            if !searching {
+                folderBrowser
+                    .frame(height: (liveBrowserHeight ?? browserHeight) * scale)
+                BrowserResizeHandle(height: $browserHeight, live: $liveBrowserHeight, range: 80...600)
+            }
             if searching {
                 HStack(spacing: 6) {
                     TextField("Search titles, IDs, and text", text: $query)
@@ -801,7 +822,6 @@ struct CardSidebar: View {
         case .favorites: return "star"
         case .unprinted: return "printer"
         case .pdfs: return "books.vertical"
-        case .theme: return "tag"
         case .tags: return "number"
         case .folder: return "folder"
         case .stack: return "square.stack.3d.up"
@@ -971,3 +991,36 @@ struct PaneResizeHandle: View {
     }
 }
 
+
+
+/// The divider between the folders and the cards: drag to give either more room.
+struct BrowserResizeHandle: View {
+    @Environment(\.interfaceScale) private var scale
+    @Binding var height: Double
+    @Binding var live: Double?
+    let range: ClosedRange<Double>
+    @State private var start: Double?
+    @State private var hovering = false
+    var body: some View {
+        Rectangle().fill(hovering || start != nil ? Color.accentColor.opacity(0.5) : Color(nsColor: .separatorColor))
+            .frame(height: hovering || start != nil ? 2 : 1)
+            .frame(maxWidth: .infinity)
+            .overlay(Color.clear.frame(height: 9).contentShape(Rectangle())
+                .onHover { inside in
+                    hovering = inside
+                    if inside { NSCursor.resizeUpDown.push() } else if start == nil { NSCursor.pop() }
+                }
+                .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        if start == nil { start = height }
+                        live = min(range.upperBound, max(range.lowerBound, (start ?? height) + value.translation.height / scale))
+                    }
+                    .onEnded { _ in
+                        if let live { height = live }
+                        live = nil; start = nil
+                        if !hovering { NSCursor.pop() }
+                    }))
+            .help("Drag to give the folders or the cards more room")
+            .accessibilityLabel("Resize folders and cards")
+    }
+}

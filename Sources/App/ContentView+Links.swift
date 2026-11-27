@@ -105,7 +105,7 @@ extension ContentView {
             document = LinkedCardTab(url: url, content: content, savedContent: content)
             linkedTabs.append(document)
         }
-        if isExposition { showsReferences = true; expositionBoardSelected = false }
+        if isExposition { showsReferences = true }
         if !split, let target = group ?? besidePanes.groups.first?.id {
             besidePanes.select(document.id, in: target, replacing: replacing)
             if let old, !besidePanes.contains(old) { closeLinkedTab(old) }

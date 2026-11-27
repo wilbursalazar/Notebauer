@@ -5,6 +5,8 @@ struct WorkflowSettings: View {
     @Environment(\.dismiss) private var dismiss
     /// Saves open edits before a restore; false stops it.
     var onBeforeRestore: () -> Bool = { true }
+    /// Sorts the vault's cards into Kaster's folders (once, when moving an existing vault in).
+    var onOrganize: (() -> Void)? = nil
     /// Reloads the library and open card after a restore.
     var onRestored: () -> Void = {}
     @AppStorage(QuickCaptureHotKey.key) private var captureHotKey = QuickCaptureHotKey.controlOptionSpace.rawValue
@@ -21,12 +23,10 @@ struct WorkflowSettings: View {
     @AppStorage("timestampDateStyle") private var timestampDateStyle = TimestampDateStyle.sortable.rawValue
     @AppStorage("timestampIncludeTime") private var timestampIncludeTime = true
     @AppStorage("kasterTypesetEngine") private var typesetEngine = TypesetEngine.typst.rawValue
-    @AppStorage("kasterThemes") private var themesEnabled = false
     @AppStorage("kasterLinkNumbers") private var linkNumbersOn = true
-    @AppStorage("kasterShowFormatRow") private var showFormatRow = true
+    @AppStorage("workspaceArrangement") private var arrangement = WorkspaceArrangement.editorLeft.rawValue
     @AppStorage("kasterTypewriter") private var typewriter = false
     @AppStorage(HighlightCardMode.key) private var highlightCardMode = HighlightCardMode.quick.rawValue
-    @AppStorage("kasterThemeCorner") private var themeCorner = "left"
     @AppStorage("kasterArtifactFolder.habits") private var habitsFolder = ""
     @AppStorage("kasterArtifactFolder.todos") private var todosFolder = ""
     @AppStorage("kasterArtifactFolder.debates") private var debatesFolder = ""
@@ -142,10 +142,12 @@ struct WorkflowSettings: View {
                 }
             }
             Section {
-                Toggle("Show formatting row above the editor", isOn: $showFormatRow)
                 Toggle("Typewriter mode: keep the line you're typing centred", isOn: $typewriter)
+                Picker("Window layout", selection: $arrangement) {
+                    ForEach(WorkspaceArrangement.allCases) { Text($0.title).tag($0.rawValue) }
+                }
             } header: { Text("Editor") } footer: {
-                Text("Bold, headings, links and the rest are also in the selection toolbar and keyboard shortcuts. Card type, Continue/Branch and sources stay either way.")
+                Text("Formatting is in the selection toolbar and keyboard shortcuts. View ▸ Show Markdown Source (⌥⌘U) shows every symbol.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section {
@@ -178,16 +180,6 @@ struct WorkflowSettings: View {
                 Text("Boards keep each card's drawing, so they never slow writing down. A card you edit is marked Changed; Refresh (⌘R) redraws changed cards.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            Section("Themes") {
-                Toggle("Themes", isOn: $themesEnabled)
-                Picker("Theme corner", selection: $themeCorner) {
-                    Text("Top left").tag("left")
-                    Text("Top right, with the number").tag("right")
-                }
-                .disabled(!themesEnabled)
-                Text("Each card's first #tag becomes its theme, printed in the chosen corner, with a Themes list in the sidebar to gather, reorder and print a theme's cards.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
         }
         .formStyle(.grouped)
     }
@@ -195,13 +187,14 @@ struct WorkflowSettings: View {
     private var folders: some View {
         Form {
             Section {
-                folderRow("Notes folder", systemImage: "books.vertical", path: $notesFolder,
+                folderRow("Vault folder", systemImage: "books.vertical", path: $notesFolder,
                           empty: "Not set — ~/Documents/Kaster is used",
-                          help: "Your slip box: Kaster reads and organizes cards here (Research, Zettel, Quick, Bibliography).", clearable: false)
-                folderRow("Default save folder", systemImage: "square.and.arrow.down", path: $saveFolder,
-                          empty: "Same as the notes folder",
-                          help: "Offered when you export a PDF or use Save As.", clearable: true)
-            } header: { Text("Slip box") }
+                          help: "Your slip box: every card, manuscript, board and PDF lives here. PDFs and Save As start here too.", clearable: false)
+                if let onOrganize {
+                    Button("Organize into Kaster Folders…", action: onOrganize)
+                        .help("Sort the vault's cards into Research, Zettel and Quick (once, when bringing in an existing vault)")
+                }
+            } header: { Text("Vault") }
             Section {
                 ForEach(KasterArtifact.allCases) { artifact in
                     folderRow(artifact.title, systemImage: artifact.systemImage, path: artifactBinding(artifact),

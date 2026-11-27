@@ -13,8 +13,10 @@ struct KasterActions {
     var quickOpen: () -> Void
     var print: () -> Void
     var savePDF: () -> Void
+    var open: (() -> Void)? = nil
+    var saveAs: (() -> Void)? = nil
+    var settings: (() -> Void)? = nil
     var navigateTree: ((CardTree.Direction) -> Void)? = nil
-    var openTree: () -> Void = {}
     var openBoards: () -> Void = {}
     var editDiagram: (() -> Void)? = nil
     var continueCard: (() -> Void)?
@@ -38,20 +40,28 @@ extension FocusedValues {
 
 struct KasterMenuCommands: Commands {
     @FocusedValue(\.kasterActions) private var actions
+    @AppStorage("kasterEditorMode") private var editorMode = KasterEditorMode.live.rawValue
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button(actions?.newItemTitle ?? "New Card") { actions?.newCard() }.keyboardShortcut("n").disabled(actions == nil)
             Button("New Quick Card… (\(QuickCaptureHotKey.current.label))") { KasterAppDelegate.shared?.showCapture() }
-            Button("Quick Open…") { actions?.quickOpen() }.keyboardShortcut("k").disabled(actions == nil)
+            Button("Go to Card…") { actions?.quickOpen() }.keyboardShortcut("k").disabled(actions == nil)
+            Divider()
+            Button("Open…") { actions?.open?() }.keyboardShortcut("o").disabled(actions?.open == nil)
+        }
+        CommandGroup(after: .saveItem) {
+            Button("Save As…") { actions?.saveAs?() }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(actions?.saveAs == nil)
+        }
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { actions?.settings?() }.keyboardShortcut(",").disabled(actions?.settings == nil)
         }
         CommandGroup(replacing: .printItem) {
             Button("Save PDF") { actions?.savePDF() }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(actions == nil)
             Button("Print…") { actions?.print() }.keyboardShortcut("p").disabled(actions == nil)
         }
         CommandMenu("Card") {
-            Button("Named Boards…") { actions?.openBoards() }
-            Button("Numbered Tree…") { actions?.openTree() }
+            Button("Boards") { actions?.openBoards() }.keyboardShortcut("b", modifiers: [.command, .option])
             Button("Parent Card") { actions?.navigateTree?(.parent) }.keyboardShortcut(.upArrow, modifiers: .control).disabled(actions?.navigateTree == nil)
             Button("First Child") { actions?.navigateTree?(.child) }.keyboardShortcut(.downArrow, modifiers: .control).disabled(actions?.navigateTree == nil)
             Button("Previous Sibling") { actions?.navigateTree?(.previous) }.keyboardShortcut(.leftArrow, modifiers: .control).disabled(actions?.navigateTree == nil)
@@ -75,6 +85,10 @@ struct KasterMenuCommands: Commands {
         CommandGroup(before: .sidebar) {
             Button("Cycle Library and Card List") { actions?.toggleLibrary() }.keyboardShortcut("1", modifiers: [.control, .command]).disabled(actions == nil)
             Button("Show or Hide Card List") { actions?.toggleCardList() }.keyboardShortcut("2", modifiers: [.control, .command]).disabled(actions == nil)
+            // Live writing hides the Markdown symbols except on the line you're on; Source shows them all.
+            Toggle("Show Markdown Source", isOn: Binding(get: { editorMode == KasterEditorMode.source.rawValue },
+                                                        set: { editorMode = ($0 ? KasterEditorMode.source : .live).rawValue }))
+                .keyboardShortcut("u", modifiers: [.command, .option])
             Divider()
         }
     }

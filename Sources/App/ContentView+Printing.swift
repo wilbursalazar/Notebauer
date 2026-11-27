@@ -107,13 +107,29 @@ extension ContentView {
     }
 
     // Printing is Kaster's core loop; cards autosave, so Print is the one prominent action.
+    /// One Print button: the panel chooses what (this card, cards changed since the last print,
+    /// a folder), the ink, and printer or PDF.
     @ViewBuilder var printButton: some View {
         let label = Label("Print", systemImage: "printer.fill").labelStyle(.titleAndIcon)
         if AppearancePreference.palette(for: storedAppearance) != nil {
-            Button(action: printCards) { label }.fixedSize().buttonStyle(ThemePrimaryButtonStyle(accent: windowAccent)).help("Print this card (⌘P)")
+            Button { showPrintPanel = true } label: { label }.fixedSize().buttonStyle(ThemePrimaryButtonStyle(accent: windowAccent)).help("Print or save a PDF (⌘P)")
         } else {
-            Button(action: printCards) { label }.fixedSize().buttonStyle(.borderedProminent).controlSize(.regular).help("Print this card (⌘P)")
+            Button { showPrintPanel = true } label: { label }.fixedSize().buttonStyle(.borderedProminent).controlSize(.regular).help("Print or save a PDF (⌘P)")
         }
+    }
+
+    var printPanel: some View {
+        let folders = Array(Set(library.snapshot.cards.map { ($0.path as NSString).deletingLastPathComponent }.filter { !$0.isEmpty }))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return PrintPanel(current: isExposition ? manuscript.title : currentCardTitle, changedCount: unprintedCardURLs().count, folders: folders,
+                          printMode: $printMode,
+                          printCurrent: printCards, savePDF: savePDFBesideCard,
+                          printChanged: { printBatch(unprintedCardURLs(), label: "changed since your last print") },
+                          printFolder: { folder in
+                              let urls = library.snapshot.cards.filter { $0.path.hasPrefix(folder + "/") }
+                                  .sorted { ($0.cardID ?? "~" + $0.title).localizedStandardCompare($1.cardID ?? "~" + $1.title) == .orderedAscending }.map(\.url)
+                              printBatch(urls, label: "in \((folder as NSString).lastPathComponent)")
+                          })
     }
 
     /// Writes Card.pdf next to Card.md (same folder, same name), typeset as it prints.
@@ -133,7 +149,8 @@ extension ContentView {
     }
     func exportPDF() {
         guard let data = outputPDF() else { status = cardMode == "habits" ? "Shorten the heading to create a PDF." : "Could not create PDF."; return }
-        let panel = NSSavePanel(); if !saveFolder.isEmpty { panel.directoryURL = URL(fileURLWithPath: saveFolder, isDirectory: true) }; panel.allowedContentTypes = [.pdf]; panel.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? "Index Card") + ".pdf"
+        let start = notesFolder.isEmpty ? saveFolder : notesFolder
+        let panel = NSSavePanel(); if !start.isEmpty { panel.directoryURL = URL(fileURLWithPath: start, isDirectory: true) }; panel.allowedContentTypes = [.pdf]; panel.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? "Index Card") + ".pdf"
         if panel.runModal() == .OK, let url = panel.url {
             do { try data.write(to: url, options: .atomic); status = "Exported \(url.lastPathComponent)." }
             catch { status = "Could not export: \(error.localizedDescription)" }
@@ -162,5 +179,68 @@ extension ContentView {
         let printed = operation.run()
         if printed && !isExposition { lastPrintTime = Date().timeIntervalSince1970 }
         return printed
+    }
+}
+
+
+/// Print (⌘P): what to print, the ink, then Print (the Mac's print dialog, which can also save a
+/// PDF) or Save PDF next to the card.
+struct PrintPanel: View {
+    enum Scope: Hashable { case current, changed, folder }
+    let current: String
+    let changedCount: Int
+    let folders: [String]
+    @Binding var printMode: String
+    let printCurrent: () -> Void
+    let savePDF: () -> Void
+    let printChanged: () -> Void
+    let printFolder: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var scope = Scope.current
+    @State private var folder = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Print").font(.headline)
+            Picker("What", selection: $scope) {
+                Text("This card: \(current)").lineLimit(1).tag(Scope.current)
+                Text("Cards changed since your last print (\(changedCount))").tag(Scope.changed)
+                Text("All cards in a folder").tag(Scope.folder)
+            }
+            .pickerStyle(.radioGroup)
+            if scope == .folder {
+                Picker("Folder", selection: $folder) {
+                    ForEach(folders, id: \.self) { Text($0).tag($0) }
+                }
+                .onAppear { if folder.isEmpty { folder = folders.first ?? "" } }
+            }
+            Picker("Ink", selection: $printMode) {
+                ForEach(PrintColor.allCases) { mode in Text(mode.title).tag(mode.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            .help("Black only: pure black ink, images in grayscale. Color: black text, purple links, color images.")
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if scope == .current {
+                    Button("Save PDF") { dismiss(); DispatchQueue.main.async(execute: savePDF) }
+                        .help("Save a PDF next to the card's Markdown file (⇧⌘E)")
+                }
+                Button("Print…") {
+                    dismiss()
+                    DispatchQueue.main.async {
+                        switch scope {
+                        case .current: printCurrent()
+                        case .changed: printChanged()
+                        case .folder: if !folder.isEmpty { printFolder(folder) }
+                        }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled((scope == .changed && changedCount == 0) || (scope == .folder && folders.isEmpty))
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
     }
 }

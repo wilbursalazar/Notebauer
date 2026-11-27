@@ -23,11 +23,6 @@ extension ContentView {
 
     var sharedRibbon: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // The formatting row can be hidden: the selection toolbar and shortcuts do the same.
-            if (cardMode == "markdown" || focusedSideCard != nil) && showFormatRow {
-                KasterFormatBar(editor: ribbonEditor, mode: $editorMode, onLinkNote: { showNotes = true }, onZotero: { showZotero = true })
-                Divider()
-            }
             // The chips follow the card's text; only they redraw when typing pauses.
             DraftObserving(typing: draftText.typing) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -51,7 +46,7 @@ extension ContentView {
             // Only the layout that fits is built (see FirstFitting): building every candidate
             // made opening a card take up to 0.6 s.
             let sources = FootnoteSources.parse(ribbonText)
-            let key = "\(ribbonMode)|\(themesEnabled ? KasterTypesetter.firstTag(in: ribbonText) ?? "-" : "")|\(isExposition)|\(chromeScale)|\(sources.map(\.label).joined(separator: ","))"
+            let key = "\(ribbonMode)|\(isExposition)|\(chromeScale)|\(sources.map(\.label).joined(separator: ","))"
             FirstFitting(count: 4, key: key) { layout in
                 switch layout {
                 // Sources sit on the same line, apart from the card types; in a narrower window, below.
@@ -134,18 +129,14 @@ extension ContentView {
     }
 
     @ViewBuilder func modeSpecificControls(labels: Bool) -> some View {
-        if themesEnabled {
-            let theme = KasterTypesetter.firstTag(in: ribbonText)
-            Text(theme.map { "#" + $0 } ?? "No theme")
-                .font(.system(size: 11 * chromeScale, weight: .semibold))
-                .foregroundColor(theme == nil ? .secondary : AppearancePreference.currentAccent)
-                .padding(.horizontal, 7 * chromeScale).padding(.vertical, 2 * chromeScale)
-                .background((theme == nil ? Color.secondary : AppearancePreference.currentAccent).opacity(0.12), in: Capsule())
-                .help("Holiday–Greene theme: this card's first #tag")
-        }
         switch ribbonMode {
         case .zettel: researchIDRow(labels: labels)
-        case .quick: promoteMenu
+        case .quick:
+            // Like a Zettel's ID box, but a tag: type one and the tags you already use are offered.
+            TagBox(allTags: library.index.tags.map(\.name), cardTags: CardSyntax.tags(in: ribbonText), labels: labels) { tag in
+                if let updated = CardSyntax.settingTheme(tag, in: ribbonText) { ribbonText = updated; status = "Tagged #\(tag)." }
+            }
+            promoteMenu
         case .research, .bibliography: EmptyView()   // Sources are in the row below.
         }
     }
@@ -340,5 +331,102 @@ extension ContentView {
         openTabs = openTabs.map { moved[$0.standardizedFileURL] ?? $0 }
         sidebarRefreshToken = UUID()
         status = "Organized \(moved.count) cards into Kaster folders."
+    }
+}
+
+
+/// A small box for a card's tag. Shows the card's tags; type to add one, with the vault's
+/// existing tags suggested as you type (↑↓ to choose, Return to add, Esc to close).
+struct TagBox: View {
+    let allTags: [String]
+    let cardTags: [String]
+    var labels = true
+    let add: (String) -> Void
+    @State private var text = ""
+    @State private var highlighted = 0
+    @FocusState private var focused: Bool
+
+    private var suggestions: [String] {
+        let query = text.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        let taken = Set(cardTags.map { $0.lowercased() })
+        let pool = allTags.filter { !taken.contains($0.lowercased()) }
+        guard !query.isEmpty else { return Array(pool.prefix(8)) }
+        let starts = pool.filter { $0.lowercased().hasPrefix(query.lowercased()) }
+        let contains = pool.filter { !$0.lowercased().hasPrefix(query.lowercased()) && $0.localizedCaseInsensitiveContains(query) }
+        return Array((starts + contains).prefix(8))
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if labels {
+                ForEach(cardTags.prefix(3), id: \.self) { tag in
+                    Text("#" + tag).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentColor).lineLimit(1)
+                }
+                if cardTags.count > 3 { Text("+\(cardTags.count - 3)").font(.system(size: 11)).foregroundStyle(.secondary) }
+            }
+            TextField(cardTags.isEmpty ? "#tag" : "Add tag", text: $text)
+                .textFieldStyle(.roundedBorder).frame(width: labels ? 110 : 80)
+                .focused($focused)
+                .onSubmit { commit(suggestions.indices.contains(highlighted) && !text.isEmpty ? suggestions[highlighted] : text) }
+                .onChange(of: text) { _ in highlighted = 0 }
+                .onExitCommand { text = ""; focused = false }
+                .background(TagBoxKeys(active: focused && !suggestions.isEmpty, move: { step in
+                    let count = suggestions.count
+                    guard count > 0 else { return }
+                    highlighted = (highlighted + step + count) % count
+                }))
+                .popover(isPresented: Binding(get: { focused && !suggestions.isEmpty }, set: { if !$0 { focused = false } }), arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(suggestions.enumerated()), id: \.element) { index, tag in
+                            Button { commit(tag) } label: {
+                                Text("#" + tag).frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(index == highlighted ? Color.accentColor.opacity(0.2) : .clear)
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4).frame(minWidth: 160)
+                }
+                .help("Tag this card: type a tag (existing ones are suggested) and press Return")
+                .accessibilityLabel("Add a tag")
+        }
+    }
+
+    private func commit(_ raw: String) {
+        let tag = raw.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+            .replacingOccurrences(of: " ", with: "-")
+        guard !tag.isEmpty, tag.first?.isLetter == true else { return }
+        add(tag)
+        text = ""
+    }
+}
+
+/// ↑ and ↓ move through the tag suggestions while the box has the keyboard.
+private struct TagBoxKeys: NSViewRepresentable {
+    let active: Bool
+    let move: (Int) -> Void
+    func makeNSView(context: Context) -> Area { Area() }
+    func updateNSView(_ view: Area, context: Context) { view.active = active; view.move = move }
+    static func dismantleNSView(_ view: Area, coordinator: ()) { view.stop() }
+    final class Area: NSView {
+        var active = false
+        var move: ((Int) -> Void)?
+        private var monitor: Any?
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, self.active, event.window === self.window else { return event }
+                switch event.keyCode {
+                case 125: self.move?(1); return nil    // ↓
+                case 126: self.move?(-1); return nil   // ↑
+                default: return event
+                }
+            }
+        }
+        func stop() { if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil } }
     }
 }

@@ -165,7 +165,8 @@ enum KasterTypesetter {
         let metadata = CardMetadata.parse(normalized)
         var body = stripFrontmatter(normalized)
         // With Themes on, the first #tag prints as the card's header, so it isn't repeated in the body.
-        let showTheme = themes ?? UserDefaults.standard.bool(forKey: "kasterThemes")
+        // Themes (a first tag printed as a header) were retired; folders do that grouping.
+        let showTheme = themes ?? false
         let theme = showTheme ? firstTag(in: normalized) : nil
         if theme != nil { body = CardSyntax.removingFirstTag(from: body) }
         body = body.replacingOccurrences(of: "^\\n+", with: "", options: .regularExpression)

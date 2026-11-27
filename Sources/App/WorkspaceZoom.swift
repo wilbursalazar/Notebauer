@@ -22,7 +22,7 @@ struct WorkspaceZoom: ViewModifier {
     func body(content: Content) -> some View {
         GeometryReader { geometry in
             let scale = EditorTextScale.clamped(storedScale)
-            let columns = (showLibrary ? libraryWidth : 0) + (showFiles ? filesWidth : 0)
+            let columns = (showLibrary ? 46 : 0) + (showFiles ? filesWidth : 0)   // the icon strip, then the card list
             let width = max(geometry.size.width, (columns + 380) * scale)
             let height = max(geometry.size.height, 360 * scale)
             let overflowX = width > geometry.size.width + 0.5
