@@ -501,19 +501,6 @@ struct CardSidebar: View {
         return nil
     }
 
-    /// The file URLs of dropped items, in order, delivered on the main thread.
-    static func loadURLs(_ providers: [NSItemProvider], _ done: @escaping ([URL]) -> Void) {
-        var urls = [URL?](repeating: nil, count: providers.count)
-        let group = DispatchGroup()
-        for (index, provider) in providers.enumerated() {
-            group.enter()
-            _ = provider.loadObject(ofClass: NSURL.self) { object, _ in
-                DispatchQueue.main.async { urls[index] = object as? URL; group.leave() }
-            }
-        }
-        group.notify(queue: .main) { done(urls.compactMap { $0 }) }
-    }
-
     private func folderURL(_ path: String) -> URL? {
         guard !folder.isEmpty else { return nil }
         return URL(fileURLWithPath: folder, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent(path, isDirectory: true)

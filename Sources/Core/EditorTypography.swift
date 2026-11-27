@@ -41,7 +41,7 @@ struct EditorTypography: Equatable {
 
     /// Heading sizes h1…h6 at scale 1.
     var headingSizes: [CGFloat] {
-        guard let headingScale else { return [26, 21, 18, 16, 15, 15] }
+        guard let headingScale else { return [23, 21, 18, 16, 15, 15] }   // cards: # is 23 pt (was 26)
         return (0..<6).map { level in (bodySize * pow(headingScale, CGFloat(5 - level))).rounded() }
     }
 }

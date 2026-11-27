@@ -142,8 +142,14 @@ final class LinkCompletionTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard kasterLive, !renamedLinks.isEmpty, FastText.same(string, kasterStyledText), let layout = layoutManager, let container = textContainer else { return }
-        for item in renamedLinks where kasterRevealed.map({ NSIntersectionRange(item.range, $0).length == 0 }) == true && NSMaxRange(item.range) <= (string as NSString).length {
+        guard kasterLive, !renamedLinks.isEmpty, let storage = textStorage, let layout = layoutManager, let container = textContainer,
+              FastText.same(storage.string, kasterStyledText) else { return }
+        // Only the links in the area being drawn (usually a line or two while typing).
+        let dirty = dirtyRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
+        let drawn = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRectWithoutAdditionalLayout: dirty, in: container), actualGlyphRange: nil)
+        let length = storage.length
+        for item in renamedLinks where NSMaxRange(item.range) <= length && NSIntersectionRange(item.range, drawn).length > 0
+            && kasterRevealed.map({ NSIntersectionRange(item.range, $0).length == 0 }) == true {
             let glyphs = layout.glyphRange(forCharacterRange: item.range, actualCharacterRange: nil)
             var rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
                 .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
@@ -155,9 +161,15 @@ final class LinkCompletionTextView: NSTextView {
         }
     }
 
-    private func updateLinkDisplay(_ storage: NSTextStorage, lines: NSRange) {
+    /// Shows renamed links' titles (or their source on the cursor's line). `only` limits it to the
+    /// links that could have changed: touching every link marks the text from the first to the last
+    /// as edited, and the whole card is laid out again on each keystroke.
+    /// Returns the links it changed when limited (repaint them with `repaint` once editing ends).
+    @discardableResult
+    private func updateLinkDisplay(_ storage: NSTextStorage, lines: NSRange, only: ((NSRange) -> Bool)? = nil) -> [NSRange] {
+        var changed: [NSRange] = []
         for item in renamedLinks {
-            guard NSMaxRange(item.range) <= storage.length else { continue }
+            guard NSMaxRange(item.range) <= storage.length, only?(item.range) ?? true else { continue }
             storage.removeAttribute(.kern, range: item.range)
             if NSIntersectionRange(item.range, lines).length > 0 {
                 storage.addAttributes([.font: bodyFont, .foregroundColor: (workspaceInk ?? Self.purple)], range: item.range)
@@ -169,8 +181,22 @@ final class LinkCompletionTextView: NSTextView {
                 let available = max(1, (textContainer?.containerSize.width ?? width) - 18)
                 storage.addAttributes([.font: bodyFont, .kern: max(0, min(width, available) - bracketWidth)], range: first)
             }
+            changed.append(item.range)
         }
-        needsDisplay = true
+        // Its title is drawn over it (see draw). A full pass repaints everything rather than
+        // laying out the whole card to find each line.
+        if only == nil { needsDisplay = true }
+        return changed
+    }
+
+    /// Repaints just the lines of these links (after the text storage has finished editing).
+    private func repaint(_ links: [NSRange]) {
+        guard let layout = layoutManager, let container = textContainer else { return }
+        let length = textStorage?.length ?? 0
+        for range in links where NSMaxRange(range) <= length {
+            let rect = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+            setNeedsDisplay(NSRect(x: 0, y: rect.minY + textContainerOrigin.y - 2, width: bounds.width, height: rect.height + 4))
+        }
     }
 
     private let textUndoManager = UndoManager()
@@ -1786,8 +1812,9 @@ extension LinkCompletionTextView {
         for marker in kasterMarkers where touches(marker.range, previous) || touches(marker.range, lines) {
             applyMarker(marker, visible: touches(marker.range, lines), to: storage)
         }
-        updateLinkDisplay(storage, lines: lines)
+        let links = updateLinkDisplay(storage, lines: lines) { [self] in touches($0, previous) || touches($0, lines) }
         storage.endEditing()
+        repaint(links)
         fixTypingAttributes()
     }
 
@@ -2055,8 +2082,15 @@ extension LinkCompletionTextView {
         kasterStyledText = text
         styleBaselineLength = ns.length
         styleEditsValid = true
-        updateLinkDisplay(storage, lines: lines)
+        var links: [NSRange] = []
+        if scope == nil { updateLinkDisplay(storage, lines: lines) }
+        else {
+            links = updateLinkDisplay(storage, lines: lines) { [self] in
+                NSIntersectionRange($0, area).length > 0 || touches($0, previousRevealed) || touches($0, lines)
+            }
+        }
         storage.endEditing()
+        repaint(links)
         fixTypingAttributes()
     }
 }

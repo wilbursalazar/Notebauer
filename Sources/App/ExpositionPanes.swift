@@ -469,40 +469,6 @@ enum StackDrops {
 
 // MARK: Every section's stack (research pane)
 
-/// How the research beside the writing behaves.
-struct StackModePicker: View {
-    @Binding var mode: String
-    private static let modes: [(tag: String, title: String, symbol: String, help: String)] = [
-        ("follow", "Follow Cursor", "text.cursor", "All stacks; the section you're writing in opens and comes into view"),
-        ("stay", "Stay Put", "pin", "All stacks, left as you arrange them"),
-        ("one", "One Stack", "square.stack", "Only the stack you choose"),
-    ]
-    var body: some View {
-        let current = Self.modes.first { $0.tag == mode } ?? Self.modes[0]
-        HStack(spacing: 4) {
-            Text("STACKS").font(.system(size: 10.5, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
-            Spacer(minLength: 4)
-            Menu {
-                ForEach(Self.modes, id: \.tag) { item in
-                    Button { mode = item.tag } label: { Label(item.title, systemImage: mode == item.tag ? "checkmark" : item.symbol) }
-                        .help(item.help)
-                }
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: current.symbol)
-                    Text(current.title)
-                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
-                }
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help(current.help)
-            .accessibilityLabel("Stacks beside the writing: \(current.title)")
-        }
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 2)
-    }
-}
-
 /// All the manuscript's stacks at once, one collapsible group per section (like folders):
 /// click a section's name to jump there, the arrow to fold it; drag cards to order them or move
 /// them to another section; double-click a card to open it.
@@ -1009,51 +975,6 @@ struct ExpositionStack<Picker: View>: View {
 
 // MARK: Attaching cards
 
-struct ExpositionAttachSheet: View {
-    let section: String
-    let cards: [LibraryCard]
-    let attached: Set<String>
-    let attach: ([LibraryCard]) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var chosen: Set<String> = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Attach cards to “\(section)”").font(.headline)
-            TextField("Search titles, IDs and text", text: $query).textFieldStyle(.roundedBorder)
-            List(matches, id: \.path) { card in
-                let isAttached = attached.contains(card.path)
-                Toggle(isOn: Binding(get: { isAttached || chosen.contains(card.path) },
-                                     set: { on in if on { chosen.insert(card.path) } else { chosen.remove(card.path) } })) {
-                    HStack(spacing: 8) {
-                        if let id = card.cardID { Text(id).monospacedDigit().foregroundStyle(.secondary) }
-                        Text(card.title).lineLimit(1)
-                        Spacer()
-                        Text((card.path as NSString).deletingLastPathComponent).font(.caption).foregroundStyle(.tertiary)
-                    }
-                }
-                .disabled(isAttached)
-            }
-            .frame(minHeight: 280)
-            HStack {
-                Text(chosen.isEmpty ? "" : "\(chosen.count) chosen").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Attach") { attach(cards.filter { chosen.contains($0.path) }); dismiss() }
-                    .keyboardShortcut(.defaultAction).disabled(chosen.isEmpty)
-            }
-        }
-        .padding(18).frame(width: 520, height: 460)
-    }
-
-    private var matches: [LibraryCard] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let list = q.isEmpty ? cards : cards.filter { $0.title.lowercased().contains(q) || ($0.cardID?.lowercased().hasPrefix(q) ?? false) || $0.content.lowercased().contains(q) }
-        return Array(list.sorted { ($0.cardID ?? "~" + $0.title).localizedStandardCompare($1.cardID ?? "~" + $1.title) == .orderedAscending }.prefix(300))
-    }
-}
-
 /// The outline of the manuscript, worked out once per text (the editor redraws often).
 final class OutlineCache {
     private var text = ""
@@ -1470,31 +1391,6 @@ struct ManuscriptPanes<Extra: View>: View {
         return "\(names.board) · \(names.stack)"
     }
 
-    /// Choose the stack beside the writing: follow the cursor, another section, or any board's stack.
-    @ViewBuilder private func stackPicker(sections: [ManuscriptSection], current: ManuscriptSection?) -> some View {
-        Button { pulled = nil } label: { Label("Follow the Cursor", systemImage: pulled == nil ? "checkmark" : "text.cursor") }
-        if !sections.isEmpty {
-            Section("This Manuscript") {
-                ForEach(sections) { section in
-                    Button(String(repeating: "    ", count: section.level - 1) + section.title) { pulled = stacks.ref(forSection: section.key) }
-                }
-            }
-        }
-        let others = Dictionary(grouping: stacks.allStacks.filter { $0.ref.board != stacks.board?.id }, by: \.board)
-        if !others.isEmpty {
-            Section("Boards") {
-                ForEach(others.keys.sorted(), id: \.self) { name in
-                    Menu(name) {
-                        ForEach(others[name] ?? [], id: \.ref) { item in
-                            Button("\(item.stack) (\(item.count))") { pulled = item.ref }
-                        }
-                    }
-                }
-            }
-        }
-        Divider()
-        Button("Find a Stack… (⌥⌘K)") { stacks.reload(); finding = true }
-    }
 }
 
 

@@ -197,11 +197,6 @@ extension ContentView {
         }
     }
 
-    func openResearchTab(_ tab: String) {
-        expositionRightTab = tab
-        showStack = true
-    }
-
     @ViewBuilder private var expositionReferencePane: some View {
         VStack(spacing: 0) {
             if let first = besidePanes.groups.first {

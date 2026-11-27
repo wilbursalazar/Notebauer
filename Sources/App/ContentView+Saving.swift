@@ -93,7 +93,8 @@ extension ContentView {
     private struct DraftQuestion: DraftPrompts {
         func saveDrafts(_ unsaved: [String], hidden: Bool) -> DraftChoice {
             // Diagnostics run in an empty test vault: never wait on a question nobody can answer.
-            if ProcessInfo.processInfo.environment["KASTER_CLICK_PROBE"] != nil { return .discard }
+            let env = ProcessInfo.processInfo.environment
+            if env["KASTER_CLICK_PROBE"] != nil || env["KASTER_TYPING_BENCH"] != nil { return .discard }
             let alert = NSAlert()
             if unsaved.count == 1 {
                 let kind = unsaved[0] == "habits" ? "habit" : unsaved[0] == "todos" ? "to-do" : unsaved[0] == "outline" ? "outline" : "research"
@@ -245,19 +246,6 @@ extension ContentView {
             if idMode != .titleOnly { _ = ensureID() } else { status = "New draft." }
         }
         newDraftBaselines[cardMode] = Data(currentDraftContents().utf8)
-    }
-    func newResearchCard(template: InlineTemplate?, mode: IDMode) {
-        var discarded: [String] = []
-        let modes = cardMode == "markdown" ? ["markdown"] : [cardMode, "markdown"]
-        guard confirmReplaceDrafts(modes, discarded: &discarded) else { return }
-        for discardedMode in discarded { clearDiscardedDraft(discardedMode) }
-        cardMode = "markdown"
-        fileURL = nil; branchSaveFolder = nil; history.detach()
-        editor.discardUndoHistory(); savedMarkdownSnapshot = nil
-        storedIDMode = mode.rawValue
-        text = template?.markdown ?? ""
-        if mode != .titleOnly { _ = ensureID() } else { status = "New draft." }
-        newDraftBaselines["markdown"] = Data(text.utf8)
     }
     // A normal Save updates the note already open; Save As is the only path
     // that presents a destination panel for an existing note.

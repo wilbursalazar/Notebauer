@@ -624,55 +624,6 @@ struct BoardView: View {
 }
 
 
-/// The canvas's trackpad and mouse: scroll to move around, pinch or ⌘-scroll to zoom (about the
-/// pointer). Only inside the canvas, and only in its window.
-struct CanvasScrollZoom: NSViewRepresentable {
-    @Binding var pan: CGSize
-    @Binding var zoom: Double
-    func makeNSView(context: Context) -> Area { Area() }
-    func updateNSView(_ view: Area, context: Context) {
-        view.onPan = { delta in pan = CGSize(width: pan.width + delta.width, height: pan.height + delta.height) }
-        view.onZoom = { factor, point in
-            let old = BoardZoom.clamped(zoom)
-            let next = BoardZoom.clamped(old * factor)
-            guard next != old else { return }
-            // Keep the point under the pointer where it is.
-            let ratio = next / old
-            pan = CGSize(width: point.x - (point.x - pan.width) * ratio, height: point.y - (point.y - pan.height) * ratio)
-            zoom = next
-        }
-    }
-    static func dismantleNSView(_ view: Area, coordinator: ()) { view.stop() }
-
-    final class Area: NSView {
-        var onPan: ((CGSize) -> Void)?
-        var onZoom: ((CGFloat, CGPoint) -> Void)?
-        private var monitor: Any?
-        override var isFlipped: Bool { true }
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            stop()
-            guard window != nil else { return }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
-                guard let self, let window = self.window, event.window === window else { return event }
-                let point = self.convert(event.locationInWindow, from: nil)
-                guard self.bounds.contains(point) else { return event }
-                if event.type == .magnify {
-                    self.onZoom?(1 + event.magnification, point)
-                } else if event.modifierFlags.contains(.command) {
-                    self.onZoom?(1 + event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.01 : 0.08), point)
-                } else {
-                    let factor: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
-                    self.onPan?(CGSize(width: event.scrollingDeltaX * factor, height: event.scrollingDeltaY * factor))
-                }
-                return nil
-            }
-        }
-        func stop() { if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil } }
-    }
-}
-
 enum BoardZoom {
     static func clamped(_ value: Double) -> CGFloat { CGFloat(min(3, max(0.3, value))) }
 }

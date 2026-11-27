@@ -192,9 +192,26 @@ enum KasterFrontmatter {
         return [:]  // unterminated header: ignored, as `value` does
     }
 
+    /// The header's lines between the "---" lines; nil when there's no (terminated) header.
+    /// Reads only the header, never the whole card: views ask for values on every redraw.
+    private static func headerLines(_ text: String) -> [String]? {
+        var lines: [String] = [], opened = false, closed = false
+        text.enumerateLines { line, stop in
+            if !opened {
+                opened = true
+                if !CardSyntax.isFrontmatterOpening(line) { stop = true }
+            } else if CardSyntax.isFrontmatterClosing(line) {
+                closed = true; stop = true
+            } else {
+                lines.append(line)
+            }
+        }
+        return closed ? lines : nil
+    }
+
     static func value(_ key: String, in text: String) -> String? {
-        guard let parts = split(text), let end = parts.end else { return nil }
-        for line in parts.lines[1..<end] where line.hasPrefix(key + ":") {
+        guard let header = headerLines(text) else { return nil }
+        for line in header where line.hasPrefix(key + ":") {
             var value = String(line.dropFirst(key.count + 1)).trimmingCharacters(in: .whitespaces)
             if value.count >= 2, (value.hasPrefix("\"") && value.hasSuffix("\"")) || (value.hasPrefix("'") && value.hasSuffix("'")) {
                 value = String(value.dropFirst().dropLast())
