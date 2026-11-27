@@ -136,6 +136,21 @@ MainActor.assumeIsolated {
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("stack-add-picker.png"))
     }
 
+    // Dropping on a section: a card, a whole folder (in its order), or a stack (in its order).
+    let zettel = vault.appendingPathComponent("Zettel", isDirectory: true)
+    try! "# Irenaeus\n".write(to: zettel.appendingPathComponent("Irenaeus.md"), atomically: true, encoding: .utf8)
+    library.scan(folder: vault.path)
+    wait(1.0)
+    let folderCards = StackDrops.cards(for: [zettel], root: vault, library: library.snapshot.cards, index: library.index) { _ in [] }
+    precondition(Set(folderCards.map(\.title)) == ["Clement of Rome", "Irenaeus"], "a folder brings its cards: \(folderCards.map(\.title))")
+    let stackLink = StackDrops.link(board: evidence.board, stack: evidence.stack)
+    let fromStack = StackDrops.cards(for: [stackLink], root: vault, library: library.snapshot.cards, index: library.index) { ref in
+        ref == evidence ? stacks.cards(at: ref, index: library.index) : []
+    }
+    precondition(fromStack.count == stacks.cards(at: evidence, index: library.index).count, "a stack brings its cards")
+    let mixed = StackDrops.cards(for: [zettel, zettel.appendingPathComponent("Irenaeus.md")], root: vault, library: library.snapshot.cards, index: library.index) { _ in [] }
+    precondition(mixed.count == 2, "each card once: \(mixed.map(\.title))")
+
     // Card-from-passage titles.
     precondition(ManuscriptCards.title(for: "The earliest witnesses agree. More.") == "The earliest witnesses agree")
     precondition(ManuscriptCards.title(for: "one two three four five six seven eight nine ten") == "one two three four five six seven eight…")

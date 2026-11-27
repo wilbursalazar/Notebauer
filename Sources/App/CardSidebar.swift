@@ -207,7 +207,12 @@ struct CardSidebar: View {
                               },
                               onFolderExpanded: { path, open in if open { expandedFolders.insert(path) } else { expandedFolders.remove(path) } },
                               menu: libraryMenu,
-                              dragURL: { id in id.hasPrefix("folder:") ? folderURL(String(id.dropFirst(7))) : nil },
+                              dragURL: { id in
+                                  if id.hasPrefix("folder:") { return folderURL(String(id.dropFirst(7))) }
+                                  // A stack drags as a link Exposition (and boards) understand.
+                                  if let (board, pile) = stackParts(id) { return StackDrops.link(board: board, stack: pile) }
+                                  return nil
+                              },
                               onDrop: { urls, path in dropURLs(urls, into: path) },
                               onDropOnStack: dropOnStack)
                 .onAppear(perform: loadStackBoards)

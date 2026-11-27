@@ -175,6 +175,9 @@ struct ExpositionOutline: View {
     /// Kept visible (true) or shown when the pointer reaches the left edge (false); nil = no choice.
     var pinned: Bool? = nil
     var togglePinned: () -> Void = {}
+    /// Cards, folders or stacks dropped on a section: they join its stack.
+    var drop: ((ManuscriptSection, [URL]) -> Void)? = nil
+    @State private var dropTarget: String?
     @State private var hovered: String?
 
     var body: some View {
@@ -193,7 +196,7 @@ struct ExpositionOutline: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if sections.isEmpty {
-                        Text("Start a line with # for a chapter, ## for a section or ### for a subsection; it appears here with its own stack of cards.")
+                        Text("Start a line with # for a chapter, ## for a section or ### for a subsection. Then drop cards, a folder or a stack on it to gather its research.")
                             .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).fixedSize(horizontal: false, vertical: true)
                     }
                     ForEach(sections) { section in
@@ -207,10 +210,18 @@ struct ExpositionOutline: View {
                                 .padding(.horizontal, 8).padding(.vertical, 5)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor.opacity(0.16) : hovered == section.key ? Color.primary.opacity(0.05) : .clear))
+                                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: dropTarget == section.key ? 2 : 0))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .onHover { inside in hovered = inside ? section.key : (hovered == section.key ? nil : hovered) }
+                        .onDrop(of: [.fileURL, .url], isTargeted: Binding(get: { dropTarget == section.key },
+                                                                         set: { dropTarget = $0 ? section.key : (dropTarget == section.key ? nil : dropTarget) })) { providers in
+                            guard let drop else { return false }
+                            ExpositionStack<EmptyView>.load(providers) { drop(section, $0) }
+                            return true
+                        }
+                        .help("Drop cards, a folder or a stack here to add them to this section's stack")
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 12)
@@ -352,6 +363,36 @@ struct StackAddPicker: View {
     }
 }
 
+// MARK: What a drop on a stack means
+
+enum StackDrops {
+    /// A stack dragged from the sidebar travels as this link.
+    static func link(board: UUID, stack: UUID) -> URL { URL(string: "kaster-stack:\(board.uuidString):\(stack.uuidString)")! }
+
+    /// What was dropped, as cards: a card, every card in a dropped folder (and its subfolders, in
+    /// the folder's order), or a dropped stack's cards in its order. Each card once.
+    static func cards(for urls: [URL], root: URL?, library: [LibraryCard], index: LibraryIndex,
+                      stack: (StackRef) -> [LibraryCard]) -> [LibraryCard] {
+        var cards: [LibraryCard] = []
+        for url in urls {
+            if url.scheme == "kaster-stack" {
+                let parts = url.absoluteString.dropFirst("kaster-stack:".count).split(separator: ":").compactMap { UUID(uuidString: String($0)) }
+                if parts.count == 2 { cards += stack(StackRef(board: parts[0], stack: parts[1])) }
+                continue
+            }
+            var directory: ObjCBool = false
+            if url.isFileURL, FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue,
+               let root, let path = KasterVault.relativePath(of: url.resolvingSymlinksInPath().standardizedFileURL, in: root.resolvingSymlinksInPath().standardizedFileURL) {
+                cards += index.sortedByOrder(library.filter { path.isEmpty || $0.path.hasPrefix(path + "/") })
+            } else if let card = index.card(for: url) {
+                cards.append(card)
+            }
+        }
+        var seen = Set<String>()
+        return cards.filter { seen.insert($0.path).inserted }
+    }
+}
+
 // MARK: Every section's stack (research pane)
 
 /// How the research beside the writing behaves.
@@ -406,6 +447,8 @@ struct ManuscriptStackList: View {
     let groups: [Group]
     let current: String?
     let follow: Bool
+    /// The stack of the section you're writing in (drops on empty space go there).
+    var currentRef: StackRef? = nil
     @Binding var collapsed: Set<String>
     let jump: (ManuscriptSection) -> Void
     /// Shows a folder's stack by itself.
@@ -457,11 +500,11 @@ struct ManuscriptStackList: View {
                         if !folded(group) {
                             ForEach(group.cards, id: \.path) { card in row(card, in: group) }
                             if group.cards.isEmpty {
-                                Text("Drop cards here").font(.system(size: 12)).foregroundStyle(.tertiary)
+                                Text("Drop cards, a folder or a stack").font(.system(size: 12)).foregroundStyle(.tertiary)
                                     .frame(maxWidth: .infinity, minHeight: 34)
                                     .background(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
                                     .padding(.leading, indent(group) + 18).padding(.trailing, 10).padding(.bottom, 6)
-                                    .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                                    .onDrop(of: [.fileURL, .url], isTargeted: nil) { providers in
                                         ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, nil, dragging) }
                                         return true
                                     }
@@ -473,6 +516,12 @@ struct ManuscriptStackList: View {
             }
             .onAppear { reveal(current, proxy, animated: false) }
             .onChange(of: current) { key in reveal(key, proxy, animated: true) }
+            // Anywhere else in the panel: the stack of the section you're writing in.
+            .onDrop(of: [.fileURL, .url], isTargeted: nil) { providers in
+                guard let currentRef else { return false }
+                ExpositionStack<EmptyView>.load(providers) { drop($0, currentRef, nil, dragging); dragging = nil }
+                return true
+            }
         }
     }
 
@@ -509,7 +558,7 @@ struct ManuscriptStackList: View {
         .padding(.leading, 8 + indent(group)).padding(.trailing, 12).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 6).fill(here ? Color.accentColor.opacity(0.14) : target == "head:" + key ? Color.accentColor.opacity(0.08) : .clear))
         .padding(.horizontal, 6)
-        .onDrop(of: [.fileURL], isTargeted: Binding(get: { target == "head:" + key }, set: { target = $0 ? "head:" + key : (target == "head:" + key ? nil : target) })) { providers in
+        .onDrop(of: [.fileURL, .url], isTargeted: Binding(get: { target == "head:" + key }, set: { target = $0 ? "head:" + key : (target == "head:" + key ? nil : target) })) { providers in
             ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, nil, dragging) }
             return true
         }
@@ -554,7 +603,7 @@ struct ManuscriptStackList: View {
             dragging = (card.path, group.ref)
             return NSItemProvider(object: card.url as NSURL)
         }
-        .onDrop(of: [.fileURL], isTargeted: Binding(get: { target == id }, set: { target = $0 ? id : (target == id ? nil : target) })) { providers in
+        .onDrop(of: [.fileURL, .url], isTargeted: Binding(get: { target == id }, set: { target = $0 ? id : (target == id ? nil : target) })) { providers in
             ExpositionStack<EmptyView>.load(providers) { drop($0, group.ref, card, dragging); dragging = nil }
             return true
         }
@@ -642,7 +691,7 @@ struct ExpositionStack<Picker: View>: View {
             }
         }
         .background(targeted ? Color.accentColor.opacity(0.08) : .clear)
-        .onDrop(of: [.fileURL], isTargeted: subtitle == nil ? nil : $targeted) { providers in
+        .onDrop(of: [.fileURL, .url], isTargeted: subtitle == nil ? nil : $targeted) { providers in
             guard subtitle != nil else { return false }
             Self.load(providers) { drop($0, nil) }
             return true
@@ -697,7 +746,7 @@ struct ExpositionStack<Picker: View>: View {
         .overlay(alignment: .top) {
             if dropBefore == card.path { Capsule().fill(Color.accentColor).frame(height: 3).offset(y: -7) }
         }
-        .onDrop(of: [.fileURL], isTargeted: Binding(get: { dropBefore == card.path },
+        .onDrop(of: [.fileURL, .url], isTargeted: Binding(get: { dropBefore == card.path },
                                                     set: { inside in dropBefore = inside ? card.path : (dropBefore == card.path ? nil : dropBefore) })) { providers in
             Self.load(providers) { drop($0, card) }
             return true
@@ -828,7 +877,8 @@ struct ManuscriptPanes<Extra: View>: View {
             HStack(spacing: 0) {
                 if showOutline && !outlineHover {
                     ExpositionOutline(sections: sections, current: current?.key, select: goToSection,
-                                      pinned: true, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = true; outlinePeek = false } })
+                                      pinned: true, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = true; outlinePeek = false } },
+                                      drop: { section, urls in dropOnSection(section, urls) })
                         .frame(width: outlineWidth)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                     PaneDivider(onDrag: { dx in
@@ -885,8 +935,9 @@ struct ManuscriptPanes<Extra: View>: View {
                                         ManuscriptStackList.Group(key: section.key, title: section.title, level: section.level, ref: $0,
                                                                   cards: stacks.cards(at: $0, index: library.index), section: section)
                                     }
-                                } + folderStackGroups(),
-                                current: current?.key, follow: stackMode == "follow", collapsed: $collapsed,
+                                },
+                                current: current?.key, follow: stackMode == "follow",
+                                currentRef: stacks.ref(forSection: current?.key), collapsed: $collapsed,
                                 jump: goToSection,
                                 showStack: { ref in pulled = ref; withAnimation(KasterMotion.pane) { stackMode = "one" } },
                                 open: openCard, insert: insert, cite: cite,
@@ -898,12 +949,6 @@ struct ManuscriptPanes<Extra: View>: View {
                                     onStatus("Moved “\(card.title)” to \(stacks.title(of: to)?.stack ?? "that section").")
                                 },
                                 drop: { urls, ref, before, from in
-                                    // A folder's stack takes only that folder's cards.
-                                    if let folder = stacks.boards.first(where: { $0.id == ref.board })?.sourceFolder,
-                                       urls.contains(where: { !(library.index.card(for: $0)?.path.hasPrefix(folder + "/") ?? false) }) {
-                                        onStatus("Only cards in \((folder as NSString).lastPathComponent) can join its stacks.")
-                                        return
-                                    }
                                     attachDropped(urls, to: ref, before: before)
                                     // Dragged from another section's stack: it moves (from a folder's stack, it's copied).
                                     let sectionsBoard = stacks.board?.id
@@ -939,7 +984,8 @@ struct ManuscriptPanes<Extra: View>: View {
                             .onHover { inside in if inside { withAnimation(KasterMotion.pane) { outlinePeek = true } } }
                         if outlinePeek {
                             ExpositionOutline(sections: sections, current: current?.key, select: goToSection,
-                                              pinned: false, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = false; outlinePeek = false } })
+                                              pinned: false, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = false; outlinePeek = false } },
+                                              drop: { section, urls in dropOnSection(section, urls) })
                                 .frame(width: outlineWidth).frame(maxHeight: .infinity)
                                 .background(.regularMaterial)
                                 .overlay(alignment: .trailing) { Divider() }
@@ -1040,19 +1086,6 @@ struct ManuscriptPanes<Extra: View>: View {
                               done: done)
     }
 
-    /// Stacks living in folders, beside the manuscript's own (folded until opened).
-    private func folderStackGroups() -> [ManuscriptStackList.Group] {
-        stacks.boards.filter { $0.sourceFolder != nil && !$0.piles.isEmpty }
-            .sorted { ($0.sourceFolder ?? "").localizedStandardCompare($1.sourceFolder ?? "") == .orderedAscending }
-            .flatMap { board in
-                board.piles.map { pile in
-                    let ref = StackRef(board: board.id, stack: pile.id)
-                    return ManuscriptStackList.Group(key: "folder:" + pile.id.uuidString, title: pile.title, level: 1, ref: ref,
-                                                     cards: stacks.cards(at: ref, index: library.index), folder: board.sourceFolder)
-                }
-            }
-    }
-
     /// Right-click ▸ Make Card from Selection (⌥⌘N) in the manuscript.
     private func hookCardMaking() {
         guard let view = editor.view as? LinkCompletionTextView, view.makeCard == nil else { return }
@@ -1107,9 +1140,26 @@ struct ManuscriptPanes<Extra: View>: View {
     }
 
     /// Dropped cards join the stack shown (or move within it) just before `before`.
+    /// What was dropped, as cards: a card, every card in a dropped folder (and its subfolders, in
+    /// the folder's order), or a dropped stack's cards in its order.
+    private func droppedCards(_ urls: [URL]) -> [LibraryCard] {
+        StackDrops.cards(for: urls, root: root, library: library.snapshot.cards, index: library.index) {
+            stacks.cards(at: $0, index: library.index)
+        }
+    }
+
+    /// Cards, a folder or a stack dropped on a section in the outline: they join its stack, and
+    /// that stack comes into view.
+    private func dropOnSection(_ section: ManuscriptSection, _ urls: [URL]) {
+        guard let ref = stacks.ref(forSection: section.key) else { return }
+        collapsed.remove(section.key)
+        if !showStack || rightTab != "stack" { withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" } }
+        attachDropped(urls, to: ref, before: nil)
+    }
+
     private func attachDropped(_ urls: [URL], to ref: StackRef?, before: LibraryCard?) {
         guard let ref else { return }
-        let cards = urls.compactMap { library.index.card(for: $0) }
+        let cards = droppedCards(urls)
         guard !cards.isEmpty else { onStatus("Only cards from your notes folder can join a stack."); return }
         let already = Set(stacks.cards(at: ref, index: library.index).map(\.path))
         stacks.place(cards, before: before?.path, at: ref)

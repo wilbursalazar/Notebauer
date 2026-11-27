@@ -74,20 +74,11 @@ extension ContentView {
                 } label: { Label(manuscript.title, systemImage: "doc.text") }
                     .help("Choose a manuscript").accessibilityLabel("Manuscripts")
                 Spacer(minLength: 4)
+                Button { showQuickOpen = true } label: { Image(systemName: "magnifyingglass") }.help("Go to a card (⌘K)")
                 Button { withAnimation(KasterMotion.pane) { showOutline.toggle() } } label: { Image(systemName: "sidebar.left") }
                     .help(showOutline ? "Hide the outline" : "Show the outline")
                 Button { withAnimation(KasterMotion.pane) { showStack.toggle() } } label: { Image(systemName: "sidebar.right") }
                     .help(showStack ? "Hide the research pane" : "Show the research pane: the section's stack of cards")
-                Button(action: showExpositionBoard) {
-                    Label("Board", systemImage: "rectangle.split.2x1")
-                }.help("Show this manuscript's board (one pile per section)")
-                Menu {
-                    Button("Find a Card…") { showQuickOpen = true }
-                    Button("Open File Beside…", action: openFile)
-                    Divider()
-                    Button("Insert Card Link") { focusManuscript(); manuscriptEditor.insert("[[") }
-                    Button("Cite Zotero Source…") { focusManuscript(); showZotero = true }
-                } label: { Label("References", systemImage: "books.vertical") }
                 if !besidePanes.groups.isEmpty {
                     Button(action: toggleWritingFocus) {
                         Image(systemName: showsReferences ? "text.alignleft" : "rectangle.split.2x1")
@@ -98,8 +89,12 @@ extension ContentView {
                     Button("Save Manuscript") { _ = manuscript.flush() }.keyboardShortcut("s")
                     Button("Save a Copy") { _ = manuscript.flush(copy: true) }
                     Divider()
-                    Button("Save PDF", action: savePDFBesideCard)
-                    Button("Print Manuscript…", action: printCards)
+                    Button("Insert Card Link") { focusManuscript(); manuscriptEditor.insert("[[") }
+                    Button("Cite Zotero Source…") { focusManuscript(); showZotero = true }
+                    Button("Open File Beside…", action: openFile)
+                    Button("Show the Manuscript's Board", action: showExpositionBoard)
+                    Divider()
+                    Button("Print or Save PDF…") { showPrintPanel = true }
                 } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Manuscript actions")
             }
             .menuStyle(.borderlessButton).buttonStyle(.borderless)
