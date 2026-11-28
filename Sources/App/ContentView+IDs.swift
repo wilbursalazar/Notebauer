@@ -91,7 +91,7 @@ extension ContentView {
         let path = parentURL.deletingPathExtension().standardizedFileURL.path
         let fullLink = root != nil && path.hasPrefix(root! + "/") ? String(path.dropFirst(root!.count + 1)) : parentURL.deletingPathExtension().lastPathComponent
         let link = CardifyNote.shortestLink(for: fullLink, among: library.snapshot.cards.map(\.path))
-        guard CardifyNote(path: link).canLink else { status = "The saved card's filename cannot be used in an Obsidian link."; return }
+        guard CardifyNote(path: link).canLink else { status = "The saved card's filename cannot be used in a wiki link."; return }
         do {
             let newID: String?
             if idMode == .titleOnly { newID = nil }
@@ -137,7 +137,7 @@ extension ContentView {
             let path = parentURL.deletingPathExtension().standardizedFileURL.path
             let fullLink = root != nil && path.hasPrefix(root! + "/") ? String(path.dropFirst(root!.count + 1)) : parentURL.deletingPathExtension().lastPathComponent
             let link = CardifyNote.shortestLink(for: fullLink, among: library.snapshot.cards.map(\.path))
-            guard !link.contains(where: { "[]|#^\n\r".contains($0) }) else { status = "The parent filename cannot be used in an Obsidian link."; return }
+            guard !link.contains(where: { "[]|#^\n\r".contains($0) }) else { status = "The parent filename cannot be used in a wiki link."; return }
             let relation = continuation ? "continues this card" : "branches from this card"
             editor.discardUndoHistory()
             text = KasterFrontmatter.ensuringUID(in: CardMetadata.frontmatter(childID) + "# \n\nRelated: [[\(link)]] — \(relation).\n")

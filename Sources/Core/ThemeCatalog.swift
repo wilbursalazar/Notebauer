@@ -10,7 +10,7 @@ struct ThemeColors: Equatable {
     let accent: UInt32
     let onAccent: UInt32
     let dark: Bool
-    /// Optional finer colours (Graphite, after Bear): the sidebar, headings, the Markdown symbols
+    /// Optional finer colours: the sidebar, headings, the Markdown symbols
     /// on the line you're editing, and selected text. Themes without them use Kaster's defaults.
     var sidebar: UInt32? = nil
     var heading: UInt32? = nil
@@ -26,8 +26,8 @@ enum ThemeCatalog {
     }
 
     static let light: [Theme] = [
-        // Bear's calm, nearly white page, graphite text, a pencil-red accent.
-        Theme(id: "pencil", title: "Pencil", colors: ThemeColors(background: 0xF3F4F4, gradientEnd: 0xE9EBED, text: 0x3B3B3B, accent: 0xBD3539, onAccent: 0xFAF8F8, dark: false)),
+        // Independently selected neutral paper, dark ink and a muted berry accent.
+        Theme(id: "pencil", title: "Pencil", colors: ThemeColors(background: 0xF1F0ED, gradientEnd: 0xE7E5E0, text: 0x343238, accent: 0x963D60, onAccent: 0xFAF7F8, dark: false)),
         // Warm off-white paper with ink-blue links: soft on the eyes by day.
         Theme(id: "paper", title: "Paper", colors: ThemeColors(background: 0xF4F0E8, gradientEnd: 0xEFEADF, text: 0x2F2B26, accent: 0x3E5C82, onAccent: 0xF7F4EE, dark: false,
                                                                sidebar: 0xEAE4D8, heading: 0x2A2621, symbols: 0x9A9184, selection: 0xD9E1EC)),
@@ -38,11 +38,9 @@ enum ThemeCatalog {
     static let dark: [Theme] = [
         // Near-black easing into a faint violet, with crisp near-white text.
         Theme(id: "midnight", title: "Midnight", colors: ThemeColors(background: 0x0A0A0E, gradientEnd: 0x1B152C, text: 0xF4F2FA, accent: 0xBEA8FF, onAccent: 0x0A0A0E, dark: true)),
-        // Slate (stored as "inkwell"): Bear's Dark Graphite, from its theme file — a flat charcoal
-        // page beside a lighter graphite sidebar, off-white text, blue-grey headings and Bear's
-        // blue. Symbols are lighter than Bear's, so they stay readable.
-        Theme(id: "inkwell", title: "Slate", colors: ThemeColors(background: 0x1D1E1F, gradientEnd: 0x1D1E1F, text: 0xDFE0E0, accent: 0x44A2E5, onAccent: 0x1D1E1F, dark: true,
-                                                                     sidebar: 0x2C2D2F, heading: 0xCCDBE5, symbols: 0x7E8082, selection: 0x454D56)),
+        // Slate retains its saved identifier, with an independently selected violet-grey palette.
+        Theme(id: "inkwell", title: "Slate", colors: ThemeColors(background: 0x22212B, gradientEnd: 0x22212B, text: 0xE5E0ED, accent: 0xB5ADF2, onAccent: 0x22212B, dark: true,
+                                                                     sidebar: 0x2F2C3B, heading: 0xD3CAE8, symbols: 0x9690A8, selection: 0x48415F)),
         // Deep blue-grey with teal links: cool but soft, easy at night.
         Theme(id: "harbor", title: "Harbor", colors: ThemeColors(background: 0x182026, gradientEnd: 0x1C252C, text: 0xD6DEE6, accent: 0x6CB8BE, onAccent: 0x182026, dark: true,
                                                                  sidebar: 0x212B33, heading: 0xC8DCE4, symbols: 0x6F7F8C, selection: 0x2C4650)),

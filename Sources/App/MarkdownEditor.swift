@@ -215,7 +215,7 @@ final class LinkCompletionTextView: NSTextView {
     /// True while a click (and its drag) is being tracked.
     var clickInProgress = false
 
-    // MARK: Restyling only what was typed (as Bear does)
+    // MARK: Restyling only what was typed
 
     /// A typed change since the last styling pass, in the text's coordinates.
     struct StyleEdit { var location: Int; var oldLength: Int; var newLength: Int; var crossesBlocks: Bool }
@@ -271,7 +271,7 @@ final class LinkCompletionTextView: NSTextView {
         if textContainerInset != inset { textContainerInset = inset }
     }
 
-    // MARK: Room past the end (Bear's), inside the text view
+    // MARK: Room past the end, inside the text view
 
     /// Room below the last line so it can scroll up toward the middle of the window. It's part of
     /// the text view (not empty space around it), so a click there lands in the text: on the last
@@ -480,7 +480,7 @@ final class LinkCompletionTextView: NSTextView {
         return allowed
     }
 
-    // MARK: Wrapping a selection (as Obsidian does)
+    // MARK: Wrapping a selection
 
     /// Typing an opening bracket, quote or Markdown mark with text selected wraps the selection
     /// and keeps it selected, so typing it again doubles it: [[link]], **bold**, ==highlight==.
@@ -754,7 +754,7 @@ final class LinkCompletionTextView: NSTextView {
     }
 
     /// The link under a click on a line you aren't editing (its brackets hidden): a plain click
-    /// follows it, as in Bear. On the line you're editing, a click just places the cursor.
+    /// follows it. On the line you're editing, a click just places the cursor.
     func followableLink(at event: NSEvent) -> CardLink? {
         guard kasterLive, event.clickCount == 1, event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
               let manager = layoutManager, let container = textContainer, manager.numberOfGlyphs > 0,
@@ -1207,7 +1207,7 @@ private struct MarkdownTextView: NSViewRepresentable {
         scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.borderType = .noBorder; scroll.drawsBackground = false
         scroll.contentView.postsBoundsChangedNotifications = true
         scroll.postsFrameChangedNotifications = true
-        // Bear lets the last line scroll up to the middle of the window (and typewriter mode
+        // The last line can scroll up to the middle of the window (and typewriter mode
         // centres every line): room past the end of the text, kept in step with the window size.
         scroll.automaticallyAdjustsContentInsets = false
         context.coordinator.scroll = scroll
@@ -1360,7 +1360,7 @@ private struct MarkdownTextView: NSViewRepresentable {
             parent.editor.editorTextDidChange(view)
             if let view = view as? LinkCompletionTextView {
                 if let edit = view.takeStyleEdit(), view.applyKasterStyle(live: parent.live, edit: edit) {
-                    // Only the paragraphs typed in were restyled (Bear's way): fast on any card.
+                    // Only the edited paragraphs were restyled.
                     pendingStyle?.cancel(); pendingStyle = nil
                     observedText = view.string
                 } else if (view.textStorage?.length ?? 0) < 4096 {
@@ -1760,7 +1760,7 @@ extension LinkCompletionTextView {
 
 
 
-/// The room left to scroll past the end of the text (Bear's) belongs to the writing: a click
+/// The space past the end belongs to the writing: a click
 /// there puts the cursor at the nearest place in the text — the last line, at the column clicked
 /// (or the end, when the last line is empty).
 final class WritingClipView: NSClipView {

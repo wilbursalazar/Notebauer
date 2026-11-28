@@ -212,7 +212,7 @@ struct CardSidebar: View {
     /// Folders and tags, at the top of the card list pane, scrolling on their own.
     private var folderBrowser: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Native (AppKit source list), as in Bear.
+            // Native AppKit source list.
             NativeLibraryList(nodes: libraryNodes, selectedID: selectedLibraryID,
                               collapsedSections: SidebarSections.collapsed(collapsedSections), expandedFolders: expandedFolders, scale: scale,
                               onSelect: selectLibraryRow,
@@ -344,7 +344,7 @@ struct CardSidebar: View {
         }
         // Exposition's manuscripts, first: one row; its folders are browsed in the list beside.
         let exposition = LibraryNode(id: "nav:manuscripts", kind: .nav, title: "Exposition", symbol: "doc.text", count: manuscriptCards.count)
-        let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes, such as an Obsidian vault. Click here.")] : [exposition] + children(of: "")
+        let folders = folder.isEmpty ? [LibraryNode(id: "note:choose", kind: .note, title: "Choose a folder of Markdown notes. Click here.")] : [exposition] + children(of: "")
         nodes.append(LibraryNode(id: "section:Folders", kind: .group, title: "Folders", children: folders))
         return nodes
     }
@@ -851,7 +851,7 @@ struct CardSidebar: View {
                 .buttonStyle(.plain).foregroundStyle(accent)
                 .help("Copy PDFs or EPUBs from anywhere (Desktop, Apple Books, Calibre) into Attachments; the originals stay put")
             }
-            // The list itself is native (AppKit), as in Bear: smooth scrolling and selection with
+            // The native AppKit list keeps scrolling and selection responsive with
             // thousands of cards.
             manuscriptPath
             let rows = listRows

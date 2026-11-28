@@ -49,11 +49,11 @@ struct KasterPalette {
 
 enum AppearancePreference: String, CaseIterable, Identifiable {
     case system
-    // Day: Bear's pencil paper, warm paper, sage fog.
+    // Day: neutral paper, warm paper, sage fog.
     case pencil
     case paper
     case fog
-    // Night: Slate (Bear's Dark Graphite, stored as "inkwell"), Midnight, Harbor.
+    // Night: Slate (stored as "inkwell"), Midnight, Harbor.
     case inkwell
     case midnight
     case harbor
@@ -72,8 +72,8 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         case .fog: return "Sage-tinted grey with green links"
         case .harbor: return "Deep blue-grey with teal links: cool but soft at night"
         case .midnight: return "Near-black easing into violet, with crisp white text"
-        case .pencil: return "Soft white paper, graphite ink and a pencil-red accent, inspired by Bear"
-        case .inkwell: return "Bear's Dark Graphite: a charcoal page, a graphite sidebar and soft blue links"
+        case .pencil: return "Neutral paper, dark ink and a muted berry accent"
+        case .inkwell: return "Violet-grey paper, pale ink and lavender links"
         }
     }
 

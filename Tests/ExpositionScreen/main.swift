@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-// Exposition's three panes: the outline, the writing centred in its pane (Bear-like: the text
+// Exposition's three panes: the outline, the writing centred in its pane (the text
 // view spans the pane, the column sits in the middle), and the section's stack of cards.
 // KASTER_SNAPSHOT_DIR saves a dark-mode PNG to compare with the design.
 MainActor.assumeIsolated {

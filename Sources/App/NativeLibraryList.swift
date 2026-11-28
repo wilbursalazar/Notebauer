@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-// MARK: The Library pane, native (AppKit source list), as in Bear
+// MARK: The Library pane, native (AppKit source list)
 
 /// One row of the Library: a section heading, a smart list, an action, a tag or theme, or a folder.
 struct LibraryNode: Equatable {
