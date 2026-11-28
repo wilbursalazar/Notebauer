@@ -14,6 +14,18 @@
 - **Fletcher** 0.6.0 (diagrams and arrows), MIT. License in `packages/preview/fletcher/0.6.0/LICENSE`.
 - **Physica** 0.9.8 (physics notation), MIT. License in `packages/preview/physica/0.9.8/LICENSE.txt`.
 - **oxifmt** 1.0.0 (number formatting), MIT or Apache-2.0. Licenses in `packages/preview/oxifmt/1.0.0/`.
+- **verseatile** 0.2.2 (poetry), MIT. License in `packages/preview/verseatile/0.2.2/LICENSE`.
+- **typed-scores** 0.7.0 (music notation), MIT. License in
+  `packages/preview/typed-scores/0.7.0/LICENSE`. Its music symbols are drawn
+  from the Bravura font, SIL Open Font License 1.1, in
+  `packages/preview/typed-scores/0.7.0/src/assets/glyphs/BRAVURA-OFL.txt`.
+  It uses CeTZ 0.5.3. Its WebAssembly module (`src/plugin.wasm`) is built
+  from the [typed-scores source](https://github.com/GeronimoCastano/typed-scores/tree/main/plugin)
+  with these Rust crates: adler2 2.0.1 (0BSD, MIT or Apache-2.0), itoa
+  1.0.18 (MIT or Apache-2.0), memchr 2.8.1 (Unlicense or MIT), miniz_oxide
+  0.8.9 (MIT, Zlib or Apache-2.0), serde and serde_core 1.0.228 (MIT or
+  Apache-2.0), serde_json 1.0.150 (MIT or Apache-2.0), wasm-minimal-protocol
+  0.2.0 (Unlicense) and zmij 1.0.21 (MIT).
 
 The LGPL and GPL texts and Rust dependency notices are under
 `../Licenses/`. The CeTZ modules are separate files loaded at runtime.

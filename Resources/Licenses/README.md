@@ -11,6 +11,8 @@ Third-party packages retain their own terms.
 - `Native-Typst-dependencies.md` contains the native dependency texts
   packaged with the crates. `Rust-components-notices.md` contains the
   separate CLI and WASM dependency texts and links the shared notices.
+- `typed-scores-plugin-crates.md` contains the license texts of the Rust
+  crates compiled into the typed-scores music package's WebAssembly module.
 - `../typst/NOTICE.md` identifies the bundled packages and the corresponding
   CeTZ source archive. The LGPL and GPL texts are also in this directory.
 

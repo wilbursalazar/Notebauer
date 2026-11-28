@@ -26,7 +26,7 @@ precondition(plain.contains("@preview/physica:0.9.8") && !plain.contains("@previ
 precondition(drawn.contains("@preview/cetz:0.5.2") && drawn.contains("@preview/cetz-plot:0.1.4") && drawn.contains("@preview/fletcher:0.6.0"))
 // Every bundled package is present, so cards typeset offline.
 if let packages = NotebauerTypesetter.packageDirectory() {
-    for path in ["cetz/0.5.2", "cetz/0.5.3", "cetz-plot/0.1.4", "fletcher/0.6.0", "physica/0.9.8", "oxifmt/1.0.0"] {
+    for path in ["cetz/0.5.2", "cetz/0.5.3", "cetz-plot/0.1.4", "fletcher/0.6.0", "physica/0.9.8", "oxifmt/1.0.0", "verseatile/0.2.2", "typed-scores/0.7.0"] {
         precondition(FileManager.default.fileExists(atPath: packages.appendingPathComponent("preview/\(path)/typst.toml").path), "missing package \(path)")
     }
 }
@@ -47,6 +47,11 @@ if NotebauerTypesetter.isAvailable(.typst) {
     let solid = "```typst\n#cetz.canvas({ import cetz.draw: *; ortho({ line((0,0,0), (1,0,0)); line((0,0,0), (0,1,0)); line((0,0,0), (0,0,1)) }) })\n```"
     for source in [plot, diagram, solid] { precondition(render("# Drawing\n\n" + source).pageCount >= 1) }
     precondition((render("# D\n\n" + diagram).string ?? "").contains("Reason"))
+    // Poetry and sheet music typeset offline from the bundled packages.
+    let poem = "```typst\n#import \"@preview/verseatile:0.2.2\": *\n#poem[Ode][Musis amicus \\\n tristitiam et metus]\n```"
+    precondition((render("# Poem\n\n" + poem).string ?? "").contains("Musis"), "verseatile poem")
+    let music = "```typst\n#import \"@preview/typed-scores:0.7.0\": *\n#bar(\"c4:q d4:q e4:q f4:q\", clef: \"treble\", time: \"4/4\")\n```"
+    precondition(render("# Tune\n\n" + music).pageCount >= 1, "typed-scores bar")
 }
 print("Typst blocks, bundled packages, physics notation, plots, diagrams and 3-D drawings passed")
 
