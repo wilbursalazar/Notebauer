@@ -71,7 +71,7 @@ struct RegisterService {
 
     enum LinkState: Equatable {
         case card(URL)
-        /// No card has this name (deleted, or renamed outside Kaster).
+        /// No card has this name (deleted, or renamed outside Wordbauer).
         case missing
         /// Several cards share this name; the link must say which.
         case ambiguous([URL])

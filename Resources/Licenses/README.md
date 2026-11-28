@@ -1,6 +1,6 @@
 # License notices
 
-Kaster's own MIT license is `../Kaster-LICENSE.txt` in a built app.
+Wordbauer's own MIT license is `../Wordbauer-LICENSE.txt` in a built app.
 Third-party packages retain their own terms.
 
 - The original Typst 0.15.1 and typst-assets 0.15.1 LICENSE and NOTICE files
@@ -14,5 +14,5 @@ Third-party packages retain their own terms.
 - `../typst/NOTICE.md` identifies the bundled packages and the corresponding
   CeTZ source archive. The LGPL and GPL texts are also in this directory.
 
-The Kaster repository's `docs/RELEASE_COMPONENTS.md` records the sources
+The Wordbauer repository's `docs/RELEASE_COMPONENTS.md` records the sources
 and build configurations used for the release candidate.

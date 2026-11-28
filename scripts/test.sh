@@ -1,5 +1,5 @@
 #!/bin/bash
-# Kaster's tests. The code is compiled once into two testable libraries:
+# Wordbauer's tests. The code is compiled once into two testable libraries:
 #   KasterCore  Sources/Core only. This also proves the core never needs screen code.
 #   KasterApp   Sources/Core + Sources/App (everything except Sources/Main.swift), for tests
 #               that drive real views, editors and windows.
@@ -33,7 +33,7 @@ failed=()
 run() {   # run <name> [sources...]: defaults to every .swift file in Tests/<name>
     local name=$1; shift
     local sources=(); [ $# -gt 0 ] && sources=("$@"); [ ${#sources[@]} -eq 0 ] && sources=("$ROOT/Tests/$name"/*.swift)
-    local lib; lib=$(grep -ho -m1 '@testable import Kaster[A-Za-z]*' "${sources[@]}" | head -1 | awk '{print $3}')
+    local lib; lib=$(grep -ho -m1 '@testable import Wordbauer[A-Za-z]*' "${sources[@]}" | head -1 | awk '{print $3}')
     local dir=KasterCore
     case "$name:$lib" in
         Performance:KasterCore) library KasterCoreFast yes "$ROOT"/Sources/Core/*.swift || { failed+=("$name"); return; }; dir=KasterCoreFast ;;

@@ -6,7 +6,7 @@ import Quartz
 import CryptoKit
 import PDFKit
 
-// Kaster typesets cards with Typst (bundled) or, optionally, LaTeX via Pandoc + XeLaTeX.
+// Wordbauer typesets cards with Typst (bundled) or, optionally, LaTeX via Pandoc + XeLaTeX.
 // Cards stay Markdown on disk: tables are GitHub-style pipes, math is $LaTeX$ / $$LaTeX$$.
 enum TypesetEngine: String, CaseIterable, Identifiable {
     case typst, latex
@@ -80,7 +80,7 @@ struct TypesetCard: Equatable {
     var theme: String? = nil  // Holiday–Greene theme (first #tag) when Themes is on
     /// Settings → Cards → Theme corner: print the theme top-right, sharing the corner with the number.
     var themeRight: Bool = false
-    var typst: String? = nil  // Typst markup laid out by Kaster (habit trackers) instead of Markdown
+    var typst: String? = nil  // Typst markup laid out by Wordbauer (habit trackers) instead of Markdown
     /// The card holds ```typst blocks (drawings, plots, diagrams), so the graphics packages load.
     var graphics: Bool {
         // A drawing already rendered to SVG (live preview) is just an image: no drawing packages needed.
@@ -538,8 +538,8 @@ enum KasterTypesetter {
     }
 
     private static func renderTypst(_ cards: [TypesetCard], layout: TypesetLayout, job: URL, color: PrintColor) -> Result<Data, TypesetError> {
-        guard TypstEngine.isAvailable else { return .failure(.engineMissing("Typst isn't available. Reinstall Kaster or install Typst.")) }
-        guard let packages = packageDirectory() else { return .failure(.engineMissing("Kaster's Typst packages are missing. Reinstall Kaster.")) }
+        guard TypstEngine.isAvailable else { return .failure(.engineMissing("Typst isn't available. Reinstall Wordbauer or install Typst.")) }
+        guard let packages = packageDirectory() else { return .failure(.engineMissing("Wordbauer's Typst packages are missing. Reinstall Wordbauer.")) }
         do {
             for (index, card) in cards.enumerated() {
                 try card.markdown.write(to: job.appendingPathComponent("card-\(index).md"), atomically: true, encoding: .utf8)
@@ -754,7 +754,7 @@ enum KasterTypesetter {
 }
 
 /// Where Typst runs. On the Mac, the bundled typst program (as always). On iPad, which can't
-/// launch programs, Typst is built into Kaster as a library (EmbeddedTypst) and given the same job:
+/// launch programs, Typst is built into Wordbauer as a library (EmbeddedTypst) and given the same job:
 /// main.typ in `job`, the bundled packages, Typst's own fonts, a PDF out.
 enum TypstEngine {
     static var isAvailable: Bool {
@@ -770,7 +770,7 @@ enum TypstEngine {
         guard let typst = KasterTypesetter.typstExecutable() else { return (-1, "Typst isn't available.") }
         return KasterTypesetter.runTool(typst, ["compile", "main.typ", output.path, "--root", job.path,
                                                 "--package-path", packages.path, "--package-cache-path", packages.path,
-                                                // Kaster's fonts are built into Typst; skipping the system font scan is ~3× faster.
+                                                // Wordbauer's fonts are built into Typst; skipping the system font scan is ~3× faster.
                                                 "--ignore-system-fonts", "--diagnostic-format", "short"], in: job)
         #else
         return EmbeddedTypst.compile(job: job, output: output, packages: packages)

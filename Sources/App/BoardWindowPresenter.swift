@@ -20,7 +20,7 @@ struct BoardWindowPresenter<Content: View>: NSViewRepresentable {
             let host = NSHostingController(rootView: content())
             let window = NSWindow(contentViewController: host)
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.title = "Kaster Boards"
+            window.title = "Wordbauer Boards"
             window.isReleasedWhenClosed = false
             window.collectionBehavior.insert(.fullScreenPrimary)
             window.contentMinSize = NSSize(width: 500, height: 340)

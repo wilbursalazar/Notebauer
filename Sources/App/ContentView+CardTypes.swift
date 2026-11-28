@@ -357,7 +357,7 @@ extension ContentView {
         }
         openTabs = openTabs.map { moved[$0.standardizedFileURL] ?? $0 }
         sidebarRefreshToken = UUID()
-        status = "Organized \(moved.count) cards into Kaster folders."
+        status = "Organized \(moved.count) cards into Wordbauer folders."
     }
 }
 

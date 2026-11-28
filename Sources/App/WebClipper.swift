@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import WebKit
 
-/// A web page sent from the browser clipper (or typed in): what Kaster knows about it so far.
+/// A web page sent from the browser clipper (or typed in): what Wordbauer knows about it so far.
 struct ResearchClip: Identifiable {
     let id = UUID()
     var header: String = ""
@@ -50,7 +50,7 @@ struct ResearchClip: Identifiable {
 
 /// Loads a page once in an off-screen web view (so pages built by script are read as you see
 /// them), then reads its metadata and makes a PDF snapshot of it, as Zotero keeps a snapshot.
-/// It's Kaster that loads the page, so a page behind a sign-in is saved as a signed-out visitor sees it.
+/// It's Wordbauer that loads the page, so a page behind a sign-in is saved as a signed-out visitor sees it.
 @MainActor final class WebPageLoader: NSObject, WKNavigationDelegate {
     private let view: WKWebView
     private let window: NSWindow
@@ -166,7 +166,7 @@ struct ResearchEditor: View {
             TextEditor(text: $yourNote).font(.system(size: 13)).border(Color.secondary.opacity(0.3)).frame(minHeight: 50)
             Toggle("Save a copy of the page in Attachments (PDF)", isOn: $saveSnapshot)
                 .disabled(vault == nil)
-                .help("A snapshot you can read and highlight in Kaster even if the page changes or disappears")
+                .help("A snapshot you can read and highlight in Wordbauer even if the page changes or disappears")
             HStack(spacing: 6) {
                 if !busy.isEmpty { ProgressView().controlSize(.small); Text(busy) }
                 else if !problem.isEmpty { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange); Text(problem) }

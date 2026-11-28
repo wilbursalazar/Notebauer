@@ -89,7 +89,7 @@ extension ContentView {
             // A file from elsewhere (Desktop, Apple Books): offer to copy it into the vault.
             let alert = NSAlert()
             alert.messageText = "Add “\(url.lastPathComponent)” to your notes folder?"
-            alert.informativeText = "Kaster keeps a copy in Attachments so its highlights and cards stay with your vault. The original stays where it is."
+            alert.informativeText = "Wordbauer keeps a copy in Attachments so its highlights and cards stay with your vault. The original stays where it is."
             alert.addButton(withTitle: "Copy and Open")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn, let copy = addReadables([url]).first else { return }
@@ -166,7 +166,7 @@ extension ContentView {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.pdf] + [UTType(filenameExtension: "epub")].compactMap { $0 }
         panel.allowsMultipleSelection = true
-        panel.message = "Choose PDFs or EPUBs to add. Kaster copies them into Attachments; the originals stay where they are."
+        panel.message = "Choose PDFs or EPUBs to add. Wordbauer copies them into Attachments; the originals stay where they are."
         panel.prompt = "Add"
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         guard let root = vaultRoot else { return }
@@ -189,7 +189,7 @@ extension ContentView {
     private func askCitation(for url: URL, suggested: ManualCitation? = nil) -> ManualCitation? {
         let alert = NSAlert()
         alert.messageText = "How should cards cite this PDF?"
-        alert.informativeText = "Kaster keeps this with your vault and uses it for every card from \(url.lastPathComponent)."
+        alert.informativeText = "Wordbauer keeps this with your vault and uses it for every card from \(url.lastPathComponent)."
         let author = NSTextField(string: suggested?.author ?? ""), title = NSTextField(string: suggested?.title ?? url.deletingPathExtension().lastPathComponent),
             year = NSTextField(string: suggested?.year ?? "")
         author.placeholderString = "Author (e.g. Ahrens)"; title.placeholderString = "Title"; year.placeholderString = "Year"
@@ -249,7 +249,7 @@ extension ContentView {
     private func askParent(suggested: String?) -> String? {
         let alert = NSAlert()
         alert.messageText = "Branch cards from this PDF under which card?"
-        alert.informativeText = "Each highlight becomes the next card in that branch (for example 21/3a, 21/3b…). Kaster remembers it for this PDF."
+        alert.informativeText = "Each highlight becomes the next card in that branch (for example 21/3a, 21/3b…). Wordbauer remembers it for this PDF."
         let field = NSTextField(string: suggested ?? "")
         field.placeholderString = "Card ID, e.g. 21/3"
         field.frame = NSRect(x: 0, y: 0, width: 200, height: 24)

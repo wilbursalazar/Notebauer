@@ -16,7 +16,7 @@ A new thought goes right behind the card it continues. Between **21/1** and **21
   edge((1,1), (2,0), "->"))
 ```
 
-Kaster: **Branch** gives 21/1 → 21/1a, **Continue** gives 21/1 → 21/2.
+Wordbauer: **Branch** gives 21/1 → 21/1a, **Continue** gives 21/1 → 21/2.
 
 ## Related cards
 

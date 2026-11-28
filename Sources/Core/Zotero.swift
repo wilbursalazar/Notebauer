@@ -160,7 +160,7 @@ enum ZoteroCitation {
     }
 }
 
-/// Citation styles installed in Zotero (its data folder's styles/*.csl), so Kaster never asks
+/// Citation styles installed in Zotero (its data folder's styles/*.csl), so Wordbauer never asks
 /// Zotero for a style it would have to download.
 struct ZoteroStyle: Identifiable, Hashable {
     let id: String

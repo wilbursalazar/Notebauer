@@ -1,6 +1,6 @@
 import Foundation
 
-/// The script Kaster puts into every chapter of a book: Kaster's typography and theme, the
+/// The script Wordbauer puts into every chapter of a book: Wordbauer's typography and theme, the
 /// Scroll / Pages layouts, selections reported with their exact position (an EPUB CFI, the
 /// standard Zotero uses), highlights drawn without touching the book's text (CSS highlights),
 /// clicks on highlights, and going to a highlight.

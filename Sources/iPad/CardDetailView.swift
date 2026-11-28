@@ -2,7 +2,7 @@ import SwiftUI
 import PDFKit
 import UIKit
 
-/// One card: the Live editor, a live Typst preview, and printing. Saves go through Kaster's
+/// One card: the Live editor, a live Typst preview, and printing. Saves go through Wordbauer's
 /// journaled vault changes as a guarded update, so an edit made meanwhile on the Mac (arriving
 /// through iCloud) is never overwritten: the save stops and says so instead. When the title
 /// changes, the file is renamed to match and links to it follow.
@@ -229,7 +229,7 @@ struct MainCardChrome<Items: ToolbarContent>: ViewModifier {
     }
 }
 
-/// Prints on index cards: asks AirPrint for 3×5 in paper (5×3 landscape), the size Kaster typesets.
+/// Prints on index cards: asks AirPrint for 3×5 in paper (5×3 landscape), the size Wordbauer typesets.
 enum CardPrinter {
     final class Delegate: NSObject, UIPrintInteractionControllerDelegate {
         let size: CGSize

@@ -6,7 +6,7 @@ extension ContentView {
     // MARK: Following links and side-by-side tabs
 
     func followLink(_ target: CardLinkTarget) {
-        // A card's footnote page link (or any vault PDF link) opens Kaster's Reader at the highlight.
+        // A card's footnote page link (or any vault PDF link) opens Wordbauer's Reader at the highlight.
         if case .url(let raw) = target, openReaderLink(raw) { return }
         // A Zotero source clicked in the preview: open the cited page (matched to the PDF's page labels).
         if case .url(let raw) = target, raw.lowercased().hasPrefix("zotero://") {

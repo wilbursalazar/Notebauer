@@ -1,7 +1,7 @@
 import Foundation
 import Compression
 
-/// Zip archives for backups and daily snapshots. The Mac uses ditto (as Kaster always has); iPad,
+/// Zip archives for backups and daily snapshots. The Mac uses ditto (as Wordbauer always has); iPad,
 /// which can't run tools, zips through file coordination and unzips with the reader below. Both
 /// paths build and are tested on the Mac.
 enum ZipArchive {

@@ -10,4 +10,4 @@ Source: [[The Notecard System]]
 
 ## Response
 
-Kaster's Themes print a card's first tag in the corner for exactly this. See [[3-1-Themes sort the box|Themes sort the box]].
+Wordbauer's Themes print a card's first tag in the corner for exactly this. See [[3-1-Themes sort the box|Themes sort the box]].

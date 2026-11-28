@@ -67,7 +67,7 @@ def bundle(destination):
             raise SystemExit(f"Required notice missing: {name}")
     resources = Path(destination)
     resources.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / "LICENSE", resources / "Kaster-LICENSE.txt")
+    shutil.copyfile(ROOT / "LICENSE", resources / "Wordbauer-LICENSE.txt")
     target = resources / "Licenses"
     target.mkdir(exist_ok=True)
     for file in NOTICES.iterdir():

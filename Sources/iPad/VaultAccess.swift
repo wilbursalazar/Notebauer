@@ -25,7 +25,7 @@ final class VaultAccess: ObservableObject {
     var path: String { root?.path ?? "" }
 
     func choose(_ url: URL) {
-        guard url.startAccessingSecurityScopedResource() else { problem = "Kaster couldn't open that folder."; return }
+        guard url.startAccessingSecurityScopedResource() else { problem = "Wordbauer couldn't open that folder."; return }
         root?.stopAccessingSecurityScopedResource()
         save(url)
         root = url

@@ -17,7 +17,7 @@
 
 The LGPL and GPL texts and Rust dependency notices are under
 `../Licenses/`. The CeTZ modules are separate files loaded at runtime.
-On Mac, the source archive explains how to run Kaster with a writable copy
+On Mac, the source archive explains how to run Wordbauer with a writable copy
 of the packages containing compatible modified libraries.
 
 The optional LaTeX engine uses your own Pandoc and TeX installation.

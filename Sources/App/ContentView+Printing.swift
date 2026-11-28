@@ -106,7 +106,7 @@ extension ContentView {
         return cards.count
     }
 
-    // Printing is Kaster's core loop; cards autosave, so Print is the one prominent action.
+    // Printing is Wordbauer's core loop; cards autosave, so Print is the one prominent action.
     /// One Print button: the panel chooses what (this card, cards changed since the last print,
     /// a folder), the ink, and printer or PDF.
     @ViewBuilder var printButton: some View {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The one definition of the Markdown Kaster reads from cards, used by the library, editor,
+/// The one definition of the Markdown Wordbauer reads from cards, used by the library, editor,
 /// register, rename, preview and print alike, so they never disagree about a card:
 /// - wiki links come from CardLinkParser, which skips code blocks, inline code, escaped
 ///   brackets and (unless asked) `![[embeds]]`; `WikiTarget` says what a link names;

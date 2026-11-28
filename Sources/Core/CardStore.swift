@@ -31,7 +31,7 @@ protocol CardSavePrompts {
     func locateNotesFolder(message: String) -> String?
     /// The card's final text, after the editor adds an ID a new card needs; nil stops the save.
     func finalContent() -> String?
-    /// Kaster's own place for a new card (its type folder); `prompting` may ask once for a folder.
+    /// Wordbauer's own place for a new card (its type folder); `prompting` may ask once for a folder.
     func automaticDestination(prompting: Bool) -> URL?
     /// Ask where to save a new card, starting in `folder`; nil = cancelled.
     func chooseDestination(startingIn folder: URL?) -> URL?
@@ -80,7 +80,7 @@ struct CardSaveResult: Equatable {
 }
 
 /// Saving cards: choosing the destination, refusing to overwrite a file that changed outside
-/// Kaster, keeping card IDs unique, and writing so a new file never replaces an existing one.
+/// Wordbauer, keeping card IDs unique, and writing so a new file never replaces an existing one.
 struct CardStore {
     /// Card IDs already used under a folder (replaceable in tests).
     var existingIDs: (_ root: URL, _ excluding: URL) throws -> [(String, URL)] = { try CardIDIndex.ids(in: $0, excluding: $1) }
@@ -138,7 +138,7 @@ struct CardStore {
             let before = try CardFiles.diskContents(at: target)
             if sameFile {
                 guard let expected = request.expectedDisk else { return fail("The saved version could not be verified. Use Save As to preserve this draft.") }
-                guard before == expected else { return fail("This file changed or was removed outside Kaster. Your draft is still open. Use Save As to keep a copy; if it has an ID, change the copy's ID to avoid a duplicate.") }
+                guard before == expected else { return fail("This file changed or was removed outside Wordbauer. Your draft is still open. Use Save As to keep a copy; if it has an ID, change the copy's ID to avoid a duplicate.") }
             }
             if CardMetadata.parse(content).id == nil && CardMetadata.hasNonemptyID(content) {
                 return fail("Could not read card_id metadata. Check its formatting before saving.")

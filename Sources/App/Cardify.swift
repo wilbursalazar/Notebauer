@@ -259,7 +259,7 @@ struct ContentView: View {
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                     .help(sidebarCycleHelp + " (⌃⌘1)")
                     .accessibilityLabel(sidebarCycleHelp)
-                Text("Kaster").font(.system(size: 15 * chromeScale, weight: .semibold))
+                Text("Wordbauer").font(.system(size: 15 * chromeScale, weight: .semibold))
                     .foregroundColor(AppearancePreference.foreground(for: storedAppearance))
                 HStack(spacing: 4) {
                     Button { navigateHistory(back: true) } label: { Image(systemName: "chevron.left") }
@@ -551,7 +551,7 @@ struct ContentView: View {
         .onChange(of: text) { _ in if cardMode == "markdown" { scheduleAutosave() } }
         // Typing doesn't redraw the window (see DraftText), so autosave listens for pauses directly.
         .onReceive(draftText.typing.$revision.dropFirst()) { _ in if cardMode == "markdown" { scheduleAutosave() } }
-        // Files changed outside Kaster: show the new text in any open card you haven't edited.
+        // Files changed outside Wordbauer: show the new text in any open card you haven't edited.
         .onChange(of: library.externalChange?.id) { _ in
             guard let files = library.externalChange?.files else { return }
             reloadOpenCards(files)

@@ -34,7 +34,7 @@ enum KasterMotion {
     static var pane: Animation? { reduce ? nil : .timingCurve(0, 0.55, 0.45, 1, duration: 0.16) }
 }
 
-// Kaster's two left columns: the Library (smart lists and folders) and the
+// Wordbauer's two left columns: the Library (smart lists and folders) and the
 // note list for the current selection. The sidebar never writes files itself;
 // every change goes through the editor's guarded handlers.
 struct CardSidebar: View {

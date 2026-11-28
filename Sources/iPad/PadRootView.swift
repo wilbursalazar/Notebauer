@@ -40,7 +40,7 @@ struct PadRootView: View {
     private var welcome: some View {
         VStack(spacing: 16) {
             Image(systemName: "rectangle.stack").font(.system(size: 54)).foregroundStyle(.secondary)
-            Text("Kaster").font(.largeTitle.bold())
+            Text("Wordbauer").font(.largeTitle.bold())
             Text("Choose your notes folder: the same iCloud Drive folder your Mac uses keeps both in step.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 420)
             Button("Choose Notes Folder") { choosing = true }.buttonStyle(.borderedProminent).controlSize(.large)
@@ -87,7 +87,7 @@ struct PadColumns: View {
                     }
                 }
             }
-            .navigationTitle("Kaster")
+            .navigationTitle("Wordbauer")
             .toolbar {
                 ToolbarItem { Button(action: settings) { Image(systemName: "gearshape") }.help("Settings") }
             }

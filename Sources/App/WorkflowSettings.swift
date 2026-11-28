@@ -5,7 +5,7 @@ struct WorkflowSettings: View {
     @Environment(\.dismiss) private var dismiss
     /// Saves open edits before a restore; false stops it.
     var onBeforeRestore: () -> Bool = { true }
-    /// Sorts the vault's cards into Kaster's folders (once, when moving an existing vault in).
+    /// Sorts the vault's cards into Wordbauer's folders (once, when moving an existing vault in).
     var onOrganize: (() -> Void)? = nil
     /// Reloads the library and open card after a restore.
     var onRestored: () -> Void = {}
@@ -88,7 +88,7 @@ struct WorkflowSettings: View {
                 Picker("Shortcut from any app", selection: $captureHotKey) {
                     ForEach(QuickCaptureHotKey.allCases) { Text($0.label.capitalized == "No Shortcut" ? "Off" : $0.label).tag($0.rawValue) }
                 }
-                Text("Opens a small panel over whatever you're doing: type a title and a thought, press Return, and it's saved as a Quick card. Works while Kaster is running; the Kaster icon in the menu bar does the same.")
+                Text("Opens a small panel over whatever you're doing: type a title and a thought, press Return, and it's saved as a Quick card. Works while Wordbauer is running; the Wordbauer icon in the menu bar does the same.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Zotero") {
@@ -125,7 +125,7 @@ struct WorkflowSettings: View {
                     }
                 }
                 Text(TypesetEngine.stored(typesetEngine) == .typst
-                     ? "Previews and printed cards are typeset by Typst, built into Kaster. Write tables with | pipes | and math as $x^2$ or $$…$$."
+                     ? "Previews and printed cards are typeset by Typst, built into Wordbauer. Write tables with | pipes | and math as $x^2$ or $$…$$."
                      : "Uses your installed Pandoc and XeLaTeX (MacTeX). Slower to preview; same Markdown and $math$ syntax.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -191,7 +191,7 @@ struct WorkflowSettings: View {
                           empty: "Not set — ~/Documents/Kaster is used",
                           help: "Your slip box: every card, manuscript, board and PDF lives here. PDFs and Save As start here too.", clearable: false)
                 if let onOrganize {
-                    Button("Organize into Kaster Folders…", action: onOrganize)
+                    Button("Organize into Wordbauer Folders…", action: onOrganize)
                         .help("Sort the vault's cards into Research, Zettel and Quick (once, when bringing in an existing vault)")
                 }
             } header: { Text("Vault") }
@@ -204,7 +204,7 @@ struct WorkflowSettings: View {
             } header: { Text("Workspaces") }
             Section {
                 if snapshots.isEmpty {
-                    Text("No snapshots yet. The first is taken a few seconds after Kaster opens, then once a day.")
+                    Text("No snapshots yet. The first is taken a few seconds after Wordbauer opens, then once a day.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(snapshots) { snapshot in
@@ -223,7 +223,7 @@ struct WorkflowSettings: View {
                     Text(snapshotMessage).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             } header: { Text("Snapshots") } footer: {
-                Text("Once a day Kaster saves a compressed copy of the whole vault and keeps the last 30 days. Restore sets your current vault aside next to it first, so nothing is overwritten.")
+                Text("Once a day Wordbauer saves a compressed copy of the whole vault and keeps the last 30 days. Restore sets your current vault aside next to it first, so nothing is overwritten.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }

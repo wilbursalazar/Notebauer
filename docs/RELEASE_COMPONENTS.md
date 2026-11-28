@@ -1,4 +1,4 @@
-# Kaster release components
+# Wordbauer release components
 
 | Component | Exact source | Distribution |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 The dependency inventory and notice texts are in [Resources/Licenses](../Resources/Licenses).
 For [glidesort 0.1.2](https://github.com/orlp/glidesort/tree/c4df9518ec23a424a867b3d50967f0aaafe3c0fd),
-Kaster uses the Apache-2.0 option expressly offered in the upstream README.
+Wordbauer uses the Apache-2.0 option expressly offered in the upstream README.
 For [roman-numerals-rs 3.1.0](https://github.com/AA-Turner/roman-numerals/tree/ec81337f99d8b557a6fce10f674c054050551444),
 the upstream root includes both offered texts in `LICENCE.rst`.
 The SeaHash 4.1.0 manifest declares MIT at
@@ -37,9 +37,9 @@ The `mutate_once` BSD notice comes from its original source header.
 The Mac app carries the archive at `Contents/Resources/typst/Kaster-CeTZ-source.tar.gz`.
 Distribute the same archive as a separate asset on the release page with the
 Mac ZIP. The archive includes the two Rust source trees and lockfiles,
-locked dependency source, upstream and Kaster build scripts, the package
+locked dependency source, upstream and Wordbauer build scripts, the package
 source, the LGPL and GPL texts, and verification instructions. The Rust
-source is unchanged. Kaster’s build script pins the toolchain and remaps
+source is unchanged. Wordbauer’s build script pins the toolchain and remaps
 build paths so the extracted source rebuilds both shipped binaries.
 
 The Mac app loads CeTZ as replaceable WASM files rather than linking the

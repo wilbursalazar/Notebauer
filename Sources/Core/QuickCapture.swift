@@ -36,7 +36,7 @@ enum QuickCapture {
         var errorDescription: String? {
             switch self {
             case .empty: return "Type a title or a thought first."
-            case .noVault: return "Choose a vault in Kaster first."
+            case .noVault: return "Choose a vault in Wordbauer first."
             case .failed(let message): return message
             }
         }

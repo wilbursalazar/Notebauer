@@ -103,7 +103,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 
     static var midnightBackground: Color { midnight.palette!.background }
     static var midnightAccent: Color { midnight.palette!.accent }
-    // Kaster brand purple, sampled from the wizard icon. Lighter in dark mode for contrast.
+    // Wordbauer brand purple, sampled from the wizard icon. Lighter in dark mode for contrast.
     static let kasterPurple = Color(nsColor: NSColor(name: "KasterPurple") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(red: 0.71, green: 0.56, blue: 0.94, alpha: 1)
@@ -162,7 +162,7 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         guard let hex = customAccentHex, let (r, g, b) = rgb(hex: hex) else { return nil }
         return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
     }
-    /// The accent in use everywhere: the custom color if set, else the theme's, else Kaster purple.
+    /// The accent in use everywhere: the custom color if set, else the theme's, else Wordbauer purple.
     static var currentAccent: Color { tint(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") ?? kasterPurple }
     /// Fill for selected rows: a soft wash of the accent.
     static func selectionFill(for stored: String) -> Color {
