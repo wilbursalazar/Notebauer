@@ -23,6 +23,10 @@ struct CardDetailView: View {
     @State private var diagram: PadDiagramRequest?
     @State private var sketch: PadSketchRequest?
     @AppStorage("kasterEditorMode") private var editorMode = "live"
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// On a phone, Preview, Backlinks and Info open in a sheet you pull up.
+    @State private var inspectorSheet = false
+    private var compact: Bool { sizeClass == .compact }
 
     private var showPreview: Bool { beside ? showBesidePreview : showMainPreview }
     private func togglePreview() { if beside { showBesidePreview.toggle() } else { showMainPreview.toggle() } }
@@ -31,7 +35,9 @@ struct CardDetailView: View {
         GeometryReader { geometry in
             let wide = geometry.size.width > 760
             Group {
-                if wide && showPreview {
+                if compact {
+                    editor
+                } else if wide && showPreview {
                     HStack(spacing: 0) { editor; Divider(); inspector.frame(width: geometry.size.width * 0.42) }
                 } else if showPreview {
                     VStack(spacing: 0) { editor; Divider(); inspector.frame(height: geometry.size.height * 0.38) }
@@ -55,6 +61,9 @@ struct CardDetailView: View {
             }
         }
         .sheet(item: $exporting) { export in ShareSheet(items: [export.url]) }
+        .sheet(isPresented: $inspectorSheet) {
+            inspector.presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+        }
         .sheet(item: $sketch) { request in
             PadSketchSheet(request: request) { drawing in
                 if let markdown = workspace.saveSketch(drawing, for: session.url, replacing: request.editing) {
@@ -115,14 +124,20 @@ struct CardDetailView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if session.cardID != nil {
+            if compact {
+                Button { inspectorSheet = true } label: { Image(systemName: "rectangle.bottomhalf.inset.filled") }
+                    .help("Preview, backlinks and info")
+            }
+            if session.cardID != nil && !compact {
                 Button { session.save(rename: true); workspace.newZettel(from: session.text, branch: false) } label: { Image(systemName: "arrow.down.to.line") }
                     .help("Continue: the next card at this level (⌘⌥↓)").keyboardShortcut(.downArrow, modifiers: [.command, .option])
                 Button { session.save(rename: true); workspace.newZettel(from: session.text, branch: true) } label: { Image(systemName: "arrow.turn.down.right") }
                     .help("Branch: a card one level deeper (⌘⌥→)").keyboardShortcut(.rightArrow, modifiers: [.command, .option])
             }
-            Button(action: togglePreview) { Image(systemName: showPreview ? "rectangle.righthalf.inset.filled" : "rectangle") }
-                .help(showPreview ? "Hide Preview" : "Show Preview").keyboardShortcut("p", modifiers: [.command, .option])
+            if !compact {
+                Button(action: togglePreview) { Image(systemName: showPreview ? "rectangle.righthalf.inset.filled" : "rectangle") }
+                    .help(showPreview ? "Hide Preview" : "Show Preview").keyboardShortcut("p", modifiers: [.command, .option])
+            }
             Menu {
                 Button { printCard() } label: { Label("Print Card", systemImage: "printer") }
                 if session.cardID.map(LuhmannIDs.isLuhmann) == true, let path = session.path, let card = workspace.library.index.card(path: path) {
@@ -136,6 +151,11 @@ struct CardDetailView: View {
             } label: { Image(systemName: "printer") }
                 .disabled(session.pdf == nil)
             Menu {
+                if compact && session.cardID != nil {
+                    Button { session.save(rename: true); workspace.newZettel(from: session.text, branch: false) } label: { Label("Continue", systemImage: "arrow.down.to.line") }
+                    Button { session.save(rename: true); workspace.newZettel(from: session.text, branch: true) } label: { Label("Branch", systemImage: "arrow.turn.down.right") }
+                    Divider()
+                }
                 Picker("Editor", selection: $editorMode) {
                     Label("Live", systemImage: "eye").tag("live")
                     Label("Source", systemImage: "chevron.left.forwardslash.chevron.right").tag("source")

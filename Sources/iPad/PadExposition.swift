@@ -123,7 +123,7 @@ struct PadExpositionBrowser: View {
 
     private func manuscriptRow(_ card: LibraryCard) -> some View {
         let open = manuscript.file?.standardizedFileURL == card.url.standardizedFileURL
-        return Button { _ = manuscript.open(card.url) } label: {
+        return Button { _ = manuscript.open(card.url); workspace.detailRequest += 1 } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
                     Image(systemName: "doc.text").foregroundStyle(open ? Color.accentColor : .secondary)

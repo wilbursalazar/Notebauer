@@ -246,6 +246,7 @@ struct PadCardList: View {
     @State private var trashing: [LibraryCard] = []
     @State private var moving: [LibraryCard] = []
     @State private var prompt: PadNamePrompt?
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private let cache = DerivedCache<[LibraryCard]>()
 
     private var sort: PadSort { PadSort(rawValue: storedSort) ?? .modified }
@@ -378,7 +379,9 @@ struct PadCardList: View {
     @ViewBuilder private func menu(for cards: [LibraryCard]) -> some View {
         if cards.count == 1, let card = cards.first {
             Button { workspace.openPath = card.path } label: { Label("Open", systemImage: "doc.text") }
-            Button { workspace.besidePath = card.path } label: { Label("Open Beside", systemImage: "rectangle.split.2x1") }
+            if sizeClass != .compact {
+                Button { workspace.besidePath = card.path } label: { Label("Open Beside", systemImage: "rectangle.split.2x1") }
+            }
             Divider()
             Button { askRename(card) } label: { Label("Rename…", systemImage: "pencil") }
             Button { workspace.duplicate(card) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }

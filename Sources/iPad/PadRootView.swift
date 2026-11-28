@@ -63,11 +63,14 @@ struct PadColumns: View {
     let choose: () -> Void
     let settings: () -> Void
     @AppStorage("cardifyAppearance") private var appearance = "system"
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// On iPhone (and narrow iPad windows) the columns are screens; this is the one showing.
+    @State private var compactColumn = NavigationSplitViewColumn.sidebar
     private var theme: PadTheme { PadTheme(stored: appearance) }
     private var place: PadPlace { workspace.place ?? .all }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
             PadSidebar(workspace: workspace, library: library, place: $workspace.place, settings: settings)
                 .padThemed(theme)
         } content: {
@@ -106,6 +109,20 @@ struct PadColumns: View {
         }
         .sheet(item: $workspace.citationRequest) { request in
             PadCitationSheet(request: request) { citation in workspace.provideCitation(citation, for: request) }
+        }
+        .onChange(of: workspace.openPath) { _, path in
+            if path != nil, place.isCardList || place == .pdfs { compactColumn = .detail }
+        }
+        .onChange(of: workspace.place) { _, _ in compactColumn = place.isCardList && workspace.openPath != nil ? .detail : .content }
+        .onChange(of: workspace.manuscript.file) { _, file in if file != nil, place == .exposition { compactColumn = .detail } }
+        .onChange(of: workspace.boardSelection) { _, id in if id != nil, place == .boards { compactColumn = .detail } }
+        .onChange(of: workspace.reader?.id) { _, id in if id != nil { compactColumn = .detail } }
+        .onChange(of: workspace.detailRequest) { _, _ in compactColumn = .detail }
+        .onChange(of: compactColumn) { _, column in
+            // Going back on iPhone closes what was open, so tapping it again opens it again.
+            guard sizeClass == .compact, column != .detail else { return }
+            if place.isCardList { workspace.openPath = nil }
+            if place == .boards { workspace.boardSelection = nil }
         }
         .onChange(of: workspace.readerExpanded) { _, expanded in
             withAnimation(.easeOut(duration: 0.2)) { columns = expanded ? .detailOnly : .automatic }
@@ -162,11 +179,11 @@ struct PadColumns: View {
         } else if workspace.reader != nil || workspace.main != nil {
             // The card, with the Reader (or a second card) beside it. The Reader keeps one place
             // in this layout so switching to the Reading workspace never rebuilds it.
-            let reading = workspace.reader != nil && (workspace.readerExpanded || workspace.main == nil)
+            let reading = workspace.reader != nil && (workspace.readerExpanded || workspace.main == nil || sizeClass == .compact)
             HStack(spacing: 0) {
                 if !reading, let main = workspace.main {
                     CardDetailView(session: main, workspace: workspace).id(main.id)
-                    if workspace.reader == nil, let beside = workspace.beside {
+                    if workspace.reader == nil, sizeClass != .compact, let beside = workspace.beside {
                         Divider()
                         CardDetailView(session: beside, workspace: workspace, beside: true).id(beside.id)
                             .transition(.move(edge: .trailing).combined(with: .opacity))

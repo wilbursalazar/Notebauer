@@ -15,6 +15,8 @@ final class PadWorkspace: ObservableObject {
     @Published private(set) var main: PadCardSession?
     @Published private(set) var beside: PadCardSession?
     @Published var status = ""
+    /// Bumped to bring the detail screen forward on iPhone when tapping what's already open.
+    @Published var detailRequest = 0
     @Published var showQuickOpen = false
     /// The PDF being read (beside the card, or filling the window when `readerExpanded`).
     @Published var reader: ReaderModel?
@@ -496,7 +498,7 @@ final class PadWorkspace: ObservableObject {
             status = "Only PDFs inside your notes folder open in the Reader."; return
         }
         if let current = reader, current.source.pdf.standardizedFileURL == url.standardizedFileURL {
-            current.show(page: page, highlight: highlight); return
+            current.show(page: page, highlight: highlight); detailRequest += 1; return
         }
         status = "Opening \(url.lastPathComponent)…"
         Task { @MainActor in

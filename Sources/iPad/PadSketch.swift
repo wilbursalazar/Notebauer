@@ -89,6 +89,7 @@ struct PadSketchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var drawing: PKDrawing
     @AppStorage("kasterPadBoardFingerDraws") private var fingerDraws = false
+    private var fingerDrawsHere: Bool { fingerDraws || PadDevice.isPhone }
 
     init(request: PadSketchRequest, done: @escaping (PKDrawing) -> Void) {
         self.request = request
@@ -98,20 +99,20 @@ struct PadSketchSheet: View {
 
     var body: some View {
         NavigationStack {
-            PadSketchCanvas(drawing: $drawing, fingerDraws: fingerDraws)
+            PadSketchCanvas(drawing: $drawing, fingerDraws: fingerDrawsHere)
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.black.opacity(0.15)))
                 .aspectRatio(5.0 / 3.0, contentMode: .fit)
-                .padding(24)
+                .padding(PadDevice.isPhone ? 8 : 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(uiColor: .secondarySystemBackground))
                 .navigationTitle(request.editing == nil ? "New Sketch" : "Edit Sketch").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                    ToolbarItem(placement: .principal) {
+                    if !PadDevice.isPhone { ToolbarItem(placement: .principal) {
                         Toggle(isOn: $fingerDraws) { Label("Draw with Finger", systemImage: "hand.draw") }.toggleStyle(.button)
-                    }
+                    } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(request.editing == nil ? "Add to Card" : "Update") { done(drawing); dismiss() }.disabled(drawing.strokes.isEmpty)
                     }

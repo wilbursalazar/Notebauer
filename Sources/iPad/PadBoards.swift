@@ -92,7 +92,10 @@ struct PadBoardView: View {
     @StateObject private var images = PadBoardImages()
     @StateObject private var drag = PadCanvasDrag()
     @AppStorage("kasterBoardZoom") private var zoom = 1.0
-    @AppStorage("kasterPadBoardFingerDraws") private var fingerDraws = false
+    @AppStorage("kasterPadBoardFingerDraws") private var fingerDrawsSetting = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// A phone has no Apple Pencil, so a finger always draws there.
+    private var fingerDraws: Bool { fingerDrawsSetting || PadDevice.isPhone }
     @State private var tree = false
     @State private var selected: UUID?
     @State private var chosen: Set<UUID> = []
@@ -154,17 +157,20 @@ struct PadBoardView: View {
 
     // MARK: Header
 
+    private func viewPicker(_ board: NamedBoard) -> some View {
+        Picker("View", selection: Binding(get: { tree ? "tree" : board.freeform ? "free" : "ordered" }, set: { value in
+            tree = value == "tree"
+            if !tree { update { $0.freeform = value == "free" } }
+            if value != "free" { drawingMode = false }
+        })) {
+            Text("Ordered").tag("ordered"); Text("Freeform").tag("free"); Text("Tree").tag("tree")
+        }
+    }
+
     private func header(_ board: NamedBoard) -> some View {
         HStack(spacing: 12) {
-            Picker("View", selection: Binding(get: { tree ? "tree" : board.freeform ? "free" : "ordered" }, set: { value in
-                tree = value == "tree"
-                if !tree { update { $0.freeform = value == "free" } }
-                if value != "free" { drawingMode = false }
-            })) {
-                Text("Ordered").tag("ordered"); Text("Freeform").tag("free"); Text("Tree").tag("tree")
-            }
-            .pickerStyle(.segmented).fixedSize()
-            if let folder = board.sourceFolder {
+            if sizeClass == .compact { viewPicker(board).pickerStyle(.menu).fixedSize() } else { viewPicker(board).pickerStyle(.segmented).fixedSize() }
+            if let folder = board.sourceFolder, sizeClass != .compact {
                 Label(folder, systemImage: "folder").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
@@ -173,16 +179,26 @@ struct PadBoardView: View {
                 Toggle(isOn: Binding(get: { connecting }, set: { connecting = $0; connectFrom = nil })) { Image(systemName: "point.topleft.down.to.point.bottomright.curvepath") }
                     .toggleStyle(.button).help("Connect: tap a card, then another, to draw a line between them")
                 Toggle(isOn: $drawingMode) { Image(systemName: "pencil.tip.crop.circle") }.toggleStyle(.button).help("Draw on the board with Apple Pencil")
-                Button { fitRequest += 1 } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }.help("Fit the whole board on screen")
+                if sizeClass != .compact {
+                    Button { fitRequest += 1 } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }.help("Fit the whole board on screen")
+                }
             }
-            Button { undo(redo: false) } label: { Image(systemName: "arrow.uturn.backward") }.disabled(undoStack.isEmpty).help("Undo (⌘Z)")
-            Button { undo(redo: true) } label: { Image(systemName: "arrow.uturn.forward") }.disabled(redoStack.isEmpty).help("Redo (⇧⌘Z)")
+            if sizeClass != .compact {
+                Button { undo(redo: false) } label: { Image(systemName: "arrow.uturn.backward") }.disabled(undoStack.isEmpty).help("Undo (⌘Z)")
+                Button { undo(redo: true) } label: { Image(systemName: "arrow.uturn.forward") }.disabled(redoStack.isEmpty).help("Redo (⇧⌘Z)")
+            }
             Menu {
+                if sizeClass == .compact {
+                    Button { undo(redo: false) } label: { Label("Undo", systemImage: "arrow.uturn.backward") }.disabled(undoStack.isEmpty)
+                    Button { undo(redo: true) } label: { Label("Redo", systemImage: "arrow.uturn.forward") }.disabled(redoStack.isEmpty)
+                    if board.freeform && !tree { Button { fitRequest += 1 } label: { Label("Fit Board on Screen", systemImage: "arrow.up.left.and.down.right.magnifyingglass") } }
+                    Divider()
+                }
                 if board.sourceFolder == nil { Button { adding = true } label: { Label("Add or Remove Cards…", systemImage: "plus.rectangle.on.rectangle") } }
                 Button { askNewStack(with: Array(chosen)) } label: { Label(chosen.count > 1 ? "Stack the \(chosen.count) Chosen Cards…" : "New Stack…", systemImage: "square.stack.3d.up") }
                 if board.freeform { Button { askNewGroup() } label: { Label(chosen.count > 1 ? "Group the \(chosen.count) Chosen…" : "New Group…", systemImage: "rectangle.dashed") } }
                 Toggle(isOn: Binding(get: { board.snap }, set: { value in update { $0.snap = value } })) { Label("Snap to Grid", systemImage: "grid") }
-                if board.freeform { Toggle(isOn: $fingerDraws) { Label("Draw with Finger Too", systemImage: "hand.draw") } }
+                if board.freeform && !PadDevice.isPhone { Toggle(isOn: $fingerDrawsSetting) { Label("Draw with Finger Too", systemImage: "hand.draw") } }
                 Button { committing = true } label: { Label("Commit Reading Order…", systemImage: "list.number") }.disabled(!board.freeform || board.pins.isEmpty)
                 Divider()
                 Button { workspace.printCards(board.readingOrder.compactMap { $0.card(in: library.index) }, label: "on \(board.name)") } label: {
@@ -259,7 +275,7 @@ struct PadBoardView: View {
                 Text(connectFrom == nil ? "Tap a card or stack to start a line." : "Now tap the card or stack to connect it to.")
                     .font(.footnote).padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule()).padding(14)
             } else if drawingMode {
-                Text(fingerDraws ? "Drawing: Pencil or finger draws; two fingers move the board." : "Drawing with Apple Pencil. Fingers still move cards and the board.")
+                Text(PadDevice.isPhone ? "Drawing: one finger draws; two fingers move the board." : fingerDraws ? "Drawing: Pencil or finger draws; two fingers move the board." : "Drawing with Apple Pencil. Fingers still move cards and the board.")
                     .font(.footnote).padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: Capsule()).padding(14)
             }
         }

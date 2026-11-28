@@ -127,3 +127,8 @@ extension KasterMode {
         }
     }
 }
+
+/// Which kind of device Kaster is running on.
+enum PadDevice {
+    @MainActor static var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+}
