@@ -26,3 +26,14 @@ struct PadTheme {
         return PadLiveStyle.Palette(ink: ink, accent: Self.uiColor(colors.accent), faint: ink.withAlphaComponent(0.3))
     }
 }
+
+extension View {
+    /// Lists take the theme's page colour (the system's when the theme is System).
+    @ViewBuilder func padThemed(_ theme: PadTheme) -> some View {
+        if theme.colors != nil {
+            self.scrollContentBackground(.hidden).background(theme.backdrop.ignoresSafeArea())
+        } else {
+            self
+        }
+    }
+}

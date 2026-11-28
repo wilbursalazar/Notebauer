@@ -69,7 +69,9 @@ struct PadColumns: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             PadSidebar(workspace: workspace, library: library, place: $workspace.place, settings: settings)
+                .padThemed(theme)
         } content: {
+            Group {
             switch place {
             case .exposition:
                 PadExpositionBrowser(workspace: workspace, library: library, manuscript: workspace.manuscript)
@@ -80,6 +82,8 @@ struct PadColumns: View {
             default:
                 PadCardList(workspace: workspace, library: library, place: place)
             }
+            }
+            .padThemed(theme)
         } detail: {
             detail
         }
@@ -122,6 +126,9 @@ struct PadColumns: View {
         .background {
             // Keyboard shortcuts that work anywhere in the window.
             Button("") { workspace.showQuickOpen = true }.keyboardShortcut("k", modifiers: .command).hidden()
+            // ⌘O: Go to Card, as on the Mac.
+            Button("") { workspace.showQuickOpen = true }.keyboardShortcut("o", modifiers: .command).hidden()
+            Button("") { workspace.place = .boards }.keyboardShortcut("b", modifiers: [.command, .option]).hidden()
             Button("") { newCard() }.keyboardShortcut("n", modifiers: .command).hidden()
             Button("") { workspace.showPDFPicker = true }.keyboardShortcut("r", modifiers: [.command, .option]).hidden()
             Button("") { toggleColumns() }.keyboardShortcut("0", modifiers: [.command, .control]).hidden()

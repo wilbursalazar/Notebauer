@@ -584,7 +584,12 @@ final class PadWorkspace: ObservableObject {
             return
         }
         if let url = URL(string: raw), let scheme = url.scheme?.lowercased(), scheme != "file" {
-            UIApplication.shared.open(url); return
+            UIApplication.shared.open(url) { [weak self] opened in
+                guard !opened else { return }
+                self?.status = scheme == "zotero" ? "This is a Zotero link. Install Zotero for iPad (and sign in to sync your library) to open it."
+                    : "Couldn't open \(url.absoluteString)."
+            }
+            return
         }
         let pieces = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
         let path = String(pieces[0]).removingPercentEncoding ?? String(pieces[0])
