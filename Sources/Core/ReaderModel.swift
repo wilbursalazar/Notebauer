@@ -228,16 +228,16 @@ final class ReaderModel: ObservableObject, Identifiable {
 extension ReaderModel {
     /// Writes the card for a highlight (and a figure's image into Attachments) as one journaled
     /// change, remembers it, and returns its file. `id` numbers a Zettel card.
-    func makeCard(_ highlight: ReaderHighlight, image: Data?, mode: KasterMode, id: String?) throws -> URL {
+    func makeCard(_ highlight: ReaderHighlight, image: Data?, mode: NotebauerMode, id: String?) throws -> URL {
         let root = self.root.resolvingSymlinksInPath().standardizedFileURL
         let fm = FileManager.default
         let folder = root.appendingPathComponent(mode.folder, isDirectory: true)
         let raw = highlight.kind == .area ? "Figure from \(source.title), \(highlight.pageLabel)" : HighlightCards.title(from: highlight.text)
-        let title = KasterVault.cleanTitle(raw).isEmpty ? "Highlight" : KasterVault.cleanTitle(raw)
-        var name = KasterVault.filename(mode: mode, id: id, title: title) ?? "\(title).md"
+        let title = NotebauerVault.cleanTitle(raw).isEmpty ? "Highlight" : NotebauerVault.cleanTitle(raw)
+        var name = NotebauerVault.filename(mode: mode, id: id, title: title) ?? "\(title).md"
         var n = 2
         while fm.fileExists(atPath: folder.appendingPathComponent(name).path) {
-            name = KasterVault.filename(mode: mode, id: id, title: "\(title) \(n)") ?? "\(title) \(n).md"; n += 1
+            name = NotebauerVault.filename(mode: mode, id: id, title: "\(title) \(n)") ?? "\(title) \(n).md"; n += 1
         }
         let cardURL = folder.appendingPathComponent(name)
         var steps: [VaultChange.Step] = []
@@ -246,7 +246,7 @@ extension ReaderModel {
         if let image {
             let attachments = root.appendingPathComponent(VaultImport.attachmentsFolder, isDirectory: true)
             if !fm.fileExists(atPath: attachments.path) { steps.append(.makeFolder(attachments.path)) }
-            let base = KasterVault.cleanTitle("\(source.title) p\(highlight.pageLabel) figure")
+            let base = NotebauerVault.cleanTitle("\(source.title) p\(highlight.pageLabel) figure")
             var imageURL = attachments.appendingPathComponent(base + ".png")
             var i = 2
             while fm.fileExists(atPath: imageURL.path) { imageURL = attachments.appendingPathComponent("\(base) \(i).png"); i += 1 }
@@ -257,7 +257,7 @@ extension ReaderModel {
         if let id, let withID = NoteEditing.setID(id, in: body) { body = withID }
         steps.append(.write(cardURL.path, Data(body.utf8)))
         try VaultChanges(journalFolder: VaultChanges.defaultJournal).apply(VaultChange(summary: "Card from \(source.title), p. \(highlight.pageLabel)", steps: steps))
-        if let path = KasterVault.relativePath(of: cardURL, in: root) { remember(card: (path as NSString).deletingPathExtension, for: highlight) }
+        if let path = NotebauerVault.relativePath(of: cardURL, in: root) { remember(card: (path as NSString).deletingPathExtension, for: highlight) }
         status = "Made \(id.map { "card \($0)" } ?? "a card"): \(title)."
         return cardURL
     }

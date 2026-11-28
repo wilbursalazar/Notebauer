@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Exposition on iPad: long-form writing in a centred writing column
 /// (Settings ▸ Exposition). Manuscripts are plain files in the vault's Workspaces/Exposition
-/// folder, the same ones the Mac uses, saved automatically by Kaster's Exposition model.
+/// folder, the same ones the Mac uses, saved automatically by Notebauer's Exposition model.
 struct PadManuscriptList: View {
     @ObservedObject var manuscript: Exposition
     let open: (URL) -> Void

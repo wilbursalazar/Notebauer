@@ -25,7 +25,7 @@ enum NoteListSort: String, CaseIterable {
 
 /// One soft, quick motion for the sidebar's folding, hovering and reordering, so every part of it
 /// moves the same way. Off when the Mac is set to reduce motion.
-enum KasterMotion {
+enum NotebauerMotion {
     static var reduce: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     static var fold: Animation? { reduce ? nil : .spring(response: 0.28, dampingFraction: 0.9) }
     static var hover: Animation? { reduce ? nil : .easeOut(duration: 0.12) }
@@ -34,7 +34,7 @@ enum KasterMotion {
     static var pane: Animation? { reduce ? nil : .timingCurve(0, 0.55, 0.45, 1, duration: 0.16) }
 }
 
-// Kaster's two left columns: the Library (smart lists and folders) and the
+// Notebauer's two left columns: the Library (smart lists and folders) and the
 // note list for the current selection. The sidebar never writes files itself;
 // every change goes through the editor's guarded handlers.
 struct CardSidebar: View {
@@ -173,10 +173,10 @@ struct CardSidebar: View {
         .onAppear { if let initialSelection { selection = initialSelection } }
         .onChange(of: selection) { _ in selectedPaths = [] }
         .onChange(of: refreshToken) { _ in scan() }
-        .onReceive(NotificationCenter.default.publisher(for: .kasterSearchCards)) { _ in if showList { startSearch() } }
+        .onReceive(NotificationCenter.default.publisher(for: .notebauerSearchCards)) { _ in if showList { startSearch() } }
         .onChange(of: currentURL) { url in
             revealCurrentCard()
-            if let url, store.card(for: url) != nil { recents = KasterPathList.pushRecent(url, into: recents) }
+            if let url, store.card(for: url) != nil { recents = NotebauerPathList.pushRecent(url, into: recents) }
         }
     }
 
@@ -378,7 +378,7 @@ struct CardSidebar: View {
         case "action:boards": onOpenBoards(nil)
         case "action:index": onOpenRegister?()
         case "action:bibliography": onOpenBibliography?()
-        case "action:moreTags": withAnimation(KasterMotion.fold) { tagsExpanded.toggle() }
+        case "action:moreTags": withAnimation(NotebauerMotion.fold) { tagsExpanded.toggle() }
         case "note:choose": onChooseFolder()
         default:
             if id.hasPrefix("folder:") { show(.folder(String(id.dropFirst(7)))) }
@@ -608,7 +608,7 @@ struct CardSidebar: View {
         slideForward = place.count >= current.count && place != current || manuscriptPlace == nil
         let target: SidebarSelection = place.isEmpty ? .manuscripts : .folder(Self.vaultPath(ofManuscriptFolder: place))
         // The new direction is drawn first, so the outgoing list leaves the right way.
-        DispatchQueue.main.async { withAnimation(KasterMotion.pane) { selection = target; searching = false } }
+        DispatchQueue.main.async { withAnimation(NotebauerMotion.pane) { selection = target; searching = false } }
     }
 
     private func browseUp() {
@@ -733,10 +733,10 @@ struct CardSidebar: View {
     }
 
     private var recentCards: [LibraryCard] {
-        KasterPathList.decode(recents).compactMap { store.index.card(for: URL(fileURLWithPath: $0)) }
+        NotebauerPathList.decode(recents).compactMap { store.index.card(for: URL(fileURLWithPath: $0)) }
     }
     private var favoriteCards: [LibraryCard] {
-        let keys = Set(KasterPathList.decode(favorites).compactMap { store.index.card(for: URL(fileURLWithPath: $0))?.path })
+        let keys = Set(NotebauerPathList.decode(favorites).compactMap { store.index.card(for: URL(fileURLWithPath: $0))?.path })
         return store.snapshot.cards.filter { keys.contains($0.path) }
     }
 
@@ -1049,7 +1049,7 @@ struct CardSidebar: View {
         if let onAddToRegister { entries.append(.item("Add to Index…", "character.book.closed") { onAddToRegister(card.url) }) }
         if let cardID = card.cardID {
             entries.append(.item("Print Card and Its Branch (\(branchSizes[cardID.lowercased()] ?? 1))", "arrow.triangle.branch") {
-                onPrint(KasterSequence.branch(of: card, in: store.snapshot.cards).map(\.url), "in the \(cardID) branch")
+                onPrint(NotebauerSequence.branch(of: card, in: store.snapshot.cards).map(\.url), "in the \(cardID) branch")
             })
         }
         // The cards this acts on: the selection when this card is part of it, else this card.
@@ -1077,7 +1077,7 @@ struct CardSidebar: View {
         let favorite = isFavorite(card)
         entries += [
             .separator,
-            .item(favorite ? "Remove from Favorites" : "Add to Favorites", favorite ? "star.slash" : "star") { favorites = KasterPathList.toggle(card.url, in: favorites) },
+            .item(favorite ? "Remove from Favorites" : "Add to Favorites", favorite ? "star.slash" : "star") { favorites = NotebauerPathList.toggle(card.url, in: favorites) },
             .separator,
             .item("Show in Finder", "folder") { perform(onReveal, for: card) },
             .item("Copy Path", "doc.on.doc") { perform(onCopyPath, for: card) },
@@ -1133,28 +1133,28 @@ struct CardSidebar: View {
     }
 
     private func subtitle(for card: LibraryCard) -> String {
-        let date = KasterDates.relative(store.modified[card.path])
+        let date = NotebauerDates.relative(store.modified[card.path])
         let id = card.cardID ?? ""
         if id.isEmpty { return date }
         return date.isEmpty ? id : "\(id) · \(date)"
     }
 
-    private func cardType(_ card: LibraryCard) -> KasterMode? {
+    private func cardType(_ card: LibraryCard) -> NotebauerMode? {
         guard let first = card.path.split(separator: "/").first, card.path.contains("/") else { return nil }
-        return KasterMode.allCases.first { $0.folder.caseInsensitiveCompare(String(first)) == .orderedSame }
+        return NotebauerMode.allCases.first { $0.folder.caseInsensitiveCompare(String(first)) == .orderedSame }
     }
 
     // Rows draw while scrolling: compare cached path strings, never ask the file system.
     private var favoritePaths: Set<String> {
         favoriteCache.value(for: "\(store.generation)|\(favorites)") {
-            Set(KasterPathList.decode(favorites).compactMap { store.index.card(for: URL(fileURLWithPath: $0))?.path })
+            Set(NotebauerPathList.decode(favorites).compactMap { store.index.card(for: URL(fileURLWithPath: $0))?.path })
         }
     }
     private var currentPath: String? { currentURL.flatMap { store.index.card(for: $0)?.path } }
     private var openPaths: Set<String> { Set(openURLs.compactMap { store.index.card(for: $0)?.path }) }
     private func isFavorite(_ card: LibraryCard) -> Bool { favoritePaths.contains(card.path) }
     private var branchSizes: [String: Int] {
-        branchCache.value(for: "\(store.generation)") { KasterSequence.branchSizes(store.snapshot.cards) }
+        branchCache.value(for: "\(store.generation)") { NotebauerSequence.branchSizes(store.snapshot.cards) }
     }
     private var sortedFolders: [String] {
         folderCache.value(for: "\(store.generation)") { store.folderPaths.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
@@ -1164,17 +1164,17 @@ struct CardSidebar: View {
 
     /// Moves `dragged` just before `target` in the visible list and saves the new manual order.
     private func reorder(_ dragged: URL, before target: LibraryCard) {
-        let key = KasterPathList.key(dragged)
-        guard key != KasterPathList.key(target.url) else { return }
+        let key = NotebauerPathList.key(dragged)
+        guard key != NotebauerPathList.key(target.url) else { return }
         var urls = listedCards.map(\.url)
-        let fromAnotherFolder = !urls.contains { KasterPathList.key($0) == key }
+        let fromAnotherFolder = !urls.contains { NotebauerPathList.key($0) == key }
         if fromAnotherFolder {
             // A card from elsewhere first moves into this card's folder, then takes its place.
             onMove(dragged, target.url.deletingLastPathComponent())
             return
         }
-        urls.removeAll { KasterPathList.key($0) == key }
-        let index = urls.firstIndex { KasterPathList.key($0) == KasterPathList.key(target.url) } ?? urls.count
+        urls.removeAll { NotebauerPathList.key($0) == key }
+        let index = urls.firstIndex { NotebauerPathList.key($0) == NotebauerPathList.key(target.url) } ?? urls.count
         urls.insert(dragged, at: index)
         storedSort = NoteListSort.manual.rawValue
         onReorder(urls)
@@ -1237,8 +1237,8 @@ private struct FileRowBackground: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(selection ?? (hovering ? Color.primary.opacity(0.08) : .clear), in: RoundedRectangle(cornerRadius: radius))
-            .animation(KasterMotion.hover, value: hovering)
-            .animation(KasterMotion.hover, value: selection != nil)
+            .animation(NotebauerMotion.hover, value: hovering)
+            .animation(NotebauerMotion.hover, value: selection != nil)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
     }

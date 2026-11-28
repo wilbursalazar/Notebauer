@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 var panes = BesidePanes()

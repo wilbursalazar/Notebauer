@@ -24,10 +24,10 @@ struct TornOffWindow: Identifiable, Equatable {
     var manuscript: TornManuscript? { if case .manuscript(let m) = kind { return m }; return nil }
 
     /// What a torn-off tab carries when dragged back onto the main tab bar.
-    static func dragText(_ id: UUID) -> String { "kaster-window:" + id.uuidString }
+    static func dragText(_ id: UUID) -> String { "notebauer-window:" + id.uuidString }
     static func id(fromDrag text: String) -> UUID? {
-        guard text.hasPrefix("kaster-window:") else { return nil }
-        return UUID(uuidString: String(text.dropFirst("kaster-window:".count)))
+        guard text.hasPrefix("notebauer-window:") else { return nil }
+        return UUID(uuidString: String(text.dropFirst("notebauer-window:".count)))
     }
 }
 
@@ -131,7 +131,7 @@ struct TearOffDrag: ViewModifier {
                         }
                         .onEnded { value in
                             let pulled = abs(value.translation.height) > threshold
-                            withAnimation(KasterMotion.pane) { offset = .zero }
+                            withAnimation(NotebauerMotion.pane) { offset = .zero }
                             if pulled { onTear(NSEvent.mouseLocation) }
                         }
                 )
@@ -153,13 +153,13 @@ struct TornCardWindow: View {
     let editor: EditorState
     let follow: (CardLinkTarget) -> Void
     let moveToMain: () -> Void
-    @AppStorage("kasterEditorMode") private var editorMode = KasterEditorMode.live.rawValue
+    @AppStorage("kasterEditorMode") private var editorMode = NotebauerEditorMode.live.rawValue
 
     var body: some View {
         VStack(spacing: 0) {
             TornWindowHeader(title: title, systemImage: "doc.text", windowID: windowID, moveToMain: moveToMain)
             MarkdownEditor(text: $content, editor: editor, onFollowLink: follow,
-                           live: (KasterEditorMode(rawValue: editorMode) ?? .live) == .live)
+                           live: (NotebauerEditorMode(rawValue: editorMode) ?? .live) == .live)
                 .disabled(!writable)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

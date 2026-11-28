@@ -21,7 +21,7 @@ A theme in the corner lets a whole box be re-sorted by hand in minutes. Unlike L
 })
 ```
 
-In Kaster, turn on Themes: a card's first tag prints there.
+In Notebauer, turn on Themes: a card's first tag prints there.
 
 ## Related cards
 

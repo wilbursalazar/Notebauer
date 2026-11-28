@@ -6,7 +6,7 @@ extension ContentView {
     // MARK: Following links and side-by-side tabs
 
     func followLink(_ target: CardLinkTarget) {
-        // A card's footnote page link (or any vault PDF link) opens Kaster's Reader at the highlight.
+        // A card's footnote page link (or any vault PDF link) opens Notebauer's Reader at the highlight.
         if case .url(let raw) = target, openReaderLink(raw) { return }
         // A Zotero source clicked in the preview: open the cited page (matched to the PDF's page labels).
         if case .url(let raw) = target, raw.lowercased().hasPrefix("zotero://") {
@@ -80,11 +80,11 @@ extension ContentView {
                        split: Bool = false, fromTab: Bool = false, replacing: Bool = false,
                        pickedFile: Bool = false) -> Bool {
         if let root = vaultRoot, Exposition.contains(url, in: root) { return enterExposition(url) }
-        let key = KasterPathList.key(url)
+        let key = NotebauerPathList.key(url)
         let old = besidePanes.groups.first { $0.id == group }?.selected
         if replacing, let old, let previous = linkedTabs.first(where: { $0.id == old }),
-           KasterPathList.key(previous.url) != key, !flushSide(old) { return false }
-        let existing = linkedTabs.first { KasterPathList.key($0.url) == key }
+           NotebauerPathList.key(previous.url) != key, !flushSide(old) { return false }
+        let existing = linkedTabs.first { NotebauerPathList.key($0.url) == key }
         let document: LinkedCardTab
         if let existing {
             if let fragment, CardLinkNavigation.headingRange(fragment, in: sideContent(existing)) == nil {
@@ -119,7 +119,7 @@ extension ContentView {
     }
 
     func sharedMode(_ tab: LinkedCardTab) -> String? {
-        fileURLs.first { KasterPathList.key($0.value) == KasterPathList.key(tab.url) }?.key
+        fileURLs.first { NotebauerPathList.key($0.value) == NotebauerPathList.key(tab.url) }?.key
     }
 
     func sideContent(_ tab: LinkedCardTab) -> String {
@@ -193,7 +193,7 @@ extension ContentView {
     @ViewBuilder func sidePane(_ group: BesidePanes.Group) -> some View {
         if let doc = linkedTabs.first(where: { $0.id == group.selected }), let paneEditor = sideEditors[group.id] {
             let docs = group.tabs.compactMap { id in linkedTabs.first { $0.id == id } }
-            let tabs = docs.map { EditorTab(url: $0.url, title: KasterVault.displayTitle(for: $0.url, text: sideContent($0))) }
+            let tabs = docs.map { EditorTab(url: $0.url, title: NotebauerVault.displayTitle(for: $0.url, text: sideContent($0))) }
             let active = EditorTab(url: doc.url, title: doc.title)
             SideEditorPane(content: Binding(get: { sideContent(linkedTabs.first { $0.id == doc.id } ?? doc) },
                                             set: { setSideContent($0, id: doc.id) }),

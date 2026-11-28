@@ -5,7 +5,7 @@ import WebKit
 // MARK: The book reader (EPUB)
 
 /// Reads an EPUB beside a card or as the Reading workspace: chapters on the left, the book in the
-/// middle (Kaster's typography and theme; Scroll or Pages), highlights on the right. Selecting text
+/// middle (Notebauer's typography and theme; Scroll or Pages), highlights on the right. Selecting text
 /// or clicking a highlight shows the same floating menu as the PDF Reader.
 struct BookReaderView: View {
     @ObservedObject var model: ReaderModel
@@ -97,7 +97,7 @@ struct BookReaderView: View {
 
     private var toolbar: some View {
         HStack(spacing: 10) {
-            Button { withAnimation(KasterMotion.pane) { showContents.toggle() } } label: { Image(systemName: "sidebar.left") }
+            Button { withAnimation(NotebauerMotion.pane) { showContents.toggle() } } label: { Image(systemName: "sidebar.left") }
                 .help(showContents ? "Hide the contents" : "Show the contents")
             HStack(spacing: 6) {
                 Image(systemName: "book").foregroundStyle(.secondary)
@@ -248,7 +248,7 @@ final class BookController: NSObject, ObservableObject, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         let content = WKUserContentController()
         content.addUserScript(WKUserScript(source: BookReaderScript.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
-        content.add(WeakMessageHandler(self), name: "kaster")
+        content.add(WeakMessageHandler(self), name: "notebauer")
         configuration.userContentController = content
         configuration.preferences.isTextInteractionEnabled = true
         webView = WKWebView(frame: .zero, configuration: configuration)
@@ -288,8 +288,8 @@ final class BookController: NSObject, ObservableObject, WKNavigationDelegate {
         guard let book = model?.book, book.chapters.indices.contains(index) else { return }
         menu = nil
         let done: () -> Void = { [weak self] in
-            if let fragment { self?.call("kaster.revealFragment(\(Self.js(fragment)))") }
-            else if atEnd { self?.call("kaster.revealEnd()") }
+            if let fragment { self?.call("notebauer.revealFragment(\(Self.js(fragment)))") }
+            else if atEnd { self?.call("notebauer.revealEnd()") }
             self?.updateTOCEntry()
             then?()
         }
@@ -315,7 +315,7 @@ final class BookController: NSObject, ObservableObject, WKNavigationDelegate {
         configure()
         let pages = book.pages.enumerated().filter { $0.element.chapter == chapter }.map { ["index": $0.offset, "id": $0.element.fragment ?? ""] as [String: Any] }
         let toc = book.toc.enumerated().filter { $0.element.chapter == chapter }.map { ["index": $0.offset, "id": $0.element.fragment ?? ""] as [String: Any] }
-        call("kaster.spine = \(chapter); kaster.setMarkers(\(Self.json(pages)), \(Self.json(toc)))")
+        call("notebauer.spine = \(chapter); notebauer.setMarkers(\(Self.json(pages)), \(Self.json(toc)))")
         refreshHighlights()
         updateTOCEntry()
         let work = pending; pending = nil
@@ -339,7 +339,7 @@ final class BookController: NSObject, ObservableObject, WKNavigationDelegate {
             "bg": settings.background, "fg": settings.text, "accent": settings.accent, "selection": settings.selection,
             "font": settings.font, "size": settings.size, "line": 1.6, "width": settings.width, "mode": settings.pages ? "pages" : "scroll",
         ]
-        call("kaster.configure(\(Self.json(config)))")
+        call("notebauer.configure(\(Self.json(config)))")
     }
 
     /// The heading in the contents that the reader is in (the last one at or before the top of the page).
@@ -359,13 +359,13 @@ final class BookController: NSObject, ObservableObject, WKNavigationDelegate {
             let rgba = String(format: "rgba(%d,%d,%d,0.38)", Int(c.red * 255), Int(c.green * 255), Int(c.blue * 255))
             return ["id": h.id, "cfi": h.cfi ?? "", "color": h.color, "rgba": rgba, "note": h.hasNote]
         }
-        call("kaster.setHighlights(\(Self.json(list)))")
+        call("notebauer.setHighlights(\(Self.json(list)))")
     }
 
     func reveal(_ highlight: ReaderHighlight) {
         let show = { [weak self] in
             guard let self else { return }
-            if let cfi = highlight.cfi { self.call("kaster.reveal(\(Self.js(cfi)))") }
+            if let cfi = highlight.cfi { self.call("notebauer.reveal(\(Self.js(cfi)))") }
         }
         if highlight.pageIndex != chapter || !ready { go(chapter: highlight.pageIndex, fragment: nil, then: show) } else { show() }
     }
@@ -387,7 +387,7 @@ final class BookController: NSObject, ObservableObject, WKNavigationDelegate {
         self.selection = nil
         hasSelection = false
         menu = nil
-        call("kaster.clearSelection()")
+        call("notebauer.clearSelection()")
         Task { @MainActor in
             guard let saved = await model.add(draft, pageHeight: 0, offset: offset) else { return }
             model.positions[saved.id] = offset
@@ -400,7 +400,7 @@ final class BookController: NSObject, ObservableObject, WKNavigationDelegate {
         guard highlight.pageLabel.isEmpty, let cfi = highlight.cfi, let book = model?.book, highlight.pageIndex == chapter, ready else {
             makeCardAction?(highlight); return
         }
-        webView.evaluateJavaScript("kaster.describe(\(Self.js(cfi)))") { [weak self] result, _ in
+        webView.evaluateJavaScript("notebauer.describe(\(Self.js(cfi)))") { [weak self] result, _ in
             var labelled = highlight
             if let info = result as? [String: Any] {
                 labelled.pageLabel = book.locationLabel(page: info["page"] as? Int, toc: info["toc"] as? Int, chapter: highlight.pageIndex)

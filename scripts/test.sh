@@ -1,16 +1,16 @@
 #!/bin/bash
-# Kaster's tests. The code is compiled once into two testable libraries:
-#   KasterCore  Sources/Core only. This also proves the core never needs screen code.
-#   KasterApp   Sources/Core + Sources/App (everything except Sources/Main.swift), for tests
+# Notebauer's tests. The code is compiled once into two testable libraries:
+#   NotebauerCore  Sources/Core only. This also proves the core never needs screen code.
+#   NotebauerApp   Sources/Core + Sources/App (everything except Sources/Main.swift), for tests
 #               that drive real views, editors and windows.
 # Each Tests/<Name>/ folder is compiled against one of them (named on its first line,
-# `@testable import KasterCore` or `@testable import KasterApp`) and run.
+# `@testable import NotebauerCore` or `@testable import NotebauerApp`) and run.
 #
 #   scripts/test.sh                 every test
 #   scripts/test.sh Vault Zotero    only those
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/kaster-tests.XXXXXX")"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/notebauer-tests.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 FLAGS=(-target "$(uname -m)-apple-macos13.0" -module-cache-path "$WORK/cache")
 
@@ -26,18 +26,18 @@ library() {   # library <name> <optimize?> <sources...>: compile once per run, o
         -emit-module -emit-module-path "$WORK/lib/$name/$module.swiftmodule" \
         -emit-library -static -o "$WORK/lib/$name/lib$name.a" "$@" || { touch "$WORK/lib/$name/failed"; return 1; }
 }
-core() { library KasterCore no "$ROOT"/Sources/Core/*.swift; }
-app() { library KasterApp no "$ROOT"/Sources/Core/*.swift "$ROOT"/Sources/App/*.swift; }
+core() { library NotebauerCore no "$ROOT"/Sources/Core/*.swift; }
+app() { library NotebauerApp no "$ROOT"/Sources/Core/*.swift "$ROOT"/Sources/App/*.swift; }
 
 failed=()
 run() {   # run <name> [sources...]: defaults to every .swift file in Tests/<name>
     local name=$1; shift
     local sources=(); [ $# -gt 0 ] && sources=("$@"); [ ${#sources[@]} -eq 0 ] && sources=("$ROOT/Tests/$name"/*.swift)
-    local lib; lib=$(grep -ho -m1 '@testable import Kaster[A-Za-z]*' "${sources[@]}" | head -1 | awk '{print $3}')
-    local dir=KasterCore
+    local lib; lib=$(grep -ho -m1 '@testable import Notebauer[A-Za-z]*' "${sources[@]}" | head -1 | awk '{print $3}')
+    local dir=NotebauerCore
     case "$name:$lib" in
-        Performance:KasterCore) library KasterCoreFast yes "$ROOT"/Sources/Core/*.swift || { failed+=("$name"); return; }; dir=KasterCoreFast ;;
-        *:KasterApp) app || { failed+=("$name"); return; }; dir=KasterApp ;;
+        Performance:NotebauerCore) library NotebauerCoreFast yes "$ROOT"/Sources/Core/*.swift || { failed+=("$name"); return; }; dir=NotebauerCoreFast ;;
+        *:NotebauerApp) app || { failed+=("$name"); return; }; dir=NotebauerApp ;;
         *) core || { failed+=("$name"); return; } ;;
     esac
     local parse=(); grep -q '@main' "${sources[@]}" && parse=(-parse-as-library)

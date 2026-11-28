@@ -5,7 +5,7 @@
 - **cmarker** 0.1.10 (Markdown), MIT. License in `packages/preview/cmarker/0.1.10/LICENSE`.
 - **MiTeX** 0.2.7 (LaTeX math), Apache-2.0. License in `packages/preview/mitex/0.2.7/LICENSE`.
 - **CeTZ** 0.5.2 and 0.5.3 (drawing, including 3-D), LGPL-3.0-or-later.
-  The source distribution `Kaster-CeTZ-source.tar.gz` next to this notice
+  The source distribution `Notebauer-CeTZ-source.tar.gz` next to this notice
   contains the matching source, lockfiles, build scripts, dependency
   sources, rebuild instructions and WASM checksums.
 - **CeTZ-Plot** 0.1.4 (graphs and charts), LGPL-3.0-or-later. The source
@@ -17,7 +17,7 @@
 
 The LGPL and GPL texts and Rust dependency notices are under
 `../Licenses/`. The CeTZ modules are separate files loaded at runtime.
-On Mac, the source archive explains how to run Kaster with a writable copy
+On Mac, the source archive explains how to run Notebauer with a writable copy
 of the packages containing compatible modified libraries.
 
 The optional LaTeX engine uses your own Pandoc and TeX installation.

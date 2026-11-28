@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
@@ -29,8 +29,8 @@ for (format, wrapped) in [(LinkCompletionTextView.SelectionFormat.underline, "<u
     precondition(view.string == "a word here", "\(format) toggles off")
 }
 // Web link: the address is selected, ready to paste over; a selected address links itself.
-var (text, selection) = apply(.webLink, to: "see Kaster now", selecting: "Kaster")
-precondition(text == "see [Kaster](https://) now" && selection == "https://")
+var (text, selection) = apply(.webLink, to: "see Notebauer now", selecting: "Notebauer")
+precondition(text == "see [Notebauer](https://) now" && selection == "https://")
 (text, selection) = apply(.webLink, to: "at https://example.com ok", selecting: "https://example.com")
 precondition(text == "at [https://example.com](https://example.com) ok" && selection == "https://example.com")
 // Footnote: the next free number after the selection, its note at the end, cursor in the note.

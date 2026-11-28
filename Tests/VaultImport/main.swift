@@ -1,10 +1,10 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Files dragged in from Finder: notes move into the folder they were dropped on, PDFs and images
 // into Attachments, other things stay where they are; one journaled change; links resolve.
 let fm = FileManager.default
-let base = fm.temporaryDirectory.appendingPathComponent("kaster-import-\(UUID().uuidString)").resolvingSymlinksInPath()
+let base = fm.temporaryDirectory.appendingPathComponent("notebauer-import-\(UUID().uuidString)").resolvingSymlinksInPath()
 let root = base.appendingPathComponent("Vault", isDirectory: true)
 let finder = base.appendingPathComponent("Downloads", isDirectory: true)
 let journal = base.appendingPathComponent("Journal", isDirectory: true)
@@ -36,7 +36,7 @@ precondition(plan.change.steps.filter { if case .makeFolder = $0 { return true }
 precondition(plan.skipped.sorted() == ["archive.zip"], "\(plan.skipped)")
 precondition(plan.items.contains { $0.kind == .folder && $0.to.lastPathComponent == "A folder" })
 precondition(!plan.items.contains { $0.from.lastPathComponent == "Card.md" })
-precondition(plan.message.hasPrefix("Moved 2 notes, 2 attachments, 1 folder into Kaster."), plan.message)
+precondition(plan.message.hasPrefix("Moved 2 notes, 2 attachments, 1 folder into Notebauer."), plan.message)
 precondition(plan.message.contains("archive.zip"))
 
 try VaultChanges(journalFolder: journal).apply(plan.change)
@@ -71,13 +71,13 @@ try put(finder.appendingPathComponent("outside.pdf"), "%PDF")
 if case .external = CardLinkNavigation.resolve(.url("../../Downloads/outside.pdf"), folder: root, currentFile: card) { fatalError("outside PDF opened") }
 // Note links still behave as before.
 if case .failure(let message) = CardLinkNavigation.resolve(.url("notes.docx"), folder: root, currentFile: card) {
-    precondition(message == "Only Markdown note links can be opened in Kaster.")
+    precondition(message == "Only Markdown note links can be opened in Notebauer.")
 } else { fatalError("non-note link should fail") }
 print("Finder drops: notes and attachments move in safely, links open attachments")
 
 // A folder dragged in from Finder comes in whole, with what's inside it.
 do {
-    let base = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-folder-import-\(UUID().uuidString)", isDirectory: true)
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-folder-import-\(UUID().uuidString)", isDirectory: true)
     let vault = base.appendingPathComponent("Vault", isDirectory: true)
     let outside = base.appendingPathComponent("Research notes", isDirectory: true)
     try! FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)

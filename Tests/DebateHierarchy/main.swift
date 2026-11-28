@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 func card(_ path: String, _ text: String) -> LibraryCard {

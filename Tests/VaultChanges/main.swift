@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // The change engine under failure: errors at each kind of step are undone byte-exact, a change
@@ -40,7 +40,7 @@ func text(_ url: URL) -> String? { (try? Data(contentsOf: url)).map { String(dec
 @main struct Checks {
     static func main() throws {
         let manager = FileManager.default
-        let base = manager.temporaryDirectory.appendingPathComponent("kaster-changes-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+        let base = manager.temporaryDirectory.appendingPathComponent("notebauer-changes-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
         defer { try? manager.removeItem(at: base) }
         var round = 0
         // A fresh vault: A.md links B.md; Notes/ holds C.md.
@@ -143,7 +143,7 @@ func text(_ url: URL) -> String? { (try? Data(contentsOf: url)).map { String(dec
         // 8. A step that happened just before the quit, but wasn't recorded, isn't done twice.
         (root, journal, files) = try vault()
         try VaultChanges(journalFolder: journal, files: files, stopAfter: 3).apply(renameB(root))
-        // The move happened, then Kaster quit before writing down that it had.
+        // The move happened, then Notebauer quit before writing down that it had.
         try manager.moveItem(at: root.appendingPathComponent("B.md"), to: root.appendingPathComponent("Archive/Bee.md"))
         reports = VaultChanges(journalFolder: journal, files: files).recoverInterrupted()
         precondition(reports.map(\.outcome) == [.finished] && text(root.appendingPathComponent("Archive/Bee.md")) == "# Bee\n", "\(reports)")
@@ -185,7 +185,7 @@ func text(_ url: URL) -> String? { (try? Data(contentsOf: url)).map { String(dec
             .update(root.appendingPathComponent("B.md").path, from: Data("# B (as planned)\n".utf8), to: Data("# Bee\n".utf8)),
         ])
         do { try engine.apply(planned); preconditionFailure("A changed file must stop the change") }
-        catch let error as VaultChanges.Failure { precondition(error.undone && error.reason.contains("changed while Kaster was updating it"), "\(error)") }
+        catch let error as VaultChanges.Failure { precondition(error.undone && error.reason.contains("changed while Notebauer was updating it"), "\(error)") }
         precondition(untouched(root), "The first update was undone; B kept its own text")
         // …and recovery treats an update like a write.
         try VaultChanges(journalFolder: journal, files: files, stopAfter: 1).apply(VaultChange(summary: "Two", steps: [

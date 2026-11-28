@@ -2,8 +2,8 @@
 """Collect cached Rust notices or bundle reviewed notices into an app's resources.
 
 Collect: cargo metadata --offline --locked --format-version 1 \
-  --manifest-path Native/KasterTypst/Cargo.toml > /tmp/kaster-metadata.json
-  python3 scripts/license-notices.py collect /tmp/kaster-metadata.json
+  --manifest-path Native/KasterTypst/Cargo.toml > /tmp/notebauer-metadata.json
+  python3 scripts/license-notices.py collect /tmp/notebauer-metadata.json
 Bundle: python3 scripts/license-notices.py bundle <app-resources-directory>
 
 Collection preserves upstream text; it does not establish license compliance.
@@ -67,7 +67,7 @@ def bundle(destination):
             raise SystemExit(f"Required notice missing: {name}")
     resources = Path(destination)
     resources.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / "LICENSE", resources / "Kaster-LICENSE.txt")
+    shutil.copyfile(ROOT / "LICENSE", resources / "Notebauer-LICENSE.txt")
     target = resources / "Licenses"
     target.mkdir(exist_ok=True)
     for file in NOTICES.iterdir():

@@ -37,7 +37,7 @@ enum VaultImport {
         var notes: [Item] { items.filter { $0.kind == .note } }
         var attachments: [Item] { items.filter { $0.kind == .attachment } }
 
-        /// "Moved 2 notes and 1 attachment into Kaster." plus anything left out.
+        /// "Moved 2 notes and 1 attachment into Notebauer." plus anything left out.
         var message: String {
             func count(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
             var parts: [String] = []
@@ -45,7 +45,7 @@ enum VaultImport {
             if !attachments.isEmpty { parts.append(count(attachments.count, "attachment")) }
             let folders = items.filter { $0.kind == .folder }.count
             if folders > 0 { parts.append(count(folders, "folder")) }
-            var text = parts.isEmpty ? "" : "Moved \(parts.joined(separator: ", ")) into Kaster."
+            var text = parts.isEmpty ? "" : "Moved \(parts.joined(separator: ", ")) into Notebauer."
             if !skipped.isEmpty {
                 let names = skipped.prefix(3).joined(separator: ", ") + (skipped.count > 3 ? "…" : "")
                 text += (text.isEmpty ? "" : " ") + "Left in place (only notes, folders, PDFs and images can be dropped in): \(names)."
@@ -92,7 +92,7 @@ enum VaultImport {
             steps.append(.move(source.path, destination.path))
             items.append(Item(from: source, to: destination, kind: kind))
         }
-        let summary = items.count == 1 ? "Move “\(items[0].from.lastPathComponent)” into Kaster" : "Move \(items.count) files into Kaster"
+        let summary = items.count == 1 ? "Move “\(items[0].from.lastPathComponent)” into Notebauer" : "Move \(items.count) files into Notebauer"
         return Plan(change: VaultChange(summary: summary, steps: steps), items: items, skipped: skipped)
     }
 

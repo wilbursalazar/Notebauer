@@ -49,7 +49,7 @@ struct ReaderView: View {
     }
 
     private func post(_ request: PDFReaderRequest) {
-        NotificationCenter.default.post(name: .kasterReaderRequest, object: model.id, userInfo: ["request": request])
+        NotificationCenter.default.post(name: .notebauerReaderRequest, object: model.id, userInfo: ["request": request])
     }
 
     private func highlightMenu(_ state: ReaderMenuState) -> some View {
@@ -122,12 +122,12 @@ enum PDFReaderRequest {
 }
 
 extension Notification.Name {
-    static let kasterReaderRequest = Notification.Name("kasterReaderRequest")
+    static let notebauerReaderRequest = Notification.Name("notebauerReaderRequest")
 }
 
 // MARK: The PDF view
 
-/// PDFKit's view with Kaster's highlights drawn on it, the floating menu over a selection or a
+/// PDFKit's view with Notebauer's highlights drawn on it, the floating menu over a selection or a
 /// clicked highlight, and a figure tool (drag a box) when the model's figure mode is on.
 struct PDFReaderView: NSViewRepresentable {
     @ObservedObject var model: ReaderModel
@@ -148,7 +148,7 @@ struct PDFReaderView: NSViewRepresentable {
         view.onMouseUp = { [weak coordinator] in coordinator?.mouseUp() }
         view.onMouseDown = { [weak coordinator] point in coordinator?.mouseDown(at: point) }
         NotificationCenter.default.addObserver(coordinator, selector: #selector(Coordinator.selectionChanged(_:)), name: .PDFViewSelectionChanged, object: view)
-        NotificationCenter.default.addObserver(coordinator, selector: #selector(Coordinator.requested(_:)), name: .kasterReaderRequest, object: nil)
+        NotificationCenter.default.addObserver(coordinator, selector: #selector(Coordinator.requested(_:)), name: .notebauerReaderRequest, object: nil)
         coordinator.view = view
         coordinator.drawHighlights()
         DispatchQueue.main.async { coordinator.watchScrolling() }

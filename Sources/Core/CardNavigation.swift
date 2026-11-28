@@ -37,14 +37,14 @@ enum CardNavigation {
         let target = String(raw.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)[0])
         let withoutFragment = String(target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)[0])
         let title = (withoutFragment as NSString).lastPathComponent.trimmingCharacters(in: .whitespaces)
-        guard !title.isEmpty, let name = KasterVault.filename(mode: .quick, id: nil, title: title) else { return nil }
-        let url = root.appendingPathComponent(KasterMode.quick.folder, isDirectory: true).appendingPathComponent(name)
+        guard !title.isEmpty, let name = NotebauerVault.filename(mode: .quick, id: nil, title: title) else { return nil }
+        let url = root.appendingPathComponent(NotebauerMode.quick.folder, isDirectory: true).appendingPathComponent(name)
         return (url, title, FileManager.default.fileExists(atPath: url.path))
     }
 
     /// Writes that Quick card (never over an existing file).
     static func createQuickCard(at url: URL, title: String) throws {
-        try KasterVault.ensureFolder(url.deletingLastPathComponent())
-        try Data(KasterFrontmatter.ensuringUID(in: "# \(title)\n\n").utf8).write(to: url, options: .withoutOverwriting)
+        try NotebauerVault.ensureFolder(url.deletingLastPathComponent())
+        try Data(NotebauerFrontmatter.ensuringUID(in: "# \(title)\n\n").utf8).write(to: url, options: .withoutOverwriting)
     }
 }

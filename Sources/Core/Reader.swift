@@ -3,7 +3,7 @@ import CoreGraphics
 
 // MARK: What's being read
 
-/// A PDF open in Kaster's Reader and how to cite it. Zotero PDFs cite through Zotero (your
+/// A PDF open in Notebauer's Reader and how to cite it. Zotero PDFs cite through Zotero (your
 /// citation style, page links); PDFs in the vault use a citation entered once (`ManualCitation`).
 struct ReaderSource: Equatable {
     let pdf: URL
@@ -81,7 +81,7 @@ enum HighlightCardMode: String, CaseIterable, Identifiable {
         case .ask: return "Ask each time"
         }
     }
-    var mode: KasterMode {
+    var mode: NotebauerMode {
         switch self {
         case .research: return .research
         case .zettel: return .zettel
@@ -104,7 +104,7 @@ enum HighlightCards {
         }
         if title.isEmpty { title = String(flat.prefix(60)) }
         title = title.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?—–-\"'“”‘’()[] "))
-        let cleaned = KasterVault.cleanTitle(title)
+        let cleaned = NotebauerVault.cleanTitle(title)
         return cleaned.isEmpty ? "Highlight" : cleaned
     }
 
@@ -139,7 +139,7 @@ enum HighlightCards {
     }
 
     /// The new card's text. `image` is a Markdown image for figure highlights.
-    static func card(_ highlight: ReaderHighlight, source: ReaderSource, mode: KasterMode, title given: String? = nil, image: String? = nil) -> String {
+    static func card(_ highlight: ReaderHighlight, source: ReaderSource, mode: NotebauerMode, title given: String? = nil, image: String? = nil) -> String {
         let title = given ?? (highlight.kind == .area ? "Figure from \(source.title), \(highlight.pageLabel)" : self.title(from: highlight.text))
         let body: String
         switch (highlight.kind, image) {
@@ -340,8 +340,8 @@ struct ZoteroAnnotationService {
         var errorDescription: String? {
             switch self {
             case .notRunning: return "Zotero isn't running. Open Zotero to save highlights there."
-            case .denied: return "Zotero didn't allow Kaster to save highlights."
-            case .needsPermission: return "Zotero needs to allow Kaster first."
+            case .denied: return "Zotero didn't allow Notebauer to save highlights."
+            case .needsPermission: return "Zotero needs to allow Notebauer first."
             case .rejected(let status, let message): return "Zotero refused the highlight (\(status)): \(message)"
             }
         }
@@ -368,7 +368,7 @@ struct ZoteroAnnotationService {
         request.httpMethod = "POST"
         request.timeoutInterval = 120
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["appName": "Kaster"])
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["appName": "Notebauer"])
         let (data, response) = try await fetch(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200, let json = try JSONSerialization.jsonObject(with: data) as? [String: Any], let key = json["key"] as? String else { throw Failure.denied }

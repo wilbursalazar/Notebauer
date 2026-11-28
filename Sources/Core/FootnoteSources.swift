@@ -1,6 +1,6 @@
 import Foundation
 
-/// A footnote that names a source: a Zotero item (as Kaster's picker writes it) or a citation typed
+/// A footnote that names a source: a Zotero item (as Notebauer's picker writes it) or a citation typed
 /// by hand. Footnotes that only link another card, or explain a point, are not sources.
 struct FootnoteSource: Equatable, Identifiable {
     enum Kind: Equatable { case zotero(ZoteroSource), typed }
@@ -12,7 +12,7 @@ struct FootnoteSource: Equatable, Identifiable {
     let range: NSRange
     /// The page or location after a Zotero citation ("42", "43–45", "ch. 4").
     let page: String?
-    /// True when the footnote reads exactly as Kaster writes it, so its page can be rewritten in place.
+    /// True when the footnote reads exactly as Notebauer writes it, so its page can be rewritten in place.
     let pageEditable: Bool
     var id: String { label }
     var zotero: ZoteroSource? { if case .zotero(let source) = kind { return source }; return nil }
@@ -97,7 +97,7 @@ enum FootnoteSources {
             tail = tail.trimmingCharacters(in: .whitespaces)
             page = tail.isEmpty ? nil : unescape(tail)
         }
-        // Rewriting is safe only when the footnote is what Kaster would write (older Kaster versions
+        // Rewriting is safe only when the footnote is what Notebauer would write (older Notebauer versions
         // ended a quoted title with an extra period).
         var canonical = [ZoteroFootnote.citation(source, page: page)]
         if page == nil { canonical.append("[\(ZoteroFootnote.escapeLabel(source.cite))](\(source.selectURL?.absoluteString ?? "")).") }
@@ -143,7 +143,7 @@ enum FootnoteSources {
     }
 
     /// Rewrites a Zotero footnote with a new page; with `pdf`, also links the PDF it was missing.
-    /// Nil when nothing changes or the footnote was edited by hand beyond Kaster's format.
+    /// Nil when nothing changes or the footnote was edited by hand beyond Notebauer's format.
     static func settingPage(_ page: String?, label: String, pdf: String? = nil, in text: String) -> Edit? {
         guard let found = parse(text).first(where: { $0.label == label }), var source = found.zotero, found.pageEditable else { return nil }
         if source.pdf == nil, let pdf { source.pdf = pdf }
@@ -180,9 +180,9 @@ enum FootnoteSources {
     private static let legacyFields = ["zotero", "zotero-library", "zotero-pdf", "zotero-cite"]
     private static let legacyLinePattern = try! NSRegularExpression(pattern: "^(?:\\[[0-9]+\\][ \\t]*)?Source:[ \\t]*([^\\r\\n]*)", options: .anchorsMatchLines)
 
-    /// A source kept the way Kaster did before footnotes, with the page from its Source line.
+    /// A source kept the way Notebauer did before footnotes, with the page from its Source line.
     static func legacy(in text: String) -> (source: ZoteroSource, page: String?)? {
-        let header = KasterFrontmatter.fields(in: text)
+        let header = NotebauerFrontmatter.fields(in: text)
         guard let key = header["zotero"] else { return nil }
         var cite = "", escaping = false
         for character in header["zotero-cite"] ?? "" {
@@ -215,11 +215,11 @@ enum FootnoteSources {
         guard let (source, page) = legacy(in: text) else { return nil }
         var result = text
         if let line = legacyLine(in: result) { result = (result as NSString).replacingCharacters(in: line.line, with: "") }
-        for field in legacyFields { if let updated = KasterFrontmatter.setting(field, to: nil, in: result) { result = updated } }
+        for field in legacyFields { if let updated = NotebauerFrontmatter.setting(field, to: nil, in: result) { result = updated } }
         if result.hasPrefix("---\n---\n") { result.removeFirst(8) }   // nothing else was in the frontmatter
         while result.hasSuffix("\n") || result.hasSuffix(" ") { result.removeLast() }
         let lines = result.components(separatedBy: "\n")
-        let body = KasterFrontmatter.fields(in: result).isEmpty ? 0 : (lines.dropFirst().firstIndex { $0.trimmingCharacters(in: .whitespaces) == "---" } ?? 0) + 1
+        let body = NotebauerFrontmatter.fields(in: result).isEmpty ? 0 : (lines.dropFirst().firstIndex { $0.trimmingCharacters(in: .whitespaces) == "---" } ?? 0) + 1
         let quoteStart = lines.indices.first { $0 >= body && lines[$0].hasPrefix(">") }
         var target = lines.indices.last { $0 >= body && !lines[$0].trimmingCharacters(in: .whitespaces).isEmpty && !lines[$0].hasPrefix("[^") }
         if let quoteStart {

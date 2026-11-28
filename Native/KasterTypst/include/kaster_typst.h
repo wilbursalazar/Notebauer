@@ -1,4 +1,4 @@
-// Typst built into Kaster (see src/lib.rs).
+// Typst built into Notebauer (see src/lib.rs).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

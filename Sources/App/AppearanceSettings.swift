@@ -4,7 +4,7 @@ import AppKit
 /// One theme's colors. Every theme gets the same parts, so each is designed as a whole:
 /// a backdrop that eases from `background` into `gradientEnd`, text, one accent, and the text
 /// color that sits on the accent (the Print button).
-struct KasterPalette {
+struct NotebauerPalette {
     let background: Color
     let gradientEnd: Color
     let text: Color
@@ -79,9 +79,9 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
 
     /// Each theme's palette (System uses macOS's own colors).
     /// Each theme's palette, from the catalog the iPad app shares (System uses macOS's own colors).
-    var palette: KasterPalette? {
+    var palette: NotebauerPalette? {
         guard let c = ThemeCatalog.colors(for: rawValue), self != .system else { return nil }
-        var palette = KasterPalette(background: c.background, gradientEnd: c.gradientEnd, text: c.text, accent: c.accent, onAccent: c.onAccent, scheme: c.dark ? .dark : .light)
+        var palette = NotebauerPalette(background: c.background, gradientEnd: c.gradientEnd, text: c.text, accent: c.accent, onAccent: c.onAccent, scheme: c.dark ? .dark : .light)
         func ns(_ hex: UInt32?) -> NSColor? {
             hex.map { NSColor(srgbRed: CGFloat(($0 >> 16) & 0xff) / 255, green: CGFloat(($0 >> 8) & 0xff) / 255, blue: CGFloat($0 & 0xff) / 255, alpha: 1) }
         }
@@ -99,18 +99,18 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     static func resolved(_ stored: String) -> AppearancePreference {
         AppearancePreference(rawValue: ThemeCatalog.resolve(stored)) ?? .system
     }
-    static func palette(for stored: String) -> KasterPalette? { resolved(stored).palette }
+    static func palette(for stored: String) -> NotebauerPalette? { resolved(stored).palette }
 
     static var midnightBackground: Color { midnight.palette!.background }
     static var midnightAccent: Color { midnight.palette!.accent }
-    // Kaster brand purple, sampled from the wizard icon. Lighter in dark mode for contrast.
-    static let kasterPurple = Color(nsColor: NSColor(name: "KasterPurple") { appearance in
+    // Notebauer brand purple, sampled from the wizard icon. Lighter in dark mode for contrast.
+    static let notebauerPurple = Color(nsColor: NSColor(name: "NotebauerPurple") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(red: 0.71, green: 0.56, blue: 0.94, alpha: 1)
             : NSColor(red: 0.42, green: 0.25, blue: 0.76, alpha: 1)
     })
     // Soft lavender for selected rows and table headers.
-    static let kasterSelection = Color(nsColor: NSColor(name: "KasterSelection") { appearance in
+    static let notebauerSelection = Color(nsColor: NSColor(name: "NotebauerSelection") { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor(red: 0.42, green: 0.30, blue: 0.62, alpha: 0.45)
             : NSColor(red: 0.91, green: 0.87, blue: 0.98, alpha: 1)
@@ -162,15 +162,15 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         guard let hex = customAccentHex, let (r, g, b) = rgb(hex: hex) else { return nil }
         return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
     }
-    /// The accent in use everywhere: the custom color if set, else the theme's, else Kaster purple.
-    static var currentAccent: Color { tint(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") ?? kasterPurple }
+    /// The accent in use everywhere: the custom color if set, else the theme's, else Notebauer purple.
+    static var currentAccent: Color { tint(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") ?? notebauerPurple }
     /// Fill for selected rows: a soft wash of the accent.
     static func selectionFill(for stored: String) -> Color {
         if let custom = customAccent() { return custom.opacity(0.2) }
-        return foreground(for: stored) == nil ? kasterSelection : (accent(for: stored) ?? kasterPurple).opacity(0.22)
+        return foreground(for: stored) == nil ? notebauerSelection : (accent(for: stored) ?? notebauerPurple).opacity(0.22)
     }
 
-    static func tint(for stored: String) -> Color? { customAccent() ?? palette(for: stored)?.accent ?? kasterPurple }
+    static func tint(for stored: String) -> Color? { customAccent() ?? palette(for: stored)?.accent ?? notebauerPurple }
     static func accent(for stored: String) -> Color? { tint(for: stored) }
 
     // Unknown values use the system appearance, preserving existing installs.
@@ -185,7 +185,7 @@ struct ThemePrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let color = NSColor(accent).usingColorSpace(.sRGB) ?? .black
         let rgb = (Double(color.redComponent), Double(color.greenComponent), Double(color.blueComponent))
-        let ink: Color = KasterPalette.contrast(rgb, (1,1,1)) > KasterPalette.contrast(rgb, (0,0,0)) ? .white : .black
+        let ink: Color = NotebauerPalette.contrast(rgb, (1,1,1)) > NotebauerPalette.contrast(rgb, (0,0,0)) ? .white : .black
         return configuration.label
             .foregroundColor(ink)
             .padding(.horizontal, 10).padding(.vertical, 5)
@@ -211,7 +211,7 @@ struct AccentColorSetting: View {
     private var current: Color {
         if let (r,g,b) = AppearancePreference.rgb(hex: accentHex) { return Color(.sRGB, red: r, green: g, blue: b) }
         return workspace.flatMap { AppearancePreference.focusAccent(for: appearance, mode: $0) }
-            ?? AppearancePreference.palette(for: appearance)?.accent ?? AppearancePreference.kasterPurple
+            ?? AppearancePreference.palette(for: appearance)?.accent ?? AppearancePreference.notebauerPurple
     }
 
     var body: some View {

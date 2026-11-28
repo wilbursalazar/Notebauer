@@ -9,7 +9,7 @@ enum SidebarFileActions {
             switch self {
             case .unavailable: return "This note is no longer available in the selected notes folder. Refresh and try again."
             case .changed: return "The note changed while the action was open. Refresh and try again."
-            case .open: return "This note is open in Kaster. Open a different note before changing its file."
+            case .open: return "This note is open in Notebauer. Open a different note before changing its file."
             case .invalidName: return "Choose a valid Markdown filename without slashes or control characters."
             case .invalidTitle: return "Type a title with at least one letter or number. Titles can't use / : \\ [ ] | # or ^, because they become the filename."
             case .filenameID: return "Keep the existing filename card ID unchanged. A filename without an ID cannot gain one through Rename."
@@ -135,9 +135,9 @@ enum SidebarFileActions {
               CardMetadata.parse(text).id != nil || !CardMetadata.hasNonemptyID(text),
               var copy = NoteEditing.setID("", in: text), CardMetadata.parse(copy).id == nil,
               !CardMetadata.hasNonemptyID(copy) else { throw ActionError.invalidMarkdown }
-        if KasterFrontmatter.value("uid", in: copy) != nil {
-            guard let withoutUID = KasterFrontmatter.setting("uid", to: nil, in: copy) else { throw ActionError.invalidMarkdown }
-            copy = KasterFrontmatter.ensuringUID(in: withoutUID)
+        if NotebauerFrontmatter.value("uid", in: copy) != nil {
+            guard let withoutUID = NotebauerFrontmatter.setting("uid", to: nil, in: copy) else { throw ActionError.invalidMarkdown }
+            copy = NotebauerFrontmatter.ensuringUID(in: withoutUID)
         }
         let folder = snapshot.url.deletingLastPathComponent()
         let stem = "Copy of " + snapshot.url.deletingPathExtension().lastPathComponent

@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: Live styling
 
-/// Kaster's Live editor on iPad: Markdown stays plain text on disk, but on screen the symbols
+/// Notebauer's Live editor on iPad: Markdown stays plain text on disk, but on screen the symbols
 /// (#, **, [[ ]], link addresses…) are hidden except on the line you're editing, and the text
 /// is styled as it reads. Mirrors the Mac's Live mode rules.
 enum PadLiveStyle {

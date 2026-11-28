@@ -3,7 +3,7 @@ name = "kaster_typst"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Typst built into Kaster (iPad can't launch the typst program): compiles a card job to PDF."
+description = "Typst built into Notebauer (iPad can't launch the typst program): compiles a card job to PDF."
 publish = false
 
 [lib]

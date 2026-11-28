@@ -1,7 +1,7 @@
 ---
 card_id: "5/1"
 ---
-# What each method needs from Kaster
+# What each method needs from Notebauer
 
 #method
 

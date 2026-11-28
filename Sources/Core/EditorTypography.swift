@@ -6,7 +6,7 @@ import AppKit
 import UIKit
 #endif
 
-/// How the editor sets type. Cards keep Kaster's compact card look; Exposition, the long-form
+/// How the editor sets type. Cards keep Notebauer's compact card look; Exposition, the long-form
 /// workspace, uses 1.5× line height, headings that
 /// step up gently (×1.125 per level) with room above and below, comfortable paragraph spacing,
 /// and Markdown symbols faded to a whisper.
@@ -18,11 +18,11 @@ struct EditorTypography: Equatable {
     }
     var face: Face = .sans
     var bodySize: CGFloat = 15
-    /// Line height as a multiple of the font's (nil = Kaster's card spacing).
+    /// Line height as a multiple of the font's (nil = Notebauer's card spacing).
     var lineHeight: CGFloat? = nil
     /// Space after each paragraph, in ems.
     var paragraphSpacing: CGFloat = 0
-    /// Each heading level is this much larger than the one below (nil = Kaster's card sizes).
+    /// Each heading level is this much larger than the one below (nil = Notebauer's card sizes).
     var headingScale: CGFloat? = nil
     /// Markdown symbols on the cursor's line drawn very faintly.
     var quietSymbols = false

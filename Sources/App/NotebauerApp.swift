@@ -74,12 +74,12 @@ private struct EditorWindowRoot: View {
 }
 
 struct CardifyApp: App {
-    @NSApplicationDelegateAdaptor(KasterAppDelegate.self) private var appDelegate
+    @NSApplicationDelegateAdaptor(NotebauerAppDelegate.self) private var appDelegate
     var body: some Scene {
         WindowGroup { EditorWindowRoot() }
             .windowStyle(.hiddenTitleBar)
             .commands {
-                KasterMenuCommands()
+                NotebauerMenuCommands()
                 EditorTextSizeCommands()
             }
     }
@@ -89,7 +89,7 @@ struct CardifyApp: App {
 struct EditorTextSizeCommands: Commands {
     @AppStorage(EditorTextScale.key) private var interfaceScale = 1.0
     @AppStorage(ExpositionStyle.textScaleKey) private var expositionScale = 1.0
-    @FocusedValue(\.kasterActions) private var actions
+    @FocusedValue(\.notebauerActions) private var actions
     /// In Exposition, ⌘+ / ⌘− size only the writing; elsewhere they zoom the whole interface.
     private var scale: Binding<Double> {
         actions?.textScaleKey == ExpositionStyle.textScaleKey ? $expositionScale : $interfaceScale
@@ -173,6 +173,6 @@ final class TypingBenchmark {
                      "keystroke→render starts: " + summary(typeset?.requested ?? []),
                      "render (Typst): " + summary(typeset?.rendered ?? []),
                      "last keystroke→preview updated: " + summary(previews)] + extra
-        FileHandle.standardError.write(Data(lines.map { "KASTER_BENCH " + $0 + "\n" }.joined().utf8))
+        FileHandle.standardError.write(Data(lines.map { "NOTEBAUER_BENCH " + $0 + "\n" }.joined().utf8))
     }
 }

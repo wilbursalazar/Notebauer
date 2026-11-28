@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
@@ -29,7 +29,7 @@ MainActor.assumeIsolated {
     precondition(listed["Workspaces/Exposition"]?.map(\.title) == ["Draft · Chapter 2"], "a manuscript's stacks live in its folder")
 
     // The sidebar: the stack shows under Research; choosing it lists its cards in order.
-    let vault = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-stacks-\(UUID().uuidString)", isDirectory: true)
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-stacks-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: vault) }
     try! FileManager.default.createDirectory(at: vault.appendingPathComponent("Research/Sub"), withIntermediateDirectories: true)
     for title in ["Clement of Rome", "Irenaeus", "Cyprian"] { try! "# \(title)\n\nText.\n".write(to: vault.appendingPathComponent("Research/\(title).md"), atomically: true, encoding: .utf8) }
@@ -53,7 +53,7 @@ MainActor.assumeIsolated {
     host.frame = CGRect(x: 0, y: 0, width: 560, height: 600)
     let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = host
-    UserDefaults.standard.set(true, forKey: "kasterSidebarFolderExpanded.test")
+    UserDefaults.standard.set(true, forKey: "notebauerSidebarFolderExpanded.test")
     RunLoop.main.run(until: Date().addingTimeInterval(1))
     host.layoutSubtreeIfNeeded()
     func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] { (view as? T).map { [$0] } ?? [] + view.subviews.flatMap { all(type, in: $0) } }
@@ -87,7 +87,7 @@ MainActor.assumeIsolated {
     precondition(CardSyntax.firstTag(in: CardSyntax.settingTheme("councils", in: tagged)!) == "councils")
     // A folder linked to a manuscript section: its cards join and stay in step with it.
     do {
-        let linkVault = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-link-\(UUID().uuidString)", isDirectory: true)
+        let linkVault = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-link-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: linkVault) }
         try! FileManager.default.createDirectory(at: linkVault.appendingPathComponent("Evidence"), withIntermediateDirectories: true)
         for title in ["Clement", "Irenaeus"] { try! "# \(title)\n".write(to: linkVault.appendingPathComponent("Evidence/\(title).md"), atomically: true, encoding: .utf8) }

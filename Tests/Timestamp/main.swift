@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 let utc = TimeZone(secondsFromGMT: 0)!

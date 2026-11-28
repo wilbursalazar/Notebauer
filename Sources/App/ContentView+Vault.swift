@@ -18,7 +18,7 @@ extension ContentView {
     }
 
     /// ⌘N: a fresh card of the given type. Zettels get the next top-level Luhmann number.
-    @discardableResult func newKasterCard(_ mode: KasterMode) -> Bool {
+    @discardableResult func newNotebauerCard(_ mode: NotebauerMode) -> Bool {
         var discarded: [String] = []
         let modes = cardMode == "markdown" ? ["markdown"] : [cardMode, "markdown"]
         guard confirmReplaceDrafts(modes, discarded: &discarded) else { return false }
@@ -26,12 +26,12 @@ extension ContentView {
         cardMode = "markdown"; showDebate = false; selectedLinkedTab = nil
         fileURL = nil; branchSaveFolder = nil; history.detach()
         editor.discardUndoHistory(); savedMarkdownSnapshot = nil
-        kasterMode = mode; lastMode = mode.rawValue
+        notebauerMode = mode; lastMode = mode.rawValue
         storedIDMode = mode.idMode.rawValue
         newCardFolder = nil
-        var draft = KasterFrontmatter.ensuringUID(in: mode.template)
+        var draft = NotebauerFrontmatter.ensuringUID(in: mode.template)
         // A new card starts in the orientation last chosen, then keeps its own.
-        if let oriented = KasterFrontmatter.setting("orientation", to: lastPortrait ? "portrait" : "landscape", in: draft) { draft = oriented }
+        if let oriented = NotebauerFrontmatter.setting("orientation", to: lastPortrait ? "portrait" : "landscape", in: draft) { draft = oriented }
         if mode == .zettel {
             let existing = knownIDs(for: nil)
             let id = LuhmannIDs.nextTopLevel(existing: existing)
@@ -49,17 +49,17 @@ extension ContentView {
 
     /// Picking a type for the current card. Saved cards move (with confirmation). A draft not yet
     /// saved takes the new type's sections and saves itself into that type's folder.
-    func changeMode(_ mode: KasterMode) {
-        guard mode != kasterMode else { return }
+    func changeMode(_ mode: NotebauerMode) {
+        guard mode != notebauerMode else { return }
         if fileURL == nil {
             let untouched = newDraftBaselines["markdown"].map { $0 == Data(text.utf8) } ?? false
             if untouched {
                 let title = NoteEditing.title(in: text)
-                newKasterCard(mode)
+                newNotebauerCard(mode)
                 if !title.isEmpty { text = NoteEditing.setTitle(title, in: text) }
                 return
             }
-            kasterMode = mode; lastMode = mode.rawValue; storedIDMode = mode.idMode.rawValue
+            notebauerMode = mode; lastMode = mode.rawValue; storedIDMode = mode.idMode.rawValue
             var draft = mode.addingMissingSections(to: text)
             if mode == .zettel, CardMetadata.parse(draft).id == nil {
                 let existing = knownIDs(for: nil)
@@ -79,11 +79,11 @@ extension ContentView {
 
     /// Promote from a Quick card. A saved card moves (with its links); a draft not yet saved
     /// changes type in place and saves itself. `parentID` files a new Zettel as its branch.
-    func promote(to mode: KasterMode, parentID: String?) {
+    func promote(to mode: NotebauerMode, parentID: String?) {
         if fileURL != nil { relocateCurrentCard(to: mode, parentID: parentID); return }
         if mode == .zettel, let parentID, CardMetadata.parse(text).id == nil {
             guard let id = try? LuhmannIDs.branch(of: parentID, existing: knownIDs(for: nil)),
-                  let updated = NoteEditing.addID(id, to: text) else { relocationFailed("Kaster could not give this card an ID under \(parentID)."); return }
+                  let updated = NoteEditing.addID(id, to: text) else { relocationFailed("Notebauer could not give this card an ID under \(parentID)."); return }
             text = updated
         }
         changeMode(mode)
@@ -91,30 +91,30 @@ extension ContentView {
 
     /// Moves the open, saved card into another type's folder (Promote), giving a Zettel its ID,
     /// adding the new type's sections, renaming the file to match and updating every link to it.
-    func relocateCurrentCard(to mode: KasterMode, parentID: String?, confirm: Bool = true, sideID: UUID? = nil) {
+    func relocateCurrentCard(to mode: NotebauerMode, parentID: String?, confirm: Bool = true, sideID: UUID? = nil) {
         guard let root = vaultRoot else { relocationFailed("Choose a notes folder first (File → Choose Notes Folder…)."); return }
         guard sideID.map(flushSide) ?? flushExistingDraft() else { relocationFailed("The card could not be saved before moving."); return }
         let side = sideID.flatMap { id in linkedTabs.first { $0.id == id } }
         guard (side != nil || cardMode == "markdown"), let oldURL = side?.url ?? fileURL else { return }
         let original = side.map(sideContent) ?? text
-        var newText = mode.addingMissingSections(to: KasterFrontmatter.ensuringUID(in: original))
+        var newText = mode.addingMissingSections(to: NotebauerFrontmatter.ensuringUID(in: original))
         var id = CardMetadata.parse(original).id
         do {
             if mode == .zettel && id == nil {
                 let existing = try BranchIDs.existing(in: scanRoots(for: oldURL))
                 let assigned = try parentID.map { try LuhmannIDs.branch(of: $0, existing: existing) } ?? LuhmannIDs.nextTopLevel(existing: existing)
-                guard let updated = NoteEditing.addID(assigned, to: newText) else { relocationFailed("Kaster could not add an ID to this card's metadata."); return }
+                guard let updated = NoteEditing.addID(assigned, to: newText) else { relocationFailed("Notebauer could not add an ID to this card's metadata."); return }
                 newText = updated; id = assigned
             }
             // Quick cards often have their title only in the filename; carry it into a heading.
             var title = NoteEditing.title(in: newText).trimmingCharacters(in: .whitespaces)
             if title.isEmpty {
-                title = KasterVault.displayTitle(for: oldURL, text: newText)
+                title = NotebauerVault.displayTitle(for: oldURL, text: newText)
                 if !title.isEmpty { newText = NoteEditing.setTitle(title, in: newText) }
             }
-            guard let name = KasterVault.filename(mode: mode, id: id, title: title) else { relocationFailed("Give the card a title first: start it with a line like “# My idea”."); return }
+            guard let name = NotebauerVault.filename(mode: mode, id: id, title: title) else { relocationFailed("Give the card a title first: start it with a line like “# My idea”."); return }
             let folder = root.appendingPathComponent(mode.folder, isDirectory: true)
-            let target = KasterVault.uniqueURL(in: folder, filename: name, excluding: oldURL)
+            let target = NotebauerVault.uniqueURL(in: folder, filename: name, excluding: oldURL)
             if confirm {
                 let alert = NSAlert()
                 alert.messageText = "Make this a \(mode.title) card?"
@@ -122,12 +122,12 @@ extension ContentView {
                 alert.addButton(withTitle: "Move"); alert.addButton(withTitle: "Cancel")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
             }
-            let mainMarkdown = fileURLs["markdown"].map(KasterPathList.key) == KasterPathList.key(oldURL)
+            let mainMarkdown = fileURLs["markdown"].map(NotebauerPathList.key) == NotebauerPathList.key(oldURL)
             if mainMarkdown, cardMode == "markdown" { autosaveTask?.cancel() }
             let updatedFiles = try cardChanges.relocate(oldURL, text: newText, to: target, root: root, summary: "Make “\(title)” a \(mode.title) card")
             if mainMarkdown && cardMode == "markdown" {
                 adoptMovedCurrentCard(from: oldURL, to: target, content: newText)
-                kasterMode = mode; storedIDMode = mode.idMode.rawValue; lastMode = mode.rawValue
+                notebauerMode = mode; storedIDMode = mode.idMode.rawValue; lastMode = mode.rawValue
             } else {
                 if mainMarkdown {
                     fileURLs["markdown"] = target; text = newText
@@ -162,7 +162,7 @@ extension ContentView {
     }
 
     func createCardFromLink(_ raw: String) {
-        guard let root = vaultRoot else { linkError("Choose a notes folder so Kaster knows where to create this card."); return }
+        guard let root = vaultRoot else { linkError("Choose a notes folder so Notebauer knows where to create this card."); return }
         guard let card = CardNavigation.cardForMissingLink(raw, root: root) else { linkError("This link has no card name."); return }
         guard !card.exists else { _ = loadFile(card.url); return }
         guard flushExistingDraft() else { return }
@@ -182,7 +182,7 @@ extension ContentView {
 
     /// Vaults used before, newest first, that still exist.
     var recentVaults: [String] {
-        let listed = KasterPathList.decode(recentVaultsStore)
+        let listed = NotebauerPathList.decode(recentVaultsStore)
         let all = (notesFolder.isEmpty ? [] : [notesFolder]) + listed.filter { $0 != notesFolder }
         return Array(all.filter { FileManager.default.fileExists(atPath: $0) }.prefix(8))
     }
@@ -199,7 +199,7 @@ extension ContentView {
         status = "Vault: \((path as NSString).lastPathComponent)"
     }
     func rememberVault(_ path: String) {
-        recentVaultsStore = KasterPathList.encode(Array(([path] + KasterPathList.decode(recentVaultsStore).filter { $0 != path }).prefix(8)))
+        recentVaultsStore = NotebauerPathList.encode(Array(([path] + NotebauerPathList.decode(recentVaultsStore).filter { $0 != path }).prefix(8)))
     }
 }
 

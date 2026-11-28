@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Core is shared by the Mac and iPad apps. Mac-only names (AppKit, Quartz, FSEvents, launching
@@ -32,7 +32,7 @@ precondition(problems.isEmpty, "Mac-only code in Core outside a Mac-only block:\
 
 // The portable zip path (what iPad uses) reads archives the Mac's ditto writes, and writes ones it reads.
 let fm = FileManager.default
-let base = fm.temporaryDirectory.appendingPathComponent("kaster-zip-\(UUID().uuidString)").resolvingSymlinksInPath()
+let base = fm.temporaryDirectory.appendingPathComponent("notebauer-zip-\(UUID().uuidString)").resolvingSymlinksInPath()
 let vault = base.appendingPathComponent("My Vault", isDirectory: true)
 try fm.createDirectory(at: vault.appendingPathComponent("Zettel"), withIntermediateDirectories: true)
 defer { try? fm.removeItem(at: base) }

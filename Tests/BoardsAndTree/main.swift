@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 import PDFKit
 
@@ -21,11 +21,11 @@ precondition(tree.destination(from: child, direction: .child)?.path == "Branch")
 precondition(tree.destination(from: child, direction: .previous) == nil)
 precondition(CardSyntax.WikiTarget("Initial").displayTitle(index.linkTitles) == "New title")
 precondition(CardSyntax.WikiTarget("Initial#Evidence|My label").displayTitle(index.linkTitles) == "My label")
-let printed = KasterTypesetter.prepare("[[Initial]]", links: false, linkTitles: index.linkTitles)
+let printed = NotebauerTypesetter.prepare("[[Initial]]", links: false, linkTitles: index.linkTitles)
 precondition(printed.markdown.contains("New title"))
 precondition(NoteEditing.firstLine(in: "\nPlain text\n# Later") == "Plain text")
 precondition(NoteEditing.firstLine(in: "---\nuid: abc\n---\n# Heading") == "Heading")
-precondition(NoteEditing.firstLine(in: KasterMode.research.template, template: KasterMode.research.template) == nil)
+precondition(NoteEditing.firstLine(in: NotebauerMode.research.template, template: NotebauerMode.research.template) == nil)
 let boardURL = BoardFiles.url(root)
 var b = NamedBoard(name: "Chapter")
 let a = BoardPin(uid: "abc12345", path: "Initial", position: CGPoint(x: 100,y: 0))
@@ -53,10 +53,10 @@ precondition(sources.contains { $0.zotero?.key == source.key })
 let citation = FootnoteSources.parse(line).first!
 precondition(citation.zotero?.key == source.key && citation.page == "42")
 precondition(FootnoteSources.apply(FootnoteSources.removing(label: citation.label, in: line), to: line).isEmpty)
-if KasterTypesetter.isAvailable(.typst) {
+if NotebauerTypesetter.isAvailable(.typst) {
     let size = CGSize(width: 595, height: 842)
-    let card = KasterTypesetter.prepare("Document on A4", links: false)
-    guard case .success(let data) = KasterTypesetter.render([card], layout: .document(fontSize: 11, paper: size), engine: .typst),
+    let card = NotebauerTypesetter.prepare("Document on A4", links: false)
+    guard case .success(let data) = NotebauerTypesetter.render([card], layout: .document(fontSize: 11, paper: size), engine: .typst),
           let pdf = PDFDocument(data: data), let page = pdf.page(at: 0) else { fatalError("Missing document PDF") }
     precondition(page.bounds(for: .mediaBox).size == size)
 }
@@ -64,9 +64,9 @@ for kind in CardDiagram.Kind.allCases {
     var diagram = CardDiagram(kind)
     diagram.values = kind == .quadrants ? ["Receipts","Archives","Memory","Letters"] : ["Reading","Evidence","Writing"]
     precondition(CardDiagram.at(12, in: diagram.markdown)?.0 == diagram)
-    if KasterTypesetter.isAvailable(.typst) {
-        let body = KasterTypesetter.prepare(diagram.markdown, links: false)
-        switch KasterTypesetter.render([body], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst) {
+    if NotebauerTypesetter.isAvailable(.typst) {
+        let body = NotebauerTypesetter.prepare(diagram.markdown, links: false)
+        switch NotebauerTypesetter.render([body], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst) {
         case .success(let data):
             let pdf = PDFDocument(data: data)!
             precondition(pdf.pageCount == 1 && diagram.values.allSatisfy { pdf.string?.contains($0) == true }, "\(kind): \(pdf.string ?? "")")
@@ -93,10 +93,10 @@ precondition(piled.piles.isEmpty && piled.pins.allSatisfy { $0.pileID == nil })
 let legacyBoard = #"{"id":"\#(UUID())","name":"Old board","pins":[],"freeform":true,"snap":false}"#
 precondition(try! JSONDecoder().decode(NamedBoard.self, from: Data(legacyBoard.utf8)).piles.isEmpty)
 let oldTitleURL = root.appendingPathComponent("Column Column Column.md")
-precondition(KasterVault.displayTitle(for: oldTitleURL, text: "test") == "test")
-precondition(KasterVault.filenamePolicy(for: oldTitleURL, previous: "# Column Column Column") == "automatic")
-precondition(KasterVault.filenamePolicy(for: oldTitleURL, previous: "# A different title") == "explicit")
-precondition(KasterVault.generatedFilename(for: oldTitleURL, content: "test") == "test.md")
+precondition(NotebauerVault.displayTitle(for: oldTitleURL, text: "test") == "test")
+precondition(NotebauerVault.filenamePolicy(for: oldTitleURL, previous: "# Column Column Column") == "automatic")
+precondition(NotebauerVault.filenamePolicy(for: oldTitleURL, previous: "# A different title") == "explicit")
+precondition(NotebauerVault.generatedFilename(for: oldTitleURL, content: "test") == "test.md")
 print("Board layers, named piles, legacy boards, and replacement first-line titles passed")
 
 // A folder board reopens by path and retains the arrangement while its Library membership changes.

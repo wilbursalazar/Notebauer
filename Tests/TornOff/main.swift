@@ -1,10 +1,10 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
 // Tear-off windows: a torn-off tab's drag carries its window, the presenter opens one window per
 // item where it was dropped and closes those removed (without reporting them as closed by you),
-// and closing a window yourself is reported. KASTER_SNAPSHOT_DIR saves the card window.
+// and closing a window yourself is reported. NOTEBAUER_SNAPSHOT_DIR saves the card window.
 func wait(_ seconds: Double, until done: () -> Bool = { false }) {
     let end = Date().addingTimeInterval(seconds)
     while Date() < end, !done() { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
@@ -13,7 +13,7 @@ MainActor.assumeIsolated {
     _ = NSApplication.shared
     let id = UUID()
     precondition(TornOffWindow.id(fromDrag: TornOffWindow.dragText(id)) == id)
-    precondition(TornOffWindow.id(fromDrag: "some text") == nil && TornOffWindow.id(fromDrag: "kaster-window:nope") == nil)
+    precondition(TornOffWindow.id(fromDrag: "some text") == nil && TornOffWindow.id(fromDrag: "notebauer-window:nope") == nil)
 
     var closed: [UUID] = []
     var items = [TornOffWindow(kind: .card(UUID()), origin: CGPoint(x: 400, y: 700))]
@@ -33,7 +33,7 @@ MainActor.assumeIsolated {
     precondition(tornWindows().count == 1, "one window per torn-off item")
     let window = tornWindows()[0]
     precondition(abs(window.frame.minX - 340) < 2 && abs(window.frame.maxY - 712) < 2, "opened where it was dropped: \(window.frame)")
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"], let view = window.contentView {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"], let view = window.contentView {
         view.appearance = NSAppearance(named: .aqua)
         wait(0.5)
         let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!

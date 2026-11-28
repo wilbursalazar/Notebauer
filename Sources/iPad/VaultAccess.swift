@@ -12,8 +12,8 @@ final class VaultAccess: ObservableObject {
 
     init() {
         #if DEBUG
-        // Testing in the Simulator: KASTER_PAD_VAULT=<folder in the app's Documents> opens it directly.
-        if let name = ProcessInfo.processInfo.environment["KASTER_PAD_VAULT"],
+        // Testing in the Simulator: NOTEBAUER_PAD_VAULT=<folder in the app's Documents> opens it directly.
+        if let name = ProcessInfo.processInfo.environment["NOTEBAUER_PAD_VAULT"],
            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
             root = documents.appendingPathComponent(name, isDirectory: true)
             return
@@ -25,7 +25,7 @@ final class VaultAccess: ObservableObject {
     var path: String { root?.path ?? "" }
 
     func choose(_ url: URL) {
-        guard url.startAccessingSecurityScopedResource() else { problem = "Kaster couldn't open that folder."; return }
+        guard url.startAccessingSecurityScopedResource() else { problem = "Notebauer couldn't open that folder."; return }
         root?.stopAccessingSecurityScopedResource()
         save(url)
         root = url

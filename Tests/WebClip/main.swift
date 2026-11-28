@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Citation tags win, several authors are kept, dates are normalised, entities decoded.
@@ -56,8 +56,8 @@ precondition(markdown.hasPrefix("---\ntype: webpage\nsource: \"https://www.theat
 precondition(markdown.contains("# Why the Fathers Still Matter\n\n> First line\n>\n> Second: line\n\nUse in chapter 2.\n\n"), markdown)
 precondition(markdown.contains("Jane Doe and John Roe, “Why the Fathers Still Matter”, *The Atlantic*, November 5, 2023, <https://www.theatlantic.com/ideas/fathers> (accessed November 27, 2026)."), markdown)
 precondition(markdown.contains("Snapshot: [Why the Fathers Still Matter — The Atlantic.pdf](/Attachments/Web%20Clips/Why%20the%20Fathers%20Still%20Matter%20%E2%80%94%20The%20Atlantic.pdf)"), markdown)
-precondition(KasterFrontmatter.value("site", in: markdown) == "The Atlantic")
-precondition(KasterFrontmatter.value("snapshot", in: markdown) == "/Attachments/Web Clips/Why the Fathers Still Matter — The Atlantic.pdf")
+precondition(NotebauerFrontmatter.value("site", in: markdown) == "The Atlantic")
+precondition(NotebauerFrontmatter.value("snapshot", in: markdown) == "/Attachments/Web Clips/Why the Fathers Still Matter — The Atlantic.pdf")
 precondition(WebClipCard.snapshotName(title: "A/B: C?", site: "Site") == "A-B- C- — Site")
 precondition(WebClipCard.snapshotName(title: "The Atlantic Daily", site: "The Atlantic") == "The Atlantic Daily")
 print("Web clips read citation, Open Graph and JSON-LD details and become research cards with a citation and snapshot link.")

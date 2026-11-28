@@ -2,7 +2,7 @@ import SwiftUI
 import PDFKit
 import UIKit
 
-/// One card: the Live editor, a live Typst preview, and printing. Saves go through Kaster's
+/// One card: the Live editor, a live Typst preview, and printing. Saves go through Notebauer's
 /// journaled vault changes as a guarded update, so an edit made meanwhile on the Mac (arriving
 /// through iCloud) is never overwritten: the save stops and says so instead. When the title
 /// changes, the file is renamed to match and links to it follow.
@@ -51,7 +51,7 @@ struct CardDetailView: View {
         }
         // The main card uses the window's bar; a card beside it has its own slim header, so each
         // card's buttons sit with that card.
-        .modifier(MainCardChrome(active: !beside, title: KasterVault.displayTitle(for: url, text: text)) { toolbar })
+        .modifier(MainCardChrome(active: !beside, title: NotebauerVault.displayTitle(for: url, text: text)) { toolbar })
         .safeAreaInset(edge: .top) { if beside { besideHeader } }
         .safeAreaInset(edge: .bottom) {
             if !workspace.status.isEmpty {
@@ -70,7 +70,7 @@ struct CardDetailView: View {
 
     private var besideHeader: some View {
         HStack(spacing: 14) {
-            Text(KasterVault.displayTitle(for: url, text: text)).font(.headline).lineLimit(1)
+            Text(NotebauerVault.displayTitle(for: url, text: text)).font(.headline).lineLimit(1)
             Spacer()
             Button { showPreview.toggle() } label: { Image(systemName: showPreview ? "rectangle.bottomhalf.inset.filled" : "rectangle") }
                 .help(showPreview ? "Hide Preview" : "Show Preview")
@@ -173,7 +173,7 @@ struct CardDetailView: View {
         }
         if rename, let moved = workspace.renameToTitle(url, text: text) {
             url = moved
-            workspace.openPath = KasterVault.relativePath(of: moved, in: root).map { ($0 as NSString).deletingPathExtension }
+            workspace.openPath = NotebauerVault.relativePath(of: moved, in: root).map { ($0 as NSString).deletingPathExtension }
         }
     }
 
@@ -188,8 +188,8 @@ struct CardDetailView: View {
         let source = text, cardURL = url
         let layout = TypesetLayout.card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid)
         Task.detached(priority: .userInitiated) {
-            let card = KasterTypesetter.prepare(source, cardURL: cardURL, links: false)
-            let result = KasterTypesetter.render([card], layout: layout, engine: .typst)
+            let card = NotebauerTypesetter.prepare(source, cardURL: cardURL, links: false)
+            let result = NotebauerTypesetter.render([card], layout: layout, engine: .typst)
             await MainActor.run {
                 switch result {
                 case .success(let data): pdf = data; previewError = ""
@@ -201,12 +201,12 @@ struct CardDetailView: View {
 
     private func printCard() {
         guard let pdf else { return }
-        CardPrinter.print(pdf, title: KasterVault.displayTitle(for: url, text: text), portrait: portrait)
+        CardPrinter.print(pdf, title: NotebauerVault.displayTitle(for: url, text: text), portrait: portrait)
     }
 
     private func exportPDF() {
         guard let pdf else { return }
-        let name = KasterVault.cleanTitle(KasterVault.displayTitle(for: url, text: text))
+        let name = NotebauerVault.cleanTitle(NotebauerVault.displayTitle(for: url, text: text))
         let file = FileManager.default.temporaryDirectory.appendingPathComponent((name.isEmpty ? "Card" : name) + ".pdf")
         guard (try? pdf.write(to: file, options: .atomic)) != nil else { return }
         exporting = PDFExport(url: file)
@@ -229,7 +229,7 @@ struct MainCardChrome<Items: ToolbarContent>: ViewModifier {
     }
 }
 
-/// Prints on index cards: asks AirPrint for 3×5 in paper (5×3 landscape), the size Kaster typesets.
+/// Prints on index cards: asks AirPrint for 3×5 in paper (5×3 landscape), the size Notebauer typesets.
 enum CardPrinter {
     final class Delegate: NSObject, UIPrintInteractionControllerDelegate {
         let size: CGSize

@@ -458,7 +458,7 @@ The JSON inventory records source identity (registry checksum or Git revision), 
 - zerocopy 0.8.48 (BSD-2-Clause OR Apache-2.0 OR MIT) · LICENSE-APACHE [9d185ac6703c4b0453974c0d85e9eee43e6941009296bb1f5eb0b54e2329e9f3] · LICENSE-BSD [83c1763356e822adde0a2cae748d938a73fdc263849ccff6b27776dff213bd32] · LICENSE-MIT [1a2f5c12ddc934d58956aa5dbdd3255fe55fd957633ab7d0d39e4f0daa73f7df]
 - zerocopy-derive 0.8.48 (BSD-2-Clause OR Apache-2.0 OR MIT) · LICENSE-APACHE [9d185ac6703c4b0453974c0d85e9eee43e6941009296bb1f5eb0b54e2329e9f3] · LICENSE-BSD [83c1763356e822adde0a2cae748d938a73fdc263849ccff6b27776dff213bd32] · LICENSE-MIT [1a2f5c12ddc934d58956aa5dbdd3255fe55fd957633ab7d0d39e4f0daa73f7df]
 
-## Kaster native wrapper
+## Notebauer native wrapper
 
 See Native-Typst-dependencies.md for crate texts and the expanded license files in this directory for upstream workspace notices.
 

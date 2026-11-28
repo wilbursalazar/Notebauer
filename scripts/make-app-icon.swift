@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-// Original vector artwork for Kaster. Run from the repository root.
+// Original vector artwork for Notebauer. Run from the repository root.
 let size = 1024
 let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8,
                         bytesPerRow: size * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,

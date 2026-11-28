@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
@@ -10,7 +10,7 @@ final class KeyWindow: NSWindow { override var isKeyWindow: Bool { true } }
 
 MainActor.assumeIsolated {
     _ = NSApplication.shared
-    let vault = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-flow-\(UUID().uuidString)", isDirectory: true)
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-flow-\(UUID().uuidString)", isDirectory: true)
     let folder = vault.appendingPathComponent(Exposition.directory, isDirectory: true)
     try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try! FileManager.default.createDirectory(at: vault.appendingPathComponent("Zettel"), withIntermediateDirectories: true)
@@ -25,7 +25,7 @@ MainActor.assumeIsolated {
     precondition(sections.map(\.title) == ["Chapter 1", "Chapter 2", "Historical evidence", "Clement"], "\(sections.map(\.title))")
     precondition(sections.map(\.level) == [1, 1, 2, 3], "### is a subsection")
 
-    let defaults = UserDefaults(suiteName: "kaster-flow-\(UUID().uuidString)")!
+    let defaults = UserDefaults(suiteName: "notebauer-flow-\(UUID().uuidString)")!
     let manuscript = Exposition(defaults: defaults)
     precondition(manuscript.enter(vault: vault, restoring: false))
     precondition(manuscript.open(folder.appendingPathComponent("Draft.md")))
@@ -52,7 +52,7 @@ MainActor.assumeIsolated {
     host.frame = CGRect(x: 0, y: 0, width: 1200, height: 760)
     let window = KeyWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = host
-    if ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] != nil {
+    if ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] != nil {
         window.appearance = NSAppearance(named: .darkAqua); host.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = .windowBackgroundColor
         host.wantsLayer = true; host.layer?.backgroundColor = NSColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1).cgColor
@@ -107,7 +107,7 @@ MainActor.assumeIsolated {
     precondition(view.followableLink(at: click) == nil, "editing the link's line: no jump")
 
     // The research pane: every section's stack at once (Follow mode by default).
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         _ = dir
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
@@ -121,7 +121,7 @@ MainActor.assumeIsolated {
     precondition(stacks.board?.id != evidence.board, "the other document's board")
 
     // The + picker: folders, stacks and boards, with their cards (a picture to look at).
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         let picker = StackAddPicker(title: "Historical evidence", cards: library.snapshot.cards, boards: stacks.boards, index: library.index,
                                     members: ["Zettel/Clement of Rome"], toggle: { _ in }, addAll: { _ in })
         let pickerHost = NSHostingView(rootView: picker.background(Color(nsColor: .windowBackgroundColor)))

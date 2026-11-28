@@ -1,19 +1,19 @@
 import Foundation
 
-/// The script Kaster puts into every chapter of a book: Kaster's typography and theme, the
+/// The script Notebauer puts into every chapter of a book: Notebauer's typography and theme, the
 /// Scroll / Pages layouts, selections reported with their exact position (an EPUB CFI, the
 /// standard Zotero uses), highlights drawn without touching the book's text (CSS highlights),
 /// clicks on highlights, and going to a highlight.
 enum BookReaderScript {
     static let source = #"""
 (() => {
-  if (window.kaster) return;
-  const post = (m) => { try { window.webkit.messageHandlers.kaster.postMessage(m); } catch (e) {} };
-  const K = window.kaster = { ranges: new Map(), pages: [], toc: [], mode: 'scroll', colors: new Set() };
+  if (window.notebauer) return;
+  const post = (m) => { try { window.webkit.messageHandlers.notebauer.postMessage(m); } catch (e) {} };
+  const K = window.notebauer = { ranges: new Map(), pages: [], toc: [], mode: 'scroll', colors: new Set() };
 
   // ---------- Styles ----------
   const style = document.createElement('style');
-  style.id = 'kaster-style';
+  style.id = 'notebauer-style';
   style.textContent = `
     html { background: var(--k-bg) !important; -webkit-text-size-adjust: none; }
     body { background: transparent !important; color: var(--k-fg) !important; font-family: var(--k-font) !important;
@@ -24,13 +24,13 @@ enum BookReaderScript {
     body a { color: var(--k-accent) !important; text-decoration: none !important; }
     body img, body svg, body video { max-width: 100% !important; height: auto !important; }
     ::selection { background: var(--k-sel); }
-    html.kaster-pages { height: 100vh !important; overflow: hidden !important; }
-    html.kaster-pages body { max-width: none !important; height: 100vh !important; margin: 0 !important;
+    html.notebauer-pages { height: 100vh !important; overflow: hidden !important; }
+    html.notebauer-pages body { max-width: none !important; height: 100vh !important; margin: 0 !important;
            padding: 52px var(--k-side) 56px !important; column-width: var(--k-column) !important; column-gap: calc(2 * var(--k-side)) !important;
            column-fill: auto !important; }
-    html.kaster-pages body img { max-height: calc(100vh - 140px) !important; object-fit: contain; }
-    ::highlight(kaster-flash) { background-color: rgba(120, 120, 255, 0.35); }
-    ::highlight(kaster-note) { text-decoration: underline dotted 1.5px; text-underline-offset: 3px; }
+    html.notebauer-pages body img { max-height: calc(100vh - 140px) !important; object-fit: contain; }
+    ::highlight(notebauer-flash) { background-color: rgba(120, 120, 255, 0.35); }
+    ::highlight(notebauer-note) { text-decoration: underline dotted 1.5px; text-underline-offset: 3px; }
   `;
   (document.head || document.documentElement).appendChild(style);
   const colorStyle = document.createElement('style');
@@ -42,7 +42,7 @@ enum BookReaderScript {
     r.setProperty('--k-font', c.font); r.setProperty('--k-size', c.size + 'px'); r.setProperty('--k-line', String(c.line));
     r.setProperty('--k-width', c.width + 'px');
     K.mode = c.mode;
-    document.documentElement.classList.toggle('kaster-pages', c.mode === 'pages');
+    document.documentElement.classList.toggle('notebauer-pages', c.mode === 'pages');
     K.layout();
   };
   K.layout = () => {
@@ -183,14 +183,14 @@ enum BookReaderScript {
 
   // ---------- Highlights ----------
   K.setHighlights = (list) => {
-    for (const key of [...CSS.highlights.keys()]) if (key.startsWith('kaster-') && key !== 'kaster-flash') CSS.highlights.delete(key);
+    for (const key of [...CSS.highlights.keys()]) if (key.startsWith('notebauer-') && key !== 'notebauer-flash') CSS.highlights.delete(key);
     K.ranges.clear();
     const groups = new Map(), notes = [], offsets = {};
     let rules = '';
     for (const h of list) {
       const range = K.rangeFor(h.cfi); if (!range) continue;
       K.ranges.set(h.id, { range, color: h.color });
-      const name = 'kaster-' + h.color.replace('#', '');
+      const name = 'notebauer-' + h.color.replace('#', '');
       if (!groups.has(name)) { groups.set(name, []); rules += `::highlight(${name}) { background-color: ${h.rgba}; }\n`; }
       groups.get(name).push(range);
       if (h.note) notes.push(range);
@@ -198,7 +198,7 @@ enum BookReaderScript {
     }
     colorStyle.textContent = rules;
     for (const [name, ranges] of groups) CSS.highlights.set(name, new Highlight(...ranges));
-    if (notes.length) CSS.highlights.set('kaster-note', new Highlight(...notes));
+    if (notes.length) CSS.highlights.set('notebauer-note', new Highlight(...notes));
     post({ type: 'offsets', offsets });
   };
 
@@ -214,8 +214,8 @@ enum BookReaderScript {
   K.reveal = (cfi) => {
     const range = K.rangeFor(cfi); if (!range) return false;
     show(range.getBoundingClientRect());
-    CSS.highlights.set('kaster-flash', new Highlight(range));
-    setTimeout(() => CSS.highlights.delete('kaster-flash'), 1400);
+    CSS.highlights.set('notebauer-flash', new Highlight(range));
+    setTimeout(() => CSS.highlights.delete('notebauer-flash'), 1400);
     return true;
   };
   K.revealFragment = (id) => { const el = document.getElementById(id); if (el) show(el.getBoundingClientRect()); };

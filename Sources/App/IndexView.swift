@@ -7,7 +7,7 @@ struct IndexView: View {
     let subjects: [LibraryCard]
     let index: LibraryIndex
     /// Register.md lines waiting to become index cards (nil when there's nothing to convert).
-    let conversion: KasterIndex.Conversion?
+    let conversion: NotebauerIndex.Conversion?
     let onOpen: (URL) -> Void
     let onNewSubject: () -> Void
     let onPrint: () -> Void
@@ -56,7 +56,7 @@ struct IndexView: View {
                                 Text(subject.title).font(.system(size: 13, weight: .semibold))
                             }.buttonStyle(.plain).help("Open this index card")
                             Spacer()
-                            Text("\(KasterIndex.entries(of: subject).count)").font(.caption).foregroundStyle(.secondary)
+                            Text("\(NotebauerIndex.entries(of: subject).count)").font(.caption).foregroundStyle(.secondary)
                         }
                         entryChips(subject)
                     }
@@ -74,12 +74,12 @@ struct IndexView: View {
 
     /// Each entry as a chip: the card's name and number; orange when the card can't be found.
     @ViewBuilder private func entryChips(_ subject: LibraryCard) -> some View {
-        let links = KasterIndex.entries(of: subject)
+        let links = NotebauerIndex.entries(of: subject)
         if !links.isEmpty {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 4) {
                 ForEach(Array(links.enumerated()), id: \.offset) { _, link in
                     let card = index.resolve(link: link)
-                    let number = KasterTypesetter.linkNumber(for: CardSyntax.WikiTarget(link).destination, in: index.linkNumbers)
+                    let number = NotebauerTypesetter.linkNumber(for: CardSyntax.WikiTarget(link).destination, in: index.linkNumbers)
                     Button { if let card { onOpen(card.url); dismiss() } } label: {
                         Text((card?.title ?? CardSyntax.WikiTarget(link).label) + (number.map { " (\($0))" } ?? ""))
                             .font(.system(size: 11)).lineLimit(1)

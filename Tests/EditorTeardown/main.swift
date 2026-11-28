@@ -1,9 +1,9 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
 // Closing a window while text is selected (the selection toolbar showing) must not crash.
-// Kaster aborted three times on Nov 20: the editor's teardown changed published toolbar state
+// Notebauer aborted three times on Nov 20: the editor's teardown changed published toolbar state
 // while SwiftUI was dismantling the window.
 @main struct EditorTeardown {
     @MainActor static func main() {

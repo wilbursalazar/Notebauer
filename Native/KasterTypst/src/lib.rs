@@ -1,12 +1,12 @@
-//! Typst built into Kaster. iPad apps can't launch programs, so Kaster can't run the `typst`
+//! Typst built into Notebauer. iPad apps can't launch programs, so Notebauer can't run the `typst`
 //! program there as it does on the Mac; this library compiles the same job in-process instead:
-//! `main.typ` in a job folder, packages from Kaster's bundled `packages/` folder (never the
+//! `main.typ` in a job folder, packages from Notebauer's bundled `packages/` folder (never the
 //! network), and Typst's own embedded fonts (as the Mac's `--ignore-system-fonts` does).
 //!
 //! C interface (see include/kaster_typst.h):
 //!   kaster_typst_compile(root, main, packages, &pdf, &pdf_len, &message) -> 0 on success
 //!   kaster_typst_free_bytes(pdf, pdf_len); kaster_typst_free_string(message)
-//! Errors use the Typst CLI's short format ("card-0.md:3:5: error: unknown variable") so Kaster's
+//! Errors use the Typst CLI's short format ("card-0.md:3:5: error: unknown variable") so Notebauer's
 //! existing message cleanup works unchanged.
 
 use std::collections::HashMap;
@@ -41,7 +41,7 @@ fn shared() -> &'static Shared {
     })
 }
 
-struct KasterWorld {
+struct NotebauerWorld {
     root: PathBuf,
     packages: PathBuf,
     main: FileId,
@@ -49,7 +49,7 @@ struct KasterWorld {
     sources: Mutex<HashMap<FileId, Source>>,
 }
 
-impl KasterWorld {
+impl NotebauerWorld {
     fn new(root: &Path, main: &str, packages: &Path) -> Result<Self, String> {
         let vpath = VirtualPath::new(main).map_err(|_| format!("Invalid main file: {main}"))?;
         Ok(Self {
@@ -113,7 +113,7 @@ impl KasterWorld {
     }
 }
 
-impl World for KasterWorld {
+impl World for NotebauerWorld {
     fn library(&self) -> &LazyHash<Library> {
         &self.shared.library
     }
@@ -155,7 +155,7 @@ impl World for KasterWorld {
 
 /// Compiles `main` in `root` to PDF bytes, or returns the error text.
 pub fn compile(root: &Path, main: &str, packages: &Path) -> Result<Vec<u8>, String> {
-    let world = KasterWorld::new(root, main, packages)?;
+    let world = NotebauerWorld::new(root, main, packages)?;
     let result = typst::compile::<PagedDocument>(&world);
     let outcome = match result.output {
         Ok(document) => typst_pdf::pdf(&document, &typst_pdf::PdfOptions::default())

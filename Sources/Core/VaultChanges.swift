@@ -45,7 +45,7 @@ struct RealFileOperations: VaultFileOperations {
     func move(_ from: URL, to: URL) throws {
         if from.path.lowercased() == to.path.lowercased() && from.path != to.path {
             // Case-only rename on a case-insensitive volume: go through a temporary name.
-            let temporary = from.deletingLastPathComponent().appendingPathComponent(".kaster-move-\(UUID().uuidString)")
+            let temporary = from.deletingLastPathComponent().appendingPathComponent(".notebauer-move-\(UUID().uuidString)")
             try FileManager.default.moveItem(at: from, to: temporary)
             try FileManager.default.moveItem(at: temporary, to: to)
         } else {
@@ -67,7 +67,7 @@ struct RealFileOperations: VaultFileOperations {
 struct VaultChanges {
     let journalFolder: URL
     var files: VaultFileOperations = RealFileOperations()
-    /// Tests only: stop after this many steps, as if Kaster had quit, leaving the journal.
+    /// Tests only: stop after this many steps, as if Notebauer had quit, leaving the journal.
     var stopAfter: Int?
 
     /// ~/Library/Application Support/<app>/Changes, separate for each app (so a test copy never
@@ -75,7 +75,7 @@ struct VaultChanges {
     static var defaultJournal: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Kaster", isDirectory: true)
+        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Notebauer", isDirectory: true)
             .appendingPathComponent("Changes", isDirectory: true)
     }
 
@@ -88,7 +88,7 @@ struct VaultChanges {
         let leftAsIs: [String]
         var errorDescription: String? {
             "\(summary) failed: \(reason)" + (undone ? " Nothing was changed." :
-                " Kaster could not undo every step" + (leftAsIs.isEmpty ? "" : " (left as they are: \(leftAsIs.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")))") + "; it will try again at the next launch.")
+                " Notebauer could not undo every step" + (leftAsIs.isEmpty ? "" : " (left as they are: \(leftAsIs.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")))") + "; it will try again at the next launch.")
         }
     }
 
@@ -99,10 +99,10 @@ struct VaultChanges {
         let outcome: Outcome
         var message: String {
             switch outcome {
-            case .finished: return "Kaster finished an interrupted change: \(summary)."
-            case .undone: return "Kaster undid an interrupted change, so nothing was half done: \(summary)."
+            case .finished: return "Notebauer finished an interrupted change: \(summary)."
+            case .undone: return "Notebauer undid an interrupted change, so nothing was half done: \(summary)."
             case .partlyUndone(let left):
-                return "Kaster undid most of an interrupted change (\(summary)). These files had changed since and were left as they are: \(left.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))."
+                return "Notebauer undid most of an interrupted change (\(summary)). These files had changed since and were left as they are: \(left.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))."
             }
         }
     }
@@ -182,7 +182,7 @@ struct VaultChanges {
             let url = URL(fileURLWithPath: path)
             let current = try files.read(url)
             guard current != to else { return }
-            guard current == from else { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "\((path as NSString).lastPathComponent) changed while Kaster was updating it."]) }
+            guard current == from else { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "\((path as NSString).lastPathComponent) changed while Notebauer was updating it."]) }
             try files.write(to, to: url, creating: false)
             guard try files.read(url) == to else { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "\((path as NSString).lastPathComponent) did not save correctly."]) }
         case .move(let from, let to):

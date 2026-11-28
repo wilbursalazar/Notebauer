@@ -142,14 +142,14 @@ final class LinkCompletionTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard kasterLive, !renamedLinks.isEmpty, let storage = textStorage, let layout = layoutManager, let container = textContainer,
-              FastText.same(storage.string, kasterStyledText) else { return }
+        guard notebauerLive, !renamedLinks.isEmpty, let storage = textStorage, let layout = layoutManager, let container = textContainer,
+              FastText.same(storage.string, notebauerStyledText) else { return }
         // Only the links in the area being drawn (usually a line or two while typing).
         let dirty = dirtyRect.offsetBy(dx: -textContainerOrigin.x, dy: -textContainerOrigin.y)
         let drawn = layout.characterRange(forGlyphRange: layout.glyphRange(forBoundingRectWithoutAdditionalLayout: dirty, in: container), actualGlyphRange: nil)
         let length = storage.length
         for item in renamedLinks where NSMaxRange(item.range) <= length && NSIntersectionRange(item.range, drawn).length > 0
-            && kasterRevealed.map({ NSIntersectionRange(item.range, $0).length == 0 }) == true {
+            && notebauerRevealed.map({ NSIntersectionRange(item.range, $0).length == 0 }) == true {
             let glyphs = layout.glyphRange(forCharacterRange: item.range, actualCharacterRange: nil)
             var rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
                 .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
@@ -208,10 +208,10 @@ final class LinkCompletionTextView: NSTextView {
     private var wantsHiddenFrontmatter = false
     private var hiddenFrontmatterRange: NSRange?
     // Live styling: Markdown symbols (with the font they show in) and the lines currently revealed.
-    var kasterMarkers: [(range: NSRange, font: NSFont)] = []
-    var kasterRevealed: NSRange?
-    var kasterLive = false
-    var kasterStyledText = ""
+    var notebauerMarkers: [(range: NSRange, font: NSFont)] = []
+    var notebauerRevealed: NSRange?
+    var notebauerLive = false
+    var notebauerStyledText = ""
     /// True while a click (and its drag) is being tracked.
     var clickInProgress = false
 
@@ -339,8 +339,8 @@ final class LinkCompletionTextView: NSTextView {
         }
         enclosingScrollView?.reflectScrolledClipView(clip)
     }
-    var kasterScale: CGFloat = 1
-    /// How type is set: Kaster's card look, or Exposition's long-form rhythm.
+    var notebauerScale: CGFloat = 1
+    /// How type is set: Notebauer's card look, or Exposition's long-form rhythm.
     var typography = EditorTypography.card
     private var originalFrontmatterAttributes: [(NSRange, [NSAttributedString.Key: Any])] = []
 
@@ -1051,7 +1051,7 @@ final class LinkCompletionTextView: NSTextView {
         let selection = selectedRange()
         var bodySelection: NSRange?
         // Autosave can add naming metadata above the text the user is still editing.
-        if let newHeader = Self.frontmatterRange(in: text), KasterFrontmatter.value("kaster_filename", in: text) != nil {
+        if let newHeader = Self.frontmatterRange(in: text), NotebauerFrontmatter.value("kaster_filename", in: text) != nil {
             let oldStart = Self.frontmatterRange(in: string).map(NSMaxRange) ?? 0
             let newStart = NSMaxRange(newHeader)
             if oldStart != newStart, selection.location >= oldStart,
@@ -1093,9 +1093,9 @@ final class LinkCompletionTextView: NSTextView {
     /// The link under a click on a line you aren't editing (its brackets hidden): a plain click
     /// follows it. On the line you're editing, a click just places the cursor.
     func followableLink(at event: NSEvent) -> CardLink? {
-        guard kasterLive, event.clickCount == 1, event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
+        guard notebauerLive, event.clickCount == 1, event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
               let manager = layoutManager, let container = textContainer, manager.numberOfGlyphs > 0,
-              FastText.same(string, kasterStyledText) else { return nil }
+              FastText.same(string, notebauerStyledText) else { return nil }
         var point = convert(event.locationInWindow, from: nil)
         point.x -= textContainerOrigin.x; point.y -= textContainerOrigin.y
         var fraction: CGFloat = 0
@@ -1103,7 +1103,7 @@ final class LinkCompletionTextView: NSTextView {
         guard glyph < manager.numberOfGlyphs else { return nil }
         let location = manager.characterIndexForGlyph(at: glyph)
         guard let link = CardLinkParser.link(in: string, atUTF16: location),
-              kasterRevealed.map({ NSIntersectionRange($0, link.range).length == 0 && !NSLocationInRange(link.range.location, $0) }) ?? true else { return nil }
+              notebauerRevealed.map({ NSIntersectionRange($0, link.range).length == 0 && !NSLocationInRange(link.range.location, $0) }) ?? true else { return nil }
         let glyphs = manager.glyphRange(forCharacterRange: link.range, actualCharacterRange: nil)
         guard manager.boundingRect(forGlyphRange: glyphs, in: container).contains(point) else { return nil }
         return link
@@ -1372,14 +1372,14 @@ struct SelectionToolbarButton: NSViewRepresentable {
     }
 }
 
-private struct KasterAccentKey: EnvironmentKey { static let defaultValue: Color? = nil }
+private struct NotebauerAccentKey: EnvironmentKey { static let defaultValue: Color? = nil }
 private struct CardTitleTableKey: EnvironmentKey {
     static let defaultValue = TypesetPreview.LinkNumberTable.none
 }
 extension EnvironmentValues {
-    var kasterWindowAccent: Color? {
-        get { self[KasterAccentKey.self] }
-        set { self[KasterAccentKey.self] = newValue }
+    var notebauerWindowAccent: Color? {
+        get { self[NotebauerAccentKey.self] }
+        set { self[NotebauerAccentKey.self] = newValue }
     }
     var cardTitleTable: TypesetPreview.LinkNumberTable {
         get { self[CardTitleTableKey.self] }
@@ -1390,7 +1390,7 @@ extension EnvironmentValues {
 struct MarkdownEditor: View {
     @Environment(\.interfaceScale) private var interfaceScale
     @Environment(\.cardTitleTable) private var titleTable
-    @Environment(\.kasterWindowAccent) private var windowAccent
+    @Environment(\.notebauerWindowAccent) private var windowAccent
     @Binding var text: String
     let editor: EditorState
     let onFollowLink: (CardLinkTarget) -> Void
@@ -1637,7 +1637,7 @@ private struct MarkdownTextView: NSViewRepresentable {
                 scroll.wantsLayer = true
                 let fade = CATransition(); fade.type = .fade; fade.duration = 0.14
                 fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                scroll.layer?.add(fade, forKey: "kasterRescale")
+                scroll.layer?.add(fade, forKey: "notebauerRescale")
             }
             styledAccent = parent.windowAccent
             view.workspaceInk = styledAccent.map { NSColor($0) }
@@ -1645,9 +1645,9 @@ private struct MarkdownTextView: NSViewRepresentable {
             view.baseInset = NSSize(width: 28 * parent.scale, height: 22 * parent.scale)
             view.columnWidth = parent.columnWidth
             view.updateColumnInset()
-            view.kasterScale = parent.scale
+            view.notebauerScale = parent.scale
             view.typography = parent.typography
-            view.applyKasterStyle(live: live)
+            view.applyNotebauerStyle(live: live)
             styledLive = live; observedText = view.string; styledScale = parent.scale; styledTheme = parent.theme
             styledTypography = parent.typography
             if let anchor { restoreReadingAnchor(anchor, in: view) }
@@ -1696,7 +1696,7 @@ private struct MarkdownTextView: NSViewRepresentable {
             guard let view = notification.object as? NSTextView else { return }
             parent.editor.editorTextDidChange(view)
             if let view = view as? LinkCompletionTextView {
-                if let edit = view.takeStyleEdit(), view.applyKasterStyle(live: parent.live, edit: edit) {
+                if let edit = view.takeStyleEdit(), view.applyNotebauerStyle(live: parent.live, edit: edit) {
                     // Only the edited paragraphs were restyled.
                     pendingStyle?.cancel(); pendingStyle = nil
                     observedText = view.string
@@ -1718,7 +1718,7 @@ private struct MarkdownTextView: NSViewRepresentable {
             (view as? LinkCompletionTextView)?.centreCursorLine()
             parent.text = view.string
             parent.onEdit?()
-            NotificationCenter.default.post(name: .kasterDidType, object: nil)
+            NotificationCenter.default.post(name: .notebauerDidType, object: nil)
             DispatchQueue.main.async { [weak self, weak view] in if let view { self?.parent.completion.refresh(in: view); self?.updateToolbar(view) } }
         }
         func textViewDidChangeSelection(_ notification: Notification) {
@@ -1737,7 +1737,7 @@ private struct MarkdownTextView: NSViewRepresentable {
     }
 }
 
-// MARK: Kaster Live / Source styling
+// MARK: Notebauer Live / Source styling
 // Styling only changes display attributes; the Markdown string, undo history,
 // selection and saved file are untouched. Hidden frontmatter keeps its own attributes.
 // In Live mode, Markdown symbols are hidden except on the line(s) holding the cursor,
@@ -1746,14 +1746,14 @@ extension LinkCompletionTextView {
     static let liveBodyFont = NSFont.systemFont(ofSize: 15)
     static let sourceFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     // The writing surface chooses its base type size independently of printed output.
-    private var bodyFont: NSFont { typography.font(typography.bodySize * kasterScale) }
-    private var codeFont: NSFont { NSFont.monospacedSystemFont(ofSize: 13 * kasterScale, weight: .regular) }
-    private func mono(_ size: CGFloat) -> NSFont { NSFont.monospacedSystemFont(ofSize: size * kasterScale, weight: .regular) }
+    private var bodyFont: NSFont { typography.font(typography.bodySize * notebauerScale) }
+    private var codeFont: NSFont { NSFont.monospacedSystemFont(ofSize: 13 * notebauerScale, weight: .regular) }
+    private func mono(_ size: CGFloat) -> NSFont { NSFont.monospacedSystemFont(ofSize: size * notebauerScale, weight: .regular) }
     private static let hiddenFont = NSFont.systemFont(ofSize: 0.01)
     private static let defaultPurple = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         ? NSColor(red: 0.71, green: 0.56, blue: 0.94, alpha: 1) : NSColor(red: 0.42, green: 0.25, blue: 0.76, alpha: 1) }
-    private static var themePalette: KasterPalette? { AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") }
-    /// Markdown symbols, links, tags and footnotes: the custom accent, else the theme's, else Kaster purple.
+    private static var themePalette: NotebauerPalette? { AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") }
+    /// Markdown symbols, links, tags and footnotes: the custom accent, else the theme's, else Notebauer purple.
     private static var purple: NSColor { AppearancePreference.customAccentNSColor() ?? themePalette?.nsAccent ?? defaultPurple }
     /// ==Highlights==: a soft pastel by day, a muted amber by night.
     private static let highlight = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -1765,7 +1765,7 @@ extension LinkCompletionTextView {
         let style = NSMutableParagraphStyle()
         if live, let lineHeight = typography.lineHeight {
             style.lineHeightMultiple = lineHeight
-            style.paragraphSpacing = typography.bodySize * kasterScale * typography.paragraphSpacing
+            style.paragraphSpacing = typography.bodySize * notebauerScale * typography.paragraphSpacing
             return style
         }
         style.lineSpacing = live ? 4 : 3
@@ -1803,13 +1803,13 @@ extension LinkCompletionTextView {
     /// Reveals symbols on the cursor's line and hides them on the line it left.
     func updateMarkerVisibility() {
         // Symbol positions belong to the text they were measured in; never apply them to new text.
-        guard !clickInProgress, kasterLive, let storage = textStorage, !hasMarkedText(), FastText.same(string, kasterStyledText) else { return }
+        guard !clickInProgress, notebauerLive, let storage = textStorage, !hasMarkedText(), FastText.same(string, notebauerStyledText) else { return }
         let lines = cursorLines()
-        guard lines != kasterRevealed else { fixTypingAttributes(); return }
-        let previous = kasterRevealed
-        kasterRevealed = lines
+        guard lines != notebauerRevealed else { fixTypingAttributes(); return }
+        let previous = notebauerRevealed
+        notebauerRevealed = lines
         storage.beginEditing()
-        for marker in kasterMarkers where touches(marker.range, previous) || touches(marker.range, lines) {
+        for marker in notebauerMarkers where touches(marker.range, previous) || touches(marker.range, lines) {
             applyMarker(marker, visible: touches(marker.range, lines), to: storage)
         }
         let links = updateLinkDisplay(storage, lines: lines) { [self] in touches($0, previous) || touches($0, lines) }
@@ -1825,7 +1825,7 @@ extension LinkCompletionTextView {
         let lines = cursorLines()
         let content = ns.substring(with: lines).trimmingCharacters(in: .newlines)
         if content.isEmpty {
-            typingAttributes = [.font: kasterLive ? bodyFont : codeFont, .foregroundColor: Self.ink, .paragraphStyle: baseParagraph(live: kasterLive)]
+            typingAttributes = [.font: notebauerLive ? bodyFont : codeFont, .foregroundColor: Self.ink, .paragraphStyle: baseParagraph(live: notebauerLive)]
             return
         }
         let font = typingAttributes[.font] as? NSFont
@@ -1847,12 +1847,12 @@ extension LinkCompletionTextView {
         return compiled
     }
 
-    func applyKasterStyle(live: Bool) { style(live: live, area: nil, previousRevealed: nil) }
+    func applyNotebauerStyle(live: Bool) { style(live: live, area: nil, previousRevealed: nil) }
 
     /// After a typed edit, restyles only the paragraphs it touched; symbols and renamed links
     /// elsewhere just move with the text. Returns false when it can't (then style everything).
-    func applyKasterStyle(live: Bool, edit: StyleEdit) -> Bool {
-        guard live == kasterLive, textStorage != nil, !hasMarkedText() else { return false }
+    func applyNotebauerStyle(live: Bool, edit: StyleEdit) -> Bool {
+        guard live == notebauerLive, textStorage != nil, !hasMarkedText() else { return false }
         let text = string
         let ns = text as NSString
         let delta = edit.newLength - edit.oldLength
@@ -1876,15 +1876,15 @@ extension LinkCompletionTextView {
         // The paragraph(s) as they are now: splitting a line can make "~~~" a fence line.
         if Self.reachesBeyondParagraph(ns.substring(with: area)) { return false }
         func outside(_ r: NSRange) -> Bool { NSMaxRange(r) <= area.location || r.location >= NSMaxRange(area) }
-        kasterMarkers = kasterMarkers.compactMap { m in shift(m.range).flatMap { r in outside(r) ? (r, m.font) : nil } }
+        notebauerMarkers = notebauerMarkers.compactMap { m in shift(m.range).flatMap { r in outside(r) ? (r, m.font) : nil } }
         renamedLinks = renamedLinks.compactMap { l in shift(l.range).flatMap { r in outside(r) ? (r, l.title) : nil } }
-        style(live: live, area: area, previousRevealed: kasterRevealed.flatMap(shift))
+        style(live: live, area: area, previousRevealed: notebauerRevealed.flatMap(shift))
         return true
     }
 
     private func style(live: Bool, area scope: NSRange?, previousRevealed: NSRange?) {
         guard let storage = textStorage, !hasMarkedText() else { return }
-        kasterLive = live
+        notebauerLive = live
         // One snapshot of the text for the whole pass (each `string` read copies it).
         let text = string
         let ns = text as NSString
@@ -1956,18 +1956,18 @@ extension LinkCompletionTextView {
         guard live else {
             each("^(#{1,6} )") { set([.foregroundColor: purple], $0.range(at: 1)) }
             storage.endEditing()
-            kasterMarkers = []; kasterRevealed = nil; kasterStyledText = ""
+            notebauerMarkers = []; notebauerRevealed = nil; notebauerStyledText = ""
             styleBaselineLength = ns.length; styleEditsValid = true
             return
         }
-        // Kaster's own markers (<!-- cardify:debate=aff -->) stay out of sight unless the cursor is on them.
+        // Notebauer's own markers (<!-- cardify:debate=aff -->) stay out of sight unless the cursor is on them.
         each("^<!-- cardify:[^\\n]*?-->[ \\t]*\\n?") { marker($0.range, fontFrom: $0.range.location) }
         // Headings: the whole line, symbols included, uses the heading's size.
         let sizes = typography.headingSizes
         let gentle = typography.headingScale != nil
         each("^(#{1,6}) +(.*)$") { match in
             let level = match.range(at: 1).length
-            let size = sizes[level - 1] * kasterScale
+            let size = sizes[level - 1] * notebauerScale
             let paragraph = NSMutableParagraphStyle()
             if gentle {
                 // Room above a heading and a little below, so sections breathe.
@@ -2012,7 +2012,7 @@ extension LinkCompletionTextView {
                         [NSFontDescriptor.FeatureKey.typeIdentifier: kLowerCaseType, NSFontDescriptor.FeatureKey.selectorIdentifier: kLowerCaseSmallCapsSelector]]]), size: bodyFont.pointSize) ?? bodyFont
                     set([.font: caps], inner)
                 } else {
-                    set([.font: NSFont.systemFont(ofSize: bodyFont.pointSize * 0.72), .baselineOffset: offset * kasterScale], inner)
+                    set([.font: NSFont.systemFont(ofSize: bodyFont.pointSize * 0.72), .baselineOffset: offset * notebauerScale], inner)
                 }
                 let open = ("<\(tag)>" as NSString).length
                 marker(NSRange(location: match.range.location, length: open), fontFrom: inner.location)
@@ -2041,7 +2041,7 @@ extension LinkCompletionTextView {
         // Definitions ("[^1]: …" at the start of a line) keep their label visible.
         each("\\[\\^([^\\]\\s]+)\\](?!:)") { match in
             let label = match.range(at: 1)
-            set([.font: NSFont.systemFont(ofSize: 10 * kasterScale, weight: .semibold), .baselineOffset: 5 * kasterScale, .foregroundColor: purple], label)
+            set([.font: NSFont.systemFont(ofSize: 10 * notebauerScale, weight: .semibold), .baselineOffset: 5 * notebauerScale, .foregroundColor: purple], label)
             marker(NSRange(location: match.range.location, length: 2), fontFrom: label.location)
             marker(NSRange(location: NSMaxRange(match.range) - 1, length: 1), fontFrom: label.location)
         }
@@ -2068,18 +2068,18 @@ extension LinkCompletionTextView {
         // Symbols last, so each keeps the font of the text it wraps.
         let lines = cursorLines()
         if scope == nil {
-            kasterMarkers = markers
+            notebauerMarkers = markers
             for item in markers { applyMarker(item, visible: touches(item.range, lines), to: storage) }
         } else {
             // Symbols outside the area keep their look unless the cursor's line changed around them.
-            for item in kasterMarkers where touches(item.range, previousRevealed) || touches(item.range, lines) {
+            for item in notebauerMarkers where touches(item.range, previousRevealed) || touches(item.range, lines) {
                 applyMarker(item, visible: touches(item.range, lines), to: storage)
             }
             for item in markers { applyMarker(item, visible: touches(item.range, lines), to: storage) }
-            kasterMarkers += markers
+            notebauerMarkers += markers
         }
-        kasterRevealed = lines
-        kasterStyledText = text
+        notebauerRevealed = lines
+        notebauerStyledText = text
         styleBaselineLength = ns.length
         styleEditsValid = true
         var links: [NSRange] = []

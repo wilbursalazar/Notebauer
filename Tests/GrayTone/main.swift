@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 import CoreGraphics
 
@@ -16,7 +16,7 @@ context.closePDF()
 var results = [Bool](repeating: false, count: 48)
 let lock = NSLock()
 DispatchQueue.concurrentPerform(iterations: results.count) { i in
-    let ok = KasterTypesetter.grayscalePDF(pdf as Data) != nil
+    let ok = NotebauerTypesetter.grayscalePDF(pdf as Data) != nil
     lock.lock(); results[i] = ok; lock.unlock()
 }
 precondition(results.allSatisfy { $0 }, "every PDF is filtered")

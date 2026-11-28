@@ -3,7 +3,7 @@ import UIKit
 
 /// What the iPad window knows and does: the library, the open card, and the card actions
 /// (new card, Continue/Branch, following links, renaming a card when its title changes). Every
-/// write goes through Kaster's journaled vault changes, as on the Mac.
+/// write goes through Notebauer's journaled vault changes, as on the Mac.
 @MainActor
 final class PadWorkspace: ObservableObject {
     let library = LibraryStore()
@@ -38,7 +38,7 @@ final class PadWorkspace: ObservableObject {
     func importDropped(_ providers: [NSItemProvider], into folder: String) {
         guard let root else { return }
         let destination = folder.isEmpty ? root : root.appendingPathComponent(folder, isDirectory: true)
-        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-drop-\(UUID().uuidString)", isDirectory: true)
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-drop-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         let group = DispatchGroup()
         let lock = NSLock()
@@ -72,7 +72,7 @@ final class PadWorkspace: ObservableObject {
 
     /// Opens a card file, refreshing the library first if it's new to it.
     func open(_ url: URL) {
-        guard let root, let path = KasterVault.relativePath(of: url, in: root) else { return }
+        guard let root, let path = NotebauerVault.relativePath(of: url, in: root) else { return }
         let key = (path as NSString).deletingPathExtension
         if library.snapshot.cards.contains(where: { $0.path == key }) { openPath = key; return }
         library.refresh(files: [url], folder: root.path)
@@ -103,17 +103,17 @@ final class PadWorkspace: ObservableObject {
     }
 
     /// A new card of this type; Zettel cards get the next free top-level number (or `id`).
-    func newCard(_ mode: KasterMode, id given: String? = nil, title: String = "Untitled") {
+    func newCard(_ mode: NotebauerMode, id given: String? = nil, title: String = "Untitled") {
         guard let root else { status = "Choose a notes folder first."; return }
         let id = mode == .zettel ? (given ?? LuhmannIDs.nextTopLevel(existing: existingIDs())) : nil
         var text = mode.template.replacingOccurrences(of: "# \n", with: "# \(title)\n", options: [], range: mode.template.range(of: "# \n"))
         if mode == .quick { text = "# \(title)" }
         if let id, let withID = NoteEditing.setID(id, in: text) { text = withID }
         let folder = root.appendingPathComponent(mode.folder, isDirectory: true)
-        var name = KasterVault.filename(mode: mode, id: id, title: title) ?? "\(title).md"
+        var name = NotebauerVault.filename(mode: mode, id: id, title: title) ?? "\(title).md"
         var n = 2
         while FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
-            name = KasterVault.filename(mode: mode, id: id, title: "\(title) \(n)") ?? "\(title) \(n).md"; n += 1
+            name = NotebauerVault.filename(mode: mode, id: id, title: "\(title) \(n)") ?? "\(title) \(n).md"; n += 1
         }
         create(at: folder.appendingPathComponent(name), text: text, summary: "New \(mode.title) card")
     }
@@ -146,16 +146,16 @@ final class PadWorkspace: ObservableObject {
     /// update links to it across the vault — one journaled change. Returns the new location.
     func renameToTitle(_ url: URL, text: String) -> URL? {
         guard let root else { return nil }
-        let title = KasterVault.displayTitle(for: nil, text: text)
+        let title = NotebauerVault.displayTitle(for: nil, text: text)
         guard !title.isEmpty, title != "Untitled card" else { return nil }
-        let mode = KasterMode.infer(url: url, root: root, text: text)
-        guard let name = KasterVault.filename(mode: mode, id: CardMetadata.parse(text).id, title: title),
+        let mode = NotebauerMode.infer(url: url, root: root, text: text)
+        guard let name = NotebauerVault.filename(mode: mode, id: CardMetadata.parse(text).id, title: title),
               name != url.lastPathComponent else { return nil }
         let destination = url.deletingLastPathComponent().appendingPathComponent(name)
         guard !FileManager.default.fileExists(atPath: destination.path) else { return nil }
         let plan = CardMutationService.planRelocation(url, text: text, to: destination, root: root, summary: "Rename “\(url.lastPathComponent)” to “\(name)”")
         do {
-            try changes.apply(KasterVault.change(plan.summary, writes: plan.writes, moves: plan.moves))
+            try changes.apply(NotebauerVault.change(plan.summary, writes: plan.writes, moves: plan.moves))
             library.scan(folder: root.path)
             if !plan.others.isEmpty { status = "Renamed; updated links in \(plan.others.count) card\(plan.others.count == 1 ? "" : "s")." }
             return destination
@@ -193,7 +193,7 @@ final class PadWorkspace: ObservableObject {
             }
             if name.hasPrefix("."), name.hasSuffix(".icloud") { name = String(name.dropFirst().dropLast(".icloud".count)) }
             guard name.lowercased().hasSuffix(".pdf"),
-                  let folder = KasterVault.relativePath(of: url.deletingLastPathComponent(), in: root) else { continue }
+                  let folder = NotebauerVault.relativePath(of: url.deletingLastPathComponent(), in: root) else { continue }
             found.insert(folder.isEmpty || folder == "." ? name : folder + "/" + name)
         }
         return found.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
@@ -201,7 +201,7 @@ final class PadWorkspace: ObservableObject {
 
     /// Reads a PDF in the vault, asking for its citation the first time.
     func openVaultPDF(_ url: URL, page: Int? = nil, highlight: String? = nil) {
-        guard let root, let path = KasterVault.relativePath(of: url, in: root) else {
+        guard let root, let path = NotebauerVault.relativePath(of: url, in: root) else {
             status = "Only PDFs inside your notes folder open in the Reader."; return
         }
         if let current = reader, current.source.pdf.standardizedFileURL == url.standardizedFileURL {
@@ -222,7 +222,7 @@ final class PadWorkspace: ObservableObject {
     /// The citation sheet's answer: keep it with the vault, then open the PDF.
     func provideCitation(_ citation: ManualCitation?, for request: PadCitationRequest) {
         citationRequest = nil
-        guard let citation, let root, let path = KasterVault.relativePath(of: request.url, in: root) else { return }
+        guard let citation, let root, let path = NotebauerVault.relativePath(of: request.url, in: root) else { return }
         var file = ReaderVaultFile.read(root)
         let previous = try? Data(contentsOf: ReaderVaultFile.url(root))
         var entry = file.pdfs[path] ?? .init()
@@ -251,7 +251,7 @@ final class PadWorkspace: ObservableObject {
         guard let root else { return }
         let scoped = picked.startAccessingSecurityScopedResource()
         defer { if scoped { picked.stopAccessingSecurityScopedResource() } }
-        if KasterVault.relativePath(of: picked, in: root) != nil { openVaultPDF(picked); return }
+        if NotebauerVault.relativePath(of: picked, in: root) != nil { openVaultPDF(picked); return }
         guard let data = try? Data(contentsOf: picked) else { status = "Couldn't read that PDF."; return }
         let folder = root.appendingPathComponent(VaultImport.attachmentsFolder, isDirectory: true)
         let base = picked.deletingPathExtension().lastPathComponent
@@ -307,13 +307,13 @@ final class PadWorkspace: ObservableObject {
         switch file.pathExtension.lowercased() {
         case "pdf": openVaultPDF(file)
         case "md", "markdown", "txt": open(file)
-        default: status = "Kaster can't open \(file.lastPathComponent) here."
+        default: status = "Notebauer can't open \(file.lastPathComponent) here."
         }
     }
 
     /// Makes the card for a highlight. Settings ▸ Reader decides the kind; "Ask" and a numbered
     /// card's first branch ask through `cardChoice`, which calls back here with the answer.
-    func makeCard(_ highlight: ReaderHighlight, image: Data?, model: ReaderModel, mode chosen: KasterMode? = nil, parent given: String? = nil) {
+    func makeCard(_ highlight: ReaderHighlight, image: Data?, model: ReaderModel, mode chosen: NotebauerMode? = nil, parent given: String? = nil) {
         guard let root else { return }
         let setting = HighlightCardMode(rawValue: UserDefaults.standard.string(forKey: HighlightCardMode.key) ?? "") ?? .quick
         if chosen == nil, setting == .ask {

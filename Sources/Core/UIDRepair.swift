@@ -1,7 +1,7 @@
 import Foundation
 
-/// Keeps permanent uids unique. A card copied outside Kaster (Finder, Obsidian) carries its
-/// original's uid, and Kaster would treat the two as one card. The oldest card keeps the uid;
+/// Keeps permanent uids unique. A card copied outside Notebauer (Finder, Obsidian) carries its
+/// original's uid, and Notebauer would treat the two as one card. The oldest card keeps the uid;
 /// every newer copy gets a fresh one.
 enum UIDRepair {
     struct Fix: Equatable {
@@ -20,7 +20,7 @@ enum UIDRepair {
     /// modification date, then its path), so the original keeps its identity.
     static func fixes(index: LibraryIndex, created: [String: Date], modified: [String: Date]) -> [Fix] {
         guard !index.duplicateUIDs.isEmpty else { return [] }
-        var used = Set(index.cards.compactMap { KasterFrontmatter.value("uid", in: $0.content) })
+        var used = Set(index.cards.compactMap { NotebauerFrontmatter.value("uid", in: $0.content) })
         func older(_ a: LibraryCard, _ b: LibraryCard) -> Bool {
             // A file named like a copy is the copy, whatever its dates (Finder can keep the
             // original's creation date).
@@ -33,9 +33,9 @@ enum UIDRepair {
         for (_, sharing) in index.duplicateUIDs.sorted(by: { $0.key < $1.key }) {
             let ordered = sharing.sorted(by: older)
             for copy in ordered.dropFirst() {
-                var uid = KasterFrontmatter.newUID()
-                while used.contains(uid) { uid = KasterFrontmatter.newUID() }
-                guard let text = KasterFrontmatter.setting("uid", to: uid, in: copy.content) else { continue }
+                var uid = NotebauerFrontmatter.newUID()
+                while used.contains(uid) { uid = NotebauerFrontmatter.newUID() }
+                guard let text = NotebauerFrontmatter.setting("uid", to: uid, in: copy.content) else { continue }
                 used.insert(uid)
                 fixes.append(Fix(url: copy.url, title: copy.title, newText: text, newUID: uid, original: copy.content, keeper: ordered[0].title))
             }
@@ -44,7 +44,7 @@ enum UIDRepair {
     }
 
     /// "Canon copy", "Canon copy 2", "Copy of Canon", "Canon 2": the names Finder, Obsidian and
-    /// Kaster give duplicates.
+    /// Notebauer give duplicates.
     static func looksLikeCopy(_ url: URL) -> Bool {
         let name = url.deletingPathExtension().lastPathComponent.lowercased()
         return name.hasPrefix("copy of ") || name.range(of: #"(^|[ _-])copy( [0-9]+)?$"#, options: .regularExpression) != nil

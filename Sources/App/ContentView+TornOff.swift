@@ -7,29 +7,29 @@ extension ContentView {
 
     /// A tab from the main editor's tab bar.
     func tearOffMainTab(_ url: URL, at point: CGPoint?) {
-        let key = KasterPathList.key(url)
-        if fileURL.map(KasterPathList.key) == key {
+        let key = NotebauerPathList.key(url)
+        if fileURL.map(NotebauerPathList.key) == key {
             guard flushExistingDraft() else { return }
-            if let current = editorTabs.first(where: { $0.url.map(KasterPathList.key) == key }) { closeTab(current) }
+            if let current = editorTabs.first(where: { $0.url.map(NotebauerPathList.key) == key }) { closeTab(current) }
             // The main editor must have moved to another card first (it can't share one draft).
-            guard fileURL.map(KasterPathList.key) != key else { status = "Couldn't move this card to its own window."; return }
+            guard fileURL.map(NotebauerPathList.key) != key else { status = "Couldn't move this card to its own window."; return }
         } else {
-            openTabs.removeAll { KasterPathList.key($0) == key }
+            openTabs.removeAll { NotebauerPathList.key($0) == key }
         }
         tearOffCard(url, at: point)
     }
 
     /// A tab from a pane beside the main editor.
     func tearOffSideTab(_ url: URL, group: UUID, at point: CGPoint?) {
-        guard let doc = linkedTabs.first(where: { KasterPathList.key($0.url) == KasterPathList.key(url) }), flushSide(doc.id) else { return }
+        guard let doc = linkedTabs.first(where: { NotebauerPathList.key($0.url) == NotebauerPathList.key(url) }), flushSide(doc.id) else { return }
         besidePanes.close(doc.id, in: group)
         if !besidePanes.groups.contains(where: { $0.id == group }) { sideEditors.removeValue(forKey: group) }
         openTornCard(doc.id, at: point)
     }
 
     private func tearOffCard(_ url: URL, at point: CGPoint?) {
-        let key = KasterPathList.key(url)
-        if let doc = linkedTabs.first(where: { KasterPathList.key($0.url) == key }) {
+        let key = NotebauerPathList.key(url)
+        if let doc = linkedTabs.first(where: { NotebauerPathList.key($0.url) == key }) {
             for group in besidePanes.groups where group.tabs.contains(doc.id) { besidePanes.close(doc.id, in: group.id) }
             openTornCard(doc.id, at: point)
             return
@@ -136,7 +136,7 @@ extension ContentView {
 
     func tornTitle(_ item: TornOffWindow) -> String {
         switch item.kind {
-        case .card(let doc): return linkedTabs.first { $0.id == doc }.map { KasterVault.displayTitle(for: $0.url, text: sideContent($0)) } ?? "Card"
+        case .card(let doc): return linkedTabs.first { $0.id == doc }.map { NotebauerVault.displayTitle(for: $0.url, text: sideContent($0)) } ?? "Card"
         case .reader(let model): return model.source.title
         case .manuscript(let torn): return torn.model.title
         }
@@ -149,7 +149,7 @@ extension ContentView {
             if let tab = linkedTabs.first(where: { $0.id == doc }), let editor = tornEditors[item.id] {
                 body = AnyView(TornCardWindow(
                     content: Binding(get: { sideContent(linkedTabs.first { $0.id == doc } ?? tab) }, set: { setSideContent($0, id: doc) }),
-                    title: KasterVault.displayTitle(for: tab.url, text: sideContent(tab)), windowID: item.id,
+                    title: NotebauerVault.displayTitle(for: tab.url, text: sideContent(tab)), windowID: item.id,
                     writable: sharedMode(tab).map { $0 == "markdown" } ?? true, editor: editor,
                     follow: { target in followLinkFromTab(target, source: tab) },
                     moveToMain: { returnTorn(item.id) }))
@@ -175,7 +175,7 @@ extension ContentView {
         return AnyView(body
             .tint(windowAccent)
             .preferredColorScheme(AppearancePreference.colorScheme(for: storedAppearance))
-            .environment(\.kasterWindowAccent, windowAccent)
+            .environment(\.notebauerWindowAccent, windowAccent)
             .environment(\.cardTitleTable, .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles))
             .background(AppearancePreference.backdrop(for: storedAppearance)))
     }

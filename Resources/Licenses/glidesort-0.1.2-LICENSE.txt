@@ -1,6 +1,6 @@
 glidesort 0.1.2 — https://github.com/orlp/glidesort/tree/c4df9518ec23a424a867b3d50967f0aaafe3c0fd
 
-Upstream licensing declaration (README.md). Kaster distributes under the Apache-2.0 option.
+Upstream licensing declaration (README.md). Notebauer distributes under the Apache-2.0 option.
 
 # License
 

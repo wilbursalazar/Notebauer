@@ -1,12 +1,12 @@
-# Kaster user guide
+# Notebauer user guide
 
-[Back to Kaster](../README.md)
+[Back to Notebauer](../README.md)
 
 ## Start with a vault
 
-A vault is a folder of Markdown notes. Kaster creates one at `~/Documents/Kaster` on first launch. To open an existing folder, including an Obsidian vault, choose **File → Choose Notes Folder…**. To experiment, open either of the [included sample vaults](../Examples).
+A vault is a folder of Markdown notes. Notebauer creates one at `~/Documents/Notebauer` on first launch. To open an existing folder, including an Obsidian vault, choose **File → Choose Notes Folder…**. To experiment, open either of the [included sample vaults](../Examples).
 
-Cards use ordinary Markdown filenames. An automatically named card follows its title, and Kaster updates incoming links when it renames the file. A filename you choose with **Save As** or **Rename File** stays fixed when the title changes. If you want Kaster to sort an existing vault into its card-type folders, **File → Organize Vault into Kaster Folders** previews the moves, creates a ZIP backup, and updates links.
+Cards use ordinary Markdown filenames. An automatically named card follows its title, and Notebauer updates incoming links when it renames the file. A filename you choose with **Save As** or **Rename File** stays fixed when the title changes. If you want Notebauer to sort an existing vault into its card-type folders, **File → Organize Vault into Notebauer Folders** previews the moves, creates a ZIP backup, and updates links.
 
 ## Capture and cite
 
@@ -17,7 +17,7 @@ Cards use ordinary Markdown filenames. An automatically named card follows its t
 | **Zettel** | Develop one idea at a time. The card has a numbered address and can link to ideas anywhere in the vault. |
 | **Bibliography** | Keep source details in a card. The **Bibliography** view also collects citations already used across the vault. |
 
-- **⌘N** starts a card using the default type in **Settings → Cards**. **Quick Capture** opens from other apps with **⌃⌥Space** while Kaster is running. You can change the shortcut in Settings.
+- **⌘N** starts a card using the default type in **Settings → Cards**. **Quick Capture** opens from other apps with **⌃⌥Space** while Notebauer is running. You can change the shortcut in Settings.
 - **Live** styles the Markdown as you type. **Source** shows the text as stored. The selection toolbar handles common formatting, links, math, and citations.
 - In the PDF or EPUB reader, select a passage and choose **Make Card**. For Zotero sources, **Cite Zotero Source…** lets you add a source with a page number. Use the source chip to edit its page or open the citation in Zotero when the linked item is available.
 
@@ -25,10 +25,10 @@ Cards use ordinary Markdown filenames. An automatically named card follows its t
 
 ### Browser clipper
 
-Open Kaster once so macOS registers its URL handler. Select text in a web page and use **Kaster Research Clipper**. Kaster opens the clip for review and can save a PDF copy in the vault’s Attachments folder.
+Open Notebauer once so macOS registers its URL handler. Select text in a web page and use **Notebauer Research Clipper**. Notebauer opens the clip for review and can save a PDF copy in the vault’s Attachments folder.
 
 - In **Chrome**, open `chrome://extensions`, turn on **Developer mode**, and load [Extensions/Chrome](../Extensions/Chrome) with **Load unpacked**.
-- In **LibreWolf**, download the [XPI](../Downloads/Cardify-Clipper-LibreWolf.xpi), then open `about:addons` and choose **Install Add-on From File…** from the gear menu. Your LibreWolf setup must allow unsigned extensions.
+- In **LibreWolf**, download the [XPI](../Downloads/Notebauer-Clipper-LibreWolf.xpi), then open `about:addons` and choose **Install Add-on From File…** from the gear menu. Your LibreWolf setup must allow unsigned extensions.
 - To test in **Firefox**, open `about:debugging`, choose **This Firefox → Load Temporary Add-on**, and select the [LibreWolf extension’s manifest](../Extensions/LibreWolf/manifest.json).
 
 ## Link, branch, and find
@@ -67,7 +67,7 @@ For form-based diagrams, choose **Card → Insert or Edit Diagram** and select a
 
 The appearance settings offer System, Pencil, Paper, Fog, Slate, Midnight and Harbor. Interface zoom (**⌘+**, **⌘−**, **⌘0**) changes the size of the on-screen controls. The PDF preview and printed card layout have their own settings.
 
-Your vault contains the Markdown files, manuscripts and attachments. Kaster keeps edits and typesetting local, and vault snapshots can be restored from Settings. Browser clipping and integrations such as Zotero communicate with their respective sources.
+Your vault contains the Markdown files, manuscripts and attachments. Notebauer keeps edits and typesetting local, and vault snapshots can be restored from Settings. Browser clipping and integrations such as Zotero communicate with their respective sources.
 
 ## Further reading
 

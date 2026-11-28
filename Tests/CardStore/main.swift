@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Saving cards through CardStore: direct saves, conflict guards, BOM, CRLF, missing files,
@@ -26,7 +26,7 @@ func data(_ url: URL) -> Data? { try? Data(contentsOf: url) }
 
 @main struct Checks {
     static func main() throws {
-        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-store-" + UUID().uuidString, isDirectory: true)
+        let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-store-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temporary) }
         let store = CardStore()
@@ -39,7 +39,7 @@ func data(_ url: URL) -> Data? { try? Data(contentsOf: url) }
         guard case .saved(existing.standardizedFileURL, Data("# New\n".utf8), "# New\n", false) = result.outcome else { preconditionFailure("\(result)") }
         precondition(prompts.chosen == 0 && prompts.reported.isEmpty && data(existing) == Data("# New\n".utf8))
 
-        // A file changed outside Kaster (even by Unicode normalization alone) is never overwritten;
+        // A file changed outside Notebauer (even by Unicode normalization alone) is never overwritten;
         // autosave says so without an alert.
         let composed = "# Caf\u{00e9}\n", decomposed = "# Cafe\u{0301}\n"
         precondition(composed == decomposed && Data(composed.utf8) != Data(decomposed.utf8))
@@ -78,7 +78,7 @@ func data(_ url: URL) -> Data? { try? Data(contentsOf: url) }
         prompts = Prompts("# Quiet\n"); prompts.destination = created
         result = store.save(request(url: nil, automatic: true), prompts: prompts)
         precondition(result.outcome == .cancelled && prompts.chosen == 0)
-        // Kaster's own destination for a new card needs no panel.
+        // Notebauer's own destination for a new card needs no panel.
         let automatic = temporary.appendingPathComponent("auto.md")
         prompts = Prompts("# Auto\n"); prompts.automatic = automatic
         result = store.save(request(url: nil, automatic: true), prompts: prompts)

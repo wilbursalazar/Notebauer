@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 import WebKit
@@ -6,7 +6,7 @@ import WebKit
 // The book reader in a real web view: a selection becomes a highlight whose position (EPUB CFI)
 // finds exactly the same words again after reopening; highlights are drawn without changing the
 // book; clicking one finds it; the heading before a passage is cited; notes go into the card.
-// KASTER_TEST_EPUB=<file> also opens a real book; KASTER_SNAPSHOT_DIR saves PNGs.
+// NOTEBAUER_TEST_EPUB=<file> also opens a real book; NOTEBAUER_SNAPSHOT_DIR saves PNGs.
 func wait(_ seconds: Double, until done: () -> Bool = { false }) {
     let end = Date().addingTimeInterval(seconds)
     while Date() < end, !done() { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
@@ -21,7 +21,7 @@ func wait(_ seconds: Double, until done: () -> Bool = { false }) {
 MainActor.assumeIsolated {
     _ = NSApplication.shared
     let fm = FileManager.default
-    let root = fm.temporaryDirectory.appendingPathComponent("kaster-book-screen-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+    let root = fm.temporaryDirectory.appendingPathComponent("notebauer-book-screen-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
     try! fm.createDirectory(at: root.appendingPathComponent("Attachments"), withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: root) }
 
@@ -66,7 +66,7 @@ MainActor.assumeIsolated {
     }
     wait(10) { webView().map { ($0.url?.lastPathComponent ?? "") == "a.xhtml" && !$0.isLoading } ?? false }
     guard let web = webView() else { fatalError("no web view") }
-    wait(10) { js(web, "!!(window.kaster && window.kaster.spine === 0)") as? Bool == true }
+    wait(10) { js(web, "!!(window.notebauer && window.notebauer.spine === 0)") as? Bool == true }
     precondition(js(web, "getComputedStyle(document.body).fontFamily") as? String != nil)
 
     // Select "two boxes of notes" (across the <b> element) as a person would, then release the mouse.
@@ -81,12 +81,12 @@ MainActor.assumeIsolated {
     var controller: BookController? { Mirror(reflecting: view).descendant("controller") as? BookController }
     wait(3)
     // The floating menu appeared over the passage.
-    let cfi = js(web, "kaster.cfiFor(getSelection().getRangeAt(0), 0)") as? String
+    let cfi = js(web, "notebauer.cfiFor(getSelection().getRangeAt(0), 0)") as? String
     precondition(cfi == "epubcfi(/6/2!/4/8,/2/1:0,/3:6)", "\(cfi ?? "nil")")
-    precondition(js(web, "kaster.rangeFor('\(cfi!)').toString()") as? String == "two boxes")
+    precondition(js(web, "notebauer.rangeFor('\(cfi!)').toString()") as? String == "two boxes")
     // Zotero-style CFIs with id assertions and a single text step resolve too.
-    precondition(js(web, "kaster.rangeFor('epubcfi(/6/2[a]!/4[body]/2,/1:0,/1:12)').toString()") as? String == "Introductio".appending("n"))
-    let described = js(web, "JSON.stringify(kaster.describe('\(cfi!)'))") as? String ?? ""
+    precondition(js(web, "notebauer.rangeFor('epubcfi(/6/2[a]!/4[body]/2,/1:0,/1:12)').toString()") as? String == "Introductio".appending("n"))
+    let described = js(web, "JSON.stringify(notebauer.describe('\(cfi!)'))") as? String ?? ""
     precondition(described.hasPrefix("{\"page\":null,\"toc\":1,"), described)
 
     // Save it as a highlight with a note, as the menu's Note → Highlight does.
@@ -97,7 +97,7 @@ MainActor.assumeIsolated {
     wait(5) { saved != nil }
     precondition(saved?.pageLabel == "“The Slip Box”")
     wait(1)
-    precondition(js(web, "CSS.highlights.has('kaster-ffd400') && CSS.highlights.has('kaster-note')") as? Bool == true, "highlight drawn with a note mark")
+    precondition(js(web, "CSS.highlights.has('notebauer-ffd400') && CSS.highlights.has('notebauer-note')") as? Bool == true, "highlight drawn with a note mark")
     precondition(js(web, "document.body.innerText.includes('two boxes of notes')") as? Bool == true, "the book's text is unchanged")
     let card = HighlightCards.card(saved!, source: source, mode: .research)
     precondition(card.contains("> two boxes[^1]") && card.contains("## Response\n\nBibliographic and main.") && card.contains("[“The Slip Box”](/Attachments/Smart%20Notes.epub#chapter=1&highlight=\(saved!.id))"), card)
@@ -105,14 +105,14 @@ MainActor.assumeIsolated {
     // Reopened later: the same words are found and drawn again.
     let again = ReaderModel(source: source, root: root)
     precondition(again.highlights.count == 1 && again.highlights[0].cfi == cfi && again.highlights[0].note == "Bibliographic and main.")
-    js(web, "kaster.clearSelection(); kaster.setHighlights([{id:'X', cfi:'\(cfi!)', color:'#2ea8e5', rgba:'rgba(46,168,229,0.38)', note:false}])")
-    precondition(js(web, "kaster.ranges.get('X').range.toString()") as? String == "two boxes")
+    js(web, "notebauer.clearSelection(); notebauer.setHighlights([{id:'X', cfi:'\(cfi!)', color:'#2ea8e5', rgba:'rgba(46,168,229,0.38)', note:false}])")
+    precondition(js(web, "notebauer.ranges.get('X').range.toString()") as? String == "two boxes")
 
     // Recolour, then delete.
     Task { @MainActor in _ = await model.change(saved!, color: "#ff6666") }
     wait(2) { model.highlights.first?.color == "#ff6666" }
     precondition(ReaderVaultFile.read(root).pdfs["Attachments/Smart Notes.epub"]?.highlights.first?.color == "#ff6666")
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         js(web, selectScript)
         wait(1.5)
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
@@ -130,12 +130,12 @@ MainActor.assumeIsolated {
     precondition(ReaderVaultFile.read(root).pdfs["Attachments/Smart Notes.epub"]?.highlights.isEmpty == true)
 
     // Pages mode lays the chapter out in columns, one page per screen width.
-    js(web, "kaster.configure({bg:'#fff', fg:'#222', accent:'#36c', selection:'#ccd', font:'Georgia', size:18, line:1.6, width:600, mode:'pages'})")
-    precondition(js(web, "document.documentElement.classList.contains('kaster-pages')") as? Bool == true)
+    js(web, "notebauer.configure({bg:'#fff', fg:'#222', accent:'#36c', selection:'#ccd', font:'Georgia', size:18, line:1.6, width:600, mode:'pages'})")
+    precondition(js(web, "document.documentElement.classList.contains('notebauer-pages')") as? Bool == true)
     _ = controller
 
     // A real book, if given: open it, select the first paragraph, and check the CFI round trip.
-    if let real = ProcessInfo.processInfo.environment["KASTER_TEST_EPUB"] {
+    if let real = ProcessInfo.processInfo.environment["NOTEBAUER_TEST_EPUB"] {
         let url = URL(fileURLWithPath: real)
         let bookModel = ReaderModel(source: ReaderSource(pdf: url, zotero: nil, manual: nil, vaultPath: nil), root: root)
         guard let book = bookModel.book else { fatalError(bookModel.status) }
@@ -147,7 +147,7 @@ MainActor.assumeIsolated {
         window.contentView?.addSubview(realWeb)
         realWeb.loadFileURL(book.chapters[chapter].url, allowingReadAccessTo: book.folder)
         wait(20) { !realWeb.isLoading && realWeb.url != nil }
-        wait(10) { js(realWeb, "!!window.kaster") as? Bool == true }
+        wait(10) { js(realWeb, "!!window.notebauer") as? Bool == true }
         let web = realWeb
         let probe = js(web, """
         (() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); const nodes = []; let t;
@@ -156,7 +156,7 @@ MainActor.assumeIsolated {
           for (let i = 0; i + 1 < nodes.length && tried < 200; i += step) {
             const a = nodes[i], b = nodes[Math.min(nodes.length - 1, i + (tried % 3))];
             const r = document.createRange(); r.setStart(a, 2); r.setEnd(b, Math.max(b === a ? 3 : 1, b.nodeValue.length - 2)); tried++;
-            const cfi = kaster.cfiFor(r, \(chapter)); const back = kaster.rangeFor(cfi);
+            const cfi = notebauer.cfiFor(r, \(chapter)); const back = notebauer.rangeFor(cfi);
             if (back && back.toString() === r.toString()) ok++; else bad.push(cfi); }
           return ok + '/' + tried + (bad.length ? ' ' + bad.slice(0, 2).join(' ') : ''); })()
         """) as? String ?? "?"

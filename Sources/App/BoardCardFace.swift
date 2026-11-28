@@ -1,7 +1,7 @@
 import SwiftUI
 import PDFKit
 
-/// Counts for the board benchmark (KASTER_BOARD_BENCH); cheap enough to keep in normal use.
+/// Counts for the board benchmark (NOTEBAUER_BOARD_BENCH); cheap enough to keep in normal use.
 enum BoardStats {
     static var renders = 0
     static var prepares = 0
@@ -17,7 +17,7 @@ struct BoardPrintSettings: Equatable {
     var themes = false
     var themeRight = false
     var linkNumbers = true
-    func isPortrait(_ card: LibraryCard) -> Bool { KasterFrontmatter.value("orientation", in: card.content).map { $0.lowercased() == "portrait" } ?? portrait }
+    func isPortrait(_ card: LibraryCard) -> Bool { NotebauerFrontmatter.value("orientation", in: card.content).map { $0.lowercased() == "portrait" } ?? portrait }
 }
 
 struct BoardCardFace: View {

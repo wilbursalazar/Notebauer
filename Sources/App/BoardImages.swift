@@ -3,11 +3,11 @@ import CryptoKit
 
 extension Notification.Name {
     /// Posted on every keystroke in a card editor, so background work (boards) can stay out of the way.
-    static let kasterDidType = Notification.Name("kasterDidType")
+    static let notebauerDidType = Notification.Name("notebauerDidType")
 }
 
 /// Rendered board cards, kept in memory and on disk by what they print, so a board shows cards it
-/// has drawn before at once, even after Kaster restarts.
+/// has drawn before at once, even after Notebauer restarts.
 enum BoardImageCache {
     private static var memory: [String: Data] = [:]
     private static var pruned = false
@@ -16,7 +16,7 @@ enum BoardImageCache {
     static var folder: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Kaster", isDirectory: true)
+        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Notebauer", isDirectory: true)
             .appendingPathComponent("Board Cache", isDirectory: true)
     }
 
@@ -95,7 +95,7 @@ final class BoardImages: ObservableObject {
     private var typing: NSObjectProtocol?
 
     init() {
-        typing = NotificationCenter.default.addObserver(forName: .kasterDidType, object: nil, queue: .main) { [weak self] _ in
+        typing = NotificationCenter.default.addObserver(forName: .notebauerDidType, object: nil, queue: .main) { [weak self] _ in
             self?.typed()
         }
     }
@@ -114,7 +114,7 @@ final class BoardImages: ObservableObject {
         let linksChanged = !self.tables.isEmpty && self.tables != tables
         self.index = index; self.settings = settings; self.tables = tables
         for (path, old) in cards {
-            if let card = index.card(path: path) ?? KasterFrontmatter.value("uid", in: old.content).flatMap({ index.card(uid: $0) }) { cards[path] = card }
+            if let card = index.card(path: path) ?? NotebauerFrontmatter.value("uid", in: old.content).flatMap({ index.card(uid: $0) }) { cards[path] = card }
         }
         if first || settingsChanged {
             for path in cards.keys where settingsChanged || shown[path] == nil { enqueue(path, front: settingsChanged) }
@@ -205,7 +205,7 @@ final class BoardImages: ObservableObject {
     /// The card's drawing: unchanged (data nil) if it prints exactly as `current`, from the cache,
     /// or freshly typeset.
     static func draw(_ card: LibraryCard, settings: BoardPrintSettings, index: LibraryIndex, unless current: String?) -> (key: String, data: Data?)? {
-        let prepared = KasterTypesetter.prepare(card.content, cardURL: card.url, links: false, themes: settings.themes,
+        let prepared = NotebauerTypesetter.prepare(card.content, cardURL: card.url, links: false, themes: settings.themes,
                                                 linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
         DispatchQueue.main.async { BoardStats.prepares += 1 }
         let portrait = settings.isPortrait(card)
@@ -217,7 +217,7 @@ final class BoardImages: ObservableObject {
         if let cached = BoardImageCache.get(key) { return (key, cached) }
         DispatchQueue.main.async { BoardStats.renders += 1; BoardStats.lastRender = Date() }
         let data: Data?
-        if case .success(let typeset) = KasterTypesetter.render([prepared], layout: .card(portrait: portrait, fontSize: settings.size, dotGrid: settings.dots), engine: settings.engine, color: settings.color) {
+        if case .success(let typeset) = NotebauerTypesetter.render([prepared], layout: .card(portrait: portrait, fontSize: settings.size, dotGrid: settings.dots), engine: settings.engine, color: settings.color) {
             data = typeset
         } else {
             data = CardDocument(text: card.content, portrait: portrait, fontSize: settings.size, dotGrid: settings.dots).pdf()

@@ -36,7 +36,7 @@ enum QuickCapture {
         var errorDescription: String? {
             switch self {
             case .empty: return "Type a title or a thought first."
-            case .noVault: return "Choose a vault in Kaster first."
+            case .noVault: return "Choose a vault in Notebauer first."
             case .failed(let message): return message
             }
         }
@@ -46,7 +46,7 @@ enum QuickCapture {
     static func markdown(title: String, body: String) -> String {
         let heading = title.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        return KasterFrontmatter.ensuringUID(in: "# \(heading)\n" + (text.isEmpty ? "" : "\n\(text)\n"))
+        return NotebauerFrontmatter.ensuringUID(in: "# \(heading)\n" + (text.isEmpty ? "" : "\n\(text)\n"))
     }
 
     /// The title used: the one typed, else the thought's first line, else the time.
@@ -64,11 +64,11 @@ enum QuickCapture {
         guard !(title + body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failure(.empty) }
         guard let root, FileManager.default.fileExists(atPath: root.path) else { return .failure(.noVault) }
         let heading = self.title(title, body: body, now: now)
-        guard let filename = KasterVault.filename(mode: .quick, id: nil, title: heading) else { return .failure(.empty) }
-        let folder = root.appendingPathComponent(KasterMode.quick.folder, isDirectory: true)
+        guard let filename = NotebauerVault.filename(mode: .quick, id: nil, title: heading) else { return .failure(.empty) }
+        let folder = root.appendingPathComponent(NotebauerMode.quick.folder, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = KasterVault.uniqueURL(in: folder, filename: filename)
+            let url = NotebauerVault.uniqueURL(in: folder, filename: filename)
             try Data(markdown(title: heading, body: body).utf8).write(to: url, options: .withoutOverwriting)
             return .success(url)
         } catch {

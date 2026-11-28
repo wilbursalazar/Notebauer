@@ -11,7 +11,7 @@ struct FolderChange: Equatable {
     let structural: Bool
 }
 
-/// Watches a folder for changes made outside Kaster (Finder, Obsidian, another device through
+/// Watches a folder for changes made outside Notebauer (Finder, Obsidian, another device through
 /// iCloud) and reports them on the main thread. Stopping guarantees no report arrives afterwards.
 protocol FolderWatching: AnyObject {
     func stop()
@@ -34,7 +34,7 @@ enum FolderWatch {
 /// stopping drains that queue, so no callback can outlive a closed window's store.
 final class FSEventsWatcher: FolderWatching {
     private var stream: FSEventStreamRef?
-    private let queue = DispatchQueue(label: "kaster.library.watch", qos: .utility)
+    private let queue = DispatchQueue(label: "notebauer.library.watch", qos: .utility)
     private final class Target {
         let onChange: ([FolderChange]) -> Void
         init(_ onChange: @escaping ([FolderChange]) -> Void) { self.onChange = onChange }

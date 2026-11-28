@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import Foundation
 
 @main struct Check {

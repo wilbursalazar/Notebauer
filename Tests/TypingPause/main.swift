@@ -1,11 +1,11 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 
 // Typing stays in the editor: the text is always exact, but views (and the remembered draft) hear
 // about typed changes only after a short pause. Changes made by code are announced at once.
 func spin(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
-let suite = "kaster-typing-pause-\(UUID().uuidString)"
+let suite = "notebauer-typing-pause-\(UUID().uuidString)"
 let defaults = UserDefaults(suiteName: suite)!
 defer { defaults.removePersistentDomain(forName: suite) }
 

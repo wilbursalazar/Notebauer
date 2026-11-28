@@ -41,7 +41,7 @@ struct RegisterService {
     }
 
     /// The keyword offered for a card: its first #tag, else its title.
-    static func suggestedKeyword(for card: LibraryCard) -> String { KasterTypesetter.firstTag(in: card.content) ?? card.title }
+    static func suggestedKeyword(for card: LibraryCard) -> String { NotebauerTypesetter.firstTag(in: card.content) ?? card.title }
 
     /// Adds `card` under `keyword`, linked by its shortest unambiguous name.
     func add(_ card: LibraryCard, keyword: String, index: LibraryIndex, openWithUnsavedEdits: Bool) -> Update {
@@ -71,7 +71,7 @@ struct RegisterService {
 
     enum LinkState: Equatable {
         case card(URL)
-        /// No card has this name (deleted, or renamed outside Kaster).
+        /// No card has this name (deleted, or renamed outside Notebauer).
         case missing
         /// Several cards share this name; the link must say which.
         case ambiguous([URL])

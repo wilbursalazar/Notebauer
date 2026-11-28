@@ -1,7 +1,7 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
-// Kaster vault rules: Luhmann IDs, filenames, link rewriting, Research sources, migration.
+// Notebauer vault rules: Luhmann IDs, filenames, link rewriting, Research sources, migration.
 @main struct Test {
  static func main() {
   // IDs
@@ -19,28 +19,28 @@ import Foundation
   precondition(LuhmannIDs.isLuhmann("21/3a7") && LuhmannIDs.isLuhmann("3a") && !LuhmannIDs.isLuhmann("20251118-001"))
 
   // Filenames
-  precondition(KasterVault.filename(mode: .zettel, id: "21/3a7", title: "Knowledge: a belief") == "21-3a7-Knowledge a belief.md")
-  precondition(KasterVault.filename(mode: .quick, id: nil, title: "  Fitness Contract ") == "Fitness Contract.md")
-  precondition(KasterVault.filename(mode: .research, id: nil, title: "") == nil, "No file until there is a title")
+  precondition(NotebauerVault.filename(mode: .zettel, id: "21/3a7", title: "Knowledge: a belief") == "21-3a7-Knowledge a belief.md")
+  precondition(NotebauerVault.filename(mode: .quick, id: nil, title: "  Fitness Contract ") == "Fitness Contract.md")
+  precondition(NotebauerVault.filename(mode: .research, id: nil, title: "") == nil, "No file until there is a title")
 
   // Links
   let text = "See [[1 Writing System]], [[1 Writing System|Eco]], [[1 writing system#Steps]] and [[Other]]."
-  let rewritten = KasterVault.rewriteLinks(in: text, from: ["1 Writing System"], to: "1-Eco's Writing System")!
+  let rewritten = NotebauerVault.rewriteLinks(in: text, from: ["1 Writing System"], to: "1-Eco's Writing System")!
   precondition(rewritten == "See [[1-Eco's Writing System]], [[1-Eco's Writing System|Eco]], [[1-Eco's Writing System#Steps]] and [[Other]].", rewritten)
-  precondition(KasterVault.rewriteLinks(in: "[[Other]]", from: ["Gone"], to: "New") == nil)
+  precondition(NotebauerVault.rewriteLinks(in: "[[Other]]", from: ["Gone"], to: "New") == nil)
 
   // Card types: Bibliography is no longer offered; sources are footnotes.
-  precondition(KasterMode.creatable == [.research, .zettel, .quick])
-  precondition(KasterMode.stored("bibliography") == .zettel && KasterMode.stored("research") == .research && KasterMode.stored("junk") == .zettel)
-  precondition(!KasterMode.research.template.contains("Source:"), "Research cards cite sources as footnotes")
+  precondition(NotebauerMode.creatable == [.research, .zettel, .quick])
+  precondition(NotebauerMode.stored("bibliography") == .zettel && NotebauerMode.stored("research") == .research && NotebauerMode.stored("junk") == .zettel)
+  precondition(!NotebauerMode.research.template.contains("Source:"), "Research cards cite sources as footnotes")
 
   // Mode inference
-  let root = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-vault-\(UUID().uuidString)")
+  let root = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-vault-\(UUID().uuidString)")
   defer { try? FileManager.default.removeItem(at: root) }
-  precondition(KasterMode.infer(url: root.appendingPathComponent("Zettel/1-A.md"), root: root, text: "") == .zettel)
-  precondition(KasterMode.infer(url: root.appendingPathComponent("Loose.md"), root: root, text: "---\ncard_id: \"3a\"\n---\n# A") == .zettel)
-  precondition(KasterMode.infer(url: root.appendingPathComponent("Loose.md"), root: root, text: "# A") == .quick)
-  precondition(KasterMode.infer(url: root.appendingPathComponent("Bibliography/Old.md"), root: root, text: "# Old") == .bibliography, "Existing Bibliography cards still open in place")
+  precondition(NotebauerMode.infer(url: root.appendingPathComponent("Zettel/1-A.md"), root: root, text: "") == .zettel)
+  precondition(NotebauerMode.infer(url: root.appendingPathComponent("Loose.md"), root: root, text: "---\ncard_id: \"3a\"\n---\n# A") == .zettel)
+  precondition(NotebauerMode.infer(url: root.appendingPathComponent("Loose.md"), root: root, text: "# A") == .quick)
+  precondition(NotebauerMode.infer(url: root.appendingPathComponent("Bibliography/Old.md"), root: root, text: "# Old") == .bibliography, "Existing Bibliography cards still open in place")
 
   // Migration on a vault shaped like a real Cardify folder
   let fm = FileManager.default
@@ -54,9 +54,9 @@ import Foundation
   write("Channel Identity.md", "# Channel Identity\nCuriosity.\n")
   write("Debate/Weekly Habits - 11:13.md", "# Weekly habits\n\n| Habit | Mon | Tue | Wed | Thu | Fri | Sat | Sun |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Read |  |  |  |  |  |  |  |\n")
   let habits = root.appendingPathComponent("Artifacts/Habits")
-  let artifactFolders: [KasterArtifact: URL] = [.habits: habits, .todos: root.appendingPathComponent("Artifacts/To-Dos"), .debates: root.appendingPathComponent("Artifacts/Debates")]
-  let plan = KasterVault.migrationPlan(root: root, artifactFolders: artifactFolders)
-  let moves = Dictionary(uniqueKeysWithValues: plan.steps.map { (KasterVault.relativePath(of: $0.from, in: root)!, $0.to.path.replacingOccurrences(of: root.path + "/", with: "")) })
+  let artifactFolders: [NotebauerArtifact: URL] = [.habits: habits, .todos: root.appendingPathComponent("Artifacts/To-Dos"), .debates: root.appendingPathComponent("Artifacts/Debates")]
+  let plan = NotebauerVault.migrationPlan(root: root, artifactFolders: artifactFolders)
+  let moves = Dictionary(uniqueKeysWithValues: plan.steps.map { (NotebauerVault.relativePath(of: $0.from, in: root)!, $0.to.path.replacingOccurrences(of: root.path + "/", with: "")) })
   precondition(moves["1 Writing System.md"] == "Zettel/1-Eco's Writing System.md", "\(moves)")
   precondition(moves["3a The metaphor.md"] == "Zettel/3a-The metaphor of computer-brain.md", "\(moves)")
   precondition(moves["Habit/5 Odyssey.md"] == "Zettel/5-The Odyssey Plan.md", "\(moves)")
@@ -65,47 +65,47 @@ import Foundation
   precondition(moves["Debate/Weekly Habits - 11:13.md"] == "Artifacts/Habits/Weekly habits.md", "\(moves)")
   precondition(Set(plan.foldersToRemove.map(\.lastPathComponent)) == ["Habit", "Debate"], "Emptied folders are removed")
 
-  try! KasterVault.applyMigration(plan, root: root, changes: VaultChanges(journalFolder: root.deletingLastPathComponent().appendingPathComponent("journal-\(UUID().uuidString)")))
+  try! NotebauerVault.applyMigration(plan, root: root, changes: VaultChanges(journalFolder: root.deletingLastPathComponent().appendingPathComponent("journal-\(UUID().uuidString)")))
   let eco = try! String(contentsOf: root.appendingPathComponent("Zettel/1-Eco's Writing System.md"), encoding: .utf8)
   precondition(eco.contains("[[3a-The metaphor of computer-brain]]"), "Links follow moved cards: \(eco)")
   let metaphor = try! String(contentsOf: root.appendingPathComponent("Zettel/3a-The metaphor of computer-brain.md"), encoding: .utf8)
   precondition(metaphor.contains("[[1-Eco's Writing System]]"), metaphor)
   precondition(!fm.fileExists(atPath: root.appendingPathComponent("Habit").path) && !fm.fileExists(atPath: root.appendingPathComponent("Debate").path))
-  precondition(KasterVault.migrationPlan(root: root, artifactFolders: artifactFolders).steps.isEmpty, "Migration is idempotent")
+  precondition(NotebauerVault.migrationPlan(root: root, artifactFolders: artifactFolders).steps.isEmpty, "Migration is idempotent")
   // Frontmatter fields
   let plain = "# Title\n\nBody."
-  let withUID = KasterFrontmatter.ensuringUID(in: plain)
+  let withUID = NotebauerFrontmatter.ensuringUID(in: plain)
   precondition(withUID.hasPrefix("---\nuid: ") && withUID.hasSuffix("---\n# Title\n\nBody."), withUID)
-  precondition(KasterFrontmatter.ensuringUID(in: withUID) == withUID, "uid is permanent")
+  precondition(NotebauerFrontmatter.ensuringUID(in: withUID) == withUID, "uid is permanent")
   let zettel = "---\ncard_id: \"21/3a\"\n---\n# T\n"
-  let ordered = KasterFrontmatter.setting("order", to: "30", in: zettel)!
-  precondition(ordered == "---\ncard_id: \"21/3a\"\norder: 30\n---\n# T\n" && KasterFrontmatter.order(in: ordered) == 30)
+  let ordered = NotebauerFrontmatter.setting("order", to: "30", in: zettel)!
+  precondition(ordered == "---\ncard_id: \"21/3a\"\norder: 30\n---\n# T\n" && NotebauerFrontmatter.order(in: ordered) == 30)
   precondition(CardMetadata.parse(ordered).id == "21/3a", "Other fields are untouched")
-  precondition(KasterFrontmatter.setting("order", to: nil, in: ordered) == zettel, "Removing a field restores the original")
-  precondition(KasterFrontmatter.setting("order", to: "1", in: "---\nunterminated: yes\n# T") == nil, "Unterminated frontmatter is never edited")
-  let crlf = KasterFrontmatter.setting("uid", to: "abc", in: "---\r\ncard_id: 1\r\n---\r\n# T")!
+  precondition(NotebauerFrontmatter.setting("order", to: nil, in: ordered) == zettel, "Removing a field restores the original")
+  precondition(NotebauerFrontmatter.setting("order", to: "1", in: "---\nunterminated: yes\n# T") == nil, "Unterminated frontmatter is never edited")
+  let crlf = NotebauerFrontmatter.setting("uid", to: "abc", in: "---\r\ncard_id: 1\r\n---\r\n# T")!
   precondition(crlf == "---\r\ncard_id: 1\r\nuid: abc\r\n---\r\n# T", "CRLF files keep CRLF")
   print("Vault: Luhmann IDs, filenames, links, sources, mode inference, migration passed")
 
   // Retitling (sidebar Rename) and titles taken from filenames (Quick cards, Promote)
-  let vault = URL(fileURLWithPath: "/tmp/kaster-vault")
+  let vault = URL(fileURLWithPath: "/tmp/notebauer-vault")
   let zettelFile = vault.appendingPathComponent("Zettel/21-3a7-Old idea.md")
-  precondition(KasterVault.retitledFilename(for: zettelFile, root: vault, text: "---\ncard_id: \"21/3a7\"\n---\n# Old idea\n", title: "New: idea / here") == "21-3a7-New idea here.md", "Zettel keeps its ID scheme")
-  precondition(KasterVault.retitledFilename(for: vault.appendingPathComponent("Quick/Old.md"), root: vault, text: "body", title: "Fresh") == "Fresh.md")
-  precondition(KasterVault.retitledFilename(for: vault.appendingPathComponent("Notes/202611131437 Old.md"), root: vault, text: "", title: "New") == "202611131437 New.md", "Timestamp IDs stay")
-  precondition(KasterVault.retitledFilename(for: vault.appendingPathComponent("Debates/AFF-1-OB-2 Old.md"), root: vault, text: "", title: "New") == "AFF-1-OB-2 New.md", "Debate IDs stay")
-  precondition(KasterVault.retitledFilename(for: zettelFile, root: vault, text: "", title: "  ") == nil, "Empty titles are refused")
-  precondition(KasterVault.displayTitle(for: vault.appendingPathComponent("Quick/A Pocket of Infinity.md"), text: "---\nuid: x\n---\n*Three equations.*") == "*Three equations.*", "Plain first lines supply titles")
-  precondition(KasterVault.displayTitle(for: zettelFile, text: "---\ncard_id: \"21/3a7\"\n---\nno heading") == "no heading", "An authored first line overrides the filename")
-  precondition(KasterVault.displayTitle(for: zettelFile, text: "# Heading wins\n") == "Heading wins")
+  precondition(NotebauerVault.retitledFilename(for: zettelFile, root: vault, text: "---\ncard_id: \"21/3a7\"\n---\n# Old idea\n", title: "New: idea / here") == "21-3a7-New idea here.md", "Zettel keeps its ID scheme")
+  precondition(NotebauerVault.retitledFilename(for: vault.appendingPathComponent("Quick/Old.md"), root: vault, text: "body", title: "Fresh") == "Fresh.md")
+  precondition(NotebauerVault.retitledFilename(for: vault.appendingPathComponent("Notes/202611131437 Old.md"), root: vault, text: "", title: "New") == "202611131437 New.md", "Timestamp IDs stay")
+  precondition(NotebauerVault.retitledFilename(for: vault.appendingPathComponent("Debates/AFF-1-OB-2 Old.md"), root: vault, text: "", title: "New") == "AFF-1-OB-2 New.md", "Debate IDs stay")
+  precondition(NotebauerVault.retitledFilename(for: zettelFile, root: vault, text: "", title: "  ") == nil, "Empty titles are refused")
+  precondition(NotebauerVault.displayTitle(for: vault.appendingPathComponent("Quick/A Pocket of Infinity.md"), text: "---\nuid: x\n---\n*Three equations.*") == "*Three equations.*", "Plain first lines supply titles")
+  precondition(NotebauerVault.displayTitle(for: zettelFile, text: "---\ncard_id: \"21/3a7\"\n---\nno heading") == "no heading", "An authored first line overrides the filename")
+  precondition(NotebauerVault.displayTitle(for: zettelFile, text: "# Heading wins\n") == "Heading wins")
   let retitled = NoteEditing.setTitle("Fresh", in: "---\nuid: x\n---\n*Body*")
   precondition(retitled == "---\nuid: x\n---\n# Fresh\n\n*Body*", "A heading is added after the frontmatter: \(retitled)")
-  precondition(KasterVault.rewriteLinks(in: "See [[Old]] and [[Old|my label]] and [[Old#Part]].", from: ["Old"], to: "New") == "See [[New]] and [[New|my label]] and [[New#Part]].", "Labelled links keep their label")
+  precondition(NotebauerVault.rewriteLinks(in: "See [[Old]] and [[Old|my label]] and [[Old#Part]].", from: ["Old"], to: "New") == "See [[New]] and [[New|my label]] and [[New#Part]].", "Labelled links keep their label")
   // The one-pass header reader agrees with the single-field reader.
   for sample in ["---\nuid: a1\norder: 30\ncard_id: \"21/3a\"\nzotero-cite: \"Lim, *T*\"\n---\n# T\n", "\u{feff}---\r\nuid: b\r\n---\r\nBody", "---\nuid: x\n# unterminated", "# No header\nuid: no", "---\n  nested: 1\nkey:\n---\n"] {
-    let fields = KasterFrontmatter.fields(in: sample)
+    let fields = NotebauerFrontmatter.fields(in: sample)
     for key in ["uid", "order", "card_id", "zotero-cite", "nested", "key"] {
-      precondition(fields[key] == KasterFrontmatter.value(key, in: sample), "fields[\(key)] = \(String(describing: fields[key])) vs \(String(describing: KasterFrontmatter.value(key, in: sample))) in \(sample.debugDescription)")
+      precondition(fields[key] == NotebauerFrontmatter.value(key, in: sample), "fields[\(key)] = \(String(describing: fields[key])) vs \(String(describing: NotebauerFrontmatter.value(key, in: sample))) in \(sample.debugDescription)")
     }
   }
   print("Vault: retitling, filename titles and labelled links passed")
@@ -115,7 +115,7 @@ import Foundation
   precondition(CardifyNote.shortestLink(for: "Zettel/1-1-Atomic notes", among: paths) == "1-1-Atomic notes")
   precondition(CardifyNote.shortestLink(for: "Research/Canon", among: paths) == "Research/Canon", "Shared names keep their folder")
   precondition(CardifyNote(path: "Quick/Idea").wikiLink(among: paths) == "[[Idea]]")
-  precondition(KasterTypesetter.rewriteWikiLinks("See [[Zettel/1-1-Atomic notes]], [[Research/Canon#Part]] and [[Zettel/Canon|the other]].", links: false) == "See 1-1-Atomic notes, Canon#Part and the other.", "Printed links show names, not folders")
+  precondition(NotebauerTypesetter.rewriteWikiLinks("See [[Zettel/1-1-Atomic notes]], [[Research/Canon#Part]] and [[Zettel/Canon|the other]].", links: false) == "See 1-1-Atomic notes, Canon#Part and the other.", "Printed links show names, not folders")
 
   // Tags: sidebar list, ⌘-click narrowing (all tags), and #tag search.
   func libraryCard(_ path: String, _ text: String) -> LibraryCard {

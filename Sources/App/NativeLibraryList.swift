@@ -273,7 +273,7 @@ struct NativeLibraryList: NSViewRepresentable {
 final class LibraryRowView: HoverRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none else { return }
-        KasterAccent.ns.withAlphaComponent(isEmphasized ? 0.24 : 0.18).setFill()
+        NotebauerAccent.ns.withAlphaComponent(isEmphasized ? 0.24 : 0.18).setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 1), xRadius: 7, yRadius: 7).fill()
     }
     override func drawBackground(in dirtyRect: NSRect) {

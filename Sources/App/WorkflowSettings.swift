@@ -5,14 +5,14 @@ struct WorkflowSettings: View {
     @Environment(\.dismiss) private var dismiss
     /// Saves open edits before a restore; false stops it.
     var onBeforeRestore: () -> Bool = { true }
-    /// Sorts the vault's cards into Kaster's folders (once, when moving an existing vault in).
+    /// Sorts the vault's cards into Notebauer's folders (once, when moving an existing vault in).
     var onOrganize: (() -> Void)? = nil
     /// Reloads the library and open card after a restore.
     var onRestored: () -> Void = {}
     @AppStorage(QuickCaptureHotKey.key) private var captureHotKey = QuickCaptureHotKey.controlOptionSpace.rawValue
     @State private var snapshots: [VaultSnapshots.Snapshot] = []
     @State private var snapshotMessage = ""
-    @AppStorage(KasterMode.newCardTypeKey) private var newCardType = ""
+    @AppStorage(NotebauerMode.newCardTypeKey) private var newCardType = ""
     @AppStorage("dotGrid") private var dotGrid = false
     @AppStorage(BoardImages.delayKey) private var boardRefreshDelay = 0.0
     @AppStorage(TextFlow.justifyKey) private var justify = true
@@ -34,7 +34,7 @@ struct WorkflowSettings: View {
     @AppStorage("notesFolder") private var notesFolder = ""
     @AppStorage("saveFolder") private var saveFolder = ""
 
-    private func artifactBinding(_ artifact: KasterArtifact) -> Binding<String> {
+    private func artifactBinding(_ artifact: NotebauerArtifact) -> Binding<String> {
         switch artifact {
         case .habits: return $habitsFolder
         case .todos: return $todosFolder
@@ -88,7 +88,7 @@ struct WorkflowSettings: View {
                 Picker("Shortcut from any app", selection: $captureHotKey) {
                     ForEach(QuickCaptureHotKey.allCases) { Text($0.label.capitalized == "No Shortcut" ? "Off" : $0.label).tag($0.rawValue) }
                 }
-                Text("Opens a small panel over whatever you're doing: type a title and a thought, press Return, and it's saved as a Quick card. Works while Kaster is running; the Kaster icon in the menu bar does the same.")
+                Text("Opens a small panel over whatever you're doing: type a title and a thought, press Return, and it's saved as a Quick card. Works while Notebauer is running; the Notebauer icon in the menu bar does the same.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Section("Zotero") {
@@ -121,11 +121,11 @@ struct WorkflowSettings: View {
             Section("Typesetting") {
                 Picker("Engine", selection: $typesetEngine) {
                     ForEach(TypesetEngine.allCases) { engine in
-                        Text(engine.title + (KasterTypesetter.isAvailable(engine) ? "" : " — not installed")).tag(engine.rawValue)
+                        Text(engine.title + (NotebauerTypesetter.isAvailable(engine) ? "" : " — not installed")).tag(engine.rawValue)
                     }
                 }
                 Text(TypesetEngine.stored(typesetEngine) == .typst
-                     ? "Previews and printed cards are typeset by Typst, built into Kaster. Write tables with | pipes | and math as $x^2$ or $$…$$."
+                     ? "Previews and printed cards are typeset by Typst, built into Notebauer. Write tables with | pipes | and math as $x^2$ or $$…$$."
                      : "Uses your installed Pandoc and XeLaTeX (MacTeX). Slower to preview; same Markdown and $math$ syntax.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -138,7 +138,7 @@ struct WorkflowSettings: View {
             Section("Card types") {
                 Picker("New card type (⌘N)", selection: $newCardType) {
                     Text("Last used").tag("")
-                    ForEach(KasterMode.creatable) { mode in Text(mode.title).tag(mode.rawValue) }
+                    ForEach(NotebauerMode.creatable) { mode in Text(mode.title).tag(mode.rawValue) }
                 }
             }
             Section {
@@ -188,15 +188,15 @@ struct WorkflowSettings: View {
         Form {
             Section {
                 folderRow("Vault folder", systemImage: "books.vertical", path: $notesFolder,
-                          empty: "Not set — ~/Documents/Kaster is used",
+                          empty: "Not set — ~/Documents/Notebauer is used",
                           help: "Your slip box: every card, manuscript, board and PDF lives here. PDFs and Save As start here too.", clearable: false)
                 if let onOrganize {
-                    Button("Organize into Kaster Folders…", action: onOrganize)
+                    Button("Organize into Notebauer Folders…", action: onOrganize)
                         .help("Sort the vault's cards into Research, Zettel and Quick (once, when bringing in an existing vault)")
                 }
             } header: { Text("Vault") }
             Section {
-                ForEach(KasterArtifact.allCases) { artifact in
+                ForEach(NotebauerArtifact.allCases) { artifact in
                     folderRow(artifact.title, systemImage: artifact.systemImage, path: artifactBinding(artifact),
                               empty: "Asked the first time you make one",
                               help: "Where \(artifact.title) files are kept.", clearable: true)
@@ -204,7 +204,7 @@ struct WorkflowSettings: View {
             } header: { Text("Workspaces") }
             Section {
                 if snapshots.isEmpty {
-                    Text("No snapshots yet. The first is taken a few seconds after Kaster opens, then once a day.")
+                    Text("No snapshots yet. The first is taken a few seconds after Notebauer opens, then once a day.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(snapshots) { snapshot in
@@ -223,7 +223,7 @@ struct WorkflowSettings: View {
                     Text(snapshotMessage).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             } header: { Text("Snapshots") } footer: {
-                Text("Once a day Kaster saves a compressed copy of the whole vault and keeps the last 30 days. Restore sets your current vault aside next to it first, so nothing is overwritten.")
+                Text("Once a day Notebauer saves a compressed copy of the whole vault and keeps the last 30 days. Restore sets your current vault aside next to it first, so nothing is overwritten.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -231,7 +231,7 @@ struct WorkflowSettings: View {
         .onAppear(perform: reloadSnapshots)
     }
 
-    private var vaultSnapshots: VaultSnapshots? { KasterAppDelegate.vaultRoot.map { VaultSnapshots(root: $0) } }
+    private var vaultSnapshots: VaultSnapshots? { NotebauerAppDelegate.vaultRoot.map { VaultSnapshots(root: $0) } }
     private func reloadSnapshots() { snapshots = vaultSnapshots?.list() ?? [] }
 
     private func takeSnapshotNow() {

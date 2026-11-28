@@ -1,9 +1,9 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
-// Permanent uids stay unique: copies made outside Kaster get their own; the original keeps its.
+// Permanent uids stay unique: copies made outside Notebauer get their own; the original keeps its.
 let manager = FileManager.default
-let root = manager.temporaryDirectory.appendingPathComponent("kaster-uids-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+let root = manager.temporaryDirectory.appendingPathComponent("notebauer-uids-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
 try! manager.createDirectory(at: root.appendingPathComponent("Zettel"), withIntermediateDirectories: true)
 defer { try? manager.removeItem(at: root) }
 func write(_ name: String, _ text: String) { try! Data(text.utf8).write(to: root.appendingPathComponent(name)) }
@@ -24,7 +24,7 @@ let fixes = UIDRepair.fixes(index: index, created: created, modified: [:])
 precondition(fixes.map(\.title) == ["Canon copy", "Canon copy 2"] && fixes.allSatisfy { $0.keeper == "Canon" }, "\(fixes.map(\.title))")
 precondition(Set(fixes.map(\.newUID)).count == 2 && !fixes.contains { ["canon234", "other567"].contains($0.newUID) })
 for fix in fixes {
-    precondition(KasterFrontmatter.value("uid", in: fix.newText) == fix.newUID && fix.newText.contains("# \(fix.title)\n"))
+    precondition(NotebauerFrontmatter.value("uid", in: fix.newText) == fix.newUID && fix.newText.contains("# \(fix.title)\n"))
     precondition(fix.original == (try! String(contentsOf: fix.url, encoding: .utf8)))
 }
 precondition(UIDRepair.message(Array(fixes.prefix(1))) == "“Canon copy” had the same permanent ID as “Canon”; it now has its own.")
@@ -32,7 +32,7 @@ precondition(UIDRepair.message(fixes).hasPrefix("2 copied cards"))
 
 // Applied as one guarded change, the vault has no duplicate uids left.
 let engine = VaultChanges(journalFolder: root.deletingLastPathComponent().appendingPathComponent("journal-\(UUID().uuidString)"))
-try! engine.apply(KasterVault.change("Give copied cards their own permanent ID", writes: fixes.map { CardWrite(url: $0.url, text: $0.newText, original: $0.original) }, moves: []))
+try! engine.apply(NotebauerVault.change("Give copied cards their own permanent ID", writes: fixes.map { CardWrite(url: $0.url, text: $0.newText, original: $0.original) }, moves: []))
 let repaired = LibraryIndex(snapshot: LibrarySnapshot.load(folder: root)!, root: root)
 precondition(repaired.duplicateUIDs.isEmpty && UIDRepair.fixes(index: repaired, created: [:], modified: [:]).isEmpty)
 
@@ -40,7 +40,7 @@ precondition(repaired.duplicateUIDs.isEmpty && UIDRepair.fixes(index: repaired, 
 write("Zettel/Late.md", "---\nuid: other567\n---\n# Late\n")
 let late = UIDRepair.fixes(index: LibraryIndex(snapshot: LibrarySnapshot.load(folder: root)!, root: root), created: ["Zettel/Other": now.addingTimeInterval(-500), "Zettel/Late": now], modified: [:])
 write("Zettel/Late.md", "---\nuid: other567\n---\n# Late, edited in Obsidian\n")
-precondition((try? engine.apply(KasterVault.change("Fix", writes: late.map { CardWrite(url: $0.url, text: $0.newText, original: $0.original) }, moves: []))) == nil)
+precondition((try? engine.apply(NotebauerVault.change("Fix", writes: late.map { CardWrite(url: $0.url, text: $0.newText, original: $0.original) }, moves: []))) == nil)
 precondition((try! String(contentsOf: root.appendingPathComponent("Zettel/Late.md"), encoding: .utf8)).contains("edited in Obsidian"), "An outside edit is never overwritten")
 // Copy-like names lose even when the copy keeps the original's dates (Finder can).
 precondition(UIDRepair.looksLikeCopy(URL(fileURLWithPath: "/v/Canon copy.md")) && UIDRepair.looksLikeCopy(URL(fileURLWithPath: "/v/Copy of Canon.md"))

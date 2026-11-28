@@ -1,6 +1,6 @@
 import Foundation
 
-/// Everything Kaster asks the running Zotero (its local API at 127.0.0.1:23119): libraries,
+/// Everything Notebauer asks the running Zotero (its local API at 127.0.0.1:23119): libraries,
 /// collections, searches, an item's PDF, and formatted bibliography entries. Read-only.
 struct ZoteroService {
     /// Sends a request (replaceable in tests).

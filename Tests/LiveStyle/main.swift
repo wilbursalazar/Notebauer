@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 
 // Live editor: footnote markers become small raised numbers and link addresses hide,
@@ -11,7 +11,7 @@ view.textContainer?.containerSize = NSSize(width: 450, height: 2000)
 let text = "# Canon\n\nThe canon closed early.[^1] More.\n\n[^1]: [Lim, *Title*](zotero://select/library/items/K), [42](zotero://open-pdf/library/items/P?page=42).\nEnd"
 view.string = text
 view.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))   // cursor on the last line
-view.applyKasterStyle(live: true)
+view.applyNotebauerStyle(live: true)
 let ns = text as NSString
 func font(_ needle: String, offset: Int = 0) -> NSFont {
     let at = ns.range(of: needle).location + offset
@@ -35,7 +35,7 @@ let reference = "[[Original]]"
 view.string = reference + "\n\nAnother paragraph"
 view.titleTable = .init(generation: 1, table: [:], titles: ["name:original": "A substantially longer new title"])
 view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0))
-view.applyKasterStyle(live: true)
+view.applyNotebauerStyle(live: true)
 let storage = view.textStorage!
 precondition((storage.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat ?? 0) > 40)
 precondition(storage.attribute(.foregroundColor, at: 1, effectiveRange: nil) as? NSColor == .clear)

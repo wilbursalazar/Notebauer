@@ -1,4 +1,4 @@
-# Builds Kaster and runs every test on each push and pull request.
+# Builds Notebauer and runs every test on each push and pull request.
 name: CI
 on:
   push:

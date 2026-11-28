@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     if !condition() { fputs("FAIL: \(message)\n", stderr); exit(1) }
@@ -16,11 +16,11 @@ check(obsidian.idMode == .titleOnly && obsidian.template == nil, "Obsidian start
 check(WorkflowPreference.allCases.count == 4, "all choices are available")
 print("Workflow defaults and existing-install fallback passed")
 
-for mode in KasterMode.creatable {
-    for previous in KasterMode.creatable {
-        check(KasterMode.newCardType(preference: mode.rawValue, lastUsed: previous.rawValue) == mode, "Explicit new card type wins")
+for mode in NotebauerMode.creatable {
+    for previous in NotebauerMode.creatable {
+        check(NotebauerMode.newCardType(preference: mode.rawValue, lastUsed: previous.rawValue) == mode, "Explicit new card type wins")
     }
-    check(KasterMode.newCardType(preference: "", lastUsed: mode.rawValue) == mode, "Last used preserves the previous type")
+    check(NotebauerMode.newCardType(preference: "", lastUsed: mode.rawValue) == mode, "Last used preserves the previous type")
 }
-check(KasterMode.newCardType(preference: "unrecognized", lastUsed: "research") == .research, "Unknown preferences use last used")
-check(KasterMode.newCardType(preference: "", lastUsed: "bibliography") == .zettel, "Legacy types do not create new bibliography cards")
+check(NotebauerMode.newCardType(preference: "unrecognized", lastUsed: "research") == .research, "Unknown preferences use last used")
+check(NotebauerMode.newCardType(preference: "", lastUsed: "bibliography") == .zettel, "Legacy types do not create new bibliography cards")

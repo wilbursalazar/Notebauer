@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 
 let app = NSApplication.shared
@@ -30,7 +30,7 @@ precondition(LinkCompletionTextView.frontmatterRange(in: "---\n# A real heading\
 let titledBody = "An idea with a 📝"
 set(titledBody)
 let bodyCaret = view.selectedRange()
-let namedBody = KasterFrontmatter.setting("kaster_filename", to: "automatic", in: titledBody)!
+let namedBody = NotebauerFrontmatter.setting("kaster_filename", to: "automatic", in: titledBody)!
 view.replaceEditorText(namedBody)
 precondition(LinkCompletionTextView.frontmatterInfo(in: namedBody)?.isCardify == true)
 precondition(view.selectedRange().location == (namedBody as NSString).length && bodyCaret.location == (titledBody as NSString).length)
