@@ -3,48 +3,6 @@ import AppKit
 import PDFKit
 import CoreText
 
-struct ResearchClip: Identifiable {
-    let id = UUID()
-    var header: String = ""
-    var note: String = ""
-    var source: String = ""
-    static func from(_ url: URL) -> ResearchClip? {
-        guard url.scheme == "cardifyresearch", url.host == "clip", let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        let items = components.queryItems ?? []
-        func field(_ name: String) -> String { items.first { $0.name == name }?.value ?? "" }
-        let source = field("source")
-        guard let pageURL = URL(string: source), ["http", "https"].contains(pageURL.scheme?.lowercased() ?? ""), pageURL.host != nil else { return nil }
-        return ResearchClip(header: field("title"), note: field("text"), source: source)
-    }
-    var markdown: String {
-        let title = header.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        return "# " + (title.isEmpty ? "Research note" : title) + "\n\n" + note + "\n\nSource: " + source + "\n"
-    }
-}
-struct ResearchEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var clip: ResearchClip
-    let onUse: (String, Bool) -> Bool
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Research card").font(.title2.bold())
-            TextField("Header", text: $clip.header)
-            Text("Note").fontWeight(.medium)
-            TextEditor(text: $clip.note).font(.system(size: 13)).border(Color.secondary.opacity(0.3)).frame(minHeight: 160)
-            TextField("Source URL or citation", text: $clip.source)
-            Text("Review the clip before adding it. Replacing the draft discards its current unsaved text.").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Append to Draft") { if onUse(clip.markdown, true) { dismiss() } }
-                Button("Replace Draft") { if onUse(clip.markdown, false) { dismiss() } }.buttonStyle(.borderedProminent).modifier(CharcoalPrimaryTint())
-            }
-        }.padding(22).frame(width: 560, height: 390)
-    }
-}
-
 private struct EditorHeaderHeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
@@ -287,6 +245,7 @@ struct ContentView: View {
                         onOpenFolderBoard: openFolderBoard, onOpenBoards: { openBoards($0) }, onOpenRegister: { showRegister = true }, onOpenBibliography: { showBibliography = true },
                         onAddToRegister: { url in addToIndex(url) }, onOpenPDF: { openVaultReader($0) }, onLinkPDF: { linkReadableInCard($0) }, onRenamePDF: { renameReadable($0) }, onAddPDF: { chooseReadablesToAdd() }, onFolderChange: { sidebarFolder = $0 },
                         onRenameManuscript: renameManuscript, onTrashManuscriptItem: trashManuscriptItem,
+                        onConvertToManuscripts: { convertToManuscripts($0) },
                         showLibrary: showLibraryPane, showList: showNotesSidebar,
                     onTag: { urls, theme in setTheme(theme, on: urls) },
                     onSetColor: { urls, label in setColor(label, on: urls) })
@@ -315,7 +274,7 @@ struct ContentView: View {
                 Menu {
                     Button("New Linked Idea from Current…") { ideaFromCurrent() }.disabled(cardMode != "markdown")
                     Button("Insert or Edit Diagram…", action: editDiagram).disabled(cardMode != "markdown" || activeLinkedTab != nil)
-                    Button("Research Clipper…") { research = ResearchClip() }
+                    Button("Clip a Web Page…") { research = ResearchClip() }
                     Divider()
                     Button("Mark as Index Card") { markIndexCard() }.disabled(cardMode != "markdown")
                     Button("Add This Card to Index…") { if let url = fileURL { addToIndex(url) } }.disabled(fileURL == nil || cardMode != "markdown")
@@ -632,7 +591,7 @@ struct ContentView: View {
             }
         }
         .sheet(item: $research) { clip in
-            ResearchEditor(clip: clip) { content, append in
+            ResearchEditor(clip: clip, vault: vaultRoot) { content, append in
                 useResearch(content, append: append)
             }
         }

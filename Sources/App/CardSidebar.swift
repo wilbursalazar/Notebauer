@@ -98,6 +98,8 @@ struct CardSidebar: View {
     /// Renames a manuscript's file; moves a manuscript or one of Exposition's folders to the Trash.
     var onRenameManuscript: ((URL) -> Void)? = nil
     var onTrashManuscriptItem: ((URL) -> Void)? = nil
+    /// Turns cards (or a folder of them) into Exposition manuscripts.
+    var onConvertToManuscripts: (([URL]) -> Void)? = nil
     /// The list shown first (tests and snapshots).
     var initialSelection: SidebarSelection? = nil
     var showLibrary = true
@@ -462,6 +464,9 @@ struct CardSidebar: View {
                 .item("Rename Folder…", "pencil") { onRenameFolder(path) },
                 .submenu("Make Stack on Board", "square.stack.3d.up", folderStackTargets(path)),
                 .item("Show in Finder", "folder") { if let url = folderURL(path) { NSWorkspace.shared.activateFileViewerSelecting([url]) } },
+                .item("Convert Folder to Exposition", "doc.text", enabled: onConvertToManuscripts != nil) {
+                    if let url = folderURL(path) { onConvertToManuscripts?([url]) }
+                },
                 .separator,
             ]
         }
@@ -1056,6 +1061,10 @@ struct CardSidebar: View {
             entries.append(.submenu("Move \(selectedPaths.count) Cards to", "folder", groupMoves))
         } else {
             entries.append(.item("Move to New Folder…", "folder.badge.plus") { moveToNewFolder([card]) })
+        }
+        if let onConvertToManuscripts {
+            let title = targets.count > 1 ? "Convert \(targets.count) Cards to Exposition" : "Convert to Exposition"
+            entries.append(.item(title, "doc.text") { onConvertToManuscripts(targets.map(\.url)); selectedPaths = [] })
         }
         if let onSetColor {
             let now = CardLabel.of(card.content)
