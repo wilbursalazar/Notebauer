@@ -72,9 +72,7 @@ struct PadColumns: View {
         } content: {
             switch place {
             case .exposition:
-                PadManuscriptList(manuscript: workspace.manuscript, open: { file in
-                    _ = workspace.manuscript.open(file)
-                }, new: { workspace.manuscript.newManuscript() })
+                PadExpositionBrowser(workspace: workspace, library: library, manuscript: workspace.manuscript)
             case .boards:
                 ContentUnavailableView("Boards", systemImage: "rectangle.3.group", description: Text("Coming in the boards stage."))
             case .pdfs:
@@ -132,7 +130,7 @@ struct PadColumns: View {
 
     @ViewBuilder private var detail: some View {
         if place == .exposition {
-            PadExpositionEditor(manuscript: workspace.manuscript, theme: theme)
+            PadManuscriptView(workspace: workspace, manuscript: workspace.manuscript, library: library, stacks: workspace.stacks, theme: theme)
         } else if workspace.reader != nil || workspace.main != nil {
             // The card, with the Reader (or a second card) beside it. The Reader keeps one place
             // in this layout so switching to the Reading workspace never rebuilds it.
@@ -175,7 +173,7 @@ struct PadColumns: View {
 
     private func newCard() {
         if case .folder(let path) = place { workspace.newCard(inFolder: path) }
-        else if place == .exposition { workspace.manuscript.newManuscript() }
+        else if place == .exposition { workspace.newManuscript(in: workspace.expositionPlace) }
         else { workspace.newCard(workspace.preferredNewCardType) }
     }
 

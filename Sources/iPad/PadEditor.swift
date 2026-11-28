@@ -208,6 +208,15 @@ struct PadLinkInsert: Equatable {
 /// Mac's keys (⌘B, ⌘I, ⌘U, ⇧⌘X, ⇧⌘H, ⌥⌘C, ⌘1–3, ⌥⌘0, ⌘K) and Tab / ⇧Tab to nest list items.
 final class PadTextView: UITextView {
     weak var coordinator: PadMarkdownEditor.Coordinator?
+    /// A centred column of this width (Exposition), else the usual margins.
+    var columnWidth: CGFloat? { didSet { if columnWidth != oldValue { setNeedsLayout() } } }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side = columnWidth.map { max(20, (bounds.width - $0) / 2) } ?? 20
+        if abs(textContainerInset.left - side) > 0.5 {
+            textContainerInset = UIEdgeInsets(top: textContainerInset.top, left: side, bottom: textContainerInset.bottom, right: side)
+        }
+    }
     override func toggleBoldface(_ sender: Any?) { coordinator?.format(.bold) }
     override func toggleItalics(_ sender: Any?) { coordinator?.format(.italic) }
     override func toggleUnderline(_ sender: Any?) { coordinator?.format(.underline) }
@@ -282,6 +291,12 @@ struct PadMarkdownEditor: UIViewRepresentable {
     var showsFormatBar = true
     /// Lets the screen around the editor reach it (the selection, inserting text).
     var handle: PadEditorHandle? = nil
+    /// Where the cursor is, as it moves (Exposition's outline follows it).
+    var onSelectionChange: ((Int) -> Void)? = nil
+    /// "Make Card from Selection" in the text menu (Exposition).
+    var onMakeCard: ((NSRange) -> Void)? = nil
+    /// The writing column's width (Exposition's line length); nil fills the space.
+    var columnWidth: CGFloat? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -297,6 +312,7 @@ struct PadMarkdownEditor: UIViewRepresentable {
         view.keyboardDismissMode = .interactive
         view.textContainerInset = UIEdgeInsets(top: 24, left: 20, bottom: 160, right: 20)
         view.text = text
+        view.columnWidth = columnWidth
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
         tap.delegate = context.coordinator
         view.addGestureRecognizer(tap)
@@ -311,6 +327,7 @@ struct PadMarkdownEditor: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         handle?.coordinator = coordinator
+        view.columnWidth = columnWidth
         if view.markedTextRange == nil, view.text != text {
             // The text changed from outside (a menu, a reload): keep the cursor where it was.
             let selection = view.selectedRange
@@ -434,6 +451,10 @@ struct PadMarkdownEditor: UIViewRepresentable {
                 restyle([before, now].filter { $0.location != NSNotFound })
             }
             updateCompletion()
+            if let report = parent.onSelectionChange {
+                let location = textView.selectedRange.location
+                DispatchQueue.main.async { report(location) }
+            }
         }
 
         // MARK: Edits
@@ -537,7 +558,11 @@ struct PadMarkdownEditor: UIViewRepresentable {
                 UIAction(title: "Link to Card", image: UIImage(systemName: "link")) { [weak self] _ in self?.wrapLink() },
                 item("Web Link", "globe", .webLink), item("Footnote", "textformat.superscript", .footnote),
             ])
-            return UIMenu(children: suggestedActions + [formatMenu])
+            var extra: [UIMenuElement] = [formatMenu]
+            if let makeCard = parent.onMakeCard, range.length > 0 {
+                extra.insert(UIAction(title: "Make Card from Selection", image: UIImage(systemName: "rectangle.stack.badge.plus")) { _ in makeCard(range) }, at: 0)
+            }
+            return UIMenu(children: suggestedActions + extra)
         }
 
         func wrapLink() {
@@ -728,6 +753,24 @@ final class PadEditorHandle {
     }
     func format(_ format: MarkdownFormat) { coordinator?.format(format) }
     func focus() { coordinator?.view?.becomeFirstResponder() }
+    /// Puts the cursor at `range` and scrolls so that line sits near the top.
+    func reveal(_ range: NSRange) {
+        guard let view = coordinator?.view else { return }
+        let length = (view.text as NSString).length
+        let target = NSRange(location: min(range.location, length), length: 0)
+        view.selectedRange = target
+        let glyphs = view.layoutManager.glyphRange(forCharacterRange: NSRange(location: target.location, length: 0), actualCharacterRange: nil)
+        view.layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(length, NSMaxRange(range) + 1)))
+        let rect = view.layoutManager.boundingRect(forGlyphRange: glyphs, in: view.textContainer)
+        let maxY = max(0, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+        let y = min(maxY, max(-view.adjustedContentInset.top, rect.minY + view.textContainerInset.top - 60))
+        view.setContentOffset(CGPoint(x: 0, y: y), animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+    /// Replaces the whole text as one undoable edit (moving a section).
+    func replaceAll(with text: String) {
+        guard let coordinator, let view = coordinator.view else { return }
+        coordinator.replace(NSRange(location: 0, length: (view.text as NSString).length), with: text)
+    }
 }
 
 /// Text to insert at the cursor, once (a new id each time).

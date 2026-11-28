@@ -28,8 +28,12 @@ final class PadWorkspace: ObservableObject {
     @Published var boardSelection: UUID?
     /// What the sidebar shows.
     @Published var place: PadPlace? = .all
+    /// Where Exposition's browser is: "" = its top, "My Book/Part One" inside.
+    @Published var expositionPlace = ""
+    /// Each manuscript section's research stack.
+    let stacks = ExpositionStacks()
     /// Bumped when favourites, recents or the last print change, so lists redraw.
-    @Published private(set) var listVersion = 0
+    @Published var listVersion = 0
     private(set) var root: URL?
 
     var changes: VaultChanges { VaultChanges(journalFolder: VaultChanges.defaultJournal) }
