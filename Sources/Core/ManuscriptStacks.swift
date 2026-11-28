@@ -23,7 +23,7 @@ enum ManuscriptOutline {
         guard text.contains("#") else { return [] }
         let blanked = CardSyntax.blankingCode(text)
         let ns = blanked as NSString
-        let start = KasterFrontmatter.range(in: text).map(NSMaxRange) ?? 0
+        let start = NotebauerFrontmatter.range(in: text).map(NSMaxRange) ?? 0
         var seen: [String: Int] = [:]
         var result: [ManuscriptSection] = []
         heading.enumerateMatches(in: blanked, range: NSRange(location: start, length: ns.length - start)) { match, _, _ in
@@ -163,7 +163,7 @@ enum ManuscriptBoards {
     static func attach(_ card: LibraryCard, to pile: UUID, in board: inout NamedBoard) -> Bool {
         guard board.piles.contains(where: { $0.id == pile }),
               !board.members(of: pile).contains(where: { $0.path == card.path }) else { return false }
-        let uid = KasterFrontmatter.value("uid", in: card.content)
+        let uid = NotebauerFrontmatter.value("uid", in: card.content)
         let place = board.piles.first { $0.id == pile }?.position ?? .zero
         let pin = BoardPin(uid: uid, path: card.path, position: place, pileID: pile)
         board.pins.append(pin)
@@ -215,7 +215,7 @@ enum ManuscriptBoards {
             board.pins.removeAll { $0.pileID == pile.id && $0.fromFolder == true && !wantedPaths.contains($0.path) }
             let present = Set(board.members(of: pile.id).map(\.path))
             for card in wanted where !present.contains(card.path) {
-                var pin = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: pile.position, pileID: pile.id)
+                var pin = BoardPin(uid: NotebauerFrontmatter.value("uid", in: card.content), path: card.path, position: pile.position, pileID: pile.id)
                 pin.fromFolder = true
                 board.pins.append(pin)
             }
@@ -233,7 +233,7 @@ enum ManuscriptInsertion {
     /// sections), no footnote definitions.
     static func body(of card: String) -> String {
         var text = card
-        if let front = KasterFrontmatter.range(in: text) { text = (text as NSString).substring(from: NSMaxRange(front)) }
+        if let front = NotebauerFrontmatter.range(in: text) { text = (text as NSString).substring(from: NSMaxRange(front)) }
         let lines = text.components(separatedBy: "\n").filter { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.range(of: "^#{1,6}[ \\t]", options: .regularExpression) != nil { return false }

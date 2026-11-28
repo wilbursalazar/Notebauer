@@ -3,7 +3,7 @@ import PDFKit
 import UIKit
 import PencilKit
 
-/// One card: the Live editor, a live Typst preview, and printing. Saves go through Kaster's
+/// One card: the Live editor, a live Typst preview, and printing. Saves go through Notebauer's
 /// journaled vault changes as a guarded update, so an edit made meanwhile on the Mac (arriving
 /// through iCloud) is never overwritten: the save stops and says so instead. When the title
 /// changes, the file is renamed to match and links to it follow.
@@ -13,7 +13,7 @@ struct CardDetailView: View {
     /// The card opened beside the main one: no preview by default, and a close button.
     var beside = false
     @AppStorage("cardifyAppearance") private var appearance = "system"
-    @AppStorage("kasterPadShowPreview") private var showMainPreview = true
+    @AppStorage("notebauerPadShowPreview") private var showMainPreview = true
     @State private var showBesidePreview = false
     @State private var completion: [String] = []
     @State private var completionIndex = 0
@@ -199,7 +199,7 @@ struct CardDetailView: View {
 
     private func exportPDF() {
         guard let pdf = session.pdf else { return }
-        let name = KasterVault.cleanTitle(session.title)
+        let name = NotebauerVault.cleanTitle(session.title)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent((name.isEmpty ? "Card" : name) + ".pdf")
         guard (try? pdf.write(to: file, options: .atomic)) != nil else { return }
         exporting = PDFExport(url: file)
@@ -228,7 +228,7 @@ struct MainCardChrome<Items: ToolbarContent>: ViewModifier {
     }
 }
 
-/// Prints on index cards: asks AirPrint for 3×5 in paper (5×3 landscape), the size Kaster typesets.
+/// Prints on index cards: asks AirPrint for 3×5 in paper (5×3 landscape), the size Notebauer typesets.
 enum CardPrinter {
     final class Delegate: NSObject, UIPrintInteractionControllerDelegate {
         let size: CGSize

@@ -22,11 +22,11 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var generation = 0
     private var scanID = UUID()
     // Scans and incremental refreshes run in order on one queue, each building on the last result.
-    private let queue = DispatchQueue(label: "kaster.library", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "notebauer.library", qos: .userInitiated)
     private var queueSnapshot: (root: URL, snapshot: LibrarySnapshot)?
 
     // MARK: Watching the folder
-    /// Markdown files changed outside Kaster (Finder, Obsidian…), delivered after a short pause.
+    /// Markdown files changed outside Notebauer (Finder, Obsidian…), delivered after a short pause.
     @Published private(set) var externalChange: (id: UUID, files: [URL])?
     private var watcher: FolderWatching?
     private var watchedFolder = ""
@@ -36,7 +36,7 @@ final class LibraryStore: ObservableObject {
 
     deinit { stopWatching() }
 
-    /// Starts (or moves) the folder watch. Kaster's own writes come back as events too; refreshing
+    /// Starts (or moves) the folder watch. Notebauer's own writes come back as events too; refreshing
     /// them again is harmless because a refresh only re-reads what changed.
     func watch(folder: String) {
         guard folder != watchedFolder else { return }
@@ -75,14 +75,14 @@ final class LibraryStore: ObservableObject {
         if !files.isEmpty { externalChange = (UUID(), files) }
     }
 
-    /// What the library read of these cards, for link updates (see KasterVault.remember).
+    /// What the library read of these cards, for link updates (see NotebauerVault.remember).
     /// Runs on the library's queue: resolving every path touches the disk.
-    private static func known(_ cards: [LibraryCard], modified: [String: Date]) -> [String: KasterVault.KnownCard] {
-        var known: [String: KasterVault.KnownCard] = [:]
+    private static func known(_ cards: [LibraryCard], modified: [String: Date]) -> [String: NotebauerVault.KnownCard] {
+        var known: [String: NotebauerVault.KnownCard] = [:]
         known.reserveCapacity(cards.count)
         for card in cards {
             guard let date = modified[card.path] else { continue }
-            known[card.url.resolvingSymlinksInPath().standardizedFileURL.path] = KasterVault.KnownCard(text: card.content, modified: date, size: card.content.utf8.count)
+            known[card.url.resolvingSymlinksInPath().standardizedFileURL.path] = NotebauerVault.KnownCard(text: card.content, modified: date, size: card.content.utf8.count)
         }
         return known
     }
@@ -92,7 +92,7 @@ final class LibraryStore: ObservableObject {
     private static func extras(for cards: [LibraryCard], modified known: [String: Date]? = nil, created knownCreated: [String: Date]? = nil) -> (modified: [String: Date], created: [String: Date], themes: [String: [String]]) {
         var modified: [String: Date] = [:], created: [String: Date] = [:], themes: [String: [String]] = [:]
         for card in cards {
-            if let theme = KasterTypesetter.firstTag(in: card.content) { themes[theme.lowercased(), default: []].append(card.path) }
+            if let theme = NotebauerTypesetter.firstTag(in: card.content) { themes[theme.lowercased(), default: []].append(card.path) }
             if let date = known?[card.path], let made = knownCreated?[card.path] {
                 modified[card.path] = date; created[card.path] = made
                 continue
@@ -104,7 +104,7 @@ final class LibraryStore: ObservableObject {
         return (modified, created, themes)
     }
 
-    /// Updates the library for files Kaster just wrote, moved or deleted, without rescanning
+    /// Updates the library for files Notebauer just wrote, moved or deleted, without rescanning
     /// the folder. Falls back to a full scan if no scan has finished yet.
     func refresh(files: [URL], folder: String) {
         guard !folder.isEmpty, !files.isEmpty else { return }
@@ -126,7 +126,7 @@ final class LibraryStore: ObservableObject {
             })
             let touched = updated.cards.filter { touchedPaths.contains($0.path) }
             let partial = Self.extras(for: touched)
-            KasterVault.remember(Self.known(touched, modified: partial.modified), replacing: false)
+            NotebauerVault.remember(Self.known(touched, modified: partial.modified), replacing: false)
             let livePaths = Set(updated.cards.map(\.path))
             DispatchQueue.main.async {
                 guard self.scanID == id, self.loadedFolder == root.path else { return }
@@ -189,7 +189,7 @@ final class LibraryStore: ObservableObject {
             }
             // After the library shows: save it for the next launch, and tell renames what was read.
             if let found, !unchanged { LibraryCache.save(found, modified: modified, created: created, root: root) }
-            KasterVault.remember(Self.known(found?.cards ?? [], modified: modified))
+            NotebauerVault.remember(Self.known(found?.cards ?? [], modified: modified))
         }
     }
 
@@ -214,7 +214,7 @@ final class LibraryStore: ObservableObject {
 }
 
 // Favorites and recents are stored as standardized absolute paths, one per line.
-enum KasterPathList {
+enum NotebauerPathList {
     static func decode(_ stored: String) -> [String] { stored.split(separator: "\n").map(String.init) }
     static func encode(_ paths: [String]) -> String { paths.joined(separator: "\n") }
     static func key(_ url: URL) -> String { url.resolvingSymlinksInPath().standardizedFileURL.path }
@@ -232,7 +232,7 @@ enum KasterPathList {
     }
 }
 
-enum KasterDates {
+enum NotebauerDates {
     static func relative(_ date: Date?, now: Date = Date()) -> String {
         guard let date else { return "" }
         let calendar = Calendar.current
@@ -248,7 +248,7 @@ enum KasterDates {
     }
 }
 
-enum KasterText {
+enum NotebauerText {
     static func wordCount(_ text: String) -> Int {
         var body = text
         let metadata = CardMetadata.parse(text)
@@ -260,7 +260,7 @@ enum KasterText {
 
 // Luhmann sequences: 21 → 21/1 → 21/1a → 21/1a1. A descendant extends the parent's ID
 // with a separator ("/" or ",") or with a component of the opposite kind (digit ↔ letter).
-enum KasterSequence {
+enum NotebauerSequence {
     static func isDescendant(_ id: String, of parent: String) -> Bool {
         let child = id.lowercased(), base = parent.lowercased()
         guard !base.isEmpty, child.count > base.count, child.hasPrefix(base), let last = base.last else { return false }

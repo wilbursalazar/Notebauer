@@ -14,8 +14,8 @@ extension ContentView {
             else if isExposition { manuscript.edit(newValue) } else { text = newValue }
         }
     }
-    var ribbonMode: KasterMode {
-        focusedSideCard.map { KasterMode.infer(url: $0.url, root: vaultRoot, text: sideContent($0)) } ?? kasterMode
+    var ribbonMode: NotebauerMode {
+        focusedSideCard.map { NotebauerMode.infer(url: $0.url, root: vaultRoot, text: sideContent($0)) } ?? notebauerMode
     }
     var showsCardControls: Bool { focusedSideCard != nil || (cardMode == "markdown" && !showDebate) }
 
@@ -33,7 +33,7 @@ extension ContentView {
         }.disabled(!ribbonWritable)
     }
 
-    func changeRibbonMode(_ mode: KasterMode, parentID: String? = nil) {
+    func changeRibbonMode(_ mode: NotebauerMode, parentID: String? = nil) {
         guard mode != ribbonMode else { return }
         if let side = focusedSideCard { relocateCurrentCard(to: mode, parentID: parentID, sideID: side.id) }
         else if parentID != nil { promote(to: mode, parentID: parentID) }
@@ -90,9 +90,9 @@ extension ContentView {
 
     /// Card types with icons, so each kind is recognizable at a glance.
     func modePicker(labels: Bool) -> some View {
-        let accent = AppearancePreference.accent(for: storedAppearance) ?? AppearancePreference.kasterPurple
+        let accent = AppearancePreference.accent(for: storedAppearance) ?? AppearancePreference.notebauerPurple
         return HStack(spacing: 0) {
-            ForEach(KasterMode.creatable) { mode in
+            ForEach(NotebauerMode.creatable) { mode in
                 let selected = !isExposition && mode == ribbonMode
                 // On a card: its type. In Exposition: back to your cards.
                 Button { if isExposition { if leaveExposition() { backToCards() } } else { changeRibbonMode(mode) } } label: {
@@ -151,7 +151,7 @@ extension ContentView {
     }
 
     func setRibbonColor(_ label: CardLabel?) {
-        if let updated = KasterFrontmatter.setting("color", to: label?.rawValue, in: ribbonText) { ribbonText = updated }
+        if let updated = NotebauerFrontmatter.setting("color", to: label?.rawValue, in: ribbonText) { ribbonText = updated }
     }
 
     @ViewBuilder func modeSpecificControls(labels: Bool) -> some View {
@@ -205,7 +205,7 @@ extension ContentView {
     /// On an index card: it's a subject in the Index, with how many cards it leads to.
     @ViewBuilder var indexCardKeywords: some View {
         if showsCardControls && IndexCardMetadata.isIndex(ribbonText) {
-            let count = KasterIndex.entries(in: ribbonText).count
+            let count = NotebauerIndex.entries(in: ribbonText).count
             HStack(spacing: 6) {
                 Label("Index subject", systemImage: "character.book.closed").font(.system(size: 11 * chromeScale, weight: .semibold)).foregroundStyle(.secondary)
                 Text(count == 0 ? "Link the cards about this subject." : "Leads to \(count) card\(count == 1 ? "" : "s"); printed links show their numbers.")
@@ -278,9 +278,9 @@ extension ContentView {
     func printBibliography(_ entries: [String]) {
         let pages = FootnoteBibliography.printCards(entries)
         guard !pages.isEmpty else { return }
-        let cards = pages.map { KasterTypesetter.prepare($0, cardURL: nil, links: false) }
+        let cards = pages.map { NotebauerTypesetter.prepare($0, cardURL: nil, links: false) }
         let layout = TypesetLayout.card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid)
-        guard KasterTypesetter.isAvailable(engine), case .success(let data) = KasterTypesetter.render(cards, layout: layout, engine: engine, color: PrintColor.stored(printMode)) else {
+        guard NotebauerTypesetter.isAvailable(engine), case .success(let data) = NotebauerTypesetter.render(cards, layout: layout, engine: engine, color: PrintColor.stored(printMode)) else {
             status = "Could not typeset the bibliography."; return
         }
         if runPrint(data) { status = "Sent \(pages.count) bibliography card\(pages.count == 1 ? "" : "s") to the printer." }
@@ -323,7 +323,7 @@ extension ContentView {
 
     var artifactsMenu: some View {
         Menu {
-            ForEach(KasterArtifact.allCases) { artifact in
+            ForEach(NotebauerArtifact.allCases) { artifact in
                 Button { if !isExposition || leaveExposition() { besidePanes.focus(nil); openArtifact(artifact) } } label: {
                     Label(artifact.title, systemImage: artifact.systemImage)
                 }
@@ -333,17 +333,17 @@ extension ContentView {
             .help("Choose a workspace")
     }
 
-    func artifactFoldersForMigration(root: URL) -> [KasterArtifact: URL] {
-        var result: [KasterArtifact: URL] = [:]
-        for artifact in KasterArtifact.allCases {
+    func artifactFoldersForMigration(root: URL) -> [NotebauerArtifact: URL] {
+        var result: [NotebauerArtifact: URL] = [:]
+        for artifact in NotebauerArtifact.allCases {
             let stored = artifactFolderPath(artifact)
-            result[artifact] = stored.isEmpty ? KasterArtifact.defaultFolder(artifact, in: root) : URL(fileURLWithPath: stored, isDirectory: true)
+            result[artifact] = stored.isEmpty ? NotebauerArtifact.defaultFolder(artifact, in: root) : URL(fileURLWithPath: stored, isDirectory: true)
         }
         return result
     }
 
     func clearAfterMigration(_ moved: [URL: URL]) {
-        for artifact in KasterArtifact.allCases where artifactFolderPath(artifact).isEmpty {
+        for artifact in NotebauerArtifact.allCases where artifactFolderPath(artifact).isEmpty {
             if let root = vaultRoot, let folder = artifactFoldersForMigration(root: root)[artifact], FileManager.default.fileExists(atPath: folder.path) {
                 switch artifact {
                 case .habits: habitsFolder = folder.path
@@ -357,7 +357,7 @@ extension ContentView {
         }
         openTabs = openTabs.map { moved[$0.standardizedFileURL] ?? $0 }
         sidebarRefreshToken = UUID()
-        status = "Organized \(moved.count) cards into Kaster folders."
+        status = "Organized \(moved.count) cards into Notebauer folders."
     }
 }
 

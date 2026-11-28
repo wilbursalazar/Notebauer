@@ -92,7 +92,7 @@ struct PadBoardView: View {
     @StateObject private var images = PadBoardImages()
     @StateObject private var drag = PadCanvasDrag()
     @AppStorage("kasterBoardZoom") private var zoom = 1.0
-    @AppStorage("kasterPadBoardFingerDraws") private var fingerDraws = false
+    @AppStorage("notebauerPadBoardFingerDraws") private var fingerDraws = false
     @State private var tree = false
     @State private var selected: UUID?
     @State private var chosen: Set<UUID> = []
@@ -492,7 +492,7 @@ struct PadBoardView: View {
                                     let cards = board.members(of: pile.id).compactMap { $0.card(in: library.index) }
                                     var sent = 0
                                     workspace.updateBoards("send to manuscript") { boards in
-                                        sent = BoardStacks.send(cards, toManuscript: KasterVault.relativePath(of: manuscript.url, in: workspace.root!) ?? manuscript.path,
+                                        sent = BoardStacks.send(cards, toManuscript: NotebauerVault.relativePath(of: manuscript.url, in: workspace.root!) ?? manuscript.path,
                                                                 title: manuscript.title, sections: sections, section: section.key, in: &boards)
                                     }
                                     workspace.status = "Sent \(sent) card\(sent == 1 ? "" : "s") to \(section.title) in \(manuscript.title)."
@@ -556,7 +556,7 @@ struct PadBoardView: View {
         guard !cards.isEmpty, let board, board.sourceFolder == nil else { return }
         update { b in
             for card in cards where !b.pins.contains(where: { $0.path == card.path }) {
-                let pin = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: point ?? b.nextPosition)
+                let pin = BoardPin(uid: NotebauerFrontmatter.value("uid", in: card.content), path: card.path, position: point ?? b.nextPosition)
                 b.pins.append(pin); b.raise(pin.id)
             }
         }
@@ -659,7 +659,7 @@ struct PadBoardView: View {
     // MARK: The Pencil drawing (kept beside the board, never in the Mac's board file)
 
     private var drawingURL: URL? {
-        workspace.root?.appendingPathComponent(".kaster-board-drawings", isDirectory: true).appendingPathComponent(boardID.uuidString + ".drawing")
+        workspace.root?.appendingPathComponent(".notebauer-board-drawings", isDirectory: true).appendingPathComponent(boardID.uuidString + ".drawing")
     }
 
     private func loadDrawing() {
@@ -733,7 +733,7 @@ struct PadBoardCardPicker: View {
                     change { b in
                         if let pin { b.pins.removeAll { $0.id == pin.id }; b.pruneLinks() }
                         else {
-                            let entry = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: b.nextPosition)
+                            let entry = BoardPin(uid: NotebauerFrontmatter.value("uid", in: card.content), path: card.path, position: b.nextPosition)
                             b.pins.append(entry); b.raise(entry.id)
                         }
                     }

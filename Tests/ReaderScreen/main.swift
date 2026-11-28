@@ -1,14 +1,14 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import PDFKit
 import SwiftUI
 
 // The Reader with a real PDF: vault highlights are saved and come back, page labels give printed
-// page numbers, and the screen renders with highlights drawn. KASTER_SNAPSHOT_DIR saves a PNG.
+// page numbers, and the screen renders with highlights drawn. NOTEBAUER_SNAPSHOT_DIR saves a PNG.
 MainActor.assumeIsolated {
     _ = NSApplication.shared
     let fm = FileManager.default
-    let root = fm.temporaryDirectory.appendingPathComponent("kaster-reader-screen-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+    let root = fm.temporaryDirectory.appendingPathComponent("notebauer-reader-screen-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
     try! fm.createDirectory(at: root.appendingPathComponent("Attachments"), withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: root) }
 
@@ -92,7 +92,7 @@ MainActor.assumeIsolated {
     let drawn = model.document!.page(at: 1)!.annotations.filter { $0.type == "Highlight" }
     precondition(drawn.count == rects.count, "highlight drawn: \(drawn.count) of \(rects.count)")
     precondition(PDFDocument(url: pdfURL)!.page(at: 1)!.annotations.isEmpty, "the file itself is unchanged")
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("reader.png"))
@@ -116,7 +116,7 @@ MainActor.assumeIsolated {
         sideWindow.contentView = sideHost
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         sideHost.layoutSubtreeIfNeeded()
-        if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+        if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
             let rep = sideHost.bitmapImageRepForCachingDisplay(in: sideHost.bounds)!
             sideHost.cacheDisplay(in: sideHost.bounds, to: rep)
             let name = selection == .pdfs ? "sidebar-pdfs.png" : "sidebar-folder.png"

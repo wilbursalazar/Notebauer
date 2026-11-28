@@ -13,7 +13,7 @@ struct PadSettings: View {
     @AppStorage(ExpositionStyle.textScaleKey) private var textScale = 1.0
     @AppStorage("kasterEditorMode") private var editorMode = "live"
     @AppStorage("kasterPrintMode") private var printMode = PrintColor.black.rawValue
-    @AppStorage(KasterMode.newCardTypeKey) private var newCardType = ""
+    @AppStorage(NotebauerMode.newCardTypeKey) private var newCardType = ""
     @AppStorage(HighlightCardMode.key) private var highlightMode = HighlightCardMode.quick.rawValue
     let vaultName: String
     let chooseVault: () -> Void
@@ -31,7 +31,7 @@ struct PadSettings: View {
                 Section {
                     Picker("New cards", selection: $newCardType) {
                         Text("Last type used").tag("")
-                        ForEach(KasterMode.creatable, id: \.self) { Text($0.title).tag($0.rawValue) }
+                        ForEach(NotebauerMode.creatable, id: \.self) { Text($0.title).tag($0.rawValue) }
                     }
                     Picker("Editor", selection: $editorMode) {
                         Text("Live (symbols hidden off the cursor's line)").tag("live")

@@ -45,7 +45,7 @@ struct EditorPaneRow<Main: View, Side: View>: View {
                                 let active = item.kind == .pane && id == focused
                                 shape.strokeBorder(active ? Color.accentColor.opacity(0.75) : Color(nsColor: .separatorColor),
                                                    lineWidth: active ? 1.5 : 1)
-                                    .animation(KasterMotion.hover, value: active)
+                                    .animation(NotebauerMotion.hover, value: active)
                                     .allowsHitTesting(false)
                             }
                         }
@@ -55,7 +55,7 @@ struct EditorPaneRow<Main: View, Side: View>: View {
                             PaneDivider(width: split ? gap : 1,
                                         onDrag: { drag(item.index, by: $0, layout: layout) },
                                         onEnd: { dragStart = nil },
-                                        onReset: { withAnimation(KasterMotion.pane) { weights = [:] } })
+                                        onReset: { withAnimation(NotebauerMotion.pane) { weights = [:] } })
                         } else {
                             Color.clear.frame(width: split ? gap : 1)
                         }
@@ -70,7 +70,7 @@ struct EditorPaneRow<Main: View, Side: View>: View {
             }
             .padding(gap)
             // Opening, closing and folding glide; dragging a divider follows the pointer exactly.
-            .animation(KasterMotion.pane, value: layout.items.map { "\($0.index)\($0.kind)" } + groups.map(\.id.uuidString))
+            .animation(NotebauerMotion.pane, value: layout.items.map { "\($0.index)\($0.kind)" } + groups.map(\.id.uuidString))
         }
     }
 
@@ -127,7 +127,7 @@ struct PaneDivider: View {
                     .frame(width: active ? 2 : 1)
             }
         }
-        .animation(KasterMotion.hover, value: active)
+        .animation(NotebauerMotion.hover, value: active)
         .frame(width: width)
         .frame(maxHeight: .infinity)
             .overlay(Color.clear.frame(width: max(9, width + 4)).contentShape(Rectangle())
@@ -173,7 +173,7 @@ struct PaneSpine: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(KasterMotion.hover, value: hovering)
+        .animation(NotebauerMotion.hover, value: hovering)
         .help("Open \(title)")
         .accessibilityLabel("Folded pane: \(title). Open it.")
     }
@@ -221,14 +221,14 @@ struct SideEditorPane: View {
     let follow: (CardLinkTarget) -> Void
     let editor: EditorState
     var tearOff: ((URL, CGPoint) -> Void)? = nil
-    @AppStorage("kasterEditorMode") private var editorMode = KasterEditorMode.live.rawValue
+    @AppStorage("kasterEditorMode") private var editorMode = NotebauerEditorMode.live.rawValue
 
     var body: some View {
         VStack(spacing: 0) {
             EditorTabBar(tabs: tabs, currentID: tab.id, focused: focused, onSelect: select, onClose: close, onNew: add,
                          newLabel: "Open a card in this pane", onBeside: beside, onMakeMain: makeMain, onTearOff: tearOff)
             MarkdownEditor(text: $content, editor: editor, onFollowLink: follow,
-                           live: (KasterEditorMode(rawValue: editorMode) ?? .live) == .live)
+                           live: (NotebauerEditorMode(rawValue: editorMode) ?? .live) == .live)
                 .disabled(!writable)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

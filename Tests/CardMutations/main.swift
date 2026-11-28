@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Card changes from the sidebar keep open drafts safe: conflicts, cancellation, edits made while a
@@ -62,7 +62,7 @@ final class FakePrompts: CardActionPrompts {
 
 @main struct Checks {
     static func main() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-mutations-" + UUID().uuidString, isDirectory: true).resolvingSymlinksInPath()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-mutations-" + UUID().uuidString, isDirectory: true).resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         func fixture(_ name: String, disk: String = "# Old\n", draft: String? = nil) throws -> (FakeCards, URL) {
@@ -86,7 +86,7 @@ final class FakePrompts: CardActionPrompts {
         var prompts = FakePrompts(); prompts.title = "renamed"
         let renamed = try service(renaming, prompts).rename(original)!
         let renamedURL = root.appendingPathComponent("renamed.md")
-        let explicitRename = KasterFrontmatter.setting("kaster_filename", to: "explicit", in: "# renamed\n")!
+        let explicitRename = NotebauerFrontmatter.setting("kaster_filename", to: "explicit", in: "# renamed\n")!
         precondition(renaming.saves == 1 && renamed.to == renamedURL && renamed.wasActive && renamed.text == explicitRename)
         precondition(data(renamedURL) == Data(explicitRename.utf8) && data(original) == nil && renaming.pauses == 1, "Rename changes the heading with the filename")
 
@@ -110,7 +110,7 @@ final class FakePrompts: CardActionPrompts {
         precondition(cancelled == nil)
         precondition(data(cancelFile) == Data("# Pending\n".utf8) && data(root.appendingPathComponent("unused.md")) == nil)
 
-        // A file changed outside Kaster is not renamed.
+        // A file changed outside Notebauer is not renamed.
         let (stale, staleFile) = try fixture("stale.md")
         try Data("# External\n".utf8).write(to: staleFile)
         prompts = FakePrompts(); prompts.title = "stale-renamed"
@@ -174,7 +174,7 @@ final class FakePrompts: CardActionPrompts {
         let (bystander, _) = try fixture("bystander.md")
         prompts = FakePrompts(); prompts.title = "Closed renamed"
         let closed = try service(bystander, prompts).rename(other)!
-        precondition(!closed.wasActive && bystander.saves == 0 && bystander.pauses == 0 && data(closed.to) == Data(KasterFrontmatter.setting("kaster_filename", to: "explicit", in: "# Closed renamed\n")!.utf8))
+        precondition(!closed.wasActive && bystander.saves == 0 && bystander.pauses == 0 && data(closed.to) == Data(NotebauerFrontmatter.setting("kaster_filename", to: "explicit", in: "# Closed renamed\n")!.utf8))
         // Links follow: rename updates name links in other cards and in Register.md, as one change.
         let linker = root.appendingPathComponent("Linker.md")
         let register = KeywordRegister.url(in: root)
@@ -196,7 +196,7 @@ final class FakePrompts: CardActionPrompts {
         try Data("# Aliased\n\n[[test|the first draft]], [[test]] and [[test#Part]].\n".utf8).write(to: aliased)
         prompts = FakePrompts(); prompts.title = "Replacement theory"
         let renamedQuick = try service(linking, prompts).rename(quickCard)!
-        precondition(renamedQuick.to.lastPathComponent == "Replacement theory.md" && data(renamedQuick.to) == Data(KasterFrontmatter.setting("kaster_filename", to: "explicit", in: "#replacement\n\n# Replacement theory\n")!.utf8))
+        precondition(renamedQuick.to.lastPathComponent == "Replacement theory.md" && data(renamedQuick.to) == Data(NotebauerFrontmatter.setting("kaster_filename", to: "explicit", in: "#replacement\n\n# Replacement theory\n")!.utf8))
         precondition(String(decoding: data(aliased)!, as: UTF8.self) == "# Aliased\n\n[[Replacement theory|the first draft]], [[Replacement theory]] and [[Replacement theory#Part]].\n",
                      String(decoding: data(aliased)!, as: UTF8.self))
 
@@ -243,7 +243,7 @@ final class FakePrompts: CardActionPrompts {
         let withUID = root.appendingPathComponent("Original.md")
         try Data("---\nuid: abcd2345\n---\n# Original\n".utf8).write(to: withUID)
         let twin = try service(linking, FakePrompts()).duplicate(withUID)!
-        let twinUID = KasterFrontmatter.value("uid", in: String(decoding: data(twin)!, as: UTF8.self))
+        let twinUID = NotebauerFrontmatter.value("uid", in: String(decoding: data(twin)!, as: UTF8.self))
         precondition(twinUID != nil && twinUID != "abcd2345", "The copy gets a new uid: \(String(describing: twinUID))")
 
         // Promote-style relocation creates the type folder and moves the card with new text.
@@ -263,29 +263,29 @@ final class FakePrompts: CardActionPrompts {
 func linkScanShortcuts() {
     let fm = FileManager.default
     // Under /tmp, which is itself a link to /private/tmp: both spellings must agree.
-    let root = URL(fileURLWithPath: "/tmp").appendingPathComponent("kaster-linkscan-\(UUID().uuidString)")
+    let root = URL(fileURLWithPath: "/tmp").appendingPathComponent("notebauer-linkscan-\(UUID().uuidString)")
     try! fm.createDirectory(at: root.appendingPathComponent("Sub"), withIntermediateDirectories: true)
-    defer { try? fm.removeItem(at: root); KasterVault.remember([:]) }
+    defer { try? fm.removeItem(at: root); NotebauerVault.remember([:]) }
     let target = root.appendingPathComponent("Target.md"), linker = root.appendingPathComponent("Sub/Linker.md")
     try! Data("# Target\n".utf8).write(to: target)
     try! Data("# Linker\n\nNo links yet.\n".utf8).write(to: linker)
     for spelling in [root, root.resolvingSymlinksInPath()] {
-        let vault = KasterVault.VaultPaths(root: spelling)
-        for file in KasterVault.markdownFiles(in: spelling) {
+        let vault = NotebauerVault.VaultPaths(root: spelling)
+        for file in NotebauerVault.markdownFiles(in: spelling) {
             precondition(vault.key(file) == file.resolvingSymlinksInPath().standardizedFileURL.path, "key of \(file.path)")
-            precondition(vault.relative(file) == KasterVault.relativePath(of: file, in: spelling), "relative path of \(file.path)")
+            precondition(vault.relative(file) == NotebauerVault.relativePath(of: file, in: spelling), "relative path of \(file.path)")
         }
-        precondition(vault.relative(root.appendingPathComponent("Sub/../Target.md")) == KasterVault.relativePath(of: root.appendingPathComponent("Sub/../Target.md"), in: spelling))
+        precondition(vault.relative(root.appendingPathComponent("Sub/../Target.md")) == NotebauerVault.relativePath(of: root.appendingPathComponent("Sub/../Target.md"), in: spelling))
         precondition(vault.relative(URL(fileURLWithPath: "/elsewhere/Card.md")) == nil)
     }
     // The library read Linker without a link; then it changed on disk: the rename must still see it.
     let key = linker.resolvingSymlinksInPath().standardizedFileURL.path
     let read = try! linker.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate!
-    KasterVault.remember([key: KasterVault.KnownCard(text: "# Linker\n\nNo links yet.\n", modified: read, size: 23)])
+    NotebauerVault.remember([key: NotebauerVault.KnownCard(text: "# Linker\n\nNo links yet.\n", modified: read, size: 23)])
     let moves = [(from: target, to: root.appendingPathComponent("Renamed.md"))]
-    precondition(KasterVault.linkUpdates(root: root, moves: moves).isEmpty, "an unchanged card without links is skipped")
+    precondition(NotebauerVault.linkUpdates(root: root, moves: moves).isEmpty, "an unchanged card without links is skipped")
     try! Data("# Linker\n\nSee [[Target]].\n".utf8).write(to: linker)
-    let updates = KasterVault.linkUpdates(root: root, moves: moves)
+    let updates = NotebauerVault.linkUpdates(root: root, moves: moves)
     precondition(updates.count == 1 && updates[0].text.contains("[[Renamed]]"), "a card changed since the library read it is read again")
     // Planned off the main thread, applied later: same result as relocating at once.
     let plan = CardMutationService.planRelocation(target, text: nil, to: root.appendingPathComponent("Renamed.md"), root: root, summary: "Rename")

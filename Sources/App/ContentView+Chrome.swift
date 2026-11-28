@@ -30,7 +30,7 @@ extension ContentView {
     }
     var editorTabs: [EditorTab] {
         var tabs = openTabs.filter { FileManager.default.fileExists(atPath: $0.path) }.map { url -> EditorTab in
-            let isCurrent = fileURL.map(KasterPathList.key) == KasterPathList.key(url)
+            let isCurrent = fileURL.map(NotebauerPathList.key) == NotebauerPathList.key(url)
             return EditorTab(url: url, title: isCurrent ? currentCardTitle : (library.card(for: url)?.title ?? url.deletingPathExtension().lastPathComponent))
         }
         if fileURL == nil { tabs.append(EditorTab(url: nil, title: currentCardTitle)) }
@@ -38,14 +38,14 @@ extension ContentView {
     }
     func rememberTab(_ url: URL?) {
         guard let url else { return }
-        let key = KasterPathList.key(url)
-        if !openTabs.contains(where: { KasterPathList.key($0) == key }) { openTabs.append(url) }
+        let key = NotebauerPathList.key(url)
+        if !openTabs.contains(where: { NotebauerPathList.key($0) == key }) { openTabs.append(url) }
     }
     func closeTab(_ tab: EditorTab) {
         guard let url = tab.url else { if let last = openTabs.last { _ = loadFile(last) }; return }
-        let key = KasterPathList.key(url)
-        let isCurrent = fileURL.map(KasterPathList.key) == key
-        guard let index = openTabs.firstIndex(where: { KasterPathList.key($0) == key }) else { return }
+        let key = NotebauerPathList.key(url)
+        let isCurrent = fileURL.map(NotebauerPathList.key) == key
+        guard let index = openTabs.firstIndex(where: { NotebauerPathList.key($0) == key }) else { return }
         if isCurrent {
             let remaining = openTabs.enumerated().filter { $0.offset != index }.map(\.element)
             if let next = remaining.indices.contains(max(0, index - 1)) ? remaining[max(0, index - 1)] : remaining.first {
@@ -56,14 +56,14 @@ extension ContentView {
                 guard fileURL == nil else { return }
             }
         }
-        openTabs.removeAll { KasterPathList.key($0) == key }
+        openTabs.removeAll { NotebauerPathList.key($0) == key }
     }
 
     // MARK: Library and card list: one button
 
     /// Library and card list → card list only → neither (just the writing) → both again.
     func cycleSidebars() {
-        withAnimation(KasterMotion.pane) {
+        withAnimation(NotebauerMotion.pane) {
             if showLibraryPane && showNotesSidebar { showLibraryPane = false }
             else if showNotesSidebar { showNotesSidebar = false }
             else { showLibraryPane = true; showNotesSidebar = true }

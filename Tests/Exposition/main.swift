@@ -1,8 +1,8 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 let vault = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-let suite = "KasterManuscriptTest-" + UUID().uuidString
+let suite = "NotebauerManuscriptTest-" + UUID().uuidString
 let defaults = UserDefaults(suiteName: suite)!
 defer { try? FileManager.default.removeItem(at: vault); defaults.removePersistentDomain(forName: suite) }
 try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
@@ -41,7 +41,7 @@ let snapshot = LibrarySnapshot.load(folder: vault)!
 precondition(snapshot.cards.map(\.path) == ["Evidence"])
 precondition(snapshot.updating(session.files, root: vault).cards.map(\.path) == ["Evidence"])
 precondition(!SidebarFolders.paths(in: vault).contains(Exposition.directory))
-precondition(!KasterVault.migrationPlan(root: vault, artifactFolders: [:]).steps.contains { Exposition.contains($0.from, in: vault) })
+precondition(!NotebauerVault.migrationPlan(root: vault, artifactFolders: [:]).steps.contains { Exposition.contains($0.from, in: vault) })
 precondition(!recovered.open(card))
 print("Manuscripts autosave, reopen, isolate references, preserve external edits, recover a draft and stay outside card organization.")
 

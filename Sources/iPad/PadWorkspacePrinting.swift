@@ -18,13 +18,13 @@ extension PadWorkspace {
             var groups: [(portrait: Bool, cards: [TypesetCard])] = [(false, []), (true, [])]
             for card in ordered {
                 let content = (try? String(contentsOf: card.url, encoding: .utf8)) ?? card.content
-                let prepared = KasterTypesetter.prepare(content, cardURL: card.url, links: false, linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
+                let prepared = NotebauerTypesetter.prepare(content, cardURL: card.url, links: false, linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
                 groups[PadCardSession.isPortrait(content) ? 1 : 0].cards.append(prepared)
             }
             var jobs: [(Data, Bool)] = []
             var failure: String?
             for group in groups where !group.cards.isEmpty {
-                switch KasterTypesetter.render(group.cards, layout: .card(portrait: group.portrait, fontSize: fontSize, dotGrid: dotGrid), engine: .typst, color: color) {
+                switch NotebauerTypesetter.render(group.cards, layout: .card(portrait: group.portrait, fontSize: fontSize, dotGrid: dotGrid), engine: .typst, color: color) {
                 case .success(let data): jobs.append((data, group.portrait))
                 case .failure(let error): failure = error.localizedDescription
                 }
@@ -39,7 +39,7 @@ extension PadWorkspace {
 
     /// A numbered card and every card filed behind it, in order.
     func printBranch(of card: LibraryCard) {
-        let branch = KasterSequence.branch(of: card, in: library.index.zettels)
+        let branch = NotebauerSequence.branch(of: card, in: library.index.zettels)
         printCards(branch.isEmpty ? [card] : branch, label: "in branch \(card.cardID ?? card.title)")
     }
 

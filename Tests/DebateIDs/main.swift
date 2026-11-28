@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 func check(_ result: @autoclosure () -> Bool, _ message: String) {

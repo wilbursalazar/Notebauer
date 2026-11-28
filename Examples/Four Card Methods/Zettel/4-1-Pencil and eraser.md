@@ -7,7 +7,7 @@ card_id: "4/1"
 
 Each card held a passage that could be rewritten, replaced or moved without recopying the rest. Revision happens one card at a time.
 
-Kaster: one card per scene; the file is the card, so rewriting never disturbs its neighbours.
+Notebauer: one card per scene; the file is the card, so rewriting never disturbs its neighbours.
 
 ## Related cards
 

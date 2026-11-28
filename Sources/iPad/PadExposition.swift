@@ -131,7 +131,7 @@ struct PadExpositionBrowser: View {
                 }
                 let preview = NotePreview.text(PadCardRow.readableLinks(card.content))
                 if !preview.isEmpty { Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
-                Text("\(KasterText.wordCount(card.content)) words").font(.caption2).foregroundStyle(.tertiary)
+                Text("\(NotebauerText.wordCount(card.content)) words").font(.caption2).foregroundStyle(.tertiary)
             }
             .padding(.vertical, 2)
             .contentShape(Rectangle())
@@ -363,7 +363,7 @@ struct PadManuscriptView: View {
                 if !manuscript.problem.isEmpty { Text(manuscript.problem).foregroundStyle(.red).lineLimit(1) }
                 Spacer()
                 if let current { Text(current.title).lineLimit(1) }
-                Text("\(KasterText.wordCount(manuscript.text)) words")
+                Text("\(NotebauerText.wordCount(manuscript.text)) words")
                 if manuscript.saved { Image(systemName: "checkmark.circle").accessibilityLabel("Saved") }
             }
             .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 6)

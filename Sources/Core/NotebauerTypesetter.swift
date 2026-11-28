@@ -6,7 +6,7 @@ import Quartz
 import CryptoKit
 import PDFKit
 
-// Kaster typesets cards with Typst (bundled) or, optionally, LaTeX via Pandoc + XeLaTeX.
+// Notebauer typesets cards with Typst (bundled) or, optionally, LaTeX via Pandoc + XeLaTeX.
 // Cards stay Markdown on disk: tables are GitHub-style pipes, math is $LaTeX$ / $$LaTeX$$.
 enum TypesetEngine: String, CaseIterable, Identifiable {
     case typst, latex
@@ -80,12 +80,12 @@ struct TypesetCard: Equatable {
     var theme: String? = nil  // Holiday–Greene theme (first #tag) when Themes is on
     /// Settings → Cards → Theme corner: print the theme top-right, sharing the corner with the number.
     var themeRight: Bool = false
-    var typst: String? = nil  // Typst markup laid out by Kaster (habit trackers) instead of Markdown
+    var typst: String? = nil  // Typst markup laid out by Notebauer (habit trackers) instead of Markdown
     /// The card holds ```typst blocks (drawings, plots, diagrams), so the graphics packages load.
     var graphics: Bool {
         // A drawing already rendered to SVG (live preview) is just an image: no drawing packages needed.
         markdown.components(separatedBy: "<!--raw-typst\n").dropFirst().contains {
-            !($0.hasPrefix("#block(width: 100%, move(dx: -") && $0.prefix(200).contains(KasterTypesetter.drawingPrefix))
+            !($0.hasPrefix("#block(width: 100%, move(dx: -") && $0.prefix(200).contains(NotebauerTypesetter.drawingPrefix))
         }
     }
 }
@@ -100,7 +100,7 @@ enum TypesetError: LocalizedError, Equatable {
     }
 }
 
-enum KasterTypesetter {
+enum NotebauerTypesetter {
     static let cmarker = "@preview/cmarker:0.1.10"
     static let mitex = "@preview/mitex:0.2.7"
 
@@ -302,7 +302,7 @@ enum KasterTypesetter {
     /// Synchronous; call off the main thread for previews.
     static func render(_ cards: [TypesetCard], layout: TypesetLayout, engine: TypesetEngine, color: PrintColor = .black) -> Result<Data, TypesetError> {
         guard !cards.isEmpty else { return .failure(.failed("Nothing to typeset.")) }
-        let job = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-typeset-\(UUID().uuidString)", isDirectory: true)
+        let job = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-typeset-\(UUID().uuidString)", isDirectory: true)
         do { try FileManager.default.createDirectory(at: job, withIntermediateDirectories: true) }
         catch { return .failure(.failed("Could not create a temporary folder: \(error.localizedDescription)")) }
         defer { try? FileManager.default.removeItem(at: job) }
@@ -322,12 +322,12 @@ enum KasterTypesetter {
 
     // MARK: Reused drawings (live preview)
 
-    static let drawingPrefix = "kaster-drawing-"
+    static let drawingPrefix = "notebauer-drawing-"
 
     static var drawingCache: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Kaster", isDirectory: true)
+        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Notebauer", isDirectory: true)
             .appendingPathComponent("Drawing Cache", isDirectory: true)
     }
 
@@ -380,7 +380,7 @@ enum KasterTypesetter {
         let file = drawingCache.appendingPathComponent(name)
         if FileManager.default.fileExists(atPath: file.path) { return (name, file) }
         guard TypstEngine.isAvailable, let packages = packageDirectory() else { return nil }
-        let job = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-drawing-\(UUID().uuidString)", isDirectory: true)
+        let job = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-drawing-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: job) }
         do {
             try FileManager.default.createDirectory(at: job, withIntermediateDirectories: true)
@@ -535,8 +535,8 @@ enum KasterTypesetter {
     }
 
     private static func renderTypst(_ cards: [TypesetCard], layout: TypesetLayout, job: URL, color: PrintColor) -> Result<Data, TypesetError> {
-        guard TypstEngine.isAvailable else { return .failure(.engineMissing("Typst isn't available. Reinstall Kaster or install Typst.")) }
-        guard let packages = packageDirectory() else { return .failure(.engineMissing("Kaster's Typst packages are missing. Reinstall Kaster.")) }
+        guard TypstEngine.isAvailable else { return .failure(.engineMissing("Typst isn't available. Reinstall Notebauer or install Typst.")) }
+        guard let packages = packageDirectory() else { return .failure(.engineMissing("Notebauer's Typst packages are missing. Reinstall Notebauer.")) }
         do {
             for (index, card) in cards.enumerated() {
                 try card.markdown.write(to: job.appendingPathComponent("card-\(index).md"), atomically: true, encoding: .utf8)
@@ -600,7 +600,7 @@ enum KasterTypesetter {
         }
         return gray.dataRepresentation()
         #else
-        // iPad has no Quartz filters; drawings already default to gray (see KasterTypesetter's
+        // iPad has no Quartz filters; drawings already default to gray (see NotebauerTypesetter's
         // black-only defaults). A vector gray pass for iPad is part of the printing phase.
         return nil
         #endif
@@ -751,12 +751,12 @@ enum KasterTypesetter {
 }
 
 /// Where Typst runs. On the Mac, the bundled typst program (as always). On iPad, which can't
-/// launch programs, Typst is built into Kaster as a library (EmbeddedTypst) and given the same job:
+/// launch programs, Typst is built into Notebauer as a library (EmbeddedTypst) and given the same job:
 /// main.typ in `job`, the bundled packages, Typst's own fonts, a PDF out.
 enum TypstEngine {
     static var isAvailable: Bool {
         #if os(macOS)
-        return KasterTypesetter.typstExecutable() != nil
+        return NotebauerTypesetter.typstExecutable() != nil
         #else
         return EmbeddedTypst.isAvailable
         #endif
@@ -764,10 +764,10 @@ enum TypstEngine {
 
     static func compile(job: URL, output: URL, packages: URL) -> (status: Int32, output: String) {
         #if os(macOS)
-        guard let typst = KasterTypesetter.typstExecutable() else { return (-1, "Typst isn't available.") }
-        return KasterTypesetter.runTool(typst, ["compile", "main.typ", output.path, "--root", job.path,
+        guard let typst = NotebauerTypesetter.typstExecutable() else { return (-1, "Typst isn't available.") }
+        return NotebauerTypesetter.runTool(typst, ["compile", "main.typ", output.path, "--root", job.path,
                                                 "--package-path", packages.path, "--package-cache-path", packages.path,
-                                                // Kaster's fonts are built into Typst; skipping the system font scan is ~3× faster.
+                                                // Notebauer's fonts are built into Typst; skipping the system font scan is ~3× faster.
                                                 "--ignore-system-fonts", "--diagnostic-format", "short"], in: job)
         #else
         return EmbeddedTypst.compile(job: job, output: output, packages: packages)
@@ -845,7 +845,7 @@ final class TypesetPreview: ObservableObject {
     /// Typst renders on every change, at once: while a render runs, only the newest request
     /// waits, and it starts the moment the current one finishes, so the preview never falls more
     /// than one render behind. LaTeX (seconds per render) waits for a short pause in typing.
-    /// Timings for the typing benchmark (KASTER_TYPING_BENCH); nil in normal use.
+    /// Timings for the typing benchmark (NOTEBAUER_TYPING_BENCH); nil in normal use.
     struct Benchmark { var keystroke: Date?; var requested: [Double] = []; var rendered: [Double] = []
         /// When the render just published started: every edit made before then is now showing.
         var publishedStart: Date?
@@ -895,7 +895,7 @@ final class TypesetPreview: ObservableObject {
         busy = true
         let renderStart = Date()
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
-            let card = KasterTypesetter.prepare(request.text, cardURL: request.cardURL, links: true, themes: request.themes,
+            let card = NotebauerTypesetter.prepare(request.text, cardURL: request.cardURL, links: true, themes: request.themes,
                                                 linkNumbers: request.showLinkNumbers ? request.linkNumbers.table : nil, linkTitles: request.linkNumbers.titles)
             // Card and document typeset in parallel.
             var cardResult: Result<Data, TypesetError> = .failure(.failed(""))
@@ -904,14 +904,14 @@ final class TypesetPreview: ObservableObject {
             DispatchQueue.global(qos: .userInteractive).async(group: group) {
                 // Drawings are reused as SVG while typing (Typst only); printing typesets them in full.
                 let layout = TypesetLayout.card(portrait: request.portrait, fontSize: request.fontSize, dotGrid: request.dotGrid)
-                let live = request.engine == .typst ? KasterTypesetter.reusingDrawings(card, layout: layout, color: request.color) : card
-                cardResult = KasterTypesetter.render([live], layout: layout, engine: request.engine, color: request.color)
+                let live = request.engine == .typst ? NotebauerTypesetter.reusingDrawings(card, layout: layout, color: request.color) : card
+                cardResult = NotebauerTypesetter.render([live], layout: layout, engine: request.engine, color: request.color)
             }
             if request.wantsDocument {
                 DispatchQueue.global(qos: .userInteractive).async(group: group) {
                     let layout = TypesetLayout.document(fontSize: 11)
-                    let live = request.engine == .typst ? KasterTypesetter.reusingDrawings(card, layout: layout, color: request.color) : card
-                    documentResult = KasterTypesetter.render([live], layout: layout, engine: request.engine, color: request.color)
+                    let live = request.engine == .typst ? NotebauerTypesetter.reusingDrawings(card, layout: layout, color: request.color) : card
+                    documentResult = NotebauerTypesetter.render([live], layout: layout, engine: request.engine, color: request.color)
                 }
             }
             group.wait()

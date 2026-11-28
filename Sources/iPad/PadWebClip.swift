@@ -21,9 +21,9 @@ struct PadClipDraft: Identifiable {
     }
 
     /// The link the browser clippers (and a Shortcut or bookmarklet) send:
-    /// cardifyresearch://clip?title=…&text=…&source=…&author=…&published=…&site=…
+    /// notebauerresearch://clip?title=…&text=…&source=…&author=…&published=…&site=…
     static func from(_ url: URL) -> PadClipDraft? {
-        guard url.scheme == "cardifyresearch", url.host == "clip", let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        guard ["notebauerresearch", "cardifyresearch"].contains(url.scheme ?? ""), url.host == "clip", let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let items = components.queryItems ?? []
         func field(_ name: String) -> String { items.first { $0.name == name }?.value ?? "" }
         let source = field("source")
@@ -57,7 +57,7 @@ struct PadClipDraft: Identifiable {
 }
 
 /// Loads a page once in a web view kept out of sight (so pages built by script read as you see
-/// them), then reads its details and makes a PDF copy, as Zotero keeps a snapshot. Kaster loads
+/// them), then reads its details and makes a PDF copy, as Zotero keeps a snapshot. Notebauer loads
 /// the page itself, so a page behind a sign-in is saved as a signed-out visitor sees it.
 @MainActor final class PadWebPageLoader: NSObject, WKNavigationDelegate {
     private let view: WKWebView
@@ -158,14 +158,14 @@ extension PadWorkspace {
         if let snapshot {
             let folder = root.appendingPathComponent(VaultImport.attachmentsFolder, isDirectory: true).appendingPathComponent("Web Clips", isDirectory: true)
             if !FileManager.default.fileExists(atPath: folder.path) { steps.append(.makeFolder(folder.path)) }
-            let file = KasterVault.uniqueURL(in: folder, filename: WebClipCard.snapshotName(title: card.title, site: card.site) + ".pdf")
+            let file = NotebauerVault.uniqueURL(in: folder, filename: WebClipCard.snapshotName(title: card.title, site: card.site) + ".pdf")
             steps.append(.write(file.path, snapshot))
-            card.snapshot = KasterVault.relativePath(of: file, in: root)
+            card.snapshot = NotebauerVault.relativePath(of: file, in: root)
         }
-        let folder = root.appendingPathComponent(KasterMode.research.folder, isDirectory: true)
+        let folder = root.appendingPathComponent(NotebauerMode.research.folder, isDirectory: true)
         if !FileManager.default.fileExists(atPath: folder.path) { steps.append(.makeFolder(folder.path)) }
         let title = card.title.isEmpty ? "Web page" : card.title
-        let url = KasterVault.uniqueURL(in: folder, filename: KasterVault.filename(mode: .research, id: nil, title: title) ?? "Web page.md")
+        let url = NotebauerVault.uniqueURL(in: folder, filename: NotebauerVault.filename(mode: .research, id: nil, title: title) ?? "Web page.md")
         steps.append(.write(url.path, Data(card.markdown.utf8)))
         do {
             try changes.apply(VaultChange(summary: "Clip “\(title)”", steps: steps))
@@ -181,7 +181,7 @@ extension PadWorkspace {
     }
 }
 
-/// Clip a Web Page: paste (or receive) an address, let Kaster read its details, add the passage
+/// Clip a Web Page: paste (or receive) an address, let Notebauer read its details, add the passage
 /// and your note; it becomes a Research card with the details in its header, a citation, and a
 /// PDF copy of the page in Attachments/Web Clips.
 struct PadClipSheet: View {
@@ -220,7 +220,7 @@ struct PadClipSheet: View {
                 } footer: {
                     if !busy.isEmpty { Label(busy, systemImage: "hourglass") }
                     else if !problem.isEmpty { Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-                    else { Text("A copy you can read and highlight in Kaster even if the page changes or disappears. The details go in the card's header (never printed) and a citation under the passage.") }
+                    else { Text("A copy you can read and highlight in Notebauer even if the page changes or disappears. The details go in the card's header (never printed) and a citation under the passage.") }
                 }
             }
             .navigationTitle("Clip a Web Page").navigationBarTitleDisplayMode(.inline)

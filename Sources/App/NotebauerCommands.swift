@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 // MARK: Menu bar commands (File and Card menus)
 
 /// What the front window can do; the menus call it, and dim items it can't do right now.
-struct KasterActions {
+struct NotebauerActions {
     var newCard: () -> Void
     var newItemTitle = "New Card"
     /// Where ⌘+ / ⌘− store the text size (nil = the whole interface's zoom).
@@ -30,25 +30,25 @@ struct KasterActions {
     var toggleCardList: () -> Void
 }
 
-private struct KasterActionsKey: FocusedValueKey { typealias Value = KasterActions }
+private struct NotebauerActionsKey: FocusedValueKey { typealias Value = NotebauerActions }
 extension FocusedValues {
-    var kasterActions: KasterActions? {
-        get { self[KasterActionsKey.self] }
-        set { self[KasterActionsKey.self] = newValue }
+    var notebauerActions: NotebauerActions? {
+        get { self[NotebauerActionsKey.self] }
+        set { self[NotebauerActionsKey.self] = newValue }
     }
 }
 
-struct KasterMenuCommands: Commands {
-    @FocusedValue(\.kasterActions) private var actions
-    @AppStorage("kasterEditorMode") private var editorMode = KasterEditorMode.live.rawValue
+struct NotebauerMenuCommands: Commands {
+    @FocusedValue(\.notebauerActions) private var actions
+    @AppStorage("kasterEditorMode") private var editorMode = NotebauerEditorMode.live.rawValue
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Button(actions?.newItemTitle ?? "New Card") { actions?.newCard() }.keyboardShortcut("n").disabled(actions == nil)
-            Button("New Quick Card… (\(QuickCaptureHotKey.current.label))") { KasterAppDelegate.shared?.showCapture() }
+            Button("New Quick Card… (\(QuickCaptureHotKey.current.label))") { NotebauerAppDelegate.shared?.showCapture() }
             Button("Go to Card…") { actions?.quickOpen() }.keyboardShortcut("o").disabled(actions == nil)
             Divider()
-            Button("Search All Cards…") { NotificationCenter.default.post(name: .kasterSearchCards, object: nil) }
+            Button("Search All Cards…") { NotificationCenter.default.post(name: .notebauerSearchCards, object: nil) }
                 .keyboardShortcut("f", modifiers: [.command, .option])
             Button("Open Markdown File…") { actions?.open?() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(actions?.open == nil)
         }
@@ -58,26 +58,26 @@ struct KasterMenuCommands: Commands {
         // Find in the text you're in (the Mac's find bar).
         CommandGroup(after: .pasteboard) {
             Divider()
-            Button("Find…") { KasterFind.perform(.showFindInterface) }.keyboardShortcut("f")
-            Button("Find Next") { KasterFind.perform(.nextMatch) }.keyboardShortcut("g")
-            Button("Find Previous") { KasterFind.perform(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
-            Button("Use Selection for Find") { KasterFind.perform(.setSearchString) }.keyboardShortcut("e")
-            Button("Find and Replace…") { KasterFind.perform(.showReplaceInterface) }.keyboardShortcut("f", modifiers: [.command, .option, .shift])
+            Button("Find…") { NotebauerFind.perform(.showFindInterface) }.keyboardShortcut("f")
+            Button("Find Next") { NotebauerFind.perform(.nextMatch) }.keyboardShortcut("g")
+            Button("Find Previous") { NotebauerFind.perform(.previousMatch) }.keyboardShortcut("g", modifiers: [.command, .shift])
+            Button("Use Selection for Find") { NotebauerFind.perform(.setSearchString) }.keyboardShortcut("e")
+            Button("Find and Replace…") { NotebauerFind.perform(.showReplaceInterface) }.keyboardShortcut("f", modifiers: [.command, .option, .shift])
         }
         CommandMenu("Format") {
-            Button("Bold") { KasterFormat.apply(.bold) }.keyboardShortcut("b")
-            Button("Italic") { KasterFormat.apply(.italic) }.keyboardShortcut("i")
-            Button("Underline") { KasterFormat.apply(.underline) }.keyboardShortcut("u")
-            Button("Strikethrough") { KasterFormat.apply(.strike) }.keyboardShortcut("x", modifiers: [.command, .shift])
-            Button("Highlight") { KasterFormat.apply(.highlight) }.keyboardShortcut("h", modifiers: [.command, .shift])
-            Button("Inline Code") { KasterFormat.apply(.code) }.keyboardShortcut("c", modifiers: [.command, .option])
+            Button("Bold") { NotebauerFormat.apply(.bold) }.keyboardShortcut("b")
+            Button("Italic") { NotebauerFormat.apply(.italic) }.keyboardShortcut("i")
+            Button("Underline") { NotebauerFormat.apply(.underline) }.keyboardShortcut("u")
+            Button("Strikethrough") { NotebauerFormat.apply(.strike) }.keyboardShortcut("x", modifiers: [.command, .shift])
+            Button("Highlight") { NotebauerFormat.apply(.highlight) }.keyboardShortcut("h", modifiers: [.command, .shift])
+            Button("Inline Code") { NotebauerFormat.apply(.code) }.keyboardShortcut("c", modifiers: [.command, .option])
             Divider()
-            Button("Heading 1") { KasterFormat.heading(1) }.keyboardShortcut("1")
-            Button("Heading 2") { KasterFormat.heading(2) }.keyboardShortcut("2")
-            Button("Heading 3") { KasterFormat.heading(3) }.keyboardShortcut("3")
-            Button("Body Text") { KasterFormat.heading(0) }.keyboardShortcut("0", modifiers: [.command, .option])
+            Button("Heading 1") { NotebauerFormat.heading(1) }.keyboardShortcut("1")
+            Button("Heading 2") { NotebauerFormat.heading(2) }.keyboardShortcut("2")
+            Button("Heading 3") { NotebauerFormat.heading(3) }.keyboardShortcut("3")
+            Button("Body Text") { NotebauerFormat.heading(0) }.keyboardShortcut("0", modifiers: [.command, .option])
             Divider()
-            Button("Web Link") { KasterFormat.webLink() }.keyboardShortcut("k")
+            Button("Web Link") { NotebauerFormat.webLink() }.keyboardShortcut("k")
         }
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { actions?.settings?() }.keyboardShortcut(",").disabled(actions?.settings == nil)
@@ -112,8 +112,8 @@ struct KasterMenuCommands: Commands {
             Button("Cycle Library and Card List") { actions?.toggleLibrary() }.keyboardShortcut("1", modifiers: [.control, .command]).disabled(actions == nil)
             Button("Show or Hide Card List") { actions?.toggleCardList() }.keyboardShortcut("2", modifiers: [.control, .command]).disabled(actions == nil)
             // Live writing hides the Markdown symbols except on the line you're on; Source shows them all.
-            Toggle("Show Markdown Source", isOn: Binding(get: { editorMode == KasterEditorMode.source.rawValue },
-                                                        set: { editorMode = ($0 ? KasterEditorMode.source : .live).rawValue }))
+            Toggle("Show Markdown Source", isOn: Binding(get: { editorMode == NotebauerEditorMode.source.rawValue },
+                                                        set: { editorMode = ($0 ? NotebauerEditorMode.source : .live).rawValue }))
                 .keyboardShortcut("u", modifiers: [.command, .option])
             Divider()
         }
@@ -287,7 +287,7 @@ final class GlobalHotKey {
 // MARK: Capture panel
 
 /// A small floating panel over whatever app is in front: a title and a thought, Return saves a
-/// Quick card, Esc closes. It never brings Kaster's main window forward.
+/// Quick card, Esc closes. It never brings Notebauer's main window forward.
 final class CapturePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { close() }
@@ -346,8 +346,8 @@ struct CaptureView: View {
 
 // MARK: App delegate: menu bar icon, capture shortcut, daily snapshots
 
-final class KasterAppDelegate: NSObject, NSApplicationDelegate {
-    static weak var shared: KasterAppDelegate?
+final class NotebauerAppDelegate: NSObject, NSApplicationDelegate {
+    static weak var shared: NotebauerAppDelegate?
     private var statusItem: NSStatusItem?
     private var hotKey: GlobalHotKey?
     private var panel: CapturePanel?
@@ -374,7 +374,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
         if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
     }
 
-    /// Closing the last window keeps Kaster running so the capture shortcut keeps working.
+    /// Closing the last window keeps Notebauer running so the capture shortcut keeps working.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     private func applyHotKey() {
@@ -382,33 +382,33 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
         guard choice != registeredHotKey else { return }
         registeredHotKey = choice
         if hotKey?.register(choice) == false {
-            NSLog("Kaster: the capture shortcut \(choice.label) is used by another app")
+            NSLog("Notebauer: the capture shortcut \(choice.label) is used by another app")
         }
         statusItem?.menu?.item(withTag: 1)?.title = "New Quick Card (\(choice.label))"
     }
 
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Kaster")
+        let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Notebauer")
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.toolTip = "Kaster"
+        item.button?.toolTip = "Notebauer"
         let menu = NSMenu()
         let capture = NSMenuItem(title: "New Quick Card (\(QuickCaptureHotKey.current.label))", action: #selector(captureFromMenu), keyEquivalent: "")
         capture.tag = 1; capture.target = self
         menu.addItem(capture)
-        let open = NSMenuItem(title: "Open Kaster", action: #selector(openKaster), keyEquivalent: "")
+        let open = NSMenuItem(title: "Open Notebauer", action: #selector(openNotebauer), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Kaster", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Notebauer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
         statusItem = item
     }
 
     @objc private func captureFromMenu() { showCapture() }
 
-    @objc func openKaster() {
+    @objc func openNotebauer() {
         NSApp.activate(ignoringOtherApps: true)
         let windows = NSApp.windows.filter { $0.canBecomeMain && !($0 is CapturePanel) }
         if let window = windows.first(where: \.isVisible) ?? windows.first { window.makeKeyAndOrderFront(nil) }
@@ -438,7 +438,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
         panel.center()
         if let frame = panel.screen?.visibleFrame { panel.setFrameOrigin(NSPoint(x: frame.midX - 220, y: frame.maxY - frame.height * 0.28)) }
         self.panel = panel
-        // A non-activating panel takes typing without bringing Kaster's window forward.
+        // A non-activating panel takes typing without bringing Notebauer's window forward.
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -452,7 +452,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
             let outcome = snapshots.takeIfDue()
             DispatchQueue.main.async {
                 snapshotting = false
-                if case .failed(let message) = outcome { NSLog("Kaster snapshot failed: \(message)") }
+                if case .failed(let message) = outcome { NSLog("Notebauer snapshot failed: \(message)") }
             }
         }
     }
@@ -460,7 +460,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
 
 
 /// The Format menu acts on the text editor that has the keyboard.
-@MainActor enum KasterFormat {
+@MainActor enum NotebauerFormat {
     private static var editor: LinkCompletionTextView? { NSApp.keyWindow?.firstResponder as? LinkCompletionTextView }
     static func apply(_ format: LinkCompletionTextView.SelectionFormat) { editor?.applyShortcut(format) }
     static func heading(_ level: Int) { editor?.setHeading(level) }
@@ -468,7 +468,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// Edit ▸ Find acts on the text the keyboard is in (an editor or a text field).
-@MainActor enum KasterFind {
+@MainActor enum NotebauerFind {
     static func perform(_ action: NSTextFinder.Action) {
         let item = NSMenuItem()
         item.tag = action.rawValue
@@ -479,5 +479,5 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
 
 extension Notification.Name {
     /// ⌥⌘F: the card list's search, across every card.
-    static let kasterSearchCards = Notification.Name("kasterSearchCards")
+    static let notebauerSearchCards = Notification.Name("notebauerSearchCards")
 }

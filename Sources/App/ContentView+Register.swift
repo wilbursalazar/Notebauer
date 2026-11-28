@@ -6,12 +6,12 @@ extension ContentView {
     // MARK: Index (replaces the keyword register)
 
     /// Every index card, A–Z.
-    var indexSubjects: [LibraryCard] { KasterIndex.subjects(in: library.index) }
+    var indexSubjects: [LibraryCard] { NotebauerIndex.subjects(in: library.index) }
 
     /// Register.md lines still waiting to become index cards.
-    var registerConversion: KasterIndex.Conversion? {
+    var registerConversion: NotebauerIndex.Conversion? {
         guard let root = vaultRoot, let text = try? String(contentsOf: KeywordRegister.url(in: root), encoding: .utf8) else { return nil }
-        return KasterIndex.conversion(registerText: text, root: root, index: library.index)
+        return NotebauerIndex.conversion(registerText: text, root: root, index: library.index)
     }
 
     /// Applies a journaled change, then refreshes the library and any open editors on those files.
@@ -36,36 +36,36 @@ extension ContentView {
         let field = NSComboBox(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
         field.addItems(withObjectValues: subjects.map(\.title))
         field.completes = true
-        field.stringValue = KasterTypesetter.firstTag(in: card.content).map { $0.capitalized } ?? ""
+        field.stringValue = NotebauerTypesetter.firstTag(in: card.content).map { $0.capitalized } ?? ""
         let alert = NSAlert()
         alert.messageText = "Add “\(card.title)” to the Index"
         alert.informativeText = "Choose a subject, or type a new one. The subject's index card will list this card."
         alert.accessoryView = field; alert.addButton(withTitle: "Add"); alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let subject = KasterVault.cleanTitle(field.stringValue)
+        let subject = NotebauerVault.cleanTitle(field.stringValue)
         guard !subject.isEmpty else { return }
         let link = CardifyNote.shortestLink(for: card.path, among: library.index.cards.map(\.path))
         if let existing = subjects.first(where: { $0.title.caseInsensitiveCompare(subject) == .orderedSame }) {
             // The subject card is open with unsaved edits: add the line in the editor instead.
-            if fileURL.map({ KasterPathList.key($0) }) == KasterPathList.key(existing.url), cardMode == "markdown" {
-                text = KasterIndex.adding(link, to: text)
+            if fileURL.map({ NotebauerPathList.key($0) }) == NotebauerPathList.key(existing.url), cardMode == "markdown" {
+                text = NotebauerIndex.adding(link, to: text)
                 status = "Added to “\(existing.title)”."
                 return
             }
-            let updated = KasterIndex.adding(link, to: existing.content)
+            let updated = NotebauerIndex.adding(link, to: existing.content)
             guard updated != existing.content else { status = "“\(card.title)” is already under “\(existing.title)”."; return }
             let change = VaultChange(summary: "Add \(card.title) to \(existing.title)",
                                      steps: [.update(existing.url.standardizedFileURL.path, from: Data(existing.content.utf8), to: Data(updated.utf8))])
             if applyIndexChange(change, files: [existing.url]) { status = "Added to “\(existing.title)” in the Index." }
             return
         }
-        guard let name = KasterVault.filename(mode: .quick, id: nil, title: subject) else { return }
-        let folder = root.appendingPathComponent(KasterIndex.folder, isDirectory: true)
-        let target = KasterVault.uniqueURL(in: folder, filename: name)
+        guard let name = NotebauerVault.filename(mode: .quick, id: nil, title: subject) else { return }
+        let folder = root.appendingPathComponent(NotebauerIndex.folder, isDirectory: true)
+        let target = NotebauerVault.uniqueURL(in: folder, filename: name)
         let change = VaultChange(summary: "New index card \(subject)", steps: [
             .makeFolder(folder.standardizedFileURL.path),
-            .write(target.standardizedFileURL.path, Data(KasterIndex.markdown(subject: subject, links: [link]).utf8)),
+            .write(target.standardizedFileURL.path, Data(NotebauerIndex.markdown(subject: subject, links: [link]).utf8)),
         ])
         if applyIndexChange(change, files: [target]) { status = "New subject “\(subject)” in the Index, listing \(card.title)." }
     }
@@ -75,12 +75,12 @@ extension ContentView {
         guard let root = vaultRoot else { status = "Choose a notes folder first."; return }
         guard let subject = askForName("New Subject", message: "A subject you want to find again, e.g. “Atomicity”. Its index card lists the cards about it.", initial: "") else { return }
         if let existing = indexSubjects.first(where: { $0.title.caseInsensitiveCompare(subject) == .orderedSame }) { _ = loadFile(existing.url); return }
-        guard let name = KasterVault.filename(mode: .quick, id: nil, title: subject) else { return }
-        let folder = root.appendingPathComponent(KasterIndex.folder, isDirectory: true)
-        let target = KasterVault.uniqueURL(in: folder, filename: name)
+        guard let name = NotebauerVault.filename(mode: .quick, id: nil, title: subject) else { return }
+        let folder = root.appendingPathComponent(NotebauerIndex.folder, isDirectory: true)
+        let target = NotebauerVault.uniqueURL(in: folder, filename: name)
         let change = VaultChange(summary: "New index card \(subject)", steps: [
             .makeFolder(folder.standardizedFileURL.path),
-            .write(target.standardizedFileURL.path, Data(KasterIndex.markdown(subject: subject, links: []).utf8)),
+            .write(target.standardizedFileURL.path, Data(NotebauerIndex.markdown(subject: subject, links: []).utf8)),
         ])
         if applyIndexChange(change, files: [target]) { _ = loadFile(target); status = "New subject “\(subject)”. Link the cards about it." }
     }
@@ -106,12 +106,12 @@ extension ContentView {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         guard flushExistingDraft() else { return }
         let files = conversion.creates.map(\.url) + conversion.merges.map(\.url) + [conversion.register]
-        if applyIndexChange(KasterIndex.change(for: conversion, registerText: registerText), files: files) {
+        if applyIndexChange(NotebauerIndex.change(for: conversion, registerText: registerText), files: files) {
             status = "The register is now \(conversion.creates.count + conversion.merges.count) index card\(conversion.creates.count + conversion.merges.count == 1 ? "" : "s")."
         }
     }
 
-    /// After Kaster rewrote files on disk (e.g. link updates), shows the new text in any editor
+    /// After Notebauer rewrote files on disk (e.g. link updates), shows the new text in any editor
     /// holding one of them without unsaved edits, so a later save doesn't see a conflict.
     func reloadOpenCards(_ files: [URL]) {
         let keys = Set(files.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })
@@ -148,21 +148,21 @@ extension ContentView {
     func retargetOpenCard(from oldURL: URL, to newURL: URL) {
         history.rename(oldURL, to: newURL)
         for index in linkedTabs.indices where linkedTabs[index].url.standardizedFileURL == oldURL.standardizedFileURL { linkedTabs[index].url = newURL }
-        if let index = openTabs.firstIndex(where: { KasterPathList.key($0) == KasterPathList.key(oldURL) }) { openTabs[index] = newURL }
+        if let index = openTabs.firstIndex(where: { NotebauerPathList.key($0) == NotebauerPathList.key(oldURL) }) { openTabs[index] = newURL }
         sidebarRefreshToken = UUID()
     }
 
     /// Follow a changed first line only after the draft has been safely saved.
     func followSavedTitle(_ url: URL, content: String) {
-        guard KasterFrontmatter.value("kaster_filename", in: content) == "automatic", let root = vaultRoot,
-              KasterVault.relativePath(of: url, in: root) != nil,
-              let name = KasterVault.generatedFilename(for: url, content: content),
-              !KasterVault.matchesGeneratedName(url, name: name) else { return }
-        let target = KasterVault.uniqueURL(in: url.deletingLastPathComponent(), filename: name, excluding: url)
+        guard NotebauerFrontmatter.value("kaster_filename", in: content) == "automatic", let root = vaultRoot,
+              NotebauerVault.relativePath(of: url, in: root) != nil,
+              let name = NotebauerVault.generatedFilename(for: url, content: content),
+              !NotebauerVault.matchesGeneratedName(url, name: name) else { return }
+        let target = NotebauerVault.uniqueURL(in: url.deletingLastPathComponent(), filename: name, excluding: url)
         // Finding the links to update reads every card, so it runs in the background and the
         // rename lands a moment later; typing carries on meanwhile. One rename per card at a time:
         // a newer title is followed when it's done.
-        let key = KasterPathList.key(url)
+        let key = NotebauerPathList.key(url)
         guard !TitleRenames.inFlight.contains(key) else { TitleRenames.again.insert(key); return }
         TitleRenames.inFlight.insert(key)
         let summary = "Rename card to \(name)"
@@ -199,28 +199,28 @@ extension ContentView {
         var name: String?
         if cardMode == "markdown" && !showDebate {
             guard let root = vaultRoot else { return nil }
-            if let uid = KasterFrontmatter.value("uid", in: text),
+            if let uid = NotebauerFrontmatter.value("uid", in: text),
                let same = library.index.card(uid: uid) {
                 return same.url
             }
             let template = newDraftBaselines["markdown"].flatMap { String(data: $0, encoding: .utf8) } ?? ""
             guard let first = NoteEditing.firstLine(in: text, template: template) else { return nil }
-            name = KasterVault.filename(mode: .quick, id: nil, title: first) ?? "Untitled.md"
-            folder = newCardFolder ?? root.appendingPathComponent(kasterMode.folder, isDirectory: true)
+            name = NotebauerVault.filename(mode: .quick, id: nil, title: first) ?? "Untitled.md"
+            folder = newCardFolder ?? root.appendingPathComponent(notebauerMode.folder, isDirectory: true)
         } else if cardMode == "habits" || cardMode == "todos" {
-            let artifact: KasterArtifact = cardMode == "habits" ? .habits : .todos
+            let artifact: NotebauerArtifact = cardMode == "habits" ? .habits : .todos
             folder = artifactFolder(artifact, prompting: prompting)
             let title = cardMode == "habits" ? tracker.title : todo.title
-            name = KasterVault.filename(mode: .quick, id: nil, title: title)
+            name = NotebauerVault.filename(mode: .quick, id: nil, title: title)
         } else {
             return nil
         }
         guard let folder, let name else { return nil }
-        do { try KasterVault.ensureFolder(folder) } catch { status = "Could not create \(folder.lastPathComponent): \(error.localizedDescription)"; return nil }
-        return KasterVault.uniqueURL(in: folder, filename: name)
+        do { try NotebauerVault.ensureFolder(folder) } catch { status = "Could not create \(folder.lastPathComponent): \(error.localizedDescription)"; return nil }
+        return NotebauerVault.uniqueURL(in: folder, filename: name)
     }
 
-    func artifactFolderPath(_ artifact: KasterArtifact) -> String {
+    func artifactFolderPath(_ artifact: NotebauerArtifact) -> String {
         switch artifact {
         case .habits: return habitsFolder
         case .todos: return todosFolder
@@ -229,7 +229,7 @@ extension ContentView {
     }
 
     /// Each artifact type asks once where its files live (suggesting a folder in the vault).
-    func artifactFolder(_ artifact: KasterArtifact, prompting: Bool) -> URL? {
+    func artifactFolder(_ artifact: NotebauerArtifact, prompting: Bool) -> URL? {
         let stored = artifactFolderPath(artifact)
         if !stored.isEmpty { return URL(fileURLWithPath: stored, isDirectory: true) }
         guard prompting else { return nil }
@@ -238,8 +238,8 @@ extension ContentView {
         panel.prompt = "Use This Folder"
         panel.message = "Choose where \(artifact.title) files are kept. You can change this later in Settings."
         if let root = vaultRoot {
-            let suggested = KasterArtifact.defaultFolder(artifact, in: root)
-            try? KasterVault.ensureFolder(suggested)
+            let suggested = NotebauerArtifact.defaultFolder(artifact, in: root)
+            try? NotebauerVault.ensureFolder(suggested)
             panel.directoryURL = suggested
         }
         guard panel.runModal() == .OK, let url = panel.url else { return nil }
@@ -251,7 +251,7 @@ extension ContentView {
         return url
     }
 
-    func openArtifact(_ artifact: KasterArtifact) {
+    func openArtifact(_ artifact: NotebauerArtifact) {
         switch artifact {
         case .habits: switchMode(to: "habits")
         case .todos: switchMode(to: "todos")

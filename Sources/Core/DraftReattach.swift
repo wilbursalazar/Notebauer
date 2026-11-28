@@ -1,11 +1,11 @@
 import Foundation
 import CryptoKit
 
-/// At launch Kaster reconnects each remembered draft to the file it came from. A draft that
-/// differs from the file is written back only when the file is exactly as Kaster last saved it:
+/// At launch Notebauer reconnects each remembered draft to the file it came from. A draft that
+/// differs from the file is written back only when the file is exactly as Notebauer last saved it:
 /// then the difference is the person's unsaved work. If the file changed since (in another app,
 /// through sync, or a restore), or the draft belongs to another card, writing the draft would
-/// destroy the version on disk. Kaster then opens the file as it is and keeps the draft aside.
+/// destroy the version on disk. Notebauer then opens the file as it is and keeps the draft aside.
 enum DraftReattach {
     enum Decision: Equatable {
         /// Put the draft back over the file (it equals the file, or holds unsaved edits).
@@ -19,8 +19,8 @@ enum DraftReattach {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// `lastSaved` is the digest of the file as Kaster last saved or read it, or nil if it was
-    /// remembered by an older Kaster that kept no digests.
+    /// `lastSaved` is the digest of the file as Notebauer last saved or read it, or nil if it was
+    /// remembered by an older Notebauer that kept no digests.
     static func decide(draft: String, disk: String, diskData: Data, lastSaved: String?) -> Decision {
         if Data(draft.utf8) == Data(disk.utf8) { return .reattach }
         if let lastSaved { return lastSaved == digest(diskData) ? .reattach : .keepDisk }
@@ -32,7 +32,7 @@ enum DraftReattach {
     static var defaultFolder: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Kaster", isDirectory: true)
+        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Notebauer", isDirectory: true)
             .appendingPathComponent("Recovered Drafts", isDirectory: true)
     }
 

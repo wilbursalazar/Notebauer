@@ -3,7 +3,7 @@ import Foundation
 // MARK: Card types
 
 /// The four kinds of slip-box card. Each lives in its own folder inside the notes folder.
-enum KasterMode: String, CaseIterable, Identifiable {
+enum NotebauerMode: String, CaseIterable, Identifiable {
     case research, zettel, quick, bibliography
     var id: String { rawValue }
     var title: String {
@@ -28,7 +28,7 @@ enum KasterMode: String, CaseIterable, Identifiable {
         case .research: return "Eco reading card: a quotation, your response, and its sources as footnotes"
         case .zettel: return "Luhmann card: one idea with a sequence ID like 21/3a"
         case .quick: return "Just a title — capture now, promote later"
-        case .bibliography: return "Older Kaster card type; sources now live in footnotes and the sidebar Bibliography"
+        case .bibliography: return "Older Notebauer card type; sources now live in footnotes and the sidebar Bibliography"
         }
     }
     var usesID: Bool { self == .zettel }
@@ -78,20 +78,20 @@ enum KasterMode: String, CaseIterable, Identifiable {
 
     /// The types a new card can be. Bibliography is kept only so existing Bibliography/ cards still
     /// open; sources are footnotes now, gathered in the sidebar's Bibliography view.
-    static let creatable: [KasterMode] = [.research, .zettel, .quick]
+    static let creatable: [NotebauerMode] = [.research, .zettel, .quick]
 
-    static func stored(_ value: String) -> KasterMode { KasterMode(rawValue: value).flatMap { creatable.contains($0) ? $0 : nil } ?? .zettel }
+    static func stored(_ value: String) -> NotebauerMode { NotebauerMode(rawValue: value).flatMap { creatable.contains($0) ? $0 : nil } ?? .zettel }
 
     static let newCardTypeKey = "kasterNewCardType"
 
-    static func newCardType(preference: String, lastUsed: String) -> KasterMode {
+    static func newCardType(preference: String, lastUsed: String) -> NotebauerMode {
         if let chosen = creatable.first(where: { $0.rawValue == preference }) { return chosen }
         return stored(lastUsed)
     }
 
     /// A card's type comes from the folder it lives in; otherwise from its ID.
-    static func infer(url: URL?, root: URL?, text: String) -> KasterMode {
-        if let url, let root, let first = KasterVault.relativePath(of: url, in: root)?.split(separator: "/").first,
+    static func infer(url: URL?, root: URL?, text: String) -> NotebauerMode {
+        if let url, let root, let first = NotebauerVault.relativePath(of: url, in: root)?.split(separator: "/").first,
            let mode = allCases.first(where: { $0.folder.caseInsensitiveCompare(String(first)) == .orderedSame }) {
             return mode
         }
@@ -102,11 +102,11 @@ enum KasterMode: String, CaseIterable, Identifiable {
 
 /// Workspaces (To-Do, Habit Tracker, Debate), each in a folder you choose once.
 /// (Called "artifacts" in code and older settings; the UI says "Workspaces".)
-enum KasterArtifact: String, CaseIterable, Identifiable {
+enum NotebauerArtifact: String, CaseIterable, Identifiable {
     case habits, todos, debates
     var id: String { rawValue }
     /// New vaults suggest Workspaces/<name>; a vault that already has Artifacts/<name> keeps it.
-    static func defaultFolder(_ artifact: KasterArtifact, in root: URL) -> URL {
+    static func defaultFolder(_ artifact: NotebauerArtifact, in root: URL) -> URL {
         let legacy = root.appendingPathComponent("Artifacts/\(artifact.folderName)", isDirectory: true)
         if FileManager.default.fileExists(atPath: legacy.path) { return legacy }
         return root.appendingPathComponent("Workspaces/\(artifact.folderName)", isDirectory: true)
@@ -139,7 +139,7 @@ enum KasterArtifact: String, CaseIterable, Identifiable {
 
 /// Reads and writes single `key: value` lines in a card's YAML frontmatter, leaving every
 /// other line (and the note body) exactly as it was. Used for `uid:` and `order:`.
-enum KasterFrontmatter {
+enum NotebauerFrontmatter {
     private static func split(_ text: String) -> (newline: String, lines: [String], end: Int?)? {
         let newline = text.contains("\r\n") ? "\r\n" : "\n"
         let lines = text.components(separatedBy: newline)
@@ -293,7 +293,7 @@ enum LuhmannIDs {
 
 // MARK: Files, names and links
 
-enum KasterVault {
+enum NotebauerVault {
     /// Works for files that no longer exist (e.g. a card's old location after a move),
     /// where symlinked folders such as /var → /private/var can't be resolved.
     static func relativePath(of url: URL, in root: URL) -> String? {
@@ -323,7 +323,7 @@ enum KasterVault {
     }
 
     /// Zettel: "21-3a7-Title.md" (slash becomes a dash; a dash joins ID and title). Others: "Title.md".
-    static func filename(mode: KasterMode, id: String?, title: String) -> String? {
+    static func filename(mode: NotebauerMode, id: String?, title: String) -> String? {
         let safeTitle = cleanTitle(title)
         guard !safeTitle.isEmpty else { return nil }
         if mode == .zettel, let id, !id.isEmpty {
@@ -339,7 +339,7 @@ enum KasterVault {
         let safeTitle = cleanTitle(title)
         guard !safeTitle.isEmpty else { return nil }
         if let root, let relative = relativePath(of: url, in: root), let first = relative.split(separator: "/").first,
-           KasterMode.zettel.folder.caseInsensitiveCompare(String(first)) == .orderedSame,
+           NotebauerMode.zettel.folder.caseInsensitiveCompare(String(first)) == .orderedSame,
            let id = CardMetadata.parse(text).id, !id.isEmpty {
             return filename(mode: .zettel, id: id, title: safeTitle)
         }
@@ -351,7 +351,7 @@ enum KasterVault {
         return "\(id)\(separator)\(safeTitle).md"
     }
 
-    private static let cardPlaceholders = KasterMode.allCases.map(\.template).joined(separator: "\n")
+    private static let cardPlaceholders = NotebauerMode.allCases.map(\.template).joined(separator: "\n")
 
     static func authoredTitle(_ text: String) -> String? {
         NoteEditing.firstLine(in: text, template: cardPlaceholders)
@@ -378,7 +378,7 @@ enum KasterVault {
 
     /// Older files have no naming preference. Adopt automatic naming when their previous title matches their filename.
     static func filenamePolicy(for url: URL, previous: String) -> String {
-        if let value = KasterFrontmatter.value("kaster_filename", in: previous) { return value }
+        if let value = NotebauerFrontmatter.value("kaster_filename", in: previous) { return value }
         guard let name = generatedFilename(for: url, content: previous), matchesGeneratedName(url, name: name) else { return "explicit" }
         return "automatic"
     }
@@ -481,9 +481,9 @@ enum KasterVault {
             if let relative = plainRelative(file) { return (resolvedRoot as NSString).appendingPathComponent(relative) }
             return file.resolvingSymlinksInPath().standardizedFileURL.path
         }
-        /// Same as `KasterVault.relativePath(of:in:)`.
+        /// Same as `NotebauerVault.relativePath(of:in:)`.
         func relative(_ url: URL) -> String? {
-            plainRelative(url) ?? KasterVault.relativePath(of: url, in: root)
+            plainRelative(url) ?? NotebauerVault.relativePath(of: url, in: root)
         }
     }
 
@@ -605,11 +605,11 @@ enum KasterVault {
         var foldersToRemove: [URL]
     }
 
-    /// Classifies every Markdown card outside the Kaster folders:
+    /// Classifies every Markdown card outside the Notebauer folders:
     /// cards with a Luhmann ID → Zettel/ID-Title.md; habit tables, to-do lists and debates →
     /// their artifact folders; everything else → Quick/Title.md. Titles come from headings.
-    static func migrationPlan(root: URL, artifactFolders: [KasterArtifact: URL]) -> MigrationPlan {
-        let managed = Set(KasterMode.allCases.map { $0.folder.lowercased() })
+    static func migrationPlan(root: URL, artifactFolders: [NotebauerArtifact: URL]) -> MigrationPlan {
+        let managed = Set(NotebauerMode.allCases.map { $0.folder.lowercased() })
         let artifactPaths = artifactFolders.values.map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
         var steps: [MigrationStep] = []
         var claimed = Set<String>()
@@ -632,18 +632,18 @@ enum KasterVault {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
             let heading = NoteEditing.title(in: text).trimmingCharacters(in: .whitespaces)
             let title = heading.isEmpty ? file.deletingPathExtension().lastPathComponent : heading
-            let artifact: KasterArtifact? = HabitTracker.fromMarkdown(text) != nil ? .habits
+            let artifact: NotebauerArtifact? = HabitTracker.fromMarkdown(text) != nil ? .habits
                 : TodoList.fromMarkdown(text) != nil ? .todos
                 : (DebateNotes.parse(text).valid && DebateNotes.parse(text).role != nil) ? .debates : nil
             // Slip-box cards get their permanent uid as they're organized; artifacts are left as they are.
-            let withUID = KasterFrontmatter.ensuringUID(in: text)
+            let withUID = NotebauerFrontmatter.ensuringUID(in: text)
             let uidContent = withUID == text ? nil : withUID
             if let artifact, let folder = artifactFolders[artifact] {
                 steps.append(MigrationStep(from: file, to: claim(folder, cleanTitle(title).isEmpty ? file.lastPathComponent : cleanTitle(title) + ".md"), newContent: nil))
             } else if let id = CardMetadata.parse(text).id, LuhmannIDs.isLuhmann(id), let name = filename(mode: .zettel, id: id, title: title) {
-                steps.append(MigrationStep(from: file, to: claim(root.appendingPathComponent(KasterMode.zettel.folder), name), newContent: uidContent))
+                steps.append(MigrationStep(from: file, to: claim(root.appendingPathComponent(NotebauerMode.zettel.folder), name), newContent: uidContent))
             } else if let name = filename(mode: .quick, id: nil, title: title) {
-                steps.append(MigrationStep(from: file, to: claim(root.appendingPathComponent(KasterMode.quick.folder), name), newContent: uidContent))
+                steps.append(MigrationStep(from: file, to: claim(root.appendingPathComponent(NotebauerMode.quick.folder), name), newContent: uidContent))
             }
         }
         steps = steps.filter { $0.from.standardizedFileURL.path != $0.to.standardizedFileURL.path }
@@ -681,7 +681,7 @@ enum KasterVault {
         for step in plan.steps { if let content = step.newContent { overrides[step.from.resolvingSymlinksInPath().standardizedFileURL.path] = content } }
         let moves = plan.steps.map { (from: $0.from, to: $0.to) }
         let folders = Array(Set(plan.steps.map { $0.to.deletingLastPathComponent().standardizedFileURL })).sorted { $0.path < $1.path }
-        return change("Organize \(plan.steps.count) card\(plan.steps.count == 1 ? "" : "s") into Kaster's folders",
+        return change("Organize \(plan.steps.count) card\(plan.steps.count == 1 ? "" : "s") into Notebauer's folders",
                       writes: linkUpdates(root: root, moves: moves, overrides: overrides), moves: moves, folders: folders)
     }
 
@@ -713,12 +713,12 @@ struct LibraryIndex {
     private let incoming: [String: [String]]
     private let outgoing: [String: [String]]
     let orders: [String: Double]
-    let modes: [String: KasterMode]
+    let modes: [String: NotebauerMode]
     /// Every card ID and filename ID, lowercased-insensitive as stored, for new-ID suggestions.
     let ids: Set<String>
-    private let byMode: [KasterMode: [LibraryCard]]
+    private let byMode: [NotebauerMode: [LibraryCard]]
     private let byUID: [String: Int]
-    /// Permanent uids that more than one card carries (a copy made outside Kaster), with those cards.
+    /// Permanent uids that more than one card carries (a copy made outside Notebauer), with those cards.
     let duplicateUIDs: [String: [LibraryCard]]
     /// Research cards citing each Zotero item ("library/key").
     private let zoteroCiting: [String: [LibraryCard]]
@@ -750,7 +750,7 @@ struct LibraryIndex {
         cards = snapshot.cards
         incoming = snapshot.incoming; outgoing = snapshot.outgoing
         var byKey: [String: Int] = [:], byPath: [String: Int] = [:], orders: [String: Double] = [:]
-        var modes: [String: KasterMode] = [:], ids: Set<String> = [], byMode: [KasterMode: [LibraryCard]] = [:], byUID: [String: Int] = [:]
+        var modes: [String: NotebauerMode] = [:], ids: Set<String> = [], byMode: [NotebauerMode: [LibraryCard]] = [:], byUID: [String: Int] = [:]
         var duplicates: [String: [LibraryCard]] = [:]
         var zoteroCiting: [String: [LibraryCard]] = [:], folderCounts: [String: Int] = [:]
         var tagged: [String: Set<String>] = [:], spelled: [String: String] = [:]
@@ -764,7 +764,7 @@ struct LibraryIndex {
                 tagged[key, default: []].insert(card.path)
                 if spelled[key] == nil { spelled[key] = tag }
             }
-            let header = KasterFrontmatter.fields(in: card.content)
+            let header = NotebauerFrontmatter.fields(in: card.content)
             if let order = header["order"].flatMap(Double.init) { orders[card.path] = order }
             if let uid = header["uid"] {
                 if let first = byUID[uid] { duplicates[uid, default: [snapshot.cards[first]]].append(card) } else { byUID[uid] = index }
@@ -776,7 +776,7 @@ struct LibraryIndex {
             // The card's relative path already names its type folder; avoid resolving paths per card.
             let first = card.path.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
             let metadataID = CardMetadata.parse(card.content).id
-            let mode = card.path.contains("/") ? (KasterMode.allCases.first { $0.folder.caseInsensitiveCompare(first) == .orderedSame }
+            let mode = card.path.contains("/") ? (NotebauerMode.allCases.first { $0.folder.caseInsensitiveCompare(first) == .orderedSame }
                 ?? (metadataID.map(LuhmannIDs.isLuhmann) == true ? .zettel : .quick)) : (metadataID.map(LuhmannIDs.isLuhmann) == true ? .zettel : .quick)
             modes[card.path] = mode
             byMode[mode, default: []].append(card)
@@ -863,8 +863,8 @@ struct LibraryIndex {
     func outgoing(for url: URL?) -> [LibraryCard] { card(for: url).map { related(outgoing[$0.path]) } ?? [] }
 
     /// Cards of one type, by title.
-    func cards(in mode: KasterMode) -> [LibraryCard] { byMode[mode] ?? [] }
-    func mode(of card: LibraryCard) -> KasterMode { modes[card.path] ?? .quick }
+    func cards(in mode: NotebauerMode) -> [LibraryCard] { byMode[mode] ?? [] }
+    func mode(of card: LibraryCard) -> NotebauerMode { modes[card.path] ?? .quick }
 
     /// Manual order from each card's `order:` field; unordered cards follow by ID, then title.
     func sortedByOrder(_ list: [LibraryCard]) -> [LibraryCard] {

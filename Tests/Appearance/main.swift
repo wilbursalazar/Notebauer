@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
@@ -40,11 +40,11 @@ for theme in AppearancePreference.allCases {
     }
     let end = rgb(p.gradientEnd), onAccent = rgb(p.onAccent)
     for (what, ratio, minimum) in [
-        ("text on background", KasterPalette.contrast(p.rgb.text, p.rgb.background), 7.0),
-        ("text on gradient end", KasterPalette.contrast(p.rgb.text, end), 7.0),
-        ("accent on background", KasterPalette.contrast(p.rgb.accent, p.rgb.background), 4.5),
-        ("accent on gradient end", KasterPalette.contrast(p.rgb.accent, end), 4.5),
-        ("label on accent", KasterPalette.contrast(onAccent, p.rgb.accent), 4.5),
+        ("text on background", NotebauerPalette.contrast(p.rgb.text, p.rgb.background), 7.0),
+        ("text on gradient end", NotebauerPalette.contrast(p.rgb.text, end), 7.0),
+        ("accent on background", NotebauerPalette.contrast(p.rgb.accent, p.rgb.background), 4.5),
+        ("accent on gradient end", NotebauerPalette.contrast(p.rgb.accent, end), 4.5),
+        ("label on accent", NotebauerPalette.contrast(onAccent, p.rgb.accent), 4.5),
     ] {
         precondition(ratio >= minimum, "\(theme.title): \(what) is only \(String(format: "%.2f", ratio)):1")
     }
@@ -60,7 +60,7 @@ for theme in AppearancePreference.allLight {
 let paper = AppearancePreference.paper.palette!
 
 // Accent: the theme's own, unless a custom one is set.
-precondition(AppearancePreference.tint(for: "system") == AppearancePreference.kasterPurple)
+precondition(AppearancePreference.tint(for: "system") == AppearancePreference.notebauerPurple)
 precondition(AppearancePreference.tint(for: "harbor") == AppearancePreference.harbor.palette!.accent)
 precondition(AppearancePreference.tint(for: "light") == paper.accent)
 // Custom accent: hex parsing accepts #RRGGBB, RRGGBB and #RGB; anything else is rejected.
@@ -79,7 +79,7 @@ for mode in ["habits", "todos", "debate"] {
     for name in ["pencil", "paper", "fog", "inkwell", "midnight", "harbor"] {
         let p = AppearancePreference.palette(for: name)!
         let accent = components(AppearancePreference.focusAccent(for: name, mode: mode)!)
-        precondition(KasterPalette.contrast(accent, p.rgb.background) >= 4.5, "\(name) \(mode) focus accent")
+        precondition(NotebauerPalette.contrast(accent, p.rgb.background) >= 4.5, "\(name) \(mode) focus accent")
     }
 }
 _ = AppearancePreference.backdrop(for: "harbor")
@@ -90,7 +90,7 @@ precondition(TextFlow(justify: false, hyphenate: false).typstParagraph == "justi
 precondition(TextFlow(justify: true, hyphenate: false).latexPreamble.contains("hyphenpenalty=10000"))
 precondition(!TextFlow(justify: true, hyphenate: true).latexPreamble.contains("hyphenpenalty"))
 precondition(TextFlow(justify: false, hyphenate: true).latexPreamble.contains("raggedright"))
-let source = KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), flow: TextFlow(justify: true, hyphenate: false))
+let source = NotebauerTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), flow: TextFlow(justify: true, hyphenate: false))
 precondition(source.contains("hyphenate: false") && source.contains("justification-limits"))
 print("Appearance: lineup, legacy names, palette contrast, accents and text flow passed")
 
@@ -102,7 +102,7 @@ do {
     precondition(graphite.sidebar != nil && graphite.heading != nil && graphite.symbols != nil && graphite.selection != nil)
     let palette = AppearancePreference.inkwell.palette!
     precondition(palette.sidebar != nil && palette.nsHeading != nil && palette.nsSelection != nil)
-    precondition(AppearancePreference.midnight.palette!.sidebar == nil, "other themes keep Kaster's defaults")
+    precondition(AppearancePreference.midnight.palette!.sidebar == nil, "other themes keep Notebauer's defaults")
     precondition(ThemeCatalog.colors(for: "midnight") == ThemeColors(background: 0x0A0A0E, gradientEnd: 0x1B152C, text: 0xF4F2FA, accent: 0xBEA8FF, onAccent: 0x0A0A0E, dark: true), "Midnight unchanged")
     print("Slate: saved choice and editor colours passed")
 }

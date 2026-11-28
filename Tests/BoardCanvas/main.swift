@@ -1,10 +1,10 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
 // Boards as in Obsidian Canvas: groups hold what's inside them (moving a group moves its cards),
 // lines connect cards and stacks (once, either way round) and go when a card leaves; old boards
-// without groups or lines still open. KASTER_SNAPSHOT_DIR saves a picture of the canvas.
+// without groups or lines still open. NOTEBAUER_SNAPSHOT_DIR saves a picture of the canvas.
 MainActor.assumeIsolated {
     _ = NSApplication.shared
     var board = NamedBoard(name: "Canvas")
@@ -34,7 +34,7 @@ MainActor.assumeIsolated {
     precondition(read[0].groups.isEmpty && read[0].links.isEmpty)
 
     // The canvas draws (and a picture, to look at).
-    let vault = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-canvas-\(UUID().uuidString)", isDirectory: true)
+    let vault = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-canvas-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: vault) }
     try! FileManager.default.createDirectory(at: vault.appendingPathComponent("Research"), withIntermediateDirectories: true)
     for title in ["Clement of Rome", "Irenaeus", "Cyprian"] {
@@ -59,11 +59,11 @@ MainActor.assumeIsolated {
     host.frame = CGRect(x: 0, y: 0, width: 1100, height: 760)
     let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = host
-    if ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] != nil { window.appearance = NSAppearance(named: .darkAqua); host.appearance = NSAppearance(named: .darkAqua) }
+    if ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] != nil { window.appearance = NSAppearance(named: .darkAqua); host.appearance = NSAppearance(named: .darkAqua) }
     window.makeKeyAndOrderFront(nil)
     RunLoop.main.run(until: Date().addingTimeInterval(2.5))
     host.layoutSubtreeIfNeeded()
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("board-canvas.png"))
@@ -103,7 +103,7 @@ MainActor.assumeIsolated {
     drag(from: CGPoint(x: 8, y: (groupFrame.maxY + 30) * zoomNow), to: CGPoint(x: 1000, y: 10))
     precondition(canvas.parent?.chosen.count == 2, "a box across empty space chose the two cards: \(String(describing: canvas.parent?.chosen.count))")
     // (A pinch can't be synthesized in a test; zoom is checked by eye in the snapshot.)
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("board-canvas-after.png"))

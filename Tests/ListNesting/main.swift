@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 
 // Tab and Shift-Tab nest list items: a deeper item lines up with its parent's text (Markdown's

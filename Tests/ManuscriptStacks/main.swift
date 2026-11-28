@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Exposition's outline and stacks: # and ## headings (not in code or metadata) are the outline;

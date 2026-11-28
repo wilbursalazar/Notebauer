@@ -1,7 +1,7 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
-// The library notices Markdown files changed outside Kaster: edits, new files, deletions and new folders.
+// The library notices Markdown files changed outside Notebauer: edits, new files, deletions and new folders.
 func spin(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 func until(_ seconds: Double, _ condition: () -> Bool) -> Bool {
     let end = Date().addingTimeInterval(seconds)
@@ -9,7 +9,7 @@ func until(_ seconds: Double, _ condition: () -> Bool) -> Bool {
     return condition()
 }
 let manager = FileManager.default
-let root = manager.temporaryDirectory.appendingPathComponent("kaster-watch-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+let root = manager.temporaryDirectory.appendingPathComponent("notebauer-watch-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
 try! manager.createDirectory(at: root.appendingPathComponent("Zettel"), withIntermediateDirectories: true)
 defer { try? manager.removeItem(at: root) }
 try! Data("# One\n\nSee [[Two]].\n".utf8).write(to: root.appendingPathComponent("Zettel/One.md"))
@@ -29,7 +29,7 @@ try! manager.createDirectory(at: root.appendingPathComponent("Ideas"), withInter
 try! Data("# Three\n".utf8).write(to: root.appendingPathComponent("Ideas/Three.md"))
 precondition(until(5) { store.snapshot.cards.count == 2 && store.folderPaths.contains("Ideas") }, "a new folder and its card appear: \(store.folderPaths)")
 // Closing a window frees its library while files keep changing: the watch must end with it
-// (Kaster crashed when a later file event reached a closed window's library).
+// (Notebauer crashed when a later file event reached a closed window's library).
 for round in 0..<3 {
     var closing: LibraryStore? = LibraryStore()
     closing!.watch(folder: root.path)

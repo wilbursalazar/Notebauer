@@ -1,8 +1,8 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // ZoteroService against canned local-API answers (no Zotero needed): libraries, PDFs, picked
-// sources, bibliography entries in 50-item batches, and the failures Kaster explains.
+// sources, bibliography entries in 50-item batches, and the failures Notebauer explains.
 func respond(_ routes: [(String, Int, String)], log: Log? = nil) -> (URLRequest) async throws -> (Data, URLResponse) {
     { request in
         let url = request.url!.absoluteString

@@ -1,9 +1,9 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 import PDFKit
 
 let manager = FileManager.default
-let work = manager.temporaryDirectory.appendingPathComponent("kaster-capture-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+let work = manager.temporaryDirectory.appendingPathComponent("notebauer-capture-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
 defer { try? manager.removeItem(at: work) }
 let vault = work.appendingPathComponent("My Vault", isDirectory: true)
 try! manager.createDirectory(at: vault.appendingPathComponent("Zettel"), withIntermediateDirectories: true)
@@ -31,7 +31,7 @@ precondition(QuickCapture.save(title: "Idea", body: "", root: nil) == .failure(.
 guard case .success(let first) = QuickCapture.save(title: "Notes fall apart without links", body: "Seen in the old vault.", root: vault) else { fatalError("capture failed") }
 precondition(first.path.hasSuffix("/Quick/Notes fall apart without links.md"))
 let saved = try! String(contentsOf: first, encoding: .utf8)
-precondition(KasterFrontmatter.value("uid", in: saved) != nil, "captured cards get a permanent uid")
+precondition(NotebauerFrontmatter.value("uid", in: saved) != nil, "captured cards get a permanent uid")
 precondition(saved.contains("# Notes fall apart without links\n\nSeen in the old vault.\n"))
 // The same title never overwrites: the second becomes "… 2".
 guard case .success(let second) = QuickCapture.save(title: "Notes fall apart without links", body: "Again", root: vault) else { fatalError() }
@@ -84,22 +84,22 @@ let markup = tracker.typstMarkup
 precondition(markup.contains("kcheck(true), kcheck(false), kcheck(true)"))
 precondition(markup.contains("\"Daily \\\"writing\\\" #1\"") && markup.contains("\"Link it [twice] \\\\ $5\""), "names are Typst string literals")
 precondition(markup.contains("table.header"), "the day header repeats on continuation cards")
-let prepared = KasterTypesetter.prepare(tracker.markdown, links: false)
+let prepared = NotebauerTypesetter.prepare(tracker.markdown, links: false)
 precondition(prepared.typst != nil, "a habit tracker file is laid out as a grid")
-precondition(KasterTypesetter.prepare("# Notes\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n", links: false).typst == nil, "ordinary tables stay Markdown")
-let source = KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false))
+precondition(NotebauerTypesetter.prepare("# Notes\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n", links: false).typst == nil, "ordinary tables stay Markdown")
+let source = NotebauerTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false))
 precondition(source.contains("#let kcheck(done)") && source.contains("task-list-marker: checked => kcheck(checked)"))
-if KasterTypesetter.isAvailable(.typst) {
+if NotebauerTypesetter.isAvailable(.typst) {
     tracker.rows += (0..<30).map { HabitRow(name: "Habit number \($0) with a longer name", checked: Array(repeating: $0 % 2 == 0, count: 7)) }
     for portrait in [false, true] {
-        guard case .success(let data) = KasterTypesetter.render([KasterTypesetter.prepare(tracker.markdown, links: false)], layout: .card(portrait: portrait, fontSize: 9, dotGrid: true), engine: .typst) else { fatalError("habit grid failed to typeset") }
+        guard case .success(let data) = NotebauerTypesetter.render([NotebauerTypesetter.prepare(tracker.markdown, links: false)], layout: .card(portrait: portrait, fontSize: 9, dotGrid: true), engine: .typst) else { fatalError("habit grid failed to typeset") }
         let pages = PDFDocument(data: data)!.pageCount
         precondition(pages >= 2, "a long tracker continues onto more cards")
         let text = PDFDocument(data: data)!.page(at: 1)!.string ?? ""
         precondition(text.contains("Mon") && text.contains("Sun"), "the day header repeats on the next card")
     }
     let todo = TodoList(title: "Errands", rows: [TodoItem(text: "Buy cards", done: true), TodoItem(text: "Print", done: false)])
-    guard case .success(let data) = KasterTypesetter.render([KasterTypesetter.prepare(todo.printMarkdown, links: false)], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst) else { fatalError("to-do list failed to typeset") }
+    guard case .success(let data) = NotebauerTypesetter.render([NotebauerTypesetter.prepare(todo.printMarkdown, links: false)], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst) else { fatalError("to-do list failed to typeset") }
     precondition((PDFDocument(data: data)!.string ?? "").contains("Buy cards"))
 }
 print("Quick Open ranking, capture saving, daily snapshots with restore, and Typst habits and to-dos passed")

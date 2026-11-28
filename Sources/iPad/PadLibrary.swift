@@ -28,12 +28,12 @@ struct PadSidebar: View {
     @ObservedObject var library: LibraryStore
     @Binding var place: PadPlace?
     let settings: () -> Void
-    @AppStorage("kasterPadExpandedFolders") private var expandedStore = ""
-    @AppStorage("kasterPadSidebarFolded") private var foldedStore = ""
+    @AppStorage("notebauerPadExpandedFolders") private var expandedStore = ""
+    @AppStorage("notebauerPadSidebarFolded") private var foldedStore = ""
     @State private var prompt: PadNamePrompt?
     @State private var target: String?
 
-    private var expanded: Set<String> { Set(KasterPathList.decode(expandedStore)) }
+    private var expanded: Set<String> { Set(NotebauerPathList.decode(expandedStore)) }
 
     var body: some View {
         List(selection: $place) {
@@ -78,7 +78,7 @@ struct PadSidebar: View {
             }
         }
         .listStyle(.sidebar)
-        .navigationTitle("Kaster")
+        .navigationTitle("Notebauer")
         .toolbar {
             ToolbarItem { Button(action: settings) { Image(systemName: "gearshape") }.help("Settings (⌘,)") }
             ToolbarItem { Button { askNewFolder(inside: selectedFolder ?? "") } label: { Image(systemName: "folder.badge.plus") }.help("New Folder") }
@@ -126,7 +126,7 @@ struct PadSidebar: View {
         Binding(get: { expanded.contains(path) }, set: { open in
             var set = expanded
             if open { set.insert(path) } else { set.remove(path) }
-            expandedStore = KasterPathList.encode(set.sorted())
+            expandedStore = NotebauerPathList.encode(set.sorted())
         })
     }
 
@@ -158,7 +158,7 @@ struct PadSidebar: View {
         }
     }
 
-    /// A drop on a folder: Kaster cards or folders move into it; files from elsewhere are added.
+    /// A drop on a folder: Notebauer cards or folders move into it; files from elsewhere are added.
     private func drop(_ providers: [NSItemProvider], into path: String) -> Bool {
         if PadDrag.load(providers, done: { paths in
             let folders = paths.compactMap(PadDrag.folder(from:))
@@ -187,7 +187,7 @@ struct PadSidebar: View {
                                initial: (path as NSString).lastPathComponent, action: "Rename") { name in
             workspace.renameFolder(path, to: name)
             if case .folder(let current) = place, current == path {
-                place = .folder(((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(KasterVault.cleanTitle(name)))
+                place = .folder(((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(NotebauerVault.cleanTitle(name)))
             }
         }
     }
@@ -210,7 +210,7 @@ private struct FolderNode: View {
 }
 
 extension PadDrag {
-    static let folderPrefix = "kaster-card:folder//"
+    static let folderPrefix = "notebauer-card:folder//"
     static func folderText(_ path: String) -> String { folderPrefix + path }
     /// A dragged folder's path ("folder//" marks it), or nil for a card.
     static func folder(from dragged: String) -> String? {
@@ -456,7 +456,7 @@ struct PadCardList: View {
             } label: { Image(systemName: "arrow.up.arrow.down") }.help("Sort and print")
             Button(editing ? "Done" : "Select") { withAnimation { editMode = editing ? .inactive : .active } }
             Menu {
-                ForEach([KasterMode.zettel, .research, .quick], id: \.self) { mode in
+                ForEach([NotebauerMode.zettel, .research, .quick], id: \.self) { mode in
                     Button { workspace.newCard(mode, folder: folderPath) } label: { Label("New \(mode.title) Card", systemImage: mode.padSymbol) }
                 }
                 Divider()
@@ -490,7 +490,7 @@ struct PadCardRow: View {
                 HStack(spacing: 6) {
                     if let id = card.cardID { Text(id).monospacedDigit().fontWeight(.medium) }
                     if showFolder { Text((card.path as NSString).deletingLastPathComponent) }
-                    if let modified { Text(KasterDates.relative(modified)) }
+                    if let modified { Text(NotebauerDates.relative(modified)) }
                 }
                 .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
             }

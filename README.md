@@ -1,16 +1,16 @@
-# Kaster
+# Notebauer
 
-**Kaster is a digital and paper slip box for Mac. Capture a passage, give an idea a permanent address, arrange cards on a board, and write the manuscript they support. Print the same cards at 3 × 5 inches.**
+**Notebauer is a digital and paper slip box for Mac. Capture a passage, give an idea a permanent address, arrange cards on a board, and write the manuscript they support. Print the same cards at 3 × 5 inches.**
 
-[**Download Kaster for Mac**](https://github.com/wilbursalazar/Kaster/releases/latest/download/Kaster-Mac.zip) · free and open source · macOS 13 or later
+[**Download Notebauer for Mac**](https://github.com/wilbursalazar/Notebauer/releases/latest/download/Notebauer-Mac.zip) · free and open source · macOS 13 or later
 
-![Kaster showing the example slip box: the library and its themes, the card list, Zettel 1 in the editor, and its typeset index card with a diagram](docs/images/app-hero.jpg)
+![Notebauer showing the example slip box: the library and its themes, the card list, Zettel 1 in the editor, and its typeset index card with a diagram](docs/images/app-hero.jpg)
 
-## What Kaster is
+## What Notebauer is
 
-Kaster brings three index-card practices into one writing workflow. Keep a quotation and its source together as a research card, file a numbered Zettel behind the idea it develops, or collect commonplace entries under a theme. The same card can sit in a digital pile, open beside a manuscript, and print with an address you can find in a physical box.
+Notebauer brings three index-card practices into one writing workflow. Keep a quotation and its source together as a research card, file a numbered Zettel behind the idea it develops, or collect commonplace entries under a theme. The same card can sit in a digital pile, open beside a manuscript, and print with an address you can find in a physical box.
 
-Most slip-box apps stop at the screen. Kaster goes on to paper. Every card is typeset like a printed page and prints exactly to size on 3 × 5-inch index cards, so the digital box on your Mac and the physical box on your desk stay in step.
+Most slip-box apps stop at the screen. Notebauer goes on to paper. Every card is typeset like a printed page and prints exactly to size on 3 × 5-inch index cards, so the digital box on your Mac and the physical box on your desk stay in step.
 
 - **Your files, in plain Markdown.** Cards are ordinary `.md` files in a folder you choose, and they work in Obsidian or any text editor. Nothing sits in a database.
 - **Offline.** Editing, linking and typesetting all run on your Mac. Nothing is uploaded.
@@ -45,7 +45,7 @@ flowchart LR
 
 ## Math and physics on a card
 
-Kaster typesets with [Typst](https://typst.app), so a card can hold real mathematics: equations, matrices, 3-D surfaces, plots, field lines and Feynman diagrams, all as crisp vectors that print exactly as they look. These are cards from [**Examples/Math and Physics**](Examples/Math%20and%20Physics), as Kaster prints them.
+Notebauer typesets with [Typst](https://typst.app), so a card can hold real mathematics: equations, matrices, 3-D surfaces, plots, field lines and Feynman diagrams, all as crisp vectors that print exactly as they look. These are cards from [**Examples/Math and Physics**](Examples/Math%20and%20Physics), as Notebauer prints them.
 
 <img src="docs/images/math-surface.png" alt="Card: A surface and its gradient. A 3-D mesh of sin x cos y shaded by height, beside the gradient as partial derivatives" width="49%"> <img src="docs/images/math-hydrogen.png" alt="Card: The hydrogen 2p orbital. A density map of two glowing lobes along z, beside the Schrödinger equation, the 2p wavefunction and the energy levels" width="49%">
 <img src="docs/images/math-bloch.png" alt="Card: The Bloch sphere. A shaded sphere with a qubit state vector at angle theta, beside the state in kets and the Pauli matrices" width="49%"> <img src="docs/images/math-box.png" alt="Card: A particle in a box. The first three wavefunctions drawn on their energy levels in an infinite well, beside the Schrödinger equation and the energies" width="49%">
@@ -77,7 +77,7 @@ Kaster typesets with [Typst](https://typst.app), so a card can hold real mathema
 
 ## An example slip box
 
-[**Examples/Four Card Methods**](Examples/Four%20Card%20Methods) is a complete slip box to explore: 51 cards about working with index cards, built with Kaster's own tools. It has numbered Zettels that branch, reading cards with quotations and sources, themes printed in the corner, an Index of subjects whose printed entries show card numbers, an index card to start from, and a folder of scene cards kept in a hand-sorted order. Open it with **File → Choose Notes Folder…**.
+[**Examples/Four Card Methods**](Examples/Four%20Card%20Methods) is a complete slip box to explore: 51 cards about working with index cards, built with Notebauer's own tools. It has numbered Zettels that branch, reading cards with quotations and sources, themes printed in the corner, an Index of subjects whose printed entries show card numbers, an index card to start from, and a folder of scene cards kept in a hand-sorted order. Open it with **File → Choose Notes Folder…**.
 
 <img src="docs/images/card-luhmann-addresses.png" alt="Card 1/1, Fixed addresses: a tree from 21 to 21/1 and 21/2, then 21/1a, 21/1b and 21/1a1" width="49%"> <img src="docs/images/card-luhmann-branching.png" alt="Card 1/1a, Branching inside the sequence: 21/1a filed between 21/1 and 21/2" width="49%">
 <img src="docs/images/card-eco-reading.png" alt="A Research card: a quotation, its source, and a response" width="49%"> <img src="docs/images/card-commonplace-themes.png" alt="Card 3/1, Themes sort the box: three cards with STRATEGY, POWER and HISTORY written in the corner" width="49%">
@@ -103,7 +103,7 @@ The editor offers Research, Zettel and Quick cards. Existing Bibliography cards 
 
 ### Capture and write
 
-- **Quick Capture** opens from any app with ⌃⌥Space while Kaster is running. Choose another shortcut in Settings if that combination already has a job on your Mac.
+- **Quick Capture** opens from any app with ⌃⌥Space while Notebauer is running. Choose another shortcut in Settings if that combination already has a job on your Mac.
 - **Quick Open** (⌘K) searches cards by title, address or words. In Exposition it opens a reference beside the manuscript.
 - **Live mode** styles headings, emphasis, links and tags as you type, and hides Markdown symbols except on the line you're editing. **Source mode** shows plain Markdown.
 - **Lists that continue themselves.** Press Enter in a bullet, checkbox or numbered list and the next item is started for you (`1.` → `2.`).
@@ -118,7 +118,7 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 
 ### Connect
 
-- Type `[[` to link a card, and ⌘-click a link to open it. ⌘-click a link to a card that doesn't exist yet and Kaster creates it as a Quick card.
+- Type `[[` to link a card, and ⌘-click a link to open it. ⌘-click a link to a card that doesn't exist yet and Notebauer creates it as a Quick card.
 - **Edit the first line** to change the card title and its automatically chosen filename. Incoming links follow the rename. A filename you chose with Save As or Rename File stays fixed, and explicit link aliases keep their wording.
 - **Backlinks and Info** in the inspector show what links here, what this card links to, and the card's details.
 - **Open Beside** is on every saved tab’s right-click menu and on the split button in each tab bar. Repeat it from any pane to open another pane on its right. Scroll horizontally when the panes fill the window. Click a pane, then choose a Library card to replace its current tab. The accent line shows the active pane. **+** in a side pane opens a card in an additional tab. The ribbon above the tabs formats the focused card, including its sources and card type. Multiple views of the same Markdown card share edits. Use the inspector button in the main tab bar to show Preview or Board alongside the editors.
@@ -128,7 +128,6 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 - **Zotero** inserts a footnote or a linked Source line using the format in Settings → General. Edit a page number from a source chip, open the cited item or its attached PDF, and find other cards citing the same source. **Library → Bibliography** gathers the citations.
 - **Preview, Board, Backlinks and Info** share the inspector beside the editor. Follow a backlink to see a claim in context, or switch to Board to see its neighbors in your chosen reading order.
 
-![A Research card in Kaster: a quotation and its linked source in the editor, the themes in the library, and the typeset card in the preview](docs/images/app-research.jpg)
 
 ### Workspaces
 
@@ -146,7 +145,7 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 - **Index:** each subject you want to find again is an index card listing the cards about it. The Index lists the subjects A–Z and prints them as one stack. Right-click a card → **Add to Index…**. An older `Register.md` converts into index cards in one step.
 - **Note list.** Hover over a file or folder to highlight it. Clicking selects it. Each card shows its type, address and last change. Sort by date, address or title, or drag cards into your own order.
 - **Folders:** right-click anywhere in the folder pane to make a folder, or right-click a folder for New Card Here, New Folder Inside, Rename, Show in Finder and Print All. Drag cards and folders between folders, and links stay intact.
-- **Organize Vault into Kaster Folders** (File menu) sorts an existing folder of notes into the card-type folders. It shows every move first, makes a zip backup, and repairs links.
+- **Organize Vault into Notebauer Folders** (File menu) sorts an existing folder of notes into the card-type folders. It shows every move first, makes a zip backup, and repairs links.
 
 ### Print
 
@@ -164,15 +163,15 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 - **Writers and essayists.** Collect themed cards, arrange the strongest ones on a board, then keep those sources beside the draft in Exposition.
 - **Novelists** drafting scene by scene and deciding the order last, with a folder sorted by hand.
 - **STEM learners and teachers.** Typeset equations, plots and diagrams on cards you can carry, shuffle and review away from a screen.
-- **Obsidian users** who want their vault on paper. Point Kaster at an existing vault and print from it; your Markdown stays compatible.
+- **Obsidian users** who want their vault on paper. Point Notebauer at an existing vault and print from it; your Markdown stays compatible.
 
 ## Download and install
 
-1. [Download Kaster-Mac.zip](https://github.com/wilbursalazar/Kaster/releases/latest/download/Kaster-Mac.zip) (always the latest release; earlier versions are on the [Releases page](https://github.com/wilbursalazar/Kaster/releases)) and unzip it.
-2. Move **Kaster.app** to Applications and open it. The first time, Kaster creates your slip box at `~/Documents/Kaster`. To use another folder, such as an Obsidian vault, choose **File → Choose Notes Folder…**.
-3. If macOS says Kaster can't be checked for malicious software, Control-click **Kaster.app** and choose **Open**, or open **System Settings → Privacy & Security** and click **Open Anyway**. You only need to do this once.
+1. [Download Notebauer-Mac.zip](https://github.com/wilbursalazar/Notebauer/releases/latest/download/Notebauer-Mac.zip) (always the latest release; earlier versions are on the [Releases page](https://github.com/wilbursalazar/Notebauer/releases)) and unzip it.
+2. Move **Notebauer.app** to Applications and open it. The first time, Notebauer creates your slip box at `~/Documents/Notebauer`. To use another folder, such as an Obsidian vault, choose **File → Choose Notes Folder…**.
+3. If macOS says Notebauer can't be checked for malicious software, Control-click **Notebauer.app** and choose **Open**, or open **System Settings → Privacy & Security** and click **Open Anyway**. You only need to do this once.
 
-Kaster needs **macOS 13 or later**. The app is ad-hoc signed and **not notarized by Apple**, which is why macOS asks for confirmation. The bundled Typst engine runs on Apple silicon; on Intel Macs, Kaster uses an installed `typst` if there is one, or a basic built-in renderer.
+Notebauer needs **macOS 13 or later**. The app is ad-hoc signed and **not notarized by Apple**, which is why macOS asks for confirmation. The bundled Typst engine runs on Apple silicon; on Intel Macs, Notebauer uses an installed `typst` if there is one, or a basic built-in renderer.
 
 ## Appearance
 
@@ -180,15 +179,15 @@ Choose System, Porcelain, Sage, Dawn, Dark Mint, Slate or Midnight. Pick the mai
 
 ## Clip research from the web
 
-The optional browser clipper sends the selected text on a webpage, with its title and URL, to Kaster for review. Open Kaster once before you use it, so macOS can register the app's link handler.
+The optional browser clipper sends the selected text on a webpage, with its title and URL, to Notebauer for review. Open Notebauer once before you use it, so macOS can register the app's link handler.
 
 - **Chrome:** at `chrome://extensions`, turn on Developer mode, then load [Extensions/Chrome](Extensions/Chrome) with **Load unpacked**.
-- **LibreWolf:** [download the clipper XPI](Downloads/Cardify-Clipper-LibreWolf.xpi), then in `about:addons` use the gear menu → **Install Add-on From File…**. The package is unsigned, so LibreWolf must allow unsigned extensions.
+- **LibreWolf:** [download the clipper XPI](Downloads/Notebauer-Clipper-LibreWolf.xpi), then in `about:addons` use the gear menu → **Install Add-on From File…**. The package is unsigned, so LibreWolf must allow unsigned extensions.
 - **Firefox:** for testing, load [Extensions/LibreWolf](Extensions/LibreWolf) from `about:debugging` → **This Firefox** → **Load Temporary Add-on**.
 
 ## Privacy and your files
 
-Cards and manuscripts are Markdown files in the folder you choose. Settings also offers vault snapshots and restoration. Drafts and settings stay on your Mac. Typesetting runs locally, and nothing is sent to a Kaster server. The clipper passes the selected text, title and URL through a local URL scheme.
+Cards and manuscripts are Markdown files in the folder you choose. Settings also offers vault snapshots and restoration. Drafts and settings stay on your Mac. Typesetting runs locally, and nothing is sent to a Notebauer server. The clipper passes the selected text, title and URL through a local URL scheme.
 
 ## Build from source
 
@@ -196,10 +195,10 @@ Install the Apple Command Line Tools and [Typst](https://typst.app) 0.15 or late
 
 ```sh
 ./scripts/build.sh
-open build/Kaster.app
+open build/Notebauer.app
 ```
 
-The script builds a universal app for macOS 13 and later, bundles Typst and its packages (licenses in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md)), and signs the app ad hoc. It stops if your `typst` is older than the bundled packages need; set `KASTER_TYPST` to use a different binary.
+The script builds a universal app for macOS 13 and later, bundles Typst and its packages (licenses in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md)), and signs the app ad hoc. It stops if your `typst` is older than the bundled packages need; set `NOTEBAUER_TYPST` to use a different binary.
 
 The code is in two parts. `Sources/Core` is everything that isn't screen code: cards and the vault, saving, IDs, links, the library index, typesetting, the Index and Zotero. It never imports SwiftUI. `Sources/App` holds the windows and views, and `Sources/Main.swift` is the entry point.
 
@@ -213,4 +212,4 @@ Run `./scripts/test.sh` for the test suite, or `./scripts/test.sh Vault Zotero` 
 
 ## License
 
-Kaster is open source under the [MIT License](LICENSE). The bundled Typst packages keep their own licenses, listed in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md).
+Notebauer is open source under the [MIT License](LICENSE). The bundled Typst packages keep their own licenses, listed in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md).

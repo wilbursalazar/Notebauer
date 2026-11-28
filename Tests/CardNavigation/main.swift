@@ -1,10 +1,10 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Following links: the folder links resolve in, reading a linked card for a side tab, and the
 // Quick card a link to a missing card creates.
 let manager = FileManager.default
-let root = manager.temporaryDirectory.appendingPathComponent("kaster-navigation-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+let root = manager.temporaryDirectory.appendingPathComponent("notebauer-navigation-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
 try! manager.createDirectory(at: root.appendingPathComponent("Zettel"), withIntermediateDirectories: true)
 defer { try? manager.removeItem(at: root) }
 
@@ -26,7 +26,7 @@ let missing = CardNavigation.cardForMissingLink("Folder/Apostolic succession#Ori
 precondition(missing.title == "Apostolic succession" && missing.url == root.appendingPathComponent("Quick/Apostolic succession.md") && !missing.exists)
 try! CardNavigation.createQuickCard(at: missing.url, title: missing.title)
 let written = try! String(contentsOf: missing.url, encoding: .utf8)
-precondition(written.contains("# Apostolic succession\n") && KasterFrontmatter.value("uid", in: written) != nil)
+precondition(written.contains("# Apostolic succession\n") && NotebauerFrontmatter.value("uid", in: written) != nil)
 precondition(CardNavigation.cardForMissingLink("Apostolic succession", root: root)!.exists)
 precondition((try? CardNavigation.createQuickCard(at: missing.url, title: "Other")) == nil, "An existing card is never overwritten")
 precondition(CardNavigation.cardForMissingLink("  |alias", root: root) == nil)

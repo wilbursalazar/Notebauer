@@ -1,6 +1,6 @@
-# Kaster for iPad. Generate the Xcode project with:  xcodegen generate  (in this folder)
+# Notebauer for iPad. Generate the Xcode project with:  xcodegen generate  (in this folder)
 # The Mac app is unaffected (it builds with scripts/build.sh).
-name: KasterPad
+name: NotebauerPad
 options:
   bundleIdPrefix: com.wilbursalazar
   deploymentTarget:
@@ -12,7 +12,7 @@ settings:
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  KasterPad:
+  NotebauerPad:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
@@ -21,36 +21,36 @@ targets:
       - path: ../Sources/iPad
       # Mac screens that are plain SwiftUI, shared as they are.
       - path: ../Sources/App/CardTreeView.swift
-    # Links sent to Kaster (the browser clippers' cardifyresearch://clip?…, as on the Mac).
+    # Links sent to Notebauer (the browser clippers' notebauerresearch://clip?…, as on the Mac).
     info:
       path: Info.plist
       properties:
         CFBundleURLTypes:
-          - CFBundleURLName: com.wilbursalazar.kaster.clip
-            CFBundleURLSchemes: [cardifyresearch]
+          - CFBundleURLName: com.wilbursalazar.notebauer.clip
+            CFBundleURLSchemes: [notebauerresearch, cardifyresearch]
     dependencies:
-      # Typst built in (Native/KasterTypst); built by KasterPad/build-typst.sh onto the external drive.
+      # Typst built in (Native/KasterTypst); built by NotebauerPad/build-typst.sh onto the external drive.
       - framework: "/Volumes/Extreme SSD/99. Kaster Build/KasterTypst.xcframework"
         embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wilbursalazar.kaster.ipad
-        PRODUCT_NAME: Kaster
+        PRODUCT_NAME: Notebauer
         TARGETED_DEVICE_FAMILY: "2"
-        INFOPLIST_KEY_CFBundleDisplayName: Kaster
+        INFOPLIST_KEY_CFBundleDisplayName: Notebauer
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) KASTER_IPAD"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) NOTEBAUER_IPAD"
         OTHER_LDFLAGS: "$(inherited) -lc++"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: JYWCN7XCS7   # Wilbur's Personal Team (free Apple ID)
         DEAD_CODE_STRIPPING: YES
     postBuildScripts:
       - name: Bundle Typst packages
-        # Kaster looks for packages at typst/packages inside the app (KasterTypesetter.packageDirectory).
+        # Notebauer looks for packages at typst/packages inside the app (NotebauerTypesetter.packageDirectory).
         script: |
           DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/typst"
           mkdir -p "$DEST"

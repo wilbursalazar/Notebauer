@@ -32,7 +32,7 @@ final class ExpositionStacks: ObservableObject {
         self.root = root
         self.title = title
         self.sections = sections
-        guard let manuscript, let path = KasterVault.relativePath(of: manuscript, in: root) else {
+        guard let manuscript, let path = NotebauerVault.relativePath(of: manuscript, in: root) else {
             board = nil; piles = [:]; manuscriptPath = nil; return
         }
         manuscriptPath = path

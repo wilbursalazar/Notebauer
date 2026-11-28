@@ -1,10 +1,10 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // The register service: creating Register.md, refusing while it has unsaved edits, adding entry
 // cards by their shortest name, and turning unreached index cards into keywords.
 let manager = FileManager.default
-let root = manager.temporaryDirectory.appendingPathComponent("kaster-register-service-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+let root = manager.temporaryDirectory.appendingPathComponent("notebauer-register-service-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
 try! manager.createDirectory(at: root.appendingPathComponent("Zettel"), withIntermediateDirectories: true)
 defer { try? manager.removeItem(at: root) }
 try! Data("# Apostolic succession\n\n#authority\n".utf8).write(to: root.appendingPathComponent("Zettel/21-Apostolic succession.md"))

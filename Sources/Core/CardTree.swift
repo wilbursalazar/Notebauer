@@ -17,7 +17,7 @@ struct CardTree {
             var parent: String?
             while !prefix.isEmpty {
                 prefix.removeLast()
-                if let matches = groups[prefix], matches.count == 1, KasterSequence.isDescendant(address, of: prefix) {
+                if let matches = groups[prefix], matches.count == 1, NotebauerSequence.isDescendant(address, of: prefix) {
                     parent = matches[0].path
                     break
                 }

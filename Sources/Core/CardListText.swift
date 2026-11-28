@@ -5,14 +5,14 @@ import Foundation
 enum CardLabel: String, CaseIterable, Identifiable {
     case red, orange, yellow, green, blue, purple
     var id: String { rawValue }
-    static func of(_ text: String) -> CardLabel? { KasterFrontmatter.value("color", in: text).flatMap { CardLabel(rawValue: $0.lowercased()) } }
+    static func of(_ text: String) -> CardLabel? { NotebauerFrontmatter.value("color", in: text).flatMap { CardLabel(rawValue: $0.lowercased()) } }
 }
 
 /// A card's opening words for the card list: no metadata, title, footnotes or Markdown symbols.
 enum NotePreview {
     static func text(_ content: String) -> String {
         var body = content
-        if let front = KasterFrontmatter.range(in: body) { body = (body as NSString).substring(from: NSMaxRange(front)) }
+        if let front = NotebauerFrontmatter.range(in: body) { body = (body as NSString).substring(from: NSMaxRange(front)) }
         // Skip the title line and empty lines; take enough for two lines.
         var lines: [Substring] = []
         var skippedTitle = false

@@ -1,39 +1,39 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 import PDFKit
 import AppKit
 
 // ```typst blocks become raw Typst; other code blocks stay code.
 let card = "# Plot\n\n```typst\n#cetz.canvas({ cetz.draw.line((0,0), (1,1)) })\n```\n\n```swift\nlet x = 1\n```\n"
-let converted = KasterTypesetter.typstBlocks(card)
+let converted = NotebauerTypesetter.typstBlocks(card)
 precondition(converted.contains("<!--raw-typst\n#cetz.canvas({ cetz.draw.line((0,0), (1,1)) })\n-->"), converted)
 precondition(converted.contains("```swift\nlet x = 1\n```"), "other languages stay code blocks")
-precondition(KasterTypesetter.typstBlocks("no blocks") == "no blocks")
-precondition(KasterTypesetter.typstBlocks("```typst\n#let a = 1 --> 2\n```").contains("--\u{2060}>"), "--> can't end the block early")
-precondition(KasterTypesetter.prepare(card, links: false).graphics)
-precondition(!KasterTypesetter.prepare("# Plain card\n\nText.", links: false).graphics)
+precondition(NotebauerTypesetter.typstBlocks("no blocks") == "no blocks")
+precondition(NotebauerTypesetter.typstBlocks("```typst\n#let a = 1 --> 2\n```").contains("--\u{2060}>"), "--> can't end the block early")
+precondition(NotebauerTypesetter.prepare(card, links: false).graphics)
+precondition(!NotebauerTypesetter.prepare("# Plain card\n\nText.", links: false).graphics)
 // A drawing reused in the live preview is an image: the drawing packages aren't loaded for it.
-var reused = KasterTypesetter.prepare(card, links: false)
+var reused = NotebauerTypesetter.prepare(card, links: false)
 reused.markdown = reused.markdown.replacingOccurrences(of: "#cetz.canvas({ cetz.draw.line((0,0), (1,1)) })",
-    with: "#block(width: 100%, move(dx: -24pt, image(\"\(KasterTypesetter.drawingPrefix)abc.pdf\", width: 100% + 48pt)))")
+    with: "#block(width: 100%, move(dx: -24pt, image(\"\(NotebauerTypesetter.drawingPrefix)abc.pdf\", width: 100% + 48pt)))")
 precondition(!reused.graphics, "reused drawings need no drawing packages")
-precondition(KasterTypesetter.textWidth(.card(portrait: false, fontSize: 9, dotGrid: false)).width == 306, "landscape card text width")
-precondition(KasterTypesetter.textWidth(.card(portrait: true, fontSize: 9, dotGrid: false)).width == 162, "portrait card text width")
+precondition(NotebauerTypesetter.textWidth(.card(portrait: false, fontSize: 9, dotGrid: false)).width == 306, "landscape card text width")
+precondition(NotebauerTypesetter.textWidth(.card(portrait: true, fontSize: 9, dotGrid: false)).width == 162, "portrait card text width")
 // Graphics packages load only when a card needs them; Physica is always there for math.
-let plain = KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false))
-let drawn = KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), graphics: true)
+let plain = NotebauerTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false))
+let drawn = NotebauerTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), graphics: true)
 precondition(plain.contains("@preview/physica:0.9.8") && !plain.contains("@preview/cetz"))
 precondition(drawn.contains("@preview/cetz:0.5.2") && drawn.contains("@preview/cetz-plot:0.1.4") && drawn.contains("@preview/fletcher:0.6.0"))
 // Every bundled package is present, so cards typeset offline.
-if let packages = KasterTypesetter.packageDirectory() {
+if let packages = NotebauerTypesetter.packageDirectory() {
     for path in ["cetz/0.5.2", "cetz/0.5.3", "cetz-plot/0.1.4", "fletcher/0.6.0", "physica/0.9.8", "oxifmt/1.0.0"] {
         precondition(FileManager.default.fileExists(atPath: packages.appendingPathComponent("preview/\(path)/typst.toml").path), "missing package \(path)")
     }
 }
 
-if KasterTypesetter.isAvailable(.typst) {
+if NotebauerTypesetter.isAvailable(.typst) {
     func render(_ markdown: String) -> PDFDocument {
-        switch KasterTypesetter.render([KasterTypesetter.prepare(markdown, links: false)], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst) {
+        switch NotebauerTypesetter.render([NotebauerTypesetter.prepare(markdown, links: false)], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst) {
         case .success(let data): return PDFDocument(data: data)!
         case .failure(let error): fatalError("typeset failed: \(error.localizedDescription)\n\(markdown)")
         }
@@ -52,12 +52,12 @@ print("Typst blocks, bundled packages, physics notation, plots, diagrams and 3-D
 
 // Black only: plots default to grays with dashes, and a final Gray Tone pass leaves no color at
 // all, even where a card names red and blue. Links stay clickable after the pass.
-if KasterTypesetter.isAvailable(.typst) {
-    precondition(KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), color: .black, graphics: true).contains("#import \"kplot.typ\" as plot"))
-    precondition(!KasterTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), color: .color, graphics: true).contains("kplot.typ"))
+if NotebauerTypesetter.isAvailable(.typst) {
+    precondition(NotebauerTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), color: .black, graphics: true).contains("#import \"kplot.typ\" as plot"))
+    precondition(!NotebauerTypesetter.typstSource(cardCount: 1, layout: .card(portrait: false, fontSize: 9, dotGrid: false), color: .color, graphics: true).contains("kplot.typ"))
     let colorful = "# Colors\n\nSee [[Somewhere]].\n\n```typst\n#cetz.canvas({ plot.plot(size: (5, 2.5), { plot.add(domain: (0, 6), x => calc.sin(x)); plot.add(domain: (0, 6), x => calc.cos(x), style: (stroke: red + 2pt)) }); cetz.draw.rect((0, -1), (2, -2), fill: blue) })\n```"
     func saturation(_ color: PrintColor) -> (max: Int, links: Int) {
-        guard case .success(let data) = KasterTypesetter.render([KasterTypesetter.prepare(colorful, links: true)], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst, color: color),
+        guard case .success(let data) = NotebauerTypesetter.render([NotebauerTypesetter.prepare(colorful, links: true)], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst, color: color),
               let document = PDFDocument(data: data), let page = document.page(at: 0) else { fatalError("colorful render failed (\(color))") }
         let image = page.thumbnail(of: NSSize(width: 720, height: 432), for: .mediaBox)
         guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { fatalError("no bitmap") }

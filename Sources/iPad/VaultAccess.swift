@@ -12,10 +12,10 @@ final class VaultAccess: ObservableObject {
 
     init() {
         #if DEBUG
-        // Testing in the Simulator: KASTER_PAD_VAULT=<folder in the app's Documents> opens it directly.
+        // Testing in the Simulator: NOTEBAUER_PAD_VAULT=<folder in the app's Documents> opens it directly.
         // Without it, a "Test Vault" there (scripts/build-ipad.sh vault) opens when no folder was chosen.
         if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            let name = ProcessInfo.processInfo.environment["KASTER_PAD_VAULT"]
+            let name = ProcessInfo.processInfo.environment["NOTEBAUER_PAD_VAULT"]
                 ?? (UserDefaults.standard.data(forKey: key) == nil ? "Test Vault" : "")
             let folder = documents.appendingPathComponent(name, isDirectory: true)
             if !name.isEmpty, FileManager.default.fileExists(atPath: folder.path) { root = folder; return }
@@ -27,7 +27,7 @@ final class VaultAccess: ObservableObject {
     var path: String { root?.path ?? "" }
 
     func choose(_ url: URL) {
-        guard url.startAccessingSecurityScopedResource() else { problem = "Kaster couldn't open that folder."; return }
+        guard url.startAccessingSecurityScopedResource() else { problem = "Notebauer couldn't open that folder."; return }
         root?.stopAccessingSecurityScopedResource()
         save(url)
         root = url

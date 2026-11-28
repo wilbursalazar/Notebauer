@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 func check(_ condition: @autoclosure () -> Bool, _ message: String) {
@@ -74,7 +74,7 @@ check(IndexCardMetadata.marking("---\n\"cardify_index\": false\n---\nBody") == n
 // and when nothing changed the saved library stands as it is.
 do {
     let fm = FileManager.default
-    let root = fm.temporaryDirectory.appendingPathComponent("kaster-reuse-\(UUID().uuidString)").resolvingSymlinksInPath()
+    let root = fm.temporaryDirectory.appendingPathComponent("notebauer-reuse-\(UUID().uuidString)").resolvingSymlinksInPath()
     try! fm.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? fm.removeItem(at: root) }
     let a = root.appendingPathComponent("A.md"), b = root.appendingPathComponent("B.md")

@@ -166,7 +166,7 @@ struct BoardView: View {
                     update { b in
                         if let pin { b.pins.removeAll { $0.id == pin.id } }
                         else {
-                            let entry = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path,
+                            let entry = BoardPin(uid: NotebauerFrontmatter.value("uid", in: card.content), path: card.path,
                                                  position: nextPosition(b))
                             b.pins.append(entry); b.raise(entry.id)
                         }
@@ -275,7 +275,7 @@ struct BoardView: View {
                     Button { select(members[(i + 1) % members.count].id) } label: { Image(systemName: "chevron.right") }.disabled(members.count < 2)
                 }
                 Button {
-                    withAnimation(KasterMotion.fold) { if listedStacks.contains(pile.id) { listedStacks.remove(pile.id) } else { listedStacks.insert(pile.id) } }
+                    withAnimation(NotebauerMotion.fold) { if listedStacks.contains(pile.id) { listedStacks.remove(pile.id) } else { listedStacks.insert(pile.id) } }
                 } label: { Image(systemName: listedStacks.contains(pile.id) ? "list.bullet.circle.fill" : "list.bullet") }
                     .buttonStyle(.borderless)
                     .help(listedStacks.contains(pile.id) ? "Hide the stack's order" : "Show the stack in order, to reorder its cards")
@@ -570,7 +570,7 @@ struct BoardView: View {
         var stacked: [String] = [], added = 0
         for url in urls {
             let file = url.resolvingSymlinksInPath().standardizedFileURL
-            guard let path = KasterVault.relativePath(of: file, in: base) else { continue }
+            guard let path = NotebauerVault.relativePath(of: file, in: base) else { continue }
             var directory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: file.path, isDirectory: &directory) else { continue }
             if directory.boolValue {
@@ -580,7 +580,7 @@ struct BoardView: View {
                 if target == nil { next.append(NamedBoard(name: "Board")); target = next.last?.id }
                 guard let i = next.firstIndex(where: { $0.id == target }),
                       !next[i].pins.contains(where: { $0.card(in: library.index)?.path == card.path }) else { continue }
-                let pin = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: nextPosition(next[i]))
+                let pin = BoardPin(uid: NotebauerFrontmatter.value("uid", in: card.content), path: card.path, position: nextPosition(next[i]))
                 next[i].pins.append(pin); next[i].raise(pin.id); added += 1
             }
         }

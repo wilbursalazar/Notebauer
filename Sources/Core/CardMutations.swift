@@ -117,19 +117,19 @@ struct CardMutationService {
         guard let prepared = try prepare(url) else { return nil }
         let original = String(decoding: prepared.snapshot.bytes, as: UTF8.self)
         guard Data(original.utf8) == prepared.snapshot.bytes else { throw SidebarFileActions.ActionError.invalidMarkdown }
-        guard let entered = prompts.newTitle(current: KasterVault.displayTitle(for: url, text: original)) else { return nil }
+        guard let entered = prompts.newTitle(current: NotebauerVault.displayTitle(for: url, text: original)) else { return nil }
         let title = entered.trimmingCharacters(in: .whitespacesAndNewlines)
         let root = prepared.snapshot.root
-        guard let filename = KasterVault.retitledFilename(for: url, root: root, text: original, title: title) else {
+        guard let filename = NotebauerVault.retitledFilename(for: url, root: root, text: original, title: title) else {
             throw SidebarFileActions.ActionError.invalidTitle
         }
         let titled = NoteEditing.setTitle(title, in: original)
-        let newText = KasterFrontmatter.setting("kaster_filename", to: "explicit", in: titled) ?? titled
+        let newText = NotebauerFrontmatter.setting("kaster_filename", to: "explicit", in: titled) ?? titled
         let others = try validate(prepared)
         if prepared.activeMode != nil { cards.pauseAutosave() }
-        let target = KasterVault.uniqueURL(in: url.deletingLastPathComponent(), filename: filename, excluding: url)
+        let target = NotebauerVault.uniqueURL(in: url.deletingLastPathComponent(), filename: filename, excluding: url)
         let destination = try SidebarFileActions.retitleDestination(prepared.snapshot, filename: target.lastPathComponent, openURLs: others)
-        let updated = try relocate(url, text: newText, to: destination, root: root, summary: "Rename “\(KasterVault.displayTitle(for: url, text: original))” to “\(title)”")
+        let updated = try relocate(url, text: newText, to: destination, root: root, summary: "Rename “\(NotebauerVault.displayTitle(for: url, text: original))” to “\(title)”")
         return Renamed(from: url, to: destination, text: newText, title: title, updatedLinks: updated, wasActive: prepared.activeMode != nil)
     }
 
@@ -179,7 +179,7 @@ struct CardMutationService {
     static func planRelocation(_ url: URL, text: String?, to destination: URL, root: URL, summary: String) -> Relocation {
         let key = url.resolvingSymlinksInPath().standardizedFileURL.path
         let moves = url.standardizedFileURL.path == destination.standardizedFileURL.path ? [] : [(from: url, to: destination)]
-        let writes = KasterVault.linkUpdates(root: root, moves: moves, overrides: text.map { [key: $0] } ?? [:])
+        let writes = NotebauerVault.linkUpdates(root: root, moves: moves, overrides: text.map { [key: $0] } ?? [:])
         let others = writes.map(\.url).filter { $0.resolvingSymlinksInPath().standardizedFileURL.path != key }
         return Relocation(url: url, destination: destination, root: root, summary: summary, moves: moves, writes: writes, others: others)
     }
@@ -188,7 +188,7 @@ struct CardMutationService {
     @discardableResult
     func apply(_ plan: Relocation) throws -> [URL] {
         let folder = plan.destination.deletingLastPathComponent()
-        var change = KasterVault.change(plan.summary, writes: plan.writes, moves: plan.moves,
+        var change = NotebauerVault.change(plan.summary, writes: plan.writes, moves: plan.moves,
                                         folders: FileManager.default.fileExists(atPath: folder.path) ? [] : [folder])
         if let boardUpdate = try BoardFiles.following(plan.moves, in: plan.root) { change.steps.append(boardUpdate) }
         try changes.apply(change)
@@ -201,12 +201,12 @@ struct CardMutationService {
     func moveFolder(_ folder: URL, to destination: URL, root: URL) throws -> [URL] {
         let oldPath = folder.resolvingSymlinksInPath().standardizedFileURL.path
         let newPath = destination.standardizedFileURL.path
-        let cards = KasterVault.markdownFiles(in: folder).map { card -> (from: URL, to: URL) in
+        let cards = NotebauerVault.markdownFiles(in: folder).map { card -> (from: URL, to: URL) in
             let path = card.resolvingSymlinksInPath().standardizedFileURL.path
             return (card, URL(fileURLWithPath: newPath + path.dropFirst(oldPath.count)))
         }
-        let writes = KasterVault.linkUpdates(root: root, moves: cards)
-        var change = KasterVault.change("Move folder “\(folder.lastPathComponent)” to \(KasterVault.relativePath(of: destination, in: root) ?? destination.lastPathComponent)",
+        let writes = NotebauerVault.linkUpdates(root: root, moves: cards)
+        var change = NotebauerVault.change("Move folder “\(folder.lastPathComponent)” to \(NotebauerVault.relativePath(of: destination, in: root) ?? destination.lastPathComponent)",
                                              writes: writes, moves: [(from: folder, to: destination)])
         if let boardUpdate = try BoardFiles.following(cards, in: root, folderMove: (folder, destination)) { change.steps.append(boardUpdate) }
         try changes.apply(change)
@@ -219,6 +219,6 @@ struct CardMutationService {
     /// Writes several cards as one change (all or none). Each write needs the file to still
     /// hold its `original` text.
     func write(_ writes: [CardWrite], summary: String) throws {
-        try changes.apply(KasterVault.change(summary, writes: writes, moves: []))
+        try changes.apply(NotebauerVault.change(summary, writes: writes, moves: []))
     }
 }

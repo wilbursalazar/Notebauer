@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
@@ -50,7 +50,7 @@ MainActor.assumeIsolated {
     // Right-click: the menu for the clicked row (or the list's empty space).
     let menu = MenuEntry.menu([.item("Open", nil) {}, .separator, .submenu("Move to", nil, [.item("Zettel", nil) {}])])
     precondition(menu.items.map(\.title) == ["Open", "", "Move to"] && menu.items[2].submenu?.items.first?.title == "Zettel")
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("note-list.png"))

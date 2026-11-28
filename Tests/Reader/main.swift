@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Reader → cards: highlights become cards with a real footnote citation and page that links back
@@ -54,7 +54,7 @@ precondition(ReaderLinks.parse("zotero://select/library/items/X") == nil && Read
 
 // The vault file: citations and highlights, saved through the journal, guarded against edits made meanwhile.
 let fm = FileManager.default
-let root = fm.temporaryDirectory.appendingPathComponent("kaster-reader-\(UUID().uuidString)", isDirectory: true)
+let root = fm.temporaryDirectory.appendingPathComponent("notebauer-reader-\(UUID().uuidString)", isDirectory: true)
 try fm.createDirectory(at: root, withIntermediateDirectories: true)
 defer { try? fm.removeItem(at: root) }
 let changes = VaultChanges(journalFolder: root.appendingPathComponent(".journal"))

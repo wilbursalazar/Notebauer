@@ -13,7 +13,7 @@ extension ContentView {
 
     /// At launch, reconnect each restored draft to the file it came from. Unsaved edits are
     /// kept (and autosaved into that same file); a file that vanished leaves a plain draft.
-    /// A draft is put back only over the file exactly as Kaster last saved it. If the file
+    /// A draft is put back only over the file exactly as Notebauer last saved it. If the file
     /// changed since, or the draft is another card's, the file opens as it is on disk and the
     /// draft is kept in Recovered Drafts, so neither version is lost.
     func reattachOpenFiles() {
@@ -69,12 +69,12 @@ extension ContentView {
 
     private func reportRecoveredDrafts(_ recovered: [(card: URL, draft: URL)]) {
         let names = recovered.map { "“\($0.card.deletingPathExtension().lastPathComponent)”" }.joined(separator: ", ")
-        status = "Opened \(names) as saved on disk; your earlier Kaster draft is in Recovered Drafts."
+        status = "Opened \(names) as saved on disk; your earlier Notebauer draft is in Recovered Drafts."
         DispatchQueue.main.async {
             let alert = NSAlert()
-            alert.messageText = recovered.count == 1 ? "\(names) changed outside Kaster" : "Some cards changed outside Kaster"
-            alert.informativeText = "Kaster opened the version on disk instead of writing over it. "
-                + "The unsaved draft Kaster had kept from last time is saved separately, in Recovered Drafts."
+            alert.messageText = recovered.count == 1 ? "\(names) changed outside Notebauer" : "Some cards changed outside Notebauer"
+            alert.informativeText = "Notebauer opened the version on disk instead of writing over it. "
+                + "The unsaved draft Notebauer had kept from last time is saved separately, in Recovered Drafts."
             alert.addButton(withTitle: "OK")
             alert.addButton(withTitle: "Show Recovered Draft")
             if alert.runModal() == .alertSecondButtonReturn {
@@ -83,22 +83,22 @@ extension ContentView {
         }
     }
 
-    /// If no notes folder is set (or it no longer exists), create ~/Documents/Kaster with a
+    /// If no notes folder is set (or it no longer exists), create ~/Documents/Notebauer with a
     /// folder for each card type and use it.
     func ensureDefaultVault() {
         var isDirectory = ObjCBool(false)
         let configured = notesFolder.isEmpty ? saveFolder : notesFolder
         if !configured.isEmpty, FileManager.default.fileExists(atPath: configured, isDirectory: &isDirectory), isDirectory.boolValue { return }
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let vault = documents.appendingPathComponent("Kaster", isDirectory: true)
+        let vault = documents.appendingPathComponent("Notebauer", isDirectory: true)
         do {
-            for mode in KasterMode.creatable { try KasterVault.ensureFolder(vault.appendingPathComponent(mode.folder, isDirectory: true)) }
+            for mode in NotebauerMode.creatable { try NotebauerVault.ensureFolder(vault.appendingPathComponent(mode.folder, isDirectory: true)) }
             notesFolder = vault.path
             if !saveFolder.isEmpty && !FileManager.default.fileExists(atPath: saveFolder) { saveFolder = vault.path }
             sidebarRefreshToken = UUID()
-            status = configured.isEmpty ? "Created your slip box at ~/Documents/Kaster." : "Your notes folder was missing; Kaster now uses ~/Documents/Kaster."
+            status = configured.isEmpty ? "Created your slip box at ~/Documents/Notebauer." : "Your notes folder was missing; Notebauer now uses ~/Documents/Notebauer."
         } catch {
-            status = "Could not create ~/Documents/Kaster: \(error.localizedDescription)"
+            status = "Could not create ~/Documents/Notebauer: \(error.localizedDescription)"
         }
     }
 
@@ -109,10 +109,10 @@ extension ContentView {
         if let subfolder = Self.manuscriptSubfolder(path) { newManuscript(in: subfolder); return }
         // In a card-type folder (Zettel, Research, Quick…), a card of that type; elsewhere the usual type.
         let top = path.split(separator: "/").first.map(String.init) ?? ""
-        let mode = KasterMode.creatable.first { $0.folder.caseInsensitiveCompare(top) == .orderedSame } ?? preferredNewCardType
-        guard newKasterCard(mode) else { return }
+        let mode = NotebauerMode.creatable.first { $0.folder.caseInsensitiveCompare(top) == .orderedSame } ?? preferredNewCardType
+        guard newNotebauerCard(mode) else { return }
         newCardFolder = path.isEmpty ? root : root.appendingPathComponent(path, isDirectory: true)
-        status = "New \(kasterMode.title) card in \(path.isEmpty ? "your notes folder" : path). Type a title; it saves itself."
+        status = "New \(notebauerMode.title) card in \(path.isEmpty ? "your notes folder" : path). Type a title; it saves itself."
     }
 
     /// Saves a dragged order as `order:` 10, 20, 30… in each card's frontmatter.
@@ -121,15 +121,15 @@ extension ContentView {
         var others: [CardWrite] = []
         for (index, url) in urls.enumerated() {
             let value = String((index + 1) * 10)
-            if let current = fileURL, KasterPathList.key(current) == KasterPathList.key(url), cardMode == "markdown" {
-                guard KasterFrontmatter.value("order", in: text) != value, let updated = KasterFrontmatter.setting("order", to: value, in: text) else { continue }
+            if let current = fileURL, NotebauerPathList.key(current) == NotebauerPathList.key(url), cardMode == "markdown" {
+                guard NotebauerFrontmatter.value("order", in: text) != value, let updated = NotebauerFrontmatter.setting("order", to: value, in: text) else { continue }
                 text = updated
                 _ = saveMarkdown(automatic: true)
                 changed += 1
                 continue
             }
-            guard let content = try? String(contentsOf: url, encoding: .utf8), KasterFrontmatter.value("order", in: content) != value,
-                  let updated = KasterFrontmatter.setting("order", to: value, in: content) else { continue }
+            guard let content = try? String(contentsOf: url, encoding: .utf8), NotebauerFrontmatter.value("order", in: content) != value,
+                  let updated = NotebauerFrontmatter.setting("order", to: value, in: content) else { continue }
             others.append(CardWrite(url: url, text: updated, original: content))
         }
         do {
@@ -146,7 +146,7 @@ extension ContentView {
         var changed = 0
         var others: [CardWrite] = []
         for url in urls {
-            if let current = fileURL, KasterPathList.key(current) == KasterPathList.key(url), cardMode == "markdown" {
+            if let current = fileURL, NotebauerPathList.key(current) == NotebauerPathList.key(url), cardMode == "markdown" {
                 guard let updated = CardSyntax.settingTheme(theme, in: text) else { continue }
                 text = updated
                 _ = saveMarkdown(automatic: true)
@@ -168,15 +168,15 @@ extension ContentView {
         var changed = 0
         var others: [CardWrite] = []
         for url in urls {
-            if let current = fileURL, KasterPathList.key(current) == KasterPathList.key(url), cardMode == "markdown" {
-                guard let updated = KasterFrontmatter.setting("color", to: label?.rawValue, in: text), updated != text else { continue }
+            if let current = fileURL, NotebauerPathList.key(current) == NotebauerPathList.key(url), cardMode == "markdown" {
+                guard let updated = NotebauerFrontmatter.setting("color", to: label?.rawValue, in: text), updated != text else { continue }
                 text = updated
                 _ = saveMarkdown(automatic: true)
                 changed += 1
                 continue
             }
             guard let content = try? String(contentsOf: url, encoding: .utf8),
-                  let updated = KasterFrontmatter.setting("color", to: label?.rawValue, in: content), updated != content else { continue }
+                  let updated = NotebauerFrontmatter.setting("color", to: label?.rawValue, in: content), updated != content else { continue }
             others.append(CardWrite(url: url, text: updated, original: content))
         }
         do {
@@ -192,7 +192,7 @@ extension ContentView {
         alert.accessoryView = field; alert.addButton(withTitle: "OK"); alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        let name = KasterVault.cleanTitle(field.stringValue)
+        let name = NotebauerVault.cleanTitle(field.stringValue)
         return name.isEmpty ? nil : name
     }
 
@@ -219,7 +219,7 @@ extension ContentView {
         let response = panel.runModal()
         sidebarRefreshToken = UUID()
         guard response == .OK, let url = panel.url else { return }
-        if let relative = KasterVault.relativePath(of: url, in: root) {
+        if let relative = NotebauerVault.relativePath(of: url, in: root) {
             status = relative.isEmpty ? "Notes folder selected." : "Folder ready: \(relative)."
         } else {
             status = "\(url.lastPathComponent) is outside your notes folder, so it won't appear in the sidebar."
@@ -261,7 +261,7 @@ extension ContentView {
     func convertToManuscripts(_ urls: [URL]) {
         guard let root = vaultRoot, !urls.isEmpty else { return }
         let shelf = root.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent(Exposition.directory, isDirectory: true)
-        do { try KasterVault.ensureFolder(shelf) } catch { status = "Couldn't make Exposition's folder: \(error.localizedDescription)"; return }
+        do { try NotebauerVault.ensureFolder(shelf) } catch { status = "Couldn't make Exposition's folder: \(error.localizedDescription)"; return }
         ConversionGate.approved = Date()   // asked for by name: no warning
         var converted: [URL] = []
         for url in urls where !Exposition.contains(url, in: root) {
@@ -330,7 +330,7 @@ extension ContentView {
         let newPath = new.standardizedFileURL.path
         guard oldPath != newPath else { return }
         guard !(newPath + "/").hasPrefix(oldPath + "/") else { status = "A folder can't move inside itself."; return }
-        guard KasterVault.relativePath(of: old, in: root) != nil, KasterVault.relativePath(of: new, in: root) != nil else { status = "Folders can only move within your notes folder."; return }
+        guard NotebauerVault.relativePath(of: old, in: root) != nil, NotebauerVault.relativePath(of: new, in: root) != nil else { status = "Folders can only move within your notes folder."; return }
         guard !FileManager.default.fileExists(atPath: newPath) else { status = "\(new.lastPathComponent) already exists there."; return }
         guard flushExistingDraft() else { return }
         do {
@@ -347,7 +347,7 @@ extension ContentView {
             for index in linkedTabs.indices { if let destination = moved(linkedTabs[index].url) { linkedTabs[index].url = destination } }
             if Exposition.contains(old, in: root) || Exposition.contains(new, in: root) { followManuscriptMove(from: old, to: new) }
             sidebarRefreshToken = UUID()
-            status = "Moved folder to \(KasterVault.relativePath(of: new, in: root) ?? new.lastPathComponent)" + (updated.isEmpty ? "." : "; updated links in \(updated.count) card\(updated.count == 1 ? "" : "s").")
+            status = "Moved folder to \(NotebauerVault.relativePath(of: new, in: root) ?? new.lastPathComponent)" + (updated.isEmpty ? "." : "; updated links in \(updated.count) card\(updated.count == 1 ? "" : "s").")
         } catch {
             status = "Could not move the folder: \(error.localizedDescription)"
             let alert = NSAlert(); alert.messageText = "Could not move the folder"; alert.informativeText = error.localizedDescription; alert.runModal()
@@ -382,7 +382,7 @@ extension ContentView {
             try cardChanges.changes.apply(plan.change)
         } catch {
             status = "Could not move the files in: \(error.localizedDescription)"
-            let alert = NSAlert(); alert.messageText = "Could not move the files into Kaster"; alert.informativeText = error.localizedDescription; alert.runModal()
+            let alert = NSAlert(); alert.messageText = "Could not move the files into Notebauer"; alert.informativeText = error.localizedDescription; alert.runModal()
             return false
         }
         sidebarRefreshToken = UUID()

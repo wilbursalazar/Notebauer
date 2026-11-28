@@ -26,16 +26,16 @@ extension ContentView {
         lastPortrait = value
         let word = value ? "portrait" : "landscape"
         if let id = activeLinkedTab?.id, let index = linkedTabs.firstIndex(where: { $0.id == id }) {
-            if let updated = KasterFrontmatter.setting("orientation", to: word, in: sideContent(linkedTabs[index])) { setSideContent(updated, id: id) }
+            if let updated = NotebauerFrontmatter.setting("orientation", to: word, in: sideContent(linkedTabs[index])) { setSideContent(updated, id: id) }
             return
         }
-        guard cardMode == "markdown", let updated = KasterFrontmatter.setting("orientation", to: word, in: text), updated != text else { return }
+        guard cardMode == "markdown", let updated = NotebauerFrontmatter.setting("orientation", to: word, in: text), updated != text else { return }
         text = updated
     }
 
     /// A card's own orientation (`orientation:` in its frontmatter), else the last one chosen.
     static func isPortrait(_ content: String, fallback: Bool) -> Bool {
-        guard let value = KasterFrontmatter.value("orientation", in: content)?.lowercased() else { return fallback }
+        guard let value = NotebauerFrontmatter.value("orientation", in: content)?.lowercased() else { return fallback }
         return value == "portrait"
     }
 
@@ -72,15 +72,15 @@ extension ContentView {
         var unreadable: [String] = []
         for url in urls {
             if let content = try? String(contentsOf: url, encoding: .utf8) {
-                cards.append(KasterTypesetter.prepare(content, cardURL: url, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles))
+                cards.append(NotebauerTypesetter.prepare(content, cardURL: url, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles))
             } else { unreadable.append(url.lastPathComponent) }
         }
         guard !cards.isEmpty else { status = "Could not read those cards."; return nil }
         status = "Typesetting \(cards.count) cards…"
         let layout = TypesetLayout.card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid)
         var data: Data?
-        if KasterTypesetter.isAvailable(engine) {
-            switch KasterTypesetter.render(cards, layout: layout, engine: engine, color: PrintColor.stored(printMode)) {
+        if NotebauerTypesetter.isAvailable(engine) {
+            switch NotebauerTypesetter.render(cards, layout: layout, engine: engine, color: PrintColor.stored(printMode)) {
             case .success(let pdf): data = pdf
             case .failure(let failure):
                 let alert = NSAlert()
@@ -106,7 +106,7 @@ extension ContentView {
         return cards.count
     }
 
-    // Printing is Kaster's core loop; cards autosave, so Print is the one prominent action.
+    // Printing is Notebauer's core loop; cards autosave, so Print is the one prominent action.
     /// One Print button: the panel chooses what (this card, cards changed since the last print,
     /// a folder), the ink, and printer or PDF.
     @ViewBuilder var printButton: some View {

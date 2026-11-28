@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import PDFKit
 import SwiftUI
@@ -11,10 +11,10 @@ private struct LibraryColumn: View {
 @main struct InterfaceZoomCheck {
     @MainActor static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        let suite = "KasterZoomTest-\(UUID())"
+        let suite = "NotebauerZoomTest-\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(2.5, forKey: "kasterEditorScale") // Old whole-window zoom must not carry over.
+        defaults.set(2.5, forKey: "notebauerEditorScale") // Old whole-window zoom must not carry over.
         let editor = EditorState()
         var draft = "Write here"
         let data = CardDocument(text: draft, portrait: false, fontSize: 9).pdf()!

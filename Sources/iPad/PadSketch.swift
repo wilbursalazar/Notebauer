@@ -46,9 +46,9 @@ enum PadSketches {
 
     /// The Markdown link from a card to an attachment.
     static func link(to image: URL, from card: URL, root: URL) -> String {
-        let cardFolder = KasterVault.relativePath(of: card.deletingLastPathComponent(), in: root) ?? ""
+        let cardFolder = NotebauerVault.relativePath(of: card.deletingLastPathComponent(), in: root) ?? ""
         let depth = cardFolder.isEmpty || cardFolder == "." ? 0 : cardFolder.split(separator: "/").count
-        let target = KasterVault.relativePath(of: image, in: root) ?? image.lastPathComponent
+        let target = NotebauerVault.relativePath(of: image, in: root) ?? image.lastPathComponent
         return "![Sketch](<" + String(repeating: "../", count: depth) + target + ">)"
     }
 }
@@ -64,7 +64,7 @@ extension PadWorkspace {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd HHmm"
-            image = KasterVault.uniqueURL(in: folder, filename: "Sketch \(formatter.string(from: Date())).png")
+            image = NotebauerVault.uniqueURL(in: folder, filename: "Sketch \(formatter.string(from: Date())).png")
         }
         let sidecar = PadSketches.drawingURL(for: image)
         var steps: [VaultChange.Step] = []
@@ -88,7 +88,7 @@ struct PadSketchSheet: View {
     let done: (PKDrawing) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var drawing: PKDrawing
-    @AppStorage("kasterPadBoardFingerDraws") private var fingerDraws = false
+    @AppStorage("notebauerPadBoardFingerDraws") private var fingerDraws = false
 
     init(request: PadSketchRequest, done: @escaping (PKDrawing) -> Void) {
         self.request = request

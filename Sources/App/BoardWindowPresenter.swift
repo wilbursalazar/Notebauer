@@ -20,14 +20,14 @@ struct BoardWindowPresenter<Content: View>: NSViewRepresentable {
             let host = NSHostingController(rootView: content())
             let window = NSWindow(contentViewController: host)
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.title = "Kaster Boards"
+            window.title = "Notebauer Boards"
             window.isReleasedWhenClosed = false
             window.collectionBehavior.insert(.fullScreenPrimary)
             window.contentMinSize = NSSize(width: 500, height: 340)
             let screen = view.window?.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1200, height: 800)
             window.setContentSize(NSSize(width: min(1120, screen.width * 0.9), height: min(740, screen.height * 0.86)))
             window.center()
-            window.setFrameAutosaveName("Kaster Boards")
+            window.setFrameAutosaveName("Notebauer Boards")
             window.delegate = owner
             owner.host = host
             owner.window = window

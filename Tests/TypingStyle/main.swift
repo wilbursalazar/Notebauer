@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 
 // Restyling only the paragraphs typed in must look exactly like restyling the whole
@@ -12,8 +12,8 @@ MainActor.assumeIsolated {
         view.textContainer?.widthTracksTextView = true
         view.string = text
         view.typography = .card
-        view.kasterScale = 1
-        view.applyKasterStyle(live: true)
+        view.notebauerScale = 1
+        view.applyNotebauerStyle(live: true)
         return view
     }
     /// Every display attribute that matters, character by character.
@@ -59,8 +59,8 @@ MainActor.assumeIsolated {
         view.insertText(insert, replacementRange: NSRange(location: location, length: removeLength))
         // What typing does after each change (MarkdownTextView.Coordinator.textDidChange).
         total += 1
-        if let edit = view.takeStyleEdit(), view.applyKasterStyle(live: true, edit: edit) { incremental += 1 }
-        else { view.applyKasterStyle(live: true) }
+        if let edit = view.takeStyleEdit(), view.applyNotebauerStyle(live: true, edit: edit) { incremental += 1 }
+        else { view.applyNotebauerStyle(live: true) }
         // The reference: the same text and cursor, styled from scratch.
         let fresh = makeView(view.string)
         fresh.setSelectedRange(view.selectedRange())
@@ -88,11 +88,11 @@ MainActor.assumeIsolated {
         let at = big.selectedRange().location
         big.insertText("x", replacementRange: NSRange(location: at, length: 0))
         let start = CFAbsoluteTimeGetCurrent()
-        if let edit = big.takeStyleEdit() { _ = big.applyKasterStyle(live: true, edit: edit) }
+        if let edit = big.takeStyleEdit() { _ = big.applyNotebauerStyle(live: true, edit: edit) }
         times.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
     }
     let fullStart = CFAbsoluteTimeGetCurrent()
-    big.applyKasterStyle(live: true)
+    big.applyNotebauerStyle(live: true)
     let fullTime = (CFAbsoluteTimeGetCurrent() - fullStart) * 1000
     let median = times.sorted()[times.count / 2]
     print(String(format: "  %d KB card: one keystroke restyled in %.2f ms (whole card: %.1f ms)", (long as NSString).length / 1024, median, fullTime))

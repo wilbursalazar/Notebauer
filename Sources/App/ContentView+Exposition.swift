@@ -91,7 +91,7 @@ extension ContentView {
     }
 
     func toggleWritingFocus() {
-        withAnimation(KasterMotion.pane) { showStack.toggle() }
+        withAnimation(NotebauerMotion.pane) { showStack.toggle() }
         if !showStack { focusManuscript() }
     }
 
@@ -126,9 +126,9 @@ extension ContentView {
                     .help("Choose a manuscript").accessibilityLabel("Manuscripts")
                 Spacer(minLength: 4)
                 Button { showQuickOpen = true } label: { Image(systemName: "magnifyingglass") }.help("Go to a card (⌘K)")
-                Button { withAnimation(KasterMotion.pane) { showOutline.toggle() } } label: { Image(systemName: "sidebar.left") }
+                Button { withAnimation(NotebauerMotion.pane) { showOutline.toggle() } } label: { Image(systemName: "sidebar.left") }
                     .help(showOutline ? "Hide the outline" : "Show the outline")
-                Button { withAnimation(KasterMotion.pane) { showStack.toggle() } } label: { Image(systemName: "sidebar.right") }
+                Button { withAnimation(NotebauerMotion.pane) { showStack.toggle() } } label: { Image(systemName: "sidebar.right") }
                     .help(showStack ? "Hide the research pane" : "Show the research pane: the section's stack of cards")
                 if !besidePanes.groups.isEmpty {
                     Button(action: toggleWritingFocus) {
@@ -151,7 +151,7 @@ extension ContentView {
             .menuStyle(.borderlessButton).buttonStyle(.borderless)
             .padding(.leading, 84).padding(.trailing, 14).frame(height: 40 * chromeScale)
             // Manuscripts as tabs: drag one out to write it in its own window.
-            EditorTabBar(tabs: manuscriptEditorTabs, currentID: manuscript.file.map(KasterPathList.key) ?? "draft", focused: true,
+            EditorTabBar(tabs: manuscriptEditorTabs, currentID: manuscript.file.map(NotebauerPathList.key) ?? "draft", focused: true,
                          onSelect: { tab in if let url = tab.url { openManuscriptTab(url) } },
                          onClose: { tab in if let url = tab.url { closeManuscriptTab(url) } else if let last = manuscriptTabs.last { openManuscriptTab(last) } },
                          onNew: newManuscript, newLabel: "New Manuscript",
@@ -240,7 +240,7 @@ extension ContentView {
                         extraTabs: besidePanes.groups.isEmpty ? [] : ["cards"],
                         followLink: followManuscriptLink,
                         openCard: { card in
-                            if openLinkedTab(card.url, split: besidePanes.groups.isEmpty) { withAnimation(KasterMotion.pane) { expositionRightTab = "cards" } }
+                            if openLinkedTab(card.url, split: besidePanes.groups.isEmpty) { withAnimation(NotebauerMotion.pane) { expositionRightTab = "cards" } }
                         },
                         onStatus: { status = $0 }, onZotero: { showZotero = true }, onFocus: { besidePanes.focus(nil) },
                         printCards: { urls in printBatch(urls, label: urls.count == 1 ? "" : "from the manuscript's stacks") },
@@ -268,7 +268,7 @@ extension ContentView {
     @discardableResult func openCardBeside(_ url: URL, fragment: String? = nil, newTab: Bool = false) -> Bool {
         let group = besidePanes.focused ?? besidePanes.groups.first?.id
         guard openLinkedTab(url, fragment: fragment, in: group, split: group == nil, replacing: group != nil && !newTab) else { return false }
-        withAnimation(KasterMotion.pane) { showStack = true; expositionRightTab = "cards" }
+        withAnimation(NotebauerMotion.pane) { showStack = true; expositionRightTab = "cards" }
         return true
     }
 

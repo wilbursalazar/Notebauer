@@ -67,8 +67,8 @@ final class PadBoardImages: ObservableObject {
 
     nonisolated static func draw(_ card: LibraryCard, settings: Settings, index: LibraryIndex) -> UIImage? {
         let portrait = PadCardSession.isPortrait(card.content)
-        let prepared = KasterTypesetter.prepare(card.content, cardURL: card.url, links: false, linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
-        guard case .success(let data) = KasterTypesetter.render([prepared], layout: .card(portrait: portrait, fontSize: settings.fontSize, dotGrid: settings.dotGrid),
+        let prepared = NotebauerTypesetter.prepare(card.content, cardURL: card.url, links: false, linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
+        guard case .success(let data) = NotebauerTypesetter.render([prepared], layout: .card(portrait: portrait, fontSize: settings.fontSize, dotGrid: settings.dotGrid),
                                                                  engine: .typst, color: PrintColor.stored(settings.color)),
               let page = PDFDocument(data: data)?.page(at: 0) else { return nil }
         let size = portrait ? CGSize(width: 432, height: 720) : CGSize(width: 720, height: 432)

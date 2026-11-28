@@ -18,4 +18,4 @@ card_id: "5"
 - [[2-Eco's card file|Eco's card file]]
 - [[3-The commonplace notecard|The commonplace notecard]]
 - [[4-Nabokov's novel on cards|Nabokov's novel on cards]]
-- [[5-1-What each method needs from Kaster|What each method needs from Kaster]]
+- [[5-1-What each method needs from Notebauer|What each method needs from Notebauer]]

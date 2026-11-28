@@ -6,7 +6,7 @@ import AppKit
 struct EditorTab: Identifiable, Equatable {
     let url: URL?          // nil = the unsaved draft
     let title: String
-    var id: String { url.map(KasterPathList.key) ?? "draft" }
+    var id: String { url.map(NotebauerPathList.key) ?? "draft" }
 }
 
 struct EditorTabBar: View {
@@ -61,8 +61,8 @@ struct EditorTabBar: View {
                 .padding(.leading, 6 * scale)
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottomLeading)
                 .clipped()
-                .animation(reduceMotion ? nil : KasterMotion.pane, value: tabs.map(\.id))
-                .animation(reduceMotion ? nil : KasterMotion.pane, value: frozen)
+                .animation(reduceMotion ? nil : NotebauerMotion.pane, value: tabs.map(\.id))
+                .animation(reduceMotion ? nil : NotebauerMotion.pane, value: frozen)
             }
             .onHover { inside in if !inside && frozen != nil { frozen = nil } }
             HStack(spacing: 1) {
@@ -91,7 +91,7 @@ struct EditorTabBar: View {
         Button(action: perform) {
             Image(systemName: symbol).font(.system(size: 12 * scale)).frame(width: 24 * scale, height: 26 * scale).contentShape(Rectangle())
         }
-        .buttonStyle(KasterIconButtonStyle()).foregroundStyle(.secondary).help(label).accessibilityLabel(label)
+        .buttonStyle(NotebauerIconButtonStyle()).foregroundStyle(.secondary).help(label).accessibilityLabel(label)
     }
 
     private func tabView(_ tab: EditorTab, index: Int, width: CGFloat, widths: [CGFloat], active: Int?) -> some View {
@@ -121,7 +121,7 @@ struct EditorTabBar: View {
                     Image(systemName: "xmark").font(.system(size: 8.5 * scale, weight: .semibold))
                         .frame(width: 18 * scale, height: 18 * scale).contentShape(Circle())
                 }
-                .buttonStyle(KasterIconButtonStyle(circle: true)).foregroundStyle(.secondary).help("Close Tab")
+                .buttonStyle(NotebauerIconButtonStyle(circle: true)).foregroundStyle(.secondary).help("Close Tab")
             }
         }
         .foregroundStyle(selected ? .primary : .secondary)
@@ -151,7 +151,7 @@ struct EditorTabBar: View {
         })
         .onTapGesture { onSelect(tab) }
         .onHover { inside in
-            withAnimation(KasterMotion.hover) { if inside { hovered = tab.id } else if hovered == tab.id { hovered = nil } }
+            withAnimation(NotebauerMotion.hover) { if inside { hovered = tab.id } else if hovered == tab.id { hovered = nil } }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(tab.title)
@@ -190,7 +190,7 @@ struct ChromeTabShape: Shape {
 }
 
 /// Small icon buttons with a soft rounded (or round) highlight on hover and press, as in Chrome.
-struct KasterIconButtonStyle: ButtonStyle {
+struct NotebauerIconButtonStyle: ButtonStyle {
     var circle = false
     func makeBody(configuration: Configuration) -> some View {
         IconButtonBody(configuration: configuration, circle: circle)
@@ -206,21 +206,21 @@ struct KasterIconButtonStyle: ButtonStyle {
                     if circle { Circle().fill(fill) } else { RoundedRectangle(cornerRadius: 6).fill(fill) }
                 }
                 .onHover { hovering = $0 }
-                .animation(KasterMotion.hover, value: hovering)
+                .animation(NotebauerMotion.hover, value: hovering)
         }
     }
 }
 
 // MARK: Formatting toolbar
 
-enum KasterEditorMode: String, CaseIterable {
+enum NotebauerEditorMode: String, CaseIterable {
     case live, source
     var title: String { self == .live ? "Live" : "Source" }
 }
 
 // MARK: Status bar
 
-struct KasterStatusBar: View {
+struct NotebauerStatusBar: View {
     @Environment(\.interfaceScale) private var scale
     let location: String
     let contents: String
@@ -285,7 +285,7 @@ struct WritingWordCount: View {
                 if words != nil {
                     do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
                 }
-                let count = await Task.detached(priority: .utility) { KasterText.wordCount(text) }.value
+                let count = await Task.detached(priority: .utility) { NotebauerText.wordCount(text) }.value
                 if !Task.isCancelled { words = count }
             }
     }

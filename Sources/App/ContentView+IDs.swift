@@ -140,9 +140,9 @@ extension ContentView {
             guard !link.contains(where: { "[]|#^\n\r".contains($0) }) else { status = "The parent filename cannot be used in a wiki link."; return }
             let relation = continuation ? "continues this card" : "branches from this card"
             editor.discardUndoHistory()
-            text = KasterFrontmatter.ensuringUID(in: CardMetadata.frontmatter(childID) + "# \n\nRelated: [[\(link)]] — \(relation).\n")
+            text = NotebauerFrontmatter.ensuringUID(in: CardMetadata.frontmatter(childID) + "# \n\nRelated: [[\(link)]] — \(relation).\n")
             branchSaveFolder = parentURL.deletingLastPathComponent(); fileURL = nil; savedMarkdownSnapshot = nil; history.detach()
-            kasterMode = .zettel; storedIDMode = IDMode.luhmann.rawValue
+            notebauerMode = .zettel; storedIDMode = IDMode.luhmann.rawValue
             newDraftBaselines["markdown"] = Data(text.utf8)
             placeCursorAfterTitleMarker()
             status = "\(continuation ? "Continuation" : "Branch") \(childID) created. The parent is unchanged."

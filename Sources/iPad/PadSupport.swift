@@ -90,9 +90,9 @@ private struct NamePromptModifier: ViewModifier {
     }
 }
 
-/// Card paths dragged within Kaster travel as text: "kaster-card:<vault path>" per line.
+/// Card paths dragged within Notebauer travel as text: "notebauer-card:<vault path>" per line.
 enum PadDrag {
-    static let prefix = "kaster-card:"
+    static let prefix = "notebauer-card:"
     static func text(_ paths: [String]) -> String { paths.map { prefix + $0 }.joined(separator: "\n") }
     static func paths(in text: String) -> [String] {
         text.split(separator: "\n").compactMap { line in line.hasPrefix(prefix) ? String(line.dropFirst(prefix.count)) : nil }
@@ -116,7 +116,7 @@ enum PadDrag {
     }
 }
 
-extension KasterMode {
+extension NotebauerMode {
     /// The symbol for this kind of card in menus.
     var padSymbol: String {
         switch self {

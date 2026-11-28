@@ -1,9 +1,9 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
 // Renders the beside-pane row and tab bars off-screen. Checks that nothing is laid out past the
-// row's edge; with KASTER_SNAPSHOT_DIR set, also writes PNGs to look at.
+// row's edge; with NOTEBAUER_SNAPSHOT_DIR set, also writes PNGs to look at.
 @MainActor func render<V: View>(_ view: V, size: CGSize, name: String, dark: Bool) -> NSBitmapImageRep {
     let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height)
         .environment(\.colorScheme, dark ? .dark : .light)
@@ -13,7 +13,7 @@ import SwiftUI
     host.layoutSubtreeIfNeeded()
     let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
     host.cacheDisplay(in: host.bounds, to: rep)
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
     }
     return rep
@@ -35,7 +35,7 @@ struct Demo: View {
                       }, main: {
             VStack(spacing: 0) {
                 EditorTabBar(tabs: (0..<4).map { EditorTab(url: URL(fileURLWithPath: "/v/\(titles[$0]).md"), title: titles[$0]) },
-                             currentID: KasterPathList.key(URL(fileURLWithPath: "/v/\(titles[0]).md")), focused: focusedIndex == 0,
+                             currentID: NotebauerPathList.key(URL(fileURLWithPath: "/v/\(titles[0]).md")), focused: focusedIndex == 0,
                              onSelect: { _ in }, onClose: { _ in }, onNew: {}, onBeside: { _ in }, onInspector: {})
                 Text("# Writing is thinking\n\nLuhmann treated each card as a partner in conversation.").padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
@@ -43,7 +43,7 @@ struct Demo: View {
             let i = (groups.firstIndex { $0.id == group.id } ?? 0) + 1
             VStack(spacing: 0) {
                 EditorTabBar(tabs: [EditorTab(url: URL(fileURLWithPath: "/v/\(titles[i % titles.count]).md"), title: titles[i % titles.count])],
-                             currentID: KasterPathList.key(URL(fileURLWithPath: "/v/\(titles[i % titles.count]).md")), focused: focusedIndex == i,
+                             currentID: NotebauerPathList.key(URL(fileURLWithPath: "/v/\(titles[i % titles.count]).md")), focused: focusedIndex == i,
                              onSelect: { _ in }, onClose: { _ in }, onNew: {}, onBeside: { _ in })
                 Text(titles[i % titles.count]).padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }

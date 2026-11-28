@@ -4,7 +4,7 @@ import SwiftUI
 /// one for the main card and one for a card open beside it, so library actions (rename, move,
 /// Trash, colour…) can save the open card first, as on the Mac.
 ///
-/// Saves go through Kaster's journaled vault changes as a guarded update, so an edit made
+/// Saves go through Notebauer's journaled vault changes as a guarded update, so an edit made
 /// meanwhile on the Mac (arriving through iCloud) is never overwritten: the save stops and says
 /// so instead. When the title changes, the file is renamed to match and links to it follow.
 @MainActor
@@ -35,15 +35,15 @@ final class PadCardSession: ObservableObject, Identifiable {
     }
 
     /// The card's vault path without ".md", as the library names it.
-    var path: String? { KasterVault.relativePath(of: url, in: root).map { ($0 as NSString).deletingPathExtension } }
-    var title: String { KasterVault.displayTitle(for: url, text: text) }
+    var path: String? { NotebauerVault.relativePath(of: url, in: root).map { ($0 as NSString).deletingPathExtension } }
+    var title: String { NotebauerVault.displayTitle(for: url, text: text) }
     var cardID: String? { CardMetadata.parse(text).id }
-    var mode: KasterMode { KasterMode.infer(url: url, root: root, text: text) }
+    var mode: NotebauerMode { NotebauerMode.infer(url: url, root: root, text: text) }
     var dirty: Bool { loaded && Data(text.utf8) != baseline }
     var portrait: Bool { PadCardSession.isPortrait(text) }
 
     nonisolated static func isPortrait(_ content: String) -> Bool {
-        guard let value = KasterFrontmatter.value("orientation", in: content)?.lowercased() else {
+        guard let value = NotebauerFrontmatter.value("orientation", in: content)?.lowercased() else {
             return UserDefaults.standard.bool(forKey: "portrait")
         }
         return value == "portrait"
@@ -141,9 +141,9 @@ final class PadCardSession: ObservableObject, Identifiable {
         renderGeneration += 1
         let generation = renderGeneration
         Task.detached(priority: .userInitiated) {
-            let card = KasterTypesetter.prepare(source, cardURL: cardURL, links: false,
+            let card = NotebauerTypesetter.prepare(source, cardURL: cardURL, links: false,
                                                 linkNumbers: index?.linkNumbers, linkTitles: index?.linkTitles ?? [:])
-            let result = KasterTypesetter.render([card], layout: layout, engine: .typst, color: color)
+            let result = NotebauerTypesetter.render([card], layout: layout, engine: .typst, color: color)
             await MainActor.run { [weak self] in
                 guard let self, generation == self.renderGeneration else { return }
                 switch result {
@@ -158,7 +158,7 @@ final class PadCardSession: ObservableObject, Identifiable {
 
     /// Sets (or clears) one metadata field, as the editor's own edit (undoable by typing again).
     func setField(_ key: String, to value: String?) {
-        guard let updated = KasterFrontmatter.setting(key, to: value, in: text), updated != text else { return }
+        guard let updated = NotebauerFrontmatter.setting(key, to: value, in: text), updated != text else { return }
         text = updated
     }
 }

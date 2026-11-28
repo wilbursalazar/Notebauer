@@ -1,6 +1,6 @@
 import Foundation
 
-/// The one definition of the Markdown Kaster reads from cards, used by the library, editor,
+/// The one definition of the Markdown Notebauer reads from cards, used by the library, editor,
 /// register, rename, preview and print alike, so they never disagree about a card:
 /// - wiki links come from CardLinkParser, which skips code blocks, inline code, escaped
 ///   brackets and (unless asked) `![[embeds]]`; `WikiTarget` says what a link names;
@@ -99,7 +99,7 @@ enum CardSyntax {
         guard !name.isEmpty else { return nil }
         if let first = firstTag(in: text), first.caseInsensitiveCompare(name) == .orderedSame { return nil }
         let ns = text as NSString
-        let start = KasterFrontmatter.range(in: text).map(NSMaxRange) ?? 0
+        let start = NotebauerFrontmatter.range(in: text).map(NSMaxRange) ?? 0
         let blanked = blankingCode(text)
         if let match = tagPattern.firstMatch(in: blanked, range: NSRange(location: start, length: ns.length - start)) {
             return ns.replacingCharacters(in: NSRange(location: match.range.location, length: 0), with: "#\(name) ")
@@ -110,7 +110,7 @@ enum CardSyntax {
 
     /// The first #tag after the frontmatter (a card's Holiday–Greene theme).
     static func firstTag(in text: String) -> String? {
-        let body = blankingCode(KasterTypesetter.stripFrontmatter(text))
+        let body = blankingCode(NotebauerTypesetter.stripFrontmatter(text))
         guard let match = tagPattern.firstMatch(in: body, range: NSRange(location: 0, length: (body as NSString).length)) else { return nil }
         return (body as NSString).substring(with: match.range(at: 1))
     }

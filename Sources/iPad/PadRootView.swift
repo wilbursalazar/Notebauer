@@ -37,7 +37,7 @@ struct PadRootView: View {
     private var welcome: some View {
         VStack(spacing: 16) {
             Image(systemName: "rectangle.stack").font(.system(size: 54)).foregroundStyle(.secondary)
-            Text("Kaster").font(.largeTitle.bold())
+            Text("Notebauer").font(.largeTitle.bold())
             Text("Choose your notes folder: the same iCloud Drive folder your Mac uses keeps both in step.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 420)
             Button("Choose Notes Folder") { choosing = true }.buttonStyle(.borderedProminent).controlSize(.large)
@@ -111,27 +111,27 @@ struct PadColumns: View {
             withAnimation(.easeOut(duration: 0.2)) { columns = expanded ? .detailOnly : .automatic }
         }
         #if DEBUG
-        // Testing in the Simulator: KASTER_PAD_READ=<vault path of a PDF> opens it in the Reader
-        // (KASTER_PAD_READ_EXPANDED=1 as the Reading workspace).
+        // Testing in the Simulator: NOTEBAUER_PAD_READ=<vault path of a PDF> opens it in the Reader
+        // (NOTEBAUER_PAD_READ_EXPANDED=1 as the Reading workspace).
         .onChange(of: library.generation) { _, _ in
             let env = ProcessInfo.processInfo.environment
-            guard !Self.debugRead, let pdf = env["KASTER_PAD_READ"], let root = workspace.root else { return }
+            guard !Self.debugRead, let pdf = env["NOTEBAUER_PAD_READ"], let root = workspace.root else { return }
             Self.debugRead = true
             workspace.openVaultPDF(root.appendingPathComponent(pdf))
-            if env["KASTER_PAD_READ_EXPANDED"] != nil { workspace.readerExpanded = true }
+            if env["NOTEBAUER_PAD_READ_EXPANDED"] != nil { workspace.readerExpanded = true }
         }
-        // Testing in the Simulator: KASTER_PAD_OPEN=<card title> opens that card once the library loads.
+        // Testing in the Simulator: NOTEBAUER_PAD_OPEN=<card title> opens that card once the library loads.
         .onChange(of: library.generation) { _, _ in
-            guard workspace.openPath == nil, let title = ProcessInfo.processInfo.environment["KASTER_PAD_OPEN"] else { return }
+            guard workspace.openPath == nil, let title = ProcessInfo.processInfo.environment["NOTEBAUER_PAD_OPEN"] else { return }
             workspace.openPath = library.snapshot.cards.first { $0.title == title }?.path
-            if let beside = ProcessInfo.processInfo.environment["KASTER_PAD_BESIDE"] {
+            if let beside = ProcessInfo.processInfo.environment["NOTEBAUER_PAD_BESIDE"] {
                 workspace.besidePath = library.snapshot.cards.first { $0.title == beside }?.path
             }
             if workspace.openPath != nil { columns = .detailOnly }
         }
         .onAppear {
-            // KASTER_PAD_EXPOSITION=1 opens Exposition with its first manuscript.
-            if ProcessInfo.processInfo.environment["KASTER_PAD_EXPOSITION"] != nil {
+            // NOTEBAUER_PAD_EXPOSITION=1 opens Exposition with its first manuscript.
+            if ProcessInfo.processInfo.environment["NOTEBAUER_PAD_EXPOSITION"] != nil {
                 workspace.place = .exposition
                 if let first = workspace.manuscript.files.first { _ = workspace.manuscript.open(first) }
                 columns = .detailOnly
@@ -186,7 +186,7 @@ struct PadColumns: View {
         }
     }
 
-    /// The last thing Kaster did or couldn't do, for a few seconds.
+    /// The last thing Notebauer did or couldn't do, for a few seconds.
     @ViewBuilder private var statusLine: some View {
         if !workspace.status.isEmpty {
             Text(workspace.status)

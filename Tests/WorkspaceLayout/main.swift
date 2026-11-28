@@ -1,4 +1,4 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import SwiftUI
 import AppKit
 

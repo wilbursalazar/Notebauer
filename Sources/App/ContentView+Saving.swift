@@ -22,13 +22,13 @@ extension ContentView {
         mode == "habits" ? savedHabitSnapshot : mode == "todos" ? savedTodoSnapshot : mode == "outline" ? savedOutlineSnapshot : savedMarkdownSnapshot
     }
 
-    /// Copies made outside Kaster carry their original's permanent uid; each gets its own (the
+    /// Copies made outside Notebauer carry their original's permanent uid; each gets its own (the
     /// oldest card keeps it). A copy open with unsaved edits waits until it has been saved.
     func repairDuplicateUIDs() {
         let fixes = UIDRepair.fixes(index: library.index, created: library.created, modified: library.modified)
         guard !fixes.isEmpty else { return }
         let ready = fixes.filter { fix in
-            !fileURLs.contains { mode, url in KasterPathList.key(url) == KasterPathList.key(fix.url) && savedDraft(mode) != draftContents(mode) }
+            !fileURLs.contains { mode, url in NotebauerPathList.key(url) == NotebauerPathList.key(fix.url) && savedDraft(mode) != draftContents(mode) }
         }
         guard !ready.isEmpty else { return }
         do {
@@ -94,7 +94,7 @@ extension ContentView {
         func saveDrafts(_ unsaved: [String], hidden: Bool) -> DraftChoice {
             // Diagnostics run in an empty test vault: never wait on a question nobody can answer.
             let env = ProcessInfo.processInfo.environment
-            if env["KASTER_CLICK_PROBE"] != nil || env["KASTER_TYPING_BENCH"] != nil { return .discard }
+            if env["NOTEBAUER_CLICK_PROBE"] != nil || env["NOTEBAUER_TYPING_BENCH"] != nil { return .discard }
             let alert = NSAlert()
             if unsaved.count == 1 {
                 let kind = unsaved[0] == "habits" ? "habit" : unsaved[0] == "todos" ? "to-do" : unsaved[0] == "outline" ? "outline" : "research"
@@ -192,7 +192,7 @@ extension ContentView {
             return enterExposition(url)
         }
         var destination = url
-        if let side = linkedTabs.first(where: { KasterPathList.key($0.url) == KasterPathList.key(url) }) {
+        if let side = linkedTabs.first(where: { NotebauerPathList.key($0.url) == NotebauerPathList.key(url) }) {
             guard flushSide(side.id), let saved = linkedTabs.first(where: { $0.id == side.id }) else { return false }
             destination = saved.url
         }
@@ -212,12 +212,12 @@ extension ContentView {
         let panel = NSOpenPanel(); panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
         if panel.runModal() == .OK, let url = panel.url { saveFolder = url.path; status = "Default save folder: \(url.path)" }
     }
-    var preferredNewCardType: KasterMode {
-        KasterMode.newCardType(preference: newCardType, lastUsed: lastMode)
+    var preferredNewCardType: NotebauerMode {
+        NotebauerMode.newCardType(preference: newCardType, lastUsed: lastMode)
     }
 
     func newDefaultCard() {
-        newKasterCard(preferredNewCardType)
+        newNotebauerCard(preferredNewCardType)
     }
 
     func newCard() {
@@ -310,8 +310,8 @@ extension ContentView {
             // A brand-new card does a full scan so the sidebar can reveal it in its folder.
             if currentURL == nil { sidebarRefreshToken = UUID() } else { library.refresh(files: [url], folder: libraryFolder) }
             status = automatic ? (currentURL == nil ? "Saved as \(url.lastPathComponent)." : "Changes saved.") : "Saved \(url.lastPathComponent)."
-            if currentURL == nil && mode == "markdown" { lastMode = kasterMode.rawValue }
-            if let i = linkedTabs.firstIndex(where: { KasterPathList.key($0.url) == KasterPathList.key(url) }) {
+            if currentURL == nil && mode == "markdown" { lastMode = notebauerMode.rawValue }
+            if let i = linkedTabs.firstIndex(where: { NotebauerPathList.key($0.url) == NotebauerPathList.key(url) }) {
                 linkedTabs[i].content = content; linkedTabs[i].savedContent = content
             }
             if request.trackCardFilename { followSavedTitle(url, content: content) }
@@ -338,7 +338,7 @@ extension ContentView {
         let debate = cardMode == "markdown" ? DebateNotes.parse(text) : nil
         let useIDInFilename = idMode != .titleOnly || debate?.role == .aff || debate?.role == .def || debate?.primary != nil
         switch cardMode {
-        case "markdown" where !showDebate: return (NoteEditing.firstLine(in: text).flatMap { KasterVault.filename(mode: .quick, id: nil, title: $0) }) ?? "Untitled.md"
+        case "markdown" where !showDebate: return (NoteEditing.firstLine(in: text).flatMap { NotebauerVault.filename(mode: .quick, id: nil, title: $0) }) ?? "Untitled.md"
         case "markdown": return NoteEditing.filename(id: useIDInFilename ? CardMetadata.parse(text).id : nil, title: NoteEditing.title(in: text))
         case "todos": return NoteEditing.filename(id: nil, title: todo.title)
         case "outline": return NoteEditing.filename(id: CardMetadata.parse(outline.markdown).id, title: outline.title)

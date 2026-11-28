@@ -1,11 +1,11 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // The book reader's core: EPUB 3 and EPUB 2 books open (chapters, contents, printed pages,
 // citation), highlights cite the printed page or the heading, notes go into cards, links to
 // books parse, and renaming a PDF or EPUB carries every link and its highlights along.
 let fm = FileManager.default
-let work = fm.temporaryDirectory.appendingPathComponent("kaster-book-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+let work = fm.temporaryDirectory.appendingPathComponent("notebauer-book-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
 try! fm.createDirectory(at: work, withIntermediateDirectories: true)
 defer { try? fm.removeItem(at: work) }
 
@@ -88,7 +88,7 @@ precondition(bible.pages.isEmpty)
 precondition(bible.locationLabel(page: nil, toc: 1, chapter: 1) == "“Commentary on Matthew”")
 precondition(bible.locationLabel(page: nil, toc: nil, chapter: 1) == "“The Gospel According to Matthew”", "no heading yet in this chapter: the last one before it")
 precondition(bible.suggestedCitation == ManualCitation(author: "Hahn and Mitch", title: "Ignatius Catholic Study Bible", year: "2018"))
-if let real = ProcessInfo.processInfo.environment["KASTER_TEST_EPUB"] {
+if let real = ProcessInfo.processInfo.environment["NOTEBAUER_TEST_EPUB"] {
     let opened = try! EPUBBook.open(URL(fileURLWithPath: real))
     print("  \(opened.title) — \(opened.author) (\(opened.year)): \(opened.chapters.count) chapters, \(opened.toc.count) contents entries, \(opened.pages.count) printed pages")
     print("  first headings: \(opened.toc.prefix(4).map(\.title))")

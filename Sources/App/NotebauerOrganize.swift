@@ -4,21 +4,21 @@ import AppKit
 /// Shows every planned move before anything changes, backs the vault up, then organizes it.
 struct MigrationSheet: View {
     let root: URL
-    let artifactFolders: [KasterArtifact: URL]
+    let artifactFolders: [NotebauerArtifact: URL]
     let onDone: ([URL: URL]) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var plan: KasterVault.MigrationPlan?
+    @State private var plan: NotebauerVault.MigrationPlan?
     @State private var result: String?
     @State private var failure: String?
     @State private var working = false
 
     private func display(_ url: URL) -> String {
-        KasterVault.relativePath(of: url, in: root) ?? url.path
+        NotebauerVault.relativePath(of: url, in: root) ?? url.path
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Organize Vault into Kaster Folders").font(.title2.bold())
+            Text("Organize Vault into Notebauer Folders").font(.title2.bold())
             Text("Cards with a Luhmann ID move to Zettel/ as ID-Title; habit tables, to-do lists and debates move to their workspace folders; everything else becomes a Quick card. Titles come from each card's heading. Links between cards are updated. A zip backup of the whole folder is made first, next to it.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let plan {
@@ -58,15 +58,15 @@ struct MigrationSheet: View {
             }
         }
         .padding(22).frame(width: 640, height: 560)
-        .onAppear { plan = KasterVault.migrationPlan(root: root, artifactFolders: artifactFolders) }
+        .onAppear { plan = NotebauerVault.migrationPlan(root: root, artifactFolders: artifactFolders) }
     }
 
     private func apply() {
         guard let plan else { return }
         working = true; failure = nil
         do {
-            let backup = try KasterVault.backup(root: root)
-            try KasterVault.applyMigration(plan, root: root, changes: VaultChanges(journalFolder: VaultChanges.defaultJournal))
+            let backup = try NotebauerVault.backup(root: root)
+            try NotebauerVault.applyMigration(plan, root: root, changes: VaultChanges(journalFolder: VaultChanges.defaultJournal))
             var moved: [URL: URL] = [:]
             for step in plan.steps { moved[step.from.standardizedFileURL] = step.to }
             onDone(moved)

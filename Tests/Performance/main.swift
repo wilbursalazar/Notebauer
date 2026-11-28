@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Editor responsiveness at 10,000 cards. Prints timings; fails only on clear regressions.
@@ -6,9 +6,9 @@ func ms(_ body: () -> Void) -> Double { let t = Date(); body(); return Date().ti
 func average(_ runs: Int, _ body: () -> Void) -> Double { (0..<runs).map { _ in ms(body) }.reduce(0, +) / Double(runs) }
 
 let manager = FileManager.default
-let root = manager.temporaryDirectory.appendingPathComponent("kaster-perf-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
+let root = manager.temporaryDirectory.appendingPathComponent("notebauer-perf-\(UUID().uuidString)", isDirectory: true).resolvingSymlinksInPath()
 defer { try? manager.removeItem(at: root) }
-let count = Int(ProcessInfo.processInfo.environment["KASTER_PERF_CARDS"] ?? "10000")!
+let count = Int(ProcessInfo.processInfo.environment["NOTEBAUER_PERF_CARDS"] ?? "10000")!
 for folder in ["Zettel", "Research", "Quick", "Bibliography"] { try! manager.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true) }
 let body = String(repeating: "Some thinking about cards and links, with *emphasis* and a #tag. ", count: 12)
 for i in 0..<count {
@@ -26,8 +26,8 @@ var results: [(String, Double)] = []
 results.append(("Full library scan", ms { _ = LibrarySnapshot.load(folder: root) }))
 // Before: linear lookups resolving every path.
 results.append(("card(for:) linear", average(3) { _ = snapshot.cards.first { $0.url.resolvingSymlinksInPath().standardizedFileURL == target.resolvingSymlinksInPath().standardizedFileURL } }))
-results.append(("Manual-order sort (parse in comparator)", ms { _ = snapshot.cards.sorted { (KasterFrontmatter.order(in: $0.content) ?? 0) < (KasterFrontmatter.order(in: $1.content) ?? 0) } }))
-results.append(("Bibliography filter via infer", average(3) { _ = snapshot.cards.filter { KasterMode.infer(url: $0.url, root: root, text: $0.content) == .bibliography } }))
+results.append(("Manual-order sort (parse in comparator)", ms { _ = snapshot.cards.sorted { (NotebauerFrontmatter.order(in: $0.content) ?? 0) < (NotebauerFrontmatter.order(in: $1.content) ?? 0) } }))
+results.append(("Bibliography filter via infer", average(3) { _ = snapshot.cards.filter { NotebauerMode.infer(url: $0.url, root: root, text: $0.content) == .bibliography } }))
 results.append(("ID scan of all files", ms { _ = try? BranchIDs.existing(in: [root]) }))
 // After: the shared index.
 var index: LibraryIndex!

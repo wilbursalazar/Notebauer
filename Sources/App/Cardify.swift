@@ -14,7 +14,7 @@ struct LinkedCardTab: Identifiable {
     var content: String
     var savedContent: String = ""
     var title: String {
-        KasterVault.displayTitle(for: url, text: content)
+        NotebauerVault.displayTitle(for: url, text: content)
     }
 }
 
@@ -93,8 +93,8 @@ struct ContentView: View {
     @AppStorage("kasterTypesetEngine") var typesetEngine = TypesetEngine.typst.rawValue
     @AppStorage("kasterPreviewStyle") var previewStyle = PreviewStyle.card.rawValue
     @AppStorage("kasterLastPrint") var lastPrintTime = 0.0
-    @AppStorage(KasterMode.newCardTypeKey) var newCardType = ""
-    @AppStorage("kasterLastMode") var lastMode = KasterMode.zettel.rawValue
+    @AppStorage(NotebauerMode.newCardTypeKey) var newCardType = ""
+    @AppStorage("kasterLastMode") var lastMode = NotebauerMode.zettel.rawValue
     @AppStorage("kasterPrintMode") var printMode = PrintColor.black.rawValue
     /// "Print card numbers after links" (Settings → Cards); on by default.
     @AppStorage("kasterLinkNumbers") var linkNumbersOn = true
@@ -102,14 +102,14 @@ struct ContentView: View {
     @AppStorage("kasterArtifactFolder.habits") var habitsFolder = ""
     @AppStorage("kasterArtifactFolder.todos") var todosFolder = ""
     @AppStorage("kasterArtifactFolder.debates") var debatesFolder = ""
-    @State var kasterMode: KasterMode = .zettel
+    @State var notebauerMode: NotebauerMode = .zettel
     @State var newCardFolder: URL?
     // Which file each editor mode had open, so a relaunch reconnects instead of treating
     // the restored draft as a brand-new card (which then collides with its own Card ID).
     @AppStorage("kasterOpenFiles") var openFilesStore = ""
-    @AppStorage("kasterEditorMode") var editorMode = KasterEditorMode.live.rawValue
+    @AppStorage("kasterEditorMode") var editorMode = NotebauerEditorMode.live.rawValue
     @State var openTabs: [URL] = []
-    @AppStorage("kasterLayoutMigrated") var kasterLayoutMigrated = false
+    @AppStorage("kasterLayoutMigrated") var notebauerLayoutMigrated = false
     @State var fileURLs: [String: URL] = [:]
     @State var savedMarkdownSnapshot: String?
     @State var savedHabitSnapshot: String?
@@ -182,7 +182,7 @@ struct ContentView: View {
         return tab
     }
     var currentCardTitle: String {
-        let title = cardMode == "habits" ? tracker.title : cardMode == "todos" ? todo.title : cardMode == "outline" ? outline.title : KasterVault.displayTitle(for: fileURL, text: text)
+        let title = cardMode == "habits" ? tracker.title : cardMode == "todos" ? todo.title : cardMode == "outline" ? outline.title : NotebauerVault.displayTitle(for: fileURL, text: text)
         return title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled card") : title
     }
     var titlePlaceholder: String {
@@ -222,7 +222,7 @@ struct ContentView: View {
     /// are always at hand to drag into a section or open beside the writing).
     var cardSidebar: some View {
             CardSidebar(store: library, currentURL: focusedSideCard?.url ?? fileURL, openURLs: Array(fileURLs.values),
-                        draftTitle: focusedSideCard.map { KasterVault.displayTitle(for: $0.url, text: sideContent($0)) } ?? currentCardTitle,
+                        draftTitle: focusedSideCard.map { NotebauerVault.displayTitle(for: $0.url, text: sideContent($0)) } ?? currentCardTitle,
                         draftID: focusedSideCard.map { CardMetadata.parse(sideContent($0)).id } ?? (cardMode == "markdown" ? CardMetadata.parse(text).id : cardMode == "outline" ? CardMetadata.parse(outline.markdown).id : nil),
                         notesFolder: notesFolder, saveFolder: saveFolder,
                         refreshToken: sidebarRefreshToken, onOpen: { url in
@@ -259,7 +259,7 @@ struct ContentView: View {
                     .buttonStyle(.borderless).foregroundStyle(.secondary)
                     .help(sidebarCycleHelp + " (⌃⌘1)")
                     .accessibilityLabel(sidebarCycleHelp)
-                Text("Kaster").font(.system(size: 15 * chromeScale, weight: .semibold))
+                Text("Notebauer").font(.system(size: 15 * chromeScale, weight: .semibold))
                     .foregroundColor(AppearancePreference.foreground(for: storedAppearance))
                 HStack(spacing: 4) {
                     Button { navigateHistory(back: true) } label: { Image(systemName: "chevron.left") }
@@ -305,11 +305,11 @@ struct ContentView: View {
                 }, title: paneTitle, main: {
                 VStack(spacing: 0) {
                 DraftObserving(typing: draftText.typing) {
-                EditorTabBar(tabs: editorTabs, currentID: fileURL.map(KasterPathList.key) ?? "draft",
+                EditorTabBar(tabs: editorTabs, currentID: fileURL.map(NotebauerPathList.key) ?? "draft",
                              focused: besidePanes.focused == nil,
                              onSelect: { tab in
                                  besidePanes.focus(nil)
-                                 if let url = tab.url, tab.id != fileURL.map(KasterPathList.key) { _ = loadFile(url) }
+                                 if let url = tab.url, tab.id != fileURL.map(NotebauerPathList.key) { _ = loadFile(url) }
                              },
                              onClose: closeTab, onNew: newCard,
                              onBeside: { openLinkedTab($0, split: true, fromTab: true) },
@@ -430,7 +430,7 @@ struct ContentView: View {
                             outlineLinkCompletion = completion; showOutlineNotes = true
                         }).padding(.horizontal, 14)
                     } else {
-                    MarkdownEditor(text: typedText, editor: editor, onFollowLink: followLink, live: (KasterEditorMode(rawValue: editorMode) ?? .live) == .live,
+                    MarkdownEditor(text: typedText, editor: editor, onFollowLink: followLink, live: (NotebauerEditorMode(rawValue: editorMode) ?? .live) == .live,
                                    onZotero: { showZotero = true }, onEdit: { refreshTypeset() })
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         // The card's colour label, as a thin bar along the top.
@@ -457,7 +457,7 @@ struct ContentView: View {
                         .pickerStyle(.menu).labelsHidden().padding(.horizontal, 12).padding(.vertical, 6)
                         Divider()
                     }
-                    KasterInspector(store: library, markdown: activeLinkedTab?.content ?? currentDraftContents(),
+                    NotebauerInspector(store: library, markdown: activeLinkedTab?.content ?? currentDraftContents(),
                                     isMarkdownMode: cardMode == "markdown" || cardMode == "outline" || activeLinkedTab != nil,
                                     currentURL: activeLinkedTab?.url ?? fileURL, cardType: currentCardTypeName,
                                     onFollowLink: { target in
@@ -504,7 +504,7 @@ struct ContentView: View {
             .overlay { if let reader, readerExpanded { readingWorkspace(reader) } }
             Divider()
             DraftObserving(typing: draftText.typing) {
-            KasterStatusBar(location: statusLocation, contents: currentDraftContents(), status: status, autosaved: isAutosaved,
+            NotebauerStatusBar(location: statusLocation, contents: currentDraftContents(), status: status, autosaved: isAutosaved,
                             recentVaults: recentVaults, currentVault: notesFolder,
                             onSwitchVault: { switchVault(to: $0) }, onChooseVault: chooseNotesFolder,
                             onOpenVault: vaultRoot.map { root in { _ = NSWorkspace.shared.open(root) } })
@@ -536,10 +536,10 @@ struct ContentView: View {
             reattachOpenFiles()
             rememberTab(fileURL)
             refreshTypeset()
-            kasterMode = fileURL == nil ? KasterMode.stored(lastMode) : KasterMode.infer(url: fileURL, root: vaultRoot, text: text)
-            if !kasterLayoutMigrated { storedWorkspaceArrangement = WorkspaceArrangement.editorLeft.rawValue; showNotesSidebar = true; kasterLayoutMigrated = true }
-            // Diagnostics only (screenshots): KASTER_OPEN_WORKSPACE=habits|todos|debates opens that workspace.
-            if let name = ProcessInfo.processInfo.environment["KASTER_OPEN_WORKSPACE"], let artifact = KasterArtifact(rawValue: name) {
+            notebauerMode = fileURL == nil ? NotebauerMode.stored(lastMode) : NotebauerMode.infer(url: fileURL, root: vaultRoot, text: text)
+            if !notebauerLayoutMigrated { storedWorkspaceArrangement = WorkspaceArrangement.editorLeft.rawValue; showNotesSidebar = true; notebauerLayoutMigrated = true }
+            // Diagnostics only (screenshots): NOTEBAUER_OPEN_WORKSPACE=habits|todos|debates opens that workspace.
+            if let name = ProcessInfo.processInfo.environment["NOTEBAUER_OPEN_WORKSPACE"], let artifact = NotebauerArtifact(rawValue: name) {
                 DispatchQueue.main.async { openArtifact(artifact) }
             }
             if let data = habitDraft.data(using: .utf8), let saved = try? JSONDecoder().decode(HabitTracker.self, from: data) { tracker = saved }
@@ -551,7 +551,7 @@ struct ContentView: View {
         .onChange(of: text) { _ in if cardMode == "markdown" { scheduleAutosave() } }
         // Typing doesn't redraw the window (see DraftText), so autosave listens for pauses directly.
         .onReceive(draftText.typing.$revision.dropFirst()) { _ in if cardMode == "markdown" { scheduleAutosave() } }
-        // Files changed outside Kaster: show the new text in any open card you haven't edited.
+        // Files changed outside Notebauer: show the new text in any open card you haven't edited.
         .onChange(of: library.externalChange?.id) { _ in
             guard let files = library.externalChange?.files else { return }
             reloadOpenCards(files)
@@ -566,8 +566,8 @@ struct ContentView: View {
             rememberTab(url)
             if url != nil { newCardFolder = nil }
             if let url, cardMode == "markdown" {
-                kasterMode = KasterMode.infer(url: url, root: vaultRoot, text: text)
-                storedIDMode = kasterMode.idMode.rawValue
+                notebauerMode = NotebauerMode.infer(url: url, root: vaultRoot, text: text)
+                storedIDMode = notebauerMode.idMode.rawValue
             }
         }
         .onChange(of: typesetRequest) { typeset.update($0) }
@@ -601,9 +601,9 @@ struct ContentView: View {
         .sheet(isPresented: $panels.quickOpen) {
             QuickOpenView(cards: library.index.cards, onOpen: { url in _ = openInFocusedPane(url) })
         }
-        .environment(\.kasterWindowAccent, windowAccent)
+        .environment(\.notebauerWindowAccent, windowAccent)
         .environment(\.cardTitleTable, .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles))
-        .focusedSceneValue(\.kasterActions, menuActions)
+        .focusedSceneValue(\.notebauerActions, menuActions)
         .sheet(isPresented: $panels.notes) {
             NotePicker { link in ribbonEditor.insert(link); status = "Note link inserted." }
         }
@@ -684,7 +684,7 @@ struct ContentView: View {
         guard let root = vaultRoot else { return }
         let folder = root.appendingPathComponent(path, isDirectory: true)
         var directory: ObjCBool = false
-        guard KasterVault.relativePath(of: folder, in: root) == path,
+        guard NotebauerVault.relativePath(of: folder, in: root) == path,
               FileManager.default.fileExists(atPath: folder.path, isDirectory: &directory), directory.boolValue else {
             status = "This folder is no longer available."; return
         }
@@ -728,7 +728,7 @@ struct ContentView: View {
         }
         if let (r, g, b) = AppearancePreference.rgb(hex: selected) { return Color(.sRGB, red: r, green: g, blue: b) }
         return AppearancePreference.focusAccent(for: storedAppearance, mode: mode)
-            ?? AppearancePreference.palette(for: storedAppearance)?.accent ?? AppearancePreference.kasterPurple
+            ?? AppearancePreference.palette(for: storedAppearance)?.accent ?? AppearancePreference.notebauerPurple
     }
 
     @State var boardWindowRequest: UUID?
@@ -759,17 +759,17 @@ struct ContentView: View {
         _ = openInFocusedPane(target.url)
     }
 
-    var menuActions: KasterActions {
+    var menuActions: NotebauerActions {
         let writing = cardMode == "markdown" && !showDebate
         let zettel = showsCardControls && ribbonWritable && ribbonMode == .zettel
         if isExposition {
-            return KasterActions(newCard: newManuscript, newItemTitle: "New Manuscript", textScaleKey: ExpositionStyle.textScaleKey, quickOpen: { showQuickOpen = true },
+            return NotebauerActions(newCard: newManuscript, newItemTitle: "New Manuscript", textScaleKey: ExpositionStyle.textScaleKey, quickOpen: { showQuickOpen = true },
                                 print: { showPrintPanel = true }, savePDF: savePDFBesideCard,
                                 openBoards: showExpositionBoard, continueCard: nil, branchCard: nil,
                                 citeZotero: { showZotero = true }, linkCard: { manuscriptEditor.insert("[[") },
                                 toggleLibrary: { showQuickOpen = true }, toggleCardList: toggleWritingFocus)
         }
-        return KasterActions(
+        return NotebauerActions(
             newCard: newCard, quickOpen: { showQuickOpen = true }, print: { showPrintPanel = true }, savePDF: savePDFBesideCard,
             open: openFile, saveAs: { _ = saveMarkdown(saveAs: true) }, settings: { showSettings = true },
             navigateTree: zettel && ribbonURL != nil ? navigateTree : nil,

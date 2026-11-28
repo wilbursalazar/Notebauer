@@ -4,7 +4,7 @@ import SwiftUI
 /// numbered tree, as on the Mac.
 extension PadWorkspace {
     /// Where a card would go as another type, and the ID it would get (for the question asked first).
-    func relocationPreview(_ session: PadCardSession, to mode: KasterMode, parentID: String? = nil) -> (target: URL, id: String?)? {
+    func relocationPreview(_ session: PadCardSession, to mode: NotebauerMode, parentID: String? = nil) -> (target: URL, id: String?)? {
         guard let root else { return nil }
         var id = CardMetadata.parse(session.text).id
         if mode == .zettel, id == nil {
@@ -13,18 +13,18 @@ extension PadWorkspace {
         }
         var title = NoteEditing.title(in: session.text).trimmingCharacters(in: .whitespaces)
         if title.isEmpty { title = session.title }
-        guard let name = KasterVault.filename(mode: mode, id: id, title: title) else { return nil }
+        guard let name = NotebauerVault.filename(mode: mode, id: id, title: title) else { return nil }
         let folder = root.appendingPathComponent(mode.folder, isDirectory: true)
-        return (KasterVault.uniqueURL(in: folder, filename: name, excluding: session.url), id)
+        return (NotebauerVault.uniqueURL(in: folder, filename: name, excluding: session.url), id)
     }
 
     /// Makes the open card another type: it moves into that type's folder, gets the type's
     /// sections (and a Zettel its ID, under `parentID` when given), and links to it follow.
-    func relocate(_ session: PadCardSession, to mode: KasterMode, parentID: String? = nil) {
+    func relocate(_ session: PadCardSession, to mode: NotebauerMode, parentID: String? = nil) {
         guard let root else { return }
         guard session.save(rename: false) else { return }
         let original = session.text
-        var newText = mode.addingMissingSections(to: KasterFrontmatter.ensuringUID(in: original))
+        var newText = mode.addingMissingSections(to: NotebauerFrontmatter.ensuringUID(in: original))
         var id = CardMetadata.parse(original).id
         do {
             if mode == .zettel && id == nil {
@@ -35,12 +35,12 @@ extension PadWorkspace {
             }
             var title = NoteEditing.title(in: newText).trimmingCharacters(in: .whitespaces)
             if title.isEmpty {
-                title = KasterVault.displayTitle(for: session.url, text: newText)
+                title = NotebauerVault.displayTitle(for: session.url, text: newText)
                 if !title.isEmpty { newText = NoteEditing.setTitle(title, in: newText) }
             }
-            guard let name = KasterVault.filename(mode: mode, id: id, title: title) else { status = "Give the card a title first: start it with a line like “# My idea”."; return }
+            guard let name = NotebauerVault.filename(mode: mode, id: id, title: title) else { status = "Give the card a title first: start it with a line like “# My idea”."; return }
             let folder = root.appendingPathComponent(mode.folder, isDirectory: true)
-            let target = KasterVault.uniqueURL(in: folder, filename: name, excluding: session.url)
+            let target = NotebauerVault.uniqueURL(in: folder, filename: name, excluding: session.url)
             var steps: [VaultChange.Step] = []
             if !FileManager.default.fileExists(atPath: folder.path) { steps.append(.makeFolder(folder.path)) }
             if !steps.isEmpty { try changes.apply(VaultChange(summary: "New folder “\(mode.folder)”", steps: steps)) }

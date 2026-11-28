@@ -9,7 +9,7 @@ build/
 *.xcuserstate
 xcuserdata/
 !Downloads/
-!Downloads/Kaster-Mac.zip
+!Downloads/Notebauer-Mac.zip
 Native/KasterTypst/target/
-KasterPad/KasterPad.xcodeproj/
-KasterPad/Info.plist
+NotebauerPad/NotebauerPad.xcodeproj/
+NotebauerPad/Info.plist

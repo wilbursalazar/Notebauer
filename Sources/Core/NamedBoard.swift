@@ -114,14 +114,14 @@ struct NamedBoard: Codable, Identifiable, Equatable {
             guard card.path.hasPrefix(prefix), retained.insert(card.path).inserted else { return nil }
             var updated = pin
             updated.path = card.path
-            updated.uid = KasterFrontmatter.value("uid", in: card.content)
+            updated.uid = NotebauerFrontmatter.value("uid", in: card.content)
             return updated
         }
         let additions = index.sortedByOrder(cards.filter { !retained.contains($0.path) })
         let lastY = (pins.filter { $0.pileID == nil }.map(\.position.y) + piles.map(\.position.y)).max()
         for (i, card) in additions.enumerated() {
             let point = CGPoint(x: 20 + CGFloat(i % 2) * 400, y: (lastY.map { $0 + 325 } ?? 20) + CGFloat(i / 2) * 325)
-            pins.append(BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: point))
+            pins.append(BoardPin(uid: NotebauerFrontmatter.value("uid", in: card.content), path: card.path, position: point))
         }
     }
 
@@ -233,7 +233,7 @@ extension NamedBoard {
         let position = nextPosition
         for card in cards {
             if let existing = pins.first(where: { $0.path == card.path }) { ids.append(existing.id); continue }
-            let pin = BoardPin(uid: KasterFrontmatter.value("uid", in: card.content), path: card.path, position: position)
+            let pin = BoardPin(uid: NotebauerFrontmatter.value("uid", in: card.content), path: card.path, position: position)
             pins.append(pin)
             ids.append(pin.id)
         }
@@ -374,14 +374,14 @@ enum BoardFiles {
         var boards = try JSONDecoder().decode([NamedBoard].self, from: original)
         var paths: [String: String] = [:]
         for move in moves {
-            if let from = KasterVault.relativePath(of: move.from.deletingPathExtension(), in: root),
-               let to = KasterVault.relativePath(of: move.to.deletingPathExtension(), in: root) { paths[from] = to }
+            if let from = NotebauerVault.relativePath(of: move.from.deletingPathExtension(), in: root),
+               let to = NotebauerVault.relativePath(of: move.to.deletingPathExtension(), in: root) { paths[from] = to }
         }
         var changed = false
         for b in boards.indices {
             if let folderMove, let folder = boards[b].sourceFolder,
-               let from = KasterVault.relativePath(of: folderMove.from, in: root),
-               let to = KasterVault.relativePath(of: folderMove.to, in: root),
+               let from = NotebauerVault.relativePath(of: folderMove.from, in: root),
+               let to = NotebauerVault.relativePath(of: folderMove.to, in: root),
                folder == from || folder.hasPrefix(from + "/") {
                 let path = to + String(folder.dropFirst(from.count))
                 boards[b].sourceFolder = path; boards[b].name = path; changed = true

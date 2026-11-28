@@ -44,7 +44,7 @@ struct CardPreviewControls: View {
     }
 }
 
-struct KasterInspector<CardPreview: View>: View {
+struct NotebauerInspector<CardPreview: View>: View {
     @Environment(\.interfaceScale) private var scale
     @ObservedObject var store: LibraryStore
     let markdown: String
@@ -124,7 +124,7 @@ struct KasterInspector<CardPreview: View>: View {
                         PDFPreview(data: documentPDF, revision: documentRevision, fitWidth: true, onFollowLink: onFollowLink)
                     } else {
                         ScrollView {
-                            KasterDocumentView(markdown: markdown, onFollowLink: onFollowLink, linkTitles: store.index.linkTitles)
+                            NotebauerDocumentView(markdown: markdown, onFollowLink: onFollowLink, linkTitles: store.index.linkTitles)
                                 .padding(.horizontal, 16 * scale).padding(.vertical, 12 * scale)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -193,18 +193,18 @@ struct KasterInspector<CardPreview: View>: View {
     private func infoView(backlinks: Int) -> some View {
         let card = store.card(for: currentURL)
         let metadata = CardMetadata.parse(markdown)
-        let tags = KasterText.tags(markdown)
+        let tags = NotebauerText.tags(markdown)
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 infoRow("Type", cardType)
                 infoRow("Card ID", metadata.id ?? card?.cardID ?? "—")
                 infoRow("File", currentURL?.lastPathComponent ?? "Unsaved draft")
                 if let card { infoRow("Folder", (card.path as NSString).deletingLastPathComponent.isEmpty ? "Notes folder" : (card.path as NSString).deletingLastPathComponent) }
-                infoRow("Created", KasterDates.full(card.flatMap { store.created[$0.path] }))
-                infoRow("Modified", KasterDates.full(card.flatMap { store.modified[$0.path] }))
+                infoRow("Created", NotebauerDates.full(card.flatMap { store.created[$0.path] }))
+                infoRow("Modified", NotebauerDates.full(card.flatMap { store.modified[$0.path] }))
                 infoRow("Card size", "3 × 5 in · ⅜ in inset")
                 infoRow("Printing", "Print at 100% scale")
-                infoRow("Words", "\(KasterText.wordCount(markdown))")
+                infoRow("Words", "\(NotebauerText.wordCount(markdown))")
                 infoRow("Characters", "\(markdown.count)")
                 infoRow("Links out", "\(CardLinkParser.links(in: markdown).count)")
                 infoRow("Backlinks", "\(backlinks)")
@@ -261,10 +261,10 @@ private struct FlowTags: View {
 
 // MARK: Rendered document
 
-struct KasterDocumentView: View {
+struct NotebauerDocumentView: View {
     let markdown: String
     let onFollowLink: (CardLinkTarget) -> Void
-    static let wikiScheme = "kaster-wiki"
+    static let wikiScheme = "notebauer-wiki"
 
     var linkTitles: [String: String] = [:]
     var body: some View {
@@ -345,7 +345,7 @@ struct KasterDocumentView: View {
                     cell(column < header.count ? header[column] : "", header: true)
                 }
             }
-            .background(AppearancePreference.customAccent()?.opacity(0.2) ?? AppearancePreference.kasterSelection)
+            .background(AppearancePreference.customAccent()?.opacity(0.2) ?? AppearancePreference.notebauerSelection)
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 GridRow {
                     ForEach(0..<columns, id: \.self) { column in cell(column < row.count ? row[column] : "", header: false) }

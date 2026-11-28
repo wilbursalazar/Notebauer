@@ -54,7 +54,7 @@ struct ExpositionOutline: View {
                         .buttonStyle(.plain)
                         .onHover { inside in hovered = inside ? section.key : (hovered == section.key ? nil : hovered) }
                         // Drag a section to move it (with its text) before another.
-                        .onDrag { NSItemProvider(object: ("kaster-section:" + section.key) as NSString) }
+                        .onDrag { NSItemProvider(object: ("notebauer-section:" + section.key) as NSString) }
                         .onDrop(of: [.plainText, .fileURL, .url], isTargeted: Binding(get: { dropTarget == section.key },
                                                                          set: { dropTarget = $0 ? section.key : (dropTarget == section.key ? nil : dropTarget) })) { providers in
                             receive(providers, before: section)
@@ -72,7 +72,7 @@ struct ExpositionOutline: View {
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 12)
-                .animation(KasterMotion.hover, value: current)
+                .animation(NotebauerMotion.hover, value: current)
             }
         }
     }
@@ -82,8 +82,8 @@ struct ExpositionOutline: View {
     private func receive(_ providers: [NSItemProvider], before section: ManuscriptSection?) -> Bool {
         if let text = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) && !$0.hasItemConformingToTypeIdentifier("public.file-url") }) {
             _ = text.loadObject(ofClass: NSString.self) { value, _ in
-                guard let raw = value as? String, raw.hasPrefix("kaster-section:") else { return }
-                let key = String(raw.dropFirst("kaster-section:".count))
+                guard let raw = value as? String, raw.hasPrefix("notebauer-section:") else { return }
+                let key = String(raw.dropFirst("notebauer-section:".count))
                 DispatchQueue.main.async { moveSection?(key, section?.key) }
             }
             return true
@@ -206,7 +206,7 @@ struct StackAddPicker: View {
         }
         .padding(.leading, 4 + CGFloat(depth) * 14).padding(.trailing, 4).padding(.vertical, 4)
         .contentShape(Rectangle())
-        .onTapGesture { withAnimation(KasterMotion.fold) { if isOpen { open.remove(key) } else { open.insert(key) } } }
+        .onTapGesture { withAnimation(NotebauerMotion.fold) { if isOpen { open.remove(key) } else { open.insert(key) } } }
     }
 
     private func cardRow(_ card: LibraryCard, depth: Int, showFolder: Bool = false) -> some View {
@@ -230,7 +230,7 @@ struct StackAddPicker: View {
 
 enum StackDrops {
     /// A stack dragged from the sidebar travels as this link.
-    static func link(board: UUID, stack: UUID) -> URL { URL(string: "kaster-stack:\(board.uuidString):\(stack.uuidString)")! }
+    static func link(board: UUID, stack: UUID) -> URL { URL(string: "notebauer-stack:\(board.uuidString):\(stack.uuidString)")! }
 
     /// What was dropped, as cards: a card, every card in a dropped folder (and its subfolders, in
     /// the folder's order), or a dropped stack's cards in its order. Each card once.
@@ -238,14 +238,14 @@ enum StackDrops {
                       stack: (StackRef) -> [LibraryCard]) -> [LibraryCard] {
         var cards: [LibraryCard] = []
         for url in urls {
-            if url.scheme == "kaster-stack" {
-                let parts = url.absoluteString.dropFirst("kaster-stack:".count).split(separator: ":").compactMap { UUID(uuidString: String($0)) }
+            if url.scheme == "notebauer-stack" {
+                let parts = url.absoluteString.dropFirst("notebauer-stack:".count).split(separator: ":").compactMap { UUID(uuidString: String($0)) }
                 if parts.count == 2 { cards += stack(StackRef(board: parts[0], stack: parts[1])) }
                 continue
             }
             var directory: ObjCBool = false
             if url.isFileURL, FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue,
-               let root, let path = KasterVault.relativePath(of: url.resolvingSymlinksInPath().standardizedFileURL, in: root.resolvingSymlinksInPath().standardizedFileURL) {
+               let root, let path = NotebauerVault.relativePath(of: url.resolvingSymlinksInPath().standardizedFileURL, in: root.resolvingSymlinksInPath().standardizedFileURL) {
                 cards += index.sortedByOrder(library.filter { path.isEmpty || $0.path.hasPrefix(path + "/") })
             } else if let card = index.card(for: url) {
                 cards.append(card)
@@ -418,8 +418,8 @@ struct ManuscriptStackList: View {
     private func scroll(to key: String, _ proxy: ScrollViewProxy, animated: Bool) {
         collapsed.remove(key)
         DispatchQueue.main.async {
-            if animated, !KasterMotion.reduce {
-                withAnimation(KasterMotion.pane) { proxy.scrollTo(Self.scrollID(key), anchor: .top) }
+            if animated, !NotebauerMotion.reduce {
+                withAnimation(NotebauerMotion.pane) { proxy.scrollTo(Self.scrollID(key), anchor: .top) }
             } else {
                 proxy.scrollTo(Self.scrollID(key), anchor: .top)
             }
@@ -434,7 +434,7 @@ struct ManuscriptStackList: View {
         let here = group.section != nil && key == current
         return HStack(spacing: 6) {
             Button {
-                withAnimation(KasterMotion.fold) { toggle(group) }
+                withAnimation(NotebauerMotion.fold) { toggle(group) }
             } label: {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
                     .rotationEffect(.degrees(folded ? 0 : 90)).frame(width: 14, height: 18).contentShape(Rectangle())
@@ -454,12 +454,12 @@ struct ManuscriptStackList: View {
         .background(RoundedRectangle(cornerRadius: 6).fill(here ? Color.accentColor.opacity(0.14) : target == "head:" + key ? Color.accentColor.opacity(0.08) : .clear))
         .padding(.horizontal, 6)
         // Drag a section's stack onto another to move the section (and its text) before it.
-        .onDrag { NSItemProvider(object: ("kaster-section:" + key) as NSString) }
+        .onDrag { NSItemProvider(object: ("notebauer-section:" + key) as NSString) }
         .onDrop(of: [.plainText, .fileURL, .url], isTargeted: Binding(get: { target == "head:" + key }, set: { target = $0 ? "head:" + key : (target == "head:" + key ? nil : target) })) { providers in
             if let text = providers.first(where: { $0.canLoadObject(ofClass: NSString.self) && !$0.hasItemConformingToTypeIdentifier("public.file-url") && !$0.hasItemConformingToTypeIdentifier("public.url") }) {
                 _ = text.loadObject(ofClass: NSString.self) { value, _ in
-                    guard let raw = value as? String, raw.hasPrefix("kaster-section:") else { return }
-                    let moved = String(raw.dropFirst("kaster-section:".count))
+                    guard let raw = value as? String, raw.hasPrefix("notebauer-section:") else { return }
+                    let moved = String(raw.dropFirst("notebauer-section:".count))
                     DispatchQueue.main.async { if moved != key { moveSection?(moved, key) } }
                 }
                 return true
@@ -652,7 +652,7 @@ struct ChapterTabs: View {
                 }
             }.padding(.horizontal, 12).padding(.vertical, 6)
         }
-        .animation(KasterMotion.hover, value: current)
+        .animation(NotebauerMotion.hover, value: current)
     }
 }
 
@@ -837,7 +837,7 @@ struct ManuscriptPanes<Extra: View>: View {
     /// following the cursor ("follow"); or one stack you choose ("one").
     @AppStorage("kasterExpositionStackMode") private var stackMode = "follow"
     /// The outline kept visible, or tucked away until the pointer reaches the left edge.
-    @AppStorage("kasterExpositionOutlineHover") private var outlineHover = false
+    @AppStorage("notebauerExpositionOutlineHover") private var outlineHover = false
     @State private var outlinePeek = false
     @State private var collapsed: Set<String> = []
     /// Set when a section is clicked: the research list scrolls to its stack.
@@ -854,7 +854,7 @@ struct ManuscriptPanes<Extra: View>: View {
             HStack(spacing: 0) {
                 if showOutline && !outlineHover {
                     ExpositionOutline(sections: sections, current: current?.key, select: goToSection,
-                                      pinned: true, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = true; outlinePeek = false } },
+                                      pinned: true, togglePinned: { withAnimation(NotebauerMotion.pane) { outlineHover = true; outlinePeek = false } },
                                       drop: { section, urls in dropOnSection(section, urls) }, moveSection: moveSection)
                         .frame(width: outlineWidth)
                         .transition(.move(edge: .leading).combined(with: .opacity))
@@ -890,7 +890,7 @@ struct ManuscriptPanes<Extra: View>: View {
                     VStack(spacing: 0) {
                         if tabs.count > 1 {
                             Picker("", selection: Binding(get: { tab }, set: { new in
-                                withAnimation(KasterMotion.pane) { rightTab = new }
+                                withAnimation(NotebauerMotion.pane) { rightTab = new }
                                 if new == "board" { onBoardTab() }
                             })) {
                                 ForEach(tabs, id: \.self) { Text($0.capitalized).tag($0) }
@@ -904,7 +904,7 @@ struct ManuscriptPanes<Extra: View>: View {
                                 Spacer()
                                 let allFolded = !sections.isEmpty && sections.allSatisfy { collapsed.contains($0.key) }
                                 Button(allFolded ? "Open All" : "Fold All") {
-                                    withAnimation(KasterMotion.fold) { collapsed = allFolded ? [] : Set(sections.map(\.key)) }
+                                    withAnimation(NotebauerMotion.fold) { collapsed = allFolded ? [] : Set(sections.map(\.key)) }
                                 }
                                 .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(.secondary)
                                 .disabled(sections.isEmpty)
@@ -960,22 +960,22 @@ struct ManuscriptPanes<Extra: View>: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            .animation(KasterMotion.pane, value: tab)
+            .animation(NotebauerMotion.pane, value: tab)
             // Tucked away: the left edge brings the outline out over the writing; leaving it, it goes.
             .overlay(alignment: .leading) {
                 if showOutline && outlineHover {
                     ZStack(alignment: .leading) {
                         Color.clear.frame(width: 12).contentShape(Rectangle())
-                            .onHover { inside in if inside { withAnimation(KasterMotion.pane) { outlinePeek = true } } }
+                            .onHover { inside in if inside { withAnimation(NotebauerMotion.pane) { outlinePeek = true } } }
                         if outlinePeek {
                             ExpositionOutline(sections: sections, current: current?.key, select: goToSection,
-                                              pinned: false, togglePinned: { withAnimation(KasterMotion.pane) { outlineHover = false; outlinePeek = false } },
+                                              pinned: false, togglePinned: { withAnimation(NotebauerMotion.pane) { outlineHover = false; outlinePeek = false } },
                                               drop: { section, urls in dropOnSection(section, urls) }, moveSection: moveSection)
                                 .frame(width: outlineWidth).frame(maxHeight: .infinity)
                                 .background(.regularMaterial)
                                 .overlay(alignment: .trailing) { Divider() }
                                 .shadow(color: .black.opacity(0.18), radius: 8, x: 2)
-                                .onHover { inside in if !inside { withAnimation(KasterMotion.pane) { outlinePeek = false } } }
+                                .onHover { inside in if !inside { withAnimation(NotebauerMotion.pane) { outlinePeek = false } } }
                                 .transition(.move(edge: .leading).combined(with: .opacity))
                         }
                     }
@@ -1002,7 +1002,7 @@ struct ManuscriptPanes<Extra: View>: View {
             StackFinder(stacks: stacks.allStacks) { ref in
                 pulled = ref
                 stackMode = "one"
-                withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" }
+                withAnimation(NotebauerMotion.pane) { showStack = true; rightTab = "stack" }
             }
         }
         .onChange(of: sections.map(\.key)) { _ in sync() }
@@ -1039,7 +1039,7 @@ struct ManuscriptPanes<Extra: View>: View {
         pulled = nil
         collapsed.remove(section.key)
         scrollRequest = .init(key: section.key, token: (scrollRequest?.token ?? 0) + 1)
-        if !showStack || rightTab != "stack" { withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" } }
+        if !showStack || rightTab != "stack" { withAnimation(NotebauerMotion.pane) { showStack = true; rightTab = "stack" } }
         let end = NSMaxRange(section.range)
         editor.reveal(NSRange(location: end, length: 0))
         caret = end
@@ -1097,15 +1097,15 @@ struct ManuscriptPanes<Extra: View>: View {
         guard !passage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let section = ManuscriptOutline.section(at: range.location, in: cache.sections(for: manuscript.text))
         let title = ManuscriptCards.title(for: passage)
-        let folder = root.appendingPathComponent(KasterMode.research.folder, isDirectory: true)
+        let folder = root.appendingPathComponent(NotebauerMode.research.folder, isDirectory: true)
         do {
-            try KasterVault.ensureFolder(folder)
-            let url = KasterVault.uniqueURL(in: folder, filename: KasterVault.filename(mode: .research, id: nil, title: title) ?? "Passage.md")
+            try NotebauerVault.ensureFolder(folder)
+            let url = NotebauerVault.uniqueURL(in: folder, filename: NotebauerVault.filename(mode: .research, id: nil, title: title) ?? "Passage.md")
             let content = ManuscriptCards.content(passage: passage, title: title, manuscript: manuscript.title, section: section?.title)
             try Data(content.utf8).write(to: url, options: .withoutOverwriting)
-            if let key = section?.key, let path = KasterVault.relativePath(of: url, in: root) { stacks.attachNew(path: path, to: key) }
+            if let key = section?.key, let path = NotebauerVault.relativePath(of: url, in: root) { stacks.attachNew(path: path, to: key) }
             pulled = nil
-            if !showStack || rightTab != "stack" { withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" } }
+            if !showStack || rightTab != "stack" { withAnimation(NotebauerMotion.pane) { showStack = true; rightTab = "stack" } }
             library.refresh(files: [url], folder: root.path)
             onStatus(section.map { "Made “\(title)” in \($0.title)’s stack." } ?? "Made the card “\(title)” in Research.")
         } catch {
@@ -1155,7 +1155,7 @@ struct ManuscriptPanes<Extra: View>: View {
     private func dropOnSection(_ section: ManuscriptSection, _ urls: [URL]) {
         guard let ref = stacks.ref(forSection: section.key) else { return }
         collapsed.remove(section.key)
-        if !showStack || rightTab != "stack" { withAnimation(KasterMotion.pane) { showStack = true; rightTab = "stack" } }
+        if !showStack || rightTab != "stack" { withAnimation(NotebauerMotion.pane) { showStack = true; rightTab = "stack" } }
         attachDropped(urls, to: ref, before: nil)
     }
 
@@ -1168,7 +1168,7 @@ struct ManuscriptPanes<Extra: View>: View {
             var directory: ObjCBool = false
             if ref.board == stacks.board?.id, url.isFileURL, let root,
                FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue,
-               let path = KasterVault.relativePath(of: url.resolvingSymlinksInPath().standardizedFileURL, in: root.resolvingSymlinksInPath().standardizedFileURL) {
+               let path = NotebauerVault.relativePath(of: url.resolvingSymlinksInPath().standardizedFileURL, in: root.resolvingSymlinksInPath().standardizedFileURL) {
                 feedLibrary()
                 stacks.link(folder: path, to: ref)
                 linked.append(path.isEmpty ? "your notes folder" : (path as NSString).lastPathComponent)

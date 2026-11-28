@@ -1,9 +1,9 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 import PDFKit
 
 // Zotero as the system of record: inline citations, page links, styles. No network needed
-// unless KASTER_LIVE_ZOTERO=1 (then it also asks the running Zotero for a real citation).
+// unless NOTEBAUER_LIVE_ZOTERO=1 (then it also asks the running Zotero for a real citation).
 @main struct Checks {
     static func main() async throws {
         // Zotero's HTML citations, exactly as Zotero 10 returns them.
@@ -23,7 +23,7 @@ import PDFKit
         precondition(source.selectURL?.absoluteString == "zotero://select/library/items/D9QP9N8Q")
         precondition(ZoteroSource(key: "K", library: "123", cite: "x").selectURL?.absoluteString == "zotero://select/groups/123/items/K")
 
-        // Footnote sources: Zotero footnotes in every style Kaster writes, read back exactly.
+        // Footnote sources: Zotero footnotes in every style Notebauer writes, read back exactly.
         let wiki = ZoteroSource(key: "W", cite: "*Wikipedia*, \u{201C}Jewish–Christian gospels.\u{201D}")
         let paren = ZoteroSource(key: "K", library: "123", cite: "(Lim, n.d.)")
         for (zotero, page) in [(source, "42"), (source, "43–45"), (source, nil), (source, "ch. 4"), (ZoteroSource(key: "N", cite: note), "42"),
@@ -40,7 +40,7 @@ import PDFKit
         }
         precondition(ZoteroFootnote.citation(wiki, page: nil) == "[*Wikipedia*, \u{201C}Jewish–Christian gospels.\u{201D}](zotero://select/library/items/W)", "No doubled period after a quoted title")
         precondition(ZoteroFootnote.citation(ZoteroSource(key: "W", cite: "*Wikipedia*, \u{201C}Gospels,\u{201D}"), page: " ") == "[*Wikipedia*, \u{201C}Gospels.\u{201D}](zotero://select/library/items/W)", "Removing the page restores the period")
-        // A footnote as an older Kaster wrote it (with an extra period after a quoted title).
+        // A footnote as an older Notebauer wrote it (with an extra period after a quoted title).
         let schmidt = "[^2]: [Schmidt, \u{201C}10 NIKLAS LUHMANN\u{2019}S CARD INDEX The Fabrication of Serendipity.\u{201D}](zotero://select/library/items/ZMLSK5KF)."
         let old = FootnoteSources.parse("Text.[^2]\n\n" + schmidt + "\n")
         precondition(old.count == 1 && old[0].pageEditable && old[0].page == nil && old[0].zotero?.key == "ZMLSK5KF", "\(old)")
@@ -70,7 +70,7 @@ import PDFKit
         precondition(sources[1].title == "G. Archer and G. C. Chirichigno, Old Testament Quotations in the New Testament: A Complete Survey, 25-32", sources[1].title)
         precondition(sources[2].zotero?.key == "BTJ2IRPZ" && sources[2].title == "Ali Abdaal, How to Study for Exams")
         precondition((mixed as NSString).substring(with: sources[2].range) == sources[2].text, "Ranges point at the definition text")
-        precondition(FootnoteSources.looksLikeCitation("[Kaster docs](https://example.com/docs)") && !FootnoteSources.looksLikeCitation("See [[A card]] and *B*"))
+        precondition(FootnoteSources.looksLikeCitation("[Notebauer docs](https://example.com/docs)") && !FootnoteSources.looksLikeCitation("See [[A card]] and *B*"))
         precondition(FootnoteSources.parse("No footnotes here.").isEmpty && FootnoteSources.parse("Text[^1] without a definition").isEmpty)
 
         // Page edits rewrite only that footnote; the PDF is linked once Zotero names it.
@@ -130,7 +130,7 @@ import PDFKit
         precondition(ZoteroPageOpener.url(for: ZoteroSource(key: "D9QP9N8Q", cite: note), page: "42", pdfFile: nil)?.absoluteString == "zotero://select/library/items/D9QP9N8Q")
         precondition(ZoteroPageOpener.url(for: ZoteroSource(key: "K", library: "9", pdf: "P", cite: note), page: "3", pdfFile: nil)?.absoluteString == "zotero://open-pdf/groups/9/items/P?page=3")
         // A PDF whose pages are labelled i, ii, 1, 2…: printed page 2 is the 4th PDF page.
-        let pdfURL = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-labels-\(UUID().uuidString).pdf")
+        let pdfURL = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-labels-\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: pdfURL) }
         try labelledPDF().write(to: pdfURL)
         if let document = PDFDocument(url: pdfURL), document.page(at: 3)?.label == "2" {
@@ -167,9 +167,9 @@ import PDFKit
         precondition(ZoteroPageOpener.resolve("https://example.com") == nil)
         // Preview vs print.
         let markdown = "Text.[^1]\n\n[^1]: [Lim](zotero://select/library/items/K), [42](zotero://open-pdf/library/items/P?page=42) and [web](https://x.org)."
-        let printed = KasterTypesetter.rewriteZoteroLinks(markdown, links: false)
+        let printed = NotebauerTypesetter.rewriteZoteroLinks(markdown, links: false)
         precondition(printed == "Text.[^1]\n\n[^1]: Lim, 42 and [web](https://x.org).", printed)
-        let previewed = KasterTypesetter.rewriteZoteroLinks(markdown, links: true)
+        let previewed = NotebauerTypesetter.rewriteZoteroLinks(markdown, links: true)
         precondition(previewed.contains("[42](cardify-preview://url/") && !previewed.contains("](zotero://"), previewed)
         precondition(LibraryIndex.zoteroItems(in: markdown + " [x](zotero://select/groups/12/items/G)") == ["personal/K", "12/G"])
 
@@ -187,7 +187,7 @@ import PDFKit
         precondition(request.url!.absoluteString.contains("/api/users/0/collections/A/items/top?") && request.url!.absoluteString.contains("include=data,citation") && request.url!.absoluteString.contains("style=apa"))
 
         // Styles: the installed ones, preferring short Chicago notes.
-        let styles = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-styles-\(UUID().uuidString)", isDirectory: true)
+        let styles = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-styles-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: styles, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: styles) }
         try Data("<style><info><title>Chicago Manual of Style 18th edition (shortened notes and bibliography)</title></info></style>".utf8).write(to: styles.appendingPathComponent("chicago-shortened-notes-bibliography.csl"))
@@ -198,7 +198,7 @@ import PDFKit
         precondition(ZoteroStyle.current(stored: "apa", installed: installed) == "apa")
         precondition(ZoteroStyle.current(stored: "removed-style", installed: installed) == "chicago-shortened-notes-bibliography")
 
-        if ProcessInfo.processInfo.environment["KASTER_LIVE_ZOTERO"] == "1" {
+        if ProcessInfo.processInfo.environment["NOTEBAUER_LIVE_ZOTERO"] == "1" {
             let (data, _) = try await URLSession.shared.data(for: ZoteroSearchAPI.itemsRequest(library: .personal, query: "", fullText: false, start: 0, limit: 3, style: ZoteroStyle.current(stored: "")))
             let items = try JSONDecoder().decode([ZoteroItem].self, from: data)
             for item in items { print("Live:", ZoteroFootnote.citation(ZoteroSource(key: item.key, cite: ZoteroCitation.markdown(fromHTML: item.citation ?? "")), page: "42")) }

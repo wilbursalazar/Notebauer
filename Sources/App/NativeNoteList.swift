@@ -33,7 +33,7 @@ extension CardLabel {
 }
 
 /// Highlights in the lists use your accent colour (your own, else the theme's, else the Mac's).
-enum KasterAccent {
+enum NotebauerAccent {
     static var ns: NSColor {
         AppearancePreference.customAccentNSColor()
             ?? AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "")?.nsAccent
@@ -56,7 +56,7 @@ class HoverRowView: NSTableRowView {
     override func prepareForReuse() { super.prepareForReuse(); hovering = false }
     func drawHover(in rect: NSRect) {
         guard hovering, !isSelected else { return }
-        KasterAccent.ns.withAlphaComponent(0.08).setFill()
+        NotebauerAccent.ns.withAlphaComponent(0.08).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
     }
 }
@@ -349,7 +349,7 @@ final class NoteTableRowView: HoverRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         guard selectionHighlightStyle != .none, !isHeader else { return }
         let rect = bounds.insetBy(dx: 8, dy: 2)
-        KasterAccent.ns.withAlphaComponent(isEmphasized ? 0.24 : 0.18).setFill()
+        NotebauerAccent.ns.withAlphaComponent(isEmphasized ? 0.24 : 0.18).setFill()
         NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
     }
     override func drawBackground(in dirtyRect: NSRect) {

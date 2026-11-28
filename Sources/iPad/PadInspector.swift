@@ -8,7 +8,7 @@ struct PadInspector: View {
     @ObservedObject var library: LibraryStore
     @AppStorage("kasterInspectorTab") private var storedTab = "preview"
     @AppStorage("fontSize") private var fontSize = 9.0
-    @State private var moving: KasterMode?
+    @State private var moving: NotebauerMode?
 
     var body: some View {
         let backlinks = library.backlinks(for: session.url)
@@ -85,12 +85,12 @@ struct PadInspector: View {
             Section("Card") {
                 LabeledContent("Type", value: mode.title)
                 if let id = session.cardID { LabeledContent("ID", value: id) }
-                LabeledContent("Words", value: "\(KasterText.wordCount(session.text))")
+                LabeledContent("Words", value: "\(NotebauerText.wordCount(session.text))")
                 LabeledContent("Links here", value: "\(backlinks)")
                 if let card { LabeledContent("Links out", value: "\(library.outgoing(for: card.url).count)") }
             }
             Section("Make it another type") {
-                ForEach(KasterMode.creatable.filter { $0 != mode }, id: \.self) { other in
+                ForEach(NotebauerMode.creatable.filter { $0 != mode }, id: \.self) { other in
                     Button { moving = other } label: { Label("\(other.title) card", systemImage: other.padSymbol) }
                 }
             }
@@ -123,8 +123,8 @@ struct PadInspector: View {
             }
             Section("File") {
                 LabeledContent("Folder", value: (session.path.map { ($0 as NSString).deletingLastPathComponent } ?? "").isEmpty ? "Notes folder" : (session.path! as NSString).deletingLastPathComponent)
-                if let modified = card.flatMap({ library.modified[$0.path] }) { LabeledContent("Modified", value: KasterDates.full(modified)) }
-                if let created = card.flatMap({ library.created[$0.path] }) { LabeledContent("Created", value: KasterDates.full(created)) }
+                if let modified = card.flatMap({ library.modified[$0.path] }) { LabeledContent("Modified", value: NotebauerDates.full(modified)) }
+                if let created = card.flatMap({ library.created[$0.path] }) { LabeledContent("Created", value: NotebauerDates.full(created)) }
             }
         }
     }
@@ -173,7 +173,7 @@ struct PadDiagramSheet: View {
             .task(id: diagram) {
                 try? await Task.sleep(for: .milliseconds(250))
                 let source = "# \n\n" + diagram.markdown, layout = TypesetLayout.card(portrait: portrait, fontSize: 9, dotGrid: false)
-                let result = await Task.detached { KasterTypesetter.render([KasterTypesetter.prepare(source, links: false)], layout: layout, engine: .typst) }.value
+                let result = await Task.detached { NotebauerTypesetter.render([NotebauerTypesetter.prepare(source, links: false)], layout: layout, engine: .typst) }.value
                 if case .success(let data) = result { pdf = data }
             }
         }

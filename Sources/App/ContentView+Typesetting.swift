@@ -5,7 +5,7 @@ import PDFKit
 extension ContentView {
     // MARK: Typesetting
 
-    /// Markdown that Kaster typesets for the current card (habit trackers become a Typst grid).
+    /// Markdown that Notebauer typesets for the current card (habit trackers become a Typst grid).
     var typesetSource: String? {
         if isExposition { return nil }
         if let linked = activeLinkedTab { return linked.content }
@@ -20,18 +20,18 @@ extension ContentView {
     var engine: TypesetEngine { TypesetEngine.stored(typesetEngine) }
     var typesetRequest: TypesetPreview.Request? {
         guard inspectorTab == InspectorTab.preview.rawValue, besidePanes.groups.isEmpty || inspectorWithPanes,
-              let source = typesetSource, KasterTypesetter.isAvailable(engine) else { return nil }
+              let source = typesetSource, NotebauerTypesetter.isAvailable(engine) else { return nil }
         return .init(text: source, cardURL: activeLinkedTab?.url ?? fileURL, portrait: portrait, fontSize: fontSize, dotGrid: dotGrid,
                      engine: engine, wantsDocument: previewStyle == PreviewStyle.document.rawValue, color: PrintColor.stored(printMode), themes: false,
                      flow: TextFlow(justify: justifyText, hyphenate: hyphenateText),
                      linkNumbers: .init(generation: library.generation, table: library.index.linkNumbers, titles: library.index.linkTitles), showLinkNumbers: linkNumbersOn, themeRight: false,
                      margin: (CardMargin(rawValue: cardMarginEighths) ?? .standard).points)
     }
-    /// Diagnostics only: `KASTER_TYPING_BENCH=/path/card.md` opens that card, types into it like a
+    /// Diagnostics only: `NOTEBAUER_TYPING_BENCH=/path/card.md` opens that card, types into it like a
     /// person (one character every 120 ms) and prints keystroke→preview timings to stderr, then
     /// quits. Never runs in a normal launch.
     func runTypingBenchmarkIfRequested() {
-        guard let path = ProcessInfo.processInfo.environment["KASTER_TYPING_BENCH"] else { return }
+        guard let path = ProcessInfo.processInfo.environment["NOTEBAUER_TYPING_BENCH"] else { return }
         let typist = TypingBenchmark()
         // Measure as if the window were in front: no App Nap or timer coalescing.
         typist.activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Typing benchmark")
@@ -44,11 +44,11 @@ extension ContentView {
             }
             typist.extra.append(String(format: "library ready at %.3f (%d cards)", Date().timeIntervalSince1970, library.snapshot.cards.count))
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            // KASTER_OPEN_CARDS="a.md|b.md|c.md": time opening each card, then until its preview shows.
-            if let list = ProcessInfo.processInfo.environment["KASTER_OPEN_CARDS"] { typist.extra += await benchmarkOpening(list) }
-            // KASTER_BOARD_BENCH: open the board window first, time how long its cards take to
+            // NOTEBAUER_OPEN_CARDS="a.md|b.md|c.md": time opening each card, then until its preview shows.
+            if let list = ProcessInfo.processInfo.environment["NOTEBAUER_OPEN_CARDS"] { typist.extra += await benchmarkOpening(list) }
+            // NOTEBAUER_BOARD_BENCH: open the board window first, time how long its cards take to
             // appear, then count board renders while typing and in the seconds after.
-            let boardBench = ProcessInfo.processInfo.environment["KASTER_BOARD_BENCH"] != nil
+            let boardBench = ProcessInfo.processInfo.environment["NOTEBAUER_BOARD_BENCH"] != nil
             var boardLines: [String] = []
             if boardBench {
                 let opened = Date()
@@ -73,9 +73,9 @@ extension ContentView {
                 editor.insert(String(character))
                 typist.keys.append(Date().timeIntervalSince(start) * 1000)
                 typist.keystroke(at: start)
-                // KASTER_TYPING_RHYTHM=human: quick letters with longer pauses between words, like real typing.
+                // NOTEBAUER_TYPING_RHYTHM=human: quick letters with longer pauses between words, like real typing.
                 // human-save: also a 1.5 s pause every sixth word, long enough for autosave to run mid-writing.
-                let rhythm = ProcessInfo.processInfo.environment["KASTER_TYPING_RHYTHM"] ?? ""
+                let rhythm = ProcessInfo.processInfo.environment["NOTEBAUER_TYPING_RHYTHM"] ?? ""
                 let human = rhythm.hasPrefix("human")
                 if character == " " { spaces += 1 }
                 let sentence = rhythm == "human-save" && character == " " && spaces % 6 == 0
@@ -99,10 +99,10 @@ extension ContentView {
         }
     }
 
-    /// Diagnostics only: `KASTER_CLICK_PROBE=/path/card.md` opens that card, clicks on words through
+    /// Diagnostics only: `NOTEBAUER_CLICK_PROBE=/path/card.md` opens that card, clicks on words through
     /// the app's real event route and prints where the cursor landed, then quits.
     func runClickProbeIfRequested() {
-        guard let path = ProcessInfo.processInfo.environment["KASTER_CLICK_PROBE"] else { return }
+        guard let path = ProcessInfo.processInfo.environment["NOTEBAUER_CLICK_PROBE"] else { return }
         NSApp.activate(ignoringOtherApps: true)
         Task { @MainActor in
             let waitStart = Date()
@@ -116,7 +116,7 @@ extension ContentView {
             func log(_ s: String) { FileHandle.standardError.write(("CLICKPROBE " + s + "\n").data(using: .utf8)!) }
             guard let view = editor.view as? LinkCompletionTextView, let window = view.window, let manager = view.layoutManager, let container = view.textContainer else { log("no editor"); NSApp.terminate(nil); return }
             log("active \(NSApp.isActive) key \(window.isKeyWindow) responder \(String(describing: window.firstResponder.map { type(of: $0) }))")
-            let words = (ProcessInfo.processInfo.environment["KASTER_CLICK_WORDS"] ?? "principalities|all creation|depth|love of God|After the quote|Romans").split(separator: "|").map(String.init)
+            let words = (ProcessInfo.processInfo.environment["NOTEBAUER_CLICK_WORDS"] ?? "principalities|all creation|depth|love of God|After the quote|Romans").split(separator: "|").map(String.init)
             for word in words {
                 let ns = view.string as NSString
                 let found = ns.range(of: word)
@@ -202,9 +202,9 @@ extension ContentView {
         func basicPDF() -> Data? {
             document ? CardDocument(text: source, portrait: true, fontSize: 11, documentPaper: paperSize).pdf() : activePDF
         }
-        guard KasterTypesetter.isAvailable(engine) else { return basicPDF() }
-        let card = KasterTypesetter.prepare(source, cardURL: isExposition ? manuscript.file : activeLinkedTab?.url ?? fileURL, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles)
-        switch KasterTypesetter.render([card], layout: layout, engine: engine, color: PrintColor.stored(printMode)) {
+        guard NotebauerTypesetter.isAvailable(engine) else { return basicPDF() }
+        let card = NotebauerTypesetter.prepare(source, cardURL: isExposition ? manuscript.file : activeLinkedTab?.url ?? fileURL, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles)
+        switch NotebauerTypesetter.render([card], layout: layout, engine: engine, color: PrintColor.stored(printMode)) {
         case .success(let data): return data
         case .failure(let failure):
             let alert = NSAlert()

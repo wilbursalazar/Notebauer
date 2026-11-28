@@ -23,7 +23,7 @@ final class Exposition: ObservableObject {
     private var dirty: Bool { Data(text.utf8) != baseline }
 
     static func contains(_ url: URL, in root: URL) -> Bool {
-        KasterVault.relativePath(of: url, in: root)?.hasPrefix(directory + "/") == true
+        NotebauerVault.relativePath(of: url, in: root)?.hasPrefix(directory + "/") == true
     }
 
     @discardableResult func enter(vault: URL, restoring: Bool = true) -> Bool {
@@ -31,7 +31,7 @@ final class Exposition: ObservableObject {
         if folder == next { refresh(); return true }
         guard flush() else { return false }
         do {
-            try KasterVault.ensureFolder(next)
+            try NotebauerVault.ensureFolder(next)
             folder = next
             reset()
             refresh()
@@ -81,8 +81,8 @@ final class Exposition: ObservableObject {
                 let name = copy ? title + " (copy)" : (NoteEditing.firstLine(in: text) ?? "Manuscript")
                 // A new manuscript goes in the folder it was started in; a copy beside its original.
                 let place = copy ? (file?.deletingLastPathComponent() ?? folder) : (newFolder ?? folder)
-                try KasterVault.ensureFolder(place)
-                target = KasterVault.uniqueURL(in: place, filename: KasterVault.filename(mode: .quick, id: nil, title: name) ?? "Manuscript.md")
+                try NotebauerVault.ensureFolder(place)
+                target = NotebauerVault.uniqueURL(in: place, filename: NotebauerVault.filename(mode: .quick, id: nil, title: name) ?? "Manuscript.md")
             }
             let bytes = Data(text.utf8)
             if file == target && !copy {
@@ -91,7 +91,7 @@ final class Exposition: ObservableObject {
                 NSFileCoordinator().coordinate(writingItemAt: target, options: [], error: &coordination) { url in
                     result = Result {
                         guard try CardFiles.diskContents(at: url) == self.baseline else {
-                            throw CocoaError(.fileWriteFileExists, userInfo: [NSLocalizedDescriptionKey: "The manuscript changed outside Kaster. Save a copy to keep your edits."])
+                            throw CocoaError(.fileWriteFileExists, userInfo: [NSLocalizedDescriptionKey: "The manuscript changed outside Notebauer. Save a copy to keep your edits."])
                         }
                         try bytes.write(to: url, options: .atomic)
                     }
@@ -139,7 +139,7 @@ final class Exposition: ObservableObject {
     /// The folder a new manuscript will be saved in, relative to Exposition's ("" = the top).
     var newManuscriptFolder: String {
         guard let newFolder, let folder else { return "" }
-        return KasterVault.relativePath(of: newFolder, in: folder) ?? ""
+        return NotebauerVault.relativePath(of: newFolder, in: folder) ?? ""
     }
 
     private func reset() { file = nil; text = ""; baseline = Data(); problem = ""; newFolder = nil }
@@ -147,7 +147,7 @@ final class Exposition: ObservableObject {
     /// A file's path inside Exposition's folder ("Book/Chapter 1.md").
     func relative(_ url: URL) -> String {
         guard let folder else { return url.lastPathComponent }
-        return KasterVault.relativePath(of: url, in: folder) ?? url.lastPathComponent
+        return NotebauerVault.relativePath(of: url, in: folder) ?? url.lastPathComponent
     }
 
     /// Its name to show: the path inside Exposition's folder without ".md" ("Book/Chapter 1").
@@ -214,7 +214,7 @@ final class Exposition: ObservableObject {
         let base = root.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent(directory, isDirectory: true)
         let found = scan(base)
         let cards = found.files.map { url -> LibraryCard in
-            let inside = KasterVault.relativePath(of: url, in: base) ?? url.lastPathComponent
+            let inside = NotebauerVault.relativePath(of: url, in: base) ?? url.lastPathComponent
             let path = directory + "/" + String(inside.dropLast(url.pathExtension.count + 1))
             let content = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
             return LibraryCard(url: url, path: path, title: url.deletingPathExtension().lastPathComponent, cardID: nil, content: content)

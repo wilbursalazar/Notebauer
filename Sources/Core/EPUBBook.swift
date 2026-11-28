@@ -44,7 +44,7 @@ struct EPUBBook {
         var hash: UInt64 = 1469598103934665603
         for byte in stamp.utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
-        return caches.appendingPathComponent("Kaster/Books/" + String(hash, radix: 16), isDirectory: true)
+        return caches.appendingPathComponent("Notebauer/Books/" + String(hash, radix: 16), isDirectory: true)
     }
 
     static func open(_ file: URL) throws -> EPUBBook {

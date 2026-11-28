@@ -31,7 +31,7 @@ extension PadWorkspace {
     }
 
     func newManuscriptFolder(named raw: String, in place: String) {
-        let name = KasterVault.cleanTitle(raw)
+        let name = NotebauerVault.cleanTitle(raw)
         guard !name.isEmpty, let parent = expositionURL(place) else { return }
         let url = parent.appendingPathComponent(name, isDirectory: true)
         guard !FileManager.default.fileExists(atPath: url.path) else { status = "A folder named \(name) already exists there."; return }
@@ -53,7 +53,7 @@ extension PadWorkspace {
             guard !(destination.standardizedFileURL.path + "/").hasPrefix(url.standardizedFileURL.path + "/") else { status = "A folder can't move inside itself."; continue }
             guard !FileManager.default.fileExists(atPath: target.path) else { status = "\(url.lastPathComponent) already exists there."; continue }
             do {
-                try changes.apply(KasterVault.change("Move “\(url.lastPathComponent)”", writes: [], moves: [(from: url, to: target)]))
+                try changes.apply(NotebauerVault.change("Move “\(url.lastPathComponent)”", writes: [], moves: [(from: url, to: target)]))
                 manuscript.relocate(from: url, to: target)
                 moved += 1
             } catch { status = "Couldn't move \(url.lastPathComponent): \(error.localizedDescription)" }
@@ -64,7 +64,7 @@ extension PadWorkspace {
 
     /// Renames a manuscript or folder in place; it keeps its place in the order.
     func renameManuscriptItem(_ url: URL, to raw: String) {
-        let clean = KasterVault.cleanTitle(raw)
+        let clean = NotebauerVault.cleanTitle(raw)
         guard !clean.isEmpty else { return }
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         let target = url.deletingLastPathComponent().appendingPathComponent(isFolder ? clean : clean + ".md", isDirectory: isFolder)
@@ -72,13 +72,13 @@ extension PadWorkspace {
         guard !FileManager.default.fileExists(atPath: target.path) else { status = "\(target.lastPathComponent) already exists there."; return }
         guard manuscript.flush() else { status = manuscript.problem; return }
         do {
-            try changes.apply(KasterVault.change("Rename “\(url.lastPathComponent)”", writes: [], moves: [(from: url, to: target)]))
+            try changes.apply(NotebauerVault.change("Rename “\(url.lastPathComponent)”", writes: [], moves: [(from: url, to: target)]))
             ManuscriptOrder.renamed(from: url, to: target)
             manuscript.relocate(from: url, to: target)
             library.refreshManuscripts()
-            if isFolder, let base = expositionFolder, let old = KasterVault.relativePath(of: url, in: base),
+            if isFolder, let base = expositionFolder, let old = NotebauerVault.relativePath(of: url, in: base),
                expositionPlace == old || expositionPlace.hasPrefix(old + "/") {
-                expositionPlace = (KasterVault.relativePath(of: target, in: base) ?? "") + expositionPlace.dropFirst(old.count)
+                expositionPlace = (NotebauerVault.relativePath(of: target, in: base) ?? "") + expositionPlace.dropFirst(old.count)
             }
             status = "Renamed to “\(clean)”."
         } catch { status = "Couldn't rename it: \(error.localizedDescription)" }
@@ -112,13 +112,13 @@ extension PadWorkspace {
     func makeCard(fromPassage passage: String, section: ManuscriptSection?) {
         guard let root, !passage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let title = ManuscriptCards.title(for: passage)
-        let folder = root.appendingPathComponent(KasterMode.research.folder, isDirectory: true)
+        let folder = root.appendingPathComponent(NotebauerMode.research.folder, isDirectory: true)
         do {
-            try KasterVault.ensureFolder(folder)
-            let url = KasterVault.uniqueURL(in: folder, filename: KasterVault.filename(mode: .research, id: nil, title: title) ?? "Passage.md")
+            try NotebauerVault.ensureFolder(folder)
+            let url = NotebauerVault.uniqueURL(in: folder, filename: NotebauerVault.filename(mode: .research, id: nil, title: title) ?? "Passage.md")
             let content = ManuscriptCards.content(passage: passage, title: title, manuscript: manuscript.title, section: section?.title)
             try changes.apply(VaultChange(summary: "Make “\(title)”", steps: [.write(url.path, Data(content.utf8))]))
-            if let key = section?.key, let path = KasterVault.relativePath(of: url, in: root) { stacks.attachNew(path: path, to: key) }
+            if let key = section?.key, let path = NotebauerVault.relativePath(of: url, in: root) { stacks.attachNew(path: path, to: key) }
             library.refresh(files: [url], folder: root.path)
             status = section.map { "Made “\(title)” in \($0.title)’s stack." } ?? "Made the card “\(title)” in Research."
         } catch { status = "Couldn’t make the card: \(error.localizedDescription)" }
@@ -132,8 +132,8 @@ extension PadWorkspace {
             ? CGSize(width: 612, height: 792) : CGSize(width: 595, height: 842)
         let index = library.index
         return await Task.detached(priority: .userInitiated) {
-            let card = KasterTypesetter.prepare(source, cardURL: file, links: false, linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
-            return KasterTypesetter.render([card], layout: .document(fontSize: 11, paper: paper), engine: .typst).mapError { $0 as Error }
+            let card = NotebauerTypesetter.prepare(source, cardURL: file, links: false, linkNumbers: index.linkNumbers, linkTitles: index.linkTitles)
+            return NotebauerTypesetter.render([card], layout: .document(fontSize: 11, paper: paper), engine: .typst).mapError { $0 as Error }
         }.value
     }
 }
@@ -165,7 +165,7 @@ extension PadWorkspace {
     /// to a card folder to make it a card again.
     func convertToManuscripts(_ urls: [URL], into place: String = "") {
         guard let root, let shelf = expositionURL(place) else { return }
-        do { try KasterVault.ensureFolder(shelf) } catch { status = "Couldn't make Exposition's folder: \(error.localizedDescription)"; return }
+        do { try NotebauerVault.ensureFolder(shelf) } catch { status = "Couldn't make Exposition's folder: \(error.localizedDescription)"; return }
         guard saveOpenCards(), manuscript.flush() else { return }
         var converted: [URL] = []
         for url in urls where !Exposition.contains(url, in: root) {

@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 import PDFKit
 
@@ -13,10 +13,10 @@ precondition(CardMargin.stored == .standard && CardMargin.standard.points == 27,
 for margin in CardMargin.allCases {
     defaults.set(margin.rawValue, forKey: CardMargin.key)
     let layout = TypesetLayout.card(portrait: false, fontSize: 9, dotGrid: true)
-    let source = KasterTypesetter.typstSource(cardCount: 1, layout: layout)
+    let source = NotebauerTypesetter.typstSource(cardCount: 1, layout: layout)
     precondition(source.contains("margin: \(margin.points)pt"), "page margin \(margin.points)pt")
     precondition(source.contains("dx: \(margin.points)pt, dy: \(margin.points)pt"), "dot grid follows the margin")
-    precondition(KasterTypesetter.textWidth(layout).width == 360 - 2 * margin.points)
+    precondition(NotebauerTypesetter.textWidth(layout).width == 360 - 2 * margin.points)
 }
 precondition(CardMargin.narrow.points == 18 && CardMargin.wide.points == 36)
 
@@ -26,10 +26,10 @@ var b = a; b.margin = 18
 precondition(a != b && !b.sameSettings(as: a), "a margin change is a new layout, not a text edit")
 
 // A narrow-margin card really typesets (Typst), with more room for text.
-if KasterTypesetter.isAvailable(.typst) {
+if NotebauerTypesetter.isAvailable(.typst) {
     defaults.set(CardMargin.narrow.rawValue, forKey: CardMargin.key)
-    let card = KasterTypesetter.prepare("# Narrow margins\n\nMore words fit on each line of the card.", cardURL: nil, links: false)
-    guard case .success(let pdf) = KasterTypesetter.render([card], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst) else { fatalError("typeset failed") }
+    let card = NotebauerTypesetter.prepare("# Narrow margins\n\nMore words fit on each line of the card.", cardURL: nil, links: false)
+    guard case .success(let pdf) = NotebauerTypesetter.render([card], layout: .card(portrait: false, fontSize: 9, dotGrid: false), engine: .typst) else { fatalError("typeset failed") }
     precondition(PDFDocument(data: pdf)?.pageCount == 1)
 }
 print("Card margins: 2/8, 3/8, 4/8 in reach the page, drawings' width and the preview; narrow cards typeset")

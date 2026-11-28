@@ -1,4 +1,4 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Opening a card while drafts are unsaved: saved cards save quietly, new drafts get one
@@ -44,7 +44,7 @@ final class Answers: DraftPrompts {
 
 @main struct Checks {
     static func main() throws {
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-drafts-" + UUID().uuidString, isDirectory: true)
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-drafts-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
         let a = temp.appendingPathComponent("a.md"), b = temp.appendingPathComponent("b.md")

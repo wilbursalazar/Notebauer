@@ -1,10 +1,10 @@
-@testable import KasterApp
+@testable import NotebauerApp
 import AppKit
 import SwiftUI
 
 // Exposition's three panes: the outline, the writing centred in its pane (the text
 // view spans the pane, the column sits in the middle), and the section's stack of cards.
-// KASTER_SNAPSHOT_DIR saves a dark-mode PNG to compare with the design.
+// NOTEBAUER_SNAPSHOT_DIR saves a dark-mode PNG to compare with the design.
 MainActor.assumeIsolated {
     _ = NSApplication.shared
     let manuscript = "# Introduction\n\nWhy this matters.\n\n# 1. Foundations\n\n## Historical evidence\n\nThe earliest witnesses describe images in churches long before the controversies began, and their descriptions agree on more than they differ.\n\n## Argument\n\n# Conclusion\n"
@@ -43,7 +43,7 @@ MainActor.assumeIsolated {
     precondition(pane > 700, "the text view spans the pane: \(pane)")
     precondition(abs(text.textContainerInset.width - floor((pane - 560) / 2)) < 1, "centred: inset \(text.textContainerInset.width) in \(pane)")
     precondition(abs((text.textContainer?.containerSize.width ?? 0) - (pane - 2 * text.textContainerInset.width)) < 2)
-    if let dir = ProcessInfo.processInfo.environment["KASTER_SNAPSHOT_DIR"] {
+    if let dir = ProcessInfo.processInfo.environment["NOTEBAUER_SNAPSHOT_DIR"] {
         let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
         host.cacheDisplay(in: host.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("exposition.png"))

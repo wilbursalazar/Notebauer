@@ -19,7 +19,7 @@ struct VaultSnapshots {
     static var defaultBase: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Kaster", isDirectory: true)
+        return support.appendingPathComponent(Bundle.main.bundleIdentifier ?? "Notebauer", isDirectory: true)
             .appendingPathComponent("Snapshots", isDirectory: true)
     }
 
@@ -99,7 +99,7 @@ struct VaultSnapshots {
             let unpacked = work.appendingPathComponent(root.lastPathComponent, isDirectory: true)
             guard manager.fileExists(atPath: unpacked.path) else { return .failure(.failed("The snapshot doesn't contain this vault.")) }
             let stamp = DateFormatter(); stamp.locale = Locale(identifier: "en_US_POSIX"); stamp.dateFormat = "yyyy-MM-dd HH.mm"
-            let aside = KasterVault.uniqueURL(in: root.deletingLastPathComponent(), filename: "\(root.lastPathComponent) (before restore \(stamp.string(from: now)))")
+            let aside = NotebauerVault.uniqueURL(in: root.deletingLastPathComponent(), filename: "\(root.lastPathComponent) (before restore \(stamp.string(from: now)))")
             if manager.fileExists(atPath: root.path) { try manager.moveItem(at: root, to: aside) }
             do { try manager.moveItem(at: unpacked, to: root) } catch {
                 // Put the vault back exactly as it was.

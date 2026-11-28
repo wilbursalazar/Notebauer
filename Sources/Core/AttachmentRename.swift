@@ -26,7 +26,7 @@ enum AttachmentRename {
     static func plan(_ file: URL, to name: String, root: URL, cards: [LibraryCard]) throws -> Plan {
         let root = root.resolvingSymlinksInPath().standardizedFileURL
         let file = file.resolvingSymlinksInPath().standardizedFileURL
-        guard KasterVault.relativePath(of: file, in: root) != nil else { throw Failure.outsideVault }
+        guard NotebauerVault.relativePath(of: file, in: root) != nil else { throw Failure.outsideVault }
         var clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         guard !clean.isEmpty, clean != "." && clean != ".." else { throw Failure.emptyName }
         let ext = file.pathExtension
@@ -44,7 +44,7 @@ enum AttachmentRename {
         var steps: [VaultChange.Step] = [.move(file.path, destination.path)]
         steps += writes.map { .update($0.url.standardizedFileURL.path, from: Data(($0.original ?? "").utf8), to: Data($0.text.utf8)) }
         // The Reader's citation and highlights for a vault file are keyed by its path.
-        if let oldKey = KasterVault.relativePath(of: file, in: root), let newKey = KasterVault.relativePath(of: destination, in: root),
+        if let oldKey = NotebauerVault.relativePath(of: file, in: root), let newKey = NotebauerVault.relativePath(of: destination, in: root),
            let previous = try? Data(contentsOf: ReaderVaultFile.url(root)) {
             var readerFile = ReaderVaultFile.read(root)
             if let entry = readerFile.pdfs.removeValue(forKey: oldKey) {
@@ -79,7 +79,7 @@ enum AttachmentRename {
             guard resolved.path == old.path else { continue }
             var target: String
             if fromRoot {
-                target = "/" + (KasterVault.relativePath(of: new, in: root) ?? new.lastPathComponent)
+                target = "/" + (NotebauerVault.relativePath(of: new, in: root) ?? new.lastPathComponent)
             } else {
                 target = relative(from: card.deletingLastPathComponent(), to: new)
             }
@@ -90,8 +90,8 @@ enum AttachmentRename {
         }
         // [[wiki]] and ![[embed]] links to the file by name or vault path (Obsidian style).
         let wiki = try! NSRegularExpression(pattern: "\\[\\[([^\\]|#\\n]+)((?:[#|][^\\]\\n]*)?)\\]\\]")
-        let oldPath = KasterVault.relativePath(of: old, in: root) ?? old.lastPathComponent
-        let newPath = KasterVault.relativePath(of: new, in: root) ?? new.lastPathComponent
+        let oldPath = NotebauerVault.relativePath(of: old, in: root) ?? old.lastPathComponent
+        let newPath = NotebauerVault.relativePath(of: new, in: root) ?? new.lastPathComponent
         for match in wiki.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             let name = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
             if name.caseInsensitiveCompare(old.lastPathComponent) == .orderedSame { replacements.append((match.range(at: 1), new.lastPathComponent)) }

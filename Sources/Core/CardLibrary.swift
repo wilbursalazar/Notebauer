@@ -60,7 +60,7 @@ struct LibrarySnapshot {
                 }
             }
             guard let content = try? String(contentsOf: url, encoding: .utf8) else { unreadable += 1; continue }
-            let title = KasterVault.displayTitle(for: url, text: content)
+            let title = NotebauerVault.displayTitle(for: url, text: content)
             let cardID = CardMetadata.parse(content).id ?? BranchIDs.filenameID(for: url) ?? BranchIDs.luhmannFilenameID(for: url) ?? BranchIDs.debateFilenameID(for: url)
             cards.append(LibraryCard(url: url, path: path, title: title, cardID: cardID, content: content))
         }
@@ -191,7 +191,7 @@ extension LibrarySnapshot {
                 continue
             }
             let url = URL(fileURLWithPath: prefix + path + "." + file.pathExtension)
-            let title = KasterVault.displayTitle(for: url, text: content)
+            let title = NotebauerVault.displayTitle(for: url, text: content)
             let cardID = CardMetadata.parse(content).id ?? BranchIDs.filenameID(for: url) ?? BranchIDs.luhmannFilenameID(for: url) ?? BranchIDs.debateFilenameID(for: url)
             if byPath[path] == nil { pathsChanged = true }
             byPath[path] = LibraryCard(url: url, path: path, title: title, cardID: cardID, content: content)
@@ -217,7 +217,7 @@ extension LibrarySnapshot {
 }
 
 
-/// The last library scan, saved so a large vault lists its cards the moment Kaster opens.
+/// The last library scan, saved so a large vault lists its cards the moment Notebauer opens.
 /// It is only a head start: a full scan always follows and replaces it.
 enum LibraryCache {
     private struct Entry: Codable { let file: String; let title: String; let cardID: String?; let content: String; let modified: Date?; let created: Date? }
@@ -229,7 +229,7 @@ enum LibraryCache {
         // A digest of the whole path: the old name kept only its first 60 characters, so vaults in
         // the same deep folder (every iCloud Obsidian vault) shared one file and kept replacing it.
         let name = SHA256.hash(data: Data(root.standardizedFileURL.path.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-        let bundle = Bundle.main.bundleIdentifier ?? "kaster"
+        let bundle = Bundle.main.bundleIdentifier ?? "notebauer"
         return caches.appendingPathComponent(bundle).appendingPathComponent("library-\(name).plist")
     }
 

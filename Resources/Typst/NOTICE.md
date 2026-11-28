@@ -1,6 +1,6 @@
 # Bundled typesetting components
 
-Kaster ships these open-source components so cards typeset offline:
+Notebauer ships these open-source components so cards typeset offline:
 
 - **Typst** compiler (`typst`), Apache License 2.0 — https://github.com/typst/typst
   Includes the Libertinus Serif, New Computer Modern and DejaVu Sans Mono fonts (SIL Open Font License / free licenses).

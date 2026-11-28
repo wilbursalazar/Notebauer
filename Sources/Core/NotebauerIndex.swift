@@ -1,13 +1,13 @@
 import Foundation
 
-/// The Index: Kaster's one way into the box from outside the numbered sequences.
+/// The Index: Notebauer's one way into the box from outside the numbered sequences.
 /// Each subject you want to find again is an index card (`cardify_index: true`) whose links are
 /// the cards about it. The Index view lists the subjects A–Z and prints them as one stack; links
 /// print each card's number, so the paper Index finds cards in the physical box too.
 ///
 /// This replaces the older keyword register (`Register.md`, one "keyword: [[card]]" line per
 /// subject): `conversion(...)` turns each register line into an index card.
-enum KasterIndex {
+enum NotebauerIndex {
     /// New index cards are saved here (index cards elsewhere in the vault count too).
     static let folder = "Index"
 
@@ -24,7 +24,7 @@ enum KasterIndex {
     /// A new index card for `subject` listing `links`.
     static func markdown(subject: String, links: [String]) -> String {
         let list = links.map { "- [[\($0)]]" }.joined(separator: "\n")
-        return KasterFrontmatter.ensuringUID(in: "---\ncardify_index: true\n---\n# \(subject)\n\n" + list + (list.isEmpty ? "" : "\n"))
+        return NotebauerFrontmatter.ensuringUID(in: "---\ncardify_index: true\n---\n# \(subject)\n\n" + list + (list.isEmpty ? "" : "\n"))
     }
 
     /// Adds `- [[link]]` after the card's last list line (or at the end); never twice.
@@ -68,8 +68,8 @@ enum KasterIndex {
                 if merged != card.content { merges.append(.init(subject: entry.keyword, url: card.url, original: card.content, text: merged)) }
                 continue
             }
-            guard let name = KasterVault.filename(mode: .quick, id: nil, title: entry.keyword) else { continue }
-            var url = KasterVault.uniqueURL(in: folderURL, filename: name)
+            guard let name = NotebauerVault.filename(mode: .quick, id: nil, title: entry.keyword) else { continue }
+            var url = NotebauerVault.uniqueURL(in: folderURL, filename: name)
             var counter = 2
             while claimed.contains(url.path.lowercased()) {
                 url = folderURL.appendingPathComponent("\((name as NSString).deletingPathExtension) \(counter).md"); counter += 1

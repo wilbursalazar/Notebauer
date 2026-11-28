@@ -1,11 +1,11 @@
-@testable import KasterCore
+@testable import NotebauerCore
 import Foundation
 
 // Card ID style changes and new IDs: confirmation before replacing, collision checks, saved and
 // Debate cards, malformed metadata, failed scans, CRLF and the filename's own ID.
 @main struct Checks {
     static func main() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("kaster-ids-" + UUID().uuidString, isDirectory: true)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("notebauer-ids-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         try "---\ncard_id: \"1\"\n---\n# First\n".write(to: root.appendingPathComponent("first.md"), atomically: true, encoding: .utf8)

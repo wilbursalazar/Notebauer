@@ -1,4 +1,4 @@
-# Builds "Four Card Methods", a Kaster vault about Luhmann, Eco, Holiday–Greene and Nabokov.
+# Builds "Four Card Methods", a Notebauer vault about Luhmann, Eco, Holiday–Greene and Nabokov.
 # Quotations marked (paraphrase) restate the source; check page numbers against your edition.
 # Usage: python3 Examples/make_four_card_methods.py "<new folder>"  (refuses to overwrite an existing folder)
 import os, sys
@@ -61,7 +61,7 @@ add(research("Cards are a thinking tool", "luhmann",
 add(research("Eco on reading cards", "eco",
     "> Make a reading card for every book you read: its full reference, a summary, the passages you may quote in quotation marks, and your own comments clearly marked as yours. (paraphrase)",
     "[[How to Write a Thesis]], ch. 4.2",
-    f"Kaster's Research template is this card: Quotation, then Response. See {z('2', ECO)}."))
+    f"Notebauer's Research template is this card: Quotation, then Response. See {z('2', ECO)}."))
 add(research("Eco on kinds of cards", "eco",
     "> Besides bibliographic and reading cards, a thesis may need thematic cards, author cards, quotation cards and connection cards. (paraphrase)",
     "[[How to Write a Thesis]], ch. 4.2",
@@ -77,7 +77,7 @@ add(research("Greene reads, waits, then copies", "commonplace",
 add(research("A theme in the corner", "commonplace",
     "> Each card carries its theme or category written in the top corner, so a box of cards can be sorted by theme at a glance. (paraphrase)",
     "[[The Notecard System]]",
-    f"Kaster's Themes print a card's first tag in the corner for exactly this. See {z('3/1', 'Themes sort the box')}."))
+    f"Notebauer's Themes print a card's first tag in the corner for exactly this. See {z('3/1', 'Themes sort the box')}."))
 add(research("One box per project", "commonplace",
     "> Cards are kept in boxes by project; when it is time to write, the cards for a chapter are pulled and laid out. (paraphrase)",
     "[[The Notecard System]]",
@@ -134,7 +134,7 @@ A new thought goes right behind the card it continues. Between **21/1** and **21
   edge((1,1), (2,0), "->"))
 ```
 
-Kaster: **Branch** gives 21/1 → 21/1a, **Continue** gives 21/1 → 21/2.
+Notebauer: **Branch** gives 21/1 → 21/1a, **Continue** gives 21/1 → 21/2.
 """, [z("1/1", "Fixed addresses"), z("1/2", "Links across the box"), "[[Branching without limit]]"]))
 
 add(zettel("1/2", "Links across the box", "luhmann", """
@@ -152,7 +152,7 @@ Branching keeps related cards *near*; links connect cards that are *far* apart. 
 add(zettel("1/3", "The keyword register", "luhmann", """
 The register lists a keyword and **one to three** entry cards, not every card on the topic. From an entry card, links and branches lead on.
 
-In Kaster each keyword is an index card in the **Index** (open it from the library); printed, every entry shows its card number, so the paper Index finds cards in the box.
+In Notebauer each keyword is an index card in the **Index** (open it from the library); printed, every entry shows its card number, so the paper Index finds cards in the box.
 
 ```typst
 #diagram(spacing: (4.2em, 1.5em), node-stroke: 0.5pt, node-corner-radius: 2pt,
@@ -212,7 +212,7 @@ add(zettel("2/1", "Six kinds of card", "eco", """
 add(zettel("2/2", "The work plan", "eco", """
 A provisional table of contents written first and rewritten often. Cards are filed under its chapters; when a card fits nowhere, the plan changes.
 
-Kaster: a card that links the chapters' cards in plan order, such as [[Thesis work plan]]. (Kaster can't yet print the linked cards in that order.)
+Notebauer: a card that links the chapters' cards in plan order, such as [[Thesis work plan]]. (Notebauer can't yet print the linked cards in that order.)
 """, [z("2", ECO), "[[Eco on the work plan]]"]))
 
 add(zettel("2/3", "Quote exactly or not at all", "eco", """
@@ -252,13 +252,13 @@ A theme in the corner lets a whole box be re-sorted by hand in minutes. Unlike L
 })
 ```
 
-In Kaster, turn on Themes: a card's first tag prints there.
+In Notebauer, turn on Themes: a card's first tag prints there.
 """, [z("3", "The commonplace notecard"), "[[A theme in the corner]]"]))
 
 add(zettel("3/2", "Writing from the stack", "commonplace", """
 When a chapter is due, pull its theme's cards, spread them out, order them, and write through the stack. The book is assembled from material gathered over years.
 
-Kaster: **Themes** in the library lists a theme's cards; drag them into order and print the stack.
+Notebauer: **Themes** in the library lists a theme's cards; drag them into order and print the stack.
 """, [z("3/1", "Themes sort the box"), "[[One box per project]]"]))
 
 # ── Zettel 4: Nabokov ───────────────────────────────────────────────────────
@@ -281,7 +281,7 @@ Nabokov composed novels on ruled index cards, in pencil, writing whichever scene
 add(zettel("4/1", "Pencil and eraser", "nabokov", """
 Each card held a passage that could be rewritten, replaced or moved without recopying the rest. Revision happens one card at a time.
 
-Kaster: one card per scene; the file is the card, so rewriting never disturbs its neighbours.
+Notebauer: one card per scene; the file is the card, so rewriting never disturbs its neighbours.
 """, [z("4", NAB), z("4/2", "Order is decided last")]))
 
 add(zettel("4/2", "Order is decided last", "nabokov", """
@@ -307,9 +307,9 @@ add(zettel("5", "Four methods compared", "method", """
 | **Eco** | source, theme | the work plan | one thesis |
 | **Holiday–Greene** | passage | theme, project | a book |
 | **Nabokov** | scene | decided last | a novel |
-""", [z("1", LUH), z("2", ECO), z("3", "The commonplace notecard"), z("4", NAB), z("5/1", "What each method needs from Kaster")]))
+""", [z("1", LUH), z("2", ECO), z("3", "The commonplace notecard"), z("4", NAB), z("5/1", "What each method needs from Notebauer")]))
 
-add(zettel("5/1", "What each method needs from Kaster", "method", """
+add(zettel("5/1", "What each method needs from Notebauer", "method", """
 ```typst
 #diagram(spacing: (1.2em, 0.55em), node-stroke: 0.5pt, node-corner-radius: 2pt,
   node((0,0), [Luhmann]), node((2,0), [IDs, Branch/Continue, links, register]),
@@ -363,7 +363,7 @@ Provisional table of contents (Eco, ch. 3). Rewrite it as the cards change it.
 6. Conclusion: {z('5', 'Four methods compared')}
 """))
 
-add(("Quick/Luhmann used A6 slips, not 3×5 cards.md", "# Luhmann used A6 slips, not 3×5 cards\n\nHow should Kaster handle other card sizes? Holiday uses 4×6.\n"))
+add(("Quick/Luhmann used A6 slips, not 3×5 cards.md", "# Luhmann used A6 slips, not 3×5 cards\n\nHow should Notebauer handle other card sizes? Holiday uses 4×6.\n"))
 add(("Quick/Where did Luhmann put bibliographic notes?.md", "# Where did Luhmann put bibliographic notes?\n\nOn the back of the card, as I recall. Check Schmidt.\n"))
 add(("Quick/Check the quotations against the editions.md", "# Check the quotations against the editions\n\nCards marked (paraphrase) or (summary) restate the source. Add exact wording and page numbers from your copy before quoting in print.\n"))
 
