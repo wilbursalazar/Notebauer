@@ -137,3 +137,63 @@ extension PadWorkspace {
         }.value
     }
 }
+
+/// Cards (or folders of them) on their way into Exposition, waiting for a yes.
+struct PadConversion: Identifiable {
+    let id = UUID()
+    let urls: [URL]
+    let place: String
+    var name: String {
+        urls.count == 1 ? "“\(urls[0].deletingPathExtension().lastPathComponent)”" : "\(urls.count) items"
+    }
+}
+
+extension PadWorkspace {
+    static let skipConversionWarningKey = "kasterSkipExpositionConversionWarning"
+
+    /// Cards dragged into Exposition: asks first (as on the Mac), unless that's been turned off.
+    func requestConversion(_ urls: [URL], into place: String = "") {
+        guard let root else { return }
+        let cards = urls.filter { !Exposition.contains($0, in: root) }
+        guard !cards.isEmpty else { return }
+        if UserDefaults.standard.bool(forKey: Self.skipConversionWarningKey) { convertToManuscripts(cards, into: place) }
+        else { pendingConversion = PadConversion(urls: cards, place: place) }
+    }
+
+    /// Cards → Exposition manuscripts (Convert to Exposition): moved into Exposition's folder
+    /// (or one of its folders), the first opened there. Their text doesn't change; move one back
+    /// to a card folder to make it a card again.
+    func convertToManuscripts(_ urls: [URL], into place: String = "") {
+        guard let root, let shelf = expositionURL(place) else { return }
+        do { try KasterVault.ensureFolder(shelf) } catch { status = "Couldn't make Exposition's folder: \(error.localizedDescription)"; return }
+        guard saveOpenCards(), manuscript.flush() else { return }
+        var converted: [URL] = []
+        for url in urls where !Exposition.contains(url, in: root) {
+            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            let target = shelf.appendingPathComponent(url.lastPathComponent, isDirectory: isFolder)
+            guard !FileManager.default.fileExists(atPath: target.path) else { status = "\(url.lastPathComponent) is already in Exposition."; continue }
+            // A card open as a card lets go of it first: Exposition edits it from now on.
+            let inside: (URL) -> Bool = { $0.standardizedFileURL == url.standardizedFileURL || Exposition.inside($0, url) }
+            if let beside, inside(beside.url) { besidePath = nil }
+            let wasOpen = main.map { inside($0.url) } ?? false
+            if isFolder {
+                moveFolder(url, to: target)
+            } else {
+                do { _ = try mutations().move(url, to: shelf) }
+                catch { status = "Couldn't convert \(url.lastPathComponent): \(error.localizedDescription)"; continue }
+            }
+            if wasOpen { openPath = nil }
+            if FileManager.default.fileExists(atPath: target.path) { converted.append(target) }
+        }
+        guard let first = converted.first else { return }
+        library.scan(folder: root.path)
+        library.refreshManuscripts()
+        expositionPlace = place
+        self.place = .exposition
+        let isFolder = (try? first.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        if !isFolder { _ = manuscript.open(first) } else { manuscript.refresh() }
+        status = converted.count == 1
+            ? "“\(first.deletingPathExtension().lastPathComponent)” is now an Exposition manuscript\(isFolder ? " folder" : "")."
+            : "\(converted.count) cards are now Exposition manuscripts."
+    }
+}

@@ -89,6 +89,21 @@ struct PadColumns: View {
         }
         .overlay(alignment: .bottom) { statusLine }
         .sheet(isPresented: $workspace.showPDFPicker) { PadPDFPicker(workspace: workspace) }
+        .sheet(item: $workspace.clipping) { draft in PadClipSheet(draft: draft, workspace: workspace) }
+        // A page sent from a browser clipper, Shortcut or bookmarklet: cardifyresearch://clip?…
+        .onOpenURL { url in if let draft = PadClipDraft.from(url) { workspace.clipping = draft } }
+        .alert(workspace.pendingConversion.map { "Convert \($0.name) to Exposition?" } ?? "",
+               isPresented: Binding(get: { workspace.pendingConversion != nil }, set: { if !$0 { workspace.pendingConversion = nil } }),
+               presenting: workspace.pendingConversion) { conversion in
+            Button("Convert") { workspace.convertToManuscripts(conversion.urls, into: conversion.place) }
+            Button("Convert, and Don't Ask Again") {
+                UserDefaults.standard.set(true, forKey: PadWorkspace.skipConversionWarningKey)
+                workspace.convertToManuscripts(conversion.urls, into: conversion.place)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { conversion in
+            Text("\(conversion.urls.count == 1 ? "It becomes a manuscript" : "They become manuscripts"): out of your cards (the card list, boards, stacks and search), into Exposition as a document. The text doesn't change. Move it back to a card folder to make it a card again.")
+        }
         .sheet(item: $workspace.citationRequest) { request in
             PadCitationSheet(request: request) { citation in workspace.provideCitation(citation, for: request) }
         }

@@ -46,6 +46,17 @@ struct PadSidebar: View {
             }
             Section("Workspaces") {
                 Label("Exposition", systemImage: "text.alignleft").tag(PadPlace.exposition)
+                    // Cards (or folders) dropped here become manuscripts, after a question.
+                    .onDrop(of: [.text], isTargeted: nil) { providers in
+                        PadDrag.load(providers) { paths in
+                            guard let root = workspace.root else { return }
+                            let urls = paths.compactMap { path -> URL? in
+                                if let folder = PadDrag.folder(from: path) { return root.appendingPathComponent(folder, isDirectory: true) }
+                                return library.index.card(path: path)?.url
+                            }
+                            workspace.requestConversion(urls)
+                        }
+                    }
                 Label("Boards", systemImage: "rectangle.3.group").tag(PadPlace.boards)
             }
             Section(isExpanded: sectionBinding("folders")) {
@@ -138,6 +149,9 @@ struct PadSidebar: View {
             Divider()
             Button { askRename(path) } label: { Label("Rename Folder…", systemImage: "pencil") }
             Button { workspace.openFolderAsBoard(path) } label: { Label("Open Folder as Board", systemImage: "rectangle.3.group") }
+            Button { if let root = workspace.root { workspace.convertToManuscripts([root.appendingPathComponent(path, isDirectory: true)]) } } label: {
+                Label("Convert Folder to Exposition", systemImage: "doc.text")
+            }
             Button { workspace.printCards(library.snapshot.cards.filter { $0.path.hasPrefix(path + "/") }, label: "in \((path as NSString).lastPathComponent)") } label: {
                 Label("Print Folder", systemImage: "printer")
             }
@@ -370,6 +384,9 @@ struct PadCardList: View {
             Button { workspace.duplicate(card) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
         }
         Button { moving = cards } label: { Label("Move to…", systemImage: "folder") }
+        Button { workspace.convertToManuscripts(cards.map(\.url)); editMode = .inactive } label: {
+            Label(cards.count > 1 ? "Convert \(cards.count) Cards to Exposition" : "Convert to Exposition", systemImage: "doc.text")
+        }
         Menu {
             ForEach(CardLabel.allCases) { label in
                 Button { workspace.setColor(label, on: cards) } label: { Label(label.title, systemImage: "circle.fill") }.tint(label.color)
@@ -442,6 +459,8 @@ struct PadCardList: View {
                 ForEach([KasterMode.zettel, .research, .quick], id: \.self) { mode in
                     Button { workspace.newCard(mode, folder: folderPath) } label: { Label("New \(mode.title) Card", systemImage: mode.padSymbol) }
                 }
+                Divider()
+                Button { workspace.clipping = PadClipDraft() } label: { Label("Clip a Web Page…", systemImage: "globe") }
             } label: { Image(systemName: "square.and.pencil") } primaryAction: {
                 if let folderPath { workspace.newCard(inFolder: folderPath) } else { workspace.newCard(workspace.preferredNewCardType) }
             }

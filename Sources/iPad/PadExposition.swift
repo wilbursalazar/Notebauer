@@ -29,6 +29,7 @@ struct PadExpositionBrowser: View {
         }
         .listStyle(.plain)
         .environment(\.editMode, $editMode)
+        .onDrop(of: [.text], isTargeted: nil) { providers in dropItems(providers, into: place) }
         .navigationTitle(place.isEmpty ? "Exposition" : (place as NSString).lastPathComponent)
         .overlay {
             if contents.folders.isEmpty && contents.manuscripts.isEmpty {
@@ -128,7 +129,7 @@ struct PadExpositionBrowser: View {
                     Image(systemName: "doc.text").foregroundStyle(open ? Color.accentColor : .secondary)
                     Text(card.title).fontWeight(open ? .semibold : .regular).foregroundStyle(.primary).lineLimit(1)
                 }
-                let preview = NotePreview.text(card.content)
+                let preview = NotePreview.text(PadCardRow.readableLinks(card.content))
                 if !preview.isEmpty { Text(preview).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                 Text("\(KasterText.wordCount(card.content)) words").font(.caption2).foregroundStyle(.tertiary)
             }
@@ -185,7 +186,13 @@ struct PadExpositionBrowser: View {
     /// Manuscripts or folders dragged onto a folder (or a part of the path) move into it.
     private func dropItems(_ providers: [NSItemProvider], into destination: String) -> Bool {
         PadDrag.load(providers) { items in
-            guard let base = workspace.expositionFolder else { return }
+            guard let base = workspace.expositionFolder, let root = workspace.root else { return }
+            // Cards or card folders from the library become manuscripts here, after a question.
+            let cards = items.filter { PadDrag.manuscript(from: $0) == nil }.compactMap { item -> URL? in
+                if let folder = PadDrag.folder(from: item) { return root.appendingPathComponent(folder, isDirectory: true) }
+                return library.index.card(path: item)?.url
+            }
+            if !cards.isEmpty { workspace.requestConversion(cards, into: destination) }
             let urls = items.compactMap(PadDrag.manuscript(from:)).compactMap { item -> URL? in
                 item.folder && item.path == destination ? nil : base.appendingPathComponent(item.path, isDirectory: item.folder)
             }

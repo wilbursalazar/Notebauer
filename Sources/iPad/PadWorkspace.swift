@@ -32,6 +32,10 @@ final class PadWorkspace: ObservableObject {
     @Published var expositionPlace = ""
     /// Each manuscript section's research stack.
     let stacks = ExpositionStacks()
+    /// Cards waiting to become manuscripts, until the person says yes (dragged into Exposition).
+    @Published var pendingConversion: PadConversion?
+    /// A web page being clipped (Clip a Web Page, or a link sent to Kaster).
+    @Published var clipping: PadClipDraft?
     /// Bumped when favourites, recents or the last print change, so lists redraw.
     @Published var listVersion = 0
     private(set) var root: URL?

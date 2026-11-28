@@ -21,6 +21,13 @@ targets:
       - path: ../Sources/iPad
       # Mac screens that are plain SwiftUI, shared as they are.
       - path: ../Sources/App/CardTreeView.swift
+    # Links sent to Kaster (the browser clippers' cardifyresearch://clip?…, as on the Mac).
+    info:
+      path: Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: com.wilbursalazar.kaster.clip
+            CFBundleURLSchemes: [cardifyresearch]
     dependencies:
       # Typst built in (Native/KasterTypst); built by KasterPad/build-typst.sh onto the external drive.
       - framework: "/Volumes/Extreme SSD/99. Kaster Build/KasterTypst.xcframework"
