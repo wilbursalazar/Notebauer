@@ -13,10 +13,12 @@ final class VaultAccess: ObservableObject {
     init() {
         #if DEBUG
         // Testing in the Simulator: KASTER_PAD_VAULT=<folder in the app's Documents> opens it directly.
-        if let name = ProcessInfo.processInfo.environment["KASTER_PAD_VAULT"],
-           let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-            root = documents.appendingPathComponent(name, isDirectory: true)
-            return
+        // Without it, a "Test Vault" there (scripts/build-ipad.sh vault) opens when no folder was chosen.
+        if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let name = ProcessInfo.processInfo.environment["KASTER_PAD_VAULT"]
+                ?? (UserDefaults.standard.data(forKey: key) == nil ? "Test Vault" : "")
+            let folder = documents.appendingPathComponent(name, isDirectory: true)
+            if !name.isEmpty, FileManager.default.fileExists(atPath: folder.path) { root = folder; return }
         }
         #endif
         restore()
