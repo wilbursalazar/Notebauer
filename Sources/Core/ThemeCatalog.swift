@@ -1,6 +1,6 @@
 import Foundation
 
-/// Kaster's themes as plain colours, shared by the Mac and iPad apps so they never drift apart.
+/// Wordbauer's themes as plain colours, shared by the Mac and iPad apps so they never drift apart.
 /// Each theme: a backdrop easing from `background` into `gradientEnd`, body `text`, one `accent`,
 /// and the text colour that sits on the accent. Light backgrounds stay below pure white (no glare).
 struct ThemeColors: Equatable {
@@ -11,7 +11,7 @@ struct ThemeColors: Equatable {
     let onAccent: UInt32
     let dark: Bool
     /// Optional finer colours: the sidebar, headings, the Markdown symbols
-    /// on the line you're editing, and selected text. Themes without them use Kaster's defaults.
+    /// on the line you're editing, and selected text. Themes without them use Wordbauer's defaults.
     var sidebar: UInt32? = nil
     var heading: UInt32? = nil
     var symbols: UInt32? = nil

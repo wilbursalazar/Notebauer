@@ -127,7 +127,7 @@ extension Notification.Name {
 
 // MARK: The PDF view
 
-/// PDFKit's view with Kaster's highlights drawn on it, the floating menu over a selection or a
+/// PDFKit's view with Wordbauer's highlights drawn on it, the floating menu over a selection or a
 /// clicked highlight, and a figure tool (drag a box) when the model's figure mode is on.
 struct PDFReaderView: NSViewRepresentable {
     @ObservedObject var model: ReaderModel

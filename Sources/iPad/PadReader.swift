@@ -74,7 +74,7 @@ struct PadReaderView: View {
             }
             Button("Cancel", role: .cancel) { workspace.cardChoice = nil }
         } message: {
-            Text("Each highlight becomes the next card in that branch (for example 21/3a, 21/3b…). Kaster remembers it for this PDF.")
+            Text("Each highlight becomes the next card in that branch (for example 21/3a, 21/3b…). Wordbauer remembers it for this PDF.")
         }
         .onChange(of: workspace.cardChoice?.id) { _, _ in
             if case .parent(let suggested) = workspace.cardChoice?.step { parentID = suggested }
@@ -174,7 +174,7 @@ struct PadReaderView: View {
 
 // MARK: The PDF view
 
-/// PDFKit's view with Kaster's highlights drawn on it (on screen only; the PDF file is never
+/// PDFKit's view with Wordbauer's highlights drawn on it (on screen only; the PDF file is never
 /// changed), highlighting from the selection or an Apple Pencil stroke, and the figure tool.
 struct PadPDFReaderView: UIViewRepresentable {
     @ObservedObject var model: ReaderModel
@@ -501,7 +501,7 @@ struct PadCitationSheet: View {
                     TextField("Title", text: $title)
                     TextField("Year", text: $year).keyboardType(.numberPad)
                 } footer: {
-                    Text("Kaster keeps this with your vault and uses it for every card from \(request.url.lastPathComponent).")
+                    Text("Wordbauer keeps this with your vault and uses it for every card from \(request.url.lastPathComponent).")
                 }
             }
             .navigationTitle("How should cards cite this PDF?").navigationBarTitleDisplayMode(.inline)

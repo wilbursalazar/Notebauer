@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Every button the selection toolbar can show: each format Markdown and Kaster's Typst
+/// Every button the selection toolbar can show: each format Markdown and Wordbauer's Typst
 /// typesetting both render. Settings ▸ Cards turns each one on or off.
 enum SelectionToolbarItem: String, CaseIterable, Identifiable {
     case bold, italic, underline, strike, highlight, superscript, subscriptText, smallCaps, code

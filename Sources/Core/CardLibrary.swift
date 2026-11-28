@@ -217,7 +217,7 @@ extension LibrarySnapshot {
 }
 
 
-/// The last library scan, saved so a large vault lists its cards the moment Kaster opens.
+/// The last library scan, saved so a large vault lists its cards the moment Wordbauer opens.
 /// It is only a head start: a full scan always follows and replaces it.
 enum LibraryCache {
     private struct Entry: Codable { let file: String; let title: String; let cardID: String?; let content: String; let modified: Date?; let created: Date? }

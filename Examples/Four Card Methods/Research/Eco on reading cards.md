@@ -10,4 +10,4 @@ Source: [[How to Write a Thesis]], ch. 4.2
 
 ## Response
 
-Kaster's Research template is this card: Quotation, then Response. See [[2-Eco's card file|Eco's card file]].
+Wordbauer's Research template is this card: Quotation, then Response. See [[2-Eco's card file|Eco's card file]].

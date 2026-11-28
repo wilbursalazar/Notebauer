@@ -5,7 +5,7 @@ import PDFKit
 extension ContentView {
     // MARK: Typesetting
 
-    /// Markdown that Kaster typesets for the current card (habit trackers become a Typst grid).
+    /// Markdown that Wordbauer typesets for the current card (habit trackers become a Typst grid).
     var typesetSource: String? {
         if isExposition { return nil }
         if let linked = activeLinkedTab { return linked.content }

@@ -111,7 +111,7 @@ extension ContentView {
         }
     }
 
-    /// After Kaster rewrote files on disk (e.g. link updates), shows the new text in any editor
+    /// After Wordbauer rewrote files on disk (e.g. link updates), shows the new text in any editor
     /// holding one of them without unsaved edits, so a later save doesn't see a conflict.
     func reloadOpenCards(_ files: [URL]) {
         let keys = Set(files.map { $0.resolvingSymlinksInPath().standardizedFileURL.path })

@@ -26,7 +26,7 @@ final class LibraryStore: ObservableObject {
     private var queueSnapshot: (root: URL, snapshot: LibrarySnapshot)?
 
     // MARK: Watching the folder
-    /// Markdown files changed outside Kaster (Finder, Obsidian…), delivered after a short pause.
+    /// Markdown files changed outside Wordbauer (Finder, Obsidian…), delivered after a short pause.
     @Published private(set) var externalChange: (id: UUID, files: [URL])?
     private var watcher: FolderWatching?
     private var watchedFolder = ""
@@ -36,7 +36,7 @@ final class LibraryStore: ObservableObject {
 
     deinit { stopWatching() }
 
-    /// Starts (or moves) the folder watch. Kaster's own writes come back as events too; refreshing
+    /// Starts (or moves) the folder watch. Wordbauer's own writes come back as events too; refreshing
     /// them again is harmless because a refresh only re-reads what changed.
     func watch(folder: String) {
         guard folder != watchedFolder else { return }
@@ -104,7 +104,7 @@ final class LibraryStore: ObservableObject {
         return (modified, created, themes)
     }
 
-    /// Updates the library for files Kaster just wrote, moved or deleted, without rescanning
+    /// Updates the library for files Wordbauer just wrote, moved or deleted, without rescanning
     /// the folder. Falls back to a full scan if no scan has finished yet.
     func refresh(files: [URL], folder: String) {
         guard !folder.isEmpty, !files.isEmpty else { return }

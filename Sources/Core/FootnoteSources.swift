@@ -1,6 +1,6 @@
 import Foundation
 
-/// A footnote that names a source: a Zotero item (as Kaster's picker writes it) or a citation typed
+/// A footnote that names a source: a Zotero item (as Wordbauer's picker writes it) or a citation typed
 /// by hand. Footnotes that only link another card, or explain a point, are not sources.
 struct FootnoteSource: Equatable, Identifiable {
     enum Kind: Equatable { case zotero(ZoteroSource), typed }
@@ -12,7 +12,7 @@ struct FootnoteSource: Equatable, Identifiable {
     let range: NSRange
     /// The page or location after a Zotero citation ("42", "43–45", "ch. 4").
     let page: String?
-    /// True when the footnote reads exactly as Kaster writes it, so its page can be rewritten in place.
+    /// True when the footnote reads exactly as Wordbauer writes it, so its page can be rewritten in place.
     let pageEditable: Bool
     var id: String { label }
     var zotero: ZoteroSource? { if case .zotero(let source) = kind { return source }; return nil }
@@ -97,7 +97,7 @@ enum FootnoteSources {
             tail = tail.trimmingCharacters(in: .whitespaces)
             page = tail.isEmpty ? nil : unescape(tail)
         }
-        // Rewriting is safe only when the footnote is what Kaster would write (older Kaster versions
+        // Rewriting is safe only when the footnote is what Wordbauer would write (older Wordbauer versions
         // ended a quoted title with an extra period).
         var canonical = [ZoteroFootnote.citation(source, page: page)]
         if page == nil { canonical.append("[\(ZoteroFootnote.escapeLabel(source.cite))](\(source.selectURL?.absoluteString ?? "")).") }
@@ -143,7 +143,7 @@ enum FootnoteSources {
     }
 
     /// Rewrites a Zotero footnote with a new page; with `pdf`, also links the PDF it was missing.
-    /// Nil when nothing changes or the footnote was edited by hand beyond Kaster's format.
+    /// Nil when nothing changes or the footnote was edited by hand beyond Wordbauer's format.
     static func settingPage(_ page: String?, label: String, pdf: String? = nil, in text: String) -> Edit? {
         guard let found = parse(text).first(where: { $0.label == label }), var source = found.zotero, found.pageEditable else { return nil }
         if source.pdf == nil, let pdf { source.pdf = pdf }
@@ -180,7 +180,7 @@ enum FootnoteSources {
     private static let legacyFields = ["zotero", "zotero-library", "zotero-pdf", "zotero-cite"]
     private static let legacyLinePattern = try! NSRegularExpression(pattern: "^(?:\\[[0-9]+\\][ \\t]*)?Source:[ \\t]*([^\\r\\n]*)", options: .anchorsMatchLines)
 
-    /// A source kept the way Kaster did before footnotes, with the page from its Source line.
+    /// A source kept the way Wordbauer did before footnotes, with the page from its Source line.
     static func legacy(in text: String) -> (source: ZoteroSource, page: String?)? {
         let header = KasterFrontmatter.fields(in: text)
         guard let key = header["zotero"] else { return nil }

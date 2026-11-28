@@ -91,7 +91,7 @@ final class Exposition: ObservableObject {
                 NSFileCoordinator().coordinate(writingItemAt: target, options: [], error: &coordination) { url in
                     result = Result {
                         guard try CardFiles.diskContents(at: url) == self.baseline else {
-                            throw CocoaError(.fileWriteFileExists, userInfo: [NSLocalizedDescriptionKey: "The manuscript changed outside Kaster. Save a copy to keep your edits."])
+                            throw CocoaError(.fileWriteFileExists, userInfo: [NSLocalizedDescriptionKey: "The manuscript changed outside Wordbauer. Save a copy to keep your edits."])
                         }
                         try bytes.write(to: url, options: .atomic)
                     }

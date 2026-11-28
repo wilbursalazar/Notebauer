@@ -13,7 +13,7 @@ extension ContentView {
 
     /// At launch, reconnect each restored draft to the file it came from. Unsaved edits are
     /// kept (and autosaved into that same file); a file that vanished leaves a plain draft.
-    /// A draft is put back only over the file exactly as Kaster last saved it. If the file
+    /// A draft is put back only over the file exactly as Wordbauer last saved it. If the file
     /// changed since, or the draft is another card's, the file opens as it is on disk and the
     /// draft is kept in Recovered Drafts, so neither version is lost.
     func reattachOpenFiles() {
@@ -69,12 +69,12 @@ extension ContentView {
 
     private func reportRecoveredDrafts(_ recovered: [(card: URL, draft: URL)]) {
         let names = recovered.map { "“\($0.card.deletingPathExtension().lastPathComponent)”" }.joined(separator: ", ")
-        status = "Opened \(names) as saved on disk; your earlier Kaster draft is in Recovered Drafts."
+        status = "Opened \(names) as saved on disk; your earlier Wordbauer draft is in Recovered Drafts."
         DispatchQueue.main.async {
             let alert = NSAlert()
-            alert.messageText = recovered.count == 1 ? "\(names) changed outside Kaster" : "Some cards changed outside Kaster"
-            alert.informativeText = "Kaster opened the version on disk instead of writing over it. "
-                + "The unsaved draft Kaster had kept from last time is saved separately, in Recovered Drafts."
+            alert.messageText = recovered.count == 1 ? "\(names) changed outside Wordbauer" : "Some cards changed outside Wordbauer"
+            alert.informativeText = "Wordbauer opened the version on disk instead of writing over it. "
+                + "The unsaved draft Wordbauer had kept from last time is saved separately, in Recovered Drafts."
             alert.addButton(withTitle: "OK")
             alert.addButton(withTitle: "Show Recovered Draft")
             if alert.runModal() == .alertSecondButtonReturn {
@@ -96,7 +96,7 @@ extension ContentView {
             notesFolder = vault.path
             if !saveFolder.isEmpty && !FileManager.default.fileExists(atPath: saveFolder) { saveFolder = vault.path }
             sidebarRefreshToken = UUID()
-            status = configured.isEmpty ? "Created your slip box at ~/Documents/Kaster." : "Your notes folder was missing; Kaster now uses ~/Documents/Kaster."
+            status = configured.isEmpty ? "Created your slip box at ~/Documents/Kaster." : "Your notes folder was missing; Wordbauer now uses ~/Documents/Kaster."
         } catch {
             status = "Could not create ~/Documents/Kaster: \(error.localizedDescription)"
         }
@@ -382,7 +382,7 @@ extension ContentView {
             try cardChanges.changes.apply(plan.change)
         } catch {
             status = "Could not move the files in: \(error.localizedDescription)"
-            let alert = NSAlert(); alert.messageText = "Could not move the files into Kaster"; alert.informativeText = error.localizedDescription; alert.runModal()
+            let alert = NSAlert(); alert.messageText = "Could not move the files into Wordbauer"; alert.informativeText = error.localizedDescription; alert.runModal()
             return false
         }
         sidebarRefreshToken = UUID()

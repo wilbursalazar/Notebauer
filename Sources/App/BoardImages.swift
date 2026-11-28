@@ -7,7 +7,7 @@ extension Notification.Name {
 }
 
 /// Rendered board cards, kept in memory and on disk by what they print, so a board shows cards it
-/// has drawn before at once, even after Kaster restarts.
+/// has drawn before at once, even after Wordbauer restarts.
 enum BoardImageCache {
     private static var memory: [String: Data] = [:]
     private static var pruned = false

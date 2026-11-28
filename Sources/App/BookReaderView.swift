@@ -5,7 +5,7 @@ import WebKit
 // MARK: The book reader (EPUB)
 
 /// Reads an EPUB beside a card or as the Reading workspace: chapters on the left, the book in the
-/// middle (Kaster's typography and theme; Scroll or Pages), highlights on the right. Selecting text
+/// middle (Wordbauer's typography and theme; Scroll or Pages), highlights on the right. Selecting text
 /// or clicking a highlight shows the same floating menu as the PDF Reader.
 struct BookReaderView: View {
     @ObservedObject var model: ReaderModel

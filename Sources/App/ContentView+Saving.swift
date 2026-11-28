@@ -22,7 +22,7 @@ extension ContentView {
         mode == "habits" ? savedHabitSnapshot : mode == "todos" ? savedTodoSnapshot : mode == "outline" ? savedOutlineSnapshot : savedMarkdownSnapshot
     }
 
-    /// Copies made outside Kaster carry their original's permanent uid; each gets its own (the
+    /// Copies made outside Wordbauer carry their original's permanent uid; each gets its own (the
     /// oldest card keeps it). A copy open with unsaved edits waits until it has been saved.
     func repairDuplicateUIDs() {
         let fixes = UIDRepair.fixes(index: library.index, created: library.created, modified: library.modified)

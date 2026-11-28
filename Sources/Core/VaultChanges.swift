@@ -67,7 +67,7 @@ struct RealFileOperations: VaultFileOperations {
 struct VaultChanges {
     let journalFolder: URL
     var files: VaultFileOperations = RealFileOperations()
-    /// Tests only: stop after this many steps, as if Kaster had quit, leaving the journal.
+    /// Tests only: stop after this many steps, as if Wordbauer had quit, leaving the journal.
     var stopAfter: Int?
 
     /// ~/Library/Application Support/<app>/Changes, separate for each app (so a test copy never
@@ -88,7 +88,7 @@ struct VaultChanges {
         let leftAsIs: [String]
         var errorDescription: String? {
             "\(summary) failed: \(reason)" + (undone ? " Nothing was changed." :
-                " Kaster could not undo every step" + (leftAsIs.isEmpty ? "" : " (left as they are: \(leftAsIs.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")))") + "; it will try again at the next launch.")
+                " Wordbauer could not undo every step" + (leftAsIs.isEmpty ? "" : " (left as they are: \(leftAsIs.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")))") + "; it will try again at the next launch.")
         }
     }
 
@@ -99,10 +99,10 @@ struct VaultChanges {
         let outcome: Outcome
         var message: String {
             switch outcome {
-            case .finished: return "Kaster finished an interrupted change: \(summary)."
-            case .undone: return "Kaster undid an interrupted change, so nothing was half done: \(summary)."
+            case .finished: return "Wordbauer finished an interrupted change: \(summary)."
+            case .undone: return "Wordbauer undid an interrupted change, so nothing was half done: \(summary)."
             case .partlyUndone(let left):
-                return "Kaster undid most of an interrupted change (\(summary)). These files had changed since and were left as they are: \(left.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))."
+                return "Wordbauer undid most of an interrupted change (\(summary)). These files had changed since and were left as they are: \(left.map { ($0 as NSString).lastPathComponent }.joined(separator: ", "))."
             }
         }
     }
@@ -182,7 +182,7 @@ struct VaultChanges {
             let url = URL(fileURLWithPath: path)
             let current = try files.read(url)
             guard current != to else { return }
-            guard current == from else { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "\((path as NSString).lastPathComponent) changed while Kaster was updating it."]) }
+            guard current == from else { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "\((path as NSString).lastPathComponent) changed while Wordbauer was updating it."]) }
             try files.write(to, to: url, creating: false)
             guard try files.read(url) == to else { throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "\((path as NSString).lastPathComponent) did not save correctly."]) }
         case .move(let from, let to):

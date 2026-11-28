@@ -44,7 +44,7 @@ enum CardLinkNavigation {
             if !path.isEmpty, (path as NSString).pathExtension.lowercased() != "md" {
                 // A PDF or image in the vault (dragged in from Finder) opens in its own app.
                 if let file = attachment(path, folder: folder, currentFile: currentFile) { return .external(file) }
-                return .failure("Only Markdown note links can be opened in Kaster.")
+                return .failure("Only Markdown note links can be opened in Wordbauer.")
             }
             return note(path + (pieces.count == 2 ? "#" + fragment : ""), folder: folder, currentFile: currentFile, relativeToCurrent: true)
         }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Index: Kaster's one way into the box from outside the numbered sequences.
+/// The Index: Wordbauer's one way into the box from outside the numbered sequences.
 /// Each subject you want to find again is an index card (`cardify_index: true`) whose links are
 /// the cards about it. The Index view lists the subjects A–Z and prints them as one stack; links
 /// print each card's number, so the paper Index finds cards in the physical box too.

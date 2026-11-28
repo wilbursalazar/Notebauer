@@ -287,7 +287,7 @@ final class GlobalHotKey {
 // MARK: Capture panel
 
 /// A small floating panel over whatever app is in front: a title and a thought, Return saves a
-/// Quick card, Esc closes. It never brings Kaster's main window forward.
+/// Quick card, Esc closes. It never brings Wordbauer's main window forward.
 final class CapturePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { close() }
@@ -374,7 +374,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
         if let defaultsObserver { NotificationCenter.default.removeObserver(defaultsObserver) }
     }
 
-    /// Closing the last window keeps Kaster running so the capture shortcut keeps working.
+    /// Closing the last window keeps Wordbauer running so the capture shortcut keeps working.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     private func applyHotKey() {
@@ -382,26 +382,26 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
         guard choice != registeredHotKey else { return }
         registeredHotKey = choice
         if hotKey?.register(choice) == false {
-            NSLog("Kaster: the capture shortcut \(choice.label) is used by another app")
+            NSLog("Wordbauer: the capture shortcut \(choice.label) is used by another app")
         }
         statusItem?.menu?.item(withTag: 1)?.title = "New Quick Card (\(choice.label))"
     }
 
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Kaster")
+        let image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Wordbauer")
         image?.isTemplate = true
         item.button?.image = image
-        item.button?.toolTip = "Kaster"
+        item.button?.toolTip = "Wordbauer"
         let menu = NSMenu()
         let capture = NSMenuItem(title: "New Quick Card (\(QuickCaptureHotKey.current.label))", action: #selector(captureFromMenu), keyEquivalent: "")
         capture.tag = 1; capture.target = self
         menu.addItem(capture)
-        let open = NSMenuItem(title: "Open Kaster", action: #selector(openKaster), keyEquivalent: "")
+        let open = NSMenuItem(title: "Open Wordbauer", action: #selector(openKaster), keyEquivalent: "")
         open.target = self
         menu.addItem(open)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit Kaster", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit Wordbauer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
         statusItem = item
     }
@@ -438,7 +438,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
         panel.center()
         if let frame = panel.screen?.visibleFrame { panel.setFrameOrigin(NSPoint(x: frame.midX - 220, y: frame.maxY - frame.height * 0.28)) }
         self.panel = panel
-        // A non-activating panel takes typing without bringing Kaster's window forward.
+        // A non-activating panel takes typing without bringing Wordbauer's window forward.
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -452,7 +452,7 @@ final class KasterAppDelegate: NSObject, NSApplicationDelegate {
             let outcome = snapshots.takeIfDue()
             DispatchQueue.main.async {
                 snapshotting = false
-                if case .failed(let message) = outcome { NSLog("Kaster snapshot failed: \(message)") }
+                if case .failed(let message) = outcome { NSLog("Wordbauer snapshot failed: \(message)") }
             }
         }
     }

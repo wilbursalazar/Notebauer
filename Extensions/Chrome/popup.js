@@ -4,7 +4,7 @@ const selection = document.getElementById('selection');
 const send = document.getElementById('send');
 
 // Runs in the page: the selected passage and what the page says about itself (citation tags,
-// Open Graph, JSON-LD), as Zotero reads it. Kaster fills in anything missing and saves a copy.
+// Open Graph, JSON-LD), as Zotero reads it. Wordbauer fills in anything missing and saves a copy.
 function readPage() {
   const meta = (...keys) => {
     for (const key of keys) {
@@ -46,7 +46,7 @@ async function prepareClip() {
     const link = 'cardifyresearch://clip?' + fields.map(([key, value]) => key + '=' + encodeURIComponent(value)).join('&');
     if (new TextEncoder().encode(link).length > 12000) throw new Error('This selection is too long to send. Select a shorter passage and try again.');
     const by = page.author ? ' by ' + page.author : '';
-    status.textContent = (page.text ? 'Selected passage from: ' : 'No text selected. Kaster will add the details and a copy of: ') + (page.title || tab.title || tab.url) + by;
+    status.textContent = (page.text ? 'Selected passage from: ' : 'No text selected. Wordbauer will add the details and a copy of: ') + (page.title || tab.title || tab.url) + by;
     selection.textContent = page.text || '';
     send.href = link;
     send.hidden = false;

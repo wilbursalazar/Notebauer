@@ -11,7 +11,7 @@ struct FolderChange: Equatable {
     let structural: Bool
 }
 
-/// Watches a folder for changes made outside Kaster (Finder, Obsidian, another device through
+/// Watches a folder for changes made outside Wordbauer (Finder, Obsidian, another device through
 /// iCloud) and reports them on the main thread. Stopping guarantees no report arrives afterwards.
 protocol FolderWatching: AnyObject {
     func stop()

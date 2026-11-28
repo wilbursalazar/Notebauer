@@ -340,7 +340,7 @@ final class LinkCompletionTextView: NSTextView {
         enclosingScrollView?.reflectScrolledClipView(clip)
     }
     var kasterScale: CGFloat = 1
-    /// How type is set: Kaster's card look, or Exposition's long-form rhythm.
+    /// How type is set: Wordbauer's card look, or Exposition's long-form rhythm.
     var typography = EditorTypography.card
     private var originalFrontmatterAttributes: [(NSRange, [NSAttributedString.Key: Any])] = []
 
@@ -1737,7 +1737,7 @@ private struct MarkdownTextView: NSViewRepresentable {
     }
 }
 
-// MARK: Kaster Live / Source styling
+// MARK: Wordbauer Live / Source styling
 // Styling only changes display attributes; the Markdown string, undo history,
 // selection and saved file are untouched. Hidden frontmatter keeps its own attributes.
 // In Live mode, Markdown symbols are hidden except on the line(s) holding the cursor,
@@ -1753,7 +1753,7 @@ extension LinkCompletionTextView {
     private static let defaultPurple = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         ? NSColor(red: 0.71, green: 0.56, blue: 0.94, alpha: 1) : NSColor(red: 0.42, green: 0.25, blue: 0.76, alpha: 1) }
     private static var themePalette: KasterPalette? { AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "") }
-    /// Markdown symbols, links, tags and footnotes: the custom accent, else the theme's, else Kaster purple.
+    /// Markdown symbols, links, tags and footnotes: the custom accent, else the theme's, else Wordbauer purple.
     private static var purple: NSColor { AppearancePreference.customAccentNSColor() ?? themePalette?.nsAccent ?? defaultPurple }
     /// ==Highlights==: a soft pastel by day, a muted amber by night.
     private static let highlight = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -1960,7 +1960,7 @@ extension LinkCompletionTextView {
             styleBaselineLength = ns.length; styleEditsValid = true
             return
         }
-        // Kaster's own markers (<!-- cardify:debate=aff -->) stay out of sight unless the cursor is on them.
+        // Wordbauer's own markers (<!-- cardify:debate=aff -->) stay out of sight unless the cursor is on them.
         each("^<!-- cardify:[^\\n]*?-->[ \\t]*\\n?") { marker($0.range, fontFrom: $0.range.location) }
         // Headings: the whole line, symbols included, uses the heading's size.
         let sizes = typography.headingSizes

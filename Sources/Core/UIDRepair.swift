@@ -1,7 +1,7 @@
 import Foundation
 
-/// Keeps permanent uids unique. A card copied outside Kaster (Finder, Obsidian) carries its
-/// original's uid, and Kaster would treat the two as one card. The oldest card keeps the uid;
+/// Keeps permanent uids unique. A card copied outside Wordbauer (Finder, Obsidian) carries its
+/// original's uid, and Wordbauer would treat the two as one card. The oldest card keeps the uid;
 /// every newer copy gets a fresh one.
 enum UIDRepair {
     struct Fix: Equatable {
@@ -44,7 +44,7 @@ enum UIDRepair {
     }
 
     /// "Canon copy", "Canon copy 2", "Copy of Canon", "Canon 2": the names Finder, Obsidian and
-    /// Kaster give duplicates.
+    /// Wordbauer give duplicates.
     static func looksLikeCopy(_ url: URL) -> Bool {
         let name = url.deletingPathExtension().lastPathComponent.lowercased()
         return name.hasPrefix("copy of ") || name.range(of: #"(^|[ _-])copy( [0-9]+)?$"#, options: .regularExpression) != nil

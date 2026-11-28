@@ -28,7 +28,7 @@ enum KasterMode: String, CaseIterable, Identifiable {
         case .research: return "Eco reading card: a quotation, your response, and its sources as footnotes"
         case .zettel: return "Luhmann card: one idea with a sequence ID like 21/3a"
         case .quick: return "Just a title — capture now, promote later"
-        case .bibliography: return "Older Kaster card type; sources now live in footnotes and the sidebar Bibliography"
+        case .bibliography: return "Older Wordbauer card type; sources now live in footnotes and the sidebar Bibliography"
         }
     }
     var usesID: Bool { self == .zettel }
@@ -605,7 +605,7 @@ enum KasterVault {
         var foldersToRemove: [URL]
     }
 
-    /// Classifies every Markdown card outside the Kaster folders:
+    /// Classifies every Markdown card outside the Wordbauer folders:
     /// cards with a Luhmann ID → Zettel/ID-Title.md; habit tables, to-do lists and debates →
     /// their artifact folders; everything else → Quick/Title.md. Titles come from headings.
     static func migrationPlan(root: URL, artifactFolders: [KasterArtifact: URL]) -> MigrationPlan {
@@ -681,7 +681,7 @@ enum KasterVault {
         for step in plan.steps { if let content = step.newContent { overrides[step.from.resolvingSymlinksInPath().standardizedFileURL.path] = content } }
         let moves = plan.steps.map { (from: $0.from, to: $0.to) }
         let folders = Array(Set(plan.steps.map { $0.to.deletingLastPathComponent().standardizedFileURL })).sorted { $0.path < $1.path }
-        return change("Organize \(plan.steps.count) card\(plan.steps.count == 1 ? "" : "s") into Kaster's folders",
+        return change("Organize \(plan.steps.count) card\(plan.steps.count == 1 ? "" : "s") into Wordbauer's folders",
                       writes: linkUpdates(root: root, moves: moves, overrides: overrides), moves: moves, folders: folders)
     }
 
@@ -718,7 +718,7 @@ struct LibraryIndex {
     let ids: Set<String>
     private let byMode: [KasterMode: [LibraryCard]]
     private let byUID: [String: Int]
-    /// Permanent uids that more than one card carries (a copy made outside Kaster), with those cards.
+    /// Permanent uids that more than one card carries (a copy made outside Wordbauer), with those cards.
     let duplicateUIDs: [String: [LibraryCard]]
     /// Research cards citing each Zotero item ("library/key").
     private let zoteroCiting: [String: [LibraryCard]]

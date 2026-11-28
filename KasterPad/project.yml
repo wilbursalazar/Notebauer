@@ -1,4 +1,4 @@
-# Kaster for iPad. Generate the Xcode project with:  xcodegen generate  (in this folder)
+# Wordbauer for iPad. Generate the Xcode project with:  xcodegen generate  (in this folder)
 # The Mac app is unaffected (it builds with scripts/build.sh).
 name: KasterPad
 options:
@@ -26,9 +26,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wilbursalazar.kaster.ipad
-        PRODUCT_NAME: Kaster
+        PRODUCT_NAME: Wordbauer
         TARGETED_DEVICE_FAMILY: "2"
-        INFOPLIST_KEY_CFBundleDisplayName: Kaster
+        INFOPLIST_KEY_CFBundleDisplayName: Wordbauer
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -41,7 +41,7 @@ targets:
         DEAD_CODE_STRIPPING: YES
     postBuildScripts:
       - name: Bundle Typst packages
-        # Kaster looks for packages at typst/packages inside the app (KasterTypesetter.packageDirectory).
+        # Wordbauer looks for packages at typst/packages inside the app (KasterTypesetter.packageDirectory).
         script: |
           DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/typst"
           mkdir -p "$DEST"

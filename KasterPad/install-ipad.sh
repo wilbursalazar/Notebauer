@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds Kaster for your iPad and installs it over the cable.
+# Builds Wordbauer for your iPad and installs it over the cable.
 # Needs (once): your Apple ID in Xcode ▸ Settings ▸ Accounts, and the iPad connected, trusted,
 # with Developer Mode on (iPad Settings ▸ Privacy & Security). With a free Apple ID the app
 # runs for 7 days; run this again to renew it.
@@ -16,6 +16,6 @@ cd "$ROOT/KasterPad" && xcodegen generate >/dev/null
 xcodebuild -project KasterPad.xcodeproj -scheme KasterPad -configuration Release \
   -destination "id=$IPAD" -derivedDataPath "$BUILD/xcode" \
   DEVELOPMENT_TEAM="$TEAM" -allowProvisioningUpdates -allowProvisioningDeviceRegistration build | grep -E "error:|BUILD" || true
-APP="$BUILD/xcode/Build/Products/Release-iphoneos/Kaster.app"
+APP="$BUILD/xcode/Build/Products/Release-iphoneos/Wordbauer.app"
 xcrun devicectl device install app --device "$IPAD" "$APP"
-echo "Installed Kaster on your iPad. If it won't open, trust your Apple ID on the iPad: Settings ▸ General ▸ VPN & Device Management."
+echo "Installed Wordbauer on your iPad. If it won't open, trust your Apple ID on the iPad: Settings ▸ General ▸ VPN & Device Management."

@@ -3,7 +3,7 @@ import UIKit
 
 /// What the iPad window knows and does: the library, the open card, and the card actions
 /// (new card, Continue/Branch, following links, renaming a card when its title changes). Every
-/// write goes through Kaster's journaled vault changes, as on the Mac.
+/// write goes through Wordbauer's journaled vault changes, as on the Mac.
 @MainActor
 final class PadWorkspace: ObservableObject {
     let library = LibraryStore()
@@ -307,7 +307,7 @@ final class PadWorkspace: ObservableObject {
         switch file.pathExtension.lowercased() {
         case "pdf": openVaultPDF(file)
         case "md", "markdown", "txt": open(file)
-        default: status = "Kaster can't open \(file.lastPathComponent) here."
+        default: status = "Wordbauer can't open \(file.lastPathComponent) here."
         }
     }
 

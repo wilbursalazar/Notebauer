@@ -6,7 +6,7 @@ import Foundation
 ///
 ///     - Atomicity: [[A card must stand on its own]], [[One idea per card]]
 ///
-/// Lines Kaster doesn't recognise are kept exactly as written.
+/// Lines Wordbauer doesn't recognise are kept exactly as written.
 enum KeywordRegister {
     static let filename = "Register.md"
     static let suggestedLinks = 3

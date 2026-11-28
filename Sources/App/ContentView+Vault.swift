@@ -83,7 +83,7 @@ extension ContentView {
         if fileURL != nil { relocateCurrentCard(to: mode, parentID: parentID); return }
         if mode == .zettel, let parentID, CardMetadata.parse(text).id == nil {
             guard let id = try? LuhmannIDs.branch(of: parentID, existing: knownIDs(for: nil)),
-                  let updated = NoteEditing.addID(id, to: text) else { relocationFailed("Kaster could not give this card an ID under \(parentID)."); return }
+                  let updated = NoteEditing.addID(id, to: text) else { relocationFailed("Wordbauer could not give this card an ID under \(parentID)."); return }
             text = updated
         }
         changeMode(mode)
@@ -103,7 +103,7 @@ extension ContentView {
             if mode == .zettel && id == nil {
                 let existing = try BranchIDs.existing(in: scanRoots(for: oldURL))
                 let assigned = try parentID.map { try LuhmannIDs.branch(of: $0, existing: existing) } ?? LuhmannIDs.nextTopLevel(existing: existing)
-                guard let updated = NoteEditing.addID(assigned, to: newText) else { relocationFailed("Kaster could not add an ID to this card's metadata."); return }
+                guard let updated = NoteEditing.addID(assigned, to: newText) else { relocationFailed("Wordbauer could not add an ID to this card's metadata."); return }
                 newText = updated; id = assigned
             }
             // Quick cards often have their title only in the filename; carry it into a heading.
@@ -162,7 +162,7 @@ extension ContentView {
     }
 
     func createCardFromLink(_ raw: String) {
-        guard let root = vaultRoot else { linkError("Choose a notes folder so Kaster knows where to create this card."); return }
+        guard let root = vaultRoot else { linkError("Choose a notes folder so Wordbauer knows where to create this card."); return }
         guard let card = CardNavigation.cardForMissingLink(raw, root: root) else { linkError("This link has no card name."); return }
         guard !card.exists else { _ = loadFile(card.url); return }
         guard flushExistingDraft() else { return }

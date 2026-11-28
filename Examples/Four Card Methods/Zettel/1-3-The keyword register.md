@@ -7,7 +7,7 @@ card_id: "1/3"
 
 The register lists a keyword and **one to three** entry cards, not every card on the topic. From an entry card, links and branches lead on.
 
-In Kaster each keyword is an index card in the **Index** (open it from the library); printed, every entry shows its card number, so the paper Index finds cards in the box.
+In Wordbauer each keyword is an index card in the **Index** (open it from the library); printed, every entry shows its card number, so the paper Index finds cards in the box.
 
 ```typst
 #diagram(spacing: (4.2em, 1.5em), node-stroke: 0.5pt, node-corner-radius: 2pt,

@@ -3,15 +3,15 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Kaster</string>
+	<string>Wordbauer</string>
 	<key>CFBundleExecutable</key>
-	<string>Kaster</string>
+	<string>Wordbauer</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.wilbursalazar.cardify.mac</string>
 	<key>CFBundleName</key>
-	<string>Kaster</string>
+	<string>Wordbauer</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -20,7 +20,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>Kaster Research Clip</string>
+			<string>Wordbauer Research Clip</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>cardifyresearch</string>
