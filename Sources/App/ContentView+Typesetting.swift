@@ -193,7 +193,8 @@ extension ContentView {
 
     /// The PDF that prints or exports: typeset for cards, the artifact's own renderer otherwise.
     /// If typesetting fails, offer the basic renderer so printing is never blocked.
-    func outputPDF() -> Data? {
+    /// `forPrinting`: a printed card carries the Card Scanner's code when that add-on is on.
+    func outputPDF(forPrinting: Bool = false) -> Data? {
         guard let source = isExposition ? manuscript.text : typesetSource else { return activePDF }
         let document = isExposition || (previewStyle == PreviewStyle.document.rawValue && (cardMode == "markdown" || activeLinkedTab != nil))
         let paper = NSPrintInfo.shared.paperSize
@@ -203,7 +204,10 @@ extension ContentView {
             document ? CardDocument(text: source, portrait: true, fontSize: 11, documentPaper: paperSize).pdf() : activePDF
         }
         guard NotebauerTypesetter.isAvailable(engine) else { return basicPDF() }
-        let card = NotebauerTypesetter.prepare(source, cardURL: isExposition ? manuscript.file : activeLinkedTab?.url ?? fileURL, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles)
+        var card = NotebauerTypesetter.prepare(source, cardURL: isExposition ? manuscript.file : activeLinkedTab?.url ?? fileURL, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles)
+        if forPrinting, !document, CardScanCode.printsCodes {
+            card.scanCode = CardScanCode.payload(forCard: source).flatMap(CardScanCode.matrix(for:))
+        }
         switch NotebauerTypesetter.render([card], layout: layout, engine: engine, color: PrintColor.stored(printMode)) {
         case .success(let data): return data
         case .failure(let failure):

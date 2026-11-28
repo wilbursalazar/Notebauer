@@ -72,7 +72,9 @@ extension ContentView {
         var unreadable: [String] = []
         for url in urls {
             if let content = try? String(contentsOf: url, encoding: .utf8) {
-                cards.append(NotebauerTypesetter.prepare(content, cardURL: url, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles))
+                var card = NotebauerTypesetter.prepare(content, cardURL: url, links: false, linkNumbers: library.index.linkNumbers, linkTitles: library.index.linkTitles)
+                if CardScanCode.printsCodes { card.scanCode = CardScanCode.payload(forCard: content).flatMap(CardScanCode.matrix(for:)) }
+                cards.append(card)
             } else { unreadable.append(url.lastPathComponent) }
         }
         guard !cards.isEmpty else { status = "Could not read those cards."; return nil }
@@ -157,7 +159,7 @@ extension ContentView {
         }
     }
     func printCards() {
-        guard let data = outputPDF() else { status = cardMode == "habits" ? "Shorten the heading to print." : "Could not prepare cards."; return }
+        guard let data = outputPDF(forPrinting: true) else { status = cardMode == "habits" ? "Shorten the heading to print." : "Could not prepare cards."; return }
         if runPrint(data) { status = "Sent \(isExposition ? manuscript.title : currentCardTitle) to the printer." }
     }
 

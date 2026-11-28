@@ -216,8 +216,11 @@ struct AddonsLibraryTab: View {
             Text("Add-ons are features made by notebauer that stay out of the way until you switch them on. Shared decks and themes come from anyone.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List {
+                Section("Included with notebauer") {
+                    CardScannerSetting()
+                }
                 Section("Official add-ons") {
-                    if let addons = library.catalog?.addons {
+                    if let addons = library.catalog?.addons.filter({ addon in !NotebauerAddons.included.contains { $0.id == addon.id } }) {
                         if addons.isEmpty { Text("No add-ons yet.").foregroundStyle(.secondary) }
                         ForEach(addons) { addon in
                             HStack(alignment: .top) {
@@ -325,5 +328,34 @@ struct AddonsLibraryTab: View {
         alert.messageText = title
         alert.informativeText = detail
         alert.runModal()
+    }
+}
+
+/// Settings ▸ Add-ons ▸ Card Scanner: the switch, and whether printed cards carry a scan code.
+struct CardScannerSetting: View {
+    @AppStorage(NotebauerAddons.cardScanner.key) private var enabled = false
+    @AppStorage(CardScanCode.printKey) private var printCodes = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: $enabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(NotebauerAddons.cardScanner.name).fontWeight(.medium)
+                    Text(NotebauerAddons.cardScanner.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            if enabled {
+                Toggle("Print a small scan code on cards", isOn: $printCodes)
+                    .help("A faint 7 mm square in the bottom-right corner lets a photo find its card exactly, even after renaming")
+                    .padding(.leading, 2)
+                HStack {
+                    Text("File ▸ Scan Cards with iPhone…").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Scan Cards Now") { CardScannerWindow.show() }
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }

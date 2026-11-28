@@ -41,6 +41,8 @@ extension FocusedValues {
 struct NotebauerMenuCommands: Commands {
     @FocusedValue(\.notebauerActions) private var actions
     @AppStorage("kasterEditorMode") private var editorMode = NotebauerEditorMode.live.rawValue
+    @AppStorage(NotebauerAddons.cardScanner.key) private var cardScanner = false
+    @ObservedObject private var scanner = CardScannerModel.shared
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -51,6 +53,11 @@ struct NotebauerMenuCommands: Commands {
             Button("Search All Cards…") { NotificationCenter.default.post(name: .notebauerSearchCards, object: nil) }
                 .keyboardShortcut("f", modifiers: [.command, .option])
             Button("Open Markdown File…") { actions?.open?() }.keyboardShortcut("o", modifiers: [.command, .shift]).disabled(actions?.open == nil)
+            if cardScanner {
+                Divider()
+                Button("Scan Cards with iPhone…") { CardScannerWindow.show() }
+                Button("Undo Last Scan") { scanner.undoLastScan() }.disabled(scanner.lastSave.isEmpty)
+            }
         }
         CommandGroup(after: .saveItem) {
             Button("Save As…") { actions?.saveAs?() }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(actions?.saveAs == nil)

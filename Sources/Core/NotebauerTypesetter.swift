@@ -81,6 +81,8 @@ struct TypesetCard: Equatable {
     /// Settings → Cards → Theme corner: print the theme top-right, sharing the corner with the number.
     var themeRight: Bool = false
     var typst: String? = nil  // Typst markup laid out by Notebauer (habit trackers) instead of Markdown
+    /// Card Scanner: the code printed faintly in the bottom-right corner, as rows of "1"/"0".
+    var scanCode: [String]? = nil
     /// The card holds ```typst blocks (drawings, plots, diagrams), so the graphics packages load.
     var graphics: Bool {
         // A drawing already rendered to SVG (live preview) is just an image: no drawing packages needed.
@@ -447,13 +449,19 @@ enum NotebauerTypesetter {
     #let kstyle(i) = (stroke: (paint: kgrays.at(calc.rem(i, 4)), dash: kdashes.at(calc.rem(i, 4)), thickness: 0.8pt), fill: kgrays.at(calc.rem(i, 4)).lighten(70%))
     #let plot(..args) = base.plot(plot-style: kstyle, mark-style: kstyle, ..args)
     """
+    /// The printed scan code's width and height: 7 mm.
+    static let scanCodeSize = 19.8
     static func typstSource(cardCount: Int, layout: TypesetLayout, color: PrintColor = .black, flow: TextFlow = .stored, graphics: Bool = false) -> String {
         let page: String
         let size: Double
         var background = "none"
+        // The scan code sits in the bottom-right margin, its outer edge at least 12 pt from the
+        // paper's edge (where printers can print), overlapping the text area only on narrow margins.
+        var scanOffset = 0.0
         switch layout {
         case .card(let portrait, let fontSize, let dotGrid):
             let margin = CardMargin.stored.points
+            scanOffset = max(0, min(margin - 12, scanCodeSize))
             page = (portrait ? "width: 3in, height: 5in" : "width: 5in, height: 3in") + ", margin: \(margin)pt"
             size = fontSize
             if dotGrid {
@@ -516,6 +524,17 @@ enum NotebauerTypesetter {
             if id != none { place(top + right, dy: -14pt, text(size: 6.5pt, fill: cmyk(0%, 0%, 0%, 85%), id)) }
             if theme != none { place(top + left, dy: -14.5pt, text(size: 7pt, weight: "bold", tracking: 0.06em, fill: ink, upper(theme))) }
           }
+          let scan = meta.at("scan", default: none)
+          if scan != none {
+            let unit = \(scanCodeSize)pt / scan.len()
+            place(bottom + right, dx: \(scanOffset)pt, dy: \(scanOffset)pt, box(width: \(scanCodeSize)pt, height: \(scanCodeSize)pt, {
+              for (y, row) in scan.enumerate() {
+                for (x, cell) in row.clusters().enumerate() {
+                  if cell == "1" { place(dx: x * unit, dy: y * unit, rect(width: unit + 0.05pt, height: unit + 0.05pt, fill: cmyk(0%, 0%, 0%, 62%), stroke: none)) }
+                }
+              }
+            }))
+          }
           if meta.at("typst", default: false) {
             eval(read("card-" + str(index) + ".typ"), mode: "markup", scope: (ink: ink, kcheck: kcheck))
           } else { cmarker.render(
@@ -547,7 +566,8 @@ enum NotebauerTypesetter {
                 if let typst = card.typst { try typst.write(to: job.appendingPathComponent("card-\(index).typ"), atomically: true, encoding: .utf8) }
             }
             let ids = try JSONSerialization.data(withJSONObject: cards.map { card -> [String: Any] in
-                ["id": card.id.map { $0 as Any } ?? NSNull(), "theme": card.theme.map { $0 as Any } ?? NSNull(), "themeRight": card.themeRight, "typst": card.typst != nil]
+                ["id": card.id.map { $0 as Any } ?? NSNull(), "theme": card.theme.map { $0 as Any } ?? NSNull(), "themeRight": card.themeRight, "typst": card.typst != nil,
+                 "scan": card.scanCode.map { $0 as Any } ?? NSNull()]
             })
             try ids.write(to: job.appendingPathComponent("ids.json"))
             let graphics = cards.contains { $0.graphics }
