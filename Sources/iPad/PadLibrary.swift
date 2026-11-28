@@ -390,6 +390,9 @@ struct PadCardList: View {
         } label: { Label("Add to Stack", systemImage: "square.stack.3d.up") }
         Divider()
         Button { workspace.printCards(cards, label: "") } label: { Label(cards.count == 1 ? "Print" : "Print \(cards.count) Cards", systemImage: "printer") }
+        if cards.count == 1, let card = cards.first, card.cardID.map(LuhmannIDs.isLuhmann) == true {
+            Button { workspace.printBranch(of: card) } label: { Label("Print Branch", systemImage: "arrow.triangle.branch") }
+        }
         if cards.count == 1, let card = cards.first {
             ShareLink(item: card.url) { Label("Share…", systemImage: "square.and.arrow.up") }
         }
@@ -430,6 +433,9 @@ struct PadCardList: View {
                 Picker("Sort", selection: $storedSort) { ForEach(PadSort.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) } }
                 Divider()
                 Button { workspace.printCards(cards, label: "from \(title)") } label: { Label("Print Every Card Here", systemImage: "printer") }.disabled(cards.isEmpty)
+                Button { workspace.printCards(workspace.unprintedCards, label: "changed since your last print") } label: {
+                    Label("Print What's New Since Last Print (\(workspace.unprintedCards.count))", systemImage: "printer.dotmatrix")
+                }.disabled(workspace.unprintedCards.isEmpty)
             } label: { Image(systemName: "arrow.up.arrow.down") }.help("Sort and print")
             Button(editing ? "Done" : "Select") { withAnimation { editMode = editing ? .inactive : .active } }
             Menu {

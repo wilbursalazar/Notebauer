@@ -15,8 +15,12 @@ struct CardDetailView: View {
     @AppStorage("kasterPadShowPreview") private var showMainPreview = true
     @State private var showBesidePreview = false
     @State private var completion: [String] = []
+    @State private var completionIndex = 0
     @State private var chosenLink: PadLinkInsert?
     @State private var exporting: PDFExport?
+    @State private var handle = PadEditorHandle()
+    @State private var diagram: PadDiagramRequest?
+    @AppStorage("kasterEditorMode") private var editorMode = "live"
 
     private var showPreview: Bool { beside ? showBesidePreview : showMainPreview }
     private func togglePreview() { if beside { showBesidePreview.toggle() } else { showMainPreview.toggle() } }
@@ -26,9 +30,9 @@ struct CardDetailView: View {
             let wide = geometry.size.width > 760
             Group {
                 if wide && showPreview {
-                    HStack(spacing: 0) { editor; Divider(); preview.frame(width: geometry.size.width * 0.42) }
+                    HStack(spacing: 0) { editor; Divider(); inspector.frame(width: geometry.size.width * 0.42) }
                 } else if showPreview {
-                    VStack(spacing: 0) { editor; Divider(); preview.frame(height: geometry.size.height * 0.36) }
+                    VStack(spacing: 0) { editor; Divider(); inspector.frame(height: geometry.size.height * 0.38) }
                 } else {
                     editor
                 }
@@ -49,6 +53,25 @@ struct CardDetailView: View {
             }
         }
         .sheet(item: $exporting) { export in ShareSheet(items: [export.url]) }
+        .sheet(item: $diagram) { request in
+            PadDiagramSheet(diagram: request.diagram, replacing: request.range) { markdown, range in
+                handle.insert(markdown, replacing: range)
+            }
+        }
+    }
+
+    private var inspector: some View {
+        PadInspector(session: session, workspace: workspace, library: workspace.library)
+    }
+
+    /// Insert a diagram, or edit the one the cursor is in.
+    private func openDiagram() {
+        let location = handle.selection.location
+        if let (existing, range) = CardDiagram.at(location, in: session.text) {
+            diagram = PadDiagramRequest(diagram: existing, range: range)
+        } else {
+            diagram = PadDiagramRequest(diagram: CardDiagram(.flowchart), range: nil)
+        }
     }
 
     private var besideHeader: some View {
@@ -82,29 +105,56 @@ struct CardDetailView: View {
                 .help(showPreview ? "Hide Preview" : "Show Preview").keyboardShortcut("p", modifiers: [.command, .option])
             Menu {
                 Button { printCard() } label: { Label("Print Card", systemImage: "printer") }
+                if session.cardID.map(LuhmannIDs.isLuhmann) == true, let path = session.path, let card = workspace.library.index.card(path: path) {
+                    Button { workspace.printBranch(of: card) } label: { Label("Print Branch", systemImage: "arrow.triangle.branch") }
+                }
+                Button { workspace.printCards(workspace.unprintedCards, label: "changed since your last print") } label: {
+                    Label("Print What's New (\(workspace.unprintedCards.count))", systemImage: "printer.dotmatrix")
+                }
+                Divider()
                 Button { exportPDF() } label: { Label("Save PDF…", systemImage: "doc.richtext") }
             } label: { Image(systemName: "printer") }
                 .disabled(session.pdf == nil)
+            Menu {
+                Picker("Editor", selection: $editorMode) {
+                    Label("Live", systemImage: "eye").tag("live")
+                    Label("Source", systemImage: "chevron.left.forwardslash.chevron.right").tag("source")
+                }
+                Button { openDiagram() } label: { Label("Insert or Edit Diagram…", systemImage: "point.3.connected.trianglepath.dotted") }
+                Divider()
+                Button { workspace.besidePath = nil; workspace.openPath = nil } label: { Label("Close Card", systemImage: "xmark") }
+            } label: { Image(systemName: "ellipsis.circle") }
         }
     }
 
     private var editor: some View {
-        PadMarkdownEditor(text: $session.text, scale: 1.13, palette: PadTheme(stored: appearance).editor, linkTitles: workspace.linkTitles,
+        PadMarkdownEditor(text: $session.text, scale: 1.13, palette: PadTheme(stored: appearance).editor,
+                          source: editorMode == "source", linkTitles: workspace.linkTitles,
                           onFollowLink: { target in session.save(rename: false); workspace.follow(target, from: session.url) },
                           onOpenLink: { address in session.save(rename: false); workspace.openLink(address, from: session.url) },
-                          completion: $completion, insertLink: chosenLink)
+                          completion: $completion, completionIndex: $completionIndex, insertLink: chosenLink,
+                          extraTools: [PadEditorTool(symbol: "point.3.connected.trianglepath.dotted", title: "Diagram", action: openDiagram)],
+                          handle: handle)
             .id(session.id)
             .background(PadTheme(stored: appearance).backdrop.ignoresSafeArea())
             .background {
-                if !beside { Button("") { printCard() }.keyboardShortcut("p", modifiers: .command).hidden() }
+                if !beside {
+                    Button("") { printCard() }.keyboardShortcut("p", modifiers: .command).hidden()
+                    Button("") { workspace.navigateTree(.parent) }.keyboardShortcut(.upArrow, modifiers: .control).hidden()
+                    Button("") { workspace.navigateTree(.child) }.keyboardShortcut(.downArrow, modifiers: .control).hidden()
+                    Button("") { workspace.navigateTree(.previous) }.keyboardShortcut(.leftArrow, modifiers: .control).hidden()
+                    Button("") { workspace.navigateTree(.next) }.keyboardShortcut(.rightArrow, modifiers: .control).hidden()
+                    Button("") { exportPDF() }.keyboardShortcut("e", modifiers: [.command, .shift]).hidden()
+                }
             }
             .overlay(alignment: .top) {
                 if !completion.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(completion, id: \.self) { title in
+                        ForEach(Array(completion.enumerated()), id: \.element) { index, title in
                             Button { chosenLink = PadLinkInsert(title: title) } label: {
                                 Label(title, systemImage: "link").frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.vertical, 8).padding(.horizontal, 12).contentShape(Rectangle())
+                                    .background(index == completionIndex ? Color.accentColor.opacity(0.18) : .clear)
                             }.buttonStyle(.plain)
                             Divider()
                         }
@@ -113,15 +163,6 @@ struct CardDetailView: View {
                     .frame(maxWidth: 380).padding(.top, 8).shadow(radius: 8, y: 2)
                 }
             }
-    }
-
-    private var preview: some View {
-        ZStack {
-            Color(uiColor: .secondarySystemBackground)
-            if let pdf = session.pdf { CardPagesPreview(data: pdf) }
-            else if !session.previewError.isEmpty { Text(session.previewError).font(.footnote).foregroundStyle(.secondary).padding() }
-            else { ProgressView() }
-        }
     }
 
     // MARK: Printing and PDF
@@ -141,6 +182,12 @@ struct CardDetailView: View {
         guard (try? pdf.write(to: file, options: .atomic)) != nil else { return }
         exporting = PDFExport(url: file)
     }
+}
+
+struct PadDiagramRequest: Identifiable {
+    let id = UUID()
+    let diagram: CardDiagram
+    let range: NSRange?
 }
 
 struct PDFExport: Identifiable { let url: URL; var id: URL { url } }

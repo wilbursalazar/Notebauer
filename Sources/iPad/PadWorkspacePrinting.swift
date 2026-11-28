@@ -37,6 +37,12 @@ extension PadWorkspace {
         }
     }
 
+    /// A numbered card and every card filed behind it, in order.
+    func printBranch(of card: LibraryCard) {
+        let branch = KasterSequence.branch(of: card, in: library.index.zettels)
+        printCards(branch.isEmpty ? [card] : branch, label: "in branch \(card.cardID ?? card.title)")
+    }
+
     private func runPrintJobs(_ jobs: [(Data, Bool)], title: String) {
         guard let (pdf, portrait) = jobs.first else { return }
         CardPrinter.print(pdf, title: title, portrait: portrait) { [weak self] done in
