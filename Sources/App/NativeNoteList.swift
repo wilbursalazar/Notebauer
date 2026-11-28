@@ -17,10 +17,8 @@ struct NoteRow {
     var color: CardLabel? = nil
 }
 
-/// Six unnamed colour labels a card can carry (saved as `color:` in its metadata, never printed).
-enum CardLabel: String, CaseIterable, Identifiable {
-    case red, orange, yellow, green, blue, purple
-    var id: String { rawValue }
+/// The colour labels on screen (CardLabel itself is in Core).
+extension CardLabel {
     var ns: NSColor {
         switch self {
         case .red: return .systemRed
@@ -32,7 +30,6 @@ enum CardLabel: String, CaseIterable, Identifiable {
         }
     }
     var color: Color { Color(nsColor: ns) }
-    static func of(_ text: String) -> CardLabel? { KasterFrontmatter.value("color", in: text).flatMap { CardLabel(rawValue: $0.lowercased()) } }
 }
 
 /// Highlights in the lists use your accent colour (your own, else the theme's, else the Mac's).
@@ -482,27 +479,3 @@ final class NoteRowCell: NSTableCellView {
 }
 
 /// A card's first words for the list, without Markdown symbols.
-enum NotePreview {
-    static func text(_ content: String) -> String {
-        var body = content
-        if let front = KasterFrontmatter.range(in: body) { body = (body as NSString).substring(from: NSMaxRange(front)) }
-        // Skip the title line and empty lines; take enough for two lines.
-        var lines: [Substring] = []
-        var skippedTitle = false
-        for line in body.split(separator: "\n", omittingEmptySubsequences: true) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
-            if !skippedTitle && trimmed.hasPrefix("# ") { skippedTitle = true; continue }
-            if trimmed.hasPrefix("[^") && trimmed.contains("]:") { continue }
-            lines.append(line)
-            if lines.count >= 4 { break }
-        }
-        let joined = lines.joined(separator: " ")
-        let plain = joined.replacingOccurrences(of: "\\[\\^[^\\]]+\\]|[*_>`=~]|^#+ |\\[\\[|\\]\\]|<!--[^>]*-->", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "\\[([^\\]]*)\\]\\([^)]*\\)", with: "$1", options: .regularExpression)
-            .replacingOccurrences(of: "#{1,6} ", with: "", options: .regularExpression)
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
-        return String(plain.prefix(220))
-    }
-}

@@ -7,34 +7,19 @@ import UIKit
 /// through iCloud) is never overwritten: the save stops and says so instead. When the title
 /// changes, the file is renamed to match and links to it follow.
 struct CardDetailView: View {
-    @State var url: URL
-    let root: URL
+    @ObservedObject var session: PadCardSession
     @ObservedObject var workspace: PadWorkspace
     /// The card opened beside the main one: no preview by default, and a close button.
     var beside = false
     @AppStorage("cardifyAppearance") private var appearance = "system"
-    @State private var text = ""
-    @State private var baseline = Data()
-    @State private var loaded = false
-    @State private var pdf: Data?
-    @State private var previewError = ""
-    @State private var showPreview = true
-    @State private var saveTask: Task<Void, Never>?
-    @State private var renderTask: Task<Void, Never>?
+    @AppStorage("kasterPadShowPreview") private var showMainPreview = true
+    @State private var showBesidePreview = false
     @State private var completion: [String] = []
     @State private var chosenLink: PadLinkInsert?
     @State private var exporting: PDFExport?
-    @AppStorage("fontSize") private var fontSize = 9.0
-    @AppStorage("portrait") private var portrait = false
-    @AppStorage("dotGrid") private var dotGrid = false
 
-    init(url: URL, root: URL, workspace: PadWorkspace, beside: Bool = false) {
-        _url = State(initialValue: url)
-        self.root = root
-        self.workspace = workspace
-        self.beside = beside
-        _showPreview = State(initialValue: !beside)
-    }
+    private var showPreview: Bool { beside ? showBesidePreview : showMainPreview }
+    private func togglePreview() { if beside { showBesidePreview.toggle() } else { showMainPreview.toggle() } }
 
     var body: some View {
         GeometryReader { geometry in
@@ -51,34 +36,33 @@ struct CardDetailView: View {
         }
         // The main card uses the window's bar; a card beside it has its own slim header, so each
         // card's buttons sit with that card.
-        .modifier(MainCardChrome(active: !beside, title: KasterVault.displayTitle(for: url, text: text)) { toolbar })
+        .modifier(MainCardChrome(active: !beside, title: session.title) { toolbar })
         .safeAreaInset(edge: .top) { if beside { besideHeader } }
         .safeAreaInset(edge: .bottom) {
-            if !workspace.status.isEmpty {
-                Text(workspace.status).font(.footnote).foregroundStyle(.secondary).padding(6)
-                    .task(id: workspace.status) { try? await Task.sleep(for: .seconds(5)); workspace.status = "" }
+            if session.conflict {
+                HStack {
+                    Label("This card changed elsewhere, so your latest typing isn't saved.", systemImage: "exclamationmark.triangle")
+                    Spacer()
+                    Button("Reload") { session.discardAndReload() }.buttonStyle(.bordered)
+                }
+                .font(.footnote).padding(10).background(.bar)
             }
         }
-        .task { load() }
-        .onChange(of: text) { _, _ in
-            guard loaded else { return }
-            scheduleSave(); scheduleRender()
-        }
-        .onDisappear { saveTask?.cancel(); saveNow(rename: false) }
         .sheet(item: $exporting) { export in ShareSheet(items: [export.url]) }
     }
 
     private var besideHeader: some View {
         HStack(spacing: 14) {
-            Text(KasterVault.displayTitle(for: url, text: text)).font(.headline).lineLimit(1)
+            Text(session.title).font(.headline).lineLimit(1)
             Spacer()
-            Button { showPreview.toggle() } label: { Image(systemName: showPreview ? "rectangle.bottomhalf.inset.filled" : "rectangle") }
+            Button(action: togglePreview) { Image(systemName: showPreview ? "rectangle.bottomhalf.inset.filled" : "rectangle") }
                 .help(showPreview ? "Hide Preview" : "Show Preview")
             Menu {
+                Button { workspace.openPath = session.path } label: { Label("Open as Main Card", systemImage: "arrow.left.square") }
                 Button { printCard() } label: { Label("Print Card", systemImage: "printer") }
                 Button { exportPDF() } label: { Label("Save PDF…", systemImage: "doc.richtext") }
-            } label: { Image(systemName: "printer") }.disabled(pdf == nil)
-            Button { saveNow(rename: false); workspace.besidePath = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+            } label: { Image(systemName: "ellipsis.circle") }
+            Button { session.save(rename: false); workspace.besidePath = nil } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                 .help("Close This Card")
         }
         .font(.body).padding(.horizontal, 16).padding(.vertical, 10)
@@ -88,30 +72,31 @@ struct CardDetailView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            if CardMetadata.parse(text).id != nil {
-                Button { saveNow(rename: true); workspace.newZettel(from: text, branch: false) } label: { Image(systemName: "arrow.down.to.line") }
+            if session.cardID != nil {
+                Button { session.save(rename: true); workspace.newZettel(from: session.text, branch: false) } label: { Image(systemName: "arrow.down.to.line") }
                     .help("Continue: the next card at this level (⌘⌥↓)").keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                Button { saveNow(rename: true); workspace.newZettel(from: text, branch: true) } label: { Image(systemName: "arrow.turn.down.right") }
+                Button { session.save(rename: true); workspace.newZettel(from: session.text, branch: true) } label: { Image(systemName: "arrow.turn.down.right") }
                     .help("Branch: a card one level deeper (⌘⌥→)").keyboardShortcut(.rightArrow, modifiers: [.command, .option])
             }
-            Button { showPreview.toggle() } label: { Image(systemName: showPreview ? "rectangle.righthalf.inset.filled" : "rectangle") }
+            Button(action: togglePreview) { Image(systemName: showPreview ? "rectangle.righthalf.inset.filled" : "rectangle") }
                 .help(showPreview ? "Hide Preview" : "Show Preview").keyboardShortcut("p", modifiers: [.command, .option])
             Menu {
                 Button { printCard() } label: { Label("Print Card", systemImage: "printer") }
                 Button { exportPDF() } label: { Label("Save PDF…", systemImage: "doc.richtext") }
             } label: { Image(systemName: "printer") }
-                .disabled(pdf == nil)
+                .disabled(session.pdf == nil)
         }
     }
 
     private var editor: some View {
-        PadMarkdownEditor(text: $text, scale: 1.13, palette: PadTheme(stored: appearance).editor, linkTitles: workspace.linkTitles,
-                          onFollowLink: { target in saveNow(rename: false); workspace.follow(target, from: url) },
-                          onOpenLink: { address in saveNow(rename: false); workspace.openLink(address, from: url) },
+        PadMarkdownEditor(text: $session.text, scale: 1.13, palette: PadTheme(stored: appearance).editor, linkTitles: workspace.linkTitles,
+                          onFollowLink: { target in session.save(rename: false); workspace.follow(target, from: session.url) },
+                          onOpenLink: { address in session.save(rename: false); workspace.openLink(address, from: session.url) },
                           completion: $completion, insertLink: chosenLink)
+            .id(session.id)
             .background(PadTheme(stored: appearance).backdrop.ignoresSafeArea())
             .background {
-                Button("") { printCard() }.keyboardShortcut("p", modifiers: .command).hidden()
+                if !beside { Button("") { printCard() }.keyboardShortcut("p", modifiers: .command).hidden() }
             }
             .overlay(alignment: .top) {
                 if !completion.isEmpty {
@@ -133,80 +118,25 @@ struct CardDetailView: View {
     private var preview: some View {
         ZStack {
             Color(uiColor: .secondarySystemBackground)
-            if let pdf { PDFPreview(data: pdf) }
-            else if !previewError.isEmpty { Text(previewError).font(.footnote).foregroundStyle(.secondary).padding() }
+            if let pdf = session.pdf { CardPagesPreview(data: pdf) }
+            else if !session.previewError.isEmpty { Text(session.previewError).font(.footnote).foregroundStyle(.secondary).padding() }
             else { ProgressView() }
         }
     }
 
-    // MARK: Loading and saving
-
-    private func load() {
-        do {
-            let data = try CardFiles.diskContents(at: url) ?? Data()
-            text = try CardFiles.decodeMarkdown(data)
-            baseline = data
-            loaded = true
-            render()
-        } catch { workspace.status = "Couldn't open this card: \(error.localizedDescription)" }
-    }
-
-    private func scheduleSave() {
-        saveTask?.cancel()
-        saveTask = Task { try? await Task.sleep(for: .milliseconds(900)); if !Task.isCancelled { saveNow(rename: true) } }
-    }
-
-    private func saveNow(rename: Bool) {
-        guard loaded else { return }
-        let next = Data(text.utf8)
-        if next != baseline {
-            let change = VaultChange(summary: "Edit “\(url.deletingPathExtension().lastPathComponent)”",
-                                     steps: [.update(url.path, from: baseline, to: next)])
-            do {
-                try workspace.changes.apply(change)
-                baseline = next
-                workspace.library.refresh(files: [url], folder: root.path)
-            } catch {
-                workspace.status = "Not saved: this card changed elsewhere (perhaps on your Mac). Reopen it to see the latest."
-                return
-            }
-        }
-        if rename, let moved = workspace.renameToTitle(url, text: text) {
-            url = moved
-            workspace.openPath = KasterVault.relativePath(of: moved, in: root).map { ($0 as NSString).deletingPathExtension }
-        }
-    }
-
-    // MARK: Preview, printing and PDF
-
-    private func scheduleRender() {
-        renderTask?.cancel()
-        renderTask = Task { try? await Task.sleep(for: .milliseconds(300)); if !Task.isCancelled { render() } }
-    }
-
-    private func render() {
-        let source = text, cardURL = url
-        let layout = TypesetLayout.card(portrait: portrait, fontSize: fontSize, dotGrid: dotGrid)
-        Task.detached(priority: .userInitiated) {
-            let card = KasterTypesetter.prepare(source, cardURL: cardURL, links: false)
-            let result = KasterTypesetter.render([card], layout: layout, engine: .typst)
-            await MainActor.run {
-                switch result {
-                case .success(let data): pdf = data; previewError = ""
-                case .failure(let error): previewError = error.localizedDescription
-                }
-            }
-        }
-    }
+    // MARK: Printing and PDF
 
     private func printCard() {
-        guard let pdf else { return }
-        CardPrinter.print(pdf, title: KasterVault.displayTitle(for: url, text: text), portrait: portrait)
+        session.save(rename: false)
+        guard let pdf = session.pdf else { return }
+        CardPrinter.print(pdf, title: session.title, portrait: session.portrait) { done in
+            if done { workspace.lastPrint = Date() }
+        }
     }
 
     private func exportPDF() {
-        guard let pdf else { return }
-        let name = KasterVault.cleanTitle(KasterVault.displayTitle(for: url, text: text))
+        guard let pdf = session.pdf else { return }
+        let name = KasterVault.cleanTitle(session.title)
         let file = FileManager.default.temporaryDirectory.appendingPathComponent((name.isEmpty ? "Card" : name) + ".pdf")
         guard (try? pdf.write(to: file, options: .atomic)) != nil else { return }
         exporting = PDFExport(url: file)
@@ -240,7 +170,7 @@ enum CardPrinter {
     }
     private static var delegate: Delegate?
 
-    static func print(_ pdf: Data, title: String, portrait: Bool) {
+    static func print(_ pdf: Data, title: String, portrait: Bool, done: @escaping (Bool) -> Void = { _ in }) {
         let controller = UIPrintInteractionController.shared
         let info = UIPrintInfo.printInfo()
         info.outputType = .grayscale
@@ -251,7 +181,7 @@ enum CardPrinter {
         delegate = Delegate(size: portrait ? CGSize(width: 216, height: 360) : CGSize(width: 360, height: 216))
         controller.delegate = delegate
         controller.printingItem = pdf
-        controller.present(animated: true)
+        controller.present(animated: true) { _, completed, _ in done(completed) }
     }
 }
 
@@ -262,17 +192,58 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// A PDF on screen (PDFKit), fitted to the space.
-struct PDFPreview: UIViewRepresentable {
+/// The typeset card on screen, drawn as pictures of its pages. (A PDFView here would take the
+/// keyboard away from the editor each time the preview refreshes while you type.) The last
+/// pages stay up until the new ones are drawn, so the preview never flickers.
+struct CardPagesPreview: View {
     let data: Data
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.autoScales = true
-        view.displayMode = .singlePageContinuous
-        view.backgroundColor = .clear
-        return view
+    @State private var pages: [UIImage] = []
+    @State private var drawn: Data?
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 14) {
+                    ForEach(pages.indices, id: \.self) { i in
+                        Image(uiImage: pages[i]).resizable().aspectRatio(contentMode: .fit)
+                            .background(Color.white)
+                            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+                            .accessibilityLabel("Card page \(i + 1)")
+                    }
+                }
+                .padding(16)
+                .frame(minHeight: geometry.size.height)
+            }
+            .task(id: "\(data.hashValue)|\(Int(geometry.size.width))") {
+                let width = max(geometry.size.width - 32, 100)
+                let scale = displayScale
+                let source = data
+                let images = await Task.detached(priority: .userInitiated) { CardPagesPreview.draw(source, width: width, scale: scale) }.value
+                guard !Task.isCancelled else { return }
+                pages = images
+                drawn = source
+            }
+        }
     }
-    func updateUIView(_ view: PDFView, context: Context) {
-        if view.document?.dataRepresentation() != data { view.document = PDFDocument(data: data) }
+
+    nonisolated static func draw(_ data: Data, width: CGFloat, scale: CGFloat) -> [UIImage] {
+        guard let document = PDFDocument(data: data) else { return [] }
+        return (0..<document.pageCount).compactMap { index in
+            guard let page = document.page(at: index) else { return nil }
+            let bounds = page.bounds(for: .cropBox)
+            let size = CGSize(width: width, height: width * bounds.height / max(bounds.width, 1))
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            return UIGraphicsImageRenderer(size: size, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+                let cg = context.cgContext
+                cg.translateBy(x: 0, y: size.height)
+                cg.scaleBy(x: size.width / bounds.width, y: -size.height / bounds.height)
+                cg.translateBy(x: -bounds.minX, y: -bounds.minY)
+                page.draw(with: .cropBox, to: cg)
+            }
+        }
     }
 }

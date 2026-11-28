@@ -1,16 +1,19 @@
 import SwiftUI
 import UIKit
 
-/// What the iPad window knows and does: the library, the open card, and the card actions
-/// (new card, Continue/Branch, following links, renaming a card when its title changes). Every
-/// write goes through Kaster's journaled vault changes, as on the Mac.
+/// What the iPad window knows and does: the library, the open cards, and the card actions
+/// (new card, Continue/Branch, following links, renaming a card when its title changes, moving,
+/// colouring, Trash). Every write goes through Kaster's journaled vault changes, as on the Mac.
 @MainActor
 final class PadWorkspace: ObservableObject {
     let library = LibraryStore()
     let manuscript = Exposition()
-    @Published var openPath: String?
+    /// The open card's vault path (without ".md"); setting it opens that card.
+    @Published var openPath: String? { didSet { if openPath != oldValue { syncMain() } } }
     /// A second card open beside the first (Open Beside).
-    @Published var besidePath: String?
+    @Published var besidePath: String? { didSet { if besidePath != oldValue { syncBeside() } } }
+    @Published private(set) var main: PadCardSession?
+    @Published private(set) var beside: PadCardSession?
     @Published var status = ""
     @Published var showQuickOpen = false
     /// The PDF being read (beside the card, or filling the window when `readerExpanded`).
@@ -19,16 +22,294 @@ final class PadWorkspace: ObservableObject {
     @Published var showPDFPicker = false
     @Published var citationRequest: PadCitationRequest?
     @Published var cardChoice: PadCardChoice?
+    /// Every board in the vault (.kaster-boards.json), shared by Boards, stacks and Exposition.
+    @Published var boards: [NamedBoard] = []
+    @Published var boardsVersion = 0
+    @Published var boardSelection: UUID?
+    /// What the sidebar shows.
+    @Published var place: PadPlace? = .all
+    /// Bumped when favourites, recents or the last print change, so lists redraw.
+    @Published private(set) var listVersion = 0
     private(set) var root: URL?
 
     var changes: VaultChanges { VaultChanges(journalFolder: VaultChanges.defaultJournal) }
 
     func open(vault path: String) {
         guard !path.isEmpty else { return }
-        root = URL(fileURLWithPath: path, isDirectory: true)
-        library.watch(folder: path)
-        library.scan(folder: path)
-        if let root { manuscript.enter(vault: root) }
+        let url = URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        root = url
+        _ = changes.recoverInterrupted()
+        library.watch(folder: url.path)
+        library.scan(folder: url.path)
+        manuscript.enter(vault: url)
+        loadBoards()
+    }
+
+    // MARK: Open cards
+
+    /// The file for a vault path: from the library, or straight from disk for a card the library
+    /// hasn't picked up yet (one just made).
+    func url(forPath path: String) -> URL? {
+        if let card = library.index.card(path: path) { return card.url.resolvingSymlinksInPath().standardizedFileURL }
+        guard let root else { return nil }
+        let url = root.appendingPathComponent(path + ".md")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func syncMain() {
+        if let main, main.path == openPath { return }
+        main?.save(rename: false)
+        guard let path = openPath, let root, let url = url(forPath: path) else { main = nil; return }
+        if let beside, beside.path == path { main = beside; besidePath = nil; return }
+        main = PadCardSession(url: url, root: root, workspace: self)
+        remember(url)
+    }
+
+    private func syncBeside() {
+        if let beside, beside.path == besidePath { return }
+        beside?.save(rename: false)
+        guard let path = besidePath, path != openPath, let root, let url = url(forPath: path) else { beside = nil; return }
+        beside = PadCardSession(url: url, root: root, workspace: self)
+    }
+
+    /// A session's file moved: its path follows, without reopening it.
+    func followedMove(of session: PadCardSession) {
+        if session === main { openPath = session.path }
+        if session === beside { besidePath = session.path }
+    }
+
+    /// Saves both open cards (before switching, printing or a library action).
+    @discardableResult func saveOpenCards() -> Bool {
+        let a = main?.save(rename: false) ?? true
+        let b = beside?.save(rename: false) ?? true
+        return a && b
+    }
+
+    /// The open card as card changes see it (Core's guard against changing a card with unsaved edits).
+    var openCards: PadOpenCards { PadOpenCards(workspace: self) }
+
+    func mutations(title: String? = nil) -> CardMutationService {
+        CardMutationService(cards: openCards, prompts: PadPrompts(title: title))
+    }
+
+    func session(for url: URL) -> PadCardSession? {
+        [main, beside].compactMap { $0 }.first { SidebarFileActions.sameFile($0.url, url) }
+    }
+
+    // MARK: Favourites and recents (the same settings as the Mac)
+
+    private var favoritesStore: String {
+        get { UserDefaults.standard.string(forKey: "kasterFavorites") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "kasterFavorites"); listVersion += 1 }
+    }
+    private var recentsStore: String {
+        get { UserDefaults.standard.string(forKey: "kasterRecents") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "kasterRecents"); listVersion += 1 }
+    }
+    var lastPrint: Date {
+        get { Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "kasterLastPrint")) }
+        set { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: "kasterLastPrint"); listVersion += 1 }
+    }
+
+    func isFavorite(_ card: LibraryCard) -> Bool {
+        let key = KasterPathList.key(card.url)
+        return KasterPathList.decode(favoritesStore).contains(key)
+    }
+    func toggleFavorite(_ cards: [LibraryCard]) {
+        let adding = !cards.allSatisfy(isFavorite)
+        var list = KasterPathList.decode(favoritesStore)
+        for card in cards {
+            let key = KasterPathList.key(card.url)
+            list.removeAll { $0 == key }
+            if adding { list.append(key) }
+        }
+        favoritesStore = KasterPathList.encode(list)
+    }
+    var favoriteCards: [LibraryCard] {
+        let keys = Set(KasterPathList.decode(favoritesStore))
+        return library.snapshot.cards.filter { keys.contains(KasterPathList.key($0.url)) }
+    }
+    var recentCards: [LibraryCard] {
+        KasterPathList.decode(recentsStore).compactMap { library.index.card(for: URL(fileURLWithPath: $0)) }
+    }
+    private func remember(_ url: URL) { recentsStore = KasterPathList.pushRecent(url, into: recentsStore) }
+    var unprintedCards: [LibraryCard] {
+        let since = lastPrint
+        return library.snapshot.cards.filter { (library.modified[$0.path] ?? .distantPast) > since }
+    }
+
+    // MARK: Library actions
+
+    private func report(_ error: Error, _ what: String) {
+        status = "Couldn't \(what): \(error.localizedDescription)"
+    }
+    private func rescan() { if let root { library.scan(folder: root.path) } }
+
+    /// Renames a card: heading and filename together; links to it follow.
+    func rename(_ card: LibraryCard, to title: String) {
+        let url = card.url
+        let open = session(for: url)
+        if let open, open !== main { besidePath = nil }
+        do {
+            guard let renamed = try mutations(title: title).rename(url) else { return }
+            if let main, SidebarFileActions.sameFile(main.url, url) { main.adopt(renamed.to, text: renamed.text) }
+            reloadOpen(renamed.updatedLinks)
+            rescan()
+            status = "Renamed to “\(renamed.title)”" + linkNote(renamed.updatedLinks)
+        } catch { report(error, "rename the card") }
+    }
+
+    func duplicate(_ card: LibraryCard) {
+        do {
+            guard let copy = try mutations().duplicate(card.url) else { return }
+            rescan(); status = "Created \(copy.lastPathComponent)."
+        } catch { report(error, "duplicate the card") }
+    }
+
+    /// Moves cards into a folder of the vault ("" = the vault itself); links to them follow.
+    func move(_ cards: [LibraryCard], toFolder folder: String) {
+        guard let root else { return }
+        let destination = folder.isEmpty ? root : root.appendingPathComponent(folder, isDirectory: true)
+        if !FileManager.default.fileExists(atPath: destination.path) { try? FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true) }
+        var moved = 0, links: [URL] = []
+        for card in cards {
+            if let open = session(for: card.url), open !== main { besidePath = nil }
+            do {
+                guard let result = try mutations().move(card.url, to: destination), result.to != result.from else { continue }
+                if let main, SidebarFileActions.sameFile(main.url, card.url) { main.adopt(result.to) }
+                moved += 1; links += result.updatedLinks
+            } catch { report(error, "move \(card.title)"); break }
+        }
+        reloadOpen(links)
+        rescan()
+        if moved > 0 { status = "Moved \(moved == 1 ? "1 card" : "\(moved) cards") to \(folder.isEmpty ? "your notes folder" : (folder as NSString).lastPathComponent)" + linkNote(links) }
+    }
+
+    /// Moves cards to the Trash (iCloud Drive's Recently Deleted). Never empties it.
+    func trash(_ cards: [LibraryCard]) {
+        var count = 0
+        for card in cards {
+            if let open = session(for: card.url) {
+                if open === beside { besidePath = nil }
+            }
+            do {
+                guard try mutations().trash(card.url) != nil else { continue }
+                if let main, SidebarFileActions.sameFile(main.url, card.url) { openPath = nil }
+                count += 1
+            } catch { report(error, "move \(card.title) to the Trash"); break }
+        }
+        rescan()
+        if count > 0 { status = "Moved \(count == 1 ? "1 card" : "\(count) cards") to the Trash." }
+    }
+
+    /// Sets (or clears) cards' colour label (`color:` in their metadata).
+    func setColor(_ label: CardLabel?, on cards: [LibraryCard]) {
+        writeCards(cards, summary: label == nil ? "Remove colour" : "Colour cards") { _, text in
+            KasterFrontmatter.setting("color", to: label?.rawValue, in: text)
+        }
+        status = label == nil ? "Colour removed." : "Coloured \(cards.count == 1 ? "the card" : "\(cards.count) cards")."
+    }
+
+    /// Saves a dragged order as `order:` 10, 20, 30… in each card's metadata, as on the Mac.
+    func saveManualOrder(_ cards: [LibraryCard]) {
+        var values: [String: String] = [:]
+        for (i, card) in cards.enumerated() { values[card.path] = String((i + 1) * 10) }
+        writeCards(cards, summary: "Save the order of \(cards.count) cards") { card, text in
+            guard let value = values[card.path], KasterFrontmatter.value("order", in: text) != value else { return nil }
+            return KasterFrontmatter.setting("order", to: value, in: text)
+        }
+        status = "Saved the new card order."
+    }
+
+    /// Rewrites several cards' text as one change (all or none). The open cards change in their
+    /// editors instead, so nothing typed there is lost.
+    func writeCards(_ cards: [LibraryCard], summary: String, _ transform: (LibraryCard, String) -> String?) {
+        var writes: [CardWrite] = []
+        for card in cards {
+            if let open = session(for: card.url) {
+                if let updated = transform(card, open.text), updated != open.text { open.text = updated; open.save(rename: false) }
+                continue
+            }
+            guard let content = try? String(contentsOf: card.url, encoding: .utf8),
+                  let updated = transform(card, content), updated != content else { continue }
+            writes.append(CardWrite(url: card.url, text: updated, original: content))
+        }
+        guard !writes.isEmpty else { return }
+        do {
+            try changes.apply(KasterVault.change(summary, writes: writes, moves: []))
+            library.refresh(files: writes.map(\.url), folder: root?.path ?? "")
+        } catch { report(error, summary.lowercased()) }
+    }
+
+    private func linkNote(_ links: [URL]) -> String {
+        links.isEmpty ? "." : "; updated links in \(links.count) card\(links.count == 1 ? "" : "s")."
+    }
+
+    /// Cards whose links a change rewrote: an open one reads its file again.
+    private func reloadOpen(_ urls: [URL]) {
+        for url in urls { session(for: url)?.reloadIfChangedOnDisk() }
+    }
+
+    // MARK: Folders
+
+    func newFolder(named raw: String, inside parent: String) {
+        guard let root else { return }
+        let name = KasterVault.cleanTitle(raw)
+        guard !name.isEmpty else { return }
+        let url = root.appendingPathComponent(parent, isDirectory: true).appendingPathComponent(name, isDirectory: true)
+        guard !FileManager.default.fileExists(atPath: url.path) else { status = "A folder named \(name) already exists there."; return }
+        do {
+            try changes.apply(VaultChange(summary: "New folder “\(name)”", steps: [.makeFolder(url.path)]))
+            rescan(); status = "Created folder \(name)."
+        } catch { report(error, "create the folder") }
+    }
+
+    func renameFolder(_ path: String, to raw: String) {
+        guard let root else { return }
+        let name = KasterVault.cleanTitle(raw)
+        guard !name.isEmpty else { return }
+        let old = root.appendingPathComponent(path, isDirectory: true)
+        moveFolder(old, to: old.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true))
+    }
+
+    /// Moves (or renames) a folder with everything in it; links and boards follow.
+    func moveFolder(_ old: URL, to new: URL) {
+        guard let root else { return }
+        let oldPath = old.standardizedFileURL.path, newPath = new.standardizedFileURL.path
+        guard oldPath != newPath else { return }
+        guard !(newPath + "/").hasPrefix(oldPath + "/") else { status = "A folder can't move inside itself."; return }
+        guard !FileManager.default.fileExists(atPath: newPath) else { status = "\(new.lastPathComponent) already exists there."; return }
+        guard saveOpenCards() else { return }
+        do {
+            let updated = try mutations().moveFolder(old, to: new, root: root)
+            func moved(_ url: URL) -> URL? {
+                let path = url.standardizedFileURL.path
+                guard path.hasPrefix(oldPath + "/") else { return nil }
+                return URL(fileURLWithPath: newPath + path.dropFirst(oldPath.count))
+            }
+            if let main, let to = moved(main.url) { main.adopt(to) }
+            if let beside, let to = moved(beside.url) { beside.adopt(to) }
+            if Exposition.contains(old, in: root) || Exposition.contains(new, in: root) {
+                ManuscriptOrder.renamed(from: old, to: new)
+                manuscript.relocate(from: old, to: new)
+                library.refreshManuscripts()
+            }
+            reloadOpen(updated)
+            rescan()
+            status = "Moved folder to \(KasterVault.relativePath(of: new, in: root) ?? new.lastPathComponent)" + linkNote(updated)
+        } catch { report(error, "move the folder") }
+    }
+
+    /// A new card of the usual type in a folder: in a card-type folder (Zettel, Research…) that type.
+    func newCard(inFolder path: String) {
+        let top = path.split(separator: "/").first.map(String.init) ?? ""
+        let mode = KasterMode.creatable.first { $0.folder.caseInsensitiveCompare(top) == .orderedSame } ?? preferredNewCardType
+        newCard(mode, folder: path)
+    }
+
+    var preferredNewCardType: KasterMode {
+        KasterMode.newCardType(preference: UserDefaults.standard.string(forKey: KasterMode.newCardTypeKey) ?? "",
+                               lastUsed: UserDefaults.standard.string(forKey: "kasterLastMode") ?? "")
     }
 
     // MARK: Files dropped in from the Files app
@@ -72,9 +353,10 @@ final class PadWorkspace: ObservableObject {
 
     /// Opens a card file, refreshing the library first if it's new to it.
     func open(_ url: URL) {
+        let url = url.resolvingSymlinksInPath().standardizedFileURL
         guard let root, let path = KasterVault.relativePath(of: url, in: root) else { return }
         let key = (path as NSString).deletingPathExtension
-        if library.snapshot.cards.contains(where: { $0.path == key }) { openPath = key; return }
+        if library.index.card(path: key) != nil { openPath = key; return }
         library.refresh(files: [url], folder: root.path)
         openPath = key
     }
@@ -103,13 +385,14 @@ final class PadWorkspace: ObservableObject {
     }
 
     /// A new card of this type; Zettel cards get the next free top-level number (or `id`).
-    func newCard(_ mode: KasterMode, id given: String? = nil, title: String = "Untitled") {
+    func newCard(_ mode: KasterMode, id given: String? = nil, title: String = "Untitled", folder place: String? = nil) {
         guard let root else { status = "Choose a notes folder first."; return }
+        UserDefaults.standard.set(mode.rawValue, forKey: "kasterLastMode")
         let id = mode == .zettel ? (given ?? LuhmannIDs.nextTopLevel(existing: existingIDs())) : nil
         var text = mode.template.replacingOccurrences(of: "# \n", with: "# \(title)\n", options: [], range: mode.template.range(of: "# \n"))
         if mode == .quick { text = "# \(title)" }
         if let id, let withID = NoteEditing.setID(id, in: text) { text = withID }
-        let folder = root.appendingPathComponent(mode.folder, isDirectory: true)
+        let folder = root.appendingPathComponent(place ?? mode.folder, isDirectory: true)
         var name = KasterVault.filename(mode: mode, id: id, title: title) ?? "\(title).md"
         var n = 2
         while FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
