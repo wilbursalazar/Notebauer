@@ -213,4 +213,7 @@ Run `./scripts/test.sh` for the test suite, or `./scripts/test.sh Vault Zotero` 
 
 ## License
 
-Kaster is open source under the [MIT License](LICENSE). The bundled Typst packages keep their own licenses, listed in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md).
+Kaster's own code is open source under the [MIT License](LICENSE). Bundled components
+retain their own licenses, listed in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md)
+and [`Resources/Licenses`](Resources/Licenses). See the [copyright audit](docs/COPYRIGHT_AUDIT.md)
+for unresolved source and provenance items; the presence of notices is not legal clearance.

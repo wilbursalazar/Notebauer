@@ -5,6 +5,7 @@ APP="$ROOT/build/Kaster.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ROOT/build/module-cache"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+python3 "$ROOT/scripts/license-notices.py" bundle "$APP/Contents/Resources"
 # Typst is bundled so cards typeset offline on any Mac. Set KASTER_TYPST to choose the binary.
 TYPST_BIN="${KASTER_TYPST:-$(command -v typst || true)}"
 rm -rf "$APP/Contents/Resources/typst"; mkdir -p "$APP/Contents/Resources/typst"
@@ -16,6 +17,10 @@ if [ -n "$TYPST_BIN" ]; then
     NEED=$(grep -h '^compiler' "$ROOT"/Resources/Typst/packages/preview/*/*/typst.toml | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' \
         | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
     HAVE=$("$TYPST_BIN" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+    if [ "$HAVE" != "0.15.1" ]; then
+        echo "error: bundled notices cover Typst 0.15.1; review and update Resources/Licenses before shipping Typst $HAVE." >&2
+        exit 1
+    fi
     if [ -n "$NEED" ] && [ "$(printf '%s\n%s\n' "$NEED" "$HAVE" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" != "$NEED" ]; then
         echo "error: $TYPST_BIN is typst $HAVE, but the bundled packages need $NEED or later. Update typst or set KASTER_TYPST." >&2
         exit 1
