@@ -240,11 +240,69 @@ extension ContentView {
         // Manuscripts moving (into, out of or within Exposition): save the open one first, and
         // let it follow the move.
         let manuscripts = vaultRoot.map { root in Exposition.contains(url, in: root) || Exposition.contains(destination.appendingPathComponent("x"), in: root) } ?? false
+        // A card (or folder of cards) dragged into Exposition becomes a manuscript: say so first.
+        if let root = vaultRoot, !Exposition.contains(url, in: root), Exposition.contains(destination.appendingPathComponent("x"), in: root),
+           !confirmConversion([url]) { return }
         if manuscripts, !manuscript.flush() { status = manuscript.problem; return }
+        if manuscripts, let current = fileURL, current.standardizedFileURL == url.standardizedFileURL || Exposition.inside(current, url) {
+            guard flushExistingDraft() else { return }
+        }
         let target = destination.appendingPathComponent(url.lastPathComponent, isDirectory: isDirectory.boolValue)
         if isDirectory.boolValue { relocateFolder(from: url, to: target) }
         else { moveSidebarNote(url, to: destination) }
-        if manuscripts, FileManager.default.fileExists(atPath: target.path) { followManuscriptMove(from: url, to: target) }
+        if manuscripts, FileManager.default.fileExists(atPath: target.path) {
+            followManuscriptMove(from: url, to: target)
+            detachCardEditor(ifInside: target)
+        }
+    }
+
+    /// Cards → Exposition manuscripts (right-click Convert): moved into Exposition's folder, the
+    /// first opened there. Their text doesn't change; drag one back to a folder to make it a card.
+    func convertToManuscripts(_ urls: [URL]) {
+        guard let root = vaultRoot, !urls.isEmpty else { return }
+        let shelf = root.resolvingSymlinksInPath().standardizedFileURL.appendingPathComponent(Exposition.directory, isDirectory: true)
+        do { try KasterVault.ensureFolder(shelf) } catch { status = "Couldn't make Exposition's folder: \(error.localizedDescription)"; return }
+        ConversionGate.approved = Date()   // asked for by name: no warning
+        var converted: [URL] = []
+        for url in urls where !Exposition.contains(url, in: root) {
+            moveSidebarItem(url, to: shelf)
+            let target = shelf.appendingPathComponent(url.lastPathComponent)
+            if FileManager.default.fileExists(atPath: target.path) { converted.append(target) }
+        }
+        ConversionGate.approved = nil
+        guard let first = converted.first else { return }
+        library.refreshManuscripts()
+        let isFolder = (try? first.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        if isFolder { enterExposition() } else { enterExposition(first) }
+        status = converted.count == 1 ? "“\(first.deletingPathExtension().lastPathComponent)” is now an Exposition manuscript\(isFolder ? " folder" : "")." : "\(converted.count) cards are now Exposition manuscripts."
+    }
+
+    /// Asks before cards become manuscripts by being dragged into Exposition (unless turned off).
+    func confirmConversion(_ urls: [URL]) -> Bool {
+        if UserDefaults.standard.bool(forKey: Self.skipConversionWarningKey) { return true }
+        // One question per drag, however many cards it carries.
+        if let approved = ConversionGate.approved, Date().timeIntervalSince(approved) < 2 { return true }
+        let name = urls.count == 1 ? "“\(urls[0].deletingPathExtension().lastPathComponent)”" : "\(urls.count) items"
+        let alert = NSAlert()
+        alert.messageText = "Convert \(name) to Exposition?"
+        alert.informativeText = "It becomes a manuscript: it leaves your cards (the card list, boards, stacks and search) and opens in Exposition as a document. Its text doesn't change. Drag it back to a folder to make it a card again."
+        alert.addButton(withTitle: "Convert")
+        alert.addButton(withTitle: "Cancel")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don't remind me again"
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        if alert.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: Self.skipConversionWarningKey) }
+        ConversionGate.approved = Date()
+        return true
+    }
+    static let skipConversionWarningKey = "kasterSkipExpositionConversionWarning"
+
+    /// The card editor lets go of a card that has just become a manuscript (Exposition edits it now).
+    private func detachCardEditor(ifInside place: URL) {
+        guard let current = fileURL, current.standardizedFileURL == place.standardizedFileURL || Exposition.inside(current, place) else { return }
+        editor.discardUndoHistory()
+        text = ""; fileURL = nil; savedMarkdownSnapshot = nil; branchSaveFolder = nil
+        history.detach()
     }
 
     /// A manuscript (or a folder of them) moved or renamed: the open one, its tab and its place
@@ -342,3 +400,6 @@ extension ContentView {
         editor.insert(links.joined(separator: " "))
     }
 }
+
+/// When moving cards into Exposition was last approved (so one drag of many cards asks once).
+@MainActor enum ConversionGate { static var approved: Date? }
