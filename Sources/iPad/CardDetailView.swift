@@ -1,6 +1,7 @@
 import SwiftUI
 import PDFKit
 import UIKit
+import PencilKit
 
 /// One card: the Live editor, a live Typst preview, and printing. Saves go through Kaster's
 /// journaled vault changes as a guarded update, so an edit made meanwhile on the Mac (arriving
@@ -20,6 +21,7 @@ struct CardDetailView: View {
     @State private var exporting: PDFExport?
     @State private var handle = PadEditorHandle()
     @State private var diagram: PadDiagramRequest?
+    @State private var sketch: PadSketchRequest?
     @AppStorage("kasterEditorMode") private var editorMode = "live"
 
     private var showPreview: Bool { beside ? showBesidePreview : showMainPreview }
@@ -53,6 +55,14 @@ struct CardDetailView: View {
             }
         }
         .sheet(item: $exporting) { export in ShareSheet(items: [export.url]) }
+        .sheet(item: $sketch) { request in
+            PadSketchSheet(request: request) { drawing in
+                if let markdown = workspace.saveSketch(drawing, for: session.url, replacing: request.editing) {
+                    if request.editing == nil { handle.insert(markdown.hasPrefix("\n") ? markdown : "\n" + markdown + "\n") }
+                    else { session.render() }
+                }
+            }
+        }
         .sheet(item: $diagram) { request in
             PadDiagramSheet(diagram: request.diagram, replacing: request.range) { markdown, range in
                 handle.insert(markdown, replacing: range)
@@ -62,6 +72,16 @@ struct CardDetailView: View {
 
     private var inspector: some View {
         PadInspector(session: session, workspace: workspace, library: workspace.library)
+    }
+
+    /// A new sketch, or the one whose picture is on the cursor's line.
+    private func openSketch() {
+        if let found = PadSketches.sketch(at: handle.selection.location, in: session.text, card: session.url),
+           let data = try? Data(contentsOf: PadSketches.drawingURL(for: found.image)), let drawing = try? PKDrawing(data: data) {
+            sketch = PadSketchRequest(editing: found.image, range: found.range, drawing: drawing)
+        } else {
+            sketch = PadSketchRequest()
+        }
     }
 
     /// Insert a diagram, or edit the one the cursor is in.
@@ -120,6 +140,7 @@ struct CardDetailView: View {
                     Label("Live", systemImage: "eye").tag("live")
                     Label("Source", systemImage: "chevron.left.forwardslash.chevron.right").tag("source")
                 }
+                Button { openSketch() } label: { Label("Sketch with Apple Pencil…", systemImage: "pencil.tip.crop.circle") }
                 Button { openDiagram() } label: { Label("Insert or Edit Diagram…", systemImage: "point.3.connected.trianglepath.dotted") }
                 Divider()
                 Button { workspace.besidePath = nil; workspace.openPath = nil } label: { Label("Close Card", systemImage: "xmark") }
@@ -133,7 +154,8 @@ struct CardDetailView: View {
                           onFollowLink: { target in session.save(rename: false); workspace.follow(target, from: session.url) },
                           onOpenLink: { address in session.save(rename: false); workspace.openLink(address, from: session.url) },
                           completion: $completion, completionIndex: $completionIndex, insertLink: chosenLink,
-                          extraTools: [PadEditorTool(symbol: "point.3.connected.trianglepath.dotted", title: "Diagram", action: openDiagram)],
+                          extraTools: [PadEditorTool(symbol: "pencil.tip.crop.circle", title: "Sketch", action: openSketch),
+                                       PadEditorTool(symbol: "point.3.connected.trianglepath.dotted", title: "Diagram", action: openDiagram)],
                           handle: handle)
             .id(session.id)
             .background(PadTheme(stored: appearance).backdrop.ignoresSafeArea())
