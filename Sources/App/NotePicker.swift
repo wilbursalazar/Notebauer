@@ -9,7 +9,7 @@ struct NotePicker: View {
     @State private var selected: String?
     @State private var explanation = ""
     @State private var notes: [CardifyNote] = []
-    @State private var message = "Choose your Obsidian vault or notes folder."
+    @State private var message = "Choose a folder of Markdown notes."
     @State private var scanID = UUID()
     private var matchingNotes: [CardifyNote] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -1,7 +1,7 @@
 @testable import KasterApp
 import AppKit
 
-// Restyling only the paragraphs typed in (Bear's way) must look exactly like restyling the whole
+// Restyling only the paragraphs typed in must look exactly like restyling the whole
 // card: after each of hundreds of random edits (typing, Return, deleting, pasting Markdown), every
 // character's font, colour, paragraph style and hidden-symbol state matches a full restyle. Edits
 // that can reach beyond their paragraph (code fences, math, metadata) restyle everything.

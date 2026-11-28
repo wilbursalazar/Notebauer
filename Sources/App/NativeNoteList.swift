@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-// MARK: The card list, native (AppKit), as in Bear
+// MARK: The card list, native (AppKit)
 
 /// One row of the card list. Built only for rows on screen.
 struct NoteRow {
@@ -358,7 +358,7 @@ final class NoteTableRowView: HoverRowView {
     override func drawBackground(in dirtyRect: NSRect) {
         if !isHeader { drawHover(in: bounds.insetBy(dx: 8, dy: 2)) }
         guard !isHeader, !isSelected else { return }
-        // A hairline (one screen pixel) in the theme's ink, barely there, as in Bear.
+        // A hairline (one screen pixel) in the theme's ink.
         let pixel = 1 / (window?.backingScaleFactor ?? 2)
         let line = NSRect(x: 18, y: bounds.maxY - pixel, width: bounds.width - 36, height: pixel)
         let ink = AppearancePreference.palette(for: UserDefaults.standard.string(forKey: "cardifyAppearance") ?? "")?.nsText ?? .labelColor

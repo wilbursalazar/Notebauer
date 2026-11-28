@@ -1074,7 +1074,7 @@ struct ManuscriptPanes<Extra: View>: View {
                         outlineWidth = min(420, max(150, (dragStart ?? outlineWidth) + dx))
                     }, onEnd: { dragStart = nil }, onReset: { outlineWidth = 210 })
                 }
-                // Bear-like long-form writing: a centred column that widens with the text size, so
+                // A centred writing column that widens with the text size, so
                 // lines keep the chosen length (Settings ▸ Workspaces ▸ Exposition).
                 let scale = EditorTextScale.clamped(textScale)
                 VStack(spacing: 0) {

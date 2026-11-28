@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Exposition on iPad: long-form writing in a calm, centred column with Bear-style typography
+/// Exposition on iPad: long-form writing in a centred writing column
 /// (Settings ▸ Exposition). Manuscripts are plain files in the vault's Workspaces/Exposition
 /// folder, the same ones the Mac uses, saved automatically by Kaster's Exposition model.
 struct PadManuscriptList: View {
