@@ -74,7 +74,7 @@ struct PadColumns: View {
             case .exposition:
                 PadExpositionBrowser(workspace: workspace, library: library, manuscript: workspace.manuscript)
             case .boards:
-                ContentUnavailableView("Boards", systemImage: "rectangle.3.group", description: Text("Coming in the boards stage."))
+                PadBoardList(workspace: workspace)
             case .pdfs:
                 PadPDFList(workspace: workspace)
             default:
@@ -129,7 +129,13 @@ struct PadColumns: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if place == .exposition {
+        if place == .boards {
+            if let id = workspace.boardSelection {
+                PadBoardView(workspace: workspace, library: library, boardID: id).id(id)
+            } else {
+                ContentUnavailableView("No Board Selected", systemImage: "rectangle.3.group", description: Text("Choose a board, or make one with +."))
+            }
+        } else if place == .exposition {
             PadManuscriptView(workspace: workspace, manuscript: workspace.manuscript, library: library, stacks: workspace.stacks, theme: theme)
         } else if workspace.reader != nil || workspace.main != nil {
             // The card, with the Reader (or a second card) beside it. The Reader keeps one place

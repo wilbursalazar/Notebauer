@@ -19,6 +19,8 @@ targets:
     sources:
       - path: ../Sources/Core
       - path: ../Sources/iPad
+      # Mac screens that are plain SwiftUI, shared as they are.
+      - path: ../Sources/App/CardTreeView.swift
     dependencies:
       # Typst built in (Native/KasterTypst); built by KasterPad/build-typst.sh onto the external drive.
       - framework: "/Volumes/Extreme SSD/99. Kaster Build/KasterTypst.xcframework"
