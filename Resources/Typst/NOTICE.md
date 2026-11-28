@@ -1,25 +1,23 @@
 # Bundled typesetting components
 
-Kaster ships these open-source components so cards typeset offline:
+- **Typst** compiler 0.15.1, Apache-2.0. See the original compiler and font
+  notices under `../Licenses/` and the [upstream source](https://github.com/typst/typst/tree/9dfd3a08500b7896045f907433cf7b4b02434fad).
+- **cmarker** 0.1.10 (Markdown), MIT. License in `packages/preview/cmarker/0.1.10/LICENSE`.
+- **MiTeX** 0.2.7 (LaTeX math), Apache-2.0. License in `packages/preview/mitex/0.2.7/LICENSE`.
+- **CeTZ** 0.5.2 and 0.5.3 (drawing, including 3-D), LGPL-3.0-or-later.
+  The source distribution `Kaster-CeTZ-source.tar.gz` next to this notice
+  contains the matching source, lockfiles, build scripts, dependency
+  sources, rebuild instructions and WASM checksums.
+- **CeTZ-Plot** 0.1.4 (graphs and charts), LGPL-3.0-or-later. The source
+  ships in `packages/preview/cetz-plot/0.1.4/` and in the source archive.
+  It uses CeTZ 0.5.2.
+- **Fletcher** 0.6.0 (diagrams and arrows), MIT. License in `packages/preview/fletcher/0.6.0/LICENSE`.
+- **Physica** 0.9.8 (physics notation), MIT. License in `packages/preview/physica/0.9.8/LICENSE.txt`.
+- **oxifmt** 1.0.0 (number formatting), MIT or Apache-2.0. Licenses in `packages/preview/oxifmt/1.0.0/`.
 
-- **Typst** compiler (`typst`), Apache License 2.0 — https://github.com/typst/typst
-  Includes embedded fonts with separate licenses. The complete compiler and
-  assets notices are in `../Licenses/Typst-0.15.1-*` and
-  `../Licenses/Typst-assets-0.15.1-*` in a built app.
-- **cmarker** 0.1.10 (Markdown → Typst), MIT License — `packages/preview/cmarker/0.1.10/LICENSE`
-- **mitex** 0.2.7 (LaTeX math → Typst), Apache License 2.0 — `packages/preview/mitex/0.2.7/LICENSE`
-- **CeTZ** 0.5.2 and 0.5.3 (drawing, including 3-D), GNU LGPL 3.0 or later — `packages/preview/cetz/*/LICENSE`. Shipped unmodified; you may replace these files with any compatible version.
-- **CeTZ-Plot** 0.1.4 (graphs and charts), GNU LGPL 3.0 or later — `packages/preview/cetz-plot/0.1.4/LICENSE`. Shipped unmodified.
-- **Fletcher** 0.6.0 (diagrams and arrows), MIT License — `packages/preview/fletcher/0.6.0/LICENSE`
-- **Physica** 0.9.8 (physics notation in math), MIT License — `packages/preview/physica/0.9.8/LICENSE`
-- **oxifmt** 1.0.0 (number formatting, used by CeTZ), MIT/Apache 2.0 — `packages/preview/oxifmt/1.0.0/`
+The LGPL and GPL texts and Rust dependency notices are under
+`../Licenses/`. The CeTZ modules are separate files loaded at runtime.
+On Mac, the source archive explains how to run Kaster with a writable copy
+of the packages containing compatible modified libraries.
 
-The optional LaTeX engine uses your own Pandoc and TeX installation; it is not bundled.
-
-Kaster's MIT license and additional license texts are included in the app's
-resources. CeTZ and CeTZ-Plot retain LGPL-3.0-or-later, including its incorporated
-GPL-3.0 terms (`../Licenses/`). The interpreted package source remains beside its
-licenses. The compiled `cetz_core.wasm` modules also need exact corresponding
-source and build materials; the source-only `.typ` files do not satisfy that
-requirement for those modules. See `docs/COPYRIGHT_AUDIT.md` in the repository
-for outstanding source-delivery and dependency-notice work before release.
+The optional LaTeX engine uses your own Pandoc and TeX installation.

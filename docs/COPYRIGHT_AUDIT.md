@@ -2,6 +2,9 @@
 
 Reviewed November 27, 2026 (America/Los_Angeles).
 
+This is the original audit. See the [release component record](RELEASE_COMPONENTS.md)
+and [visual asset provenance](ASSET_PROVENANCE.md) for the follow-up work.
+
 **Result: copyright clearance remains incomplete.** This review found concrete
 distribution-notice omissions and a theme explicitly described as copied from
 a commercial application's theme file. A remediation patch addresses the

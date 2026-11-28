@@ -1,2 +1,5 @@
 # Preserve upstream license text verbatim, including original whitespace.
 Resources/Licenses/Native-Typst-dependencies.md -whitespace
+Resources/Licenses/Rust-components-notices.md -whitespace
+Resources/Licenses/krilla-NOTICE.md -whitespace
+Resources/Licenses/wasm-tools-0.228.0-LICENSE-Apache-2.0_WITH_LLVM-exception.txt -whitespace

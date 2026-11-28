@@ -115,6 +115,9 @@ enum KasterTypesetter {
 
     static func packageDirectory() -> URL? {
         let fm = FileManager.default
+        if let override = ProcessInfo.processInfo.environment["KASTER_TYPST_PACKAGE_PATH"], !override.isEmpty {
+            return URL(fileURLWithPath: override, isDirectory: true)
+        }
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("typst/packages"), fm.fileExists(atPath: bundled.path) { return bundled }
         // Development builds and tests run from the repository checkout: look up from this file.
         var folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

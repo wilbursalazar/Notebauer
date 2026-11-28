@@ -2,12 +2,12 @@
 
 #nabokov
 
-## Quotation
+## Summary
 
-> "The pattern of the thing precedes the thing. I fill in the gaps of the crossword at any spot I happen to choose. These bits I write on index cards until the novel is done."
+Nabokov used index cards to draft a novel in pieces. Once he had a sense of its overall shape, he could work on a later scene while earlier passages were still unwritten.
 
-Source: [[Strong Opinions]], Paris Review interview (1967)
+Source: [[Strong Opinions]]; [interview with Herbert Gold, *The Paris Review*, issue 41 (Summer–Fall 1967)](https://www.theparisreview.org/interviews/4310/the-art-of-fiction-no-40-vladimir-nabokov)
 
 ## Response
 
-Nabokov wrote scenes out of order, as the pattern allowed. See [[4-Nabokov's novel on cards|Nabokov's novel on cards]].
+A separate card makes a scene easy to draft before its neighbors. See [[4-Nabokov's novel on cards|Nabokov's novel on cards]].

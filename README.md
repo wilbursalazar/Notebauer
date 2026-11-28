@@ -2,7 +2,7 @@
 
 **Kaster is a digital and paper slip box for Mac. Capture a passage, give an idea a permanent address, arrange cards on a board, and write the manuscript they support. Print the same cards at 3 × 5 inches.**
 
-[**Download Kaster for Mac**](https://github.com/wilbursalazar/Kaster/releases/latest/download/Kaster-Mac.zip) · free and open source · macOS 13 or later
+[**Download Kaster for Mac**](https://github.com/wilbursalazar/Kaster/releases/latest/download/Kaster-Mac.zip) · [CeTZ corresponding source](Downloads/Kaster-CeTZ-source.tar.gz) · macOS 13 or later
 
 ![Kaster showing the example slip box: the library and its themes, the card list, Zettel 1 in the editor, and its typeset index card with a diagram](docs/images/app-hero.jpg)
 
@@ -128,8 +128,6 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 - **Zotero** inserts a footnote or a linked Source line using the format in Settings → General. Edit a page number from a source chip, open the cited item or its attached PDF, and find other cards citing the same source. **Library → Bibliography** gathers the citations.
 - **Preview, Board, Backlinks and Info** share the inspector beside the editor. Follow a backlink to see a claim in context, or switch to Board to see its neighbors in your chosen reading order.
 
-![A Research card in Kaster: a quotation and its linked source in the editor, the themes in the library, and the typeset card in the preview](docs/images/app-research.jpg)
-
 ### Workspaces
 
 | Workspace | Use it for |
@@ -172,7 +170,7 @@ See [Math and physics on a card](#math-and-physics-on-a-card) above: Typst or La
 2. Move **Kaster.app** to Applications and open it. The first time, Kaster creates your slip box at `~/Documents/Kaster`. To use another folder, such as an Obsidian vault, choose **File → Choose Notes Folder…**.
 3. If macOS says Kaster can't be checked for malicious software, Control-click **Kaster.app** and choose **Open**, or open **System Settings → Privacy & Security** and click **Open Anyway**. You only need to do this once.
 
-Kaster needs **macOS 13 or later**. The app is ad-hoc signed and **not notarized by Apple**, which is why macOS asks for confirmation. The bundled Typst engine runs on Apple silicon; on Intel Macs, Kaster uses an installed `typst` if there is one, or a basic built-in renderer.
+Kaster needs **macOS 13 or later**. The app is ad-hoc signed and **not notarized by Apple**, which is why macOS asks for confirmation. The release bundles Typst for Apple silicon and Intel.
 
 ## Appearance
 
@@ -192,14 +190,14 @@ Cards and manuscripts are Markdown files in the folder you choose. Settings also
 
 ## Build from source
 
-Install the Apple Command Line Tools and [Typst](https://typst.app) 0.15 or later (`brew install typst`), then run:
+Install the Apple Command Line Tools and [Typst](https://typst.app) 0.15.1 (`brew install typst`), then run:
 
 ```sh
 ./scripts/build.sh
 open build/Kaster.app
 ```
 
-The script builds a universal app for macOS 13 and later, bundles Typst and its packages (licenses in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md)), and signs the app ad hoc. It stops if your `typst` is older than the bundled packages need; set `KASTER_TYPST` to use a different binary.
+The script builds a universal app for macOS 13 and later, bundles Typst and its packages (licenses in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md)), and signs the app ad hoc. Set `KASTER_TYPST` to select the Typst 0.15.1 executable to bundle.
 
 The code is in two parts. `Sources/Core` is everything that isn't screen code: cards and the vault, saving, IDs, links, the library index, typesetting, the Index and Zotero. It never imports SwiftUI. `Sources/App` holds the windows and views, and `Sources/Main.swift` is the entry point.
 
@@ -215,5 +213,5 @@ Run `./scripts/test.sh` for the test suite, or `./scripts/test.sh Vault Zotero` 
 
 Kaster's own code is open source under the [MIT License](LICENSE). Bundled components
 retain their own licenses, listed in [`Resources/Typst/NOTICE.md`](Resources/Typst/NOTICE.md)
-and [`Resources/Licenses`](Resources/Licenses). See the [copyright audit](docs/COPYRIGHT_AUDIT.md)
-for unresolved source and provenance items; the presence of notices is not legal clearance.
+and [`Resources/Licenses`](Resources/Licenses). The [release component record](docs/RELEASE_COMPONENTS.md)
+identifies the source revisions, and the [asset record](docs/ASSET_PROVENANCE.md) identifies the documentation visuals.

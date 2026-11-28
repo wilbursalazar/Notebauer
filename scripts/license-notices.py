@@ -61,7 +61,8 @@ def bundle(destination):
         raise SystemExit("Cargo.lock changed: regenerate and review Native Typst dependency notices.")
     for name in ("Typst-0.15.1-LICENSE.txt", "Typst-0.15.1-NOTICE.txt",
                  "Typst-assets-0.15.1-LICENSE.txt", "Typst-assets-0.15.1-NOTICE.txt",
-                 "GPL-3.0.txt", "LGPL-3.0.txt", "Native-Typst-dependencies.md", "README.md"):
+                 "GPL-3.0.txt", "LGPL-3.0.txt", "Native-Typst-dependencies.md",
+                 "Rust-components-inventory.json", "Rust-components-notices.md", "README.md"):
         if not (NOTICES / name).is_file():
             raise SystemExit(f"Required notice missing: {name}")
     resources = Path(destination)

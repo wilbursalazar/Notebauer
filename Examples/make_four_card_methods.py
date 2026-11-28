@@ -17,9 +17,9 @@ def zettel(card_id, title, tag, body, related=()):
     return (f"Zettel/{zid(card_id, title)}.md",
             f'---\ncard_id: "{card_id}"\n---\n# {title}\n\n#{tag}\n\n{body.strip()}\n{rel}')
 
-def research(title, tag, quote, source, response):
+def research(title, tag, quote, source, response, *, heading="Quotation"):
     return (f"Research/{title}.md",
-            f"# {title}\n\n#{tag}\n\n## Quotation\n\n{quote.strip()}\n\nSource: {source}\n\n## Response\n\n{response.strip()}\n")
+            f"# {title}\n\n#{tag}\n\n## {heading}\n\n{quote.strip()}\n\nSource: {source}\n\n## Response\n\n{response.strip()}\n")
 
 def bib(title, author, year, extra, tag):
     return (f"Bibliography/{title}.md", f"# {title}\n\nAuthor: {author}\nYear: {year}\n{extra}\n#{tag}\n")
@@ -83,9 +83,9 @@ add(research("One box per project", "commonplace",
     "[[The Notecard System]]",
     f"The writing is assembly. See {z('3/2', 'Writing from the stack')}."))
 add(research("The pattern precedes the thing", "nabokov",
-    "> \"The pattern of the thing precedes the thing. I fill in the gaps of the crossword at any spot I happen to choose. These bits I write on index cards until the novel is done.\"",
-    "[[Strong Opinions]], Paris Review interview (1967)",
-    f"Nabokov wrote scenes out of order, as the pattern allowed. See {z('4', NAB)}."))
+    "Nabokov used index cards to draft a novel in pieces. Once he had a sense of its overall shape, he could work on a later scene while earlier passages were still unwritten.",
+    "[[Strong Opinions]]; [interview with Herbert Gold, *The Paris Review*, issue 41 (Summer–Fall 1967)](https://www.theparisreview.org/interviews/4310/the-art-of-fiction-no-40-vladimir-nabokov)",
+    f"A separate card makes a scene easy to draft before its neighbors. See {z('4', NAB)}.", heading="Summary"))
 add(research("A novel left as cards", "nabokov",
     "> *The Original of Laura* was published as Nabokov left it: 138 index cards, reproduced so the reader can see the order was never final. (summary)",
     "[[The Original of Laura]], editor's introduction",

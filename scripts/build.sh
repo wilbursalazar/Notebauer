@@ -11,6 +11,7 @@ TYPST_BIN="${KASTER_TYPST:-$(command -v typst || true)}"
 rm -rf "$APP/Contents/Resources/typst"; mkdir -p "$APP/Contents/Resources/typst"
 cp -R "$ROOT/Resources/Typst/packages" "$APP/Contents/Resources/typst/packages"
 cp "$ROOT/Resources/Typst/NOTICE.md" "$APP/Contents/Resources/typst/NOTICE.md"
+cp "$ROOT/Downloads/Kaster-CeTZ-source.tar.gz" "$APP/Contents/Resources/typst/"
 if [ -n "$TYPST_BIN" ]; then
     # The bundled packages declare the oldest compiler they need (typst.toml "compiler");
     # an older typst would ship a Kaster whose cards fail to typeset.

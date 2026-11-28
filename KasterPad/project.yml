@@ -47,5 +47,6 @@ targets:
           mkdir -p "$DEST"
           rsync -a --delete --exclude "._*" "${SRCROOT}/../Resources/Typst/packages" "$DEST/"
           cp "${SRCROOT}/../Resources/Typst/NOTICE.md" "$DEST/NOTICE.md"
+          cp "${SRCROOT}/../Downloads/Kaster-CeTZ-source.tar.gz" "$DEST/"
           python3 "${SRCROOT}/../scripts/license-notices.py" bundle "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}"
         basedOnDependencyAnalysis: false
