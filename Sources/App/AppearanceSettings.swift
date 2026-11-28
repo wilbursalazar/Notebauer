@@ -77,10 +77,10 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Each theme's palette (System uses macOS's own colors).
     /// Each theme's palette, from the catalog the iPad app shares (System uses macOS's own colors).
-    var palette: NotebauerPalette? {
-        guard let c = ThemeCatalog.colors(for: rawValue), self != .system else { return nil }
+    var palette: NotebauerPalette? { self == .system ? nil : Self.palette(for: rawValue) }
+
+    static func makePalette(_ c: ThemeColors) -> NotebauerPalette {
         var palette = NotebauerPalette(background: c.background, gradientEnd: c.gradientEnd, text: c.text, accent: c.accent, onAccent: c.onAccent, scheme: c.dark ? .dark : .light)
         func ns(_ hex: UInt32?) -> NSColor? {
             hex.map { NSColor(srgbRed: CGFloat(($0 >> 16) & 0xff) / 255, green: CGFloat(($0 >> 8) & 0xff) / 255, blue: CGFloat($0 & 0xff) / 255, alpha: 1) }
@@ -99,7 +99,8 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     static func resolved(_ stored: String) -> AppearancePreference {
         AppearancePreference(rawValue: ThemeCatalog.resolve(stored)) ?? .system
     }
-    static func palette(for stored: String) -> NotebauerPalette? { resolved(stored).palette }
+    /// Any theme's palette, built-in or installed from the library (nil = System).
+    static func palette(for stored: String) -> NotebauerPalette? { ThemeCatalog.colors(for: stored).map(makePalette) }
 
     static var midnightBackground: Color { midnight.palette!.background }
     static var midnightAccent: Color { midnight.palette!.accent }
@@ -248,16 +249,21 @@ struct AccentColorSetting: View {
 
 struct AppearanceSettings: View {
     @AppStorage("cardifyAppearance") private var storedAppearance = AppearancePreference.system.rawValue
+    /// Redraws the menu when a theme is installed or removed.
+    @State private var themesVersion = 0
 
     var body: some View {
+        let current = ThemeCatalog.resolve(storedAppearance)
         VStack(alignment: .leading, spacing: 4) {
-            Picker("Appearance", selection: Binding(get: { AppearancePreference.resolved(storedAppearance) }, set: { storedAppearance = $0.rawValue })) {
-                Text("System").tag(AppearancePreference.system)
-                Section("Light") { ForEach(AppearancePreference.lightThemes) { Text($0.title).tag($0) } }
-                Section("Dark") { ForEach(AppearancePreference.darkThemes) { Text($0.title).tag($0) } }
-            }.pickerStyle(.menu)
-            Text(AppearancePreference.resolved(storedAppearance).summary).font(.caption).foregroundStyle(.secondary)
+            Picker("Appearance", selection: Binding(get: { current }, set: { storedAppearance = $0 })) {
+                Text("System").tag("system")
+                Section("Light") { ForEach(ThemeCatalog.light) { Text($0.title).tag($0.id) } }
+                Section("Dark") { ForEach(ThemeCatalog.dark) { Text($0.title).tag($0.id) } }
+            }.pickerStyle(.menu).id(themesVersion)
+            Text(current == "system" ? AppearancePreference.system.summary : ThemeCatalog.summary(current))
+                .font(.caption).foregroundStyle(.secondary)
         }
+        .onReceive(NotificationCenter.default.publisher(for: InstalledThemes.didChange)) { _ in themesVersion += 1 }
     }
 }
 

@@ -67,6 +67,8 @@ private struct EditorWindowRoot: View {
         }
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .onOpenURL { url in
+            // Install buttons on notebauer.com/library.
+            if url.scheme?.lowercased() == CommunityLibrary.urlScheme { LibraryInstaller.handle(url); return }
             EditorWindowCoordinator.shared.pendingURL = url
             EditorWindowCoordinator.shared.showExistingWindow()
         }

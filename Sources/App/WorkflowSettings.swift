@@ -54,6 +54,8 @@ struct WorkflowSettings: View {
                     AccentColorSetting("Debate accent", workspace: "debate")
                 }.tabItem { Label("Workspaces", systemImage: "square.grid.2x2") }
                 folders.tabItem { Label("Folders", systemImage: "folder") }
+                ThemesLibraryTab().padding(.top, 4).tabItem { Label("Themes", systemImage: "paintpalette") }
+                AddonsLibraryTab().padding(.top, 4).tabItem { Label("Add-ons", systemImage: "puzzlepiece.extension") }
             }
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
         }

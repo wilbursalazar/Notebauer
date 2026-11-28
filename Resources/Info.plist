@@ -27,6 +27,14 @@
 				<string>cardifyresearch</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Notebauer Library</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>notebauer</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>21</string>
