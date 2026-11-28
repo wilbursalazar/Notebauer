@@ -16,6 +16,14 @@ enum WorkspaceArrangement: String, CaseIterable, Identifiable {
         case .editorAbove: return "Writing above · Preview below"
         }
     }
+    /// The toolbar icon: the window with the Preview half shaded.
+    var symbol: String {
+        switch self {
+        case .editorLeft: return "rectangle.righthalf.filled"
+        case .previewLeft: return "rectangle.lefthalf.filled"
+        case .editorAbove: return "rectangle.bottomhalf.filled"
+        }
+    }
     var isVertical: Bool { self == .editorAbove }
     static func stored(_ value: String) -> WorkspaceArrangement { WorkspaceArrangement(rawValue: value) ?? .editorLeft }
 }

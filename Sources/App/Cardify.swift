@@ -270,6 +270,19 @@ struct ContentView: View {
                 Spacer(minLength: 8)
                 Button { showQuickOpen = true } label: { Image(systemName: "magnifyingglass") }
                     .help("Go to a card (⌘K)")
+                // Where the Preview sits beside the writing; the icon shades the Preview's side.
+                Menu {
+                    ForEach(WorkspaceArrangement.allCases) { choice in
+                        Button { storedWorkspaceArrangement = choice.rawValue } label: {
+                            if WorkspaceArrangement.stored(storedWorkspaceArrangement) == choice {
+                                Label(choice.title, systemImage: "checkmark")
+                            } else {
+                                Label(choice.title, systemImage: choice.symbol)
+                            }
+                        }
+                    }
+                } label: { Image(systemName: WorkspaceArrangement.stored(storedWorkspaceArrangement).symbol) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Layout: move the Preview")
                 // Card actions only; files, folders and settings are in the menu bar and Settings.
                 Menu {
                     Button("New Linked Idea from Current…") { ideaFromCurrent() }.disabled(cardMode != "markdown")
