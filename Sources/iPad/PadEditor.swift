@@ -358,7 +358,7 @@ struct PadMarkdownEditor: UIViewRepresentable {
         var insertedLink: UUID?
         var insertedText: UUID?
         private var revealed = NSRange(location: NSNotFound, length: 0)
-        /// The text an edit touched, so only those paragraphs are restyled (as Bear does).
+        /// The text an edit touched, so only those paragraphs are restyled.
         private var pendingArea: NSRange?
         private var pendingFull = false
         init(_ parent: PadMarkdownEditor) { self.parent = parent }

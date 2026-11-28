@@ -25,7 +25,7 @@ final class DraftText: ObservableObject {
     /// chips) catch up. Long enough that pauses between words never trigger it: any change in those
     /// views' size re-measures the window's layout (about 0.1 s), which would stall the next keystroke.
     static let typingPause: TimeInterval = 1.0
-    static let fallback = "# Example Title\n\nMain content area for notes.\n- Keep it concise, or continue onto another card.\n- Use Markdown for Obsidian.\n\nSource: Book Title, p. 42\n\nTags: #quicknote #important"
+    static let fallback = "# Example Title\n\nMain content area for notes.\n- Keep it concise, or continue onto another card.\n- Use Markdown for formatting.\n\nSource: Book Title, p. 42\n\nTags: #quicknote #important"
 
     /// The current text, always up to date.
     private(set) var value: String
