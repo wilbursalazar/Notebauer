@@ -120,3 +120,27 @@ export function moveSection(text, key, beforeKey) {
   const result = rest.join('\n');
   return result === text ? null : result;
 }
+
+/**
+ * Swift's place(_:before:in:): puts cards just before `beforeId` in the pile (null = at the end),
+ * adding any that are not in it yet. The stack's order is the pins' order on the board.
+ */
+export function placeCards(boards, boardId, pileId, cards, beforeId) {
+  const { boards: list } = attachCards(boards, boardId, pileId, cards);
+  const board = list.find(item => item.id === boardId);
+  if (!board) return list;
+  const moving = new Set(cards.map(card => cardPath(card.id)));
+  const target = beforeId == null ? null : cardPath(beforeId);
+  if (target != null && moving.has(target)) return list;
+  const movingPins = cards.map(card => board.pins.find(pin => pin.pileID === pileId && pin.path === cardPath(card.id))).filter(Boolean);
+  const rest = board.pins.filter(pin => !movingPins.includes(pin));
+  let at = target == null ? -1 : rest.findIndex(pin => pin.pileID === pileId && pin.path === target);
+  if (at < 0) {
+    const lastInPile = rest.map(pin => pin.pileID === pileId).lastIndexOf(true);
+    at = lastInPile + 1;
+    if (lastInPile < 0) at = rest.length;
+  }
+  rest.splice(at, 0, ...movingPins);
+  board.pins = rest;
+  return list;
+}

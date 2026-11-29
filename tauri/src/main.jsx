@@ -27,7 +27,7 @@ import { CardList, LibraryWidthHandle, REVEAL_LABEL, SortMenu, useBoardStacks, u
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 // Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CardTypeBar, ChromeMenu, ColorDot, IconRail, LibraryHeader, ManuscriptOutline, SectionStack, SettingsDialog, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
-import { attachCards, detachCard, moveSection, pileCards, syncManuscriptBoard } from './exposition-stacks.js';
+import { attachCards, detachCard, moveSection, pileCards, placeCards, syncManuscriptBoard } from './exposition-stacks.js';
 import { LEAVE_SEARCH, manuscriptOutline, newCardKind, nextSidebars, railItems, readPreferences, searchView, sectionAtLine } from './app-layout.js';
 import { relocateWithDrafts } from './library-file-ops.js';
 
@@ -1826,7 +1826,11 @@ function Notebauer() {
           }} />}
         {!media && currentStack && <SectionStack title={outlineCurrent} cards={currentStack}
           open={entry => { if (!busy) void openBeside(entry); }}
-          remove={entry => void updateManuscriptStacks(synced => ({ boards: detachCard(synced.boards, synced.boardId, synced.piles[outlineCurrent], entry.id), result: null }))} />}
+          remove={entry => void updateManuscriptStacks(synced => ({ boards: detachCard(synced.boards, synced.boardId, synced.piles[outlineCurrent], entry.id), result: null }))}
+          place={(ids, beforeId) => {
+            const cards = ids.map(id => cardsById.get(id)).filter(entry => entry && !entry.manuscript);
+            void updateManuscriptStacks(synced => ({ boards: placeCards(synced.boards, synced.boardId, synced.piles[outlineCurrent], cards, beforeId), result: null }));
+          }} />}
         </div>}
       </aside>
       <div className="chrome-editor-column">

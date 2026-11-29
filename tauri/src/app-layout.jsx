@@ -368,12 +368,31 @@ export function ManuscriptOutline({ sections, current, select, counts = {}, onDr
   </nav>;
 }
 
-/** The chosen section's stack (Swift's stack beside the manuscript): open, drag into the text, or remove. */
-export function SectionStack({ title, cards, open, remove }) {
-  return <section className="chrome-stack" aria-label={`Stack: ${title}`}>
+/**
+ * The chosen section's stack (Swift's stack beside the manuscript): open, drag into the text, or
+ * remove. Drop cards (from the stack or the card list) on a card to put them before it, or on the
+ * end zone to put them last (Swift's place).
+ */
+export function SectionStack({ title, cards, open, remove, place = null }) {
+  const [target, setTarget] = useState(null);
+  const over = (event, key) => {
+    if (!place || !event.dataTransfer.types.includes(LIBRARY_TYPE)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setTarget(key);
+  };
+  const drop = (event, beforeId) => {
+    event.preventDefault();
+    setTarget(null);
+    const ids = draggedCards(event);
+    if (ids.length) place?.(ids, beforeId);
+  };
+  return <section className="chrome-stack" aria-label={`Stack: ${title}`}
+    onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTarget(null); }}>
     <h3>Stack · {title}</h3>
     {cards.length ? <ul>
-      {cards.map(card => <li key={card.id}>
+      {cards.map(card => <li key={card.id} className={target === card.id ? 'drop-before' : undefined}
+        onDragOver={event => over(event, card.id)} onDrop={event => drop(event, card.id)}>
         <button type="button" className="chrome-stack-card" title={card.id} draggable="true" onClick={() => open(card)}
           onDragStart={event => {
             event.dataTransfer.effectAllowed = 'copyMove';
@@ -383,6 +402,8 @@ export function SectionStack({ title, cards, open, remove }) {
         <button type="button" className="chrome-stack-remove" aria-label={`Remove ${card.title} from this stack`} title="Remove from this stack"
           onClick={() => remove(card)}>×</button>
       </li>)}
-    </ul> : <p>Drop cards on this section in the outline to gather them here.</p>}
+      {place && <li className={`chrome-stack-end${target === 'end' ? ' drop-before' : ''}`} aria-hidden="true"
+        onDragOver={event => over(event, 'end')} onDrop={event => drop(event, null)} />}
+    </ul> : <p onDragOver={event => over(event, 'end')} onDrop={event => drop(event, null)}>Drop cards here, or on this section in the outline, to gather them.</p>}
   </section>;
 }

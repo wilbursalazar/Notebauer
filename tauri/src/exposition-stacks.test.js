@@ -43,3 +43,18 @@ test('moving a section carries its subsections, never into itself', () => {
   assert.equal(moveSection(text, 'One', 'One.1'), null);
   assert.equal(moveSection(text, 'Two', 'Missing'), null);
 });
+
+test('cards dropped in a stack go before the card they land on, as in Swift', async () => {
+  const { placeCards } = await import('./exposition-stacks.js');
+  const sync = syncManuscriptBoard([], 'M.md', 'M', manuscriptOutline('# A\n# B'), ids);
+  const [a, b, c, d] = ['Q/a.md', 'Q/b.md', 'Q/c.md', 'Q/d.md'].map(id => ({ id }));
+  let boards = attachCards(sync.boards, sync.boardId, sync.piles.A, [a, b, c]).boards;
+  boards = attachCards(boards, sync.boardId, sync.piles.B, [d]).boards;
+  const order = list => pileCards(list, sync.boardId, sync.piles.A, [a, b, c, d]).map(card => card.id.slice(2, 3)).join('');
+  assert.equal(order(boards), 'abc');
+  assert.equal(order(placeCards(boards, sync.boardId, sync.piles.A, [c], 'Q/a.md')), 'cab');
+  assert.equal(order(placeCards(boards, sync.boardId, sync.piles.A, [a], null)), 'bca');
+  assert.equal(order(placeCards(boards, sync.boardId, sync.piles.A, [d], 'Q/b.md')), 'adbc', 'a new card is added in place');
+  assert.equal(order(placeCards(boards, sync.boardId, sync.piles.A, [b], 'Q/b.md')), 'abc', 'onto itself: unchanged');
+  assert.equal(pileCards(placeCards(boards, sync.boardId, sync.piles.A, [c], 'Q/a.md'), sync.boardId, sync.piles.B, [d]).length, 1, 'other piles untouched');
+});

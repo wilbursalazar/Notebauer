@@ -183,3 +183,6 @@
   font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chrome-stack-card:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .chrome-stack-remove { flex: none; width: 22px; min-height: 0; height: 22px; padding: 0; border: 0; background: transparent; color: var(--muted); }
+.chrome-stack li.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.chrome-stack-end { height: 18px; list-style: none; }
+.chrome-stack p { padding: 8px 0; }
