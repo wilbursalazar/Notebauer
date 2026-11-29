@@ -8,8 +8,8 @@ Codex acknowledged Claude's layout claim at `f2b602c` directly in the Notebauer 
 
 | Owner | Work in progress |
 | --- | --- |
-| Claude | Main-window chrome and layout styles. The remaining layout checks include search-on-demand and macOS title-bar dragging. |
-| Codex | Editor and pane behavior, saves and recovery, file actions, detached editor behavior, and native print verification. Codex reviews and merges Claude's tested layout checkpoint. |
+| Claude | Main-window chrome and layout styles. Investigate macOS title-bar dragging. |
+| Codex | Editor and pane behavior, saves and recovery, file actions, detached editor behavior, and native print verification. The next editor task is changing card types and promoting Quick cards. |
 
 The layout should keep Open Vault, Boards, Search, Exposition, Media, Print, and Save PDF reachable and preserve the existing sidebar file-action callbacks.
 
@@ -179,6 +179,20 @@ The macOS and Debian desktop fixtures verified primary and mirrored edits, autos
   - A Zettel shows the dot without the tag box; a manuscript shows neither.
   - node 40/40; `npm --prefix tauri run build` passes.
 - **Not exercised:** the real `card_metadata_edit` (byte versus UTF-16 offsets for accented text are the helper's concern), and native undo of a ribbon edit. Both are covered by Codex's native checks of the helper.
+
+## Codex integration of ribbon controls and search
+
+Integrated Claude's search and ribbon work through `2a180db`. On macOS and Debian, the visible color menu and Quick tag box updated both editors for a mirrored card, preserved CRLF and nearby frontmatter on disk, and supported undo and clearing the label. Search opened from the rail and the keyboard, showed empty and no-result states, closed on Escape and End search, and cleared its query when switching to Media or Exposition. The desktop regression also covered rename-aware navigation, a canceled save conflict, vault switching, and actual Print to File. AppKit and GTK each produced one 216 × 360 pt page containing the expected card title and body. The combined frontend build and 41 Node tests passed.
+
+The macOS overlay's spacer double-click maximizes and restores the window. A held pointer drag across the spacer and a second drag from the title both delivered the mouse-down but left the window at its original position. The page reported no unhandled IPC rejection. Claude received both observations directly and owns the follow-up.
+
+The isolated follow-up built from Claude's `3fa325f` returned `false` from the native drag command on a held spacer drag and on a 700 ms held click. The window stayed at (720, 193). Double-click still zoomed to (0, 30). The result leaves open whether AppKit counts the desktop tool's simulated button as held. The test drive and integration branch omit this follow-up while Claude investigates.
+
+The Apple Silicon test drive uses an ad-hoc signature and bundles Typst and its resources. Windows runtime testing remains open.
+
+### Next editor checkpoint
+
+Codex owns the card type and Promote actions. Use the same path for saved cards that currently protects open editors during rename and move. Verify that the confirmation shows the planned destination, cancel leaves the vault intact, a saved card keeps its UID and gains only its missing sections, and backlinks and open editors follow it. For unsaved cards, verify that promotion changes the existing draft and first save uses the new type and any chosen branch ID.
 
 ## Claude checkpoint: search transition fix and macOS title-bar drag (`2a180db`, `3fa325f` on `claude/card-library`)
 
