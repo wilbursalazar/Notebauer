@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { ancestors, folderGroups, visibleFolders } from './card-library.js';
+import { SMART_LISTS, ancestors, folderGroups, visibleFolders } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import './card-library.css';
 
@@ -23,7 +23,8 @@ function writeStored(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
 }
 
-export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '' }) {
+export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '',
+  smart = null, chooseSmart = null, counts = {} }) {
   const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
   const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
   const [expanded, setExpanded] = useState(() => new Set(readStored(expandedKey, [])));
@@ -39,15 +40,19 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     if (missing.length) setExpanded(previous => new Set([...previous, ...missing]));
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const rows = useMemo(() => visibleFolders(groups, expanded), [groups, expanded]);
-  const focused = rows.find(row => row.path === focusPath) ?? rows.find(row => row.path === selected) ?? rows[0];
+  // Swift's rail lists (Recent, Favorites, Unprinted) come first, then the folder tree.
+  const smartRows = useMemo(() => chooseSmart ? SMART_LISTS.map(list => ({ path: ':' + list.key, name: list.title, depth: 0, parent: '',
+    children: false, open: false, smart: list.key, icon: list.icon })) : [], [chooseSmart]);
+  const rows = useMemo(() => [...smartRows, ...visibleFolders(groups, expanded)], [smartRows, groups, expanded]);
+  const isCurrent = row => row.smart ? row.smart === smart : !smart && row.path === selected;
+  const focused = rows.find(row => row.path === focusPath) ?? rows.find(isCurrent) ?? rows[0];
 
   useEffect(() => {
     if (!focusPath || !tree.current?.contains(document.activeElement)) return;
     tree.current.querySelector(`[data-path="${CSS.escape(focusPath)}"]`)?.focus();
   }, [focusPath, rows]);
 
-  if (!groups.has('')) return null;
+  if (!rows.length) return null;
 
   function setOpen(path, open) {
     setExpanded(previous => {
@@ -61,7 +66,9 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
 
   function select(row) {
     setFocusPath(row.path);
-    if (!busy && row.path !== selected) choose(row.path);
+    if (busy || isCurrent(row)) return;
+    if (row.smart) chooseSmart(row.smart);
+    else choose(row.path);
   }
 
   function onKeyDown(event) {
@@ -84,7 +91,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
         break;
       case 'Enter':
       case ' ':
-        if (!busy) choose(row.path);
+        if (!busy) { if (row.smart) chooseSmart(row.smart); else choose(row.path); }
         break;
       default:
         return;
@@ -123,11 +130,13 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
 
   return <>
     <nav className="folder-browser library-folders" aria-label="Folders" hidden={hidden} style={{ height }}>
-      <h3>Folders</h3>
-      <ul role="tree" aria-label="Folders" ref={tree} onKeyDown={onKeyDown}>
-        {rows.map(row => {
-          const current = row.path === selected;
-          return <li key={row.path} role="treeitem" data-path={row.path} aria-level={row.depth + 1}
+      <h3>{smartRows.length ? 'Library' : 'Folders'}</h3>
+      <ul role="tree" aria-label="Library and folders" ref={tree} onKeyDown={onKeyDown}>
+        {rows.map((row, index) => {
+          const current = isCurrent(row);
+          const heading = smartRows.length > 0 && index === smartRows.length;
+          return <React.Fragment key={row.path}>{heading && <li role="presentation" className="library-section-heading">Folders</li>}
+          <li role="treeitem" data-path={row.path} aria-level={row.depth + 1}
             aria-expanded={row.children ? row.open : undefined} aria-selected={current}
             aria-disabled={busy || undefined} tabIndex={row === focused ? 0 : -1} title={row.path}
             className="library-folder" style={{ '--depth': row.depth }}
@@ -136,9 +145,10 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
               onClick={event => { if (!row.children) return; event.stopPropagation(); setOpen(row.path, !row.open); }}>
               {row.children && <Icon name="chevron" />}
             </span>
-            <Icon name={current ? 'folderFill' : 'folder'} className="library-folder-icon" />
+            <Icon name={row.smart ? row.icon : current ? 'folderFill' : 'folder'} className="library-folder-icon" />
             <span className="library-folder-name">{row.name}</span>
-          </li>;
+            {row.smart && counts[row.smart] != null && <span className="library-folder-count">{counts[row.smart]}</span>}
+          </li></React.Fragment>;
         })}
       </ul>
     </nav>

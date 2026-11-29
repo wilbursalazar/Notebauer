@@ -113,6 +113,47 @@ export function pickCards(picked, entries, index, { toggle = false, range = fals
 /** The chosen cards in list order, for printing. */
 export const pickedInOrder = (picked, entries) => entries.filter(entry => picked.has(entry.id));
 
+// ---- Smart lists: Recent, Favorites, Unprinted (Swift's library rail) ----
+
+export const SMART_LISTS = [
+  { key: 'recent', title: 'Recent', icon: 'clock', empty: 'Cards you open appear here.' },
+  { key: 'favorites', title: 'Favorites', icon: 'star', empty: 'Right-click a card and choose Add to Favorites.' },
+  { key: 'unprinted', title: 'Unprinted', icon: 'printer', empty: 'Every card has been printed since it last changed.' },
+];
+export const smartListInfo = key => SMART_LISTS.find(list => list.key === key) ?? null;
+
+/** Swift's NotebauerPathList.pushRecent: newest first, no repeats, at most 30. */
+export function pushRecent(list, id, limit = 30) {
+  return [id, ...list.filter(item => item !== id)].slice(0, limit);
+}
+
+/** Swift's NotebauerPathList.toggle: add at the end, or remove. */
+export function toggleListed(list, id) {
+  return list.includes(id) ? list.filter(item => item !== id) : [...list, id];
+}
+
+/**
+ * The cards in a smart list. Manuscripts are never listed (Swift's library holds only cards).
+ * Recent keeps opening order and is never re-sorted (`sorted: false`); the others follow the sort.
+ */
+export function smartListCards(key, cards, { recents = [], favorites = [], lastPrint = 0 } = {}) {
+  const library = cards.filter(card => !card.manuscript);
+  switch (key) {
+    case 'recent': {
+      const byId = new Map(library.map(card => [card.id, card]));
+      return { entries: recents.map(id => byId.get(id)).filter(Boolean), sorted: false };
+    }
+    case 'favorites': {
+      const chosen = new Set(favorites);
+      return { entries: library.filter(card => chosen.has(card.id)), sorted: true };
+    }
+    case 'unprinted':
+      return { entries: library.filter(card => (card.modified_at ?? 0) > lastPrint), sorted: true };
+    default:
+      return { entries: library, sorted: true };
+  }
+}
+
 // ---- Sidebar width (Swift: 180–460 pt, 238 by default) ----
 export const clampWidth = value => Math.min(460, Math.max(180, Number.isFinite(value) ? value : 238));
 

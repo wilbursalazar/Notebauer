@@ -18,8 +18,8 @@ import EditorTabs from './editor-tabs.jsx';
 import SideEditor from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
 import { inFolder } from './board-folders.js';
-import { CardList, LibraryWidthHandle, SortMenu } from './card-library.jsx';
-import { sortCards, validSort } from './card-library.js';
+import { CardList, LibraryWidthHandle, SortMenu, useLibraryLists } from './card-library.jsx';
+import { smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -58,6 +58,7 @@ function Notebauer() {
   const [writing, setWriting] = useState(false);
   const [media, setMedia] = useState(false);
   const [folder, setFolder] = useState(null);
+  const [smartList, setSmartList] = useState(null);
   const [mediaRevision, setMediaRevision] = useState(0);
   const [reading, setReading] = useState(null);
   const [readerExpanded, setReaderExpanded] = useState(false);
@@ -790,6 +791,7 @@ function Notebauer() {
   const shownFolder = !media && !writing && !searchQuery && folders?.includes(folder) ? folder : null;
   const chooseFolder = useCallback(path => {
     setFolder(path);
+    setSmartList(null);
     setSearchResults(null);
     setQuery('');
     setMedia(false);
@@ -798,13 +800,33 @@ function Notebauer() {
   useEffect(() => {
     if (folder && folders && !folders.includes(folder)) setFolder(null);
   }, [folder, folders]);
+  // Sidebar integration: Recent, Favorites and Unprinted (Swift's library rail).
+  const chooseSmart = useCallback(key => {
+    setSmartList(key);
+    setFolder(null);
+    setSearchResults(null);
+    setQuery('');
+    setMedia(false);
+    setWriting(false);
+  }, []);
+  const shownSmart = !media && !writing && !searchQuery ? smartList : null;
+  const { recents, favorites, toggleFavorite } = useLibraryLists(vault ? recovery.current.key ?? vault.name : '',
+    card?.id && !card.manuscript && !card.external ? card.id : null);
+  const smartCounts = useMemo(() => Object.fromEntries(['recent', 'favorites', 'unprinted'].map(key =>
+    [key, smartListCards(key, vault?.cards ?? [], { recents, favorites, lastPrint }).entries.length])), [vault, recents, favorites, lastPrint]);
 
   const matches = searchQuery ? searchResults : null;
   const filtered = useMemo(() => vault?.cards.filter(entry => entry.manuscript === writing &&
     (!shownFolder || inFolder(entry.id, shownFolder)) && (!matches || matches.has(entry.id))) ?? [],
   [vault, writing, shownFolder, matches]);
   // Sidebar integration: cards follow the chosen sort, manuscripts keep their own order (as in Swift).
-  const listed = useMemo(() => writing ? filtered : sortCards(filtered, librarySort), [filtered, writing, librarySort]);
+  const listed = useMemo(() => {
+    if (shownSmart) {
+      const { entries, sorted } = smartListCards(shownSmart, vault?.cards ?? [], { recents, favorites, lastPrint });
+      return sorted ? sortCards(entries, librarySort) : entries;
+    }
+    return writing ? filtered : sortCards(filtered, librarySort);
+  }, [filtered, writing, librarySort, shownSmart, vault, recents, favorites, lastPrint]);
   const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null;
   const printable = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript)
     .sort((a, b) => printOrder.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`)), [vault]);
@@ -872,7 +894,7 @@ function Notebauer() {
       <aside className="library" aria-label="Card library" hidden={readerExpanded}>
         <LibraryWidthHandle />
         <div className="library-header">
-          <div className="library-heading"><h2 title={vault?.name}>{shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
+          <div className="library-heading"><h2 title={vault?.name}>{smartListInfo(shownSmart)?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
             {printSupported && !writing && !media && <button onClick={() => printBatch(listed)} disabled={busy || !listed.length}>Print List</button>}
             {!media && <button onClick={() => newCard()} disabled={!vault || busy}>{writing ? 'New Manuscript' : 'New Card'}</button>}
             {!writing && !media && <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
@@ -881,7 +903,7 @@ function Notebauer() {
             }} />}
           </div>
           <div className="segments" aria-label="Workspace">
-            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
+            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !shownSmart && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
             <button disabled={!vault || busy} aria-pressed={!media && writing} onClick={() => { setMedia(false); setWriting(true); }}>Exposition</button>
             <button disabled={!vault || busy} aria-pressed={media} onClick={() => setMedia(true)}>Media</button>
           </div>
@@ -890,14 +912,16 @@ function Notebauer() {
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
         </div>
         {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} storageKey={recovery.current.key ?? vault.name}
+          smart={shownSmart} chooseSmart={chooseSmart} counts={smartCounts}
           selected={shownFolder} choose={chooseFolder} busy={busy} hidden={media || writing || Boolean(searchQuery)} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
           <div className="library-results">
             <CardList entries={listed} draft={libraryDraft} selected={sideFocused ? sideID : card?.id} primary={card?.id}
               busy={busy} actions={actions} onEnter={() => editor.current.focus()}
-              emptyMessage={vault && !searchQuery ? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
-              scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${searchQuery}`}
+              emptyMessage={vault && !searchQuery && !shownFolder ? smartListInfo(shownSmart)?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
+              scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
+              favorites={favorites} onToggleFavorite={toggleFavorite}
               onPrint={printSupported && !writing ? printBatch : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}

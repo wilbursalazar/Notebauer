@@ -95,3 +95,22 @@ test('chooses several cards like Swift: the open card, then ⌘- and Shift-click
   assert.equal(clampWidth(999), 460);
   assert.equal(clampWidth(NaN), 238);
 });
+
+test('smart lists follow Swift: Recent in opening order, Favorites and Unprinted sorted later', async () => {
+  const { pushRecent, toggleListed, smartListCards } = await import('./card-library.js');
+  let recents = [];
+  for (const id of ['a', 'b', 'a', 'c']) recents = pushRecent(recents, id);
+  assert.deepEqual(recents, ['c', 'a', 'b']);
+  assert.equal(pushRecent(Array.from({ length: 30 }, (_, i) => `x${i}`), 'new').length, 30);
+  assert.deepEqual(toggleListed(['a'], 'b'), ['a', 'b']);
+  assert.deepEqual(toggleListed(['a', 'b'], 'a'), ['b']);
+  const cards = [
+    { id: 'a', modified_at: 50 }, { id: 'b', modified_at: 200 }, { id: 'c', modified_at: 300 },
+    { id: 'm', modified_at: 900, manuscript: true },
+  ];
+  const recent = smartListCards('recent', cards, { recents: ['c', 'gone', 'm', 'a'] });
+  assert.deepEqual(recent.entries.map(c => c.id), ['c', 'a']);
+  assert.equal(recent.sorted, false);
+  assert.deepEqual(smartListCards('favorites', cards, { favorites: ['b', 'm'] }).entries.map(c => c.id), ['b']);
+  assert.deepEqual(smartListCards('unprinted', cards, { lastPrint: 100 }).entries.map(c => c.id), ['b', 'c']);
+});

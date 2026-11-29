@@ -1,5 +1,5 @@
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { SORTS, cardKind, clampWidth, nextIndex, pickCards, pickedInOrder, rowMeta } from './card-library.js';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { SORTS, cardKind, clampWidth, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import './card-library.css';
 
@@ -7,9 +7,43 @@ import './card-library.css';
 // ID · date line; the open card shows the soft accent selection; arrow keys move through the list,
 // opening each card; Return goes to the card's text.
 
+
+function readList(key) {
+  try { const value = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(value) ? value.filter(item => typeof item === 'string') : []; } catch { return []; }
+}
+function writeList(key, list) {
+  try { localStorage.setItem(key, JSON.stringify(list)); } catch { /* storage unavailable */ }
+}
+
+/**
+ * Recent and Favorites for one vault, kept by vault-relative card id (Swift keeps them in
+ * kasterRecents / kasterFavorites). Opening a card puts it at the top of Recent.
+ */
+export function useLibraryLists(storageKey, openId) {
+  const recentKey = `library-recents:${storageKey}`, favoriteKey = `library-favorites:${storageKey}`;
+  const [recents, setRecents] = useState(() => readList(recentKey));
+  const [favorites, setFavorites] = useState(() => readList(favoriteKey));
+  useEffect(() => { setRecents(readList(recentKey)); setFavorites(readList(favoriteKey)); }, [recentKey, favoriteKey]);
+  useEffect(() => {
+    if (!storageKey || !openId) return;
+    setRecents(previous => {
+      if (previous[0] === openId) return previous;
+      const next = pushRecent(previous, openId);
+      writeList(recentKey, next);
+      return next;
+    });
+  }, [storageKey, openId, recentKey]);
+  const toggleFavorite = useCallback(id => setFavorites(previous => {
+    const next = toggleListed(previous, id);
+    writeList(favoriteKey, next);
+    return next;
+  }), [favoriteKey]);
+  return { recents, favorites, toggleFavorite };
+}
+
 const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Manuscript' };
 
-const CardRow = memo(function CardRow({ entry, index, current, picked, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu }) {
+const CardRow = memo(function CardRow({ entry, index, current, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu }) {
   const kind = cardKind(entry);
   const meta = rowMeta(entry, now);
   return <li className="library-card-row" data-color={entry.color ?? undefined}>
@@ -17,7 +51,8 @@ const CardRow = memo(function CardRow({ entry, index, current, picked, primary, 
       ref={node => { if (node) rowRefs.current[index] = node; else delete rowRefs.current[index]; }}
       aria-current={current ? 'true' : undefined} aria-pressed={picked || undefined} aria-disabled={busy || undefined}
       onClick={event => onRowClick(event, entry, index)} onContextMenu={event => onRowMenu(event, entry, index)}>
-      <span className="library-card-title">{entry.title}</span>
+      <span className="library-card-heading"><span className="library-card-title">{entry.title}</span>
+        {favorite && <Icon name="starFill" title="Favorite" className="library-card-star" />}</span>
       <span className="library-card-preview">{entry.preview || 'No additional text'}</span>
       <span className="library-card-meta">
         {kind && <Icon name={kind} title={KIND_TITLES[kind]} className="library-card-kind" />}
@@ -75,7 +110,8 @@ function PopupMenu({ x, y, items, close }) {
 }
 
 export const CardList = memo(function CardList({ entries, draft, selected, primary, busy, actions, onEnter, emptyMessage,
-  scope = '', onPrint = null }) {
+  scope = '', onPrint = null, favorites = null, onToggleFavorite = null }) {
+  const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const rowRefs = useRef({});
   const list = useRef(null);
   const anchor = useRef(null);
@@ -131,6 +167,10 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
         : { label: 'Select for Printing', run: () => setPicked(previous => pickCards(previous, entries.filter(printable), entries.filter(printable).indexOf(entry), { toggle: true, current: selected })) });
     }
     items.push('-');
+    if (onToggleFavorite && !entry.manuscript) {
+      const favorite = favoriteSet.has(entry.id);
+      items.push({ label: favorite ? 'Remove from Favorites' : 'Add to Favorites', run: () => onToggleFavorite(entry.id) });
+    }
     items.push({ label: 'Copy Link', run: () => navigator.clipboard?.writeText(`[[${entry.id.replace(/\.md$/i, '')}]]`) });
     setMenu({ x, y, items, index });
   }
@@ -185,7 +225,7 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
         </div>
       </li>}
       {entries.map((entry, index) => <CardRow key={entry.id} entry={entry} index={index} current={selected === entry.id}
-        picked={choosing && picked.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs}
+        picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs}
         onRowClick={onRowClick} onRowMenu={onRowMenu} />)}
       {!entries.length && !draft && emptyMessage && <li className="library-empty">{emptyMessage}</li>}
     </ul>
