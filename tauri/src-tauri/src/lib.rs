@@ -327,18 +327,35 @@ async fn begin_draft(
 }
 
 #[tauri::command]
+async fn change_draft_type(
+    state: State<'_, OpenVault>,
+    kind: String,
+    text: String,
+    parent: Option<String>,
+) -> Result<String, String> {
+    let kind = DraftKind::try_from(kind.as_str()).map_err(|error| error.to_string())?;
+    let vault = state.lock().map_err(|error| error.to_string())?.clone().ok_or("Open a vault first.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        vault.change_card_type(kind, &text, parent.as_deref()).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn create_card(
     state: State<'_, OpenVault>,
     kind: String,
     text: String,
     folder: Option<String>,
+    parent: Option<String>,
 ) -> Result<Option<CreatedCard>, String> {
     let kind = DraftKind::try_from(kind.as_str()).map_err(|error| error.to_string())?;
     let vault = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
         let guard = vault.lock().map_err(|error| error.to_string())?;
         let vault = guard.as_ref().ok_or("Open a vault first.")?;
-        match vault.create_card_in(kind, &text, folder.as_deref()) {
+        match vault.create_card_with_parent(kind, &text, folder.as_deref(), parent.as_deref()) {
             Ok((card, text)) => Ok(Some(CreatedCard {
                 card: card.into(),
                 text,
@@ -978,6 +995,7 @@ pub fn run() {
             reopen_vault,
             checkpoint_draft,
             begin_draft,
+            change_draft_type,
             create_card,
             open_or_create_linked_quick_card,
             external_links::open_external_card_link,

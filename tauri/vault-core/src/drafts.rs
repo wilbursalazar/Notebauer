@@ -20,6 +20,8 @@ static CARD_ID: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+static CARD_ID_FIELD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^card_id:[^\r\n]*").unwrap());
 pub(super) static LUHMANN_ROOT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^([0-9]{1,6})(?:[/,][0-9]+)?(?:[a-z]+[0-9]*)*(?:[/,][0-9a-z]+)*$").unwrap()
 });
@@ -32,8 +34,10 @@ static ORIENTATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?mi)^orientation:[^\r\n]*").unwrap());
 static COLOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^color:[^\r\n]*").unwrap());
+static UID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^uid:[^\r\n]*").unwrap());
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DraftKind {
     Research,
     Zettel,
@@ -55,7 +59,7 @@ impl TryFrom<&str> for DraftKind {
 }
 
 impl DraftKind {
-    fn folder(self) -> &'static str {
+    pub(super) fn folder(self) -> &'static str {
         match self {
             Self::Research => "Research",
             Self::Zettel => "Zettel",
@@ -120,22 +124,33 @@ pub fn color_edit(text: &str, color: Option<&str>) -> io::Result<Option<Metadata
 }
 
 fn frontmatter_edit(text: &str, field: &Regex, line: Option<String>) -> io::Result<Option<MetadataEdit>> {
+    Ok(frontmatter_change(text, field, line)?.map(|(range, insert)| text_edit(text, range, insert)))
+}
+
+fn frontmatter_change(text: &str, field: &Regex, line: Option<String>) -> io::Result<Option<(std::ops::Range<usize>, String)>> {
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let range = field_range(text, field)?;
     let edit = match (range, line) {
-        (Some(range), Some(line)) if range.is_empty() => text_edit(text, range, line + newline),
-        (Some(range), Some(line)) => text_edit(text, range, line),
+        (Some(range), Some(line)) if range.is_empty() => (range, line + newline),
+        (Some(range), Some(line)) => (range, line),
         (Some(range), None) if !range.is_empty() => {
             let end = text[range.end..].find('\n').map_or(range.end, |index| range.end + index + 1);
-            text_edit(text, range.start..end, String::new())
+            (range.start..end, String::new())
         }
         (None, Some(line)) => {
             let index = if text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
-            text_edit(text, index..index, format!("---{newline}{line}{newline}---{newline}"))
+            (index..index, format!("---{newline}{line}{newline}---{newline}"))
         }
         (_, None) => return Ok(None),
     };
     Ok(Some(edit))
+}
+
+fn set_field(text: &mut String, field: &Regex, line: String) -> io::Result<()> {
+    if let Some((range, insert)) = frontmatter_change(text, field, Some(line))? {
+        text.replace_range(range, &insert);
+    }
+    Ok(())
 }
 
 pub fn theme_edit(text: &str, theme: &str) -> io::Result<Option<MetadataEdit>> {
@@ -379,6 +394,54 @@ impl Vault {
         Ok(greatest + 1)
     }
 
+    pub fn change_card_type(
+        &self,
+        kind: DraftKind,
+        original: &str,
+        parent: Option<&str>,
+    ) -> io::Result<String> {
+        if kind == DraftKind::Manuscript || (parent.is_some() && kind != DraftKind::Zettel) {
+            return Err(io::Error::other("Choose a valid card type."));
+        }
+        // Validate frontmatter even when we have no fields to change.
+        field_range(original, &UID)?;
+        let mut text = original.to_owned();
+        if self.describe("", original).uid.is_none() {
+            set_field(&mut text, &UID, format!("uid: {}", new_uid()?))?;
+        }
+        if kind == DraftKind::Zettel && super::save_as::card_id(&text)?.is_none() {
+            let number = self.assign_card_number(parent)?;
+            set_field(&mut text, &CARD_ID_FIELD, format!("card_id: \"{number}\""))?;
+        }
+        let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let mut sections = Vec::new();
+        for section in kind.template().split("\n## ").skip(1) {
+            let heading = section.lines().next().unwrap();
+            let title = format!("## {heading}");
+            let title = super::search::folded(&title);
+            if text.lines().any(|line| super::search::folded(line.trim()) == title) {
+                continue;
+            }
+            sections.push(format!("## {}", section.trim_end_matches('\n').replace('\n', newline)));
+        }
+        if !sections.is_empty() {
+            let separator = newline.repeat(2);
+            text.truncate(text.trim_end_matches(['\r', '\n']).len());
+            text.push_str(&separator);
+            text.push_str(&sections.join(&separator));
+            text.push_str(newline);
+        }
+        Ok(text)
+    }
+
+    fn assign_card_number(&self, parent: Option<&str>) -> io::Result<String> {
+        match parent {
+            Some(parent) if LUHMANN_ROOT.is_match(parent) => next_reader_branch(&self.0, parent),
+            Some(_) => Err(io::Error::other("Choose a Zettel with a valid parent ID.")),
+            None => Ok(self.next_zettel()?.to_string()),
+        }
+    }
+
     pub fn begin_draft(&self, kind: DraftKind, portrait: bool) -> io::Result<String> {
         if kind == DraftKind::Manuscript {
             return Ok(kind.template().into());
@@ -406,6 +469,16 @@ impl Vault {
         text: &str,
         folder: Option<&str>,
     ) -> io::Result<(Card, String)> {
+        self.create_card_with_parent(kind, text, folder, None)
+    }
+
+    pub fn create_card_with_parent(
+        &self,
+        kind: DraftKind,
+        text: &str,
+        folder: Option<&str>,
+        parent: Option<&str>,
+    ) -> io::Result<(Card, String)> {
         self.check_root()?;
         if folder.is_some_and(|folder| {
             let path = folder.to_ascii_lowercase();
@@ -431,15 +504,15 @@ impl Vault {
             ));
         }
         if kind == DraftKind::Zettel {
-            let number = self.next_zettel()?;
-            let range = field_range(&text, &CARD_ID)?
+            let number = self.assign_card_number(parent)?;
+            let range = field_range(&text, &CARD_ID_FIELD)?
                 .ok_or_else(|| io::Error::other("The Zettel draft is missing its frontmatter."))?;
             let mut line = format!("card_id: \"{number}\"");
             if range.is_empty() {
                 line.push_str(if text.contains("\r\n") { "\r\n" } else { "\n" });
             }
             text.replace_range(range, &line);
-            stem = format!("{number}-{stem}");
+            stem = format!("{}-{stem}", number.replace(['/', ','], "-"));
         }
         let card = self.publish_card(
             folder.unwrap_or_else(|| kind.folder()),
@@ -589,6 +662,26 @@ fn new_uid() -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn promoted_draft_rechecks_its_branch_number_on_first_save() {
+        let dir = std::env::temp_dir().join(format!("notebauer-converted-draft-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let vault = Vault::open(&dir).unwrap();
+        let quick = vault.begin_draft(DraftKind::Quick, true).unwrap();
+        let draft = vault.change_card_type(DraftKind::Zettel, &quick, Some("21")).unwrap();
+        assert!(draft.contains("card_id: \"21/1\""));
+        assert!(vault.create_card_with_parent(DraftKind::Zettel, &draft, None, Some("21")).is_err());
+        fs::create_dir(dir.join("Zettel")).unwrap();
+        fs::write(dir.join("Zettel/21-1-First.md"), "---\ncard_id: \"21/1\"\n---\n# First").unwrap();
+        let draft = draft.replacen("\n# ", "\n# Draft", 1);
+        let (card, written) = vault.create_card_with_parent(DraftKind::Zettel, &draft, None, Some("21")).unwrap();
+        assert_eq!(card.id, "Zettel/21-2-Draft.md");
+        assert_eq!(card.uid, vault.describe("", &quick).uid);
+        assert!(written.contains("orientation: portrait\ncard_id: \"21/2\"\n"));
+        assert!(written.contains("## Related cards"));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn missing_wiki_link_creates_one_quick_card_and_reuses_existing_content() {

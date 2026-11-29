@@ -53,8 +53,13 @@ export function trashPrompt(id, closesOpenCard) {
  * saves those drafts (false = stop, keeping the text); then the change runs with the texts the app
  * holds for open cards. Returns the relocate result, or null when saving stopped it.
  */
-export async function relocateWithDrafts({ invoke, request, saveDrafts, savedTexts }) {
+export async function relocateWithDrafts({ invoke, request, saveDrafts, savedTexts, confirmDestination }) {
   const plan = await invoke('relocate', { request, dryRun: true });
   if (!(await saveDrafts(plan.affected))) return null;
+  if (confirmDestination) {
+    const destination = plan.moved[0]?.to ?? request.id;
+    if (!(await confirmDestination(destination))) return null;
+    request = { ...request, confirmedDestination: destination };
+  }
   return invoke('relocate', { request, expected: savedTexts(plan.affected), preparedIds: plan.affected, dryRun: false });
 }
