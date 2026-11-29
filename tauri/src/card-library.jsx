@@ -2,6 +2,7 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, 
 import { invoke } from '@tauri-apps/api/core';
 import { SORTS, cardKind, clampWidth, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
 import { Icon } from './library-icons.jsx';
+import { DRAG_TYPE, cardDrop, parentOf, trashPrompt } from './library-file-ops.js';
 import './card-library.css';
 
 // The card list, after Swift's NativeNoteList: tall rows with title, two lines of text and an
@@ -75,6 +76,55 @@ export function NameDialog({ request, done }) {
   </dialog>;
 }
 
+/** A yes/no question (Swift's NSAlert): Return or the button confirms, Escape cancels. */
+export function ConfirmDialog({ request, done }) {
+  const dialog = useRef(null);
+  const confirm = useRef(null);
+  useLayoutEffect(() => {
+    if (!request) return;
+    if (!dialog.current.open) dialog.current.showModal();
+    requestAnimationFrame(() => confirm.current?.focus());
+  }, [request]);
+  if (!request) return null;
+  const finish = answer => { dialog.current?.close(); done(answer); };
+  return <dialog ref={dialog} className="library-name-dialog" aria-label={request.title} onCancel={event => { event.preventDefault(); finish(false); }}>
+    <h2>{request.title}</h2>
+    {request.message && <p>{request.message}</p>}
+    <div className="library-name-actions">
+      <button type="button" onClick={() => finish(false)}>Cancel</button>
+      <button type="button" ref={confirm} className="primary" onClick={() => finish(true)}>{request.confirm ?? 'OK'}</button>
+    </div>
+  </dialog>;
+}
+
+/** Choose a vault folder ("" is the top of the vault), for Move to…. */
+export function FolderPickerDialog({ request, done }) {
+  const dialog = useRef(null);
+  const field = useRef(null);
+  const [value, setValue] = useState('');
+  useLayoutEffect(() => {
+    if (!request) return;
+    setValue(request.folders.find(path => path !== request.exclude) ?? '');
+    if (!dialog.current.open) dialog.current.showModal();
+    requestAnimationFrame(() => field.current?.focus());
+  }, [request]);
+  if (!request) return null;
+  const finish = answer => { dialog.current?.close(); done(answer); };
+  return <dialog ref={dialog} className="library-name-dialog" aria-label={request.title} onCancel={event => { event.preventDefault(); finish(null); }}>
+    <form method="dialog" onSubmit={event => { event.preventDefault(); finish(value); }}>
+      <h2>{request.title}</h2>
+      <select ref={field} value={value} aria-label="Folder" onChange={event => setValue(event.target.value)}>
+        <option value="">Top of the vault</option>
+        {request.folders.map(path => <option key={path} value={path} disabled={path === request.exclude}>{path}</option>)}
+      </select>
+      <div className="library-name-actions">
+        <button type="button" onClick={() => finish(null)}>Cancel</button>
+        <button type="submit" className="primary" disabled={value === request.exclude}>Move</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 /**
  * The vault's boards, for the stacks in the folder tree. Re-read when the window regains focus and
  * when something dispatches `notebauer-boards-changed` (the Boards dialog can after saving).
@@ -104,11 +154,15 @@ export function useBoardStacks(vaultKey, boardChanges) {
 
 const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Manuscript' };
 
-const CardRow = memo(function CardRow({ entry, index, current, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu }) {
+const CardRow = memo(function CardRow({ entry, index, current, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu, drag }) {
   const kind = cardKind(entry);
   const meta = rowMeta(entry, now);
-  return <li className="library-card-row" data-color={entry.color ?? undefined}>
+  return <li className="library-card-row" data-color={entry.color ?? undefined}
+    onDragOver={drag ? event => drag.over(event, entry) : undefined} onDragLeave={drag ? event => drag.leave(event) : undefined}
+    onDrop={drag ? event => drag.drop(event, entry) : undefined}>
     <button type="button" className="library-card" data-index={index} title={entry.id}
+      draggable={drag && !entry.manuscript && !busy ? 'true' : undefined} onDragStart={drag ? event => drag.start(event, entry) : undefined}
+      onDragEnd={drag ? () => drag.end() : undefined}
       ref={node => { if (node) rowRefs.current[index] = node; else delete rowRefs.current[index]; }}
       aria-current={current ? 'true' : undefined} aria-pressed={picked || undefined} aria-disabled={busy || undefined}
       onClick={event => onRowClick(event, entry, index)} onContextMenu={event => onRowMenu(event, entry, index)}>
@@ -171,13 +225,18 @@ export function PopupMenu({ x, y, items, close }) {
 }
 
 export const CardList = memo(function CardList({ entries, draft, selected, primary, busy, actions, emptyMessage,
-  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null }) {
+  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null, fileActions = null, folders = [] }) {
   const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const rowRefs = useRef({});
   const list = useRef(null);
   const anchor = useRef(null);
   const [picked, setPicked] = useState(() => new Set());
   const [menu, setMenu] = useState(null);
+  // File actions (Swift's card menu and drops); each appears only when the app supplies it.
+  const [namePrompt, setNamePrompt] = useState(null);
+  const [confirmPrompt, setConfirmPrompt] = useState(null);
+  const [folderPrompt, setFolderPrompt] = useState(null);
+  const dragged = useRef(null);
   // The date line changes at midnight; once a minute is enough.
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -239,8 +298,61 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
     }
     if (onReveal && !entry.external) items.push({ label: REVEAL_LABEL, run: () => onReveal(entry.id) });
     items.push({ label: 'Copy Link', run: () => navigator.clipboard?.writeText(`[[${entry.id.replace(/\.md$/i, '')}]]`) });
+    if (fileActions && !entry.manuscript && !entry.external) {
+      const group = choosing && picked.has(entry.id) ? chosen.filter(card => !card.manuscript).map(card => card.id) : [entry.id];
+      const many = group.length > 1;
+      items.push('-');
+      if (fileActions.moveCards) {
+        items.push({ label: many ? `Move ${group.length} Cards to…` : 'Move to…', disabled: busy, run: () => setFolderPrompt({
+          title: many ? `Move ${group.length} Cards to` : `Move “${entry.title}” to`, folders, ids: group,
+          exclude: group.every(id => parentOf(id) === parentOf(group[0])) ? parentOf(group[0]) : null,
+        }) });
+        if (fileActions.createFolder) items.push({ label: 'Move to New Folder…', disabled: busy, run: () => setNamePrompt({
+          kind: 'newFolder', ids: group, title: many ? `Move ${group.length} Cards to a New Folder` : `Move “${entry.title}” to a New Folder`,
+          placeholder: 'Folder name', confirm: 'Move',
+        }) });
+      }
+      if (!many) {
+        if (fileActions.renameCard) items.push({ label: 'Rename File…', disabled: busy, run: () => setNamePrompt({
+          kind: 'rename', ids: [entry.id], title: 'Rename card', initial: entry.title, confirm: 'Rename', placeholder: 'Title',
+          message: "Changes the card's title and filename together and updates links to it. Links with their own label keep the label.",
+        }) });
+        if (fileActions.trashCard) items.push({ label: 'Move to Trash', disabled: busy, run: () => setConfirmPrompt({
+          ...trashPrompt(entry.id, entry.id === primary || entry.id === selected), id: entry.id,
+        }) });
+      }
+    }
     setMenu({ x, y, items, index });
   }
+
+  // Drag a card onto a card (Swift): same folder reorders (Manual), another folder moves it there.
+  const drag = useMemo(() => !fileActions?.moveCards ? null : {
+    start(event, entry) {
+      const ids = choosing && picked.has(entry.id) ? chosen.filter(card => !card.manuscript).map(card => card.id) : [entry.id];
+      dragged.current = ids;
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ cards: ids }));
+      event.dataTransfer.setData('text/plain', ids.map(id => `[[${id.replace(/\.md$/i, '')}]]`).join(' '));
+    },
+    end() { dragged.current = null; list.current?.querySelectorAll('.library-drop-target').forEach(node => node.classList.remove('library-drop-target')); },
+    over(event, entry) {
+      if (!dragged.current || entry.manuscript || dragged.current.includes(entry.id)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      event.currentTarget.classList.add('library-drop-target');
+    },
+    leave(event) { event.currentTarget.classList.remove('library-drop-target'); },
+    drop(event, entry) {
+      event.preventDefault();
+      event.currentTarget.classList.remove('library-drop-target');
+      const ids = dragged.current;
+      dragged.current = null;
+      const plan = ids && cardDrop(entries.filter(card => !card.manuscript).map(card => card.id), ids, entry.id);
+      if (!plan || busy) return;
+      if (plan.kind === 'move') fileActions.moveCards(plan.ids, plan.folder);
+      else fileActions.reorderCards?.(plan.ids);
+    },
+  }, [fileActions, choosing, picked, chosen, entries, busy]);
 
   function onRowMenu(event, entry, index) {
     event.preventDefault();
@@ -295,7 +407,7 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
       </li>}
       {entries.map((entry, index) => <CardRow key={entry.id} entry={entry} index={index} current={selected === entry.id}
         picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs}
-        onRowClick={onRowClick} onRowMenu={onRowMenu} />)}
+        onRowClick={onRowClick} onRowMenu={onRowMenu} drag={entry.manuscript ? null : drag} />)}
       {!entries.length && !draft && emptyMessage && <li className="library-empty">{emptyMessage}</li>}
     </ul>
     {choosing && <div className="library-selection-bar" role="status">
@@ -311,6 +423,23 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
       setMenu(null);
       if (focusRow) rowRefs.current[index]?.focus();
     }} />}
+    <NameDialog request={namePrompt} done={answer => {
+      const request = namePrompt;
+      setNamePrompt(null);
+      if (!answer || !request) return;
+      if (request.kind === 'rename') fileActions.renameCard(request.ids[0], answer);
+      else Promise.resolve(fileActions.createFolder('', answer)).then(folder => { if (folder) fileActions.moveCards(request.ids, folder); });
+    }} />
+    <ConfirmDialog request={confirmPrompt} done={yes => {
+      const request = confirmPrompt;
+      setConfirmPrompt(null);
+      if (yes && request) fileActions.trashCard(request.id);
+    }} />
+    <FolderPickerDialog request={folderPrompt} done={folder => {
+      const request = folderPrompt;
+      setFolderPrompt(null);
+      if (folder != null && request) fileActions.moveCards(request.ids.filter(id => parentOf(id) !== folder), folder);
+    }} />
   </>;
 });
 

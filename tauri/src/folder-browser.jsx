@@ -2,6 +2,7 @@ import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { SMART_LISTS, ancestors, folderGroups, stacksByFolder, visibleFolders } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
+import { DRAG_TYPE, folderDrop } from './library-file-ops.js';
 import './card-library.css';
 
 // The Library's folder tree, after Swift's NativeLibraryList: a "Folders" heading, rows that fold,
@@ -61,10 +62,11 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   const [menu, setMenu] = useState(null);
   const [nameRequest, setNameRequest] = useState(null);
   const latest = useRef({});
+  const draggedFolder = useRef(null);
   latest.current = { selected, hidden, busy };
   function newFolder(parent) {
     if (!actions?.createFolder || latest.current.busy) return;
-    setNameRequest({ title: 'New Folder', parent, confirm: 'Create', placeholder: 'Folder name',
+    setNameRequest({ kind: 'new', title: 'New Folder', parent, confirm: 'Create', placeholder: 'Folder name',
       message: parent ? `Create a folder inside ${parent}.` : 'Create a folder in your notes folder.' });
   }
   // ⇧⌘N: a new folder in the folder shown, as in Swift.
@@ -80,6 +82,32 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
 
   if (!rows.length) return null;
 
+  // Drag cards or folders onto a folder (or the Folders heading, the vault's top) to move them.
+  const canDrop = Boolean(actions?.moveCards || actions?.moveFolder);
+  function dropOver(event, folder) {
+    if (!canDrop || busy || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
+    const moving = draggedFolder.current;
+    if (moving != null && !folderDrop({ folder: moving }, folder)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    event.currentTarget.classList.add('library-drop-target');
+  }
+  function dropOn(event, folder) {
+    event.preventDefault();
+    event.currentTarget.classList.remove('library-drop-target');
+    let payload = null;
+    try { payload = JSON.parse(event.dataTransfer.getData(DRAG_TYPE) || 'null'); } catch { payload = null; }
+    const plan = folderDrop(payload, folder);
+    if (!plan || busy) return;
+    if (plan.kind === 'move') actions.moveCards?.(plan.ids, plan.folder);
+    else actions.moveFolder?.(plan.path, plan.into);
+  }
+  const dropProps = folder => canDrop ? {
+    onDragOver: event => dropOver(event, folder),
+    onDragLeave: event => event.currentTarget.classList.remove('library-drop-target'),
+    onDrop: event => dropOn(event, folder),
+  } : {};
+
   function folderMenu(row, x, y) {
     if (!actions) return;
     const items = [];
@@ -88,6 +116,10 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       if (actions.printFolder) items.push({ label: `Print All Cards in ${name} (${count})`, disabled: busy || !count, run: () => actions.printFolder(row.path) }, '-');
       if (actions.newCardIn) items.push({ label: 'New Card Here', disabled: busy, run: () => actions.newCardIn(row.path) });
       items.push({ label: 'New Folder Inside…', disabled: busy, run: () => newFolder(row.path) });
+      if (actions.renameFolder) items.push({ label: 'Rename Folder…', disabled: busy, run: () => setNameRequest({
+        kind: 'rename', path: row.path, title: 'Rename Folder', initial: row.name, confirm: 'Rename', placeholder: 'Folder name',
+        message: 'Cards inside keep their names; links that use the folder path are updated.',
+      }) });
       if (actions.reveal) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(row.path) });
     } else if (!row) {
       items.push({ label: 'New Folder…', disabled: busy, run: () => newFolder('') });
@@ -192,12 +224,20 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
         {rows.map((row, index) => {
           const current = isCurrent(row);
           const heading = smartRows.length > 0 && index === smartRows.length;
-          return <React.Fragment key={row.path}>{heading && <li role="presentation" className="library-section-heading">Folders</li>}
+          return <React.Fragment key={row.path}>{heading && <li role="presentation" className="library-section-heading" {...dropProps('')}>Folders</li>}
           <li role="treeitem" data-path={row.path} aria-level={row.depth + 1}
             aria-expanded={row.children ? row.open : undefined} aria-selected={current}
             aria-disabled={busy || undefined} tabIndex={row === focused ? 0 : -1} title={row.path}
             className="library-folder" style={{ '--depth': row.depth }}
-            onFocus={() => setFocusPath(row.path)} onClick={() => select(row)}>
+            onFocus={() => setFocusPath(row.path)} onClick={() => select(row)}
+            {...(row.smart ? {} : dropProps(row.path))}
+            draggable={!row.smart && actions?.moveFolder && !busy ? 'true' : undefined}
+            onDragStart={!row.smart && actions?.moveFolder ? event => {
+              draggedFolder.current = row.path;
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ folder: row.path }));
+            } : undefined}
+            onDragEnd={() => { draggedFolder.current = null; }}>
             <span className={`library-disclosure${row.children ? '' : ' leaf'}`} aria-hidden="true"
               onClick={event => { if (!row.children) return; event.stopPropagation(); setOpen(row.path, !row.open); }}>
               {row.children && <Icon name="chevron" />}
@@ -221,6 +261,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       const request = nameRequest;
       setNameRequest(null);
       if (!name || !request) return;
+      if (request.kind === 'rename') { actions.renameFolder(request.path, name); return; }
       Promise.resolve(actions.createFolder(request.parent, name)).then(made => {
         if (made && request.parent) setOpen(request.parent, true);
       });
