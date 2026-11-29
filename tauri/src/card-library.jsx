@@ -342,7 +342,8 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
       dragged.current = ids;
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ cards: ids }));
-      event.dataTransfer.setData('text/plain', ids.map(id => `[[${id.replace(/\.md$/i, '')}]]`).join(' '));
+      // Dropped into an editor, cards become links (Swift's insertDropLinks: "[[Name]]", space-separated).
+      event.dataTransfer.setData('text/plain', ids.map(id => `[[${id.split('/').at(-1).replace(/\.md$/i, '')}]]`).join(' '));
     },
     end() { dragged.current = null; list.current?.querySelectorAll('.library-drop-target').forEach(node => node.classList.remove('library-drop-target')); },
     over(event, entry) {

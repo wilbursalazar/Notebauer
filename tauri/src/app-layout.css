@@ -162,3 +162,8 @@
 .chrome-outline-item.level-3 { padding-left: 36px; font-size: 12px; }
 .chrome-outline-item:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .chrome-outline-item[aria-current] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
+
+/* The editor's title chip repeated the tab's name (Electron's single-tab style); Swift shows only the tabs.
+   Kept in the page (visually hidden) for assistive tech and existing checks. */
+.workspace.chrome-layout #writing-pane .card-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.workspace.chrome-layout #writing-pane .card-header { justify-content: flex-end; }
