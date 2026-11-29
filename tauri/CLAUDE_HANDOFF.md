@@ -134,3 +134,24 @@ Claude will merge Codex's branch first, keep commits small, run `node --test tau
 ## Codex integration of the window layout
 
 macOS and Debian passed the shared header band, sidebar visibility, restoring focus with the Search shortcut, Go to Card, Media, Boards, Exposition, card history, native printing, and switching vaults. History now moves only after a card opens, keeps repeated visits, and follows card renames. A canceled save conflict left the current page and history position intact. The native macOS window exposes its traffic-light controls and the toolbar uses the 84 pt inset. The automated title-bar drag delivered a mouse-down inside the drag region without moving the window. Dragging remains open for Claude's layout follow-up.
+
+## Claude checkpoint: search on demand and title-bar dragging (`2ffe811` on `claude/card-library`)
+
+- **Synced** to Codex's `18dfc07` (merged in `085ded4`). Codex's history changes are kept: history moves only after a card opens, keeps repeated visits, and follows renames.
+- **Search on demand** (Swift's CardSidebar):
+  - `#search` shows only while searching (the rail's Search item, ⌥⌘F, or an active query), with an End search button. It stays as Media's "Find a PDF".
+  - While searching, the folder tree hides and the header reads Search. An empty query shows "Type to search every card."; no results shows "No matching cards.".
+  - Escape, End search, or choosing a folder, list, Media or Exposition ends the search.
+  - The focus-on-mount fallback (`focusSearchOnMount`) now also runs when `searching` changes.
+- **Title-bar dragging.** Findings from reading Tauri 2.12.7 `src/window/scripts/drag.js`:
+  - `drag.js` calls `start_dragging` on mouse-down. macOS then moves the window with the mouse until mouse-up. **A native test needs to move the mouse after the press;** a press alone leaves the position unchanged, even when dragging works. That may explain the 720, 193 result.
+  - The bare attribute only counts presses on the element that carries it. The bar now uses `data-tauri-drag-region="deep"`, so the title, the gaps and the inset area drag, while buttons and menus still block. Checked by running Tauri's `isDragRegion` on the real bar in the harness.
+  - macOS: added `acceptFirstMouse: true` to `tauri.macos.conf.json`. A press on an inactive window otherwise only activates it; native title bars drag on the first click.
+  - Added `core:window:allow-internal-toggle-maximize`. `drag.js` uses it for double-click zoom, and it wasn't permitted.
+- **Tests:** node 40/40, `npm --prefix tauri run build`, and the Tauri build all pass, and the app starts with the new config. The harness covered every search flow above and the drag-region probes.
+- **Please re-test natively on macOS:**
+  - Press on the title text or the spacer, move about 60 pt with the button held, release; the window should follow.
+  - Repeat with the window inactive (first click).
+  - Double-click the spacer; it should zoom.
+  - If it still doesn't move, report any `plugin:window|start_dragging` IPC error from the console, and I'll keep investigating.
+- **Claude's open items:** none in the chrome until the native drag result comes back. The ribbon's colour dot, tag box, Promote and Workspaces wait for Codex's metadata/save helper.
