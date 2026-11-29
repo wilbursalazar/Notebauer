@@ -101,6 +101,16 @@ export function sideDocument(id, initial, actions) {
 
   return {
     text: () => draft.toString(),
+    savedText: () => raw,
+    replaceSaved(text) {
+      revision++;
+      raw = text;
+      baseline = normalized(text);
+      failed = null;
+      status = '';
+      replaceDraft(baseline);
+      publish();
+    },
     view: group => views.get(group)?.editor,
     attach(group, editor, update) {
       views.set(group, { editor, update });

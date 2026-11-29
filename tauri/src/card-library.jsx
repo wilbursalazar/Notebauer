@@ -40,7 +40,16 @@ export function useLibraryLists(storageKey, openId) {
     writeList(favoriteKey, next);
     return next;
   }), [favoriteKey]);
-  return { recents, favorites, toggleFavorite };
+  const remapLibraryLists = useCallback((moved, removed) => {
+    const remap = (key, previous) => {
+      const next = [...new Set(previous.filter(id => !removed.has(id)).map(id => moved.get(id) ?? id))];
+      writeList(key, next);
+      return next;
+    };
+    setRecents(previous => remap(recentKey, previous));
+    setFavorites(previous => remap(favoriteKey, previous));
+  }, [recentKey, favoriteKey]);
+  return { recents, favorites, toggleFavorite, remapLibraryLists };
 }
 
 /** The system file manager's name, for "Show in Finder" (Swift's label on the Mac). */

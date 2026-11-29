@@ -56,5 +56,5 @@ export function trashPrompt(id, closesOpenCard) {
 export async function relocateWithDrafts({ invoke, request, saveDrafts, savedTexts }) {
   const plan = await invoke('relocate', { request, dryRun: true });
   if (!(await saveDrafts(plan.affected))) return null;
-  return invoke('relocate', { request, expected: savedTexts(plan.affected), dryRun: false });
+  return invoke('relocate', { request, expected: savedTexts(plan.affected), preparedIds: plan.affected, dryRun: false });
 }

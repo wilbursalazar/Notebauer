@@ -96,6 +96,7 @@ pub struct UpdatedFile {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RelocationResult {
     /// Every card whose id changed: update tabs, mirrors and recovery from these.
     moved: Vec<MovedId>,
@@ -119,6 +120,7 @@ pub async fn relocate(
     request: RelocationRequest,
     expected: Option<HashMap<String, String>>,
     dry_run: Option<bool>,
+    prepared_ids: Option<Vec<String>>,
 ) -> Result<RelocationResult, String> {
     let vault = open_vault(&state)?;
     let request = Relocation::from(request);
@@ -127,7 +129,8 @@ pub async fn relocate(
         let dry_run = dry_run.unwrap_or(false);
         let board_file = vault.root().join(".kaster-boards.json");
         let board_before = if dry_run { None } else { fs::read(&board_file).ok() };
-        let result = vault.relocate(&request, &expected, dry_run).map_err(|error| error.to_string())?;
+        let result = vault.relocate(&request, &expected, dry_run, prepared_ids.as_deref())
+            .map_err(|error| error.to_string())?;
         let (boards_updated, boards_warning) = match board_before {
             Some(original) => match boards_following(&board_file, &original, &result.moved, result.folder.as_ref()) {
                 Ok(updated) => (updated, None),

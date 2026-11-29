@@ -14,6 +14,8 @@ export default function EditorWindow() {
   const [busy, setBusy] = useState(false);
   const [printSupported, setPrintSupported] = useState(false);
   const current = useRef(null);
+  const currentId = useRef(null);
+  const fileRequest = useRef(null);
   const working = useRef(false);
   const actions = useRef({
     sideSaved: setCard,
@@ -92,7 +94,6 @@ export default function EditorWindow() {
 
   useEffect(() => {
     let live = true;
-    let id;
     const stops = [];
     const track = listener => listener.then(stop => {
       if (live) stops.push(stop);
@@ -100,6 +101,30 @@ export default function EditorWindow() {
     });
     const view = getCurrentWebviewWindow();
     Promise.all([
+      track(view.listen('editor-window-prepare-file', async ({ payload: request }) => {
+        let expected = null;
+        if (current.current && !working.current) {
+          working.current = true;
+          fileRequest.current = request;
+          setBusy(true);
+          if (await current.current.flush(true)) expected = current.current.savedText();
+        }
+        await invoke('editor_window_file_prepared', { request, expected });
+      })),
+      track(view.listen('editor-window-finish-file', ({ payload: { request, update } }) => {
+        if (fileRequest.current !== request) return;
+        if (update) {
+          if (currentId.current !== update.card.id) {
+            current.current.dispose();
+            currentId.current = update.card.id;
+            current.current = sideDocument(update.card.id, update.text, actions);
+          } else current.current.replaceSaved(update.text);
+          setCard(update.card);
+        }
+        fileRequest.current = null;
+        working.current = false;
+        setBusy(false);
+      })),
       track(view.listen('editor-window-return-blocked', () => {
         working.current = false;
         setBusy(false);
@@ -111,15 +136,16 @@ export default function EditorWindow() {
         }
       })),
       track(listen('vault-changed', ({ payload }) => {
-        if (!id) return;
+        const id = currentId.current;
+        if (!id || fileRequest.current != null) return;
         const entry = (payload.full ?? payload.updated).find(card => card.id === id);
         if (entry) setCard(entry);
         if (entry || payload.full || payload.removed.includes(id)) void current.current?.refresh(Boolean(entry));
       })),
     ]).then(() => invoke('editor_window_context')).then(result => {
       if (!live) return;
-      id = result.card.id;
-      current.current = sideDocument(id, result.text, actions);
+      currentId.current = result.card.id;
+      current.current = sideDocument(currentId.current, result.text, actions);
       setCard(result.card);
     }).catch(error => { if (live) setStatus(String(error)); });
     invoke('can_print').then(value => { if (live) setPrintSupported(value); }).catch(() => {});

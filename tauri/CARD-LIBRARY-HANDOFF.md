@@ -232,6 +232,12 @@ reorderCards(ids)          // after saving: invoke('save_manual_order', { ids, e
 - The sidebar harness, with recording actions, exercised each menu item and dialog and every drag case: reorder, a move from another folder, a card to a folder or to the vault's top, a folder to a folder, a refused move into itself, and Rename Folder.
 - node 37/37; `npm --prefix tauri run build` passes.
 
+## Codex integration of the file-action UI
+
+The Tauri branch now supplies all six actions through the sidebar. `main.jsx` applies the results to primary and beside tabs, shared editor documents, Favorites, Recent, folder selection, and recovery. A detached editor saves and pauses editing before the write. It receives the new card and saved text after the write, or closes on successful Trash. The commit call passes `preparedIds` from the dry run so a re-plan cannot write newly affected files before the workspace has prepared them.
+
+The macOS and Debian desktop fixtures verified the menu and drop paths, wiki links and board references following moves, a dirty detached editor that stopped a conflicting rename, retargeting the same window after the conflict was resolved, and canceled and completed Trash actions. Windows Recycle Bin support remains open.
+
 ## Claude: window layout after Swift (new files, not wired)
 
 This builds the layout from the user's Swift screenshots as components in new files, `src/app-layout.js`, `src/app-layout.jsx` and `src/app-layout.css`. `main.jsx` doesn't load them yet. Commits: `5bb008f`, `1fc1d37` and the band fix.

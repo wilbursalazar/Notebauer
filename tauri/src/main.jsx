@@ -24,6 +24,7 @@ import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.
 import { inFolder } from './board-folders.js';
 import { CardList, LibraryWidthHandle, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
+import { relocateWithDrafts } from './library-file-ops.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -39,6 +40,7 @@ function Notebauer() {
   const activeCard = useRef(null);
   const sideEditors = useRef(new Map());
   const detachedEditors = useRef(new Map());
+  const fileRequestSerial = useRef(0);
   const besideMenuRef = useRef(null);
   const autosave = useRef({ timer: null, pending: null, failed: null, copying: false });
   const recovery = useRef({ key: null, timer: null, pending: Promise.resolve(), recorded: false });
@@ -832,6 +834,194 @@ function Notebauer() {
     });
   }
 
+  async function saveFileActionDrafts(ids) {
+    const current = activeCard.current;
+    if (current?.id && ids.includes(current.id)) {
+      if (autosave.current.pending) await autosave.current.pending;
+      if (needsSave() && !(await persistCard(true))) {
+        await checkpoint();
+        return false;
+      }
+    }
+    for (const id of ids) {
+      if (id === activeCard.current?.id) continue;
+      const document = sideEditors.current.get(id);
+      if (document && !(await document.flush(true))) {
+        setStatus(`Save ${id} in its editor before changing its file.`);
+        return false;
+      }
+    }
+    return true;
+  }
+
+  async function editLibraryFiles(operation) {
+    const held = new Map();
+    const saveDrafts = async ids => {
+      if (!(await saveFileActionDrafts(ids))) return false;
+      for (const id of ids) {
+        const label = detachedEditors.current.get(id);
+        if (!label || held.has(id)) continue;
+        const request = ++fileRequestSerial.current;
+        const lock = { label, request, expected: null };
+        held.set(id, lock);
+        lock.expected = await invoke('editor_window_prepare_file', { label, request });
+        if (lock.expected == null) {
+          setStatus(`Save ${id} in its detached editor before changing its file.`);
+          return false;
+        }
+      }
+      return true;
+    };
+    const savedTexts = ids => {
+      const expected = fileActionBaselines(ids);
+      for (const [id, lock] of held) {
+        if (lock.expected != null) expected[id] = lock.expected;
+      }
+      return expected;
+    };
+    let result;
+    try {
+      result = await operation(saveDrafts, savedTexts);
+      if (result) await applyFileAction(result, result.deletedId);
+      return result;
+    } finally {
+      const responses = await Promise.allSettled([...held].map(([id, { label, request, expected }]) => {
+        const destination = result?.moved?.find(item => item.from === id)?.to;
+        const edited = result?.updated?.find(item => item.id === (destination ?? id));
+        const entry = result?.cards?.find(item => item.id === (destination ?? id));
+        const update = (destination || edited) && entry ? { card: entry, text: edited?.text ?? expected } : null;
+        const removed = result?.deletedId === id;
+        if (detachedEditors.current.get(id) === label && (destination || removed)) {
+          detachedEditors.current.delete(id);
+          if (destination) detachedEditors.current.set(destination, label);
+        }
+        return invoke('editor_window_finish_file', { label, request, update, removed });
+      }));
+      const failed = responses.find(response => response.status === 'rejected');
+      if (failed) setStatus(String(failed.reason));
+    }
+  }
+
+  function fileActionBaselines(ids) {
+    const expected = Object.create(null);
+    const current = activeCard.current;
+    for (const id of ids) {
+      if (id === current?.id) expected[id] = current.raw;
+      else if (sideEditors.current.has(id)) expected[id] = sideEditors.current.get(id).savedText();
+    }
+    return expected;
+  }
+
+  async function applyFileAction({ moved = [], updated = [], cards = [], folder: movedFolder }, deletedId) {
+    const moves = new Map(moved.map(({ from, to }) => [from, to]));
+    const removed = new Set(deletedId == null ? [] : [deletedId]);
+    const texts = new Map(updated.map(({ id, text }) => [id, text]));
+    const details = new Map(cards.map(entry => [entry.id, entry]));
+    const retarget = id => moves.get(id) ?? id;
+    const folderPath = path => movedFolder && path != null && (path === movedFolder.from || inFolder(path, movedFolder.from))
+      ? movedFolder.to + path.slice(movedFolder.from.length) : path;
+    const updateTab = tab => {
+      const id = retarget(tab.id);
+      const entry = details.get(id);
+      return entry ? { ...tab, ...entry } : id !== tab.id ? { ...tab, id } : tab;
+    };
+    for (const [id, document] of [...sideEditors.current]) {
+      if (removed.has(id)) {
+        document.dispose();
+        sideEditors.current.delete(id);
+      } else if (moves.has(id)) {
+        const next = retarget(id);
+        const raw = texts.get(next) ?? document.savedText();
+        document.dispose();
+        sideEditors.current.delete(id);
+        sideEditors.current.set(next, sideDocument(next, raw, actions));
+      } else if (texts.has(id) && activeCard.current?.id !== id) {
+        document.replaceSaved(texts.get(id));
+      }
+    }
+    setOpenTabs(previous => previous.filter(tab => !removed.has(tab.id)).map(updateTab));
+    setSideGroups(previous => previous.map(group => {
+      const remaining = deletedId == null ? group : withoutTab(group, deletedId);
+      return { ...remaining, selected: retarget(remaining.selected), tabs: remaining.tabs.map(updateTab) };
+    }).filter(group => group.tabs.length));
+    if (deletedId != null) {
+      const group = sideGroups.find(group => group.id === focusedPane);
+      if (group?.tabs.length === 1 && group.tabs[0].id === deletedId) setFocusedPane('primary');
+      if (!sideGroups.some(group => group.tabs.some(tab => tab.id !== deletedId))) setSidePreview(false);
+    }
+    setVault(previous => {
+      const library = new Map(previous.cards.filter(entry => !moves.has(entry.id) && !removed.has(entry.id)).map(entry => [entry.id, entry]));
+      for (const entry of cards) library.set(entry.id, entry);
+      return { ...previous, cards: [...library.values()].sort((a, b) => a.id.localeCompare(b.id)),
+        folders: movedFolder ? [...new Set(previous.folders.map(folderPath))] : previous.folders };
+    });
+    if (moves.size || removed.size) remapLibraryLists(moves, removed);
+    if (movedFolder) {
+      setFolder(folderPath);
+      const pages = readerPages.current;
+      readerPages.current = new Map([...pages].map(([id, page]) => [folderPath(id), page]));
+      if (reading && folderPath(reading.id) !== reading.id) {
+        setReading({ ...reading, id: folderPath(reading.id), page: pages.get(reading.id) ?? reading.page, key: ++readerSerial.current });
+      }
+      setMediaRevision(revision => revision + 1);
+    }
+    const current = activeCard.current;
+    if (current?.id && removed.has(current.id)) {
+      showCard(null);
+      saved.current = null;
+      setDirty(false);
+      setFocusedPane('primary');
+      await checkpoint(true);
+    } else if (current?.id && (moves.has(current.id) || texts.has(current.id))) {
+      const id = retarget(current.id);
+      const raw = texts.get(id) ?? current.raw;
+      if (raw !== current.raw) saved.current = editor.current.load(raw.replace(/^\uFEFF/, ''));
+      showCard({ ...updateTab(current), raw });
+      setDirty(false);
+      await checkpoint(true);
+    } else if (current?.draftFolder && folderPath(current.draftFolder) !== current.draftFolder) {
+      showCard({ ...current, draftFolder: folderPath(current.draftFolder) });
+      await checkpoint();
+    }
+    if (texts.has(outputEntry?.id)) previewSchedule.current?.();
+  }
+
+  async function relocateFile(request) {
+    const result = await editLibraryFiles((saveDrafts, savedTexts) => relocateWithDrafts({ invoke, request, saveDrafts, savedTexts }));
+    if (!result) return false;
+    setBoardChanges(count => count + 1);
+    window.dispatchEvent(new Event('notebauer-boards-changed'));
+    setStatus(result.boardsWarning ?? 'Updated the library.');
+    return result;
+  }
+
+  function trashLibraryCard(id) {
+    return perform(async () => {
+      const result = await editLibraryFiles(async (saveDrafts, savedTexts) => {
+        if (!(await saveDrafts([id]))) return null;
+        const expected = savedTexts([id])[id] ?? await invoke('read_card', { id });
+        await invoke('trash_card', { id, expected });
+        return { deletedId: id };
+      });
+      if (!result) return false;
+      setStatus('Moved the card to the Trash.');
+      return true;
+    });
+  }
+
+  function reorderLibraryCards(ids) {
+    return perform(async () => {
+      const result = await editLibraryFiles(async (saveDrafts, savedTexts) => {
+        if (!(await saveDrafts(ids))) return null;
+        return invoke('save_manual_order', { ids, expected: savedTexts(ids) });
+      });
+      if (!result) return false;
+      setLibrarySort('manual');
+      localStorage.setItem('library-sort', 'manual');
+      return true;
+    });
+  }
+
   function outputCard(command) {
     if (!outputEntry || busy) return;
     return perform(async () => {
@@ -1118,8 +1308,8 @@ function Notebauer() {
     setSmartList(key);
   }, [chooseFolder]);
   useEffect(() => {
-    if (folder && folders && !folders.includes(folder)) setFolder(null);
-  }, [folder, folders]);
+    if (!busy && folder && folders && !folders.includes(folder)) setFolder(null);
+  }, [busy, folder, folders]);
 
   const matches = searchQuery ? searchResults : null;
   const filtered = useMemo(() => vault?.cards.filter(entry => entry.manuscript === writing &&
@@ -1127,7 +1317,7 @@ function Notebauer() {
   [vault, writing, shownFolder, matches]);
   const vaultKey = vault ? recovery.current.key ?? vault.name : '';
   const shownSmart = vault && !media && !writing && !searchQuery ? smartList : null;
-  const { recents, favorites, toggleFavorite } = useLibraryLists(vaultKey,
+  const { recents, favorites, toggleFavorite, remapLibraryLists } = useLibraryLists(vaultKey,
     outputEntry?.id && !outputEntry.manuscript && !outputEntry.external ? outputEntry.id : null);
   const boards = useBoardStacks(vault && recovery.current.key, boardChanges);
   const smartInfo = smartListInfo(shownSmart, boards);
@@ -1168,6 +1358,21 @@ function Notebauer() {
     printFolder: printSupported ? path => printBatch(sortCards(printable.filter(entry => inFolder(entry.id, path)), librarySort)) : null,
     countIn: path => printable.filter(entry => inFolder(entry.id, path)).length,
     newCardIn: path => { chooseFolder(path); newCard(false); },
+    renameCard: (id, title) => perform(() => relocateFile({ kind: 'renameCard', id, title })),
+    moveCards: (ids, folder) => perform(async () => {
+      const warnings = [];
+      for (const id of ids) {
+        const result = await relocateFile({ kind: 'moveCard', id, folder });
+        if (!result) return false;
+        if (result.boardsWarning) warnings.push(result.boardsWarning);
+      }
+      if (warnings.length) setStatus([...new Set(warnings)].join(' '));
+      return true;
+    }),
+    renameFolder: (path, name) => perform(() => relocateFile({ kind: 'renameFolder', path, name })),
+    moveFolder: (path, into) => perform(() => relocateFile({ kind: 'moveFolder', path, into })),
+    trashCard: trashLibraryCard,
+    reorderCards: reorderLibraryCards,
   };
 
   function showPrintDialog() {
@@ -1317,7 +1522,7 @@ function Notebauer() {
             <CardList entries={listed} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
               emptyMessage={vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
               scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
-              favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal}
+              favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} fileActions={libraryActions} folders={folders}
               onPrint={printSupported && !writing ? printLibraryCards : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}

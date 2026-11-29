@@ -39,6 +39,7 @@ test('relocation saves the affected drafts first, then passes their saved texts'
   });
   assert.deepEqual(saved, ['Quick/Old.md', 'Ref.md']);
   assert.deepEqual(calls[1].expected, { 'Quick/Old.md': 'saved Quick/Old.md', 'Ref.md': 'saved Ref.md' });
+  assert.deepEqual(calls[1].preparedIds, ['Quick/Old.md', 'Ref.md']);
   assert.equal(result.moved[0].to, 'Quick/New.md');
   const stopped = await relocateWithDrafts({ invoke, request: {}, saveDrafts: async () => false, savedTexts: () => ({}) });
   assert.equal(stopped, null);

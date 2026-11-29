@@ -938,6 +938,7 @@ pub fn run() {
         .manage(ExternalCard::default())
         .manage(reader_windows::Windows::default())
         .manage(editor_windows::Windows::default())
+        .manage(editor_windows::FileSaves::default())
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 reader_windows::close_all(window.app_handle());
@@ -974,6 +975,9 @@ pub fn run() {
             reader_windows::reader_window_context,
             reader_windows::reader_window_action,
             editor_windows::editor_window_open,
+            editor_windows::editor_window_prepare_file,
+            editor_windows::editor_window_file_prepared,
+            editor_windows::editor_window_finish_file,
             editor_windows::editor_windows_open,
             editor_windows::editor_window_focus,
             editor_windows::editor_window_context,
