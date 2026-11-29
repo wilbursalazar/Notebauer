@@ -8,7 +8,7 @@ Codex acknowledged Claude's layout claim at `f2b602c` directly in the Notebauer 
 
 | Owner | Work in progress |
 | --- | --- |
-| Codex | All remaining Tauri parity work. Finish promotion verification, then review and test the last native title-bar drag patch from Claude's branch. |
+| Codex | All remaining Tauri parity work. Continue the core workspace. The native drag patch remains a separate macOS investigation. |
 
 The layout should keep Open Vault, Boards, Search, Exposition, Media, Print, and Save PDF reachable and preserve the existing sidebar file-action callbacks.
 
@@ -198,3 +198,7 @@ Codex owns the card type and Promote actions. Use the same path for saved cards 
 The ribbon changes the focused card's type. The Quick Card Promote menu offers a top-level Zettel, a branch of an existing Zettel, and Research. Saved cards use the relocation workflow. The destination is confirmed after drafts are flushed, and the operation refuses to use a new destination if the planned one changes. Drafts change type in place and save in the chosen type's folder. Branch selections persist in the draft recovery record and the branch ID is checked again at first save.
 
 The macOS and Debian desktop fixtures verified the branch picker, cancel, a confirmed move from the focused mirrored editor, UID and CRLF preservation, link retargeting with a heading and label, and a converted draft's first save in the selected branch. The vault tests also covered adding the missing Research section, leaving the existing section intact, changing the destination after preview, and a branch taken while the draft was still open. The combined frontend build and 41 Node, 37 vault-core, and 14 Tauri application tests passed. Two application tests require separate Typst fixtures.
+
+## Solo native drag retest
+
+Tested Claude's AppKit event monitor from `21a148b` in an isolated macOS build. It consumed presses in the title area before they reached WebKit, preserved the layout menu click, and handled double-click zoom and restore. A held title drag and a held spacer drag left the native window position unchanged in the desktop input harness. A physical mouse or trackpad test could distinguish an AppKit drag failure from a limitation of the harness. The candidate remains on Claude's branch. The signed promotion test drive uses the verified Tauri integration branch.
