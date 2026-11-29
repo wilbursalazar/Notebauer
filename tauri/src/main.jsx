@@ -1602,7 +1602,8 @@ function Notebauer() {
         { label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') },
       ]}
       onPrint={printSupported ? showPrintDialog : null} printDisabled={!vault || busy}
-      inset={/Mac/i.test(navigator.platform) ? 84 : 12} />
+      inset={/Mac/i.test(navigator.platform) ? 84 : 12}
+      onDragStart={/Mac/i.test(navigator.platform) ? () => { void invoke('drag_main_window').catch(() => {}); } : null} />
     <span className="chrome-boards-host" ref={boardsHost}>
       <Boards key={vault?.session ?? 0} vaultKey={vault && recovery.current.key}
         cards={vault?.cards ?? []} boardChanges={boardChanges} busy={busy}

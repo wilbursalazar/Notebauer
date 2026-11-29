@@ -73,3 +73,28 @@ export function searchView({ media = false, writing = false, searching = false, 
 
 /** Leaving card search (for Media, Exposition, a folder or a list) ends it and clears the query. */
 export const LEAVE_SEARCH = Object.freeze({ searching: false, query: '' });
+
+// ---- Title-bar dragging (Tauri's drag.js rule, for the macOS native drag command) ----
+
+const CLICKABLE_TAGS = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'LABEL', 'SUMMARY']);
+const INTERACTIVE_ROLES = new Set(['button', 'link', 'menuitem', 'tab', 'checkbox', 'radio', 'switch', 'option']);
+const clickable = node => CLICKABLE_TAGS.has(node.tagName)
+  || (node.hasAttribute?.('contenteditable') && node.getAttribute('contenteditable') !== 'false')
+  || (node.hasAttribute?.('tabindex') && node.getAttribute('tabindex') !== '-1')
+  || INTERACTIVE_ROLES.has(node.getAttribute?.('role'));
+
+/**
+ * Whether a press on `path` (the target, then its ancestors) should drag the window: the first
+ * element marked data-tauri-drag-region="deep" is reached before any button, link, field or menu.
+ * Non-HTML nodes (SVG icons) are skipped, as in Tauri's drag.js.
+ */
+export function isTitleDragTarget(path) {
+  for (const node of path) {
+    if (!node || typeof node.getAttribute !== 'function' || !node.tagName || node.namespaceURI === 'http://www.w3.org/2000/svg') continue;
+    const region = node.getAttribute('data-tauri-drag-region');
+    if (clickable(node) && region === null) return false;
+    if (region === null) continue;
+    return region === 'deep' || ((region === '' || region === 'true') && node === path[0]);
+  }
+  return false;
+}

@@ -6,6 +6,7 @@ use tauri::{Manager, State};
 mod boards;
 mod editor_windows;
 mod library;
+mod window_drag;
 mod external_links;
 mod paper;
 mod reader;
@@ -992,6 +993,7 @@ pub fn run() {
             library::relocate,
             library::trash_card,
             library::save_manual_order,
+            window_drag::drag_main_window,
             boards::read_boards,
             boards::write_boards,
             reader::reader_media,

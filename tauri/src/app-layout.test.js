@@ -50,3 +50,18 @@ test('search on demand: a leftover query never makes Media or Exposition a card 
   assert.equal(left.query, '');
   assert.equal(searchView(left).typed, false);
 });
+
+test('title-bar dragging starts only from the bar, never from its controls', async () => {
+  const { isTitleDragTarget } = await import('./app-layout.js');
+  const node = (tagName, attrs = {}) => ({ tagName, getAttribute: name => attrs[name] ?? null, hasAttribute: name => name in attrs });
+  const bar = node('HEADER', { 'data-tauri-drag-region': 'deep' });
+  const title = node('H1'), gap = node('SPAN'), button = node('BUTTON'), svg = { ...node('svg'), namespaceURI: 'http://www.w3.org/2000/svg' };
+  const menu = node('DIV', { role: 'menu' }), item = node('BUTTON', { role: 'menuitem' });
+  assert.equal(isTitleDragTarget([bar]), true);
+  assert.equal(isTitleDragTarget([title, bar]), true);
+  assert.equal(isTitleDragTarget([gap, bar]), true);
+  assert.equal(isTitleDragTarget([svg, button, bar]), false);
+  assert.equal(isTitleDragTarget([item, menu, bar]), false);
+  assert.equal(isTitleDragTarget([node('INPUT'), bar]), false);
+  assert.equal(isTitleDragTarget([node('DIV')]), false, 'outside the bar');
+});
