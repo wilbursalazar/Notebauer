@@ -1,5 +1,5 @@
 use crate::{with_active_vault, Card, OpenVault};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Mutex};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, State, WebviewWindow, WebviewWindowBuilder};
 
@@ -12,6 +12,11 @@ struct Editor {
 
 #[derive(Default)]
 pub struct Windows(Mutex<HashMap<String, Editor>>);
+
+type FileSave = (u32, tokio::sync::oneshot::Sender<Option<String>>);
+
+#[derive(Default)]
+pub struct FileSaves(Mutex<HashMap<String, FileSave>>);
 
 #[derive(Serialize)]
 pub struct Context {
@@ -36,6 +41,114 @@ fn context(window: &WebviewWindow) -> Result<Editor, String> {
         .get(window.label())
         .cloned()
         .ok_or_else(|| "This editor window has closed.".into())
+}
+
+#[tauri::command]
+pub async fn editor_window_prepare_file(
+    window: WebviewWindow,
+    saves: State<'_, FileSaves>,
+    label: String,
+    request: u32,
+) -> Result<Option<String>, String> {
+    require_main(&window)?;
+    let child = window
+        .app_handle()
+        .get_webview_window(&label)
+        .ok_or("The detached editor has closed.")?;
+    context(&child)?;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    saves
+        .0
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(label.clone(), (request, send));
+    let result = match child.emit_to(
+        EventTarget::webview_window(&label),
+        "editor-window-prepare-file",
+        request,
+    ) {
+        Ok(()) => tokio::time::timeout(std::time::Duration::from_secs(5), receive)
+            .await
+            .map_err(|_| "The detached editor did not respond.".to_string())
+            .and_then(|value| value.map_err(|error| error.to_string())),
+        Err(error) => Err(error.to_string()),
+    };
+    let mut pending = saves.0.lock().map_err(|error| error.to_string())?;
+    if pending
+        .get(&label)
+        .is_some_and(|(number, _)| *number == request)
+    {
+        pending.remove(&label);
+    }
+    result
+}
+
+#[tauri::command]
+pub fn editor_window_file_prepared(
+    window: WebviewWindow,
+    saves: State<'_, FileSaves>,
+    request: u32,
+    expected: Option<String>,
+) -> Result<(), String> {
+    let mut pending = saves.0.lock().map_err(|error| error.to_string())?;
+    let label = window.label();
+    if pending
+        .get(label)
+        .is_some_and(|(number, _)| *number == request)
+    {
+        if let Some((_, send)) = pending.remove(label) {
+            let _ = send.send(expected);
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct FileUpdate {
+    card: serde_json::Value,
+    text: String,
+}
+
+#[tauri::command]
+pub fn editor_window_finish_file(
+    window: WebviewWindow,
+    windows: State<'_, Windows>,
+    label: String,
+    request: u32,
+    update: Option<FileUpdate>,
+    removed: bool,
+) -> Result<(), String> {
+    require_main(&window)?;
+    let Some(child) = window.app_handle().get_webview_window(&label) else {
+        return Ok(());
+    };
+    context(&child)?;
+    if removed {
+        return child.destroy().map_err(|error| error.to_string());
+    }
+    if let Some(ref update) = update {
+        let id = update.card["id"]
+            .as_str()
+            .ok_or("The new card path is missing.")?;
+        if let Some(editor) = windows
+            .0
+            .lock()
+            .map_err(|error| error.to_string())?
+            .get_mut(&label)
+        {
+            editor.id = id.to_owned();
+        }
+        if let Some(title) = update.card["title"].as_str() {
+            let _ = child.set_title(title);
+        }
+    }
+    child
+        .emit_to(
+            EventTarget::webview_window(&label),
+            "editor-window-finish-file",
+            serde_json::json!({ "request": request, "update": update }),
+        )
+        .map_err(|error| error.to_string())
 }
 
 pub fn has_open(app: &AppHandle) -> Result<bool, String> {

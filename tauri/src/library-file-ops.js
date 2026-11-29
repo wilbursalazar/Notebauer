@@ -1,0 +1,60 @@
+// The sidebar's file actions, kept free of React for node:test. Swift references: CardSidebar.swift
+// (card drops and reordering, the card and folder menus) and ContentView+SidebarActions.swift (prompts).
+// The app (main.jsx) supplies the editor side: saving drafts and following moved or removed cards.
+
+export const DRAG_TYPE = 'application/x-notebauer-library';
+
+export const parentOf = id => id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '';
+
+/** A card list's ids after dropping `dragged` before `target` (Swift: insert at the target's index). */
+export function reorderedIds(ids, dragged, target) {
+  const moving = new Set(dragged);
+  const rest = ids.filter(id => !moving.has(id));
+  const at = rest.indexOf(target);
+  rest.splice(at < 0 ? rest.length : at, 0, ...dragged.filter(id => ids.includes(id)));
+  return rest;
+}
+
+/**
+ * What dropping cards on a card does (Swift's card drop): cards from another folder move into the
+ * target's folder; cards from the same folder take the target's place, and the list becomes Manual.
+ */
+export function cardDrop(listIds, draggedIds, targetId) {
+  if (!draggedIds.length || draggedIds.includes(targetId)) return null;
+  const folder = parentOf(targetId);
+  const elsewhere = draggedIds.filter(id => parentOf(id) !== folder);
+  if (elsewhere.length) return { kind: 'move', ids: elsewhere, folder };
+  return { kind: 'reorder', ids: reorderedIds(listIds, draggedIds, targetId) };
+}
+
+/** What dropping on a folder row does; null when it would do nothing or is not allowed. */
+export function folderDrop(payload, folder) {
+  if (payload?.folder != null) {
+    const path = payload.folder;
+    if (path === folder || folder.startsWith(path + '/') || parentOf(path) === folder) return null;
+    return { kind: 'moveFolder', path, into: folder };
+  }
+  const ids = (payload?.cards ?? []).filter(id => parentOf(id) !== folder);
+  return ids.length ? { kind: 'move', ids, folder } : null;
+}
+
+/** Swift's confirmTrash text. */
+export function trashPrompt(id, closesOpenCard) {
+  const name = id.split('/').at(-1);
+  return {
+    title: 'Move this note to Trash?',
+    message: `${name} will move to the Trash. Links to this note may no longer work.${closesOpenCard ? ' The open note will close.' : ''}`,
+    confirm: 'Move to Trash',
+  };
+}
+
+/**
+ * The contract in CARD-LIBRARY-HANDOFF.md: a dry run names the files the change touches; the app
+ * saves those drafts (false = stop, keeping the text); then the change runs with the texts the app
+ * holds for open cards. Returns the relocate result, or null when saving stopped it.
+ */
+export async function relocateWithDrafts({ invoke, request, saveDrafts, savedTexts }) {
+  const plan = await invoke('relocate', { request, dryRun: true });
+  if (!(await saveDrafts(plan.affected))) return null;
+  return invoke('relocate', { request, expected: savedTexts(plan.affected), preparedIds: plan.affected, dryRun: false });
+}

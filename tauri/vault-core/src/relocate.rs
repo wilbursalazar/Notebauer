@@ -312,7 +312,7 @@ impl Vault {
     /// Moves or renames a card or folder, rewriting links that point at what moved.
     /// `expected`: the text the app holds for files it has open (id → text). With `dry_run`, only
     /// works out what would change (`affected`, `moved`) and writes nothing.
-    pub fn relocate(&self, request: &Relocation, expected: &HashMap<String, String>, dry_run: bool) -> io::Result<Relocated> {
+    pub fn relocate(&self, request: &Relocation, expected: &HashMap<String, String>, dry_run: bool, prepared_ids: Option<&[String]>) -> io::Result<Relocated> {
         let plan = self.plan(request)?;
         for (id, _, original) in &plan.writes {
             if expected.get(id).is_some_and(|text| text != original) {
@@ -328,6 +328,12 @@ impl Vault {
             .chain(plan.untouched.iter().map(|(id, _)| id.clone())).collect();
         affected.sort();
         affected.dedup();
+        if let Some(prepared_ids) = prepared_ids {
+            let prepared: std::collections::HashSet<_> = prepared_ids.iter().collect();
+            if affected.iter().any(|id| !prepared.contains(id)) {
+                return Err(io::Error::other("More cards would change than the workspace prepared. Try the file action again."));
+            }
+        }
         if dry_run {
             return Ok(Relocated { moved: plan.moves, folder: plan.folder, updated: Vec::new(), cards: Vec::new(), affected });
         }
@@ -460,7 +466,7 @@ mod tests {
             ("Quick/Other.md", "# Other\n\n[[Old]], [[Old#Part|label]], `[[Old]]`, [[Quick/Old]]"),
             ("Quick/Taken.md", "# Taken"),
         ]);
-        let result = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "Taken".into() }, &none(), false).unwrap();
+        let result = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "Taken".into() }, &none(), false, None).unwrap();
         assert_eq!(result.moved, vec![Moved { from: "Quick/Old.md".into(), to: "Quick/Taken 2.md".into() }]);
         let renamed = fs::read_to_string(f.0.join("Quick/Taken 2.md")).unwrap();
         assert!(renamed.starts_with("---\nkaster_filename: explicit\n---\n# Taken\n"), "{renamed}");
@@ -477,11 +483,11 @@ mod tests {
             ("Quick/Solo.md", "# Solo"),
             ("Topics/Ref.md", "[[Solo]] and [[Quick/Solo|s]]"),
         ]);
-        let result = f.1.relocate(&Relocation::MoveCard { id: "Quick/Solo.md".into(), folder: "Topics".into() }, &none(), false).unwrap();
+        let result = f.1.relocate(&Relocation::MoveCard { id: "Quick/Solo.md".into(), folder: "Topics".into() }, &none(), false, None).unwrap();
         assert_eq!(result.moved[0].to, "Topics/Solo.md");
         assert_eq!(fs::read_to_string(f.0.join("Topics/Ref.md")).unwrap(), "[[Solo]] and [[Topics/Solo|s]]");
         assert!(result.cards.iter().any(|card| card.id == "Topics/Solo.md"));
-        let clash = f.1.relocate(&Relocation::MoveCard { id: "Topics/Solo.md".into(), folder: "Missing".into() }, &none(), false);
+        let clash = f.1.relocate(&Relocation::MoveCard { id: "Topics/Solo.md".into(), folder: "Missing".into() }, &none(), false, None);
         assert!(clash.is_err());
     }
 
@@ -492,7 +498,7 @@ mod tests {
             ("Research/Note.md", "# Note"),
             ("Ref.md", "[[Note]] [[Research/Note]]"),
         ]);
-        f.1.relocate(&Relocation::RenameCard { id: "Research/Note.md".into(), title: "Memo".into() }, &none(), false).unwrap();
+        f.1.relocate(&Relocation::RenameCard { id: "Research/Note.md".into(), title: "Memo".into() }, &none(), false, None).unwrap();
         assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Note]] [[Research/Memo]]");
     }
 
@@ -503,14 +509,14 @@ mod tests {
             ("Topics/Logic/Syllogism.md", "# Syllogism"),
             ("Ref.md", "[[Topics/Logic/Modal|m]] [[Syllogism]]"),
         ]);
-        let result = f.1.relocate(&Relocation::RenameFolder { path: "Topics/Logic".into(), name: "Reasoning".into() }, &none(), false).unwrap();
+        let result = f.1.relocate(&Relocation::RenameFolder { path: "Topics/Logic".into(), name: "Reasoning".into() }, &none(), false, None).unwrap();
         assert_eq!(result.folder, Some(Moved { from: "Topics/Logic".into(), to: "Topics/Reasoning".into() }));
         assert_eq!(result.moved.len(), 2);
         assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Topics/Reasoning/Modal|m]] [[Syllogism]]");
         assert_eq!(fs::read_to_string(f.0.join("Topics/Reasoning/Modal.md")).unwrap(), "# Modal\n[[Topics/Reasoning/Syllogism#Form]]");
         assert!(!f.0.join("Topics/Logic").exists());
-        assert!(f.1.relocate(&Relocation::MoveFolder { path: "Topics".into(), into: "Topics/Reasoning".into() }, &none(), false).is_err());
-        let into_empty = f.1.relocate(&Relocation::MoveFolder { path: "Topics/Reasoning".into(), into: "Empty".into() }, &none(), false).unwrap();
+        assert!(f.1.relocate(&Relocation::MoveFolder { path: "Topics".into(), into: "Topics/Reasoning".into() }, &none(), false, None).is_err());
+        let into_empty = f.1.relocate(&Relocation::MoveFolder { path: "Topics/Reasoning".into(), into: "Empty".into() }, &none(), false, None).unwrap();
         assert_eq!(into_empty.folder.unwrap().to, "Empty/Reasoning");
     }
 
@@ -519,21 +525,26 @@ mod tests {
         let f = vault("stale", &[("Quick/Old.md", "# Old"), ("Ref.md", "[[Old]]")]);
         let mut expected = HashMap::new();
         expected.insert("Ref.md".to_string(), "an older text".to_string());
-        let error = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "New".into() }, &expected, false).err().unwrap();
+        let error = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "New".into() }, &expected, false, None).err().unwrap();
         assert!(error.to_string().contains("Ref.md changed on disk"));
         assert!(f.0.join("Quick/Old.md").exists());
         assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Old]]");
         let mut moved = HashMap::new();
         moved.insert("Quick/Old.md".to_string(), "# Different".to_string());
-        assert!(f.1.relocate(&Relocation::MoveCard { id: "Quick/Old.md".into(), folder: "".into() }, &moved, false).is_err());
+        assert!(f.1.relocate(&Relocation::MoveCard { id: "Quick/Old.md".into(), folder: "".into() }, &moved, false, None).is_err());
     }
 
     #[test]
     fn dry_run_lists_affected_files_without_writing() {
         let f = vault("dry", &[("Quick/Old.md", "# Old"), ("Ref.md", "[[Old]]"), ("Plain.md", "nothing")]);
-        let result = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "New".into() }, &none(), true).unwrap();
+        let result = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "New".into() }, &none(), true, None).unwrap();
         assert_eq!(result.affected, ["Quick/Old.md", "Ref.md"]);
         assert_eq!(result.moved[0].to, "Quick/New.md");
+        assert!(f.0.join("Quick/Old.md").exists());
+        assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Old]]");
+        fs::write(f.0.join("Plain.md"), "[[Old]]").unwrap();
+        let request = Relocation::RenameCard { id: "Quick/Old.md".into(), title: "New".into() };
+        assert!(f.1.relocate(&request, &none(), false, Some(&result.affected)).is_err());
         assert!(f.0.join("Quick/Old.md").exists());
         assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Old]]");
     }
