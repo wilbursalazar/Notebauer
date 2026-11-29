@@ -24,6 +24,9 @@ import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.
 import { inFolder } from './board-folders.js';
 import { CardList, LibraryWidthHandle, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
+// Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
+import { CardTypeBar, IconRail, LibraryHeader, StatusBar, TitleBar } from './app-layout.jsx';
+import { nextSidebars, railItems } from './app-layout.js';
 import { relocateWithDrafts } from './library-file-ops.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -70,6 +73,14 @@ function Notebauer() {
   const [folder, setFolder] = useState(null);
   const [librarySort, setLibrarySort] = useState(() => validSort(localStorage.getItem('library-sort')));
   const [smartList, setSmartList] = useState(null);
+  // Layout: which sidebars show (Swift's three-step button) and the visited-card history (⌘[ / ⌘]).
+  const [sidebars, setSidebars] = useState(() => {
+    try { return { library: true, list: true, ...JSON.parse(localStorage.getItem('chrome-sidebars') ?? '{}') }; } catch { return { library: true, list: true }; }
+  });
+  const [visited, setVisited] = useState({ ids: [], index: -1 });
+  const visiting = useRef(false);
+  const boardsHost = useRef(null);
+  const chrome = useRef({});
   const [mediaRevision, setMediaRevision] = useState(0);
   const [reading, setReading] = useState(null);
   const [readerExpanded, setReaderExpanded] = useState(false);
@@ -209,6 +220,17 @@ function Notebauer() {
       if (busy || quickOpen || newCardDialog.current.open || printDialog.current.open || !(event.metaKey || event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       if (key !== 'q' && document.querySelector('.boards-dialog[open]')) return;
+      // Layout: ⌘[ / ⌘] back and forward through visited cards; ⌃⌘1 cycles the sidebars (Swift).
+      if ((event.key === '[' || event.key === ']') && !event.shiftKey && !event.altKey && !event.target.closest?.('.cm-editor, input, textarea')) {
+        event.preventDefault();
+        chrome.current.navigate?.(event.key === '[' ? -1 : 1);
+        return;
+      }
+      if (key === '1' && event.ctrlKey && event.metaKey) {
+        event.preventDefault();
+        chrome.current.cycleSidebars?.();
+        return;
+      }
       if ((key === 'f' || event.code === 'KeyF') && event.altKey && !event.shiftKey && vault) {
         event.preventDefault();
         setWriting(false);
@@ -1307,6 +1329,44 @@ function Notebauer() {
     chooseFolder(null);
     setSmartList(key);
   }, [chooseFolder]);
+  // Layout: the visited-card history. Opening a card adds it after the current place (Swift's history).
+  useEffect(() => {
+    const id = card?.id && !card.external ? card.id : null;
+    if (!id) return;
+    if (visiting.current) { visiting.current = false; return; }
+    setVisited(previous => previous.ids[previous.index] === id ? previous
+      : { ids: [...previous.ids.slice(0, previous.index + 1).filter(item => item !== id), id].slice(-100), index: Math.min(previous.index + 1, 99) });
+  }, [card?.id, card?.external]);
+  useEffect(() => { setVisited({ ids: [], index: -1 }); }, [vault?.session]);
+  const historyTarget = step => {
+    for (let index = visited.index + step; index >= 0 && index < visited.ids.length; index += step) {
+      const entry = cardsById.get(visited.ids[index]);
+      if (entry) return { entry, index };
+    }
+    return null;
+  };
+  chrome.current = {
+    navigate(step) {
+      const target = historyTarget(step);
+      if (!target || busy) return;
+      visiting.current = true;
+      setVisited(previous => ({ ...previous, index: target.index }));
+      void openCard(target.entry);
+    },
+    cycleSidebars() {
+      setSidebars(previous => {
+        const next = nextSidebars(previous);
+        try { localStorage.setItem('chrome-sidebars', JSON.stringify(next)); } catch { /* storage unavailable */ }
+        return next;
+      });
+    },
+    search() {
+      setMedia(false);
+      setWriting(false);
+      setSidebars(previous => previous.list ? previous : { ...previous, list: true });
+      requestAnimationFrame(() => searchField.current?.focus());
+    },
+  };
   useEffect(() => {
     if (!busy && folder && folders && !folders.includes(folder)) setFolder(null);
   }, [busy, folder, folders]);
@@ -1475,46 +1535,54 @@ function Notebauer() {
   }
 
   return <>
-    <header className="toolbar">
-      <div className="brand"><span className="brand-mark" aria-hidden="true" />Notebauer</div>
-      <div className="actions">
-        <select aria-label="Workspace layout" hidden={readerExpanded} value={arrangement} onChange={event => {
-          setArrangement(event.target.value);
-          localStorage.setItem('workspace-arrangement', event.target.value);
-        }}>
-          {arrangements.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        <button onClick={chooseVault} disabled={busy}>Open Vault</button>
-        <Boards key={vault?.session ?? 0} vaultKey={vault && recovery.current.key}
-          cards={vault?.cards ?? []} boardChanges={boardChanges} busy={busy}
-          openCard={openCard} color={color} fontSize={fontSize} portrait={portrait} layout={cardLayout} />
-        <button onClick={() => outputCard('export_pdf')} disabled={!outputEntry || busy}>Export PDF</button>
-        {printSupported && <button className="primary" onClick={showPrintDialog} disabled={!vault || busy}>Print</button>}
-      </div>
-    </header>
-    <main className={`workspace tauri-workspace${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}`}>
-      <aside className="library" aria-label="Card library" hidden={readerExpanded}>
+    <TitleBar sidebars={sidebars} onCycleSidebars={() => chrome.current.cycleSidebars()}
+      canBack={Boolean(historyTarget(-1))} canForward={Boolean(historyTarget(1))}
+      onBack={() => chrome.current.navigate(-1)} onForward={() => chrome.current.navigate(1)}
+      onSearch={vault ? () => setQuickOpen({ pane: focusedPane, append: false }) : null}
+      arrangement={arrangement} arrangements={arrangements} onArrangement={readerExpanded ? null : value => {
+        setArrangement(value);
+        localStorage.setItem('workspace-arrangement', value);
+      }}
+      cardActions={[
+        { label: 'Save PDF', disabled: !outputEntry?.id || busy, run: () => void savePdfBeside() },
+        { label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') },
+      ]}
+      onPrint={printSupported ? showPrintDialog : null} printDisabled={!vault || busy}
+      inset={/Mac/i.test(navigator.platform) ? 84 : 12} />
+    <span className="chrome-boards-host" ref={boardsHost}>
+      <Boards key={vault?.session ?? 0} vaultKey={vault && recovery.current.key}
+        cards={vault?.cards ?? []} boardChanges={boardChanges} busy={busy}
+        openCard={openCard} color={color} fontSize={fontSize} portrait={portrait} layout={cardLayout} />
+    </span>
+    <main className={`workspace tauri-workspace chrome-layout${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${sidebars.library ? '' : ' rail-hidden'}${sidebars.list ? '' : ' list-hidden'}${sidebars.library || sidebars.list ? '' : ' sidebars-hidden'}`}>
+      <aside className="library chrome-library" aria-label="Card library" hidden={readerExpanded || (!sidebars.library && !sidebars.list)}>
+        {sidebars.library && <IconRail items={railItems({ counts })}
+          current={media ? 'media' : shownSmart ?? (!writing && !shownFolder && !searchQuery ? 'all' : null)}
+          onSelect={key => {
+            if (!vault || busy) return;
+            if (key === 'all') chooseFolder(null);
+            else if (key === 'media') setMedia(true);
+            else if (key === 'search') chrome.current.search();
+            else if (key === 'boards') boardsHost.current?.querySelector('button')?.click();
+            else chooseSmart(key);
+          }}
+          onSettings={null} />}
+        {sidebars.list && <div className="chrome-list-column">
         <LibraryWidthHandle />
-        <div className="library-header">
-          <div className="library-heading"><h2 title={vault?.name}>{smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
-            {!writing && !media && <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
-              setLibrarySort(value);
-              localStorage.setItem('library-sort', value);
-            }} />}
-            {printSupported && !writing && !media && <button onClick={() => printBatch(listed)} disabled={busy || !listed.length}>Print List</button>}
-            {!media && <button onClick={() => newCard()} disabled={!vault || busy}>{writing ? 'New Manuscript' : 'New Card'}</button>}
-          </div>
-          <div className="segments" aria-label="Workspace">
-            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !shownSmart && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
-            <button disabled={!vault || busy} aria-pressed={!media && writing} onClick={() => { setMedia(false); setWriting(true); }}>Exposition</button>
-            <button disabled={!vault || busy} aria-pressed={media} onClick={() => setMedia(true)}>Media</button>
-          </div>
-          <input id="search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
-            aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
-            onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
-        </div>
+        <LibraryHeader
+          icon={media ? 'media' : searchQuery ? 'search' : writing ? 'exposition' : shownFolder ? 'folder' : smartInfo?.icon === 'clock' || smartInfo?.icon === 'star' || smartInfo?.icon === 'printer' ? smartInfo.icon : 'cards'}
+          title={media ? 'Media' : writing ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery ? 'Search' : vault ? 'All Cards' : 'Card Library')}
+          newLabel={writing ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard() : null}
+          onPrint={printSupported && !writing && !media ? () => printBatch(listed) : null} printDisabled={busy || !listed.length}
+          sort={!writing && !media ? <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
+            setLibrarySort(value);
+            localStorage.setItem('library-sort', value);
+          }} /> : null} />
+        <input id="search" className="chrome-search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
+          aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
+          onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
         {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards}
-          storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions}
+          storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
           selected={shownFolder} choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || Boolean(searchQuery)} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
@@ -1527,7 +1595,12 @@ function Notebauer() {
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
           </div>}
+        </div>}
       </aside>
+      <div className="chrome-editor-column">
+      {!readerExpanded && <CardTypeBar current={card?.draftKind && card.draftKind !== 'manuscript' ? card.draftKind : ['research', 'zettel', 'quick'].find(kind => card?.id?.toLowerCase().startsWith(kind + '/')) ?? null} exposition={writing && !media}
+        onType={kind => { if (vault && !busy) void beginDraft(kind); }}
+        onExposition={() => { if (vault && !busy) { setMedia(false); setWriting(true); } }} />}
       <WorkspaceSplit arrangement={arrangement} reader={Boolean(reading)} expanded={readerExpanded}
         writingOnly={Boolean(sideGroups.length && !sidePreview && !reading)}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
@@ -1559,7 +1632,6 @@ function Notebauer() {
           </header>
           <div id="live-editor" ref={editorParent} />
         </div>
-        <footer className="workspace-status"><span id="status" role="status">{dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}</span></footer>
       </section> }, ...sideGroups.map(renderBesideGroup)]} />
       {reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}
         toggleExpanded={() => setReaderExpanded(value => !value)} close={closeReader} rememberPage={rememberReaderPage}
@@ -1572,7 +1644,15 @@ function Notebauer() {
           changeDocument={changeDocumentOutput} cards={cardsById} openCard={actions.current.openFromLibrary}
           followLink={(value, wiki) => links.current.follow(value, wiki, focusedSide?.id, focusedGroup?.id)} />}
       </WorkspaceSplit>
+      </div>
     </main>
+    <StatusBar location={vault?.name ?? 'No vault'} locationItems={[
+      { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
+      ...(vault ? [{ label: 'Show in Finder', run: () => libraryActions.reveal('') }] : []),
+    ]} status={status === 'Autosaved' || status === 'Saved' || status === 'Draft' ? '' : status}
+      liveStatus={dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}
+      getText={() => outputEntry ? getOutputText() : ''} version={`${outputEntry?.id ?? outputEntry?.draftKey ?? ''}|${dirty}|${status}`}
+      saved={!dirty} />
     {besideMenu && <div className="card-context-menu" role="menu" aria-label="Card actions" ref={besideMenuRef}
       style={{ left: besideMenu.x, top: besideMenu.y }} onKeyDown={event => {
         const buttons = [...event.currentTarget.querySelectorAll('button')];

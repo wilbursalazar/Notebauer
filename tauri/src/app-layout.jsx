@@ -69,10 +69,10 @@ export function IconRail({ items, current, onSelect, onRefresh, onSettings, refr
       </button>;
     })}
     <span className="chrome-rail-spacer" />
-    <button type="button" className="chrome-rail-button chrome-rail-small" title="Refresh Notes" aria-label="Refresh Notes"
-      disabled={refreshDisabled} onClick={onRefresh} ref={node => { buttons.current[items.length] = node; }}><ChromeIcon name="refresh" /></button>
-    <button type="button" className="chrome-rail-button chrome-rail-small" title="Settings" aria-label="Settings"
-      onClick={onSettings} ref={node => { buttons.current[items.length + 1] = node; }}><ChromeIcon name="settings" /></button>
+    {onRefresh && <button type="button" className="chrome-rail-button chrome-rail-small" title="Refresh Notes" aria-label="Refresh Notes"
+      disabled={refreshDisabled} onClick={onRefresh} ref={node => { buttons.current[items.length] = node; }}><ChromeIcon name="refresh" /></button>}
+    {onSettings && <button type="button" className="chrome-rail-button chrome-rail-small" title="Settings" aria-label="Settings"
+      onClick={onSettings} ref={node => { buttons.current[items.length + 1] = node; }}><ChromeIcon name="settings" /></button>}
   </nav>;
 }
 
@@ -198,17 +198,22 @@ export function CardTypeBar({ current, exposition = false, onType, onExposition,
   </div>;
 }
 
-/** Swift's status bar: notes folder menu, status, word count, Autosaved / Draft. */
-export function StatusBar({ location, locationItems = [], status = '', text = '', saved = true }) {
+/**
+ * Swift's status bar: notes folder menu, status, word count, Autosaved / Draft. The words come from
+ * `text`, or from `getText()` re-read when `version` changes (so typing does not re-render the app).
+ * `liveStatus` keeps the app's existing #status live region (its exact text) for assistive tech and tests.
+ */
+export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null }) {
   const [words, setWords] = useState(null);
   useEffect(() => {
-    const timer = setTimeout(() => setWords(wordCount(text)), words == null ? 0 : 300);
+    const timer = setTimeout(() => setWords(wordCount(text ?? getText?.() ?? '')), words == null ? 0 : 300);
     return () => clearTimeout(timer);
-  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <footer className="chrome-status" role="contentinfo">
+  }, [text, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <footer className="chrome-status">
     {locationItems.length ? <ChromeMenu label={location} icon="folder" items={locationItems} /> :
       <span className="chrome-status-location"><ChromeIcon name="folder" size={11} />{location}</span>}
-    <span className="chrome-status-message" role="status">{status}</span>
+    <span className="chrome-status-message" aria-hidden={liveStatus != null || undefined} role={liveStatus == null ? 'status' : undefined}>{status}</span>
+    {liveStatus != null && <span id="status" role="status" className="chrome-visually-hidden">{liveStatus}</span>}
     <span className="chrome-status-words">{wordLabel(words)}</span>
     <span className="chrome-status-divider" aria-hidden="true" />
     <span className={`chrome-status-saved${saved ? '' : ' draft'}`}>

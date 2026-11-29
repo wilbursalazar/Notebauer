@@ -1,6 +1,19 @@
 {
   "identifier": "desktop-window",
-  "windows": ["main", "reader-*", "editor-*"],
-  "platforms": ["macOS", "windows", "linux"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-destroy"]
+  "windows": [
+    "main",
+    "reader-*",
+    "editor-*"
+  ],
+  "platforms": [
+    "macOS",
+    "windows",
+    "linux"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-destroy",
+    "core:window:allow-start-dragging"
+  ]
 }
