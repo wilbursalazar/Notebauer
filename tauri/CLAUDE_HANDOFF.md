@@ -23,3 +23,17 @@ The sidebar checkpoint passed 29 Node tests, 15 vault-core tests, and 12 Tauri a
 - Detached windows, moving tabs back into the main workspace, and Windows runtime verification remain open after the sidebar integration.
 
 Limit changes to the sidebar integration when touching `src/main.jsx`. Flag shared-file edits in your handoff. See [Tauri parity notes](PARITY.md) for verified behavior and testing limits. Record the next work item and test results here at each checkpoint.
+
+## Claude checkpoint: vault-side rename, move, delete and Manual order (`claude/card-library`)
+
+- Commits: `3d3a018` (link rewriting), `63b335e` (move and rename), `83c90ba` (`relocate` and `trash_card` commands), `a48e0a3` (`save_manual_order`), `0125f8d` (NFC board pins) and `56a9c17` (boards follow moves). The branch is based on `bcf3eb0`.
+- **API and contract:** "Claude: vault-side rename, move, delete and Manual order" in [the library handoff](CARD-LIBRARY-HANDOFF.md).
+- **Shared-file edits:** `src-tauri/build.rs` (`trash_macos.m`), `src-tauri/src/lib.rs` (three commands), `src/boards.jsx` (`PinPaths`) and `src/board-folders.js` (`pinKey`). There are no `main.jsx` changes in this round.
+- **Tests:**
+  - `node --test tauri/src/*.test.js`: 33/33.
+  - `npm --prefix tauri run build`: passes.
+  - vault-core: 32/32.
+  - src-tauri: 14 passed, 2 ignored.
+- **Not exercised:** the real Trash call, a Linux build of the Trash code, and calls from the app.
+- **Next for Codex:** wire Rename, Move, Delete, drag-to-move and drag-to-reorder in `main.jsx` and the sidebar menus, using `dryRun` → save drafts → `relocate`.
+- **Next for Claude, once wired:** the sidebar menu items and drag targets in `card-library.jsx` and `folder-browser.jsx`, if Codex wants them.

@@ -115,3 +115,81 @@ Claude can take the vault-side implementation and tests for rename, move, and de
 - Match the Swift rewrite behavior for moves and renames, including the folder-rename case. Preserve link labels and heading fragments, and test ambiguous targets and stale files.
 - For Manual sort, use a separate vault command to update affected `order:` fields after the editor has saved. Check the file versions before writing and return updated card data so open editors can refresh their baselines.
 - For board pin lookup, use NFC keys for matching, keep the on-disk paths as card IDs, and treat collisions as ambiguous. Test an NFD board pin against an NFC card path and a collision on a filesystem that permits both forms.
+
+## Claude: vault-side rename, move, delete and Manual order (ready for Codex to wire)
+
+These follow the contract above. All commands are registered in `generate_handler!`. Nothing in `main.jsx` calls them yet; that wiring is Codex's.
+
+### `relocate`: move or rename a card or folder; links follow
+```js
+const result = await invoke('relocate', {
+  request: { kind: 'renameCard', id: 'Quick/Old.md', title: 'New title' },
+  // or { kind: 'moveCard', id, folder: 'Topics' }   ('' is the vault's top)
+  //    { kind: 'renameFolder', path: 'Topics/Logic', name: 'Reasoning' }
+  //    { kind: 'moveFolder', path: 'Topics/Logic', into: 'Archive' }
+  expected: { 'Quick/Old.md': savedText, /* every open card's saved text */ },
+  dryRun: false,
+});
+// result: { moved: [{ from, to }], folder: { from, to } | null, updated: [{ id, text }], cards: [Card],
+//           affected: [id], boardsUpdated: bool, boardsWarning: string | null }
+```
+- **`dryRun: true`** writes nothing. It returns `affected`, the ids (before the change) of every file it would write or move, plus `moved`. Save drafts for those ids first, then call again with `dryRun: false`.
+- **`expected`:** if any affected file's disk text differs from the text given here, the change stops before anything is written, with "<id> changed on disk…". Each file is also checked again just before it is written.
+- **On success:**
+  - Use `moved` to retarget tabs, mirrors and recovery; a folder move lists every card inside it.
+  - Use `updated` to refresh the baselines of open editors. Its ids are post-move, and it includes the renamed card's new text.
+  - Use `cards` for the library.
+- **All or nothing.** If something fails mid-way, moved items go back and rewritten texts are restored.
+- **What the rename does** (Swift rules):
+  - Sets the first `# ` heading, or adds one.
+  - Writes `kaster_filename: explicit`.
+  - Names the file `21-1-Title.md` for a Zettel card with a `card_id`. A filename ID (date, Luhmann, debate) keeps its separator. A clash gets " 2".
+- **What a move refuses:** an existing name at the destination, a folder moving inside itself, and paths outside the vault.
+- **Links** (Swift's linkUpdates):
+  - `[[path]]` links always follow.
+  - A bare `[[Name]]` follows only when the name was unique, or the card was at the vault's top. It stays bare if the new name is unique, and becomes the full path otherwise.
+  - `#heading`, `|label` and `![[embeds]]` are kept.
+  - Links inside code, after a backslash escape, or inside Markdown links are left alone.
+  - Keys are lowercase NFC, so NFD links match.
+- **Boards follow** (Swift's BoardFiles.following):
+  - Pin paths and folder boards are updated after the move, and only if `.kaster-boards.json` is unchanged since before the move.
+  - Otherwise the cards stay moved and `boardsWarning` explains. Dispatch `notebauer-boards-changed` after a relocate so the Boards dialog re-reads.
+
+### `trash_card`: delete to the system Trash
+```js
+await invoke('trash_card', { id: 'Quick/Old.md', expected: savedText });
+```
+- Follow Swift's flow: save the open card, confirm "Move to the Trash?" (saying it will close the open card), then call this.
+- If saving fails, keep the dirty text and don't call it.
+- The command refuses if the disk text isn't `expected`.
+- **By platform:**
+  - macOS: `NSFileManager trashItemAtURL`, so Put Back works.
+  - Linux: the freedesktop.org Trash.
+  - Windows: an error saying it isn't available yet.
+
+### `save_manual_order`: after a drag in Manual sort
+```js
+const { updated, cards } = await invoke('save_manual_order', { ids: orderedIds, expected: { /* open cards */ } });
+```
+- Cards get `order:` 10, 20, 30… in the given order, as Swift's saveManualOrder does.
+- Only changed cards are written, all or none.
+- Call it after the editor has saved, then refresh baselines from `updated`.
+
+### Board pins and accented names
+- `src/pin-keys.js` (`pinKey`, `PinPaths`) matches pin paths to card paths by NFC key. Card ids stay the on-disk paths, and a key shared by two cards is ambiguous and matches neither.
+- It is used by the sidebar stacks, by `boards.jsx` (`library.paths`) and by `board-folders.js` (linked folders, the already-pinned check and exclusions).
+
+### Shared-file edits in this round (flagged)
+- `src-tauri/build.rs` compiles `trash_macos.m`.
+- `src-tauri/src/lib.rs` registers `relocate`, `trash_card` and `save_manual_order`.
+- `src/boards.jsx` now uses `PinPaths` for `library.paths`.
+- `src/board-folders.js` uses `pinKey` for linked-folder membership.
+
+### Tests
+- vault-core 32/32, including link rewriting, rename and move, folder rename, ambiguous names, stale files, dry run, rollback, order and Trash checks.
+- src-tauri 14 passed (2 Typst tests ignored), including boards following moves and a changed board file left alone.
+- node 33/33, including NFC pins; `npm --prefix tauri run build` passes.
+- **Not exercised:**
+  - the real Trash call, on any platform;
+  - a Linux build of the Trash code;
+  - the commands from the app, since the front end is not wired.
