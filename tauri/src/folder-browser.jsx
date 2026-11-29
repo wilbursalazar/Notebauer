@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { SMART_LISTS, ancestors, folderGroups, visibleFolders } from './card-library.js';
+import { SMART_LISTS, ancestors, folderGroups, stacksByFolder, visibleFolders } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 import './card-library.css';
@@ -25,7 +25,7 @@ function writeStored(key, value) {
 }
 
 export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '',
-  smart = null, chooseSmart = null, counts = {}, actions = null }) {
+  smart = null, chooseSmart = null, counts = {}, actions = null, boards = null }) {
   const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
   const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
   const [expanded, setExpanded] = useState(() => new Set(readStored(expandedKey, [])));
@@ -44,7 +44,9 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   // Swift's rail lists (Recent, Favorites, Unprinted) come first, then the folder tree.
   const smartRows = useMemo(() => chooseSmart ? SMART_LISTS.map(list => ({ path: ':' + list.key, name: list.title, depth: 0, parent: '',
     children: false, open: false, smart: list.key, icon: list.icon })) : [], [chooseSmart]);
-  const rows = useMemo(() => [...smartRows, ...visibleFolders(groups, expanded)], [smartRows, groups, expanded]);
+  // Board stacks are listed only when their rows can be chosen (they need chooseSmart).
+  const stacks = useMemo(() => chooseSmart && boards?.length ? stacksByFolder(boards) : null, [chooseSmart, boards]);
+  const rows = useMemo(() => [...smartRows, ...visibleFolders(groups, expanded, '', 0, [], stacks)], [smartRows, groups, expanded, stacks]);
   const isCurrent = row => row.smart ? row.smart === smart : !smart && row.path === selected;
   const focused = rows.find(row => row.path === focusPath) ?? rows.find(isCurrent) ?? rows[0];
 
@@ -199,7 +201,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
             </span>
             <Icon name={row.smart ? row.icon : current ? 'folderFill' : 'folder'} className="library-folder-icon" />
             <span className="library-folder-name">{row.name}</span>
-            {row.smart && counts[row.smart] != null && <span className="library-folder-count">{counts[row.smart]}</span>}
+            {row.smart && (counts[row.smart] ?? row.count) != null && <span className="library-folder-count">{counts[row.smart] ?? row.count}</span>}
           </li></React.Fragment>;
         })}
       </ul>

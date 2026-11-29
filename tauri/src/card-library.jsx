@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { SORTS, cardKind, clampWidth, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import './card-library.css';
@@ -72,6 +73,33 @@ export function NameDialog({ request, done }) {
       </div>
     </form>
   </dialog>;
+}
+
+/**
+ * The vault's boards, for the stacks in the folder tree. Re-read when the window regains focus and
+ * when something dispatches `notebauer-boards-changed` (the Boards dialog can after saving).
+ */
+export function useBoardStacks(vaultKey) {
+  const [boards, setBoards] = useState([]);
+  useEffect(() => {
+    if (!vaultKey) { setBoards([]); return undefined; }
+    let current = true, latest = 0;
+    const load = () => {
+      const request = ++latest;
+      invoke('read_boards', { vaultKey }).then(result => {
+        if (current && request === latest) setBoards(Array.isArray(result?.boards) ? result.boards : []);
+      }, () => { if (current && request === latest) setBoards([]); });
+    };
+    load();
+    window.addEventListener('focus', load);
+    window.addEventListener('notebauer-boards-changed', load);
+    return () => {
+      current = false;
+      window.removeEventListener('focus', load);
+      window.removeEventListener('notebauer-boards-changed', load);
+    };
+  }, [vaultKey]);
+  return boards;
 }
 
 const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Manuscript' };

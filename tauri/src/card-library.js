@@ -120,7 +120,7 @@ export const SMART_LISTS = [
   { key: 'favorites', title: 'Favorites', icon: 'star', empty: 'Right-click a card and choose Add to Favorites.' },
   { key: 'unprinted', title: 'Unprinted', icon: 'printer', empty: 'Every card has been printed since it last changed.' },
 ];
-export const smartListInfo = key => SMART_LISTS.find(list => list.key === key) ?? null;
+export const smartListInfo = (key, boards = []) => isStackKey(key) ? stackInfo(boards, key) : SMART_LISTS.find(list => list.key === key) ?? null;
 
 /** Swift's NotebauerPathList.pushRecent: newest first, no repeats, at most 30. */
 export function pushRecent(list, id, limit = 30) {
@@ -136,7 +136,8 @@ export function toggleListed(list, id) {
  * The cards in a smart list. Manuscripts are never listed (Swift's library holds only cards).
  * Recent keeps opening order and is never re-sorted (`sorted: false`); the others follow the sort.
  */
-export function smartListCards(key, cards, { recents = [], favorites = [], lastPrint = 0 } = {}) {
+export function smartListCards(key, cards, { recents = [], favorites = [], lastPrint = 0, boards = [] } = {}) {
+  if (isStackKey(key)) return { entries: stackCards(boards, key, cards), sorted: false };
   const library = cards.filter(card => !card.manuscript);
   switch (key) {
     case 'recent': {
@@ -181,14 +182,72 @@ export function folderGroups(folders, cards = []) {
   return groups;
 }
 
-/** The rows on screen, in order, for keyboard movement through the tree. */
-export function visibleFolders(groups, expanded, parent = '', depth = 0, out = []) {
+/**
+ * The rows on screen, in order, for keyboard movement through the tree. A folder's board stacks
+ * (Swift's BoardStacks.byFolder) come first among its children, then its folders.
+ */
+export function visibleFolders(groups, expanded, parent = '', depth = 0, out = [], stacks = null) {
+  for (const stack of stacks?.get(parent) ?? []) {
+    out.push({ path: ':' + stack.key, name: stack.title, depth, parent, children: false, open: false,
+      smart: stack.key, icon: 'stack', count: stack.count });
+  }
   for (const entry of groups.get(parent) ?? []) {
-    const children = groups.has(entry.path);
+    const children = groups.has(entry.path) || Boolean(stacks?.get(entry.path)?.length);
     out.push({ ...entry, depth, parent, children, open: children && expanded.has(entry.path) });
-    if (children && expanded.has(entry.path)) visibleFolders(groups, expanded, entry.path, depth + 1, out);
+    if (children && expanded.has(entry.path)) visibleFolders(groups, expanded, entry.path, depth + 1, out, stacks);
   }
   return out;
+}
+
+// ---- Board stacks in the folder tree (Swift: BoardStacks.byFolder and the .stack selection) ----
+
+export const stackKey = (board, pile) => `stack:${board}:${pile}`;
+export const isStackKey = key => typeof key === 'string' && key.startsWith('stack:');
+const pinsOf = (board, pile) => (board.pins ?? []).filter(pin => pin.pileID === pile);
+
+/**
+ * A folder's stacks: piles on its folder board, or on a manuscript's board (listed in the
+ * manuscript's folder, titled "Manuscript · Stack"). Boards with neither are not listed.
+ */
+export function stacksByFolder(boards = []) {
+  const result = new Map();
+  for (const board of boards) {
+    let folder;
+    if (typeof board.sourceFolder === 'string') folder = board.sourceFolder;
+    else if (typeof board.manuscript === 'string') folder = board.manuscript.includes('/') ? board.manuscript.slice(0, board.manuscript.lastIndexOf('/')) : '';
+    else continue;
+    const prefix = typeof board.manuscript === 'string' ? board.manuscript.split('/').at(-1).replace(/\.[^.]*$/, '') + ' · ' : '';
+    for (const pile of board.piles ?? []) {
+      if (!result.has(folder)) result.set(folder, []);
+      result.get(folder).push({ key: stackKey(board.id, pile.id), board: board.id, pile: pile.id,
+        title: prefix + (pile.title ?? ''), count: pinsOf(board, pile.id).length, manuscript: board.manuscript ?? null });
+    }
+  }
+  return result;
+}
+
+/** A stack's cards in its own order (Swift ignores the sort for stacks). Pins find cards by uid, then path. */
+export function stackCards(boards = [], key, cards = []) {
+  const [, boardId, pileId] = key.split(':');
+  const board = boards.find(item => item.id === boardId);
+  if (!board) return [];
+  const byUid = new Map(), byPath = new Map();
+  for (const card of cards) {
+    if (card.uid) byUid.set(card.uid, card);
+    byPath.set(card.id.replace(/\.md$/i, ''), card);
+  }
+  const seen = new Set();
+  return pinsOf(board, pileId).map(pin => (pin.uid && byUid.get(pin.uid)) || byPath.get(pin.path))
+    .filter(card => card && !seen.has(card.id) && seen.add(card.id));
+}
+
+export function stackInfo(boards = [], key) {
+  const [, boardId, pileId] = key.split(':');
+  const board = boards.find(item => item.id === boardId);
+  const pile = board?.piles?.find(item => item.id === pileId);
+  if (!pile) return null;
+  const prefix = typeof board.manuscript === 'string' ? board.manuscript.split('/').at(-1).replace(/\.[^.]*$/, '') + ' · ' : '';
+  return { key, title: prefix + pile.title, icon: 'stack', empty: 'This stack is empty. Add cards to it on its board.' };
 }
 
 /** Every ancestor of a folder, so it can be revealed in the tree. */

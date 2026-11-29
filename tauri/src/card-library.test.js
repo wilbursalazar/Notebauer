@@ -114,3 +114,26 @@ test('smart lists follow Swift: Recent in opening order, Favorites and Unprinted
   assert.deepEqual(smartListCards('favorites', cards, { favorites: ['b', 'm'] }).entries.map(c => c.id), ['b']);
   assert.deepEqual(smartListCards('unprinted', cards, { lastPrint: 100 }).entries.map(c => c.id), ['b', 'c']);
 });
+
+test('board stacks sit in their folders like Swift, and list cards in stack order', async () => {
+  const { stacksByFolder, stackCards, smartListCards, smartListInfo, visibleFolders, folderGroups } = await import('./card-library.js');
+  const boards = [
+    { id: 'B1', sourceFolder: 'Zettel', piles: [{ id: 'P1', title: 'Memory thread' }, { id: 'P2', title: 'Empty' }],
+      pins: [{ path: 'Zettel/21-1 Linking', pileID: 'P1' }, { path: 'old name', uid: 'U21', pileID: 'P1' },
+        { path: 'Zettel/21-1 Linking', pileID: 'P1' }, { path: 'Gone', pileID: 'P1' }, { path: 'Zettel/3 Three' }] },
+    { id: 'B2', manuscript: 'Workspaces/Exposition/Chapter.md', piles: [{ id: 'P3', title: 'Act I' }], pins: [] },
+    { id: 'B3', name: 'Loose', piles: [{ id: 'P4', title: 'Ignored' }], pins: [] },
+  ];
+  const stacks = stacksByFolder(boards);
+  assert.deepEqual([...stacks.keys()], ['Zettel', 'Workspaces/Exposition']);
+  assert.deepEqual(stacks.get('Zettel').map(s => [s.title, s.count]), [['Memory thread', 4], ['Empty', 0]]);
+  assert.equal(stacks.get('Workspaces/Exposition')[0].title, 'Chapter · Act I');
+  const cards = [{ id: 'Zettel/21 Memory.md', uid: 'U21' }, { id: 'Zettel/21-1 Linking.md' }, { id: 'Zettel/3 Three.md' }];
+  assert.deepEqual(stackCards(boards, 'stack:B1:P1', cards).map(c => c.id), ['Zettel/21-1 Linking.md', 'Zettel/21 Memory.md']);
+  assert.equal(smartListCards('stack:B1:P1', cards, { boards }).sorted, false);
+  assert.equal(smartListInfo('stack:B1:P2', boards).title, 'Empty');
+  assert.equal(smartListInfo('stack:B9:P9', boards), null);
+  const rows = visibleFolders(folderGroups(['Quick', 'Zettel'], []), new Set(['Zettel']), '', 0, [], stacks);
+  assert.deepEqual(rows.map(r => r.path), ['Quick', 'Zettel', ':stack:B1:P1', ':stack:B1:P2']);
+  assert.equal(rows[1].children, true);
+});
