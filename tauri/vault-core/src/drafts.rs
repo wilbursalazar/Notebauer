@@ -30,6 +30,8 @@ static DATE_FILE: LazyLock<Regex> =
 static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#{1,6}(?:\s+|$)").unwrap());
 static ORIENTATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?mi)^orientation:[^\r\n]*").unwrap());
+static COLOR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^color:[^\r\n]*").unwrap());
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DraftKind {
@@ -101,27 +103,68 @@ pub(super) fn field_range(text: &str, field: &Regex) -> io::Result<Option<std::o
 
 pub fn orientation_edit(text: &str, portrait: bool) -> io::Result<MetadataEdit> {
     let name = if portrait { "portrait" } else { "landscape" };
-    let line = format!("orientation: {name}");
+    Ok(frontmatter_edit(text, &ORIENTATION, Some(format!("orientation: {name}")))?
+        .expect("setting a value always supplies an edit"))
+}
+
+pub fn color_edit(text: &str, color: Option<&str>) -> io::Result<Option<MetadataEdit>> {
+    let line = match color {
+        Some(color) => {
+            let label = super::preview::label(Some(color))
+                .ok_or_else(|| io::Error::other("Choose a card colour."))?;
+            Some(format!("color: {label}"))
+        }
+        None => None,
+    };
+    frontmatter_edit(text, &COLOR, line)
+}
+
+fn frontmatter_edit(text: &str, field: &Regex, line: Option<String>) -> io::Result<Option<MetadataEdit>> {
     let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
-    if let Some(range) = field_range(text, &ORIENTATION)? {
-        let insert = if range.is_empty() {
-            line + newline
-        } else {
-            line
-        };
-        // CodeMirror positions are UTF-16 offsets, which differ from Rust's byte offsets.
-        Ok(MetadataEdit {
-            from: text[..range.start].encode_utf16().count(),
-            to: text[..range.end].encode_utf16().count(),
-            insert,
-        })
-    } else {
-        let index = usize::from(text.starts_with('\u{feff}'));
-        Ok(MetadataEdit {
-            from: index,
-            to: index,
-            insert: format!("---{newline}{line}{newline}---{newline}"),
-        })
+    let range = field_range(text, field)?;
+    let edit = match (range, line) {
+        (Some(range), Some(line)) if range.is_empty() => text_edit(text, range, line + newline),
+        (Some(range), Some(line)) => text_edit(text, range, line),
+        (Some(range), None) if !range.is_empty() => {
+            let end = text[range.end..].find('\n').map_or(range.end, |index| range.end + index + 1);
+            text_edit(text, range.start..end, String::new())
+        }
+        (None, Some(line)) => {
+            let index = if text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
+            text_edit(text, index..index, format!("---{newline}{line}{newline}---{newline}"))
+        }
+        (_, None) => return Ok(None),
+    };
+    Ok(Some(edit))
+}
+
+pub fn theme_edit(text: &str, theme: &str) -> io::Result<Option<MetadataEdit>> {
+    let name = theme.strip_prefix('#').unwrap_or(theme);
+    let token = format!("#{name}");
+    if super::search::tags(&token).next() != Some(name) {
+        return Err(io::Error::other("Enter one tag starting with a letter."));
+    }
+    let start = HEADER.find(text).map_or(0, |header| header.end());
+    if let Some((offset, first)) = super::search::positioned_tags(&text[start..]).next() {
+        if super::search::folded(first) == super::search::folded(name) {
+            return Ok(None);
+        }
+        let index = start + offset;
+        return Ok(Some(text_edit(text, index..index, token + " ")));
+    }
+    let trimmed = text.trim_end();
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let separator = if trimmed.is_empty() { String::new() } else { newline.repeat(2) };
+    let ending = if text.ends_with('\n') { newline } else { "" };
+    Ok(Some(text_edit(text, trimmed.len()..text.len(), format!("{separator}{token}{ending}"))))
+}
+
+fn text_edit(text: &str, range: std::ops::Range<usize>, insert: String) -> MetadataEdit {
+    // CodeMirror uses UTF-16 offsets.
+    MetadataEdit {
+        from: text[..range.start].encode_utf16().count(),
+        to: text[..range.end].encode_utf16().count(),
+        insert,
     }
 }
 
@@ -696,5 +739,31 @@ mod tests {
             "---\norientation: portrait\n---\n"
         );
         assert!(orientation_edit("---\nuid: note\n# First", true).is_err());
+    }
+
+    #[test]
+    fn label_edits_preserve_utf16_positions_and_other_lines() {
+        let text = "\u{feff}---\r\nuid: 🧪\r\ncolor: red\r\n...\r\n# First\r\n";
+        let from = "\u{feff}---\r\nuid: 🧪\r\n".encode_utf16().count();
+        let set = color_edit(text, Some("blue")).unwrap().unwrap();
+        assert_eq!((set.from, set.to, set.insert.as_str()), (from, from + 10, "color: blue"));
+        let clear = color_edit(text, None).unwrap().unwrap();
+        assert_eq!((clear.from, clear.to, clear.insert.as_str()), (from, from + 12, ""));
+        assert!(color_edit("# Heading", None).unwrap().is_none());
+        assert!(color_edit("---\nuid: note", Some("red")).is_err());
+        assert!(color_edit("# Heading", Some("red\nuid: other")).is_err());
+    }
+
+    #[test]
+    fn theme_edits_follow_swift_and_skip_metadata_and_code() {
+        let header = "---\nexample: '#front'\n---\n# First 🧪\n\n`#inline`\n~~~\n#fenced\n~~~\n";
+        let text = format!("{header}#heresy #Christology\n");
+        let change = theme_edit(&text, "#councils").unwrap().unwrap();
+        let start = header.encode_utf16().count();
+        assert_eq!((change.from, change.to, change.insert.as_str()), (start, start, "#councils "));
+        assert!(theme_edit(&text, "HERESY").unwrap().is_none());
+        let append = theme_edit("# Plain\n\nNo tags here.\n", "quote").unwrap().unwrap();
+        assert_eq!(append.insert, "\n\n#quote\n");
+        assert!(theme_edit("# Plain", "quote #other").is_err());
     }
 }

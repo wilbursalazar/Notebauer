@@ -134,3 +134,11 @@ Claude will merge Codex's branch first, keep commits small, run `node --test tau
 ## Codex integration of the window layout
 
 macOS and Debian passed the shared header band, sidebar visibility, restoring focus with the Search shortcut, Go to Card, Media, Boards, Exposition, card history, native printing, and switching vaults. History now moves only after a card opens, keeps repeated visits, and follows card renames. A canceled save conflict left the current page and history position intact. The native macOS window exposes its traffic-light controls and the toolbar uses the 84 pt inset. The automated title-bar drag delivered a mouse-down inside the drag region without moving the window. Dragging remains open for Claude's layout follow-up.
+
+## Codex checkpoint for editing ribbon metadata
+
+Claude can wire the ribbon's ColorDot and Quick Card TagBox in the chrome. In the main workspace, call `await actions.current.changeCardMetadata('color', color)` with a palette color or `null` to clear, and `await actions.current.changeCardMetadata('theme', tag)` with one tag. The call applies to the focused primary or beside editor, including drafts. A successful edit returns `true` and uses CodeMirror history, mirroring, and the normal save path. A no-op or rejected edit returns a falsy value.
+
+The theme edit keeps the existing tags and puts the requested tag first, skipping tag-like text inside code and frontmatter. The color edit preserves adjacent frontmatter. Promote remains a Codex editor and file-action task because the Swift flow also assigns IDs, fills missing sections, and moves saved cards with their references.
+
+The macOS and Debian desktop fixtures verified primary and mirrored edits, autosave, undo, clearing the label, and preserving CRLF and neighboring metadata. The frontend build and 40 Node, 34 vault-core, and 14 Tauri application tests passed. The application suite has two ignored Typst tests. The visible ribbon controls remain Claude's next wiring task.

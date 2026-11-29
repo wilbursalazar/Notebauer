@@ -19,9 +19,18 @@ pub(super) fn folded(text: &str) -> String {
 }
 
 pub(super) fn tags(text: &str) -> impl Iterator<Item = &str> {
+    positioned_tags(text).map(|(_, name)| name)
+}
+
+pub(super) fn positioned_tags(text: &str) -> impl Iterator<Item = (usize, &str)> {
     let mut fence = None;
-    text.lines()
-        .filter(move |line| {
+    text.split_inclusive('\n')
+        .scan(0, |offset, line| {
+            let start = *offset;
+            *offset += line.len();
+            Some((start, line.trim_end_matches(['\r', '\n'])))
+        })
+        .filter(move |(_, line)| {
             if let Some(delimiter) = fence {
                 if FENCE.captures(line).is_some_and(|found| {
                     found.get(1).is_some_and(|marker| {
@@ -39,7 +48,7 @@ pub(super) fn tags(text: &str) -> impl Iterator<Item = &str> {
             }
             line.contains('#')
         })
-        .flat_map(|line| {
+        .flat_map(|(offset, line)| {
             // Backtick runs only hide content if they have a matching run of the same length.
             let ticks = TICKS.find_iter(line).collect::<Vec<_>>();
             let mut ticks = ticks.iter().peekable();
@@ -64,7 +73,7 @@ pub(super) fn tags(text: &str) -> impl Iterator<Item = &str> {
                         return None;
                     }
                 }
-                Some(tag.as_str())
+                Some((offset + start, tag.as_str()))
             })
         })
 }

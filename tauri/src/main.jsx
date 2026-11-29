@@ -1243,21 +1243,34 @@ function Notebauer() {
     });
   }
 
-  function changePortrait(value) {
-    if (!outputEntry || busy || outputPortrait === value) return;
+  function editFocusedCard(transform, didEdit) {
+    if (!outputEntry || busy) return;
     return perform(async () => {
+      const target = focusedSide
+        ? sideEditors.current.get(focusedSide.id)?.view(focusedGroup.id)
+        : editor.current;
+      if (!target) return false;
+      const snapshot = target.snapshot();
+      const edit = await transform(snapshot.toString());
+      if (!edit) return false;
+      if (!target.snapshot().eq(snapshot)) throw new Error('The card changed while preparing the edit. Try again.');
+      target.changeMetadata(edit);
+      didEdit?.();
+      return true;
+    });
+  }
+
+  function changeCardMetadata(field, value) {
+    return editFocusedCard(text => invoke('card_metadata_edit', { text, change: { field, value } }));
+  }
+
+  function changePortrait(value) {
+    if (!outputEntry || busy || outputPortrait === value || documentOnly) return;
+    return editFocusedCard(text => invoke('change_orientation', { text, portrait: value }), () => {
       if (focusedSide) {
-        const controller = sideEditors.current.get(focusedSide.id);
-        if (!controller) return;
-        const edit = await invoke('change_orientation', { text: controller.text(), portrait: value });
-        controller.view(focusedGroup.id)?.changeMetadata(edit);
         setSidePortrait(focusedSide.id, value);
         if (focusedSide.id === card?.id) setPortrait(value);
       } else {
-        if (!card.manuscript && card.draftKind !== 'manuscript') {
-          const edit = await invoke('change_orientation', { text: editor.current.text(), portrait: value });
-          editor.current.changeMetadata(edit);
-        }
         setPortrait(value);
         if (sideEditors.current.has(card.id)) setSidePortrait(card.id, value);
       }
@@ -1284,6 +1297,7 @@ function Notebauer() {
 
   actions.current = {
     primaryChanged,
+    changeCardMetadata,
     savePrimaryFromMirror: async manual => {
       if (autosave.current.pending && !(await autosave.current.pending)) return false;
       if (autosave.current.copying) return false;

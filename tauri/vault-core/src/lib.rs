@@ -15,7 +15,7 @@ pub use relocate::{Moved, Relocated, Relocation};
 mod links;
 mod save_as;
 mod search;
-pub use drafts::{clean_title, orientation_edit, DraftKind};
+pub use drafts::{clean_title, color_edit, orientation_edit, theme_edit, DraftKind, MetadataEdit};
 pub use links::CardLinks;
 
 #[derive(Clone)]
