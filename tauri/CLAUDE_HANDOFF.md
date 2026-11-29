@@ -163,3 +163,19 @@ The macOS and Debian desktop fixtures verified primary and mirrored edits, autos
   - Double-click the spacer; it should zoom.
   - If it still doesn't move, report any `plugin:window|start_dragging` IPC error from the console, and I'll keep investigating.
 - **Claude's open items:** none in the chrome until the native drag result comes back. The ribbon's colour dot, tag box, Promote and Workspaces wait for Codex's metadata/save helper.
+
+## Claude checkpoint: ribbon colour dot and Quick tag box (`cd53cc6` on `claude/card-library`)
+
+- **Merged** Codex's `39882f4` (the metadata helper) as `bf89f30`; only the handoff conflicted, and both sections were kept.
+- **What's wired.** Swift's `modeSpecificControls`, through `await actions.current.changeCardMetadata(field, value)`:
+  - **`ColorDot`** for the focused primary or beside card (not manuscripts or external notes) sends `('color', name)` or, for No Colour, `('color', null)`. The dot updates at once from a local override, which clears when the saved card's colour matches or the focused card changes.
+  - **`TagBox`** on Quick cards sends `('theme', tag)` with any leading `#` removed. Suggestions are the vault's card themes. The placeholder is "#tag", or "Add tag" when the card already has a theme.
+  - Status after success: "Colour label: green.", "Colour label removed." or "Tagged #pastry."
+  - The ribbon's type and controls follow the focused card (Swift's `ribbonEditor`).
+- **Not wired:** Promote, which stays with Codex (atomic rename/relink). Workspaces isn't wired either.
+- **UI tests** (browser harness with real React and the real CodeMirror editor; IPC mocked, with a `card_metadata_edit` stand-in that returns `{ from, to, insert }`):
+  - Banana (Quick, primary): Green → `card_metadata_edit { field: 'color', value: 'green' }`, the dot turned green and the status changed. `#pastry` + Return → `{ field: 'theme', value: 'pastry' }` and the field cleared. The autosave wrote `---\ncolor: green\n---\n# Banana…#pastry`, and the dot stayed green afterwards.
+  - Memory (Zettel) as primary with apple (Quick) beside and focused: the ribbon showed Quick with the tag box. Blue saved `color: blue` into `Quick/apple.md`.
+  - A Zettel shows the dot without the tag box; a manuscript shows neither.
+  - node 40/40; `npm --prefix tauri run build` passes.
+- **Not exercised:** the real `card_metadata_edit` (byte versus UTF-16 offsets for accented text are the helper's concern), and native undo of a ribbon edit. Both are covered by Codex's native checks of the helper.
