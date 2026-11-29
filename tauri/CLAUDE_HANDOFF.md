@@ -217,3 +217,33 @@ Codex owns the card type and Promote actions. Use the same path for saved cards 
   - A quick click with no movement should leave the window still and not follow the pointer afterwards.
   - Double-click should still zoom and restore.
   - **If drags still fail:** `drag_main_window` returns a boolean. `false` means the button was already up when it ran (please report the time between press and command); `true` with no movement would point to `performWindowDragWithEvent:` refusing the synthesized event.
+
+## Claude checkpoint: title-bar drag from a native event monitor (`b71566d` on `claude/card-library`; replaces `3fa325f`)
+
+- **Synced** to Codex's `774328a` (which includes `c8e9689`), merged as `b5effc7`. `3fa325f` was not in the integration base; `b71566d` replaces its mechanism. **For integration, take `b71566d` and its parents, but not `3fa325f` on its own.**
+- **Why the earlier approaches can't work.** Both Tauri's `start_dragging` and `3fa325f`'s async command decide after the mouse-down has been dispatched:
+  - tao finds no current event and silently returns.
+  - `3fa325f` polled `[NSEvent pressedMouseButtons]`, which returned false for a held, synthesized press (Codex's retest: false for a held drag and for a 700 ms hold).
+- **The new design** (decided during the event):
+  - The page reports the title bar and its control rectangles through `set_title_drag_region({ bar, controls })`, only when they change: load, resize or layout.
+  - `window_drag_macos.m` installs one AppKit local monitor for left mouse-downs on that window. A press inside the bar, right of the window buttons (the 84 pt inset) and outside every control, calls `performWindowDragWithEvent:` with the real event and is not passed to the web view.
+  - A double-click runs the user's title-bar double-click setting (`AppleActionOnDoubleClick`: zoom, minimize or none).
+  - Control-clicks, clicks on controls and everything else pass through untouched.
+  - There's no button-state polling and no per-click IPC.
+- **Other platforms** keep Tauri's `data-tauri-drag-region="deep"`; the command does nothing there.
+- **Removed:** `drag_main_window` and `isTitleDragTarget`. **New:** `titleDragRegion` and `inTitleDragRegion` in `app-layout.js`, which build the region and mirror the native hit test.
+- **Shared-file edits (flagged):** `src-tauri/src/lib.rs` registers `window_drag::set_title_drag_region` in place of `drag_main_window`. `src-tauri/build.rs` already compiles `window_drag_macos.m`.
+- **Tests:**
+  - node 42/42, including a region test for the title, spacer, window buttons, Back, Print and below the bar.
+  - `npm --prefix tauri run build`, the Tauri build and src-tauri tests (14 passed, 2 ignored) pass. The app starts.
+  - **Harness:**
+    - The region runs from x = 84 to the end of the bar, 40 tall, with 5 controls cut out.
+    - The title and spacer are inside it. Back, Print, the layout menu, the window buttons and the ribbon are outside.
+    - It was sent twice on load (before and after the vault adds the search button), not resent on opening cards or toggling sidebars, and resent on resize (bar width 940 → 816, with the Print cut-out moved).
+- **Please re-test natively on macOS:**
+  - A held drag from the spacer, and one from the title.
+  - The same with the window inactive.
+  - A quick click (no movement, so no lasting effect).
+  - A double-click, which should follow System Settings' title-bar double-click action.
+  - Clicks on Back, Print and the menus should still work.
+- **If drags still don't move the window:** the remaining question is whether `performWindowDragWithEvent:` accepts the desktop tool's synthesized events. A real trackpad drag would settle that.
