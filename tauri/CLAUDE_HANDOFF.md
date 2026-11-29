@@ -302,3 +302,19 @@ Wilbur confirmed that **printing works** on a physical printer, using the MVP bu
   - `loadDraft` records `last-card-type`.
 - **Tests:** node 44/44 and `npm --prefix tauri run build` pass. The harness covered every setting applying and being stored, ⌘N making a Zettel without the dialog, and the outline following typed headings and moving the cursor.
 - **New MVP build:** a release binary of this branch inside your test-drive bundle (Typst resources kept), ad-hoc signed, at `~/Applications/Notebauer MVP.app`.
+
+## Claude checkpoint: Wilbur's MVP fixes (`1495091`, `dbf8298`, `2dec623` on `claude/card-library`). Notes only
+
+- **Double heading:** the editor's `#card-title` chip repeated the tab's name. It's now visually hidden in the main window (kept in the DOM), and the header keeps Source, Save and Save As.
+- **Dropping cards into the editor:** dragging cards from the list (or a section stack) into an editor inserts Swift's links (`[[Name]]`, space-separated) at the drop point, through CodeMirror's own text drop. The drag's `text/plain` is now in that form.
+- **Exposition section stacks** (Swift's ExpositionOutline and ExpositionStacks; data model in `src/exposition-stacks.js` with tests):
+  - The outline shows whenever a manuscript is open in the main editor.
+  - Cards dropped on a section join its stack in the manuscript's board: "Exposition · Title" in `.kaster-boards.json`, with `manuscript` set to the path and one pile per section key, in Swift's JSON.
+  - Each section shows its count. Choosing a section shows its stack: click to open beside, drag into the text to link, × to remove.
+  - Dragging a section moves it, with its subsections, before another (or to the end) as one undoable edit. The piles follow.
+  - The board syncs to the headings 700 ms after the outline changes; each change re-reads and writes with the board revision, retrying once.
+- **Tests:** node 47/47 and `npm --prefix tauri run build` pass. The harness covered every flow above; details are in the commit messages.
+- **For Codex later:**
+  - Section moves call `editor.current.changeMetadata` on the main editor directly.
+  - The outline re-reads headings when `dirty` or `status` changes, not on every keystroke.
+  - There are no native checks of real pointer dragging yet.
