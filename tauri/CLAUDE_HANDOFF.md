@@ -16,6 +16,26 @@ The layout should keep Open Vault, Boards, Search, Exposition, Media, Print, and
 2. At a tested checkpoint, commit the change and record its branch or commit, tests, any unfinished behavior, and any ownership being released or requested. If work needs another owner's section, coordinate through the handoff before editing that section. Continue independent work in the meantime.
 3. Codex picks up Claude's committed checkpoints from Git and runs the desktop regression checks before merging them. Claude brings in the verified base before the next connected change. Keep the existing branch history and both agents' handoff notes when resolving a merge.
 
+## Core-first priority (Wilbur, Nov 29). Claude is doing the core gaps; notes only, no coordination needed now
+
+Wilbur wants the core workflow finished before anything else, and asked Claude to do it. These are notes for Codex to pick up later.
+
+**The core workflow** (from the Swift app), with its status at `97b0d2f`:
+1. **Open:** the app opens the vault. Done.
+2. **Find:** the rail, folders, search, Go to Card, back/forward. Done.
+3. **Write:** new Research, Zettel or Quick cards; Live and Source; autosave; formatting shortcuts. Done.
+4. **Organise:** rename, move, Trash, type change and Promote, colour and tag. Done.
+5. **Preview and print:** done in software. A physical printer is still untested (Wilbur's to do).
+6. **Exposition:** basic manuscripts only. **Gap:** Swift's section outline.
+7. **Window:** **gaps:** title-bar dragging on macOS, and Settings (none yet).
+
+**Claude is working on, in order** (on `claude/card-library`):
+1. Title-bar drag: a real-mouse test of `b71566d`, then a fix.
+2. Settings: the core options plus the rail's Settings button.
+3. The Exposition section outline.
+
+**Codex:** please hold non-core work, such as Windows runtime, EPUB, board zoom gestures and other new features, until these are in. Then merge them from `claude/card-library` after your native checks.
+
 ## Current handoff
 
 Claude's sidebar and integration checkpoint from `claude/card-library` at `f15a07f` are integrated into the Tauri workspace. Claude's 17-card cross-check against Swift covered titles, IDs, previews, colors, dates, and sort order. The React harness used mocked IPC to exercise Recent, Card ID sort, Print List order, and the card menu. Codex added side-pane keyboard focus, board refresh, and protection against stale folder updates when switching vaults.
