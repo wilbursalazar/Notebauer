@@ -34,6 +34,8 @@ Wilbur wants the core workflow finished before anything else, and asked Claude t
 2. Settings: the core options plus the rail's Settings button.
 3. The Exposition section outline.
 
+**MVP in use (Nov 29):** Wilbur is running Codex's 09:35 promotion test drive (ad-hoc signed, `com.notebauer.testdrive`), copied to `~/Applications/Notebauer MVP.app`. It doesn't include `b71566d` (drag) or `13951ef` (Refresh).
+
 **Codex:** please hold non-core work, such as Windows runtime, EPUB, board zoom gestures and other new features, until these are in. Then merge them from `claude/card-library` after your native checks.
 
 ## Current handoff
