@@ -186,7 +186,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 /// Replaces a file's text if it still holds `original` (temporary file, then rename).
-fn replace_text(file: &Path, original: &str, text: &str, id: &str) -> io::Result<()> {
+pub(crate) fn replace_text(file: &Path, original: &str, text: &str, id: &str) -> io::Result<()> {
     if fs::read_to_string(file)? != original {
         return Err(stale(id));
     }

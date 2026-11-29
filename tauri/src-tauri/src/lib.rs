@@ -958,6 +958,7 @@ pub fn run() {
             library::reveal_in_folder,
             library::relocate,
             library::trash_card,
+            library::save_manual_order,
             boards::read_boards,
             boards::write_boards,
             reader::reader_media,

@@ -198,3 +198,32 @@ fn move_to_trash(file: &Path) -> Result<(), String> {
 fn move_to_trash(_file: &Path) -> Result<(), String> {
     Err("Moving cards to the Recycle Bin is not available on Windows yet.".to_owned())
 }
+
+#[derive(Serialize)]
+pub struct OrderResult {
+    /// Every card written, with its new text: refresh open editors' baselines.
+    updated: Vec<UpdatedFile>,
+    cards: Vec<Card>,
+}
+
+/// Saves a dragged Manual order: `ids` in their new order get `order:` 10, 20, 30… (Swift's
+/// saveManualOrder). Only changed cards are written, all or none. Call after the editor has saved;
+/// `expected` holds the text the app has for open cards.
+#[tauri::command]
+pub async fn save_manual_order(
+    state: State<'_, OpenVault>,
+    ids: Vec<String>,
+    expected: Option<HashMap<String, String>>,
+) -> Result<OrderResult, String> {
+    let vault = open_vault(&state)?;
+    let expected = expected.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (written, cards) = vault.save_manual_order(&ids, &expected).map_err(|error| error.to_string())?;
+        Ok(OrderResult {
+            updated: written.into_iter().map(|(id, text)| UpdatedFile { id, text }).collect(),
+            cards: cards.into_iter().map(Card::from).collect(),
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
