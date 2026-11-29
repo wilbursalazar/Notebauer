@@ -186,6 +186,8 @@ Integrated Claude's search and ribbon work through `2a180db`. On macOS and Debia
 
 The macOS overlay's spacer double-click maximizes and restores the window. A held pointer drag across the spacer and a second drag from the title both delivered the mouse-down but left the window at its original position. The page reported no unhandled IPC rejection. Claude received both observations directly and owns the follow-up.
 
+The isolated follow-up built from Claude's `3fa325f` returned `false` from the native drag command on a held spacer drag and on a 700 ms held click. The window stayed at (720, 193). Double-click still zoomed to (0, 30). The result leaves open whether AppKit counts the desktop tool's simulated button as held. The test drive and integration branch omit this follow-up while Claude investigates.
+
 The Apple Silicon test drive uses an ad-hoc signature and bundles Typst and its resources. Windows runtime testing remains open.
 
 ### Next editor checkpoint
