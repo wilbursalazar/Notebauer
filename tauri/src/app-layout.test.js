@@ -91,3 +91,13 @@ test('the Exposition outline follows Swift: #–### outside code and metadata, r
   ]);
   assert.deepEqual(manuscriptOutline('No headings here'), []);
 });
+
+test('the current section is the last heading at or before the cursor line', async () => {
+  const { sectionAtLine, manuscriptOutline } = await import('./app-layout.js');
+  const sections = manuscriptOutline('Intro\n# One\na\n## Two\nb\n# Three');
+  assert.equal(sectionAtLine(sections, 1), null);
+  assert.equal(sectionAtLine(sections, 2).key, 'One');
+  assert.equal(sectionAtLine(sections, 3).key, 'One');
+  assert.equal(sectionAtLine(sections, 5).key, 'Two');
+  assert.equal(sectionAtLine(sections, 99).key, 'Three');
+});

@@ -5,6 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { Text } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../../electron/live-editor.mjs';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import Boards from './boards.jsx';
@@ -27,7 +28,7 @@ import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from
 // Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CardTypeBar, ChromeMenu, ColorDot, IconRail, LibraryHeader, ManuscriptOutline, SectionStack, SettingsDialog, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
 import { attachCards, detachCard, moveSection, pileCards, syncManuscriptBoard } from './exposition-stacks.js';
-import { LEAVE_SEARCH, manuscriptOutline, newCardKind, nextSidebars, railItems, readPreferences, searchView } from './app-layout.js';
+import { LEAVE_SEARCH, manuscriptOutline, newCardKind, nextSidebars, railItems, readPreferences, searchView, sectionAtLine } from './app-layout.js';
 import { relocateWithDrafts } from './library-file-ops.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -1541,6 +1542,32 @@ function Notebauer() {
     const timer = setTimeout(() => { void updateManuscriptStacks(); }, 700);
     return () => clearTimeout(timer);
   }, [manuscriptPath, outlineKeys, vault?.session]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Layout: the outline's current section follows the cursor in the manuscript (Swift), which also
+  // picks the stack shown. The cursor line comes from CodeMirror's own state (EditorView.findFromDOM).
+  useEffect(() => {
+    if (!manuscriptOpen || !outline.length) return undefined;
+    let timer = null;
+    const follow = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const dom = editorParent.current?.querySelector('.cm-editor');
+        const view = dom && EditorView.findFromDOM(dom);
+        if (!view || !dom.contains(document.activeElement)) return;
+        const line = view.state.doc.lineAt(view.state.selection.main.head).number;
+        const section = sectionAtLine(outline, line);
+        if (section) setOutlineCurrent(previous => previous === section.key ? previous : section.key);
+      }, 120);
+    };
+    document.addEventListener('selectionchange', follow);
+    window.addEventListener('keyup', follow);
+    window.addEventListener('mouseup', follow);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('selectionchange', follow);
+      window.removeEventListener('keyup', follow);
+      window.removeEventListener('mouseup', follow);
+    };
+  }, [manuscriptOpen, outline]);
   const stacks = manuscriptStacks?.path === manuscriptPath ? manuscriptStacks : null;
   const stackCounts = useMemo(() => {
     const board = stacks?.boards.find(item => item.id === stacks.boardId);

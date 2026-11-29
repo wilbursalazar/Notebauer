@@ -167,3 +167,13 @@ export function manuscriptOutline(text = '') {
   }
   return sections;
 }
+
+/** The section a line belongs to: the last heading at or before it (null before the first). */
+export function sectionAtLine(sections, line) {
+  let found = null;
+  for (const section of sections) {
+    if (section.line > line) break;
+    found = section;
+  }
+  return found;
+}
