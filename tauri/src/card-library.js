@@ -1,0 +1,125 @@
+// Card library list logic, kept free of React so it can be tested with node:test.
+// Behaviour follows Swift's CardSidebar (Sources/App/CardSidebar.swift).
+
+/** The sort orders offered in the list header, in Swift's menu order (Manual is not ported). */
+export const SORTS = [
+  ['modified', 'Date Modified'],
+  ['id', 'Card ID'],
+  ['title', 'Title'],
+];
+export const DEFAULT_SORT = 'modified';
+export const validSort = value => SORTS.some(([key]) => key === value) ? value : DEFAULT_SORT;
+
+// Swift compares with localizedStandardCompare: Finder order, numbers by value, case ignored.
+const standard = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const exact = new Intl.Collator(undefined, { numeric: true });
+const compare = (a, b) => standard.compare(a, b) || exact.compare(a, b);
+/**
+ * Swift's Card ID key. The "~" collates before digits in localizedStandardCompare (and Intl.Collator),
+ * so cards without an ID come first, by title; this matches the Swift app's actual order.
+ */
+export const idKey = entry => entry.number ?? `~${entry.title}`;
+
+/** A sorted copy. Ties fall back to the path so the order never jumps between renders. */
+export function sortCards(entries, sort) {
+  const list = [...entries];
+  const byPath = (a, b) => exact.compare(a.id, b.id);
+  switch (validSort(sort)) {
+    case 'modified':
+      return list.sort((a, b) => (b.modified_at ?? -Infinity) - (a.modified_at ?? -Infinity) || byPath(a, b));
+    case 'id':
+      return list.sort((a, b) => compare(idKey(a), idKey(b)) || byPath(a, b));
+    case 'title':
+      return list.sort((a, b) => compare(a.title, b.title) || byPath(a, b));
+  }
+}
+
+function sameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** Swift's NotebauerDates.relative: Today, Yesterday, "Nov 3", or "Nov 3, 2024" in other years. */
+export function relativeDate(ms, now = new Date(), locale = undefined) {
+  if (ms == null || !Number.isFinite(ms)) return '';
+  const date = new Date(ms);
+  if (sameDay(date, now)) return 'Today';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, yesterday)) return 'Yesterday';
+  const options = { month: 'short', day: 'numeric' };
+  if (date.getFullYear() !== now.getFullYear()) options.year = 'numeric';
+  return new Intl.DateTimeFormat(locale, options).format(date);
+}
+
+/** The row's detail line: card ID and date, joined as Swift does. */
+export function rowMeta(entry, now = new Date(), locale = undefined) {
+  const date = relativeDate(entry.modified_at, now, locale);
+  const id = entry.number ?? '';
+  if (!id) return date;
+  return date ? `${id} · ${date}` : id;
+}
+
+const TYPES = { research: 'research', zettel: 'zettel', quick: 'quick', bibliography: 'bibliography' };
+/** The card type from its top-level folder (Swift's cardType), or 'manuscript'. */
+export function cardKind(entry) {
+  if (entry.manuscript) return 'manuscript';
+  const slash = entry.id.indexOf('/');
+  if (slash < 0) return null;
+  return TYPES[entry.id.slice(0, slash).toLowerCase()] ?? null;
+}
+
+/** The next row for a navigation key, or null when the key does not move. */
+export function nextIndex(key, index, count, page = 10) {
+  if (!count) return null;
+  const last = count - 1;
+  const from = index < 0 ? -1 : Math.min(index, last);
+  switch (key) {
+    case 'ArrowDown': return from < 0 ? 0 : Math.min(from + 1, last);
+    case 'ArrowUp': return from < 0 ? last : Math.max(from - 1, 0);
+    case 'Home': return 0;
+    case 'End': return last;
+    case 'PageDown': return from < 0 ? Math.min(page - 1, last) : Math.min(from + page, last);
+    case 'PageUp': return from < 0 ? 0 : Math.max(from - page, 0);
+    default: return null;
+  }
+}
+
+// ---- Folder tree ----
+
+const folderOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const isExposition = path => /^Workspaces\/Exposition(?:\/|$)/i.test(path);
+
+/**
+ * Children by parent path ('' is the vault root), sorted like Swift's sortedFolders.
+ * Exposition stays in its own workspace, and an empty Workspaces folder is hidden.
+ */
+export function folderGroups(folders, cards = []) {
+  const hasWorkspaceContent = folders.some(path => path.startsWith('Workspaces/') && !isExposition(path)) ||
+    cards.some(card => !card.manuscript && card.id.startsWith('Workspaces/'));
+  const groups = new Map();
+  for (const path of folders) {
+    if (isExposition(path) || (path === 'Workspaces' && !hasWorkspaceContent)) continue;
+    const slash = path.lastIndexOf('/');
+    const parent = slash < 0 ? '' : path.slice(0, slash);
+    if (!groups.has(parent)) groups.set(parent, []);
+    groups.get(parent).push({ path, name: path.slice(slash + 1) });
+  }
+  for (const list of groups.values()) list.sort((a, b) => folderOrder.compare(a.path, b.path) || a.path.localeCompare(b.path));
+  return groups;
+}
+
+/** The rows on screen, in order, for keyboard movement through the tree. */
+export function visibleFolders(groups, expanded, parent = '', depth = 0, out = []) {
+  for (const entry of groups.get(parent) ?? []) {
+    const children = groups.has(entry.path);
+    out.push({ ...entry, depth, parent, children, open: children && expanded.has(entry.path) });
+    if (children && expanded.has(entry.path)) visibleFolders(groups, expanded, entry.path, depth + 1, out);
+  }
+  return out;
+}
+
+/** Every ancestor of a folder, so it can be revealed in the tree. */
+export function ancestors(path) {
+  const parts = path.split('/');
+  return parts.slice(0, -1).map((_, index) => parts.slice(0, index + 1).join('/'));
+}

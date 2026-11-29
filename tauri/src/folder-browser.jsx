@@ -1,61 +1,149 @@
-import React, { memo, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { ancestors, folderGroups, visibleFolders } from './card-library.js';
+import { Icon } from './library-icons.jsx';
+import './card-library.css';
 
-const order = new Intl.Collator(undefined, { numeric: true });
+// The Library's folder tree, after Swift's NativeLibraryList: a "Folders" heading, rows that fold,
+// and keyboard movement like an AppKit outline (arrows select, Right/Left open and close).
 
-function browserFolders(folders, hasWorkspaceCards) {
-  const groups = new Map();
-  const hasWorkspaceContent = folders.some(path => path.startsWith('Workspaces/') &&
-    !/^Workspaces\/Exposition(?:\/|$)/i.test(path)) ||
-    hasWorkspaceCards;
-  for (const path of folders) {
-    if (/^Workspaces\/Exposition(?:\/|$)/i.test(path) || (path === 'Workspaces' && !hasWorkspaceContent)) continue;
-    const slash = path.lastIndexOf('/');
-    const parent = slash < 0 ? '' : path.slice(0, slash);
-    const entry = { path, name: path.slice(slash + 1) };
-    if (!groups.has(parent)) groups.set(parent, []);
-    groups.get(parent).push(entry);
+const HEIGHT_KEY = 'library-folder-height';
+const EXPANDED_KEY = 'library-expanded-folders';
+const clampHeight = value => Math.min(600, Math.max(80, Number.isFinite(value) ? value : 230));
+
+function readStored(key, fallback) {
+  try {
+    const value = localStorage.getItem(key);
+    return value == null ? fallback : JSON.parse(value);
+  } catch {
+    return fallback;
   }
-  for (const list of groups.values()) list.sort((a, b) => order.compare(a.name, b.name) || order.compare(a.path, b.path));
-  return groups;
 }
 
-export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden }) {
-  const hasWorkspaceCards = folders.includes('Workspaces') &&
-    cards.some(card => !card.manuscript && card.id.startsWith('Workspaces/'));
-  const groups = useMemo(() => browserFolders(folders, hasWorkspaceCards), [folders, hasWorkspaceCards]);
-  const [expanded, setExpanded] = useState(() => new Set());
+function writeStored(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ }
+}
+
+export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '' }) {
+  const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
+  const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
+  const [expanded, setExpanded] = useState(() => new Set(readStored(expandedKey, [])));
+  const [height, setHeight] = useState(() => clampHeight(readStored(HEIGHT_KEY, 230)));
+  const [focusPath, setFocusPath] = useState(null);
+  const tree = useRef(null);
+
+  useEffect(() => { writeStored(expandedKey, [...expanded]); }, [expandedKey, expanded]);
+  // A folder chosen elsewhere (or restored) is revealed, as Swift's outline does.
+  useEffect(() => {
+    if (!selected) return;
+    const missing = ancestors(selected).filter(path => !expanded.has(path));
+    if (missing.length) setExpanded(previous => new Set([...previous, ...missing]));
+  }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const rows = useMemo(() => visibleFolders(groups, expanded), [groups, expanded]);
+  const focused = rows.find(row => row.path === focusPath) ?? rows.find(row => row.path === selected) ?? rows[0];
+
+  useEffect(() => {
+    if (!focusPath || !tree.current?.contains(document.activeElement)) return;
+    tree.current.querySelector(`[data-path="${CSS.escape(focusPath)}"]`)?.focus();
+  }, [focusPath, rows]);
+
   if (!groups.has('')) return null;
 
-  function rows(parent) {
-    const entries = groups.get(parent);
-    if (!entries) return null;
-    return <ul>{entries.map(({ name, path }) => {
-      const children = groups.has(path);
-      const open = expanded.has(path);
-      return <li key={path}>
-        <div className="folder-row">
-          {children ? <button type="button" className="folder-disclosure" disabled={busy} aria-expanded={open}
-            aria-label={`${open ? 'Collapse' : 'Expand'} ${path}`} onClick={() => {
-              setExpanded(previous => {
-                const next = new Set(previous);
-                if (next.has(path)) next.delete(path);
-                else next.add(path);
-                return next;
-              });
-            }}>{open ? '⌄' : '›'}</button> : <span className="folder-disclosure" aria-hidden="true" />}
-          <button type="button" className="folder-name" title={path} disabled={busy}
-            aria-current={selected === path ? 'true' : undefined} onClick={() => choose(path)}>
-            <span className="folder-icon" aria-hidden="true" />
-            <span>{name}</span>
-          </button>
-        </div>
-        {open && rows(path)}
-      </li>;
-    })}</ul>;
+  function setOpen(path, open) {
+    setExpanded(previous => {
+      if (previous.has(path) === open) return previous;
+      const next = new Set(previous);
+      if (open) next.add(path);
+      else next.delete(path);
+      return next;
+    });
   }
 
-  return <nav className="folder-browser" aria-label="Folders" hidden={hidden}>
-    <h3>Folders</h3>
-    {rows('')}
-  </nav>;
+  function select(row) {
+    setFocusPath(row.path);
+    if (!busy && row.path !== selected) choose(row.path);
+  }
+
+  function onKeyDown(event) {
+    const index = rows.findIndex(row => row.path === focused?.path);
+    if (index < 0) return;
+    const row = rows[index];
+    let target = null;
+    switch (event.key) {
+      case 'ArrowDown': target = rows[Math.min(index + 1, rows.length - 1)]; break;
+      case 'ArrowUp': target = rows[Math.max(index - 1, 0)]; break;
+      case 'Home': target = rows[0]; break;
+      case 'End': target = rows.at(-1); break;
+      case 'ArrowRight':
+        if (row.children && !row.open) setOpen(row.path, true);
+        else if (row.open) target = rows[index + 1];
+        break;
+      case 'ArrowLeft':
+        if (row.open) setOpen(row.path, false);
+        else if (row.parent) target = rows.find(item => item.path === row.parent);
+        break;
+      case 'Enter':
+      case ' ':
+        if (!busy) choose(row.path);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (target && target !== row) select(target);
+  }
+
+  function startResize(event) {
+    event.preventDefault();
+    const start = event.clientY, from = height;
+    const handle = event.currentTarget;
+    handle.setPointerCapture?.(event.pointerId);
+    let latest = from;
+    const move = moveEvent => { latest = clampHeight(from + moveEvent.clientY - start); setHeight(latest); };
+    const end = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      writeStored(HEIGHT_KEY, latest);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
+
+  function resizeWithKeys(event) {
+    const step = event.shiftKey ? 40 : 10;
+    const delta = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
+    if (!delta) return;
+    event.preventDefault();
+    const next = clampHeight(height + delta);
+    setHeight(next);
+    writeStored(HEIGHT_KEY, next);
+  }
+
+  return <>
+    <nav className="folder-browser library-folders" aria-label="Folders" hidden={hidden} style={{ height }}>
+      <h3>Folders</h3>
+      <ul role="tree" aria-label="Folders" ref={tree} onKeyDown={onKeyDown}>
+        {rows.map(row => {
+          const current = row.path === selected;
+          return <li key={row.path} role="treeitem" data-path={row.path} aria-level={row.depth + 1}
+            aria-expanded={row.children ? row.open : undefined} aria-selected={current}
+            aria-disabled={busy || undefined} tabIndex={row === focused ? 0 : -1} title={row.path}
+            className="library-folder" style={{ '--depth': row.depth }}
+            onFocus={() => setFocusPath(row.path)} onClick={() => select(row)}>
+            <span className={`library-disclosure${row.children ? '' : ' leaf'}`} aria-hidden="true"
+              onClick={event => { if (!row.children) return; event.stopPropagation(); setOpen(row.path, !row.open); }}>
+              {row.children && <Icon name="chevron" />}
+            </span>
+            <Icon name={current ? 'folderFill' : 'folder'} className="library-folder-icon" />
+            <span className="library-folder-name">{row.name}</span>
+          </li>;
+        })}
+      </ul>
+    </nav>
+    <div className="library-folder-resize" role="separator" aria-orientation="horizontal" aria-label="Resize folders"
+      aria-valuemin={80} aria-valuemax={600} aria-valuenow={Math.round(height)} tabIndex={0} hidden={hidden}
+      onPointerDown={startResize} onKeyDown={resizeWithKeys} />
+  </>;
 });

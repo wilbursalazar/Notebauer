@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -18,17 +18,8 @@ import EditorTabs from './editor-tabs.jsx';
 import SideEditor from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
 import { inFolder } from './board-folders.js';
-
-const CardList = memo(function CardList({ entries, selected, primary, busy, actions }) {
-  return <ul id="cards">{entries.map(entry => <li key={entry.id} className="library-card-row">
-    <button title={entry.id} aria-current={selected === entry.id ? 'true' : undefined} disabled={busy}
-      onClick={() => actions.current.openFromLibrary(entry)}>
-      <span>{entry.title}</span><small>{entry.id}</small>
-    </button>
-    {!entry.manuscript && entry.id !== primary && <button className="library-open-beside" disabled={busy}
-      aria-label={`Open ${entry.title} beside`} title="Open Beside" onClick={() => actions.current.openBeside(entry)}>▥</button>}
-  </li>)}</ul>;
-});
+import { CardList, SortMenu } from './card-library.jsx';
+import { sortCards, validSort } from './card-library.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -84,6 +75,7 @@ function Notebauer() {
   const [portrait, setPortrait] = useState(() => localStorage.getItem('card-orientation') === 'portrait');
   const [cardType, setCardType] = useState('zettel');
   const [fontSize, setFontSize] = useState(9);
+  const [librarySort, setLibrarySort] = useState(() => validSort(localStorage.getItem('library-sort')));
 
   useLayoutEffect(() => {
     editor.current = createEditor(editorParent.current, {
@@ -811,6 +803,9 @@ function Notebauer() {
   const filtered = useMemo(() => vault?.cards.filter(entry => entry.manuscript === writing &&
     (!shownFolder || inFolder(entry.id, shownFolder)) && (!matches || matches.has(entry.id))) ?? [],
   [vault, writing, shownFolder, matches]);
+  // Sidebar integration: cards follow the chosen sort, manuscripts keep their own order (as in Swift).
+  const listed = useMemo(() => writing ? filtered : sortCards(filtered, librarySort), [filtered, writing, librarySort]);
+  const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null;
   const printable = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript)
     .sort((a, b) => printOrder.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`)), [vault]);
   const printFolders = useMemo(() => [...new Set(printable.flatMap(entry => {
@@ -877,8 +872,12 @@ function Notebauer() {
       <aside className="library" aria-label="Card library" hidden={readerExpanded}>
         <div className="library-header">
           <div className="library-heading"><h2 title={vault?.name}>{shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
-            {printSupported && !writing && !media && <button onClick={() => printBatch(filtered)} disabled={busy || !filtered.length}>Print List</button>}
+            {printSupported && !writing && !media && <button onClick={() => printBatch(listed)} disabled={busy || !listed.length}>Print List</button>}
             {!media && <button onClick={() => newCard()} disabled={!vault || busy}>{writing ? 'New Manuscript' : 'New Card'}</button>}
+            {!writing && !media && <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
+              setLibrarySort(value);
+              localStorage.setItem('library-sort', value);
+            }} />}
           </div>
           <div className="segments" aria-label="Workspace">
             <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
@@ -889,12 +888,14 @@ function Notebauer() {
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
         </div>
-        {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards}
+        {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} storageKey={recovery.current.key ?? vault.name}
           selected={shownFolder} choose={chooseFolder} busy={busy} hidden={media || writing || Boolean(searchQuery)} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
           <div className="library-results">
-            <CardList entries={filtered} selected={sideFocused ? sideID : card?.id} primary={card?.id} busy={busy} actions={actions} />
+            <CardList entries={listed} draft={libraryDraft} selected={sideFocused ? sideID : card?.id} primary={card?.id}
+              busy={busy} actions={actions} onEnter={() => editor.current.focus()}
+              emptyMessage={vault && !searchQuery ? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
           </div>}

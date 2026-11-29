@@ -46,6 +46,8 @@ struct Card {
     portrait: Option<bool>,
     order: Option<f64>,
     modified_at: Option<f64>,
+    preview: String,
+    color: Option<String>,
 }
 
 impl From<notebauer_vault::Card> for Card {
@@ -62,6 +64,8 @@ impl From<notebauer_vault::Card> for Card {
             portrait: card.portrait,
             order: card.order,
             modified_at: card.modified_at,
+            preview: card.preview,
+            color: card.color,
         }
     }
 }

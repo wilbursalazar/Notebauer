@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 mod drafts;
+mod preview;
 mod save_as;
 mod search;
 pub use drafts::{clean_title, orientation_edit, DraftKind};
@@ -23,6 +24,10 @@ pub struct Card {
     pub portrait: Option<bool>,
     pub order: Option<f64>,
     pub modified_at: Option<f64>,
+    /// The first words of the body, for the library list.
+    pub preview: String,
+    /// A colour label from the `color:` metadata.
+    pub color: Option<String>,
 }
 
 impl Vault {
@@ -348,6 +353,8 @@ fn describe(id: String, text: &str, modified_at: Option<f64>) -> Card {
         .and_then(|value| value.parse::<f64>().ok())
         .filter(|value| value.is_finite());
     let zettel = !manuscript && zettel && number.as_deref().is_some_and(luhmann);
+    let color = preview::label(metadata("color:"));
+    let preview = preview::text(&text[header.map_or(0, |header| header.end())..]);
     let theme = if zettel {
         search::tags(&text[header.map_or(0, |header| header.end())..])
             .next()
@@ -366,6 +373,8 @@ fn describe(id: String, text: &str, modified_at: Option<f64>) -> Card {
         portrait,
         order,
         modified_at,
+        preview,
+        color,
     }
 }
 
