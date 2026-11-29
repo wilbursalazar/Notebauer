@@ -956,6 +956,8 @@ pub fn run() {
             read_card,
             library::create_folder,
             library::reveal_in_folder,
+            library::relocate,
+            library::trash_card,
             boards::read_boards,
             boards::write_boards,
             reader::reader_media,

@@ -359,6 +359,22 @@ impl Vault {
         Ok(Relocated { moved: plan.moves, folder: plan.folder, updated, cards, affected })
     }
 
+    /// Where a card to be moved to the Trash is, after checking it still holds `expected` (the
+    /// text the app last saved). The app moves the file to the system Trash, then calls
+    /// `forget_card`. Swift asks first and refuses when the open card's edits could not be saved.
+    pub fn trash_target(&self, id: &str, expected: Option<&str>) -> io::Result<PathBuf> {
+        let file = self.card_path(id)?;
+        if expected.is_some_and(|text| fs::read_to_string(&file).map_or(true, |disk| disk != text)) {
+            return Err(stale(id));
+        }
+        Ok(file)
+    }
+
+    /// Drops a card that is gone from disk (moved to the Trash) from the search index.
+    pub fn forget_card(&self, id: &str) -> io::Result<()> {
+        self.refresh_card(id).map(|_| ())
+    }
+
     /// Writes, then moves; on any failure, undoes what was done (moves back, texts restored).
     fn apply(&self, plan: &Plan) -> io::Result<()> {
         self.check_root()?;
@@ -520,6 +536,15 @@ mod tests {
         assert_eq!(result.moved[0].to, "Quick/New.md");
         assert!(f.0.join("Quick/Old.md").exists());
         assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Old]]");
+    }
+
+    #[test]
+    fn trash_checks_the_saved_text() {
+        let f = vault("trash", &[("Quick/Old.md", "# Old")]);
+        assert!(f.1.trash_target("Quick/Old.md", Some("# Old")).unwrap().ends_with("Quick/Old.md"));
+        assert!(f.1.trash_target("Quick/Old.md", Some("# Edited")).is_err());
+        assert!(f.1.trash_target("../outside.md", None).is_err());
+        assert!(f.1.trash_target("Quick/Gone.md", None).is_err());
     }
 
     #[test]

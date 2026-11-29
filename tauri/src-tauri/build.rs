@@ -4,10 +4,12 @@ fn main() {
         println!("cargo:rerun-if-changed=src/print_macos.m");
         println!("cargo:rerun-if-changed=src/images_macos.m");
         println!("cargo:rerun-if-changed=src/gray_pdf_macos.m");
+        println!("cargo:rerun-if-changed=src/trash_macos.m");
         cc::Build::new()
             .file("src/print_macos.m")
             .file("src/images_macos.m")
             .file("src/gray_pdf_macos.m")
+            .file("src/trash_macos.m")
             .flag("-fobjc-arc")
             .compile("notebauer_print_macos");
         println!("cargo:rustc-link-lib=framework=AppKit");
