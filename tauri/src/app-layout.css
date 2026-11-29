@@ -77,3 +77,25 @@
 .chrome-status-divider { width: 1px; height: 12px; background: var(--line); }
 .chrome-status-saved { display: inline-flex; align-items: center; gap: 4px; }
 .chrome-status-dot { width: 6px; height: 6px; border-radius: 50%; background: #f2994a; }
+
+/* The list's Sort menu inside the header: Swift's borderless icon button. */
+.chrome-list-header .library-sort-button { display: grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: var(--ink); }
+.chrome-list-header .library-sort-button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+
+/* ---- Title row: 40 tall, 84 left for the window buttons, 16 right, 14 pt controls, 12 apart ---- */
+.chrome-titlebar { display: flex; align-items: center; gap: 12px; height: 40px; box-sizing: border-box; padding-right: 16px;
+  font-size: 14px; background: var(--surface); border-bottom: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
+.chrome-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.chrome-history { display: inline-flex; gap: 4px; }
+.chrome-title-spacer { flex: 1; min-width: 8px; align-self: stretch; }
+.chrome-title-button { display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0;
+  border-radius: 5px; background: transparent; color: var(--muted); }
+.chrome-title-button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.chrome-title-button:disabled { opacity: .35; }
+.chrome-titlebar .chrome-menu-button.bare { width: 24px; height: 24px; padding: 0; justify-content: center; color: var(--muted); }
+.chrome-titlebar .chrome-menu-list { left: auto; right: 0; }
+.chrome-print { display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 28px; padding: 0 12px; border: 0;
+  border-radius: 7px; background: var(--accent); color: var(--on-accent, #fff); font-size: 14px; font-weight: 600; }
+.chrome-print:hover:not(:disabled) { filter: brightness(1.08); }
+.chrome-print:disabled { opacity: .5; }

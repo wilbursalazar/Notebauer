@@ -39,3 +39,21 @@ export function wordCount(text = '') {
 
 /** "1 word", "23 words", "— words" while unknown (Swift's WritingWordCount). */
 export const wordLabel = count => count == null ? '— words' : `${count} ${count === 1 ? 'word' : 'words'}`;
+
+// ---- Title bar (Swift: Cardify.cardWorkspace's top row and ContentView+Chrome.cycleSidebars) ----
+
+/** One button, three steps: Library and card list → card list only → just the writing → both again. */
+export function nextSidebars({ library, list }) {
+  if (library && list) return { library: false, list: true };
+  if (list) return { library: false, list: false };
+  return { library: true, list: true };
+}
+
+export function sidebarButton({ library, list }) {
+  if (library && list) return { icon: 'sidebarLeft', help: 'Hide the Library (keep the card list)' };
+  if (list) return { icon: 'sidebarSquares', help: 'Hide the card list too (just the writing)' };
+  return { icon: library ? 'sidebarLeft' : 'rectangle', help: 'Show the Library and the card list' };
+}
+
+/** Swift's WorkspaceArrangement icons: the Preview's side is shaded. */
+export const ARRANGEMENT_ICONS = { 'editor-left': 'previewRight', 'preview-left': 'previewLeft', 'editor-above': 'previewBelow' };

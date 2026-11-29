@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CARD_TYPES, railHelp, wordCount, wordLabel } from './app-layout.js';
+import { ARRANGEMENT_ICONS, CARD_TYPES, railHelp, sidebarButton, wordCount, wordLabel } from './app-layout.js';
 import './app-layout.css';
 
 // Swift's window chrome for the Tauri port: the icon rail (CardSidebar.iconRail), the list header
@@ -29,6 +29,16 @@ const paths = {
   workspaces: <path d="M2.5 2.5h4.5V7H2.5zM9 2.5h4.5V7H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z" />,
   chevron: <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />,
   check: <path d="m3 8.5 3 3 7-7" />,
+  sidebarLeft: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M6 2.8v10.4M3.4 5.4h1M3.4 7.4h1M3.4 9.4h1" /></>,
+  sidebarSquares: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M6 2.8v10.4" /><rect x="3" y="4.6" width="1.8" height="1.6" rx=".3" fill="currentColor" stroke="none" /><rect x="3" y="7.2" width="1.8" height="1.6" rx=".3" fill="currentColor" stroke="none" /></>,
+  rectangle: <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" />,
+  back: <path d="M10 3 5 8l5 5" />,
+  forward: <path d="m6 3 5 5-5 5" />,
+  previewRight: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M8 2.8h4.2a2 2 0 0 1 2 2v6.4a2 2 0 0 1-2 2H8z" fill="currentColor" /></>,
+  previewLeft: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M8 2.8H3.8a2 2 0 0 0-2 2v6.4a2 2 0 0 0 2 2H8z" fill="currentColor" /></>,
+  previewBelow: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M1.8 8h12.4v3.2a2 2 0 0 1-2 2H3.8a2 2 0 0 1-2-2z" fill="currentColor" /></>,
+  more: <><circle cx="8" cy="8" r="6" /><circle cx="5.2" cy="8" r=".6" fill="currentColor" /><circle cx="8" cy="8" r=".6" fill="currentColor" /><circle cx="10.8" cy="8" r=".6" fill="currentColor" /></>,
+  printerFill: <><path d="M4.5 5.5V2.5h7v3" /><path fill="currentColor" stroke="none" d="M3 5.8h10a1.5 1.5 0 0 1 1.5 1.5v3.4A1.3 1.3 0 0 1 13.2 12H12V9.2H4V12H2.8a1.3 1.3 0 0 1-1.3-1.3V7.3A1.5 1.5 0 0 1 3 5.8z" /><path d="M4.5 9.5h7v4h-7z" /></>,
 };
 
 export function ChromeIcon({ name, size = 16 }) {
@@ -79,7 +89,7 @@ export function LibraryHeader({ icon = 'cards', title, newLabel = 'New Card', on
 }
 
 /** A small menu button (Swift's borderless Menu): items are { label, run, checked, disabled } or '-'. */
-export function ChromeMenu({ label, icon, items, compact = false }) {
+export function ChromeMenu({ label, icon, items, compact = false, bare = false, iconSize = 12 }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   const entries = useRef([]);
@@ -101,9 +111,9 @@ export function ChromeMenu({ label, icon, items, compact = false }) {
     }
   }
   return <div className="chrome-menu" ref={root} onKeyDown={onKeyDown}>
-    <button type="button" className="chrome-menu-button" aria-haspopup="menu" aria-expanded={open} title={label}
-      onClick={() => setOpen(value => !value)}>
-      {icon && <ChromeIcon name={icon} size={12} />}{!compact && <span>{label}</span>}<ChromeIcon name="chevron" size={10} />
+    <button type="button" className={`chrome-menu-button${bare ? ' bare' : ''}`} aria-haspopup="menu" aria-expanded={open} title={label}
+      aria-label={label} onClick={() => setOpen(value => !value)}>
+      {icon && <ChromeIcon name={icon} size={iconSize} />}{!compact && !bare && <span>{label}</span>}{!bare && <ChromeIcon name="chevron" size={10} />}
     </button>
     {open && <div className="chrome-menu-list" role="menu">
       {items.map((item, index) => item === '-' ? <div key={index} className="chrome-menu-separator" role="separator" /> :
@@ -205,4 +215,33 @@ export function StatusBar({ location, locationItems = [], status = '', text = ''
       {saved ? <ChromeIcon name="check" size={10} /> : <span className="chrome-status-dot" />}{saved ? 'Autosaved' : 'Draft'}
     </span>
   </footer>;
+}
+
+/**
+ * Swift's title row: sidebar button, "Notebauer", back and forward; then Go to Card, the Preview
+ * layout menu, card actions and Print. 40 tall; `inset` leaves room for the window's own buttons
+ * (84 with an overlay title bar). The bar is a drag region for moving the window.
+ */
+export function TitleBar({ title = 'Notebauer', sidebars, onCycleSidebars, canBack = false, canForward = false, onBack, onForward,
+  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, inset = 84 }) {
+  const toggle = sidebarButton(sidebars ?? { library: true, list: true });
+  return <header className="chrome-titlebar" data-tauri-drag-region style={{ paddingLeft: inset }}>
+    {onCycleSidebars && <button type="button" className="chrome-title-button" title={`${toggle.help} (⌃⌘1)`} aria-label={toggle.help}
+      onClick={onCycleSidebars}><ChromeIcon name={toggle.icon} /></button>}
+    <h1 className="chrome-title" data-tauri-drag-region>{title}</h1>
+    <span className="chrome-history">
+      <button type="button" className="chrome-title-button" title="Back to the previous card (⌘[)" aria-label="Back" disabled={!canBack} onClick={onBack}>
+        <ChromeIcon name="back" /></button>
+      <button type="button" className="chrome-title-button" title="Forward to the next visited card (⌘])" aria-label="Forward" disabled={!canForward} onClick={onForward}>
+        <ChromeIcon name="forward" /></button>
+    </span>
+    <span className="chrome-title-spacer" data-tauri-drag-region />
+    {onSearch && <button type="button" className="chrome-title-button" title="Go to a card (⌘K)" aria-label="Go to a card" onClick={onSearch}>
+      <ChromeIcon name="search" /></button>}
+    {onArrangement && <ChromeMenu label="Layout: move the Preview" icon={ARRANGEMENT_ICONS[arrangement] ?? 'previewRight'} bare iconSize={16}
+      items={arrangements.map(([key, name]) => ({ label: name, checked: key === arrangement, run: () => onArrangement(key) }))} />}
+    {cardActions.length > 0 && <ChromeMenu label="Card actions" icon="more" bare iconSize={16} items={cardActions} />}
+    {onPrint && <button type="button" className="chrome-print" title="Print or save a PDF (⌘P)" disabled={printDisabled} onClick={onPrint}>
+      <ChromeIcon name="printerFill" size={15} /><span>Print</span></button>}
+  </header>;
 }

@@ -20,3 +20,16 @@ test('word count matches Swift', () => {
   assert.equal(wordLabel(23), '23 words');
   assert.equal(wordLabel(null), '— words');
 });
+
+test('the sidebar button cycles like Swift and says what it will do', async () => {
+  const { nextSidebars, sidebarButton } = await import('./app-layout.js');
+  let state = { library: true, list: true };
+  assert.equal(sidebarButton(state).help, 'Hide the Library (keep the card list)');
+  state = nextSidebars(state);
+  assert.deepEqual(state, { library: false, list: true });
+  assert.equal(sidebarButton(state).icon, 'sidebarSquares');
+  state = nextSidebars(state);
+  assert.deepEqual(state, { library: false, list: false });
+  assert.equal(sidebarButton(state).help, 'Show the Library and the card list');
+  assert.deepEqual(nextSidebars(state), { library: true, list: true });
+});
