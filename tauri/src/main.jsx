@@ -22,7 +22,7 @@ import { headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-link
 import QuickOpen from './quick-open.jsx';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder } from './board-folders.js';
-import { CardList, LibraryWidthHandle, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
+import { CardList, LibraryWidthHandle, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 // Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CardTypeBar, IconRail, LibraryHeader, StatusBar, TitleBar } from './app-layout.jsx';
@@ -34,6 +34,7 @@ const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'b
 function Notebauer() {
   const editorParent = useRef(null);
   const searchField = useRef(null);
+  const focusSearchOnMount = useRef(false);
   const newCardDialog = useRef(null);
   const printDialog = useRef(null);
   const draftSerial = useRef(0);
@@ -78,7 +79,7 @@ function Notebauer() {
     try { return { library: true, list: true, ...JSON.parse(localStorage.getItem('chrome-sidebars') ?? '{}') }; } catch { return { library: true, list: true }; }
   });
   const [visited, setVisited] = useState({ ids: [], index: -1 });
-  const visiting = useRef(false);
+  const visiting = useRef(null);
   const boardsHost = useRef(null);
   const chrome = useRef({});
   const [mediaRevision, setMediaRevision] = useState(0);
@@ -103,6 +104,13 @@ function Notebauer() {
   });
   const [cardLayout, setCardLayout] = useState(savedCardLayout);
   const [documentOutput, setDocumentOutput] = useState(() => localStorage.getItem('card-output-mode') === 'document');
+
+  useLayoutEffect(() => {
+    if (focusSearchOnMount.current && searchField.current && !readerExpanded) {
+      focusSearchOnMount.current = false;
+      searchField.current.focus();
+    }
+  }, [sidebars.list, readerExpanded]);
 
   const focusedGroup = sideGroups.find(group => group.id === focusedPane);
   const focusedSide = focusedGroup?.tabs.find(tab => tab.id === focusedGroup.selected);
@@ -233,9 +241,7 @@ function Notebauer() {
       }
       if ((key === 'f' || event.code === 'KeyF') && event.altKey && !event.shiftKey && vault) {
         event.preventDefault();
-        setWriting(false);
-        setMedia(false);
-        searchField.current.focus();
+        chrome.current.search();
       } else if (key === 'q') {
         event.preventDefault();
         void invoke('request_quit').catch(error => setStatus(String(error)));
@@ -249,7 +255,7 @@ function Notebauer() {
         event.preventDefault();
         if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
         newCard();
-      } else if (key === 'o' && vault && !event.shiftKey && !event.altKey) {
+      } else if ((key === 'o' || key === 'k') && vault && !event.shiftKey && !event.altKey) {
         event.preventDefault();
         setQuickOpen({ pane: focusedPane, append: false });
       } else if (key === 's' && outputEntry) {
@@ -354,9 +360,18 @@ function Notebauer() {
     }
   }
 
-  function showCard(next) {
+  function showCard(next, trackVisit = true) {
     const oldId = activeCard.current?.id;
     if (oldId !== next?.id) sideEditors.current.get(oldId)?.detachPrimary();
+    if (trackVisit && next?.id && !next.external && oldId !== next.id) {
+      const target = visiting.current;
+      setVisited(previous => {
+        if (target?.entry.id === next.id) return { ...previous, index: target.index };
+        if (previous.ids[previous.index] === next.id) return previous;
+        const ids = [...previous.ids.slice(0, previous.index + 1), next.id].slice(-100);
+        return { ids, index: ids.length - 1 };
+      });
+    }
     activeCard.current = next;
     if (next?.id) bindPrimaryMirror(next.id, next.raw);
     autosave.current.failed = null;
@@ -535,6 +550,7 @@ function Notebauer() {
     watch.session = next.session;
     watch.reload = null;
     setVault({ name: next.name, cards: next.cards, folders: next.folders, session: next.session });
+    setVisited({ ids: [], index: -1 });
     setOpenTabs([]);
     for (const document of sideEditors.current.values()) document.dispose();
     sideEditors.current.clear();
@@ -977,7 +993,10 @@ function Notebauer() {
       return { ...previous, cards: [...library.values()].sort((a, b) => a.id.localeCompare(b.id)),
         folders: movedFolder ? [...new Set(previous.folders.map(folderPath))] : previous.folders };
     });
-    if (moves.size || removed.size) remapLibraryLists(moves, removed);
+    if (moves.size || removed.size) {
+      remapLibraryLists(moves, removed);
+      if (moves.size) setVisited(previous => ({ ...previous, ids: previous.ids.map(retarget) }));
+    }
     if (movedFolder) {
       setFolder(folderPath);
       const pages = readerPages.current;
@@ -998,7 +1017,7 @@ function Notebauer() {
       const id = retarget(current.id);
       const raw = texts.get(id) ?? current.raw;
       if (raw !== current.raw) saved.current = editor.current.load(raw.replace(/^\uFEFF/, ''));
-      showCard({ ...updateTab(current), raw });
+      showCard({ ...updateTab(current), raw }, false);
       setDirty(false);
       await checkpoint(true);
     } else if (current?.draftFolder && folderPath(current.draftFolder) !== current.draftFolder) {
@@ -1329,15 +1348,6 @@ function Notebauer() {
     chooseFolder(null);
     setSmartList(key);
   }, [chooseFolder]);
-  // Layout: the visited-card history. Opening a card adds it after the current place (Swift's history).
-  useEffect(() => {
-    const id = card?.id && !card.external ? card.id : null;
-    if (!id) return;
-    if (visiting.current) { visiting.current = false; return; }
-    setVisited(previous => previous.ids[previous.index] === id ? previous
-      : { ids: [...previous.ids.slice(0, previous.index + 1).filter(item => item !== id), id].slice(-100), index: Math.min(previous.index + 1, 99) });
-  }, [card?.id, card?.external]);
-  useEffect(() => { setVisited({ ids: [], index: -1 }); }, [vault?.session]);
   const historyTarget = step => {
     for (let index = visited.index + step; index >= 0 && index < visited.ids.length; index += step) {
       const entry = cardsById.get(visited.ids[index]);
@@ -1346,12 +1356,15 @@ function Notebauer() {
     return null;
   };
   chrome.current = {
-    navigate(step) {
+    async navigate(step) {
       const target = historyTarget(step);
       if (!target || busy) return;
-      visiting.current = true;
-      setVisited(previous => ({ ...previous, index: target.index }));
-      void openCard(target.entry);
+      visiting.current = target;
+      try {
+        await openCard(target.entry);
+      } finally {
+        if (visiting.current === target) visiting.current = null;
+      }
     },
     cycleSidebars() {
       setSidebars(previous => {
@@ -1363,8 +1376,10 @@ function Notebauer() {
     search() {
       setMedia(false);
       setWriting(false);
+      setReaderExpanded(false);
+      if (searchField.current && !readerExpanded) searchField.current.focus();
+      else focusSearchOnMount.current = true;
       setSidebars(previous => previous.list ? previous : { ...previous, list: true });
-      requestAnimationFrame(() => searchField.current?.focus());
     },
   };
   useEffect(() => {
@@ -1648,7 +1663,7 @@ function Notebauer() {
     </main>
     <StatusBar location={vault?.name ?? 'No vault'} locationItems={[
       { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
-      ...(vault ? [{ label: 'Show in Finder', run: () => libraryActions.reveal('') }] : []),
+      ...(vault ? [{ label: REVEAL_LABEL, run: () => libraryActions.reveal('') }] : []),
     ]} status={status === 'Autosaved' || status === 'Saved' || status === 'Draft' ? '' : status}
       liveStatus={dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}
       getText={() => outputEntry ? getOutputText() : ''} version={`${outputEntry?.id ?? outputEntry?.draftKey ?? ''}|${dirty}|${status}`}

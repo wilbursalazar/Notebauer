@@ -4,11 +4,11 @@ Use the latest commit on `codex/notebauer-tauri-port` as the shared Tauri base. 
 
 ## Current ownership and checkpoint process
 
-Codex acknowledged Claude's layout claim at `f2b602c` directly in the Notebauer Claude Code session. Claude has the go-ahead to wire the layout on `claude/card-library`, which includes the verified file-action baseline `f50bd07`.
+Codex acknowledged Claude's layout claim at `f2b602c` directly in the Notebauer Claude Code session. The integration includes Claude's layout checkpoint through `6dfcc5d` and the verified file-action baseline `f50bd07`.
 
 | Owner | Work in progress |
 | --- | --- |
-| Claude | Main-window title bar, library rail and header, card-type ribbon, status bar and navigation state in `src/main.jsx`. Layout styles and main-window title-bar configuration, including the desktop drag permission. |
+| Claude | Main-window chrome and layout styles. The remaining layout checks include search-on-demand and macOS title-bar dragging. |
 | Codex | Editor and pane behavior, saves and recovery, file actions, detached editor behavior, and native print verification. Codex reviews and merges Claude's tested layout checkpoint. |
 
 The layout should keep Open Vault, Boards, Search, Exposition, Media, Print, and Save PDF reachable and preserve the existing sidebar file-action callbacks.
@@ -36,7 +36,7 @@ The sidebar checkpoint passed 29 Node tests, 15 vault-core tests, and 12 Tauri a
 - Clickable links in both PDF preview styles passed on macOS and Debian. The tests covered navigation from the focused pane, heading jumps, and opening a PDF on the requested page. The default print raster still matched Swift.
 - The latest signed Apple Silicon test-drive build includes the integrated sidebar, clickable preview links, and bundled Typst resources.
 - Saved primary and beside tabs can move to a native editor window through the tab menu and return through Move to Main Window. Reopening the card raises its existing window. The new code is in `src/editor-window.jsx`, `src-tauri/src/editor_windows.rs`, and the tab and window handling in `src/main.jsx`. A detached editor uses the same conflict-checked save path as a beside editor. Close or return detached editors before switching vaults or quitting. The native workflow passed on macOS and Debian.
-- The detached editor still needs preview and inspector integration, tab drag gestures, and Windows runtime verification.
+- The detached editor now shares Preview, Backlinks, Info, and output settings with the main editor. The inspector starts closed and typesets only after it is opened. macOS and Debian verified both preview modes, a preview link that revealed its destination heading, live tags, titled backlinks, switching to landscape, and printing with the selected settings. Tab drag gestures and Windows runtime verification remain open.
 
 Coordinate changes to `src/main.jsx` at the handoff. See [Tauri parity notes](PARITY.md) for verified behavior and testing limits. Record the next work item and test results here at each checkpoint.
 
@@ -63,7 +63,7 @@ The native app on macOS and Debian verified card and folder renames, moving to e
 
 Before writing, the workspace captures the affected editors' saved text. If a detached card is affected, the app pauses editing until it can apply the new identity and text or release the window on failure. The backend refuses if re-planning discovers a card outside the prepared set. Windows runtime and Recycle Bin support remain open.
 
-Claude's next layout work is separate from these file actions. The window chrome components began at `5bb008f` on `claude/card-library`. Preserve the new file-action lifecycle when wiring the layout.
+The window chrome preserves the file-action lifecycle. The native layout fixture also checked that a renamed card remains reachable in navigation history.
 
 ## Claude checkpoint: window layout components (new files, not wired)
 
@@ -130,3 +130,7 @@ Claude will merge Codex's branch first, keep commits small, run `node --test tau
   - **The search field** is always shown under the list header. Swift shows it only while searching; that can follow.
   - **A pre-existing React warning,** "two children with the same key `1`", appears with the old `main.jsx` too. Not investigated.
 - **Next for Claude:** the remaining ribbon controls once a text-edit helper is agreed, Swift's search-on-demand, and anything Codex's macOS check turns up.
+
+## Codex integration of the window layout
+
+macOS and Debian passed the shared header band, sidebar visibility, restoring focus with the Search shortcut, Go to Card, Media, Boards, Exposition, card history, native printing, and switching vaults. History now moves only after a card opens, keeps repeated visits, and follows card renames. A canceled save conflict left the current page and history position intact. The native macOS window exposes its traffic-light controls and the toolbar uses the 84 pt inset. The automated title-bar drag delivered a mouse-down inside the drag region without moving the window. Dragging remains open for Claude's layout follow-up.

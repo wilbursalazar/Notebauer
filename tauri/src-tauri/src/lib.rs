@@ -84,6 +84,8 @@ struct CreatedCard {
 struct CardLinks {
     incoming: Vec<(String, String)>,
     outgoing: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    titles: Option<std::collections::HashMap<String, String>>,
 }
 
 #[derive(Serialize)]
@@ -359,12 +361,22 @@ async fn card_links(
     state: State<'_, OpenVault>,
     vault_key: String,
     id: String,
+    include_titles: Option<bool>,
 ) -> Result<CardLinks, String> {
     with_active_vault(state, vault_key, move |vault| {
         let links = vault.links_for(&id)?;
+        let titles = include_titles.unwrap_or(false).then(|| {
+            links.incoming.iter().map(|(id, _)| id).chain(&links.outgoing)
+                .filter_map(|id| {
+                    let text = vault.read(id).ok()?;
+                    Some((id.clone(), vault.describe(id, &text).title))
+                })
+                .collect()
+        });
         Ok(CardLinks {
             incoming: links.incoming,
             outgoing: links.outgoing,
+            titles,
         })
     })
     .await

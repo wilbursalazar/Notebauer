@@ -1,11 +1,14 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import { headingLine } from './card-links.js';
 import { savedCardLayout } from './card-formatting.jsx';
-import { cardFontSizes, initialPortrait } from './preview.jsx';
+import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
+import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
+
+const paperOrientation = raw => initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait');
 
 export default function EditorWindow() {
   const [card, setCard] = useState(null);
@@ -13,14 +16,36 @@ export default function EditorWindow() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [printSupported, setPrintSupported] = useState(false);
+  const [inspector, setInspector] = useState(false);
+  const [vaultKey, setVaultKey] = useState(null);
+  const [linkRevision, setLinkRevision] = useState(0);
+  const [portrait, setPortrait] = useState(false);
+  const [fontSize, setFontSize] = useState(() => {
+    const size = Number(localStorage.getItem('card-font-size'));
+    return cardFontSizes.includes(size) ? size : 9;
+  });
+  const [layout, setLayout] = useState(savedCardLayout);
+  const [documentOutput, setDocumentOutput] = useState(() => localStorage.getItem('card-output-mode') === 'document');
+  const [arrangement] = useState(() => {
+    const stored = localStorage.getItem('workspace-arrangement');
+    return arrangements.some(([mode]) => mode === stored) ? stored : 'editor-left';
+  });
   const current = useRef(null);
   const currentId = useRef(null);
   const fileRequest = useRef(null);
   const working = useRef(false);
+  const previewSchedule = useRef(null);
+  const getText = useCallback(() => current.current?.text() ?? '', []);
+  const color = localStorage.getItem('print-ink') === 'color';
+  const documentOutputSelected = Boolean(card?.manuscript || documentOutput);
   const actions = useRef({
-    sideSaved: setCard,
-    sideRefreshed: () => {},
-    schedulePreviewFor: () => {},
+    sideSaved(entry) {
+      setCard(entry);
+      setLinkRevision(revision => revision + 1);
+      setPortrait(paperOrientation(current.current.savedText()));
+    },
+    sideRefreshed: (_id, raw) => setPortrait(paperOrientation(raw)),
+    schedulePreviewFor: () => previewSchedule.current?.(),
     linkCandidates: () => [],
     followLink(value, wiki) {
       if (value.startsWith('#')) {
@@ -70,21 +95,23 @@ export default function EditorWindow() {
   function output(command) {
     return run(async document => {
       const text = document.text();
-      const size = Number(localStorage.getItem('card-font-size'));
       const completed = await invoke(command, {
-        id: card.id,
-        text,
-        portrait: initialPortrait({ raw: text }, localStorage.getItem('card-orientation') === 'portrait'),
-        fontSize: cardFontSizes.includes(size) ? size : 9,
-        color: localStorage.getItem('print-ink') === 'color',
-        layout: savedCardLayout(),
-        document: card.manuscript || localStorage.getItem('card-output-mode') === 'document',
+        id: card.id, text, portrait, fontSize, color, layout, document: documentOutputSelected,
       });
       if (completed) {
         if (command === 'print_card' && !card.manuscript) await invoke('editor_window_printed');
         setStatus(command === 'print_card' ? 'Print job completed' : 'PDF exported');
       }
       return completed;
+    });
+  }
+
+  function changePortrait(value) {
+    return run(async document => {
+      const edit = await invoke('change_orientation', { text: document.text(), portrait: value });
+      document.view('detached')?.changeMetadata(edit);
+      setPortrait(value);
+      localStorage.setItem('card-orientation', value ? 'portrait' : 'landscape');
     });
   }
 
@@ -120,6 +147,9 @@ export default function EditorWindow() {
             current.current = sideDocument(update.card.id, update.text, actions);
           } else current.current.replaceSaved(update.text);
           setCard(update.card);
+          setPortrait(paperOrientation(update.text));
+          setLinkRevision(revision => revision + 1);
+          previewSchedule.current?.();
         }
         fileRequest.current = null;
         working.current = false;
@@ -141,12 +171,15 @@ export default function EditorWindow() {
         const entry = (payload.full ?? payload.updated).find(card => card.id === id);
         if (entry) setCard(entry);
         if (entry || payload.full || payload.removed.includes(id)) void current.current?.refresh(Boolean(entry));
+        if (payload.full || payload.updated.length || payload.removed.length) setLinkRevision(revision => revision + 1);
       })),
     ]).then(() => invoke('editor_window_context')).then(result => {
       if (!live) return;
       currentId.current = result.card.id;
       current.current = sideDocument(currentId.current, result.text, actions);
       setCard(result.card);
+      setVaultKey(result.vaultKey);
+      setPortrait(paperOrientation(result.text));
     }).catch(error => { if (live) setStatus(String(error)); });
     invoke('can_print').then(value => { if (live) setPrintSupported(value); }).catch(() => {});
     return () => {
@@ -156,7 +189,7 @@ export default function EditorWindow() {
     };
   }, []);
 
-  return <section className="work-area detached-editor" aria-label="Detached card editor" onKeyDown={event => {
+  function shortcut(event) {
     if (!(event.metaKey || event.ctrlKey)) return;
     const key = event.key.toLowerCase();
     if (key === 's') {
@@ -169,18 +202,42 @@ export default function EditorWindow() {
       event.preventDefault();
       void invoke('request_quit').catch(error => setStatus(String(error)));
     }
-  }}>
-    <header className="card-header">
-      <div className="card-heading"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title ?? 'Notebauer'}</h1></div>
-      <div className="actions">
-        <button disabled={!card || busy} onClick={() => setSource(value => !value)}>{source ? 'Live' : 'Source'}</button>
-        <button disabled={!card || busy} onClick={() => output('export_pdf')}>Export PDF</button>
-        {printSupported && <button disabled={!card || busy} onClick={() => output('print_card')}>Print</button>}
-        <button disabled={!card || busy} onClick={returnToMain}>Move to Main Window</button>
-      </div>
-    </header>
-    {card && <SideEditor tab={card} group="detached" active busy={busy} source={source} document={current.current}
-      actions={actions} saveLabel="Save" />}
-    {status && <p className="workspace-status" role="status">{status}</p>}
-  </section>;
+  }
+
+  return <div style={{ height: '100%', display: 'grid' }} onKeyDown={shortcut}>
+    <WorkspaceSplit arrangement={arrangement} writingOnly={!inspector}>
+      <div className="writing-panes"><div className="writing-pane-slot">
+        <section id="writing-pane" className="work-area detached-editor" aria-label="Detached card editor">
+          <header className="card-header">
+            <div className="card-heading"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title ?? 'Notebauer'}</h1></div>
+            <div className="actions">
+              <button disabled={!card || busy} onClick={() => setSource(value => !value)}>{source ? 'Live' : 'Source'}</button>
+              <button disabled={!card} aria-pressed={inspector} onClick={() => setInspector(value => !value)}>
+                {inspector ? 'Hide Inspector' : 'Show Inspector'}
+              </button>
+              <button disabled={!card || busy} onClick={() => output('export_pdf')}>Export PDF</button>
+              {printSupported && <button disabled={!card || busy} onClick={() => output('print_card')}>Print</button>}
+              <button disabled={!card || busy} onClick={returnToMain}>Move to Main Window</button>
+            </div>
+          </header>
+          {card && <SideEditor tab={card} group="detached" active busy={busy} source={source} document={current.current}
+            actions={actions} saveLabel="Save" />}
+          {status && <p className="workspace-status" role="status">{status}</p>}
+        </section>
+      </div></div>
+      <CardPreview key={card?.id} card={card} getText={getText} schedule={previewSchedule} enabled={inspector}
+        portrait={portrait} setPortrait={changePortrait} fontSize={fontSize} setFontSize={value => {
+          setFontSize(value);
+          localStorage.setItem('card-font-size', String(value));
+        }} color={color} busy={busy} layout={layout} changeLayout={value => {
+          setLayout(value);
+          localStorage.setItem('card-layout', JSON.stringify(value));
+        }} document={documentOutputSelected} documentOnly={Boolean(card?.manuscript)} changeDocument={value => {
+          setDocumentOutput(value);
+          localStorage.setItem('card-output-mode', value ? 'document' : 'card');
+        }} vaultKey={vaultKey} linkRevision={linkRevision}
+        openCard={({ id }) => actions.current.followLink('/' + id.replace(/\.md$/i, ''), true)}
+        followLink={actions.current.followLink} />
+    </WorkspaceSplit>
+  </div>;
 }
