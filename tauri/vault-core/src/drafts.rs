@@ -340,13 +340,7 @@ impl Vault {
         if kind == DraftKind::Manuscript {
             return Ok(kind.template().into());
         }
-        let mut random = [0; 8];
-        getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
-        let chars = b"abcdefghjkmnpqrstuvwxyz23456789";
-        let uid: String = random
-            .iter()
-            .map(|byte| chars[*byte as usize % chars.len()] as char)
-            .collect();
+        let uid = new_uid()?;
         let number = if kind == DraftKind::Zettel {
             format!("card_id: \"{}\"\n", self.next_zettel()?)
         } else {
@@ -409,8 +403,33 @@ impl Vault {
             &stem,
             &text,
             folder.is_none(),
+            false,
         )?;
         Ok((card, text))
+    }
+
+    pub fn open_or_create_linked_quick_card(&self, title: &str) -> io::Result<Card> {
+        self.check_root()?;
+        let title = title.trim();
+        let stem = clean_title(title);
+        if stem.is_empty() || title.chars().any(char::is_control) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "This link has no valid card title.",
+            ));
+        }
+        let folder = DraftKind::Quick.folder();
+        let text = format!("---\nuid: {}\n---\n# {title}\n\n", new_uid()?);
+        match self.publish_card(folder, &stem, &text, true, true) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                let id = format!("{folder}/{stem}.md");
+                let text = self.read(&id)?;
+                let card = self.describe(&id, &text);
+                self.index_document(&card, &text);
+                Ok(card)
+            }
+            result => result,
+        }
     }
 
     pub fn create_reader_card(
@@ -428,7 +447,7 @@ impl Vault {
         } else {
             (title.to_owned(), body.to_owned())
         };
-        let card = self.publish_card(kind.folder(), &stem, &text, true)?;
+        let card = self.publish_card(kind.folder(), &stem, &text, true, false)?;
         Ok((card, text))
     }
 
@@ -453,7 +472,7 @@ impl Vault {
             (DraftKind::Manuscript.folder(), "Untitled manuscript")
         };
         let stem = format!("{} (copy)", clean_title(stem));
-        self.publish_card(folder, &stem, text, true)
+        self.publish_card(folder, &stem, text, true, false)
     }
 
     fn publish_card(
@@ -462,6 +481,7 @@ impl Vault {
         stem: &str,
         text: &str,
         create_folders: bool,
+        exact_name: bool,
     ) -> io::Result<Card> {
         let mut folder = self.0.clone();
         for part in directory.split('/') {
@@ -492,7 +512,9 @@ impl Vault {
             let path = folder.join(&name);
             let mut file = match OpenOptions::new().create_new(true).write(true).open(&path) {
                 Ok(file) => file,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && !exact_name => {
+                    continue
+                }
                 Err(error) => return Err(error),
             };
             let result = file
@@ -511,9 +533,42 @@ impl Vault {
     }
 }
 
+fn new_uid() -> io::Result<String> {
+    let mut random = [0; 8];
+    getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
+    let chars = b"abcdefghjkmnpqrstuvwxyz23456789";
+    Ok(random
+        .iter()
+        .map(|byte| chars[*byte as usize % chars.len()] as char)
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_wiki_link_creates_one_quick_card_and_reuses_existing_content() {
+        let root =
+            std::env::temp_dir().join(format!("notebauer-linked-quick-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let card = vault
+            .open_or_create_linked_quick_card("A new card?")
+            .unwrap();
+        assert_eq!(card.id, "Quick/A new card.md");
+        assert!(card.uid.is_some());
+        assert!(vault.read(&card.id).unwrap().ends_with("# A new card?\n\n"));
+        fs::write(root.join(&card.id), "# Existing text\n").unwrap();
+        let existing = vault
+            .open_or_create_linked_quick_card("A new card?")
+            .unwrap();
+        assert_eq!(existing.id, card.id);
+        assert_eq!(vault.read(&existing.id).unwrap(), "# Existing text\n");
+        assert_eq!(fs::read_dir(root.join("Quick")).unwrap().count(), 1);
+        assert!(vault.open_or_create_linked_quick_card("???").is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn saves_in_a_selected_existing_folder_and_never_recreates_a_missing_one() {

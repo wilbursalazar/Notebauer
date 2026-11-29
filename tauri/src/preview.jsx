@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import { cardInfo } from './card-info.js';
 
 let pdfLibrary;
+export const cardFontSizes = [7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24];
 export function loadPdfLibrary() {
   pdfLibrary ??= import('pdfjs-dist/legacy/build/pdf.mjs').then(library => {
     library.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -18,15 +20,58 @@ export function initialPortrait(card, fallback = false) {
   return stored ? stored[1].toLowerCase() === 'portrait' : fallback;
 }
 
-export default function CardPreview({ card, editor, schedule, portrait, setPortrait, fontSize, setFontSize, color, busy }) {
+const byTitle = new Intl.Collator(undefined, { numeric: true });
+const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const inspectorTabs = ['preview', 'backlinks', 'info'];
+
+export default function CardPreview({ card, getText, schedule, enabled = true, portrait, setPortrait, fontSize, setFontSize, color, busy,
+  vaultKey, cards, openCard }) {
   const [pdf, setPdf] = useState(null);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
+  const [tab, setTab] = useState(() => {
+    const stored = localStorage.getItem('card-inspector-tab');
+    return inspectorTabs.includes(stored) ? stored : 'preview';
+  });
+  const [links, setLinks] = useState(null);
+  const [linkError, setLinkError] = useState('');
+  const [info, setInfo] = useState(null);
+  const [created, setCreated] = useState(null);
   const stage = useRef(null);
   const sheet = useRef(null);
 
   useEffect(() => {
-    if (!card) { setPdf(null); return; }
+    if (!enabled || !vaultKey || !card?.id || card.external) return;
+    let live = true;
+    invoke('card_links', { vaultKey, id: card.id }).then(result => {
+      if (live) {
+        setLinks(result);
+        setLinkError('');
+      }
+    }, error => { if (live) setLinkError(String(error)); });
+    return () => { live = false; };
+  }, [enabled, vaultKey, card?.id, card?.external, cards]);
+
+  useEffect(() => {
+    if (!enabled || tab !== 'info' || !vaultKey || !card?.id || card.external) return;
+    let live = true;
+    invoke('card_created_at', { vaultKey, id: card.id }).then(time => {
+      if (live) setCreated(time);
+    }, () => { if (live) setCreated(null); });
+    return () => { live = false; };
+  }, [enabled, tab, vaultKey, card?.id, card?.external, cards]);
+
+  useEffect(() => {
+    if (!enabled || tab !== 'info' || !card) return;
+    let timer;
+    const update = () => setInfo(cardInfo(getText()));
+    update();
+    schedule.current = () => { clearTimeout(timer); timer = setTimeout(update, 80); };
+    return () => { clearTimeout(timer); schedule.current = null; };
+  }, [enabled, tab, card, getText, schedule]);
+
+  useEffect(() => {
+    if (!card || !enabled || tab !== 'preview') { setPdf(null); return; }
     let timer;
     let inFlight = false;
     let pending = false;
@@ -39,7 +84,7 @@ export default function CardPreview({ card, editor, schedule, portrait, setPortr
       let next;
       try {
         const [data, { getDocument, worker }] = await Promise.all([
-          invoke('preview_pdf', { id: card.id ?? '', text: editor.current.text(), portrait, fontSize, color }),
+          invoke('preview_pdf', { id: card.id ?? '', text: getText(), portrait, fontSize, color }),
           loadPdfLibrary(),
         ]);
         if (disposed || pending) return;
@@ -74,10 +119,10 @@ export default function CardPreview({ card, editor, schedule, portrait, setPortr
       clearTimeout(timer);
       void current?.destroy().catch(() => {});
     };
-  }, [card?.id, portrait, fontSize, color, editor, schedule]);
+  }, [card?.id, portrait, fontSize, color, getText, schedule, enabled, tab]);
 
   useEffect(() => {
-    if (!pdf) return;
+    if (!pdf || tab !== 'preview') return;
     let stale = false;
     let running;
     let requested = 0;
@@ -114,17 +159,48 @@ export default function CardPreview({ card, editor, schedule, portrait, setPortr
       observer.disconnect();
       running?.cancel();
     };
-  }, [pdf, page]);
+  }, [pdf, page, tab]);
 
-  return <aside className="print-preview" aria-label="Print preview">
-    <div className="preview-header"><h2>Preview</h2></div>
+  function chooseTab(next) {
+    setTab(next);
+    localStorage.setItem('card-inspector-tab', next);
+  }
+
+  function linkList(entries) {
+    return entries.map(([id, snippet]) => ({ entry: cards.get(id), snippet })).filter(item => item.entry)
+      .sort((a, b) => byTitle.compare(a.entry.title, b.entry.title)).map(({ entry, snippet }) =>
+        <button key={entry.id} disabled={busy} title={entry.id} onClick={() => openCard(entry)}>
+          <span>{entry.title}</span>{snippet && <small>{snippet}</small>}
+        </button>);
+  }
+
+  const parts = card?.id?.split('/') ?? [];
+  const type = card?.manuscript || card?.draftKind === 'manuscript' ? 'Manuscript'
+    : card?.zettel || card?.draftKind === 'zettel' ? 'Zettel' : parts[0]?.toLowerCase() === 'research' || card?.draftKind === 'research' ? 'Research' : 'Quick';
+  const metadata = card?.id ? cards.get(card.id) ?? card : card;
+  const rows = info && [
+    ['Type', type], ['Card ID', info.number ?? card?.number ?? '—'],
+    ['File', parts.at(-1) ?? 'Unsaved draft'], ['Folder', parts.slice(0, -1).join('/') || 'Vault'],
+    ['Created', created == null ? '—' : dates.format(created)],
+    ['Modified', metadata?.modified_at == null ? '—' : dates.format(metadata.modified_at)],
+    ['Card size', portrait ? '3 × 5 in' : '5 × 3 in'], ['Printing', 'Print at 100% scale'],
+    ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
+  ];
+
+  return <aside className="print-preview" aria-label={tab === 'preview' ? 'Print preview' : tab === 'backlinks' ? 'Card backlinks' : 'Card info'}>
+    <div className="preview-header inspector-tabs">
+      <button aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>Preview</button>
+      <button aria-pressed={tab === 'backlinks'} onClick={() => chooseTab('backlinks')}>Backlinks{links ? ` (${links.incoming.length})` : ''}</button>
+      <button aria-pressed={tab === 'info'} onClick={() => chooseTab('info')}>Info</button>
+    </div>
+    {tab === 'preview' ? <>
     <div className="preview-controls">
       <select aria-label="Card orientation" value={portrait ? 'portrait' : 'landscape'} disabled={!card || busy} onChange={event => setPortrait(event.target.value === 'portrait')}>
         <option value="landscape">Landscape · 5 × 3</option>
         <option value="portrait">Portrait · 3 × 5</option>
       </select>
       <select aria-label="Preview text size" value={fontSize} disabled={!card || busy} onChange={event => setFontSize(Number(event.target.value))}>
-        {[8, 9, 10, 11, 12].map(size => <option key={size} value={size}>{size} pt</option>)}
+        {cardFontSizes.map(size => <option key={size} value={size}>{size} pt</option>)}
       </select>
     </div>
     <div className="preview-stage" ref={stage}>
@@ -136,5 +212,19 @@ export default function CardPreview({ card, editor, schedule, portrait, setPortr
         <button aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>›</button>
     </div>}
     <p id="preview-status" role="status">{card ? status : ''}</p>
+    </> : tab === 'backlinks' ? <div className="card-backlinks">
+      {linkError ? <p role="status">{linkError}</p> : !card?.id || card.external ? <p>Save the card in the vault to see its links.</p> : links && <>
+        <h3>Linked from</h3>
+        {links.incoming.length ? linkList(links.incoming) : <p>No cards link here yet.</p>}
+        <h3>Links to</h3>
+        {links.outgoing.length ? linkList(links.outgoing.map(id => [id])) : <p>No linked cards.</p>}
+      </>}
+    </div> : <div className="card-info">
+      {card && rows && <>
+        <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+        <h3>Tags</h3>
+        {info.tags.length ? <ul>{info.tags.map(tag => <li key={tag}>{tag}</li>)}</ul> : <p>None</p>}
+      </>}
+    </div>}
   </aside>;
 }

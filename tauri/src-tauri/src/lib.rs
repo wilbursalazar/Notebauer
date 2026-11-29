@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
 mod boards;
+mod external_links;
 mod reader;
 mod reader_windows;
 mod recovery;
@@ -70,6 +71,12 @@ impl From<notebauer_vault::Card> for Card {
 struct CreatedCard {
     card: Card,
     text: String,
+}
+
+#[derive(Serialize)]
+struct CardLinks {
+    incoming: Vec<(String, String)>,
+    outgoing: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -320,6 +327,49 @@ async fn create_card(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn open_or_create_linked_quick_card(
+    state: State<'_, OpenVault>,
+    title: String,
+) -> Result<Card, String> {
+    let vault = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault.lock().map_err(|error| error.to_string())?;
+        let vault = guard.as_ref().ok_or("Open a vault first.")?;
+        vault
+            .open_or_create_linked_quick_card(&title)
+            .map(Into::into)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn card_links(
+    state: State<'_, OpenVault>,
+    vault_key: String,
+    id: String,
+) -> Result<CardLinks, String> {
+    with_active_vault(state, vault_key, move |vault| {
+        let links = vault.links_for(&id)?;
+        Ok(CardLinks {
+            incoming: links.incoming,
+            outgoing: links.outgoing,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn card_created_at(
+    state: State<'_, OpenVault>,
+    vault_key: String,
+    id: String,
+) -> Result<Option<f64>, String> {
+    with_active_vault(state, vault_key, move |vault| vault.created_at(&id)).await
 }
 
 #[tauri::command]
@@ -865,6 +915,10 @@ pub fn run() {
             checkpoint_draft,
             begin_draft,
             create_card,
+            open_or_create_linked_quick_card,
+            external_links::open_external_card_link,
+            card_links,
+            card_created_at,
             change_orientation,
             search_cards,
             read_card,

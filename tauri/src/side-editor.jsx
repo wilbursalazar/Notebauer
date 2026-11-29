@@ -3,103 +3,182 @@ import { Text } from '@codemirror/state';
 import { invoke } from '@tauri-apps/api/core';
 import { create as createEditor } from '../../electron/live-editor.mjs';
 
-const normalize = text => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+const normalized = text => Text.of(text.replace(/^\uFEFF/, '').split(/\r\n?|\n/));
 
-export default function SideEditor({ tab, active, busy, editors, actions }) {
+export function sideDocument(id, initial, actions) {
+  const views = new Map();
+  let open = true;
+  let raw = initial;
+  let baseline = normalized(initial);
+  let draft = baseline;
+  let status = '';
+  let timer;
+  let pending;
+  let primary;
+  let failed;
+  let revision = 0;
+  let refreshAfterSave;
+
+  function publish() {
+    const dirty = !draft.eq(baseline);
+    for (const { update } of views.values()) update(dirty, status);
+    return dirty;
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (open && publish() && !primary && !pending && !failed?.eq(draft)) timer = setTimeout(() => void save(), 800);
+  }
+
+  function save(manual = false) {
+    if (primary) return actions.current.savePrimaryFromMirror(manual);
+    clearTimeout(timer);
+    if (pending) return pending;
+    if (draft.eq(baseline)) return Promise.resolve(true);
+    const snapshot = draft;
+    const text = snapshot.toString();
+    pending = invoke('save_card', { id, expected: raw, text }).then(result => {
+      if (!open) return true;
+      raw = result.text;
+      baseline = raw === text ? snapshot : normalized(raw);
+      failed = null;
+      status = manual ? 'Saved' : 'Autosaved';
+      actions.current.sideSaved(result.card);
+      return true;
+    }).catch(error => {
+      failed = snapshot;
+      status = String(error);
+      return false;
+    }).finally(() => {
+      pending = null;
+      schedule();
+      if (open && refreshAfterSave !== undefined) {
+        const exists = refreshAfterSave;
+        refreshAfterSave = undefined;
+        void refresh(exists);
+      }
+    });
+    return pending;
+  }
+
+  async function refresh(exists) {
+    const current = ++revision;
+    if (pending) {
+      refreshAfterSave = exists;
+      return;
+    }
+    if (!exists) {
+      status = 'This file was removed from the vault. The open text is still available.';
+      publish();
+      return;
+    }
+    if (!draft.eq(baseline)) return;
+    try {
+      const result = await invoke('read_card', { id });
+      if (!open || current !== revision || pending || !draft.eq(baseline) || result === raw) return;
+      raw = result;
+      baseline = normalized(raw);
+      failed = null;
+      status = 'Updated from disk';
+      replaceDraft(baseline);
+      publish();
+      actions.current.sideRefreshed(id, raw);
+      actions.current.schedulePreviewFor(id);
+    } catch (error) {
+      if (open && current === revision) {
+        status = String(error);
+        publish();
+      }
+    }
+  }
+
+  function replaceDraft(snapshot) {
+    if (draft.eq(snapshot)) return;
+    draft = snapshot;
+    const text = draft.toString();
+    for (const { editor } of views.values()) editor.load(text);
+  }
+
+  return {
+    text: () => draft.toString(),
+    view: group => views.get(group)?.editor,
+    attach(group, editor, update) {
+      views.set(group, { editor, update });
+      editor.load(draft.toString());
+      update(!draft.eq(baseline), status);
+      return () => views.delete(group);
+    },
+    change(group, changes, snapshot) {
+      draft = snapshot;
+      for (const [key, { editor }] of views) if (key !== group) editor.syncChanges(changes);
+      if (primary) {
+        if (group !== 'primary') {
+          primary.syncChanges(changes);
+          actions.current.primaryChanged();
+        }
+      } else actions.current.schedulePreviewFor(id);
+      schedule();
+    },
+    bindPrimary(editor, disk, saved, snapshot) {
+      primary = editor;
+      clearTimeout(timer);
+      raw = disk;
+      baseline = saved;
+      failed = null;
+      replaceDraft(snapshot);
+      publish();
+    },
+    detachPrimary() {
+      primary = null;
+      status = '';
+      replaceDraft(baseline);
+      publish();
+    },
+    primaryStatus(message) {
+      status = message;
+      publish();
+    },
+    save,
+    async flush(manual = false) {
+      if (pending && !(await pending)) return false;
+      return save(manual);
+    },
+    refresh,
+    dispose() {
+      open = false;
+      clearTimeout(timer);
+      views.clear();
+    },
+  };
+}
+
+export default function SideEditor({ tab, group, active, busy, source, document, actions }) {
   const parent = useRef(null);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
 
   useLayoutEffect(() => {
-    let open = true;
-    let raw = tab.raw;
-    let baseline;
-    let timer;
-    let pending;
-    let failed;
-    let revision = 0;
     const editor = createEditor(parent.current, {
       nonce: '',
-      changed: update,
-      follow: (...args) => actions.current.followLink(...args),
+      changed: (changes, snapshot) => document.change(group, changes, snapshot),
+      follow: (value, wiki) => actions.current.followLink(value, wiki, tab.id, group),
       candidates: () => actions.current.linkCandidates(),
     });
-
-    function hasEdits() {
-      return Boolean(baseline && !editor.snapshot().eq(baseline));
-    }
-
-    function update() {
-      if (!open) return;
-      const modified = hasEdits();
+    const detach = document.attach(group, editor, (modified, message) => {
       setDirty(modified);
-      clearTimeout(timer);
-      if (modified && !pending && !failed?.eq(editor.snapshot())) timer = setTimeout(() => void save(), 800);
-    }
+      setStatus(message);
+    });
+    return () => { detach(); editor.destroy(); };
+  }, [tab.id, group, document, actions]);
 
-    function save(manual = false) {
-      clearTimeout(timer);
-      if (pending) return pending;
-      if (!hasEdits()) return Promise.resolve(true);
-      const snapshot = editor.snapshot();
-      const text = snapshot.toString();
-      pending = invoke('save_card', { id: tab.id, expected: raw, text }).then(result => {
-        if (!open) return true;
-        raw = result.text;
-        const normalized = normalize(raw);
-        baseline = normalized === text ? snapshot : Text.of(normalized.split('\n'));
-        failed = null;
-        setStatus(manual ? 'Saved' : 'Autosaved');
-        actions.current.sideSaved(result.card);
-        return true;
-      }).catch(error => {
-        failed = snapshot;
-        if (open) setStatus(String(error));
-        return false;
-      }).finally(() => {
-        pending = null;
-        update();
-      });
-      return pending;
-    }
+  useLayoutEffect(() => { document.view(group)?.setDisabled(busy); }, [busy, document, group]);
+  useLayoutEffect(() => { document.view(group)?.setSource(source); }, [source, document, group]);
 
-    async function refresh(exists) {
-      const current = ++revision;
-      if (!exists) {
-        setStatus('This file was removed from the vault. The open text is still available.');
-        return;
-      }
-      if (pending || hasEdits()) return;
-      try {
-        const result = await invoke('read_card', { id: tab.id });
-        if (!open || current !== revision || pending || hasEdits() || result === raw) return;
-        raw = result;
-        baseline = editor.load(normalize(raw));
-        failed = null;
-        setStatus('Updated from disk');
-        update();
-      } catch (error) {
-        if (open && current === revision) setStatus(String(error));
-      }
-    }
-
-    baseline = editor.load(normalize(raw));
-    editors.current.set(tab.id, { focus: editor.focus, disable: editor.setDisabled, save, refresh });
-    return () => {
-      open = false;
-      clearTimeout(timer);
-      editors.current.delete(tab.id);
-      editor.destroy();
-    };
-  }, [tab.id, tab.raw, editors, actions]);
-
-  useLayoutEffect(() => { editors.current.get(tab.id)?.disable(busy); }, [busy, editors, tab.id]);
-
-  return <div className="side-card-editor" hidden={!active} aria-label={`Beside editor for ${tab.title}`}>
+  return <div className="side-card-editor" id={active ? `${group}-panel` : undefined} hidden={!active} aria-label={`Beside editor for ${tab.title}`}>
     <div className="side-card-body" ref={parent} />
     <div className="side-card-footer">
       <span role="status">{dirty && (!status || status === 'Saved' || status === 'Autosaved') ? 'Draft' : status}</span>
-      <button disabled={!dirty || busy} onClick={() => editors.current.get(tab.id)?.save(true)}>Save beside card</button>
+      <button disabled={!dirty || busy} onClick={() => document.save(true)}>Save beside card</button>
     </div>
   </div>;
 }

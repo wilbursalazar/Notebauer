@@ -12,20 +12,6 @@ const pathOrder = new Intl.Collator(undefined, { numeric: true });
 const filename = path => path.split('/').at(-1);
 const bookTitle = path => filename(path).replace(/\.pdf$/i, '');
 
-export function pdfLink(raw) {
-  if (!raw.startsWith('/')) return null;
-  const hash = raw.indexOf('#');
-  try {
-    const path = decodeURIComponent(raw.slice(1, hash < 0 ? undefined : hash));
-    if (!/\.pdf$/i.test(path)) return null;
-    const params = new URLSearchParams(hash < 0 ? '' : raw.slice(hash + 1));
-    const page = Number(params.get('page'));
-    return { id: path, page: Number.isSafeInteger(page) && page > 0 ? page : undefined, highlight: params.get('highlight') };
-  } catch {
-    return null;
-  }
-}
-
 export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeading, active, open, busy }) {
   const [files, setFiles] = useState([]);
   const [status, setStatus] = useState('');

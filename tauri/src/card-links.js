@@ -1,0 +1,121 @@
+const stem = path => path.replace(/\.md$/i, '');
+const key = value => value.normalize('NFC').toLowerCase();
+
+export function pdfLink(value, wiki, source) {
+  const hash = value.indexOf('#');
+  const raw = (hash < 0 ? value : value.slice(0, hash)).trim();
+  if (/^[a-z][a-z\d+.-]*:/i.test(raw)) return null;
+  const anchored = raw.startsWith('/');
+  let path;
+  try { path = wiki && !anchored ? raw : decodeURIComponent(raw); }
+  catch { return null; }
+  if (!/\.pdf$/i.test(path)) return null;
+
+  const parts = (anchored ? path.slice(1) : path).split('/');
+  if (/[\\:\p{Cc}]/u.test(path) || parts.includes('') || ((wiki || anchored) && parts.includes('..'))) {
+    throw new Error('This PDF path is not supported.');
+  }
+  const resolved = wiki || anchored ? [] : source?.split('/').slice(0, -1) ?? [];
+  for (const part of parts) {
+    if (part === '..') {
+      if (!resolved.length) throw new Error('This PDF link leaves the selected vault.');
+      resolved.pop();
+    } else if (part !== '.') resolved.push(part);
+  }
+  const params = new URLSearchParams(hash < 0 ? '' : value.slice(hash + 1));
+  const page = Number(params.get('page'));
+  return { id: resolved.join('/'), page: Number.isSafeInteger(page) && page > 0 ? page : undefined, highlight: params.get('highlight') };
+}
+
+export function matchWikiPdf(path, files) {
+  const direct = files.find(file => file.path === path);
+  if (direct) return direct.path;
+  const target = key(path);
+  const exact = files.filter(file => key(file.path) === target);
+  if (exact.length === 1) return exact[0].path;
+  const name = key(path.split('/').at(-1));
+  const matches = files.filter(file => key(file.path.split('/').at(-1)) === name);
+  if (!matches.length) throw new Error('The linked PDF was not found in the vault.');
+  if (matches.length !== 1) throw new Error('More than one PDF matches this link. Use a folder path.');
+  return matches[0].path;
+}
+
+export function resolveCardLink(value, wiki, source, cards) {
+  const hash = value.indexOf('#');
+  let path = (hash < 0 ? value : value.slice(0, hash)).trim();
+  let heading = hash < 0 ? null : value.slice(hash + 1).trim();
+  if (!wiki) {
+    try {
+      path = decodeURIComponent(path).trim();
+      if (heading !== null) heading = decodeURIComponent(heading).trim();
+    } catch {
+      throw new Error('The note link is invalid.');
+    }
+  }
+  if (heading === '') throw new Error('The linked heading is empty.');
+  if (heading?.startsWith('^')) throw new Error('Block links are not supported yet.');
+  if (!path && heading) return { heading };
+  if (!path || /[\\:\p{Cc}]/u.test(path) || (!wiki && !/\.md$/i.test(path))) {
+    throw new Error('This note path is not supported.');
+  }
+
+  const anchored = path.startsWith('/');
+  path = stem(anchored ? path.slice(1) : path);
+  const components = path.split('/');
+  const explicit = components[0] === '.';
+  const parent = components.includes('..');
+  if (components.includes('') || (parent && (wiki || anchored || !source))) {
+    throw new Error('This note path is not supported.');
+  }
+
+  const byPath = target => {
+    const pathKey = key(target);
+    return cards.filter(card => key(stem(card.id)) === pathKey);
+  };
+  let matches = [];
+  if (!anchored && (!wiki || explicit)) {
+    const relative = source?.split('/').slice(0, -1) ?? [];
+    for (const part of components) {
+      if (part === '..') {
+        if (!relative.length) throw new Error('This link leaves the selected vault.');
+        relative.pop();
+      } else if (part !== '.') relative.push(part);
+    }
+    matches = byPath(relative.join('/'));
+  }
+  if (!matches.length && !explicit && !parent) {
+    matches = anchored || components.length > 1 ? byPath(path)
+      : cards.filter(card => key(stem(card.id).split('/').at(-1)) === key(path));
+  }
+  if (!matches.length) {
+    const title = components.at(-1).trim();
+    if (wiki && title && title !== '.' && !/\.(pdf|epub)$/i.test(title)) return { newTitle: title };
+    throw new Error('The linked note was not found.');
+  }
+  if (matches.length > 1) throw new Error('More than one note matches this link. Use a folder path.');
+  return { entry: matches[0], heading };
+}
+
+export function headingLine(text, heading) {
+  if (!heading) return null;
+  const target = key(heading);
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n?|\n/);
+  let first = 0;
+  if (/^---[ \t]*$/.test(lines[0])) {
+    const end = lines.findIndex((line, index) => index > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(line));
+    if (end > 0 && lines.slice(1, end).some(line => /^[A-Za-z_][A-Za-z0-9_. -]*:/.test(line))) first = end + 1;
+  }
+  let fence;
+  for (let index = first; index < lines.length; index++) {
+    const line = lines[index];
+    const marker = /^\s*(```|~~~)/.exec(line)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (marker === fence) fence = null;
+    } else if (!fence) {
+      const title = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line)?.[1];
+      if (title && key(title.trim()) === target) return index + 1;
+    }
+  }
+  throw new Error('The linked heading was not found.');
+}

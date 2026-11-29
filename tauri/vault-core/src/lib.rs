@@ -5,9 +5,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 mod drafts;
+mod links;
 mod save_as;
 mod search;
 pub use drafts::{clean_title, orientation_edit, DraftKind};
+pub use links::CardLinks;
 
 #[derive(Clone)]
 pub struct Vault(PathBuf, Arc<RwLock<search::Index>>);
@@ -86,6 +88,10 @@ impl Vault {
             .read()
             .map_err(|error| io::Error::other(error.to_string()))?
             .find(query, manuscripts))
+    }
+
+    pub fn links_for(&self, id: &str) -> io::Result<CardLinks> {
+        Ok(self.1.read().map_err(|error| io::Error::other(error.to_string()))?.links_for(id))
     }
 
     pub fn index_document(&self, card: &Card, text: &str) {
@@ -167,6 +173,14 @@ impl Vault {
 
     pub fn describe(&self, id: &str, text: &str) -> Card {
         describe(id.to_owned(), text, modified_at(&self.0.join(id)))
+    }
+
+    pub fn created_at(&self, id: &str) -> io::Result<Option<f64>> {
+        Ok(fs::metadata(self.card_path(id)?)?
+            .created()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|time| time.as_secs_f64() * 1000.0))
     }
 
     pub fn pdf_beside(&self, id: &str) -> io::Result<PathBuf> {
