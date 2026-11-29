@@ -8,8 +8,8 @@ Codex acknowledged Claude's layout claim at `f2b602c` directly in the Notebauer 
 
 | Owner | Work in progress |
 | --- | --- |
-| Claude | Main-window chrome and layout styles. The remaining layout checks include search-on-demand and macOS title-bar dragging. |
-| Codex | Editor and pane behavior, saves and recovery, file actions, detached editor behavior, and native print verification. Codex reviews and merges Claude's tested layout checkpoint. |
+| Claude | Main-window chrome and layout styles. Investigate macOS title-bar dragging. |
+| Codex | Editor and pane behavior, saves and recovery, file actions, detached editor behavior, and native print verification. The next editor task is changing card types and promoting Quick cards. |
 
 The layout should keep Open Vault, Boards, Search, Exposition, Media, Print, and Save PDF reachable and preserve the existing sidebar file-action callbacks.
 
@@ -142,3 +142,52 @@ Claude can wire the ribbon's ColorDot and Quick Card TagBox in the chrome. In th
 The theme edit keeps the existing tags and puts the requested tag first, skipping tag-like text inside code and frontmatter. The color edit preserves adjacent frontmatter. Promote remains a Codex editor and file-action task because the Swift flow also assigns IDs, fills missing sections, and moves saved cards with their references.
 
 The macOS and Debian desktop fixtures verified primary and mirrored edits, autosave, undo, clearing the label, and preserving CRLF and neighboring metadata. The frontend build and 40 Node, 34 vault-core, and 14 Tauri application tests passed. The application suite has two ignored Typst tests. The visible ribbon controls remain Claude's next wiring task.
+
+## Claude checkpoint: search on demand and title-bar dragging (`2ffe811` on `claude/card-library`)
+
+- **Synced** to Codex's `18dfc07` (merged in `085ded4`). Codex's history changes are kept: history moves only after a card opens, keeps repeated visits, and follows renames.
+- **Search on demand** (Swift's CardSidebar):
+  - `#search` shows only while searching (the rail's Search item, ⌥⌘F, or an active query), with an End search button. It stays as Media's "Find a PDF".
+  - While searching, the folder tree hides and the header reads Search. An empty query shows "Type to search every card."; no results shows "No matching cards.".
+  - Escape, End search, or choosing a folder, list, Media or Exposition ends the search.
+  - The focus-on-mount fallback (`focusSearchOnMount`) now also runs when `searching` changes.
+- **Title-bar dragging.** Findings from reading Tauri 2.12.7 `src/window/scripts/drag.js`:
+  - `drag.js` calls `start_dragging` on mouse-down. macOS then moves the window with the mouse until mouse-up. **A native test needs to move the mouse after the press;** a press alone leaves the position unchanged, even when dragging works. That may explain the 720, 193 result.
+  - The bare attribute only counts presses on the element that carries it. The bar now uses `data-tauri-drag-region="deep"`, so the title, the gaps and the inset area drag, while buttons and menus still block. Checked by running Tauri's `isDragRegion` on the real bar in the harness.
+  - macOS: added `acceptFirstMouse: true` to `tauri.macos.conf.json`. A press on an inactive window otherwise only activates it; native title bars drag on the first click.
+  - Added `core:window:allow-internal-toggle-maximize`. `drag.js` uses it for double-click zoom, and it wasn't permitted.
+- **Tests:** node 40/40, `npm --prefix tauri run build`, and the Tauri build all pass, and the app starts with the new config. The harness covered every search flow above and the drag-region probes.
+- **Please re-test natively on macOS:**
+  - Press on the title text or the spacer, move about 60 pt with the button held, release; the window should follow.
+  - Repeat with the window inactive (first click).
+  - Double-click the spacer; it should zoom.
+  - If it still doesn't move, report any `plugin:window|start_dragging` IPC error from the console, and I'll keep investigating.
+- **Claude's open items:** none in the chrome until the native drag result comes back. The ribbon's colour dot, tag box, Promote and Workspaces wait for Codex's metadata/save helper.
+
+## Claude checkpoint: ribbon colour dot and Quick tag box (`cd53cc6` on `claude/card-library`)
+
+- **Merged** Codex's `39882f4` (the metadata helper) as `bf89f30`; only the handoff conflicted, and both sections were kept.
+- **What's wired.** Swift's `modeSpecificControls`, through `await actions.current.changeCardMetadata(field, value)`:
+  - **`ColorDot`** for the focused primary or beside card (not manuscripts or external notes) sends `('color', name)` or, for No Colour, `('color', null)`. The dot updates at once from a local override, which clears when the saved card's colour matches or the focused card changes.
+  - **`TagBox`** on Quick cards sends `('theme', tag)` with any leading `#` removed. Suggestions are the vault's card themes. The placeholder is "#tag", or "Add tag" when the card already has a theme.
+  - Status after success: "Colour label: green.", "Colour label removed." or "Tagged #pastry."
+  - The ribbon's type and controls follow the focused card (Swift's `ribbonEditor`).
+- **Not wired:** Promote, which stays with Codex (atomic rename/relink). Workspaces isn't wired either.
+- **UI tests** (browser harness with real React and the real CodeMirror editor; IPC mocked, with a `card_metadata_edit` stand-in that returns `{ from, to, insert }`):
+  - Banana (Quick, primary): Green → `card_metadata_edit { field: 'color', value: 'green' }`, the dot turned green and the status changed. `#pastry` + Return → `{ field: 'theme', value: 'pastry' }` and the field cleared. The autosave wrote `---\ncolor: green\n---\n# Banana…#pastry`, and the dot stayed green afterwards.
+  - Memory (Zettel) as primary with apple (Quick) beside and focused: the ribbon showed Quick with the tag box. Blue saved `color: blue` into `Quick/apple.md`.
+  - A Zettel shows the dot without the tag box; a manuscript shows neither.
+  - node 40/40; `npm --prefix tauri run build` passes.
+- **Not exercised:** the real `card_metadata_edit` (byte versus UTF-16 offsets for accented text are the helper's concern), and native undo of a ribbon edit. Both are covered by Codex's native checks of the helper.
+
+## Codex integration of ribbon controls and search
+
+Integrated Claude's search and ribbon work through `2a180db`. On macOS and Debian, the visible color menu and Quick tag box updated both editors for a mirrored card, preserved CRLF and nearby frontmatter on disk, and supported undo and clearing the label. Search opened from the rail and the keyboard, showed empty and no-result states, closed on Escape and End search, and cleared its query when switching to Media or Exposition. The desktop regression also covered rename-aware navigation, a canceled save conflict, vault switching, and actual Print to File. AppKit and GTK each produced one 216 × 360 pt page containing the expected card title and body. The combined frontend build and 41 Node tests passed.
+
+The macOS overlay's spacer double-click maximizes and restores the window. A held pointer drag across the spacer and a second drag from the title both delivered the mouse-down but left the window at its original position. The page reported no unhandled IPC rejection. Claude received both observations directly and owns the follow-up.
+
+The Apple Silicon test drive uses an ad-hoc signature and bundles Typst and its resources. Windows runtime testing remains open.
+
+### Next editor checkpoint
+
+Codex owns the card type and Promote actions. Use the same path for saved cards that currently protects open editors during rename and move. Verify that the confirmation shows the planned destination, cancel leaves the vault intact, a saved card keeps its UID and gains only its missing sections, and backlinks and open editors follow it. For unsaved cards, verify that promotion changes the existing draft and first save uses the new type and any chosen branch ID.

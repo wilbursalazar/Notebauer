@@ -57,3 +57,19 @@ export function sidebarButton({ library, list }) {
 
 /** Swift's WorkspaceArrangement icons: the Preview's side is shaded. */
 export const ARRANGEMENT_ICONS = { 'editor-left': 'previewRight', 'preview-left': 'previewLeft', 'editor-above': 'previewBelow' };
+
+// ---- Search on demand (Swift's CardSidebar `searching`) ----
+
+/**
+ * What the library shows for search. Card search exists only among cards (not Media, which has
+ * its own "Find a PDF" field, nor Exposition): there `searching` or a typed query make the header
+ * read Search and hide the folders; an empty query waits ("Type to search every card.").
+ */
+export function searchView({ media = false, writing = false, searching = false, query = '' } = {}) {
+  const typed = query.trim() !== '';
+  const cardSearch = !media && !writing && (searching || typed);
+  return { cardSearch, field: media || cardSearch, waiting: cardSearch && !typed, typed };
+}
+
+/** Leaving card search (for Media, Exposition, a folder or a list) ends it and clears the query. */
+export const LEAVE_SEARCH = Object.freeze({ searching: false, query: '' });
