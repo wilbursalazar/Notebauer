@@ -92,7 +92,8 @@ export function ConfirmDialog({ request, done }) {
     {request.message && <p>{request.message}</p>}
     <div className="library-name-actions">
       <button type="button" onClick={() => finish(false)}>Cancel</button>
-      <button type="button" ref={confirm} className="primary" onClick={() => finish(true)}>{request.confirm ?? 'OK'}</button>
+      <button type="button" className="primary" onClick={() => finish(true)}
+        ref={node => { confirm.current = node; node?.setAttribute('autofocus', ''); }}>{request.confirm ?? 'OK'}</button>
     </div>
   </dialog>;
 }

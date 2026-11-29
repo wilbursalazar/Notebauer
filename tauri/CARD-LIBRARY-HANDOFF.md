@@ -193,3 +193,41 @@ const { updated, cards } = await invoke('save_manual_order', { ids: orderedIds, 
   - the real Trash call, on any platform;
   - a Linux build of the Trash code;
   - the commands from the app, since the front end is not wired.
+
+## Claude: sidebar menus and drag-and-drop for file actions (ready to wire)
+
+`card-library.jsx` and `folder-browser.jsx` now have Swift's file-action UI. Each item or drag target appears only when the app supplies the matching function, so the app is unchanged until `main.jsx` passes them.
+
+**The UI**
+- **Card menu:**
+  - Move to… / Move N Cards to… (a folder picker; the current folder is disabled).
+  - Move to New Folder…, which makes the folder at the vault's top, then moves.
+  - Rename File…, with Swift's "Rename card" prompt.
+  - Move to Trash, with Swift's "Move this note to Trash?" confirmation; Return confirms.
+- **Folder menu:** Rename Folder…, with Swift's prompt.
+- **Dragging:**
+  - A card onto a card in the same folder reorders; from another folder, it moves there (Swift's card drop).
+  - Cards onto a folder, or onto the "Folders" heading (the vault's top), move.
+  - Folders onto folders move. Moving a folder into itself, or into its current parent, is refused.
+
+**What `main.jsx` passes.** Add these to `libraryActions`, and pass it to `<CardList fileActions={libraryActions} folders={folders} …>`. `FolderBrowser` already receives `actions={libraryActions}`.
+```js
+renameCard(id, title)      // → relocate { kind: 'renameCard', id, title }
+moveCards(ids, folder)     // → relocate { kind: 'moveCard', id, folder } per id
+renameFolder(path, name)   // → relocate { kind: 'renameFolder', path, name }
+moveFolder(path, into)     // → relocate { kind: 'moveFolder', path, into }
+trashCard(id)              // already confirmed by the sidebar → save, then invoke('trash_card', { id, expected })
+reorderCards(ids)          // after saving: invoke('save_manual_order', { ids, expected }); set librarySort to 'manual'
+```
+- For the four relocations, `relocateWithDrafts({ invoke, request, saveDrafts, savedTexts })` in `src/library-file-ops.js` runs the dry run, then the app's draft saving, then `relocate`. `saveDrafts(ids)` returns false to stop and keep the text.
+- **After success:**
+  - Remap tabs, mirrors, detached editor windows and recovery from `result.moved`.
+  - Refresh baselines from `result.updated`.
+  - Merge `result.cards` into `vault.cards`, and drop the moved-from ids.
+  - Show `result.boardsWarning` if there is one, and dispatch `notebauer-boards-changed`.
+- **After Trash:** remove the card from `vault.cards`, and close its tabs and windows.
+
+**Tests**
+- `library-file-ops.test.js`: drop rules, reorder, the Trash prompt, and draft saving before relocate.
+- The sidebar harness, with recording actions, exercised each menu item and dialog and every drag case: reorder, a move from another folder, a card to a folder or to the vault's top, a folder to a folder, a refused move into itself, and Rename Folder.
+- node 37/37; `npm --prefix tauri run build` passes.

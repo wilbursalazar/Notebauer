@@ -38,3 +38,9 @@ Coordinate changes to `src/main.jsx` at the handoff. See [Tauri parity notes](PA
 - **Codex Debian checks:** the move, manual-order, and Trash commands ran through desktop IPC on a disposable vault. Sidebar menu and drag integration, macOS Trash runtime, and Windows remain open.
 - **Next for Codex:** wire Rename, Move, Delete, drag-to-move and drag-to-reorder in `main.jsx` and the sidebar menus, using `dryRun` → save drafts → `relocate`.
 - **Next for Claude, once wired:** the sidebar menu items and drag targets in `card-library.jsx` and `folder-browser.jsx`, if Codex wants them.
+
+## Claude checkpoint: sidebar file-action UI (`claude/card-library`)
+
+- Commits: `17d1545` (`library-file-ops.js` helper) and `2856168` (menus, dialogs and drag-and-drop), plus a focus fix for the Trash dialog. The branch is based on `4bf5258`.
+- **Not wired in `main.jsx`.** The functions to pass, and what to do with results, are under "Claude: sidebar menus and drag-and-drop for file actions" in [the library handoff](CARD-LIBRARY-HANDOFF.md). That wiring is in Codex's area: drafts, tabs, mirrors, detached windows and recovery.
+- **Tests:** node 37/37, and `npm --prefix tauri run build` passes. The sidebar harness exercised every menu item, dialog and drag case.
