@@ -125,3 +125,13 @@
 #cards.library-cards .library-card-heading { display: flex; align-items: center; gap: 4px; min-width: 0; }
 #cards.library-cards .library-card-heading .library-card-title { min-width: 0; }
 #cards.library-cards .library-card-star { flex: none; color: var(--accent); font-size: 10px; }
+
+/* ---- Name prompt (New Folder) ---- */
+.library-name-dialog { width: min(340px, calc(100vw - 32px)); padding: 18px 18px 14px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--surface); color: var(--ink); box-shadow: 0 18px 50px color-mix(in srgb, var(--ink) 25%, transparent); }
+.library-name-dialog::backdrop { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+.library-name-dialog h2 { margin: 0 0 4px; font-size: 15px; }
+.library-name-dialog p { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+.library-name-dialog input { width: 100%; box-sizing: border-box; min-height: 30px; }
+.library-name-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.library-name-actions button { min-height: 28px; padding: 3px 14px; }

@@ -161,6 +161,8 @@ function Notebauer() {
         void savePdfBeside();
       } else if (key === 'n' && vault) {
         event.preventDefault();
+        // Sidebar integration: ⇧⌘N makes a folder in the folder shown (Swift); otherwise a new card.
+        if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
         newCard();
       } else if (key === 's' && card) {
         event.preventDefault();
@@ -849,6 +851,24 @@ function Notebauer() {
     else if (printScope === 'changed') printBatch(changedCards);
     else if (printFolder) printBatch(printable.filter(entry => entry.id.startsWith(printFolder + '/')));
   }
+  // Sidebar integration: folder actions for the card library (Swift's library and card menus).
+  const libraryActions = {
+    async createFolder(parent, name) {
+      try {
+        const path = await invoke('create_folder', { parent, name });
+        setVault(previous => previous && !previous.folders.includes(path) ? { ...previous, folders: [...previous.folders, path] } : previous);
+        setStatus(`Created folder ${path.split('/').at(-1)}.`);
+        return path;
+      } catch (error) {
+        setStatus(String(error));
+        return null;
+      }
+    },
+    reveal: path => invoke('reveal_in_folder', { path }).catch(error => setStatus(String(error))),
+    printFolder: printSupported ? path => printBatch(printable.filter(entry => inFolder(entry.id, path))) : null,
+    countIn: path => printable.filter(entry => inFolder(entry.id, path)).length,
+    newCardIn: path => { chooseFolder(path); newCard(); },
+  };
   links.current = {
     candidates: () => (vault?.cards ?? []).flatMap(entry => {
       const destination = entry.id.replace(/\.md$/i, '');
@@ -912,7 +932,7 @@ function Notebauer() {
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
         </div>
         {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} storageKey={recovery.current.key ?? vault.name}
-          smart={shownSmart} chooseSmart={chooseSmart} counts={smartCounts}
+          smart={shownSmart} chooseSmart={chooseSmart} counts={smartCounts} actions={libraryActions}
           selected={shownFolder} choose={chooseFolder} busy={busy} hidden={media || writing || Boolean(searchQuery)} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
@@ -921,7 +941,7 @@ function Notebauer() {
               busy={busy} actions={actions} onEnter={() => editor.current.focus()}
               emptyMessage={vault && !searchQuery && !shownFolder ? smartListInfo(shownSmart)?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
               scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
-              favorites={favorites} onToggleFavorite={toggleFavorite}
+              favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal}
               onPrint={printSupported && !writing ? printBatch : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}

@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { SMART_LISTS, ancestors, folderGroups, visibleFolders } from './card-library.js';
 import { Icon } from './library-icons.jsx';
+import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 import './card-library.css';
 
 // The Library's folder tree, after Swift's NativeLibraryList: a "Folders" heading, rows that fold,
@@ -24,7 +25,7 @@ function writeStored(key, value) {
 }
 
 export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '',
-  smart = null, chooseSmart = null, counts = {} }) {
+  smart = null, chooseSmart = null, counts = {}, actions = null }) {
   const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
   const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
   const [expanded, setExpanded] = useState(() => new Set(readStored(expandedKey, [])));
@@ -52,7 +53,45 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     tree.current.querySelector(`[data-path="${CSS.escape(focusPath)}"]`)?.focus();
   }, [focusPath, rows]);
 
+  // Right-click menus and the New Folder prompt (Swift's libraryMenu and createFolder).
+  const [menu, setMenu] = useState(null);
+  const [nameRequest, setNameRequest] = useState(null);
+  const latest = useRef({});
+  latest.current = { selected, hidden, busy };
+  function newFolder(parent) {
+    if (!actions?.createFolder || latest.current.busy) return;
+    setNameRequest({ title: 'New Folder', parent, confirm: 'Create', placeholder: 'Folder name',
+      message: parent ? `Create a folder inside ${parent}.` : 'Create a folder in your notes folder.' });
+  }
+  // ⇧⌘N: a new folder in the folder shown, as in Swift.
+  useEffect(() => {
+    const listener = event => {
+      if (latest.current.hidden || !actions?.createFolder) return;
+      event.preventDefault();
+      newFolder(latest.current.selected ?? '');
+    };
+    window.addEventListener('notebauer-new-folder', listener);
+    return () => window.removeEventListener('notebauer-new-folder', listener);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!rows.length) return null;
+
+  function folderMenu(row, x, y) {
+    if (!actions) return;
+    const items = [];
+    if (row && !row.smart) {
+      const name = row.name, count = actions.countIn?.(row.path) ?? 0;
+      if (actions.printFolder) items.push({ label: `Print All Cards in ${name} (${count})`, disabled: busy || !count, run: () => actions.printFolder(row.path) }, '-');
+      if (actions.newCardIn) items.push({ label: 'New Card Here', disabled: busy, run: () => actions.newCardIn(row.path) });
+      items.push({ label: 'New Folder Inside…', disabled: busy, run: () => newFolder(row.path) });
+      if (actions.reveal) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(row.path) });
+    } else if (!row) {
+      items.push({ label: 'New Folder…', disabled: busy, run: () => newFolder('') });
+      if (selected) items.push({ label: `New Folder Inside ${selected.split('/').at(-1)}…`, disabled: busy, run: () => newFolder(selected) });
+      if (actions.reveal) items.push('-', { label: REVEAL_LABEL, run: () => actions.reveal(selected ?? '') });
+    }
+    if (items.length) setMenu({ x, y, items, path: row?.path ?? null });
+  }
 
   function setOpen(path, open) {
     setExpanded(previous => {
@@ -89,6 +128,13 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
         if (row.open) setOpen(row.path, false);
         else if (row.parent) target = rows.find(item => item.path === row.parent);
         break;
+      case 'ContextMenu':
+      case 'F10': {
+        if (event.key === 'F10' && !event.shiftKey) return;
+        const box = event.target.getBoundingClientRect?.();
+        if (box) folderMenu(row, box.left + 24, box.top + 20);
+        break;
+      }
       case 'Enter':
       case ' ':
         if (!busy) { if (row.smart) chooseSmart(row.smart); else choose(row.path); }
@@ -129,7 +175,13 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   }
 
   return <>
-    <nav className="folder-browser library-folders" aria-label="Folders" hidden={hidden} style={{ height }}>
+    <nav className="folder-browser library-folders" aria-label="Folders" hidden={hidden} style={{ height }}
+      onContextMenu={event => {
+        if (!actions) return;
+        event.preventDefault();
+        const item = event.target.closest?.('[data-path]');
+        folderMenu(item ? rows.find(row => row.path === item.dataset.path) : null, event.clientX, event.clientY);
+      }}>
       <h3>{smartRows.length ? 'Library' : 'Folders'}</h3>
       <ul role="tree" aria-label="Library and folders" ref={tree} onKeyDown={onKeyDown}>
         {rows.map((row, index) => {
@@ -155,5 +207,18 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     <div className="library-folder-resize" role="separator" aria-orientation="horizontal" aria-label="Resize folders"
       aria-valuemin={80} aria-valuemax={600} aria-valuenow={Math.round(height)} tabIndex={0} hidden={hidden}
       onPointerDown={startResize} onKeyDown={resizeWithKeys} />
+    {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} close={focusRow => {
+      const path = menu.path;
+      setMenu(null);
+      if (focusRow && path) tree.current?.querySelector(`[data-path="${CSS.escape(path)}"]`)?.focus();
+    }} />}
+    <NameDialog request={nameRequest} done={name => {
+      const request = nameRequest;
+      setNameRequest(null);
+      if (!name || !request) return;
+      Promise.resolve(actions.createFolder(request.parent, name)).then(made => {
+        if (made && request.parent) setOpen(request.parent, true);
+      });
+    }} />
   </>;
 });

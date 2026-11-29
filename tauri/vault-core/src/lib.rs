@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 mod drafts;
+mod folders;
 mod preview;
 mod save_as;
 mod search;

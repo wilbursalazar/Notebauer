@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
 mod boards;
+mod library;
 mod reader;
 mod reader_windows;
 mod recovery;
@@ -872,6 +873,8 @@ pub fn run() {
             change_orientation,
             search_cards,
             read_card,
+            library::create_folder,
+            library::reveal_in_folder,
             boards::read_boards,
             boards::write_boards,
             reader::reader_media,

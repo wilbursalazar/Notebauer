@@ -41,6 +41,39 @@ export function useLibraryLists(storageKey, openId) {
   return { recents, favorites, toggleFavorite };
 }
 
+/** The system file manager's name, for "Show in Finder" (Swift's label on the Mac). */
+export const REVEAL_LABEL = typeof navigator === 'undefined' ? 'Show in Finder'
+  : /Mac/i.test(navigator.platform) ? 'Show in Finder' : /Win/i.test(navigator.platform) ? 'Show in Explorer' : 'Show in File Manager';
+
+/** A small name prompt (Swift's NSAlert with a text field): Return confirms, Escape cancels. */
+export function NameDialog({ request, done }) {
+  const dialog = useRef(null);
+  const field = useRef(null);
+  const [value, setValue] = useState('');
+  // A layout effect resets the field before the prompt is painted, so fast typing never lands on the old name.
+  useLayoutEffect(() => {
+    if (!request) return;
+    setValue(request.initial ?? '');
+    if (!dialog.current.open) dialog.current.showModal();
+    requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); });
+  }, [request]);
+  if (!request) return null;
+  const finish = answer => { dialog.current?.close(); setValue(''); done(answer); };
+  return <dialog ref={dialog} className="library-name-dialog" aria-label={request.title}
+    onCancel={event => { event.preventDefault(); finish(null); }}>
+    <form method="dialog" onSubmit={event => { event.preventDefault(); if (value.trim()) finish(value.trim()); }}>
+      <h2>{request.title}</h2>
+      {request.message && <p>{request.message}</p>}
+      <input ref={field} value={value} placeholder={request.placeholder ?? 'Name'} aria-label={request.placeholder ?? 'Name'}
+        onChange={event => setValue(event.target.value)} />
+      <div className="library-name-actions">
+        <button type="button" onClick={() => finish(null)}>Cancel</button>
+        <button type="submit" className="primary" disabled={!value.trim()}>{request.confirm ?? 'OK'}</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
 const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Manuscript' };
 
 const CardRow = memo(function CardRow({ entry, index, current, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu }) {
@@ -66,7 +99,7 @@ const CardRow = memo(function CardRow({ entry, index, current, picked, favorite,
 });
 
 /** A small popup menu at a point: arrow keys, Return, Escape, click outside to close. */
-function PopupMenu({ x, y, items, close }) {
+export function PopupMenu({ x, y, items, close }) {
   const root = useRef(null);
   const buttons = useRef([]);
   useLayoutEffect(() => {
@@ -110,7 +143,7 @@ function PopupMenu({ x, y, items, close }) {
 }
 
 export const CardList = memo(function CardList({ entries, draft, selected, primary, busy, actions, onEnter, emptyMessage,
-  scope = '', onPrint = null, favorites = null, onToggleFavorite = null }) {
+  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null }) {
   const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const rowRefs = useRef({});
   const list = useRef(null);
@@ -171,6 +204,7 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
       const favorite = favoriteSet.has(entry.id);
       items.push({ label: favorite ? 'Remove from Favorites' : 'Add to Favorites', run: () => onToggleFavorite(entry.id) });
     }
+    if (onReveal && !entry.external) items.push({ label: REVEAL_LABEL, run: () => onReveal(entry.id) });
     items.push({ label: 'Copy Link', run: () => navigator.clipboard?.writeText(`[[${entry.id.replace(/\.md$/i, '')}]]`) });
     setMenu({ x, y, items, index });
   }
