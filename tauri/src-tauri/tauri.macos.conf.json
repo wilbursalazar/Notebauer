@@ -9,7 +9,8 @@
         "minWidth": 610,
         "minHeight": 460,
         "titleBarStyle": "Overlay",
-        "hiddenTitle": true
+        "hiddenTitle": true,
+        "acceptFirstMouse": true
       }
     ]
   }

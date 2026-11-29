@@ -78,6 +78,8 @@ function Notebauer() {
   const [sidebars, setSidebars] = useState(() => {
     try { return { library: true, list: true, ...JSON.parse(localStorage.getItem('chrome-sidebars') ?? '{}') }; } catch { return { library: true, list: true }; }
   });
+  // Layout: Swift shows the search field only while searching (rail Search, ⌥⌘F, or a query).
+  const [searching, setSearching] = useState(false);
   const [visited, setVisited] = useState({ ids: [], index: -1 });
   const visiting = useRef(null);
   const boardsHost = useRef(null);
@@ -110,7 +112,7 @@ function Notebauer() {
       focusSearchOnMount.current = false;
       searchField.current.focus();
     }
-  }, [sidebars.list, readerExpanded]);
+  }, [sidebars.list, readerExpanded, searching]);
 
   const focusedGroup = sideGroups.find(group => group.id === focusedPane);
   const focusedSide = focusedGroup?.tabs.find(tab => tab.id === focusedGroup.selected);
@@ -1339,6 +1341,7 @@ function Notebauer() {
   const chooseFolder = useCallback(path => {
     setFolder(path);
     setSmartList(null);
+    setSearching(false);
     setSearchResults(null);
     setQuery('');
     setMedia(false);
@@ -1377,6 +1380,7 @@ function Notebauer() {
       setMedia(false);
       setWriting(false);
       setReaderExpanded(false);
+      setSearching(true);
       if (searchField.current && !readerExpanded) searchField.current.focus();
       else focusSearchOnMount.current = true;
       setSidebars(previous => previous.list ? previous : { ...previous, list: true });
@@ -1576,7 +1580,7 @@ function Notebauer() {
           onSelect={key => {
             if (!vault || busy) return;
             if (key === 'all') chooseFolder(null);
-            else if (key === 'media') setMedia(true);
+            else if (key === 'media') { setSearching(false); setMedia(true); }
             else if (key === 'search') chrome.current.search();
             else if (key === 'boards') boardsHost.current?.querySelector('button')?.click();
             else chooseSmart(key);
@@ -1585,25 +1589,30 @@ function Notebauer() {
         {sidebars.list && <div className="chrome-list-column">
         <LibraryWidthHandle />
         <LibraryHeader
-          icon={media ? 'media' : searchQuery ? 'search' : writing ? 'exposition' : shownFolder ? 'folder' : smartInfo?.icon === 'clock' || smartInfo?.icon === 'star' || smartInfo?.icon === 'printer' ? smartInfo.icon : 'cards'}
-          title={media ? 'Media' : writing ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery ? 'Search' : vault ? 'All Cards' : 'Card Library')}
+          icon={media ? 'media' : searching || searchQuery ? 'search' : writing ? 'exposition' : shownFolder ? 'folder' : smartInfo?.icon === 'clock' || smartInfo?.icon === 'star' || smartInfo?.icon === 'printer' ? smartInfo.icon : 'cards'}
+          title={media ? 'Media' : searching || searchQuery ? 'Search' : writing ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery ? 'Search' : vault ? 'All Cards' : 'Card Library')}
           newLabel={writing ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard() : null}
           onPrint={printSupported && !writing && !media ? () => printBatch(listed) : null} printDisabled={busy || !listed.length}
           sort={!writing && !media ? <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
             setLibrarySort(value);
             localStorage.setItem('library-sort', value);
           }} /> : null} />
-        <input id="search" className="chrome-search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
-          aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
-          onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
+        {(media || searching || query) && <div className="chrome-search-row">
+          <input id="search" className="chrome-search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
+            aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); setSearching(false); event.currentTarget.blur(); } }} />
+          {!media && <button type="button" className="chrome-icon-button chrome-search-end" title="End search" aria-label="End search"
+            onClick={() => { setQuery(''); setSearching(false); }}>×</button>}
+        </div>}
         {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards}
           storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
-          selected={shownFolder} choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || Boolean(searchQuery)} />}
+          selected={shownFolder} choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || searching || Boolean(searchQuery)} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
           <div className="library-results">
-            <CardList entries={listed} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
-              emptyMessage={vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
+            <CardList entries={searching && !searchQuery && !media ? [] : listed} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
+              emptyMessage={vault && (searching || searchQuery) && !media ? (searchQuery ? 'No matching cards.' : 'Type to search every card.')
+                : vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
               scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
               favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} fileActions={libraryActions} folders={folders}
               onPrint={printSupported && !writing ? printLibraryCards : null} />
@@ -1615,7 +1624,7 @@ function Notebauer() {
       <div className="chrome-editor-column">
       {!readerExpanded && <CardTypeBar current={card?.draftKind && card.draftKind !== 'manuscript' ? card.draftKind : ['research', 'zettel', 'quick'].find(kind => card?.id?.toLowerCase().startsWith(kind + '/')) ?? null} exposition={writing && !media}
         onType={kind => { if (vault && !busy) void beginDraft(kind); }}
-        onExposition={() => { if (vault && !busy) { setMedia(false); setWriting(true); } }} />}
+        onExposition={() => { if (vault && !busy) { setSearching(false); setMedia(false); setWriting(true); } }} />}
       <WorkspaceSplit arrangement={arrangement} reader={Boolean(reading)} expanded={readerExpanded}
         writingOnly={Boolean(sideGroups.length && !sidePreview && !reading)}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}

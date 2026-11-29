@@ -132,3 +132,7 @@
 /* Sort menu inside the new header (its old rules are scoped to .library-heading). */
 .chrome-list-header .library-sort-menu button { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 24px;
   padding: 2px 10px 2px 6px; text-align: left; font-size: 13px; background: transparent; border-color: transparent; border-radius: 5px; color: var(--ink); }
+/* Search on demand (Swift): the field and an End search button, shown only while searching. */
+.chrome-search-row { display: flex; align-items: center; gap: 6px; margin: 0 10px 8px; }
+.chrome-search-row .chrome-search { flex: 1; min-width: 0; margin: 0; }
+.chrome-search-end { color: var(--muted); font-size: 16px; line-height: 1; }

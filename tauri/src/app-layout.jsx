@@ -230,17 +230,19 @@ export function StatusBar({ location, locationItems = [], status = '', text = nu
 export function TitleBar({ title = 'Notebauer', sidebars, onCycleSidebars, canBack = false, canForward = false, onBack, onForward,
   onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, inset = 84 }) {
   const toggle = sidebarButton(sidebars ?? { library: true, list: true });
-  return <header className="chrome-titlebar" data-tauri-drag-region style={{ paddingLeft: inset }}>
+  // "deep": a press anywhere on the bar that isn't a button or menu moves the window (Tauri's drag.js);
+  // the bare attribute only counted presses on the bar element itself, not on its title or gaps.
+  return <header className="chrome-titlebar" data-tauri-drag-region="deep" style={{ paddingLeft: inset }}>
     {onCycleSidebars && <button type="button" className="chrome-title-button" title={`${toggle.help} (⌃⌘1)`} aria-label={toggle.help}
       onClick={onCycleSidebars}><ChromeIcon name={toggle.icon} /></button>}
-    <h1 className="chrome-title" data-tauri-drag-region>{title}</h1>
+    <h1 className="chrome-title">{title}</h1>
     <span className="chrome-history">
       <button type="button" className="chrome-title-button" title="Back to the previous card (⌘[)" aria-label="Back" disabled={!canBack} onClick={onBack}>
         <ChromeIcon name="back" /></button>
       <button type="button" className="chrome-title-button" title="Forward to the next visited card (⌘])" aria-label="Forward" disabled={!canForward} onClick={onForward}>
         <ChromeIcon name="forward" /></button>
     </span>
-    <span className="chrome-title-spacer" data-tauri-drag-region />
+    <span className="chrome-title-spacer" />
     {onSearch && <button type="button" className="chrome-title-button" title="Go to a card (⌘K)" aria-label="Go to a card" onClick={onSearch}>
       <ChromeIcon name="search" /></button>}
     {onArrangement && <ChromeMenu label="Layout: move the Preview" icon={ARRANGEMENT_ICONS[arrangement] ?? 'previewRight'} bare iconSize={16}
