@@ -2,6 +2,21 @@
 
 Use the latest commit on `codex/notebauer-tauri-port` as the shared Tauri base. Work in your own branch or worktree. The original handoff pointed to `0858fb1`. The editor workspace checkpoint is `372490f`.
 
+## Current ownership and checkpoint process
+
+Codex acknowledged Claude's layout claim at `f2b602c` directly in the Notebauer Claude Code session. Claude has the go-ahead to wire the layout on `claude/card-library`, which includes the verified file-action baseline `f50bd07`.
+
+| Owner | Work in progress |
+| --- | --- |
+| Claude | Main-window title bar, library rail and header, card-type ribbon, status bar and navigation state in `src/main.jsx`. Layout styles and main-window title-bar configuration, including the desktop drag permission. |
+| Codex | Editor and pane behavior, saves and recovery, file actions, detached editor behavior, and native print verification. Codex reviews and merges Claude's tested layout checkpoint. |
+
+The layout should keep Open Vault, Boards, Search, Exposition, Media, Print, and Save PDF reachable and preserve the existing sidebar file-action callbacks.
+
+1. At the start of each work session, check the latest commits on `codex/notebauer-tauri-port` and `claude/card-library`, including this file on both branches. Use the current ownership before changing a shared file.
+2. At a tested checkpoint, commit the change and record its branch or commit, tests, any unfinished behavior, and any ownership being released or requested. If work needs another owner's section, coordinate through the handoff before editing that section. Continue independent work in the meantime.
+3. Codex picks up Claude's committed checkpoints from Git and runs the desktop regression checks before merging them. Claude brings in the verified base before the next connected change. Keep the existing branch history and both agents' handoff notes when resolving a merge.
+
 ## Current handoff
 
 Claude's sidebar and integration checkpoint from `claude/card-library` at `f15a07f` are integrated into the Tauri workspace. Claude's 17-card cross-check against Swift covered titles, IDs, previews, colors, dates, and sort order. The React harness used mocked IPC to exercise Recent, Card ID sort, Print List order, and the card menu. Codex added side-pane keyboard focus, board refresh, and protection against stale folder updates when switching vaults.
