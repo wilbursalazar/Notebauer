@@ -76,3 +76,22 @@ test('builds the folder tree and its visible rows', () => {
   assert.deepEqual(folderGroups(['Workspaces', 'Workspaces/Old'], []).get('').map(entry => entry.path), ['Workspaces']);
   assert.deepEqual(ancestors('A/B/C'), ['A', 'A/B']);
 });
+
+test('chooses several cards like Swift: the open card, then ⌘- and Shift-clicks', async () => {
+  const { pickCards, pickedInOrder, clampWidth } = await import('./card-library.js');
+  const list = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }));
+  const ids = set => [...set].sort();
+  let picked = pickCards(new Set(), list, 2, { toggle: true, current: 'a' });
+  assert.deepEqual(ids(picked), ['a', 'c']);
+  picked = pickCards(picked, list, 0, { toggle: true, current: 'a' });
+  assert.deepEqual(ids(picked), ['c']);
+  assert.deepEqual(ids(pickCards(new Set(), list, 3, { range: true, current: 'b' })), ['b', 'c', 'd']);
+  assert.deepEqual(ids(pickCards(new Set(), list, 1, { range: true, anchor: 4 })), ['b', 'c', 'd', 'e']);
+  assert.deepEqual(ids(pickCards(new Set(['a', 'c']), list, 4, { range: true, anchor: 2 })), ['a', 'c', 'd', 'e']);
+  assert.deepEqual(ids(pickCards(new Set(['a']), list, 3, { range: true, toggle: true, anchor: 2 })), ['a', 'c', 'd']);
+  assert.deepEqual(ids(pickCards(new Set(['gone', 'b']), list, 4, { toggle: true })), ['b', 'e']);
+  assert.deepEqual(pickedInOrder(new Set(['d', 'a']), list).map(e => e.id), ['a', 'd']);
+  assert.equal(clampWidth(100), 180);
+  assert.equal(clampWidth(999), 460);
+  assert.equal(clampWidth(NaN), 238);
+});

@@ -15,6 +15,8 @@ const paths = {
   sort: <path d="M5 13V3M2.6 5.4 5 3l2.4 2.4M11 3v10M8.6 10.6 11 13l2.4-2.4" />,
   chevron: <path d="m6 3.5 4.5 4.5L6 12.5" />,
   check: <path d="m3 8.5 3 3 7-7" />,
+  printer: <path d="M4.5 6V2.5h7V6M4.5 11.5H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-1.5M4.5 9.5h7v4h-7z" />,
+  clear: <><circle cx="8" cy="8" r="6.2" fill="currentColor" stroke="none" opacity=".55" /><path d="m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4" stroke="var(--sidebar, #fff)" strokeWidth="1.6" /></>,
 };
 
 export function Icon({ name, className = '', title }) {

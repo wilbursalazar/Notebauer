@@ -84,6 +84,38 @@ export function nextIndex(key, index, count, page = 10) {
   }
 }
 
+// ---- Choosing several cards for printing (Swift: ⌘-click and Shift-click in NativeNoteList) ----
+
+/**
+ * The cards chosen after a ⌘-click (toggle) or Shift-click (adds the range from the anchor). The open card
+ * counts as already chosen, as the table's selection does in Swift. Ids not in the list are dropped.
+ */
+export function pickCards(picked, entries, index, { toggle = false, range = false, anchor = null, current = null } = {}) {
+  const listed = new Set(entries.map(entry => entry.id));
+  const start = [...picked].filter(id => listed.has(id));
+  if (!start.length && current && listed.has(current)) start.push(current);
+  const id = entries[index]?.id;
+  if (id == null) return new Set(start);
+  if (range) {
+    const from = anchor ?? entries.findIndex(entry => entry.id === current);
+    const origin = from < 0 ? index : from;
+    const [low, high] = origin < index ? [origin, index] : [index, origin];
+    const span = entries.slice(low, high + 1).map(entry => entry.id);
+    // AppKit tables extend the existing selection with the range (Shift-click), keeping earlier ⌘-clicks.
+    return new Set([...start, ...span]);
+  }
+  const next = new Set(start);
+  if (toggle && next.has(id)) next.delete(id);
+  else next.add(id);
+  return next;
+}
+
+/** The chosen cards in list order, for printing. */
+export const pickedInOrder = (picked, entries) => entries.filter(entry => picked.has(entry.id));
+
+// ---- Sidebar width (Swift: 180–460 pt, 238 by default) ----
+export const clampWidth = value => Math.min(460, Math.max(180, Number.isFinite(value) ? value : 238));
+
 // ---- Folder tree ----
 
 const folderOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

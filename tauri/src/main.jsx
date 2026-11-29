@@ -18,7 +18,7 @@ import EditorTabs from './editor-tabs.jsx';
 import SideEditor from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
 import { inFolder } from './board-folders.js';
-import { CardList, SortMenu } from './card-library.jsx';
+import { CardList, LibraryWidthHandle, SortMenu } from './card-library.jsx';
 import { sortCards, validSort } from './card-library.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -870,6 +870,7 @@ function Notebauer() {
     </header>
     <main className={`workspace tauri-workspace${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}`}>
       <aside className="library" aria-label="Card library" hidden={readerExpanded}>
+        <LibraryWidthHandle />
         <div className="library-header">
           <div className="library-heading"><h2 title={vault?.name}>{shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
             {printSupported && !writing && !media && <button onClick={() => printBatch(listed)} disabled={busy || !listed.length}>Print List</button>}
@@ -895,7 +896,9 @@ function Notebauer() {
           <div className="library-results">
             <CardList entries={listed} draft={libraryDraft} selected={sideFocused ? sideID : card?.id} primary={card?.id}
               busy={busy} actions={actions} onEnter={() => editor.current.focus()}
-              emptyMessage={vault && !searchQuery ? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null} />
+              emptyMessage={vault && !searchQuery ? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
+              scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${searchQuery}`}
+              onPrint={printSupported && !writing ? printBatch : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
           </div>}
