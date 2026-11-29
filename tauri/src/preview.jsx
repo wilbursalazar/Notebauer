@@ -27,7 +27,7 @@ const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyl
 const inspectorTabs = ['preview', 'backlinks', 'info'];
 
 export default function CardPreview({ card, getText, schedule, enabled = true, portrait, setPortrait, fontSize, setFontSize, color, busy,
-  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink }) {
+  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision }) {
   const [pdf, setPdf] = useState(null);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
@@ -47,14 +47,14 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   useEffect(() => {
     if (!enabled || !vaultKey || !card?.id || card.external) return;
     let live = true;
-    invoke('card_links', { vaultKey, id: card.id }).then(result => {
+    invoke('card_links', { vaultKey, id: card.id, includeTitles: !cards }).then(result => {
       if (live) {
         setLinks(result);
         setLinkError('');
       }
     }, error => { if (live) setLinkError(String(error)); });
     return () => { live = false; };
-  }, [enabled, vaultKey, card?.id, card?.external, cards]);
+  }, [enabled, vaultKey, card?.id, card?.external, cards, linkRevision]);
 
   useEffect(() => {
     if (!enabled || tab !== 'info' || !vaultKey || !card?.id || card.external) return;
@@ -177,7 +177,10 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   }
 
   function linkList(entries) {
-    return entries.map(([id, snippet]) => ({ entry: cards.get(id), snippet })).filter(item => item.entry)
+    return entries.map(([id, snippet]) => {
+      const title = links.titles?.[id];
+      return { entry: cards?.get(id) ?? (title ? { id, title } : null), snippet };
+    }).filter(item => item.entry)
       .sort((a, b) => byTitle.compare(a.entry.title, b.entry.title)).map(({ entry, snippet }) =>
         <button key={entry.id} disabled={busy} title={entry.id} onClick={() => openCard(entry)}>
           <span>{entry.title}</span>{snippet && <small>{snippet}</small>}
@@ -187,7 +190,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   const parts = card?.id?.split('/') ?? [];
   const type = card?.manuscript || card?.draftKind === 'manuscript' ? 'Manuscript'
     : card?.zettel || card?.draftKind === 'zettel' ? 'Zettel' : parts[0]?.toLowerCase() === 'research' || card?.draftKind === 'research' ? 'Research' : 'Quick';
-  const metadata = card?.id ? cards.get(card.id) ?? card : card;
+  const metadata = card?.id ? cards?.get(card.id) ?? card : card;
   const rows = info && [
     ['Type', type], ['Card ID', info.number ?? card?.number ?? '—'],
     ['File', parts.at(-1) ?? 'Unsaved draft'], ['Folder', parts.slice(0, -1).join('/') || 'Vault'],

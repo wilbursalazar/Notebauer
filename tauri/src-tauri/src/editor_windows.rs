@@ -19,9 +19,11 @@ type FileSave = (u32, tokio::sync::oneshot::Sender<Option<String>>);
 pub struct FileSaves(Mutex<HashMap<String, FileSave>>);
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Context {
     card: Card,
     text: String,
+    vault_key: String,
 }
 
 fn require_main(window: &WebviewWindow) -> Result<(), String> {
@@ -256,11 +258,13 @@ pub async fn editor_window_context(
     vault: State<'_, OpenVault>,
 ) -> Result<Context, String> {
     let Editor { vault_key, id } = context(&window)?;
+    let key = vault_key.clone();
     with_active_vault(vault, vault_key, move |vault| {
         let text = vault.read(&id)?;
         Ok(Context {
             card: vault.describe(&id, &text).into(),
             text,
+            vault_key: key,
         })
     })
     .await
@@ -273,9 +277,13 @@ pub fn editor_window_link(window: WebviewWindow, value: String, wiki: bool) -> R
     let main = app
         .get_webview_window("main")
         .ok_or("The main window has closed.")?;
+    if main.is_minimized().map_err(|error| error.to_string())? {
+        main.unminimize().map_err(|error| error.to_string())?;
+    }
+    main.set_focus().map_err(|error| error.to_string())?;
     main.emit_to(EventTarget::webview_window("main"), "editor-window-link",
         serde_json::json!({ "id": editor.id, "vaultKey": editor.vault_key, "value": value, "wiki": wiki }))
-        .and_then(|()| main.set_focus()).map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

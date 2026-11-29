@@ -36,7 +36,7 @@ The sidebar checkpoint passed 29 Node tests, 15 vault-core tests, and 12 Tauri a
 - Clickable links in both PDF preview styles passed on macOS and Debian. The tests covered navigation from the focused pane, heading jumps, and opening a PDF on the requested page. The default print raster still matched Swift.
 - The latest signed Apple Silicon test-drive build includes the integrated sidebar, clickable preview links, and bundled Typst resources.
 - Saved primary and beside tabs can move to a native editor window through the tab menu and return through Move to Main Window. Reopening the card raises its existing window. The new code is in `src/editor-window.jsx`, `src-tauri/src/editor_windows.rs`, and the tab and window handling in `src/main.jsx`. A detached editor uses the same conflict-checked save path as a beside editor. Close or return detached editors before switching vaults or quitting. The native workflow passed on macOS and Debian.
-- The detached editor still needs preview and inspector integration, tab drag gestures, and Windows runtime verification.
+- The detached editor now shares Preview, Backlinks, Info, and output settings with the main editor. The inspector starts closed and typesets only after it is opened. macOS and Debian verified both preview modes, a preview link that revealed its destination heading, live tags, titled backlinks, switching to landscape, and printing with the selected settings. Tab drag gestures and Windows runtime verification remain open.
 
 Coordinate changes to `src/main.jsx` at the handoff. See [Tauri parity notes](PARITY.md) for verified behavior and testing limits. Record the next work item and test results here at each checkpoint.
 
