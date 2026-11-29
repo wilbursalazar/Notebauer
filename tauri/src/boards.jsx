@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PinPaths } from './pin-keys.js';
 import { invoke } from '@tauri-apps/api/core';
 import { initialPortrait, loadPdfLibrary } from './preview.jsx';
 import BoardTree from './board-tree.jsx';
@@ -113,7 +114,8 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     const entries = cards.filter(card => !card.manuscript);
     return {
       entries,
-      paths: new Map(entries.map(card => [cardPath(card), card])),
+      // NFC-insensitive (Swift may write NFD pin paths); ambiguous paths match nothing.
+      paths: new PinPaths(entries.map(card => [cardPath(card), card])),
       uids: new Map(entries.filter(card => card.uid).reverse().map(card => [card.uid, card])),
     };
   }, [cards]);

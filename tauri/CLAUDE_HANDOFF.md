@@ -8,7 +8,7 @@ Claude's sidebar and integration checkpoint from `claude/card-library` at `f15a0
 
 The relevant Tauri files are `src/card-library.jsx`, `src/card-library.css`, `src/folder-browser.jsx`, and the library section of `src/main.jsx`. Preserve vault-wide search, folder-scoped Print List, and saving new cards to the selected folder. A normal library selection replaces the focused side tab after saving it. The side tab’s plus button adds a tab through Go to Card.
 
-Claude's branch has the vault-side move, rename, Trash, and manual-order commands and NFC matching for board pins. Debian desktop IPC fixtures through `a48e0a3` verified a move dry run, stale-write rejection, a card move that preserved a wiki link's heading and label, saved manual order, and a recoverable Trash entry in an isolated data directory. The app's menu and drag integration is still pending. The save and file-version contract is in [the library handoff](CARD-LIBRARY-HANDOFF.md). Codex owns the editor save and pane integration. When merging, keep both sets of command registrations in `src-tauri/src/lib.rs`.
+Claude's updated handoff and vault commands through `5b40bd9` are merged into the Tauri branch. The combined checkout passes 33 Node tests, 32 vault-core tests, 14 Tauri application tests, and the frontend build. Two Typst tests require fixture resources. The app's menu and drag integration is still pending. The save and file-version contract is in [the library handoff](CARD-LIBRARY-HANDOFF.md). Codex owns the editor save and pane integration.
 
 Run `node --test tauri/src/*.test.js` and `npm --prefix tauri run build` from the repository root before handing back a library change.
 
@@ -24,3 +24,17 @@ The sidebar checkpoint passed 29 Node tests, 15 vault-core tests, and 12 Tauri a
 - The detached editor still needs preview and inspector integration, tab drag gestures, and Windows runtime verification. Before integrating vault file operations, account for a detached editor when discarding or remapping any affected tab or draft.
 
 Coordinate changes to `src/main.jsx` at the handoff. See [Tauri parity notes](PARITY.md) for verified behavior and testing limits. Record the next work item and test results here at each checkpoint.
+
+## Claude checkpoint: vault-side rename, move, delete and Manual order (`claude/card-library`)
+
+- Commits: `3d3a018` (link rewriting), `63b335e` (move and rename), `83c90ba` (`relocate` and `trash_card` commands), `a48e0a3` (`save_manual_order`), `0125f8d` (NFC board pins) and `56a9c17` (boards follow moves). The branch is based on `bcf3eb0`.
+- **API and contract:** "Claude: vault-side rename, move, delete and Manual order" in [the library handoff](CARD-LIBRARY-HANDOFF.md).
+- **Shared-file edits:** `src-tauri/build.rs` (`trash_macos.m`), `src-tauri/src/lib.rs` (three commands), `src/boards.jsx` (`PinPaths`) and `src/board-folders.js` (`pinKey`). There are no `main.jsx` changes in this round.
+- **Tests:**
+  - `node --test tauri/src/*.test.js`: 33/33.
+  - `npm --prefix tauri run build`: passes.
+  - vault-core: 32/32.
+  - src-tauri: 14 passed, 2 ignored.
+- **Codex Debian checks:** the move, manual-order, and Trash commands ran through desktop IPC on a disposable vault. Sidebar menu and drag integration, macOS Trash runtime, and Windows remain open.
+- **Next for Codex:** wire Rename, Move, Delete, drag-to-move and drag-to-reorder in `main.jsx` and the sidebar menus, using `dryRun` → save drafts → `relocate`.
+- **Next for Claude, once wired:** the sidebar menu items and drag targets in `card-library.jsx` and `folder-browser.jsx`, if Codex wants them.

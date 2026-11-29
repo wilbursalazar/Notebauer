@@ -1,4 +1,5 @@
 // Card library list logic, kept free of React so it can be tested with node:test.
+import { PinPaths } from './pin-keys.js';
 // Behaviour follows Swift's CardSidebar (Sources/App/CardSidebar.swift).
 
 /** Swift's menu order. Manual reads each card's saved `order:` field. */
@@ -247,11 +248,9 @@ export function stackCards(boards = [], key, cards = []) {
   const [, boardId, pileId] = key.split(':');
   const board = boards.find(item => item.id === boardId);
   if (!board) return [];
-  const byUid = new Map(), byPath = new Map();
-  for (const card of cards) {
-    if (card.uid) byUid.set(card.uid, card);
-    byPath.set(card.id.replace(/\.md$/i, ''), card);
-  }
+  const byUid = new Map();
+  for (const card of cards) if (card.uid) byUid.set(card.uid, card);
+  const byPath = new PinPaths(cards.map(card => [card.id.replace(/\.md$/i, ''), card]));
   const seen = new Set();
   return pinsOf(board, pileId).map(pin => (pin.uid && byUid.get(pin.uid)) || byPath.get(pin.path))
     .filter(card => card && !seen.has(card.id) && seen.add(card.id));

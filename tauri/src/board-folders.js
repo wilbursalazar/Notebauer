@@ -1,4 +1,5 @@
 import { placedItems } from './board-layout.js';
+import { pinKey } from './pin-keys.js';
 
 const cardOrder = new Intl.Collator(undefined, { numeric: true });
 export const cardPath = card => card.id.replace(/\.md$/i, '');
@@ -59,19 +60,19 @@ export function syncLinkedFolders(board, cards) {
   let changed = false;
   for (const pile of board.piles ?? []) {
     if (!pile.folders?.length) continue;
-    const excluded = new Set(pile.excluded ?? []);
+    const excluded = new Set((pile.excluded ?? []).map(pinKey));
     const matches = card => {
       const path = cardPath(card);
-      return !excluded.has(path) && pile.folders.some(folder => inFolder(path, folder));
+      return !excluded.has(pinKey(path)) && pile.folders.some(folder => inFolder(path, folder));
     };
     const wanted = ordered(cards.filter(matches));
-    const paths = new Set(wanted.map(cardPath));
+    const paths = new Set(wanted.map(card => pinKey(cardPath(card))));
     const before = board.pins.length;
-    board.pins = board.pins.filter(pin => pin.pileID !== pile.id || !pin.fromFolder || paths.has(pin.path));
+    board.pins = board.pins.filter(pin => pin.pileID !== pile.id || !pin.fromFolder || paths.has(pinKey(pin.path)));
     changed ||= board.pins.length !== before;
-    const present = new Set(board.pins.filter(pin => pin.pileID === pile.id).map(pin => pin.path));
+    const present = new Set(board.pins.filter(pin => pin.pileID === pile.id).map(pin => pinKey(pin.path)));
     for (const card of wanted) {
-      if (present.has(cardPath(card))) continue;
+      if (present.has(pinKey(cardPath(card)))) continue;
       board.pins.push({ ...pinFor(card, pile.position), pileID: pile.id, fromFolder: true });
       changed = true;
     }
