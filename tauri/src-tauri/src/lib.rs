@@ -1,5 +1,5 @@
-use notebauer_vault::{orientation_edit, DraftKind, Vault};
-use serde::Serialize;
+use notebauer_vault::{color_edit, orientation_edit, theme_edit, DraftKind, MetadataEdit, Vault};
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
@@ -93,6 +93,19 @@ struct EditorEdit {
     from: usize,
     to: usize,
     insert: String,
+}
+
+impl From<MetadataEdit> for EditorEdit {
+    fn from(edit: MetadataEdit) -> Self {
+        Self { from: edit.from, to: edit.to, insert: edit.insert }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "field", content = "value", rename_all = "camelCase")]
+enum CardMetadataChange {
+    Color(Option<String>),
+    Theme(String),
 }
 
 #[derive(Serialize)]
@@ -393,12 +406,16 @@ async fn card_created_at(
 
 #[tauri::command]
 fn change_orientation(text: String, portrait: bool) -> Result<EditorEdit, String> {
-    let edit = orientation_edit(&text, portrait).map_err(|error| error.to_string())?;
-    Ok(EditorEdit {
-        from: edit.from,
-        to: edit.to,
-        insert: edit.insert,
-    })
+    orientation_edit(&text, portrait).map(Into::into).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn card_metadata_edit(text: String, change: CardMetadataChange) -> Result<Option<EditorEdit>, String> {
+    let edit = match change {
+        CardMetadataChange::Color(value) => color_edit(&text, value.as_deref()),
+        CardMetadataChange::Theme(value) => theme_edit(&text, &value),
+    };
+    edit.map(|edit| edit.map(Into::into)).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -967,6 +984,7 @@ pub fn run() {
             card_links,
             card_created_at,
             change_orientation,
+            card_metadata_edit,
             search_cards,
             read_card,
             library::create_folder,
