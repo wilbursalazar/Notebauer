@@ -202,3 +202,9 @@ The macOS and Debian desktop fixtures verified the branch picker, cancel, a conf
 ## Solo native drag retest
 
 Tested Claude's AppKit event monitor from `21a148b` in an isolated macOS build. It consumed presses in the title area before they reached WebKit, preserved the layout menu click, and handled double-click zoom and restore. A held title drag and a held spacer drag left the native window position unchanged in the desktop input harness. A physical mouse or trackpad test could distinguish an AppKit drag failure from a limitation of the harness. The candidate remains on Claude's branch. The signed promotion test drive uses the verified Tauri integration branch.
+
+## Codex checkpoint for manual library refresh
+
+The rail's Refresh Notes button rescans the active vault through the same change event used by the live watcher. It updates search, folders, boards and media without reopening the vault. The backend checks the session and serializes watcher notifications with manual rescans. If the watcher failed to start earlier, the next manual refresh retries it.
+
+The macOS and Debian native fixtures started without a watcher. Manual refresh found a new folder and card, updated an active search, reloaded a clean beside editor, retained both the local draft and the conflicting disk version, and preserved the open tabs. Both fixtures rejected an outdated session and picked up another new card after watching resumed. The frontend build and 41 Node and 14 Tauri application tests passed. Two application tests remain opt-in for Typst fixtures.

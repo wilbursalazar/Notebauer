@@ -95,6 +95,7 @@ function Notebauer() {
     return arrangements.some(([value]) => value === stored) ? stored : 'editor-left';
   });
   const [status, setStatus] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [saveProblem, setSaveProblem] = useState(false);
   const [printSupported, setPrintSupported] = useState(false);
   const [printScope, setPrintScope] = useState('current');
@@ -480,6 +481,20 @@ function Notebauer() {
       watch.reading = false;
       refreshOpenCard();
     });
+  }
+
+  async function refreshNotes() {
+    if (!vault || busy || refreshing) return;
+    const { session } = vault;
+    setRefreshing(true);
+    try {
+      const warning = await invoke('refresh_vault', { session });
+      if (warning && watching.current.session === session) setStatus(warning);
+    } catch (error) {
+      if (watching.current.session === session) setStatus(`Could not refresh the vault: ${error}`);
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   async function canSwitch() {
@@ -1658,6 +1673,7 @@ function Notebauer() {
       <aside className="library chrome-library" aria-label="Card library" hidden={readerExpanded || (!sidebars.library && !sidebars.list)}>
         {sidebars.library && <IconRail items={railItems({ counts })}
           current={media ? 'media' : shownSmart ?? (!writing && !shownFolder && !searchQuery ? 'all' : null)}
+          onRefresh={refreshNotes} refreshDisabled={!vault || busy || refreshing}
           onSelect={key => {
             if (!vault || busy) return;
             if (key === 'all') chooseFolder(null);

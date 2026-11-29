@@ -9,7 +9,12 @@ use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
-pub type Active = Mutex<Option<RecommendedWatcher>>;
+pub type Active = Mutex<Option<Session>>;
+
+pub struct Session {
+    pub id: u64,
+    pub watcher: Option<RecommendedWatcher>,
+}
 
 #[derive(Clone, Serialize)]
 struct Changes {
@@ -21,6 +26,43 @@ struct Changes {
     boards_changed: bool,
     media_changed: bool,
     error: Option<String>,
+}
+
+impl Changes {
+    fn rescan(&mut self, vault: &Vault) -> std::io::Result<()> {
+        let (cards, folders) = vault.list_with_folders()?;
+        self.full = Some(cards.into_iter().map(Card::from).collect());
+        self.folders = Some(folders);
+        Ok(())
+    }
+}
+
+pub fn refresh(
+    app: &AppHandle,
+    vault: &Vault,
+    state: &OpenVault,
+    session: &mut Session,
+) -> Result<Option<String>, String> {
+    let mut change = Changes {
+        session: session.id,
+        full: None,
+        folders: None,
+        updated: Vec::new(),
+        removed: Vec::new(),
+        boards_changed: true,
+        media_changed: true,
+        error: None,
+    };
+    let mut warning = None;
+    if session.watcher.is_none() {
+        match start(app.clone(), vault.clone(), state, session.id) {
+            Ok(watcher) => session.watcher = Some(watcher),
+            Err(error) => warning = Some(format!("Notes refreshed. Could not watch vault changes: {error}")),
+        }
+    }
+    change.rescan(vault).map_err(|error| error.to_string())?;
+    app.emit("vault-changed", change).map_err(|error| error.to_string())?;
+    Ok(warning)
 }
 
 #[derive(Default)]
@@ -148,12 +190,8 @@ pub fn start(
                     error: None,
                 };
                 if batch.full {
-                    match vault.list_with_folders() {
-                        Ok((cards, folders)) => {
-                            change.full = Some(cards.into_iter().map(Card::from).collect());
-                            change.folders = Some(folders);
-                        }
-                        Err(error) => change.error = Some(error.to_string()),
+                    if let Err(error) = change.rescan(&vault) {
+                        change.error = Some(error.to_string());
                     }
                 } else {
                     for id in batch.files {
@@ -164,7 +202,7 @@ pub fn start(
                         }
                     }
                 }
-                drop(guard);
+                // A manual scan uses the same lock, so subscribers receive changes in scan order.
                 let _ = app.emit("vault-changed", change);
             }
         })
