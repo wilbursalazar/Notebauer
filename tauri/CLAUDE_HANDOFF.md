@@ -179,3 +179,27 @@ The macOS and Debian desktop fixtures verified primary and mirrored edits, autos
   - A Zettel shows the dot without the tag box; a manuscript shows neither.
   - node 40/40; `npm --prefix tauri run build` passes.
 - **Not exercised:** the real `card_metadata_edit` (byte versus UTF-16 offsets for accented text are the helper's concern), and native undo of a ribbon edit. Both are covered by Codex's native checks of the helper.
+
+## Claude checkpoint: search transition fix and macOS title-bar drag (`2a180db`, `3fa325f` on `claude/card-library`)
+
+- **Search transition (`2a180db`).** Codex found that Media and Exposition kept a typed query, which still read as search.
+  - `searchView()` in `app-layout.js` now decides the search UI: card search exists only among cards.
+  - `chrome.leaveSearch()` clears the query and results when Media or Exposition is chosen; folders and lists already cleared it.
+  - **Regression test:** "search on demand: a leftover query never makes Media or Exposition a card search" (`app-layout.test.js`).
+  - **Harness:** search "luhmann" → Media showed an empty "Find a PDF" field; searching again started empty and waiting; "luhmann" → Exposition listed manuscripts unfiltered with no search header; All Cards → 17 cards.
+- **Title-bar drag (`3fa325f`): the cause.** tao 0.37.3's `drag_window` (`platform_impl/macos/window_delegate.rs`) drags with `[NSApp currentEvent]`. When that is nil, it logs "Cannot drag the window: there is no current event" and returns `Ok`. Tauri's `drag.js` sends `start_dragging` over async IPC, which reaches the main thread after the mouse-down has been dispatched. So there is no current event, no drag and no IPC error, which matches the native results. Double-click zoom works because `internal_toggle_maximize` doesn't need the event.
+- **The fix:**
+  - `drag_main_window` (`src-tauri/src/window_drag.rs` and `window_drag_macos.m`) runs on the main thread. While the left button is still held, it calls `performWindowDragWithEvent:` with the current mouse event, or a mouse-down synthesized at the pointer (tao does the same for one event type).
+  - It does nothing once the button is up, so a quick click can't leave the window following the mouse.
+  - `TitleBar` calls it on a single left press that `isTitleDragTarget()` (Tauri's `drag.js` rule) accepts. Tauri's `drag.js` still does double-click zoom. Other platforms keep Tauri's `start_dragging`, and the command returns false there.
+- **Shared-file edits (flagged):** `src-tauri/build.rs` compiles `window_drag_macos.m`; `src-tauri/src/lib.rs` registers `window_drag::drag_main_window`.
+- **Tests:**
+  - node 42/42, including a new `isTitleDragTarget` test.
+  - `npm --prefix tauri run build`, the Tauri build, and src-tauri tests (14 passed, 2 ignored) all pass. The app starts.
+  - **Harness:** the command was called once each for single left presses on the title, spacer, bar and the gap between Back and Forward. It was never called for buttons (Back's icon, Print), menus, the ribbon, double-clicks or right-clicks.
+- **Please re-test natively on macOS:**
+  - Held drags from the spacer and the title should move the window.
+  - Repeat with the window inactive.
+  - A quick click with no movement should leave the window still and not follow the pointer afterwards.
+  - Double-click should still zoom and restore.
+  - **If drags still fail:** `drag_main_window` returns a boolean. `false` means the button was already up when it ran (please report the time between press and command); `true` with no movement would point to `performWindowDragWithEvent:` refusing the synthesized event.
