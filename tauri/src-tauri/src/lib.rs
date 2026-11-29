@@ -203,7 +203,7 @@ fn load_vault(
     {
         *app.state::<watch::Active>()
             .lock()
-            .map_err(|error| error.to_string())? = watcher;
+            .map_err(|error| error.to_string())? = Some(watch::Session { id: session, watcher });
     }
     drop(active);
     if changed_vault {
@@ -285,6 +285,34 @@ async fn reopen_vault(
 }
 
 #[tauri::command]
+async fn refresh_vault(
+    app: tauri::AppHandle,
+    state: State<'_, OpenVault>,
+    session: u64,
+) -> Result<Option<String>, String> {
+    #[cfg(desktop)]
+    {
+        let state = Arc::clone(state.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            let active = state.lock().map_err(|error| error.to_string())?;
+            let vault = active.as_ref().ok_or("Open a vault first.")?;
+            let watched = app.state::<watch::Active>();
+            let mut watched = watched.lock().map_err(|error| error.to_string())?;
+            let watched = watched.as_mut().filter(|active| active.id == session)
+                .ok_or("The active vault has changed.")?;
+            watch::refresh(&app, vault, &state, watched)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, state, session);
+        Err("Vault refresh is currently available on desktop.".into())
+    }
+}
+
+#[tauri::command]
 async fn save_manuscript_copy(
     state: State<'_, OpenVault>,
     id: Option<String>,
@@ -328,18 +356,35 @@ async fn begin_draft(
 }
 
 #[tauri::command]
+async fn change_draft_type(
+    state: State<'_, OpenVault>,
+    kind: String,
+    text: String,
+    parent: Option<String>,
+) -> Result<String, String> {
+    let kind = DraftKind::try_from(kind.as_str()).map_err(|error| error.to_string())?;
+    let vault = state.lock().map_err(|error| error.to_string())?.clone().ok_or("Open a vault first.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        vault.change_card_type(kind, &text, parent.as_deref()).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn create_card(
     state: State<'_, OpenVault>,
     kind: String,
     text: String,
     folder: Option<String>,
+    parent: Option<String>,
 ) -> Result<Option<CreatedCard>, String> {
     let kind = DraftKind::try_from(kind.as_str()).map_err(|error| error.to_string())?;
     let vault = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
         let guard = vault.lock().map_err(|error| error.to_string())?;
         let vault = guard.as_ref().ok_or("Open a vault first.")?;
-        match vault.create_card_in(kind, &text, folder.as_deref()) {
+        match vault.create_card_with_parent(kind, &text, folder.as_deref(), parent.as_deref()) {
             Ok((card, text)) => Ok(Some(CreatedCard {
                 card: card.into(),
                 text,
@@ -977,8 +1022,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             choose_vault,
             reopen_vault,
+            refresh_vault,
             checkpoint_draft,
             begin_draft,
+            change_draft_type,
             create_card,
             open_or_create_linked_quick_card,
             external_links::open_external_card_link,

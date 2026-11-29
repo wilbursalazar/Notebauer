@@ -38,6 +38,13 @@ pub enum Relocation {
     MoveCard { id: String, folder: String },
     /// New title: heading and filename change together.
     RenameCard { id: String, title: String },
+    /// Change card type and file it under the new type's folder.
+    ChangeCardType {
+        id: String,
+        kind: drafts::DraftKind,
+        parent: Option<String>,
+        confirmed_destination: Option<String>,
+    },
     /// Into another folder, with everything inside.
     MoveFolder { path: String, into: String },
     /// New name in the same parent folder.
@@ -250,6 +257,60 @@ impl Vault {
                 }
                 renamed_text = Some((id.clone(), new_text));
             }
+            Relocation::ChangeCardType { id, kind, parent, confirmed_destination } => {
+                let source = self.card_path(id)?;
+                let text = read(id)?;
+                let card = self.describe(id, &text);
+                if card.manuscript || *kind == drafts::DraftKind::Manuscript {
+                    return Err(invalid("Choose a card type for a Markdown card."));
+                }
+                let mut new_text = self.change_card_type(*kind, &text, parent.as_deref())?;
+                let body = &text[drafts::HEADER.find(&text).map_or(0, |header| header.end())..];
+                let heading = body.lines().find_map(|line| {
+                    line.trim_start_matches('\u{feff}').strip_prefix("# ").map(str::trim)
+                }).filter(|title| !title.is_empty());
+                let stem = without_md(file_name(id));
+                let title = heading.or_else(|| drafts::authored_title(&text, false)).unwrap_or_else(|| {
+                    let prefix = card.number.as_deref().unwrap_or("").replace(['/', ','], "-");
+                    if !prefix.is_empty() && stem.get(..prefix.len()).is_some_and(|p| p.eq_ignore_ascii_case(&prefix)) {
+                        let rest = stem[prefix.len()..].trim_matches([' ', '_', '-']);
+                        if !rest.is_empty() {
+                            return rest;
+                        }
+                    }
+                    stem
+                });
+                if heading.is_none() {
+                    new_text = set_title(title, &new_text);
+                }
+                let title = drafts::clean_title(title);
+                if title.is_empty() {
+                    return Err(invalid("Enter a title."));
+                }
+                let filename = if *kind == drafts::DraftKind::Zettel {
+                    let number = save_as::card_id(&new_text)?.ok_or_else(|| invalid("The card needs an ID."))?;
+                    let stem = drafts::clean_title(&number.replace(['/', ','], "-"));
+                    format!("{stem}-{title}.md")
+                } else {
+                    format!("{title}.md")
+                };
+                let directory = kind.folder();
+                let folder_path = match self.folder_path(directory) {
+                    Ok(path) => path,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => self.0.join(directory),
+                    Err(error) => return Err(error),
+                };
+                let target = unique_name(&folder_path, &filename, &source);
+                let name = target.file_name().and_then(|name| name.to_str()).ok_or_else(|| invalid("Invalid title."))?;
+                let to = join(directory, name);
+                if confirmed_destination.as_ref().is_some_and(|confirmed| confirmed != &to) {
+                    return Err(io::Error::other("The destination changed. Review the new location and try again."));
+                }
+                if to != *id {
+                    moves.push(Moved { from: id.clone(), to });
+                }
+                renamed_text = Some((id.clone(), new_text));
+            }
             Relocation::MoveFolder { path, into } => {
                 let name = file_name(path).to_owned();
                 folder = Some(self.plan_folder(path, &join(into, &name), into)?);
@@ -402,6 +463,9 @@ impl Vault {
                     fs::create_dir_all(folder)?;
                     made = Some(folder.to_owned());
                 }
+                let relative = to.strip_prefix(&self.0).expect("vault-relative destination");
+                let path = relative.to_str().ok_or_else(|| invalid("Invalid destination."))?;
+                self.folder_path(parent(&path.replace(std::path::MAIN_SEPARATOR, "/")))?;
                 move_item(&from, &to)?;
                 moved.push((from, to));
             }
@@ -445,6 +509,57 @@ mod tests {
     }
 
     fn none() -> HashMap<String, String> { HashMap::new() }
+
+    #[test]
+    fn promotion_plans_and_moves_a_branch_with_its_links() {
+        let original = "---\r\nuid: stable01\r\ncolor: red\r\n---\r\n# Naïve 🖋\r\n\r\nBody.\r\n";
+        let f = vault("promote", &[
+            ("Quick/Notes.md", original),
+            ("Zettel/21-Learning.md", "---\ncard_id: \"21\"\n---\n# Learning"),
+            ("Zettel/21-1-Existing.md", "---\ncard_id: \"21/1\"\n---\n# Existing"),
+            ("Links.md", "# Links\n\n[[Quick/Notes#Naïve|See note]]"),
+        ]);
+        let mut request = Relocation::ChangeCardType {
+            id: "Quick/Notes.md".into(), kind: drafts::DraftKind::Zettel, parent: Some("21".into()),
+            confirmed_destination: None,
+        };
+        let preview = f.1.relocate(&request, &none(), true, None).unwrap();
+        let to = "Zettel/21-2-Naïve 🖋.md";
+        assert_eq!(preview.moved[0].to, to);
+        assert_eq!(f.1.read("Quick/Notes.md").unwrap(), original);
+        if let Relocation::ChangeCardType { confirmed_destination, .. } = &mut request {
+            *confirmed_destination = Some(to.into());
+        }
+        let expected = HashMap::from([("Quick/Notes.md".to_owned(), original.to_owned())]);
+        let result = f.1.relocate(&request, &expected, false, Some(&preview.affected)).unwrap();
+        assert_eq!(result.moved, preview.moved);
+        assert!(f.1.read("Quick/Notes.md").is_err());
+        let updated = f.1.read(to).unwrap();
+        assert!(updated.contains("uid: stable01\r\ncolor: red\r\ncard_id: \"21/2\"\r\n"));
+        assert!(updated.ends_with("Body.\r\n\r\n## Related cards\r\n"));
+        assert!(f.1.read("Links.md").unwrap().contains("[[Zettel/21-2-Naïve 🖋#Naïve|See note]]"));
+    }
+
+    #[test]
+    fn type_change_preserves_existing_sections_and_rejects_a_changed_destination() {
+        let original = "---\ncolor: blue\n---\n# Notes\n\n## response\n\nA response.\n";
+        let f = vault("change-type", &[("Quick/Notes.md", original)]);
+        let request = Relocation::ChangeCardType {
+            id: "Quick/Notes.md".into(), kind: drafts::DraftKind::Research, parent: None,
+            confirmed_destination: Some("Research/Notes.md".into()),
+        };
+        fs::create_dir(f.0.join("Research")).unwrap();
+        fs::write(f.0.join("Research/Notes.md"), "# Someone else's card").unwrap();
+        assert!(f.1.relocate(&request, &none(), false, None).is_err());
+        assert_eq!(f.1.read("Quick/Notes.md").unwrap(), original);
+        fs::remove_file(f.0.join("Research/Notes.md")).unwrap();
+        fs::remove_dir(f.0.join("Research")).unwrap();
+        f.1.relocate(&request, &none(), false, None).unwrap();
+        let text = f.1.read("Research/Notes.md").unwrap();
+        assert!(text.contains("\nuid: "));
+        assert!(text.contains("## response\n\nA response.\n\n## Quotation\n\n> \n"));
+        assert!(!text.contains("## Response"));
+    }
 
     #[test]
     fn titles_follow_swift() {

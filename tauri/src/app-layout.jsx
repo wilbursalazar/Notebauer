@@ -52,7 +52,7 @@ export function ChromeIcon({ name, size = 16 }) {
 export function IconRail({ items, current, onSelect, onRefresh, onSettings, refreshDisabled = false }) {
   const buttons = useRef([]);
   function onKeyDown(event) {
-    const live = buttons.current.filter(Boolean);
+    const live = buttons.current.filter(button => button && !button.disabled);
     const at = live.indexOf(document.activeElement);
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (!step || at < 0) return;

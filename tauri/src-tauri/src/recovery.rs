@@ -13,6 +13,8 @@ pub struct Draft {
     #[serde(default)]
     pub folder: Option<String>,
     #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
     pub external: bool,
     #[serde(default)]
     pub copying: bool,
@@ -131,6 +133,7 @@ mod tests {
             id: Some("Workspaces/Exposition/Chapter.md".into()),
             kind: None,
             folder: None,
+            parent: None,
             external: false,
             copying: false,
             baseline: "# Original\r\n".into(),

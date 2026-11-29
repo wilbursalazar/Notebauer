@@ -25,7 +25,7 @@ import { inFolder } from './board-folders.js';
 import { CardList, LibraryWidthHandle, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 // Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
-import { CardTypeBar, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
+import { CardTypeBar, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
 import { LEAVE_SEARCH, nextSidebars, railItems, searchView } from './app-layout.js';
 import { relocateWithDrafts } from './library-file-ops.js';
 
@@ -36,6 +36,7 @@ function Notebauer() {
   const searchField = useRef(null);
   const focusSearchOnMount = useRef(false);
   const newCardDialog = useRef(null);
+  const promoteDialog = useRef(null);
   const printDialog = useRef(null);
   const draftSerial = useRef(0);
   const paneSerial = useRef(0);
@@ -94,6 +95,7 @@ function Notebauer() {
     return arrangements.some(([value]) => value === stored) ? stored : 'editor-left';
   });
   const [status, setStatus] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
   const [saveProblem, setSaveProblem] = useState(false);
   const [printSupported, setPrintSupported] = useState(false);
   const [printScope, setPrintScope] = useState('current');
@@ -481,6 +483,20 @@ function Notebauer() {
     });
   }
 
+  async function refreshNotes() {
+    if (!vault || busy || refreshing) return;
+    const { session } = vault;
+    setRefreshing(true);
+    try {
+      const warning = await invoke('refresh_vault', { session });
+      if (warning && watching.current.session === session) setStatus(warning);
+    } catch (error) {
+      if (watching.current.session === session) setStatus(`Could not refresh the vault: ${error}`);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   async function canSwitch() {
     if (autosave.current.pending) await autosave.current.pending;
     if (!needsSave() || (!autosave.current.copying && !autosave.current.failed?.eq(editor.current.snapshot()) && await persistCard())) return true;
@@ -500,7 +516,7 @@ function Notebauer() {
     const key = journal.key;
     const current = activeCard.current;
     const draft = !discard && needsSave()
-      ? { id: current.id, kind: current.draftKind ?? null, folder: current.draftFolder ?? null, external: Boolean(current.external), copying: autosave.current.copying, baseline: current.raw, text: editor.current.text() }
+      ? { id: current.id, kind: current.draftKind ?? null, folder: current.draftFolder ?? null, parent: current.draftParent ?? null, external: Boolean(current.external), copying: autosave.current.copying, baseline: current.raw, text: editor.current.text() }
       : null;
     if (!key || (!journal.recorded && !draft)) return journal.pending;
     journal.recorded = Boolean(draft);
@@ -526,7 +542,7 @@ function Notebauer() {
       changedOnDisk = disk !== draft.baseline;
       entry ??= { id: draft.id, title: draft.id.split(/[/\\]/).at(-1), external: draft.external, manuscript: draft.id.toLowerCase().startsWith('workspaces/exposition/') };
     } else if (['quick', 'zettel', 'research', 'manuscript'].includes(draft.kind)) {
-      entry = { id: null, title: draft.kind === 'manuscript' ? 'Untitled Manuscript' : 'Untitled Card', draftKind: draft.kind, draftFolder: draft.folder, draftKey: ++draftSerial.current };
+      entry = { id: null, title: draft.kind === 'manuscript' ? 'Untitled Manuscript' : 'Untitled Card', draftKind: draft.kind, draftFolder: draft.folder, draftParent: draft.parent, draftKey: ++draftSerial.current };
     } else {
       setStatus('Could not restore this draft.');
       return;
@@ -860,6 +876,47 @@ function Notebauer() {
     return perform(async () => await canSwitch() && loadDraft(kind));
   }
 
+  function changeRibbonType(kind, parent = null) {
+    if (!vault || busy || (!writing && kind === ribbonType)) return;
+    if (writing) return perform(async () => {
+      if (!(await canSwitch())) return false;
+      const previous = openTabs.findLast(tab => !tab.manuscript && !tab.external);
+      if (previous && !(await loadCard(previous))) return false;
+      if (!previous) {
+        await checkpoint(true);
+        saved.current = editor.current.load('');
+        showCard(null);
+        setDirty(false);
+      }
+      setWriting(false);
+      return true;
+    });
+    if (!ribbonEntry) return !outputEntry && beginDraft(kind);
+
+    return perform(async () => {
+      if (!focusedSide && autosave.current.pending) await autosave.current.pending;
+      const current = focusedSide ?? activeCard.current;
+      const label = kind[0].toUpperCase() + kind.slice(1);
+      if (current.id) {
+        // Prepare the source first so the confirmation uses the title and links just saved.
+        if (!(await saveFileActionDrafts([current.id]))) return false;
+        return relocateFile({ kind: 'changeCardType', id: current.id, cardType: kind, parent }, destination =>
+          window.confirm(`Make this a ${label} card?\n\nIt moves to ${destination}. Links to it are updated.`));
+      }
+      const text = editor.current.text();
+      const untouched = !needsSave();
+      const updated = await invoke('change_draft_type', { kind, text, parent });
+      showCard({ ...current, draftKind: kind, draftFolder: null, draftParent: parent });
+      editor.current.replaceText(updated);
+      setDirty(Boolean(needsSave()));
+      setStatus(`Now a ${label} draft.`);
+      await checkpoint();
+      const titleLine = untouched ? updated.split('\n').findIndex(line => /^#(?: |$)/.test(line)) + 1 : 0;
+      focusPrimary(titleLine || undefined);
+      return true;
+    });
+  }
+
   function closeTab(tab) {
     if (activeCard.current?.id !== tab.id) {
       setOpenTabs(previous => previous.filter(open => open.id !== tab.id));
@@ -1031,8 +1088,9 @@ function Notebauer() {
     if (texts.has(outputEntry?.id)) previewSchedule.current?.();
   }
 
-  async function relocateFile(request) {
-    const result = await editLibraryFiles((saveDrafts, savedTexts) => relocateWithDrafts({ invoke, request, saveDrafts, savedTexts }));
+  async function relocateFile(request, confirmDestination) {
+    const result = await editLibraryFiles((saveDrafts, savedTexts) =>
+      relocateWithDrafts({ invoke, request, saveDrafts, savedTexts, confirmDestination }));
     if (!result) return false;
     setBoardChanges(count => count + 1);
     window.dispatchEvent(new Event('notebauer-boards-changed'));
@@ -1151,7 +1209,7 @@ function Notebauer() {
     const snapshot = editor.current.snapshot();
     const text = snapshot.toString();
     const request = current.draftKind
-      ? invoke('create_card', { kind: current.draftKind, text, folder: current.draftFolder ?? null })
+      ? invoke('create_card', { kind: current.draftKind, text, folder: current.draftFolder ?? null, parent: current.draftParent ?? null })
       : invoke('save_card', { id: current.id, expected: current.raw, text });
     job.pending = request.then(result => {
       if (!result) {
@@ -1437,7 +1495,10 @@ function Notebauer() {
   const ribbonEntry = outputEntry && !documentOnly && !outputEntry.external ? outputEntry : null;
   const ribbonKey = ribbonEntry ? ribbonEntry.id ?? `draft:${ribbonEntry.draftKey}` : null;
   const ribbonType = ribbonEntry?.draftKind && ribbonEntry.draftKind !== 'manuscript' ? ribbonEntry.draftKind
-    : ['research', 'zettel', 'quick'].find(kind => ribbonEntry?.id?.toLowerCase().startsWith(kind + '/')) ?? null;
+    : ribbonEntry && (['research', 'zettel', 'quick'].find(kind => ribbonEntry.id?.toLowerCase().startsWith(kind + '/'))
+      ?? (ribbonEntry.zettel ? 'zettel' : 'quick'));
+  const promotionParents = useMemo(() => (vault?.cards ?? []).filter(entry => entry.zettel)
+    .sort((a, b) => printOrder.compare(a.number, b.number)).slice(0, 200), [vault?.cards]);
   const savedRibbonColor = ribbonEntry?.id ? cardsById.get(ribbonEntry.id)?.color ?? ribbonEntry.color ?? null : null;
   const ribbonColorShown = ribbonColor?.key === ribbonKey ? ribbonColor.value : savedRibbonColor;
   useEffect(() => {
@@ -1613,6 +1674,7 @@ function Notebauer() {
       <aside className="library chrome-library" aria-label="Card library" hidden={readerExpanded || (!sidebars.library && !sidebars.list)}>
         {sidebars.library && <IconRail items={railItems({ counts })}
           current={media ? 'media' : shownSmart ?? (!writing && !shownFolder && !searchQuery ? 'all' : null)}
+          onRefresh={refreshNotes} refreshDisabled={!vault || busy || refreshing}
           onSelect={key => {
             if (!vault || busy) return;
             if (key === 'all') chooseFolder(null);
@@ -1659,9 +1721,8 @@ function Notebauer() {
       </aside>
       <div className="chrome-editor-column">
       {!readerExpanded && <CardTypeBar current={ribbonType} exposition={writing && !media}
-        onType={kind => { if (vault && !busy) void beginDraft(kind); }}
+        onType={changeRibbonType}
         onExposition={() => { if (vault && !busy) { chrome.current.leaveSearch(); setMedia(false); setWriting(true); } }}>
-        {/* Swift's modeSpecificControls: the colour dot for any card; Quick cards add the tag box (Promote stays with Codex). */}
         {ribbonEntry && <ColorDot color={ribbonColorShown} onChange={async value => {
           if (await actions.current.changeCardMetadata('color', value)) {
             setRibbonColor({ key: ribbonKey, value });
@@ -1672,6 +1733,12 @@ function Notebauer() {
           onTag={async tag => {
             if (await actions.current.changeCardMetadata('theme', tag)) setStatus(`Tagged #${tag}.`);
           }} />}
+        {!writing && ribbonType === 'quick' && <ChromeMenu label="Promote" icon="promote" items={[
+          { label: 'Promote to Zettel (new top-level)', disabled: busy, run: () => changeRibbonType('zettel') },
+          ...(promotionParents.length ? [{ label: 'Promote to Zettel, Branching From…', disabled: busy,
+            run: () => promoteDialog.current.showModal() }] : []),
+          { label: 'Promote to Research', disabled: busy, run: () => changeRibbonType('research') },
+        ]} />}
       </CardTypeBar>}
       <WorkspaceSplit arrangement={arrangement} reader={Boolean(reading)} expanded={readerExpanded}
         writingOnly={Boolean(sideGroups.length && !sidePreview && !reading)}>
@@ -1762,6 +1829,22 @@ function Notebauer() {
           <option value="quick">Quick</option>
         </select>
         <div className="actions"><button value="cancel">Cancel</button><button className="primary">Create Draft</button></div>
+      </form>
+    </dialog>
+    <dialog ref={promoteDialog} aria-labelledby="promote-heading">
+      <form method="dialog" onSubmit={event => {
+        if (event.nativeEvent.submitter?.value === 'cancel') return;
+        event.preventDefault();
+        const parent = new FormData(event.currentTarget).get('parent');
+        promoteDialog.current.close();
+        if (parent) void changeRibbonType('zettel', parent);
+      }}>
+        <h2 id="promote-heading">Promote to Zettel</h2>
+        <label htmlFor="promotion-parent">Branching from</label>
+        <select id="promotion-parent" name="parent" required>
+          {promotionParents.map(entry => <option key={entry.id} value={entry.number}>{entry.number} {entry.title}</option>)}
+        </select>
+        <div className="actions"><button value="cancel">Cancel</button><button className="primary">Promote</button></div>
       </form>
     </dialog>
     <dialog ref={printDialog} className="print-dialog" aria-labelledby="print-heading">

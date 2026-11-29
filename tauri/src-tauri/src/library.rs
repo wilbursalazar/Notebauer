@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use notebauer_vault::{Moved, Relocation};
+use notebauer_vault::{DraftKind, Moved, Relocation};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
@@ -62,18 +62,25 @@ fn reveal(target: &Path) -> std::io::Result<()> {
 pub enum RelocationRequest {
     MoveCard { id: String, folder: String },
     RenameCard { id: String, title: String },
+    #[serde(rename_all = "camelCase")]
+    ChangeCardType { id: String, card_type: String, parent: Option<String>, confirmed_destination: Option<String> },
     MoveFolder { path: String, into: String },
     RenameFolder { path: String, name: String },
 }
 
-impl From<RelocationRequest> for Relocation {
-    fn from(request: RelocationRequest) -> Self {
-        match request {
+impl TryFrom<RelocationRequest> for Relocation {
+    type Error = std::io::Error;
+
+    fn try_from(request: RelocationRequest) -> Result<Self, Self::Error> {
+        Ok(match request {
             RelocationRequest::MoveCard { id, folder } => Relocation::MoveCard { id, folder },
             RelocationRequest::RenameCard { id, title } => Relocation::RenameCard { id, title },
+            RelocationRequest::ChangeCardType { id, card_type, parent, confirmed_destination } => Relocation::ChangeCardType {
+                id, kind: DraftKind::try_from(card_type.as_str())?, parent, confirmed_destination,
+            },
             RelocationRequest::MoveFolder { path, into } => Relocation::MoveFolder { path, into },
             RelocationRequest::RenameFolder { path, name } => Relocation::RenameFolder { path, name },
-        }
+        })
     }
 }
 
@@ -122,10 +129,12 @@ pub async fn relocate(
     dry_run: Option<bool>,
     prepared_ids: Option<Vec<String>>,
 ) -> Result<RelocationResult, String> {
-    let vault = open_vault(&state)?;
-    let request = Relocation::from(request);
+    let state = state.inner().clone();
+    let request = Relocation::try_from(request).map_err(|error| error.to_string())?;
     let expected = expected.unwrap_or_default();
     tauri::async_runtime::spawn_blocking(move || {
+        let active = state.lock().map_err(|error| error.to_string())?;
+        let vault = active.as_ref().ok_or("Open a vault first.")?;
         let dry_run = dry_run.unwrap_or(false);
         let board_file = vault.root().join(".kaster-boards.json");
         let board_before = if dry_run { None } else { fs::read(&board_file).ok() };
