@@ -1,0 +1,134 @@
+/* Swift's window chrome (sizes in pt from CardSidebar, NotebauerChrome and ContentView+CardTypes).
+   Uses the shell's theme tokens, so every appearance follows. Not loaded by main.jsx yet. */
+
+.chrome-icon { display: block; flex: none; }
+
+/* ---- Icon rail: 46 wide, 34 × 30 buttons, 4 apart, 10 top and bottom ---- */
+.chrome-rail { width: 46px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 0; background: var(--sidebar); border-right: 1px solid var(--line); height: 100%; }
+.chrome-rail-button { display: grid; place-items: center; width: 34px; height: 30px; min-height: 0; padding: 0;
+  border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: default; }
+.chrome-rail-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.chrome-rail-button[aria-current] { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.chrome-rail-button[aria-current] .chrome-icon { stroke-width: 1.8; }
+.chrome-rail-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.chrome-rail-small { height: 28px; }
+.chrome-rail-spacer { flex: 1; min-height: 8px; }
+
+/* ---- List header: icon, 13 pt semibold title, New / Print / Sort; 12 × 10 padding ---- */
+.chrome-list-header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+.chrome-list-icon { color: var(--muted); display: flex; }
+.chrome-list-title { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chrome-icon-button { display: grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: var(--ink); }
+.chrome-icon-button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.chrome-icon-button:disabled { opacity: .4; }
+
+/* ---- Card-type ribbon: a 2-pt-padded group on 12% grey, 6-pt rounded items, accent when selected ---- */
+.chrome-ribbon { display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-width: 0; }
+.chrome-ribbon-spacer { flex: 1; min-width: 4px; }
+.chrome-types { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 12%, transparent); flex: none; }
+.chrome-type { display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 4px 9px; border: 0;
+  border-radius: 6px; background: transparent; color: var(--ink); font-size: 12px; font-weight: 400; }
+.chrome-type[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
+.chrome-type .chrome-icon { stroke-width: 1.8; }
+.chrome-types-divider { width: 1px; height: 14px; margin: 0 3px; background: color-mix(in srgb, var(--muted) 25%, transparent); }
+
+.chrome-color-dot { width: 14px; height: 14px; min-height: 0; padding: 0; border-radius: 50%; border: 0; cursor: default;
+  background: var(--label-color, var(--muted)); }
+.chrome-color-dot.none { background: transparent; border: 1.5px dashed var(--muted); }
+[data-color="red"] { --label-color: #e5484d; }
+[data-color="orange"] { --label-color: #f2994a; }
+[data-color="yellow"] { --label-color: #e8c33a; }
+[data-color="green"] { --label-color: #46a758; }
+[data-color="blue"] { --label-color: #3e7bd8; }
+[data-color="purple"] { --label-color: #9b5de5; }
+.chrome-menu-swatch { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--label-color, transparent); }
+
+.chrome-tag-box { width: 110px; min-height: 0; height: 24px; padding: 2px 8px; font-size: 12px; border-radius: 6px; }
+
+/* ---- Menus ---- */
+.chrome-menu { position: relative; display: inline-flex; }
+.chrome-menu-button { display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 3px 6px; border: 0;
+  border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; }
+.chrome-menu-button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.chrome-menu-list { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; min-width: 180px; padding: 5px; display: grid;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent); }
+.chrome-ribbon > .chrome-menu:last-child .chrome-menu-list { left: auto; right: 0; }
+.chrome-status .chrome-menu-list { top: auto; bottom: calc(100% + 4px); }
+.chrome-menu-list button { display: flex; align-items: center; min-height: 24px; padding: 2px 10px 2px 4px; border: 0;
+  border-radius: 5px; background: transparent; color: var(--ink); font-size: 13px; text-align: left; }
+.chrome-menu-list button:is(:hover, :focus-visible):enabled { background: var(--accent); color: var(--on-accent, #fff); outline: none; }
+.chrome-menu-list button:disabled { opacity: .45; }
+.chrome-menu-check { display: inline-grid; place-items: center; width: 18px; }
+.chrome-menu-separator { height: 1px; margin: 4px 8px; background: var(--line); }
+
+/* ---- Status bar: 26 tall, 14 side padding, 11 pt secondary text ---- */
+.chrome-status { display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 14px; box-sizing: border-box;
+  font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); background: var(--surface); }
+.chrome-status .chrome-menu-button { padding: 2px 4px; font-size: 11px; }
+.chrome-status-location { display: inline-flex; align-items: center; gap: 6px; }
+.chrome-status-message { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.chrome-status-words { font-variant-numeric: tabular-nums; }
+.chrome-status-divider { width: 1px; height: 12px; background: var(--line); }
+.chrome-status-saved { display: inline-flex; align-items: center; gap: 4px; }
+.chrome-status-dot { width: 6px; height: 6px; border-radius: 50%; background: #f2994a; }
+
+/* The list's Sort menu inside the header: Swift's borderless icon button. */
+.chrome-list-header .library-sort-button { display: grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: var(--ink); }
+.chrome-list-header .library-sort-button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+
+/* ---- Title row: 40 tall, 84 left for the window buttons, 16 right, 14 pt controls, 12 apart ---- */
+.chrome-titlebar { display: flex; align-items: center; gap: 12px; height: 40px; box-sizing: border-box; padding-right: 16px;
+  font-size: 14px; background: var(--surface); border-bottom: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
+.chrome-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.chrome-history { display: inline-flex; gap: 4px; }
+.chrome-title-spacer { flex: 1; min-width: 8px; align-self: stretch; }
+.chrome-title-button { display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0; border: 0;
+  border-radius: 5px; background: transparent; color: var(--muted); }
+.chrome-title-button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.chrome-title-button:disabled { opacity: .35; }
+.chrome-titlebar .chrome-menu-button.bare { width: 24px; height: 24px; padding: 0; justify-content: center; color: var(--muted); }
+.chrome-titlebar .chrome-menu-list { left: auto; right: 0; }
+.chrome-print { display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 28px; padding: 0 12px; border: 0;
+  border-radius: 7px; background: var(--accent); color: var(--on-accent, #fff); font-size: 14px; font-weight: 600; }
+.chrome-print:hover:not(:disabled) { filter: brightness(1.08); }
+.chrome-print:disabled { opacity: .5; }
+
+/* The list header and the card-type ribbon share one band (Swift), so both take its height. */
+:root { --chrome-band: 52px; }
+.chrome-list-header, .chrome-ribbon { height: var(--chrome-band); box-sizing: border-box; padding-top: 0; padding-bottom: 0; }
+.chrome-list-header { border-bottom: 1px solid transparent; }
+.chrome-ribbon { border-bottom: 1px solid var(--line); }
+/* Chrome text uses the system font (Swift's .system), not the app's serif headings. */
+.chrome-titlebar, .chrome-title, .chrome-list-title, .chrome-ribbon, .chrome-status { font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; }
+
+/* ---- Wiring into the Tauri workspace ---- */
+.chrome-visually-hidden, .chrome-boards-host > button:first-child { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.chrome-boards-host { display: contents; }
+/* The library column holds the rail and the list side by side; the workspace column fits both. */
+.workspace.tauri-workspace.chrome-layout { --chrome-rail-width: 46px; --chrome-list-width: var(--library-width, 238px); }
+.workspace.tauri-workspace.chrome-layout.rail-hidden { --chrome-rail-width: 0px; }
+.workspace.tauri-workspace.chrome-layout.list-hidden { --chrome-list-width: 0px; }
+.workspace.tauri-workspace.chrome-layout:not(.reading-workspace):not(.reading-expanded) {
+  grid-template-columns: calc(var(--chrome-rail-width) + var(--chrome-list-width)) minmax(0, 1fr); }
+.workspace.tauri-workspace.chrome-layout.reading-workspace:not(.reading-expanded) {
+  grid-template-columns: calc(var(--chrome-rail-width) + min(220px, var(--chrome-list-width))) minmax(0, 1fr); }
+.workspace.tauri-workspace.chrome-layout.sidebars-hidden:not(.reading-expanded) { grid-template-columns: minmax(0, 1fr); }
+.chrome-layout .library.chrome-library { flex-direction: row; border-right: 0; }
+.chrome-library > .chrome-rail { height: auto; align-self: stretch; }
+.chrome-list-column { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0;
+  border-right: 1px solid var(--line); }
+.chrome-list-column > .library-results { flex: 1; min-height: 0; overflow: auto; }
+.chrome-list-column .chrome-search { margin: 0 10px 8px; min-height: 24px; font-size: 12px; }
+.chrome-editor-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.chrome-editor-column > .workspace-split, .chrome-editor-column > :last-child { flex: 1; min-height: 0; }
+/* Sort menu inside the new header (its old rules are scoped to .library-heading). */
+.chrome-list-header .library-sort-menu button { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 24px;
+  padding: 2px 10px 2px 6px; text-align: left; font-size: 13px; background: transparent; border-color: transparent; border-radius: 5px; color: var(--ink); }

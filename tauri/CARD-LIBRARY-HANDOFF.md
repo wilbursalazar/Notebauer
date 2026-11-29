@@ -237,3 +237,51 @@ reorderCards(ids)          // after saving: invoke('save_manual_order', { ids, e
 The Tauri branch now supplies all six actions through the sidebar. `main.jsx` applies the results to primary and beside tabs, shared editor documents, Favorites, Recent, folder selection, and recovery. A detached editor saves and pauses editing before the write. It receives the new card and saved text after the write, or closes on successful Trash. The commit call passes `preparedIds` from the dry run so a re-plan cannot write newly affected files before the workspace has prepared them.
 
 The macOS and Debian desktop fixtures verified the menu and drop paths, wiki links and board references following moves, a dirty detached editor that stopped a conflicting rename, retargeting the same window after the conflict was resolved, and canceled and completed Trash actions. Windows Recycle Bin support remains open.
+
+## Claude: window layout after Swift (new files, not wired)
+
+This builds the layout from the user's Swift screenshots as components in new files, `src/app-layout.js`, `src/app-layout.jsx` and `src/app-layout.css`. `main.jsx` doesn't load them yet. Commits: `5bb008f`, `1fc1d37` and the band fix.
+
+**Components** (Swift sources in brackets)
+- **`TitleBar`** (Cardify's top row):
+  - On the left: a three-step sidebar button (`nextSidebars` / `sidebarButton`, with Swift's help text), "Notebauer", and Back and Forward.
+  - On the right: Go to Card (⌘K), the Preview layout menu (reusing `arrangements` from `workspace-split.jsx`), a Card actions menu, and an accent Print button.
+  - It is 40 pt tall, with an 84 pt left inset and `data-tauri-drag-region`.
+- **`IconRail`** (`CardSidebar.iconRail`): 46 pt wide, `railItems({ counts, media, index, bibliography })` in Swift's order, with Refresh and Settings at the bottom and arrow-key movement.
+- **`LibraryHeader`** (`noteListContent`): the list's icon and title, New, Print, and a slot for `SortMenu`.
+- **`CardTypeBar`** (`ContentView+CardTypes`):
+  - The Research, Zettel and Quick group, then Exposition after a divider.
+  - Children: `ColorDot`, `TagBox` and `ChromeMenu` (for Promote). `trailing`: Workspaces.
+- **`StatusBar`** (`NotebauerStatusBar`): a notes-folder menu, the status text, Swift's word count, and Autosaved or Draft.
+- **`FolderBrowser lists={false}`**: the tree starts at Folders, because the rail holds the Library lists. Stacks still show.
+
+**Layout, as in Swift**
+- The title bar runs full width.
+- Below it are three columns: rail | list | editor.
+  - The rail runs full height.
+  - The list column is `LibraryHeader`, then the tree, then the card list.
+  - The editor column is `CardTypeBar`, then tabs, the editor and the preview.
+- The list header and the ribbon share one band (`--chrome-band: 52px`).
+- `StatusBar` runs full width at the bottom.
+- The sidebar button hides the rail first, then the list.
+
+**What wiring needs** (`main.jsx`, `shell.css` and window config, so Codex's area or to be agreed)
+- **Window config:** for the title bar to sit where macOS's does, `tauri.conf.json` needs `"titleBarStyle": "Overlay"` and `"hiddenTitle": true` on the main window. The capability needs `core:window:allow-start-dragging` for `data-tauri-drag-region`. On Windows and Linux, either keep native decorations and pass `inset={12}`, or draw window controls.
+- **Replacing the old header and segments:** `TitleBar` replaces the current `<header>` (arrangement select, Open Vault, Boards, Export PDF, Print). The rail and `LibraryHeader` replace the library heading row and the Cards / Exposition / Media segments. `CardTypeBar` replaces the card-type controls. `StatusBar` replaces `.workspace-status`.
+- **Callbacks:**
+  - Sidebar state, and back/forward history.
+  - `setQuickOpen` for search.
+  - `setArrangement`.
+  - Card actions: Save PDF, and the others as they're ported.
+  - `showPrintDialog`.
+  - Rail selection: `chooseSmart` / `chooseFolder(null)`, `setMedia(true)`, focusing the search field, and opening Boards.
+  - Card type: begin a draft or change the type.
+  - Colour: set `color:` in front matter.
+  - Tag: Swift's `settingTheme`.
+  - Status text, the editor text for the word count, and the saved state.
+
+**Tests**
+- node 40/40 (the commit message for `5bb008f` says 41; the correct count at that commit was 39). `npm --prefix tauri run build` passes.
+- A harness page with the real `FolderBrowser` and `CardList` inside the new chrome, compared against the user's screenshot:
+  - The band heights line up: the header and ribbon are both 52 pt at the same top.
+  - The sidebar steps, the layout menu and its icon, Print, rail selection and the word count ("13 words" for the Memory fixture) all work.

@@ -26,7 +26,8 @@ function writeStored(key, value) {
 }
 
 export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '',
-  smart = null, chooseSmart = null, counts = {}, actions = null, boards = null }) {
+  smart = null, chooseSmart = null, counts = {}, actions = null, boards = null, lists = true }) {
+  // lists={false}: the icon rail shows All Cards, Recent, Favorites and Unprinted (Swift), so the tree starts at Folders.
   const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
   const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
   const [expanded, setExpanded] = useState(() => new Set(readStored(expandedKey, [])));
@@ -43,8 +44,8 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Swift's rail lists (Recent, Favorites, Unprinted) come first, then the folder tree.
-  const smartRows = useMemo(() => chooseSmart ? SMART_LISTS.map(list => ({ path: ':' + list.key, name: list.title, depth: 0, parent: '',
-    children: false, open: false, smart: list.key, icon: list.icon })) : [], [chooseSmart]);
+  const smartRows = useMemo(() => chooseSmart && lists ? SMART_LISTS.map(list => ({ path: ':' + list.key, name: list.title, depth: 0, parent: '',
+    children: false, open: false, smart: list.key, icon: list.icon })) : [], [chooseSmart, lists]);
   // Board stacks are listed only when their rows can be chosen (they need chooseSmart).
   const stacks = useMemo(() => chooseSmart && boards?.length ? stacksByFolder(boards) : null, [chooseSmart, boards]);
   const rows = useMemo(() => [...smartRows, ...visibleFolders(groups, expanded, '', 0, [], stacks)], [smartRows, groups, expanded, stacks]);

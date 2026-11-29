@@ -1,0 +1,252 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ARRANGEMENT_ICONS, CARD_TYPES, railHelp, sidebarButton, wordCount, wordLabel } from './app-layout.js';
+import './app-layout.css';
+
+// Swift's window chrome for the Tauri port: the icon rail (CardSidebar.iconRail), the list header
+// (CardSidebar.noteListContent), the card-type ribbon (ContentView+CardTypes) and the status bar
+// (NotebauerChrome.NotebauerStatusBar). Not wired into main.jsx yet; see CARD-LIBRARY-HANDOFF.md.
+
+const paths = {
+  cards: <path d="M3.5 6h9v7.5h-9zM5 4h6M6.5 2h3" />,
+  clock: <><circle cx="8" cy="8" r="6" /><path d="M8 4.6V8l2.4 1.6" /></>,
+  star: <path d="m8 1.9 1.85 3.9 4.25.55-3.1 2.95.8 4.2L8 11.45 4.2 13.5l.8-4.2-3.1-2.95 4.25-.55z" />,
+  printer: <path d="M4.5 6V2.5h7V6M4.5 11.5H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v3.5a1 1 0 0 1-1 1h-1.5M4.5 9.5h7v4h-7z" />,
+  media: <path d="M2.5 2.5h2.6v11H2.5zM6.6 2.5h2.6v11H6.6zM10.4 3.2l2.4-.7 2.2 10.6-2.4.6z" />,
+  search: <><circle cx="7" cy="7" r="4.5" /><path d="m10.4 10.4 3.6 3.6" /></>,
+  boards: <path d="M2.5 2.5h4.5V7H2.5zM9 2.5h4.5V7H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z" />,
+  index: <><path d="M3.5 2h8.5a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5H3.5zM3.5 2v12" /><path d="m6.2 10.5 1.6-5 1.6 5M6.8 8.8h2" /></>,
+  bibliography: <path d="M3.5 2h8.5a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5H3.5zM3.5 2v12M6 5h4M6 7.5h4M6 10h2.5" />,
+  refresh: <path d="M13 8a5 5 0 1 1-1.5-3.55M13 2.5v2.5h-2.5" />,
+  settings: <><circle cx="8" cy="8" r="2.2" /><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2" /></>,
+  plus: <path d="M8 3v10M3 8h10" />,
+  sort: <path d="M5 13V3M2.6 5.4 5 3l2.4 2.4M11 3v10M8.6 10.6 11 13l2.4-2.4" />,
+  folder: <path d="M1.8 4.2a1 1 0 0 1 1-1h3.4l1.4 1.5h5.6a1 1 0 0 1 1 1v6.6a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z" />,
+  research: <path d="M2.5 2.5h2.6v11H2.5zM6.6 2.5h2.6v11H6.6zM10.4 3.2l2.4-.7 2.2 10.6-2.4.6z" />,
+  zettel: <path d="M6.2 2 4.8 14M11.2 2 9.8 14M2.5 5.8h11M2 10.2h11" />,
+  quick: <path fill="currentColor" stroke="none" d="M9.2 1.5 3.4 9.1h4l-1 5.4 5.9-7.7h-4z" />,
+  exposition: <path d="M4 1.8h5.5L12.5 5v9.2H4zM9.3 1.8V5h3.2M6 8h4.5M6 10.5h4.5" />,
+  promote: <><circle cx="8" cy="8" r="6" /><path d="M6 10l4-4M6.5 6H10v3.5" /></>,
+  workspaces: <path d="M2.5 2.5h4.5V7H2.5zM9 2.5h4.5V7H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z" />,
+  chevron: <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />,
+  check: <path d="m3 8.5 3 3 7-7" />,
+  sidebarLeft: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M6 2.8v10.4M3.4 5.4h1M3.4 7.4h1M3.4 9.4h1" /></>,
+  sidebarSquares: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M6 2.8v10.4" /><rect x="3" y="4.6" width="1.8" height="1.6" rx=".3" fill="currentColor" stroke="none" /><rect x="3" y="7.2" width="1.8" height="1.6" rx=".3" fill="currentColor" stroke="none" /></>,
+  rectangle: <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" />,
+  back: <path d="M10 3 5 8l5 5" />,
+  forward: <path d="m6 3 5 5-5 5" />,
+  previewRight: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M8 2.8h4.2a2 2 0 0 1 2 2v6.4a2 2 0 0 1-2 2H8z" fill="currentColor" /></>,
+  previewLeft: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M8 2.8H3.8a2 2 0 0 0-2 2v6.4a2 2 0 0 0 2 2H8z" fill="currentColor" /></>,
+  previewBelow: <><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" /><path d="M1.8 8h12.4v3.2a2 2 0 0 1-2 2H3.8a2 2 0 0 1-2-2z" fill="currentColor" /></>,
+  more: <><circle cx="8" cy="8" r="6" /><circle cx="5.2" cy="8" r=".6" fill="currentColor" /><circle cx="8" cy="8" r=".6" fill="currentColor" /><circle cx="10.8" cy="8" r=".6" fill="currentColor" /></>,
+  printerFill: <><path d="M4.5 5.5V2.5h7v3" /><path fill="currentColor" stroke="none" d="M3 5.8h10a1.5 1.5 0 0 1 1.5 1.5v3.4A1.3 1.3 0 0 1 13.2 12H12V9.2H4V12H2.8a1.3 1.3 0 0 1-1.3-1.3V7.3A1.5 1.5 0 0 1 3 5.8z" /><path d="M4.5 9.5h7v4h-7z" /></>,
+};
+
+export function ChromeIcon({ name, size = 16 }) {
+  const shape = paths[name];
+  if (!shape) return null;
+  return <svg className="chrome-icon" viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor"
+    strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shape}</svg>;
+}
+
+/** Swift's icon rail: one click per list or place; arrow keys move between icons. */
+export function IconRail({ items, current, onSelect, onRefresh, onSettings, refreshDisabled = false }) {
+  const buttons = useRef([]);
+  function onKeyDown(event) {
+    const live = buttons.current.filter(Boolean);
+    const at = live.indexOf(document.activeElement);
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (!step || at < 0) return;
+    event.preventDefault();
+    live[(at + step + live.length) % live.length]?.focus();
+  }
+  return <nav className="chrome-rail" aria-label="Library" onKeyDown={onKeyDown}>
+    {items.map((item, index) => {
+      const selected = !item.action && item.key === current;
+      return <button key={item.key} type="button" ref={node => { buttons.current[index] = node; }}
+        className="chrome-rail-button" aria-current={selected ? 'true' : undefined} title={railHelp(item)}
+        aria-label={item.title + (item.count != null ? `, ${item.count}` : '')} onClick={() => onSelect(item.key)}>
+        <ChromeIcon name={item.icon} />
+      </button>;
+    })}
+    <span className="chrome-rail-spacer" />
+    {onRefresh && <button type="button" className="chrome-rail-button chrome-rail-small" title="Refresh Notes" aria-label="Refresh Notes"
+      disabled={refreshDisabled} onClick={onRefresh} ref={node => { buttons.current[items.length] = node; }}><ChromeIcon name="refresh" /></button>}
+    {onSettings && <button type="button" className="chrome-rail-button chrome-rail-small" title="Settings" aria-label="Settings"
+      onClick={onSettings} ref={node => { buttons.current[items.length + 1] = node; }}><ChromeIcon name="settings" /></button>}
+  </nav>;
+}
+
+/** Swift's list header: the list's icon and title, then New, Print and the Sort menu. */
+export function LibraryHeader({ icon = 'cards', title, newLabel = 'New Card', onNew, onPrint, printDisabled = false, sort = null }) {
+  return <div className="chrome-list-header">
+    <span className="chrome-list-icon"><ChromeIcon name={icon} /></span>
+    <h2 className="chrome-list-title" title={title}>{title}</h2>
+    {onNew && <button type="button" className="chrome-icon-button" title={newLabel} aria-label={newLabel} onClick={onNew}><ChromeIcon name="plus" /></button>}
+    {onPrint && <button type="button" className="chrome-icon-button" title="Print every card in this list" aria-label="Print every card in this list"
+      disabled={printDisabled} onClick={onPrint}><ChromeIcon name="printer" /></button>}
+    {sort}
+  </div>;
+}
+
+/** A small menu button (Swift's borderless Menu): items are { label, run, checked, disabled } or '-'. */
+export function ChromeMenu({ label, icon, items, compact = false, bare = false, iconSize = 12 }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  const entries = useRef([]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = event => { if (!root.current?.contains(event.target)) setOpen(false); };
+    document.addEventListener('pointerdown', outside, true);
+    requestAnimationFrame(() => entries.current.find(Boolean)?.focus());
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [open]);
+  function onKeyDown(event) {
+    if (!open) return;
+    const live = entries.current.filter(node => node && !node.disabled);
+    const at = live.indexOf(document.activeElement);
+    if (event.key === 'Escape') { event.preventDefault(); setOpen(false); root.current?.querySelector('.chrome-menu-button')?.focus(); }
+    else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      live[(at + (event.key === 'ArrowDown' ? 1 : -1) + live.length) % live.length]?.focus();
+    }
+  }
+  return <div className="chrome-menu" ref={root} onKeyDown={onKeyDown}>
+    <button type="button" className={`chrome-menu-button${bare ? ' bare' : ''}`} aria-haspopup="menu" aria-expanded={open} title={label}
+      aria-label={label} onClick={() => setOpen(value => !value)}>
+      {icon && <ChromeIcon name={icon} size={iconSize} />}{!compact && !bare && <span>{label}</span>}{!bare && <ChromeIcon name="chevron" size={10} />}
+    </button>
+    {open && <div className="chrome-menu-list" role="menu">
+      {items.map((item, index) => item === '-' ? <div key={index} className="chrome-menu-separator" role="separator" /> :
+        <button key={index} type="button" role="menuitem" disabled={item.disabled} ref={node => { entries.current[index] = node; }}
+          onClick={() => { setOpen(false); item.run(); }}>
+          <span className="chrome-menu-check">{item.checked ? <ChromeIcon name="check" size={12} /> : null}</span>{item.label}
+        </button>)}
+    </div>}
+  </div>;
+}
+
+const COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'];
+
+/** Swift's colour-label dot: dashed when none, filled with the label's colour otherwise. */
+export function ColorDot({ color = null, onChange }) {
+  return <ChromeMenuDot color={color} items={[
+    ...COLORS.map(name => ({ label: name[0].toUpperCase() + name.slice(1), checked: color === name, run: () => onChange(name) })),
+    '-', { label: 'No Colour', disabled: !color, run: () => onChange(null) },
+  ]} />;
+}
+
+function ChromeMenuDot({ color, items }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = event => { if (!root.current?.contains(event.target)) setOpen(false); };
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
+  }, [open]);
+  return <div className="chrome-menu" ref={root} onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+    <button type="button" className={`chrome-color-dot${color ? '' : ' none'}`} data-color={color ?? undefined}
+      aria-label={`Colour label: ${color ?? 'none'}`} title="Colour label" aria-haspopup="menu" aria-expanded={open}
+      onClick={() => setOpen(value => !value)} />
+    {open && <div className="chrome-menu-list" role="menu">
+      {items.map((item, index) => item === '-' ? <div key={index} className="chrome-menu-separator" role="separator" /> :
+        <button key={index} type="button" role="menuitem" disabled={item.disabled} onClick={() => { setOpen(false); item.run(); }}>
+          <span className="chrome-menu-swatch" data-color={COLORS.includes(item.label.toLowerCase()) ? item.label.toLowerCase() : undefined} />
+          {item.label}{item.checked ? ' ✓' : ''}
+        </button>)}
+    </div>}
+  </div>;
+}
+
+/** Swift's TagBox: type a tag (the tags already used are offered); Return sets it as the card's theme. */
+export function TagBox({ tags = [], cardTags = [], onTag }) {
+  const [text, setText] = useState('');
+  const listId = useRef(`chrome-tags-${Math.random().toString(36).slice(2)}`).current;
+  function commit() {
+    const tag = text.trim().replace(/^#/, '');
+    if (!tag) return;
+    onTag(tag);
+    setText('');
+  }
+  return <>
+    <input className="chrome-tag-box" type="text" value={text} list={listId} placeholder={cardTags.length ? 'Add tag' : '#tag'}
+      aria-label="Tag" onChange={event => setText(event.target.value)}
+      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commit(); } else if (event.key === 'Escape') setText(''); }} />
+    <datalist id={listId}>{tags.map(tag => <option key={tag} value={`#${tag}`} />)}</datalist>
+  </>;
+}
+
+/** Swift's card-type ribbon: Research, Zettel, Quick | Exposition, then the current card's controls. */
+export function CardTypeBar({ current, exposition = false, onType, onExposition, labels = true, children = null, trailing = null }) {
+  return <div className="chrome-ribbon">
+    <div className="chrome-types" role="group" aria-label="Card type">
+      {CARD_TYPES.map(type => {
+        const selected = !exposition && current === type.key;
+        return <button key={type.key} type="button" className="chrome-type" aria-pressed={selected}
+          title={exposition ? 'Back to your cards' : `${type.title}: ${type.summary}`} onClick={() => onType(type.key)}>
+          <ChromeIcon name={type.icon} size={12} />{labels && <span>{type.title}</span>}
+        </button>;
+      })}
+      <span className="chrome-types-divider" aria-hidden="true" />
+      <button type="button" className="chrome-type" aria-pressed={exposition} title="Exposition: write a manuscript from your cards" onClick={onExposition}>
+        <ChromeIcon name="exposition" size={12} />{labels && <span>Exposition</span>}
+      </button>
+    </div>
+    {children}
+    <span className="chrome-ribbon-spacer" />
+    {trailing}
+  </div>;
+}
+
+/**
+ * Swift's status bar: notes folder menu, status, word count, Autosaved / Draft. The words come from
+ * `text`, or from `getText()` re-read when `version` changes (so typing does not re-render the app).
+ * `liveStatus` keeps the app's existing #status live region (its exact text) for assistive tech and tests.
+ */
+export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null }) {
+  const [words, setWords] = useState(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setWords(wordCount(text ?? getText?.() ?? '')), words == null ? 0 : 300);
+    return () => clearTimeout(timer);
+  }, [text, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <footer className="chrome-status">
+    {locationItems.length ? <ChromeMenu label={location} icon="folder" items={locationItems} /> :
+      <span className="chrome-status-location"><ChromeIcon name="folder" size={11} />{location}</span>}
+    <span className="chrome-status-message" aria-hidden={liveStatus != null || undefined} role={liveStatus == null ? 'status' : undefined}>{status}</span>
+    {liveStatus != null && <span id="status" role="status" className="chrome-visually-hidden">{liveStatus}</span>}
+    <span className="chrome-status-words">{wordLabel(words)}</span>
+    <span className="chrome-status-divider" aria-hidden="true" />
+    <span className={`chrome-status-saved${saved ? '' : ' draft'}`}>
+      {saved ? <ChromeIcon name="check" size={10} /> : <span className="chrome-status-dot" />}{saved ? 'Autosaved' : 'Draft'}
+    </span>
+  </footer>;
+}
+
+/**
+ * Swift's title row: sidebar button, "Notebauer", back and forward; then Go to Card, the Preview
+ * layout menu, card actions and Print. 40 tall; `inset` leaves room for the window's own buttons
+ * (84 with an overlay title bar). The bar is a drag region for moving the window.
+ */
+export function TitleBar({ title = 'Notebauer', sidebars, onCycleSidebars, canBack = false, canForward = false, onBack, onForward,
+  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, inset = 84 }) {
+  const toggle = sidebarButton(sidebars ?? { library: true, list: true });
+  return <header className="chrome-titlebar" data-tauri-drag-region style={{ paddingLeft: inset }}>
+    {onCycleSidebars && <button type="button" className="chrome-title-button" title={`${toggle.help} (⌃⌘1)`} aria-label={toggle.help}
+      onClick={onCycleSidebars}><ChromeIcon name={toggle.icon} /></button>}
+    <h1 className="chrome-title" data-tauri-drag-region>{title}</h1>
+    <span className="chrome-history">
+      <button type="button" className="chrome-title-button" title="Back to the previous card (⌘[)" aria-label="Back" disabled={!canBack} onClick={onBack}>
+        <ChromeIcon name="back" /></button>
+      <button type="button" className="chrome-title-button" title="Forward to the next visited card (⌘])" aria-label="Forward" disabled={!canForward} onClick={onForward}>
+        <ChromeIcon name="forward" /></button>
+    </span>
+    <span className="chrome-title-spacer" data-tauri-drag-region />
+    {onSearch && <button type="button" className="chrome-title-button" title="Go to a card (⌘K)" aria-label="Go to a card" onClick={onSearch}>
+      <ChromeIcon name="search" /></button>}
+    {onArrangement && <ChromeMenu label="Layout: move the Preview" icon={ARRANGEMENT_ICONS[arrangement] ?? 'previewRight'} bare iconSize={16}
+      items={arrangements.map(([key, name]) => ({ label: name, checked: key === arrangement, run: () => onArrangement(key) }))} />}
+    {cardActions.length > 0 && <ChromeMenu label="Card actions" icon="more" bare iconSize={16} items={cardActions} />}
+    {onPrint && <button type="button" className="chrome-print" title="Print or save a PDF (⌘P)" disabled={printDisabled} onClick={onPrint}>
+      <ChromeIcon name="printerFill" size={15} /><span>Print</span></button>}
+  </header>;
+}

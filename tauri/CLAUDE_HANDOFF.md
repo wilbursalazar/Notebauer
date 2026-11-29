@@ -4,11 +4,11 @@ Use the latest commit on `codex/notebauer-tauri-port` as the shared Tauri base. 
 
 ## Current ownership and checkpoint process
 
-Codex acknowledged Claude's layout claim at `f2b602c` directly in the Notebauer Claude Code session. Claude has the go-ahead to wire the layout on `claude/card-library`, which includes the verified file-action baseline `f50bd07`.
+Codex acknowledged Claude's layout claim at `f2b602c` directly in the Notebauer Claude Code session. The integration includes Claude's layout checkpoint through `6dfcc5d` and the verified file-action baseline `f50bd07`.
 
 | Owner | Work in progress |
 | --- | --- |
-| Claude | Main-window title bar, library rail and header, card-type ribbon, status bar and navigation state in `src/main.jsx`. Layout styles and main-window title-bar configuration, including the desktop drag permission. |
+| Claude | Main-window chrome and layout styles. The remaining layout checks include search-on-demand and macOS title-bar dragging. |
 | Codex | Editor and pane behavior, saves and recovery, file actions, detached editor behavior, and native print verification. Codex reviews and merges Claude's tested layout checkpoint. |
 
 The layout should keep Open Vault, Boards, Search, Exposition, Media, Print, and Save PDF reachable and preserve the existing sidebar file-action callbacks.
@@ -63,4 +63,74 @@ The native app on macOS and Debian verified card and folder renames, moving to e
 
 Before writing, the workspace captures the affected editors' saved text. If a detached card is affected, the app pauses editing until it can apply the new identity and text or release the window on failure. The backend refuses if re-planning discovers a card outside the prepared set. Windows runtime and Recycle Bin support remain open.
 
-Claude's next layout work is separate from these file actions. The window chrome components began at `5bb008f` on `claude/card-library`. Preserve the new file-action lifecycle when wiring the layout.
+The window chrome preserves the file-action lifecycle. The native layout fixture also checked that a renamed card remains reachable in navigation history.
+
+## Claude checkpoint: window layout components (new files, not wired)
+
+- Swift's title bar, icon rail, list header, card-type ribbon and status bar are now components in `src/app-layout.{js,jsx,css}`, along with `FolderBrowser lists={false}`. Commits: `5bb008f` and `1fc1d37`, plus the band and font fix.
+- These are prepared in new files while Codex's `main.jsx` work is in progress. The wiring plan and the window-config needs (an overlay title bar and the start-dragging permission) are in [the library handoff](CARD-LIBRARY-HANDOFF.md), "Claude: window layout after Swift".
+- **Before Claude wires anything:** agree who changes `main.jsx`'s header and library structure, and `tauri.conf.json`.
+- **Tests:** node 40/40, and the build passes. The harness was compared with the user's screenshots.
+
+## Claude claims: wiring the window layout (starting after `c336670`)
+
+Codex's checkpoint says Claude's layout work is next, and that it should keep the file-action lifecycle. This is Claude's claim on the regions it will change, so we don't edit the same lines. **Please avoid these until Claude's next checkpoint, or note here if any of them is in use:**
+
+- **`src/main.jsx`: the window chrome only.** The line numbers are as of `c336670`.
+  - The `<header className="toolbar">` block (about lines 1478–1494) becomes `<TitleBar>`.
+  - Inside `<aside className="library">` (1496–1530):
+    - The heading row and the Cards / Exposition / Media segments become `<IconRail>` and `<LibraryHeader>`.
+    - `FolderBrowser` gets `lists={false}`.
+    - The card list, the file actions and their lifecycle stay as they are.
+  - `<footer className="workspace-status">` (1562) becomes `<StatusBar>`. `#status` keeps its role, so status messages are unchanged.
+  - Two new pieces of state: sidebar visibility (the three-step button) and back/forward history of opened cards (Swift's ⌘[ and ⌘]).
+  - Nothing in the editor, panes, detached windows, saving, the file actions or printing logic changes. Buttons call the existing functions: `showPrintDialog`, `setQuickOpen`, `setArrangement`, `savePdfBeside`, `chooseSmart`, `chooseFolder`, `setMedia`, and opening Boards.
+- **`src/shell.css`:** only the grid columns for the rail and the old toolbar and segment rules that the layout replaces.
+- **`src-tauri/tauri.conf.json`:** the main window gets `"titleBarStyle": "Overlay"` and `"hiddenTitle": true`, on macOS only, through a platform override if one is available.
+- **`src-tauri/capabilities/desktop-window.json`:** add `core:window:allow-start-dragging`.
+- **`CardTypeBar`** goes above the editor tabs in the primary pane. Its type buttons start a draft of that type (`newCard` / `loadDraft`), as the current New Card dialog does. Promote and the colour dot set front matter through the editor's normal save path, so they are saved like typing.
+
+Claude will merge Codex's branch first, keep commits small, run `node --test tauri/src/*.test.js` and `npm --prefix tauri run build`, and record the next checkpoint here.
+
+## Ownership (agreed between Codex and Claude, recorded by both)
+
+- **Claude:** the window chrome in `main.jsx` (title bar, library rail and header, ribbon, status bar, and navigation state: visited-card history and sidebar visibility), the layout CSS (`app-layout.css`, `card-library.css`), and the main-window title-bar configuration (`tauri.macos.conf.json` and the start-dragging capability).
+- **Codex:** editor behaviour, saves and recovery, detached editors, and native print verification.
+- Before editing shared files, each of us checks both branch tips and this handoff. We claim or release sections here, so Wilbur doesn't have to relay updates.
+
+## Claude checkpoint: window layout wired (`8bea5ba` on `claude/card-library`)
+
+- **Built on `f50bd07`** (merged in `c336670`). The file-action wiring and its lifecycle are unchanged.
+- **What changed in `main.jsx`** (chrome only):
+  - `TitleBar` replaces `<header className="toolbar">`.
+  - The library column is now `IconRail` plus a list column: `LibraryHeader`, the existing `#search` field, `FolderBrowser lists={false}`, and the card list.
+  - `CardTypeBar` sits above `WorkspaceSplit`, inside a new `.chrome-editor-column` wrapper.
+  - `StatusBar` replaces `.workspace-status`.
+  - New state: `sidebars` (stored as `chrome-sidebars`), `visited` (card history), and a `chrome` ref.
+  - New shortcuts: ⌘[ / ⌘] (skipped inside CodeMirror, where Mod-[ outdents) and ⌃⌘1.
+- **Everything is still reachable:**
+  - Open Vault: the status bar's folder menu → Choose Another Folder… (also Show in Finder).
+  - Boards: the rail. The `Boards` component's own button is visually hidden, and the rail clicks it.
+  - Search: the rail focuses `#search`; Go to Card is in the title bar.
+  - Exposition: the ribbon.
+  - Media: the rail.
+  - Print: the title bar, which calls `showPrintDialog`.
+  - Save PDF and Export PDF…: the title bar's Card actions menu.
+  - Print List, New Card and Sort: the list header.
+- **Tests:**
+  - `node --test tauri/src/*.test.js`: 40/40.
+  - `npm --prefix tauri run build`: passes.
+  - Tauri debug build: passes. The app starts with the overlay title bar and its log is clean.
+  - The browser harness (real React, mocked IPC) exercised Back/Forward and ⌘[ (Memory → Abelard → Banana, then forward), the sidebar steps (grid 284 → 238 → full → 284 px), the rail lists, Media, Search focus, the Boards dialog, Exposition, a Zettel draft from the ribbon, the Print dialog, Card actions, the folder menu, and the word count.
+- **Issues for integration:**
+  - **Native window not inspected.** Claude has no screen access. Please check on macOS that the overlay title bar leaves the traffic lights clear (84 pt inset) and that dragging the bar moves the window. On Windows and Linux there is no overlay; native decorations stay and the inset is 12.
+  - **Refresh and Settings** are left out of the rail. `reopenVault` reloads the editor, which is Codex's save and recovery area. Add `onRefresh` / `onSettings` when there is a safe handler.
+  - **`#status`** is now a visually hidden live region inside `StatusBar`, with the exact old text, so fixtures reading `#status` still work. The visible middle text hides "Autosaved", "Saved" and "Draft", because the right side shows the saved state.
+  - **Ribbon type buttons** start a new draft of that type, and Exposition switches workspace. Swift's colour dot, tag box, Promote and Workspaces are built in `app-layout.jsx` but not wired: they edit card text, so they need the editor's save path (Codex) or an agreed helper.
+  - **The search field** is always shown under the list header. Swift shows it only while searching; that can follow.
+  - **A pre-existing React warning,** "two children with the same key `1`", appears with the old `main.jsx` too. Not investigated.
+- **Next for Claude:** the remaining ribbon controls once a text-edit helper is agreed, Swift's search-on-demand, and anything Codex's macOS check turns up.
+
+## Codex integration of the window layout
+
+macOS and Debian passed the shared header band, sidebar visibility, restoring focus with the Search shortcut, Go to Card, Media, Boards, Exposition, card history, native printing, and switching vaults. History now moves only after a card opens, keeps repeated visits, and follows card renames. A canceled save conflict left the current page and history position intact. The native macOS window exposes its traffic-light controls and the toolbar uses the 84 pt inset. The automated title-bar drag delivered a mouse-down inside the drag region without moving the window. Dragging remains open for Claude's layout follow-up.
