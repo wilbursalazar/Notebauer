@@ -7,6 +7,8 @@ use std::sync::{Arc, RwLock};
 mod drafts;
 mod folders;
 mod preview;
+mod relink;
+pub use relink::{link_mapping, rewrite_links};
 mod links;
 mod save_as;
 mod search;
