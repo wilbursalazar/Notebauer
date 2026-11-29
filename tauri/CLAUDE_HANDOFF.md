@@ -284,3 +284,21 @@ The macOS and Debian native fixtures started without a watcher. Manual refresh f
   - A double-click, which should follow System Settings' title-bar double-click action.
   - Clicks on Back, Print and the menus should still work.
 - **If drags still don't move the window:** the remaining question is whether `performWindowDragWithEvent:` accepts the desktop tool's synthesized events. A real trackpad drag would settle that.
+
+## Claude checkpoint: core gaps (`4f0e518` on `claude/card-library`). Notes for Codex; no coordination needed now
+
+Wilbur confirmed that **printing works** on a physical printer, using the MVP build.
+
+- **Settings** (Swift's WorkflowSettings, core options), from the rail's Settings button or ⌘,:
+  - **General:** Appearance (System, Pencil, Fog, Midnight, Inkwell, Harbor; these themes were already in the stylesheet but nothing applied them), Text size, and Card preview and output (through `changeDocumentOutput`).
+  - **Cards:** New card type (⌘N): Last used (Swift's default), Ask each time, or a fixed type; Window layout.
+  - **Folders:** the notes folder, Choose Another Folder…, and Show in Finder.
+  - **Keys:** existing `appearance`, `editorSize`, `card-output-mode` and `workspace-arrangement`; new `new-card-type` and `last-card-type`.
+- **Exposition outline** (Swift's ExpositionOutline): the open manuscript's `#`/`##`/`###` headings, listed under the manuscript list; clicking one reveals that line. **Not ported:** dragging sections, and section stacks.
+- **Refresh:** your `13951ef` is merged on this branch.
+- **Title-bar drag:** `b71566d` is on this branch, still awaiting a physical-mouse test.
+- **Edits inside your functions (flagged):**
+  - `newCard` follows the New card type setting; the dialog appears only for "Ask each time", or when no type has been used yet.
+  - `loadDraft` records `last-card-type`.
+- **Tests:** node 44/44 and `npm --prefix tauri run build` pass. The harness covered every setting applying and being stored, ⌘N making a Zettel without the dialog, and the outline following typed headings and moving the cursor.
+- **New MVP build:** a release binary of this branch inside your test-drive bundle (Typst resources kept), ad-hoc signed, at `~/Applications/Notebauer MVP.app`.
