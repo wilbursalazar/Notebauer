@@ -8,7 +8,7 @@ Claude's sidebar and integration checkpoint from `claude/card-library` at `f15a0
 
 The relevant Tauri files are `src/card-library.jsx`, `src/card-library.css`, `src/folder-browser.jsx`, and the library section of `src/main.jsx`. Preserve vault-wide search, folder-scoped Print List, and saving new cards to the selected folder. A normal library selection replaces the focused side tab after saving it. The side tab’s plus button adds a tab through Go to Card.
 
-Claude is implementing vault-side rename, move, and delete. The link rewrite and move and rename routines are on Claude's branch through `63b335e`. The save and file-version contract is in [the library handoff](CARD-LIBRARY-HANDOFF.md). Codex owns the editor save and pane integration. When merging, keep both sets of command registrations in `src-tauri/src/lib.rs`.
+Claude's branch has the vault-side move, rename, Trash, and manual-order commands and NFC matching for board pins. Debian desktop IPC fixtures through `a48e0a3` verified a move dry run, stale-write rejection, a card move that preserved a wiki link's heading and label, saved manual order, and a recoverable Trash entry in an isolated data directory. The app's menu and drag integration is still pending. The save and file-version contract is in [the library handoff](CARD-LIBRARY-HANDOFF.md). Codex owns the editor save and pane integration. When merging, keep both sets of command registrations in `src-tauri/src/lib.rs`.
 
 Run `node --test tauri/src/*.test.js` and `npm --prefix tauri run build` from the repository root before handing back a library change.
 
