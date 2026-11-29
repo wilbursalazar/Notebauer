@@ -26,7 +26,7 @@ import { CardList, LibraryWidthHandle, REVEAL_LABEL, SortMenu, useBoardStacks, u
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 // Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CardTypeBar, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
-import { nextSidebars, railItems } from './app-layout.js';
+import { LEAVE_SEARCH, nextSidebars, railItems, searchView } from './app-layout.js';
 import { relocateWithDrafts } from './library-file-ops.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -1392,6 +1392,12 @@ function Notebauer() {
         return next;
       });
     },
+    // Leaving card search (Media, Exposition): end it and clear the query, so it can't carry over.
+    leaveSearch() {
+      setSearching(LEAVE_SEARCH.searching);
+      setQuery(LEAVE_SEARCH.query);
+      setSearchResults(null);
+    },
     search() {
       setMedia(false);
       setWriting(false);
@@ -1426,6 +1432,7 @@ function Notebauer() {
     return writing ? filtered : sortCards(filtered, librarySort);
   }, [shownSmart, vault?.cards, libraryLists, writing, filtered, librarySort]);
   const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null;
+  const search = searchView({ media, writing, searching, query });
   // Layout: the ribbon follows the focused card (primary or beside), as Swift's ribbonEditor does.
   const ribbonEntry = outputEntry && !documentOnly && !outputEntry.external ? outputEntry : null;
   const ribbonKey = ribbonEntry ? ribbonEntry.id ?? `draft:${ribbonEntry.draftKey}` : null;
@@ -1608,7 +1615,7 @@ function Notebauer() {
           onSelect={key => {
             if (!vault || busy) return;
             if (key === 'all') chooseFolder(null);
-            else if (key === 'media') { setSearching(false); setMedia(true); }
+            else if (key === 'media') { chrome.current.leaveSearch(); setMedia(true); }
             else if (key === 'search') chrome.current.search();
             else if (key === 'boards') boardsHost.current?.querySelector('button')?.click();
             else chooseSmart(key);
@@ -1617,15 +1624,15 @@ function Notebauer() {
         {sidebars.list && <div className="chrome-list-column">
         <LibraryWidthHandle />
         <LibraryHeader
-          icon={media ? 'media' : searching || searchQuery ? 'search' : writing ? 'exposition' : shownFolder ? 'folder' : smartInfo?.icon === 'clock' || smartInfo?.icon === 'star' || smartInfo?.icon === 'printer' ? smartInfo.icon : 'cards'}
-          title={media ? 'Media' : searching || searchQuery ? 'Search' : writing ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery ? 'Search' : vault ? 'All Cards' : 'Card Library')}
+          icon={media ? 'media' : search.cardSearch ? 'search' : writing ? 'exposition' : shownFolder ? 'folder' : smartInfo?.icon === 'clock' || smartInfo?.icon === 'star' || smartInfo?.icon === 'printer' ? smartInfo.icon : 'cards'}
+          title={media ? 'Media' : search.cardSearch ? 'Search' : writing ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'All Cards' : 'Card Library')}
           newLabel={writing ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard() : null}
           onPrint={printSupported && !writing && !media ? () => printBatch(listed) : null} printDisabled={busy || !listed.length}
           sort={!writing && !media ? <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
             setLibrarySort(value);
             localStorage.setItem('library-sort', value);
           }} /> : null} />
-        {(media || searching || query) && <div className="chrome-search-row">
+        {search.field && <div className="chrome-search-row">
           <input id="search" className="chrome-search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); setSearching(false); event.currentTarget.blur(); } }} />
@@ -1634,12 +1641,12 @@ function Notebauer() {
         </div>}
         {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards}
           storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
-          selected={shownFolder} choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || searching || Boolean(searchQuery)} />}
+          selected={shownFolder} choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
           <div className="library-results">
-            <CardList entries={searching && !searchQuery && !media ? [] : listed} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
-              emptyMessage={vault && (searching || searchQuery) && !media ? (searchQuery ? 'No matching cards.' : 'Type to search every card.')
+            <CardList entries={search.waiting ? [] : listed} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
+              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching cards.' : 'Type to search every card.')
                 : vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
               scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
               favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} fileActions={libraryActions} folders={folders}
@@ -1652,7 +1659,7 @@ function Notebauer() {
       <div className="chrome-editor-column">
       {!readerExpanded && <CardTypeBar current={ribbonType} exposition={writing && !media}
         onType={kind => { if (vault && !busy) void beginDraft(kind); }}
-        onExposition={() => { if (vault && !busy) { setSearching(false); setMedia(false); setWriting(true); } }}>
+        onExposition={() => { if (vault && !busy) { chrome.current.leaveSearch(); setMedia(false); setWriting(true); } }}>
         {/* Swift's modeSpecificControls: the colour dot for any card; Quick cards add the tag box (Promote stays with Codex). */}
         {ribbonEntry && <ColorDot color={ribbonColorShown} onChange={async value => {
           if (await actions.current.changeCardMetadata('color', value)) {

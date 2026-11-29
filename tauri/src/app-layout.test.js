@@ -33,3 +33,20 @@ test('the sidebar button cycles like Swift and says what it will do', async () =
   assert.equal(sidebarButton(state).help, 'Show the Library and the card list');
   assert.deepEqual(nextSidebars(state), { library: true, list: true });
 });
+
+test('search on demand: a leftover query never makes Media or Exposition a card search', async () => {
+  const { searchView, LEAVE_SEARCH } = await import('./app-layout.js');
+  assert.deepEqual(searchView({ searching: true }), { cardSearch: true, field: true, waiting: true, typed: false });
+  assert.equal(searchView({ query: 'luhmann' }).cardSearch, true);
+  assert.equal(searchView({ query: '   ' }).cardSearch, false);
+  assert.deepEqual(searchView({}), { cardSearch: false, field: false, waiting: false, typed: false });
+  // Regression (Codex, Nov 29): Media and Exposition kept a typed query and still read as search.
+  const leftover = { searching: false, query: 'luhmann' };
+  assert.equal(searchView({ ...leftover, media: true }).cardSearch, false);
+  assert.equal(searchView({ ...leftover, media: true }).field, true, 'Media keeps its Find a PDF field');
+  assert.equal(searchView({ ...leftover, writing: true }).cardSearch, false);
+  // And leaving card search clears the query, so nothing carries into Media's PDF filter.
+  const left = { ...{ searching: true, query: 'luhmann' }, ...LEAVE_SEARCH, media: true };
+  assert.equal(left.query, '');
+  assert.equal(searchView(left).typed, false);
+});
