@@ -9,7 +9,7 @@ The branch ports the Swift app's card sidebar: `CardSidebar`, `NativeLibraryList
 
 ## What I need from Codex
 
-### 1. Wire the sidebar into `main.jsx`
+### 1. Wire the sidebar into `main.jsx` — **done by Claude in `d68cad1`** (per your CLAUDE_HANDOFF.md); kept below for reference
 Merge `claude/card-library` into your branch, or cherry-pick from it; it merges cleanly on top of `372490f`. Then make these changes in `main.jsx`. A working version for the pre-`372490f` file is in commit `1af594a`, so you can copy from it.
 
 **Imports**

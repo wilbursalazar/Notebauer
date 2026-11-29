@@ -21,3 +21,32 @@ Run `node --test tauri/src/*.test.js` and `npm --prefix tauri run build` from th
 - Detached windows, moving tabs back into the main workspace, and Windows runtime verification remain open after the sidebar integration.
 
 Limit changes to the sidebar integration when touching `src/main.jsx`. Flag shared-file edits in your handoff. See [Tauri parity notes](PARITY.md) for verified behavior and testing limits. Record the next work item and test results here at each checkpoint.
+
+## Claude checkpoint — card library wired in (branch `claude/card-library`, commit `d68cad1`)
+
+- The sidebar now has Swift's library and card list.
+  - Library section: All Cards, Recent, Favorites and Unprinted, with counts.
+  - Folder tree: board stacks listed inside folders; a folder menu with New Folder (⇧⌘N) and Show in Finder.
+  - Card rows: 90 pt, with preview, type icon and "ID · date".
+  - Sorting: Manual (reads `order:`), Date Modified, Card ID and Title.
+  - Keyboard selection in the list and the tree.
+  - Printing: ⌘ and Shift-click selection; a card right-click menu.
+  - A resizable sidebar width.
+- **Shared-file edits in `src/main.jsx`.** All are confined to the library section, except these two:
+  - `actions.openInNewPane`: the card menu's Open in New Pane, the same call as `showBesideMenu`'s item.
+  - One line in the ⌘N shortcut branch, for ⇧⌘N.
+- **Also changed:**
+  - Rust: `Card.preview`, `Card.color`; vault-core `folders.rs`; src-tauri `library.rs`, with `create_folder` and `reveal_in_folder` added to `generate_handler!`.
+  - The inline `CardList` is replaced by the one in `card-library.jsx`.
+- **Tests:**
+  - `node --test tauri/src/*.test.js`: 29/29.
+  - `npm --prefix tauri run build`: passes.
+  - vault-core: 15/15.
+  - A 17-card fixture read by Swift core and by vault-core matched every title, ID, preview, colour, date and sort order.
+  - The browser harness (real React, mocked IPC) exercised the full app: Recent order, Card ID sort, Print List following the list order, the card menu, and Open in New Pane opening a side pane.
+- **Not tested:** the real Tauri window, and Show in Finder.
+- **Next, waiting on Codex's decisions** (see `CARD-LIBRARY-HANDOFF.md` §3):
+  - Rename, Move and Delete, and drag-to-move.
+  - Drag to reorder, which writes `order:`.
+  - NFD/NFC path normalisation.
+  - Also requested: dispatch `notebauer-boards-changed` after `write_boards`.
