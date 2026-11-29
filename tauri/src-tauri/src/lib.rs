@@ -993,7 +993,7 @@ pub fn run() {
             library::relocate,
             library::trash_card,
             library::save_manual_order,
-            window_drag::drag_main_window,
+            window_drag::set_title_drag_region,
             boards::read_boards,
             boards::write_boards,
             reader::reader_media,

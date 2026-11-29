@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ARRANGEMENT_ICONS, CARD_TYPES, isTitleDragTarget, railHelp, sidebarButton, wordCount, wordLabel } from './app-layout.js';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ARRANGEMENT_ICONS, CARD_TYPES, railHelp, sidebarButton, titleDragRegion, wordCount, wordLabel } from './app-layout.js';
 import './app-layout.css';
 
 // Swift's window chrome for the Tauri port: the icon rail (CardSidebar.iconRail), the list header
@@ -228,17 +228,35 @@ export function StatusBar({ location, locationItems = [], status = '', text = nu
  * (84 with an overlay title bar). The bar is a drag region for moving the window.
  */
 export function TitleBar({ title = 'Notebauer', sidebars, onCycleSidebars, canBack = false, canForward = false, onBack, onForward,
-  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, inset = 84, onDragStart = null }) {
+  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, inset = 84, onDragRegion = null }) {
   const toggle = sidebarButton(sidebars ?? { library: true, list: true });
   // "deep": a press anywhere on the bar that isn't a button or menu moves the window (Tauri's drag.js);
   // the bare attribute only counted presses on the bar element itself, not on its title or gaps.
-  // onDragStart (macOS): a single left press on the bar asks the native side to drag the window,
-  // because Tauri's start_dragging arrives too late there (see window_drag_macos.m). Double-clicks
-  // are left to Tauri's drag.js, which zooms.
-  return <header className="chrome-titlebar" data-tauri-drag-region="deep" style={{ paddingLeft: inset }}
-    onMouseDown={onDragStart ? event => {
-      if (event.button === 0 && event.detail === 1 && isTitleDragTarget(event.nativeEvent.composedPath())) onDragStart();
-    } : undefined}>
+  // onDragRegion (macOS): report where the bar and its controls are, whenever that changes, so the
+  // native event monitor can drag the window from the rest of the bar (window_drag_macos.m).
+  const bar = useRef(null);
+  const sent = useRef('');
+  const [layoutTick, setLayoutTick] = useState(0);
+  useEffect(() => {
+    if (!onDragRegion || !bar.current) return undefined;
+    const observer = new ResizeObserver(() => setLayoutTick(tick => tick + 1));
+    observer.observe(bar.current);
+    const resized = () => setLayoutTick(tick => tick + 1);
+    window.addEventListener('resize', resized);
+    return () => { observer.disconnect(); window.removeEventListener('resize', resized); };
+  }, [onDragRegion]);
+  useLayoutEffect(() => {
+    if (!onDragRegion || !bar.current) return;
+    const controls = [...bar.current.querySelectorAll('button, a, input, select, textarea, [role="menu"], [role="menuitem"]')]
+      .map(node => node.getBoundingClientRect());
+    const region = titleDragRegion(bar.current.getBoundingClientRect(), inset, controls);
+    const key = JSON.stringify(region);
+    if (key !== sent.current) {
+      sent.current = key;
+      onDragRegion(region);
+    }
+  });
+  return <header ref={bar} className="chrome-titlebar" data-tauri-drag-region="deep" style={{ paddingLeft: inset }} data-layout={layoutTick}>
     {onCycleSidebars && <button type="button" className="chrome-title-button" title={`${toggle.help} (⌃⌘1)`} aria-label={toggle.help}
       onClick={onCycleSidebars}><ChromeIcon name={toggle.icon} /></button>}
     <h1 className="chrome-title">{title}</h1>

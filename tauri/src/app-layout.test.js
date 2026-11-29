@@ -51,17 +51,18 @@ test('search on demand: a leftover query never makes Media or Exposition a card 
   assert.equal(searchView(left).typed, false);
 });
 
-test('title-bar dragging starts only from the bar, never from its controls', async () => {
-  const { isTitleDragTarget } = await import('./app-layout.js');
-  const node = (tagName, attrs = {}) => ({ tagName, getAttribute: name => attrs[name] ?? null, hasAttribute: name => name in attrs });
-  const bar = node('HEADER', { 'data-tauri-drag-region': 'deep' });
-  const title = node('H1'), gap = node('SPAN'), button = node('BUTTON'), svg = { ...node('svg'), namespaceURI: 'http://www.w3.org/2000/svg' };
-  const menu = node('DIV', { role: 'menu' }), item = node('BUTTON', { role: 'menuitem' });
-  assert.equal(isTitleDragTarget([bar]), true);
-  assert.equal(isTitleDragTarget([title, bar]), true);
-  assert.equal(isTitleDragTarget([gap, bar]), true);
-  assert.equal(isTitleDragTarget([svg, button, bar]), false);
-  assert.equal(isTitleDragTarget([item, menu, bar]), false);
-  assert.equal(isTitleDragTarget([node('INPUT'), bar]), false);
-  assert.equal(isTitleDragTarget([node('DIV')]), false, 'outside the bar');
+test('the macOS drag region is the bar right of the window buttons, minus its controls', async () => {
+  const { titleDragRegion, inTitleDragRegion } = await import('./app-layout.js');
+  const rect = (left, top, right, bottom) => ({ left, top, right, bottom });
+  const bar = rect(0, 0, 1200, 40);
+  const back = rect(200, 8, 224, 32), print = rect(1100, 6, 1184, 34), menuBelow = rect(900, 44, 1100, 200), hidden = rect(0, 0, 0, 0);
+  const region = titleDragRegion(bar, 84, [back, print, menuBelow, hidden]);
+  assert.deepEqual(region.bar, { x: 84, y: 0, width: 1116, height: 40 });
+  assert.equal(region.controls.length, 2, 'only visible controls inside the bar');
+  assert.equal(inTitleDragRegion(region, 150, 20), true, 'title area');
+  assert.equal(inTitleDragRegion(region, 600, 20), true, 'spacer');
+  assert.equal(inTitleDragRegion(region, 40, 20), false, 'traffic lights stay native');
+  assert.equal(inTitleDragRegion(region, 210, 20), false, 'Back button');
+  assert.equal(inTitleDragRegion(region, 1150, 20), false, 'Print button');
+  assert.equal(inTitleDragRegion(region, 600, 60), false, 'below the bar');
 });

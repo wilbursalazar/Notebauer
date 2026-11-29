@@ -1,29 +1,38 @@
-// Main-window title-bar dragging on macOS (the overlay title bar has no native drag area under
-// the webview). See window_drag_macos.m for why Tauri's start_dragging does nothing there.
+// Main-window title-bar dragging on macOS: the page reports where its title bar and controls are,
+// and a native event monitor drags the window from the rest of the bar (window_drag_macos.m).
+// Other platforms use Tauri's data-tauri-drag-region, so this does nothing there.
 
-/// Starts dragging the calling window while the left mouse button is held. True when a drag
-/// started; false when the button was already released (a click, not a drag). Elsewhere, Tauri's
-/// own start_dragging works and this does nothing.
+use serde::Deserialize;
+
+#[derive(Deserialize, Clone, Copy)]
+pub struct Rect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+/// `bar` and `controls` are in web view points from the top-left of the window's content.
 #[tauri::command]
-pub async fn drag_main_window(window: tauri::Window) -> Result<bool, String> {
+pub async fn set_title_drag_region(window: tauri::Window, bar: Rect, controls: Vec<Rect>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         extern "C" {
-            fn notebauer_drag_window(handle: *mut std::ffi::c_void) -> bool;
+            fn notebauer_set_title_drag_region(handle: *mut std::ffi::c_void, rects: *const f64, count: usize);
         }
-        let (send, receive) = tokio::sync::oneshot::channel();
+        let rects: Vec<f64> = std::iter::once(bar).chain(controls).flat_map(|rect| [rect.x, rect.y, rect.width, rect.height]).collect();
         let target = window.clone();
-        window
+        return window
             .run_on_main_thread(move || {
-                let started = target.ns_window().map(|handle| unsafe { notebauer_drag_window(handle) }).unwrap_or(false);
-                let _ = send.send(started);
+                if let Ok(handle) = target.ns_window() {
+                    unsafe { notebauer_set_title_drag_region(handle, rects.as_ptr(), rects.len() / 4) };
+                }
             })
-            .map_err(|error| error.to_string())?;
-        return receive.await.map_err(|error| error.to_string());
+            .map_err(|error| error.to_string());
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = window;
-        Ok(false)
+        let _ = (window, bar, controls);
+        Ok(())
     }
 }

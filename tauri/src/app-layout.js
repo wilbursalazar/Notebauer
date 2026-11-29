@@ -74,27 +74,26 @@ export function searchView({ media = false, writing = false, searching = false, 
 /** Leaving card search (for Media, Exposition, a folder or a list) ends it and clears the query. */
 export const LEAVE_SEARCH = Object.freeze({ searching: false, query: '' });
 
-// ---- Title-bar dragging (Tauri's drag.js rule, for the macOS native drag command) ----
+// ---- Title-bar drag region (macOS native event monitor; see window_drag_macos.m) ----
 
-const CLICKABLE_TAGS = new Set(['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'LABEL', 'SUMMARY']);
-const INTERACTIVE_ROLES = new Set(['button', 'link', 'menuitem', 'tab', 'checkbox', 'radio', 'switch', 'option']);
-const clickable = node => CLICKABLE_TAGS.has(node.tagName)
-  || (node.hasAttribute?.('contenteditable') && node.getAttribute('contenteditable') !== 'false')
-  || (node.hasAttribute?.('tabindex') && node.getAttribute('tabindex') !== '-1')
-  || INTERACTIVE_ROLES.has(node.getAttribute?.('role'));
+const round = value => Math.round(value * 100) / 100;
+const box = rect => ({ x: round(rect.left), y: round(rect.top), width: round(rect.right - rect.left), height: round(rect.bottom - rect.top) });
 
 /**
- * Whether a press on `path` (the target, then its ancestors) should drag the window: the first
- * element marked data-tauri-drag-region="deep" is reached before any button, link, field or menu.
- * Non-HTML nodes (SVG icons) are skipped, as in Tauri's drag.js.
+ * The region the native side drags from: the bar right of `inset` (the window's own buttons sit
+ * in the inset), minus every control. Rects are DOMRect-like, in page coordinates.
  */
-export function isTitleDragTarget(path) {
-  for (const node of path) {
-    if (!node || typeof node.getAttribute !== 'function' || !node.tagName || node.namespaceURI === 'http://www.w3.org/2000/svg') continue;
-    const region = node.getAttribute('data-tauri-drag-region');
-    if (clickable(node) && region === null) return false;
-    if (region === null) continue;
-    return region === 'deep' || ((region === '' || region === 'true') && node === path[0]);
-  }
-  return false;
+export function titleDragRegion(bar, inset, controls = []) {
+  const left = Math.min(bar.right, bar.left + inset);
+  return {
+    bar: box({ left, top: bar.top, right: bar.right, bottom: bar.bottom }),
+    controls: controls.filter(rect => rect.right > left && rect.left < bar.right && rect.bottom > bar.top && rect.top < bar.bottom
+      && rect.right > rect.left && rect.bottom > rect.top).map(box),
+  };
+}
+
+/** The native hit test, mirrored for tests: inside the bar and outside every control. */
+export function inTitleDragRegion(region, x, y) {
+  const inside = rect => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+  return inside(region.bar) && !region.controls.some(inside);
 }

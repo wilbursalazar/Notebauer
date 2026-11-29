@@ -1603,7 +1603,7 @@ function Notebauer() {
       ]}
       onPrint={printSupported ? showPrintDialog : null} printDisabled={!vault || busy}
       inset={/Mac/i.test(navigator.platform) ? 84 : 12}
-      onDragStart={/Mac/i.test(navigator.platform) ? () => { void invoke('drag_main_window').catch(() => {}); } : null} />
+      onDragRegion={/Mac/i.test(navigator.platform) ? region => { void invoke('set_title_drag_region', region).catch(() => {}); } : null} />
     <span className="chrome-boards-host" ref={boardsHost}>
       <Boards key={vault?.session ?? 0} vaultKey={vault && recovery.current.key}
         cards={vault?.cards ?? []} boardChanges={boardChanges} busy={busy}
