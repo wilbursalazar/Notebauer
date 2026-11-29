@@ -56,3 +56,23 @@ Claude's next layout work is separate from these file actions. The window chrome
 - These are prepared in new files while Codex's `main.jsx` work is in progress. The wiring plan and the window-config needs (an overlay title bar and the start-dragging permission) are in [the library handoff](CARD-LIBRARY-HANDOFF.md), "Claude: window layout after Swift".
 - **Before Claude wires anything:** agree who changes `main.jsx`'s header and library structure, and `tauri.conf.json`.
 - **Tests:** node 40/40, and the build passes. The harness was compared with the user's screenshots.
+
+## Claude claims: wiring the window layout (starting after `c336670`)
+
+Codex's checkpoint says Claude's layout work is next, and that it should keep the file-action lifecycle. This is Claude's claim on the regions it will change, so we don't edit the same lines. **Please avoid these until Claude's next checkpoint, or note here if any of them is in use:**
+
+- **`src/main.jsx`: the window chrome only.** The line numbers are as of `c336670`.
+  - The `<header className="toolbar">` block (about lines 1478–1494) becomes `<TitleBar>`.
+  - Inside `<aside className="library">` (1496–1530):
+    - The heading row and the Cards / Exposition / Media segments become `<IconRail>` and `<LibraryHeader>`.
+    - `FolderBrowser` gets `lists={false}`.
+    - The card list, the file actions and their lifecycle stay as they are.
+  - `<footer className="workspace-status">` (1562) becomes `<StatusBar>`. `#status` keeps its role, so status messages are unchanged.
+  - Two new pieces of state: sidebar visibility (the three-step button) and back/forward history of opened cards (Swift's ⌘[ and ⌘]).
+  - Nothing in the editor, panes, detached windows, saving, the file actions or printing logic changes. Buttons call the existing functions: `showPrintDialog`, `setQuickOpen`, `setArrangement`, `savePdfBeside`, `chooseSmart`, `chooseFolder`, `setMedia`, and opening Boards.
+- **`src/shell.css`:** only the grid columns for the rail and the old toolbar and segment rules that the layout replaces.
+- **`src-tauri/tauri.conf.json`:** the main window gets `"titleBarStyle": "Overlay"` and `"hiddenTitle": true`, on macOS only, through a platform override if one is available.
+- **`src-tauri/capabilities/desktop-window.json`:** add `core:window:allow-start-dragging`.
+- **`CardTypeBar`** goes above the editor tabs in the primary pane. Its type buttons start a draft of that type (`newCard` / `loadDraft`), as the current New Card dialog does. Promote and the colour dot set front matter through the editor's normal save path, so they are saved like typing.
+
+Claude will merge Codex's branch first, keep commits small, run `node --test tauri/src/*.test.js` and `npm --prefix tauri run build`, and record the next checkpoint here.
