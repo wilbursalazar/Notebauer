@@ -1,0 +1,627 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { initialPortrait, loadPdfLibrary } from './preview.jsx';
+import BoardTree from './board-tree.jsx';
+import { BoardConnections, BoardGroup, BoardZoomSurface, dragBoardItems, dragConnection } from './board-canvas.jsx';
+import { groupFrame, groupMembers, offsetPosition, placedItems, readingOrder } from './board-layout.js';
+import { cardPath, excludeFolderPin, linkFolder, syncBoardFolders, unlinkFolder } from './board-folders.js';
+
+const uuid = () => crypto.randomUUID().toUpperCase();
+const dragType = 'application/x-notebauer-board-pin';
+const empty = [];
+const emptyHistory = { undo: empty, redo: empty };
+const zoomKey = 'board-zoom';
+const clampZoom = zoom => Math.min(3, Math.max(0.3, zoom));
+const nameLabels = {
+  board: 'Board name',
+  stack: 'Stack name',
+  group: 'Group name',
+  'group-edit': 'Group name',
+  'link-edit': 'Line label',
+};
+
+let thumbnailQueue = Promise.resolve();
+
+function BoardFace({ card, portrait, fontSize, color }) {
+  const sheet = useRef(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const surface = sheet.current;
+    let disposed = false;
+    let paint;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      thumbnailQueue = thumbnailQueue.then(async () => {
+        if (disposed) return;
+        let task;
+        try {
+          const raw = await invoke('read_card', { id: card.id });
+          if (disposed) return;
+          const [data, { getDocument, worker }] = await Promise.all([
+            invoke('preview_pdf', { id: card.id, text: raw, portrait: initialPortrait({ raw }, portrait), fontSize, color }),
+            loadPdfLibrary(),
+          ]);
+          if (disposed) return;
+          task = getDocument({ worker, data: new Uint8Array(data) });
+          const pdf = await task.promise;
+          const page = await pdf.getPage(1);
+          if (disposed) return;
+          const viewport = page.getViewport({ scale: window.devicePixelRatio || 1 });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          canvas.setAttribute('aria-label', 'Printed card preview');
+          canvas.style.setProperty('--face-width', page.getViewport({ scale: 1 }).width + 'px');
+          paint = page.render({ canvas, viewport });
+          await paint.promise;
+          if (!disposed) {
+            surface.replaceChildren(canvas);
+            setError('');
+          }
+        } catch (error) {
+          if (!disposed) setError(String(error));
+        } finally {
+          await task?.destroy().catch(() => {});
+        }
+      });
+    });
+    observer.observe(surface);
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      paint?.cancel();
+    };
+  }, [card.id, card.modified_at, portrait, fontSize, color]);
+  return <div className="board-face">
+    <div className="board-face-sheet" ref={sheet} />
+    {error && <small role="status">{error}</small>}
+  </div>;
+}
+
+function nextPosition(board) {
+  const count = board.pins.filter(pin => !pin.pileID).length + board.piles.length;
+  return [20 + count % 2 * 400, 20 + Math.floor(count / 2) * 325];
+}
+
+function raise(board, item) {
+  item.layer = [...board.pins, ...board.piles].reduce((top, entry) => Math.max(top, entry.layer ?? 0), 0) + 1;
+}
+
+export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, portrait, fontSize, color }) {
+  const dialog = useRef(null);
+  const canvas = useRef(null);
+  const inFlight = useRef(false);
+  const refreshed = useRef(null);
+  const [opened, setOpened] = useState(false);
+  const [snapshot, setSnapshot] = useState(null);
+  const [folders, setFolders] = useState(empty);
+  const [folderChoice, setFolderChoice] = useState(null);
+  const [active, setActive] = useState('');
+  const [history, setHistory] = useState(emptyHistory);
+  const [zoom, setZoom] = useState(() => clampZoom(Number(localStorage.getItem(zoomKey)) || 1));
+  const [tree, setTree] = useState(false);
+  const [selection, setSelection] = useState([]);
+  const [mode, setMode] = useState(null);
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [connectFrom, setConnectFrom] = useState(null);
+  const [query, setQuery] = useState('');
+  const [pending, setPending] = useState(false);
+  const [status, setStatus] = useState('');
+  const library = useMemo(() => {
+    const entries = cards.filter(card => !card.manuscript);
+    return {
+      entries,
+      paths: new Map(entries.map(card => [cardPath(card), card])),
+      uids: new Map(entries.filter(card => card.uid).reverse().map(card => [card.uid, card])),
+    };
+  }, [cards]);
+  const resolve = pin => pin.uid ? library.uids.get(pin.uid) : library.paths.get(pin.path);
+  const available = (snapshot?.boards ?? empty).filter(item => item.sourceFolder == null || folders.includes(item.sourceFolder));
+  const board = available.find(item => item.id === active);
+  const piles = board?.piles ?? empty;
+  const blocked = busy || pending;
+  const placed = useMemo(() => board ? placedItems(board) : empty, [board]);
+  const groups = board?.groups ?? empty;
+  const links = board?.links ?? empty;
+
+  useEffect(() => {
+    if (!opened || pending || inFlight.current) return;
+    const previous = refreshed.current;
+    if (previous?.active === active && previous.cards === cards && previous.boardChanges === boardChanges) return;
+    void refresh();
+  }, [opened, pending, active, cards, boardChanges]);
+
+  async function run(operation) {
+    if (inFlight.current) return false;
+    inFlight.current = true;
+    setPending(true);
+    setStatus('');
+    try {
+      await operation();
+      return true;
+    } catch (error) {
+      setStatus(String(error));
+      return false;
+    } finally {
+      inFlight.current = false;
+      setPending(false);
+    }
+  }
+
+  function choose(id) {
+    setActive(id);
+    setTree(false);
+    setSelection([]);
+    setConnectFrom(null);
+    setMode(null);
+  }
+
+  async function openPinnedCard(card) {
+    if (await openCard(card)) closeBoard();
+  }
+
+  function closeBoard() {
+    setOpened(false);
+    dialog.current.close();
+  }
+
+  function acceptBoardRead(next) {
+    setFolders(next.folders);
+    if (snapshot && snapshot.revision?.join() !== next.revision?.join()) setHistory(emptyHistory);
+    setSnapshot(next);
+    const shown = next.boards.filter(item => item.sourceFolder == null || next.folders.includes(item.sourceFolder));
+    const current = shown.find(item => item.id === active) ?? shown[0];
+    if ((current?.id ?? '') !== active) choose(current?.id ?? '');
+    return current;
+  }
+
+  function refresh() {
+    return run(async () => {
+      const request = { active, cards, boardChanges };
+      refreshed.current = request;
+      const next = await invoke('read_boards', { vaultKey });
+      const current = acceptBoardRead(next);
+      request.active = current?.id ?? '';
+      if (current && (current.sourceFolder != null || current.piles?.some(pile => pile.folders?.length))) {
+        const boards = structuredClone(next.boards);
+        const edited = boards.find(item => item.id === current.id);
+        if (syncBoardFolders(edited, library, new Set(next.existing_pins))) {
+          setSnapshot(await invoke('write_boards', { vaultKey, boards, revision: next.revision }));
+          setHistory(emptyHistory);
+        }
+      }
+    });
+  }
+
+  async function saveBoards(boards) {
+    try {
+      const saved = await invoke('write_boards', { vaultKey, boards, revision: snapshot.revision });
+      setSnapshot({ boards, revision: saved.revision });
+    } catch (error) {
+      const latest = await invoke('read_boards', { vaultKey }).catch(() => null);
+      if (latest) acceptBoardRead(latest);
+      throw error;
+    }
+  }
+
+  function edit(change, tracked = true) {
+    return run(async () => {
+      const boards = snapshot.boards.map(item => item.id === active ? structuredClone(item) : item);
+      const edited = boards.find(item => item.id === active);
+      if (edited) edited.piles ??= [];
+      const nextActive = change(edited, boards);
+      const previous = snapshot.boards;
+      const unchanged = boards.length === previous.length && boards.every((item, index) =>
+        item === previous[index] || JSON.stringify(item) === JSON.stringify(previous[index]));
+      if (!unchanged) {
+        await saveBoards(boards);
+        setHistory(tracked ? { undo: [...history.undo.slice(-99), previous], redo: empty } : emptyHistory);
+      }
+      if (nextActive !== undefined) choose(nextActive);
+    });
+  }
+
+  function undoChange(redo) {
+    const source = redo ? 'redo' : 'undo';
+    const destination = redo ? 'undo' : 'redo';
+    if (blocked || !history[source].length) return;
+    return run(async () => {
+      await saveBoards(history[source].at(-1));
+      setHistory({
+        [source]: history[source].slice(0, -1),
+        [destination]: [...history[destination], snapshot.boards],
+      });
+      setSelection([]);
+      setConnectFrom(null);
+    });
+  }
+
+  function changeZoom(direction) {
+    const next = clampZoom(direction === 0 ? 1 : zoom * (direction > 0 ? 1.2 : 1 / 1.2));
+    setZoom(next);
+    localStorage.setItem(zoomKey, String(next));
+  }
+
+  function boardShortcut(event) {
+    if (event.metaKey === event.ctrlKey || event.altKey ||
+      event.target.isContentEditable || event.target.matches('textarea, input:not([type="checkbox"]):not([type="radio"])')) return;
+    const key = event.key.toLowerCase();
+    if (key === 'z') {
+      event.preventDefault();
+      void undoChange(event.shiftKey);
+    } else if (board && !mode && ['=', '+', '-', '0'].includes(key)) {
+      event.preventDefault();
+      changeZoom(key === '0' ? 0 : key === '-' ? -1 : 1);
+    }
+  }
+
+  function showLayout(freeform) {
+    setTree(false);
+    setConnectFrom(null);
+    setMode(null);
+    if (board.freeform !== freeform) void edit(item => { item.freeform = freeform; });
+  }
+
+  async function commitOrder() {
+    if (await edit(item => { item.pins = readingOrder(item); })) setMode(null);
+  }
+
+  function removePin(edited, pin) {
+    edited.pins = edited.pins.filter(item => item.id !== pin.id);
+    if (edited.links) edited.links = edited.links.filter(link => link.from !== pin.id && link.to !== pin.id);
+  }
+
+  function toggleCard(card, pin) {
+    return edit(edited => {
+      if (pin) removePin(edited, pin);
+      else {
+        const entry = { id: uuid(), path: cardPath(card), position: nextPosition(edited) };
+        if (card.uid) entry.uid = card.uid;
+        raise(edited, entry);
+        edited.pins.push(entry);
+      }
+    });
+  }
+
+  function folderPicker(kind, pile = null) {
+    setEditing(pile?.id ?? null);
+    setFolderChoice(null);
+    setMode(kind);
+  }
+
+  async function selectFolder(event) {
+    event.preventDefault();
+    if (folderChoice == null) return;
+    const done = await edit((edited, boards) => {
+      if (mode === 'folder-board') {
+        const existing = boards.find(item => item.sourceFolder === folderChoice);
+        if (existing) return existing.id;
+        const item = { id: uuid(), name: folderChoice, sourceFolder: folderChoice, pins: [], piles: [], freeform: false, snap: false };
+        syncBoardFolders(item, library, new Set());
+        boards.push(item);
+        return item.id;
+      }
+      const pile = edited.piles.find(item => item.id === editing);
+      linkFolder(edited, pile, folderChoice, library.entries);
+    }, mode !== 'folder-board');
+    if (done) setMode(null);
+  }
+
+  function move(item, position) {
+    return edit(edited => {
+      const placed = [...edited.pins, ...edited.piles].find(entry => entry.id === item.id);
+      placed.position = edited.snap ? position.map(value => Math.round(value / 20) * 20) : position;
+      raise(edited, placed);
+    });
+  }
+
+  function startMove(event, item) {
+    if (blocked) return;
+    const element = event.currentTarget.closest('[data-board-item]');
+    dragBoardItems(event, canvas.current, [[element, item.position]], zoom,
+      delta => move(item, offsetPosition(item.position, delta)));
+  }
+
+  function moveGroup(group, delta) {
+    return edit(edited => {
+      const target = edited.groups.find(item => item.id === group.id);
+      for (const item of groupMembers(edited, target)) {
+        item.position = offsetPosition(item.position, delta);
+      }
+      target.frame[0] = offsetPosition(target.frame[0], delta);
+    });
+  }
+
+  function connect(from, to) {
+    setConnectFrom(null);
+    if (from === to || links.some(link => (link.from === from && link.to === to) ||
+      (link.from === to && link.to === from))) return;
+    void edit(edited => {
+      edited.links ??= [];
+      edited.links.push({ id: uuid(), from, to });
+    });
+  }
+
+  function connectHandle(item, label) {
+    return <button className="board-connect" aria-label={`Connect ${label}`}
+      aria-pressed={connectFrom === item.id} disabled={blocked} title="Drag to a card or stack to connect"
+      onPointerDown={event => { if (!blocked) dragConnection(event, canvas.current, item.id, zoom, to => connect(item.id, to)); }}
+      onClick={event => {
+        if (event.detail !== 0) return;
+        if (connectFrom) connect(connectFrom, item.id);
+        else setConnectFrom(item.id);
+      }}>+</button>;
+  }
+
+  function selectionToggle(item, label) {
+    return <input type="checkbox" disabled={blocked} aria-label={`Select ${label}`} checked={selection.includes(item.id)}
+      onChange={event => {
+        const checked = event.target.checked;
+        setSelection(values => checked ? [...values, item.id] : values.filter(id => id !== item.id));
+      }} />;
+  }
+
+  function drop(event, before) {
+    const id = event.dataTransfer.getData(dragType);
+    if (!id) return;
+    event.preventDefault();
+    if (blocked || id === before || !board.pins.some(pin => pin.id === id)) return;
+    void edit(edited => {
+      const index = edited.pins.findIndex(pin => pin.id === id);
+      const [pin] = edited.pins.splice(index, 1);
+      const target = edited.pins.findIndex(item => item.id === before);
+      edited.pins.splice(target < 0 ? edited.pins.length : target, 0, pin);
+    });
+  }
+
+  function nameForm(kind, item = null) {
+    setEditing(item?.id ?? null);
+    setName(kind === 'link-edit' ? item.label ?? '' : item?.title ?? '');
+    setMode(kind);
+  }
+
+  function groupRectangles(edited) {
+    return placedItems(edited).map(item => {
+      if (Object.hasOwn(item, 'path')) {
+        const card = resolve(item);
+        const upright = card && (card.portrait ?? portrait);
+        return { ...item, size: upright ? [216, 395] : [360, 250] };
+      }
+      const top = edited.pins.reduce((current, pin) => pin.pileID === item.id &&
+        (!current || (pin.layer ?? 0) >= (current.layer ?? 0)) ? pin : current, null);
+      const card = top && resolve(top);
+      if (!card) return { ...item, size: [360, 100] };
+      return { ...item, size: [360, (card.portrait ?? portrait) ? 440 : 300] };
+    });
+  }
+
+  async function create(event) {
+    event.preventDefault();
+    const title = name.trim();
+    if (!title && !editing) return;
+    const done = await edit((edited, boards) => {
+      if (mode === 'link-edit') {
+        const link = edited.links.find(item => item.id === editing);
+        if (title) link.label = title;
+        else delete link.label;
+        return;
+      }
+      if (mode === 'group-edit') {
+        edited.groups.find(item => item.id === editing).title = title;
+        return;
+      }
+      const id = uuid();
+      if (mode === 'board') {
+        boards.push({ id, name: title, pins: [], piles: [], freeform: false, snap: false, groups: [], links: [] });
+        return id;
+      }
+      if (mode === 'group') {
+        edited.groups ??= [];
+        edited.groups.push({ id, title, frame: groupFrame(groupRectangles(edited), selection) });
+        edited.freeform = true;
+        return;
+      }
+      const members = edited.pins.filter(pin => selection.includes(pin.id));
+      const first = members[0];
+      const saved = edited.piles.find(pile => pile.id === first?.pileID);
+      const previous = new Set(members.map(pin => pin.pileID).filter(Boolean));
+      const pile = { id, title, position: saved?.position ?? first?.position ?? nextPosition(edited), layer: 0 };
+      edited.piles.push(pile);
+      for (const pin of members) pin.pileID = id;
+      if (!edited.manuscript) edited.piles = edited.piles.filter(item =>
+        !previous.has(item.id) || item.folders?.length || edited.pins.some(pin => pin.pileID === item.id));
+      const present = new Set([...edited.pins, ...edited.piles].map(item => item.id));
+      if (edited.links) edited.links = edited.links.filter(link => present.has(link.from) && present.has(link.to));
+      raise(edited, pile);
+      edited.freeform = true;
+    }, mode !== 'board');
+    if (done) {
+      if (mode === 'stack' || mode === 'group') setTree(false);
+      setSelection([]);
+      setMode(null);
+    }
+  }
+
+  async function deleteNamedItem() {
+    const field = mode === 'group-edit' ? 'groups' : 'links';
+    if (await edit(edited => { edited[field] = edited[field].filter(item => item.id !== editing); })) {
+      setMode(null);
+    }
+  }
+
+  function layout(item) {
+    if (!board.freeform) return undefined;
+    return { left: item.position[0], top: item.position[1], zIndex: (item.layer ?? 0) + 1 };
+  }
+
+  function pinView(pin, insideStack = false) {
+    const card = resolve(pin);
+    const pile = piles.find(item => item.id === pin.pileID);
+    const label = card?.title ?? 'Missing card · ' + pin.path;
+    return <article key={pin.id} className={insideStack ? 'stack-card' : 'board-card'}
+      data-board-item={!insideStack && board.freeform ? pin.id : undefined}
+      style={insideStack ? undefined : layout(pin)} draggable={!board.freeform && !blocked}
+      onDragStart={event => event.dataTransfer.setData(dragType, pin.id)}
+      onDragOver={event => { if (!board.freeform && event.dataTransfer.types.includes(dragType)) event.preventDefault(); }}
+      onDrop={event => { if (!board.freeform) drop(event, pin.id); }}>
+      {!insideStack && !board.freeform && pile && <strong className="board-pile-label">{pile.title}</strong>}
+      {!insideStack && board.freeform && <span className="board-grip"
+        onPointerDown={event => startMove(event, pin)}
+        aria-label="Drag to move">⠿</span>}
+      {selectionToggle(pin, label)}
+      <button disabled={!card || blocked} onClick={() => openPinnedCard(card)}>{label}</button>
+      {!insideStack && board.freeform && connectHandle(pin, label)}
+      {card && !insideStack && <BoardFace card={card} portrait={portrait} fontSize={fontSize} color={color} />}
+      {insideStack && <button disabled={blocked} onClick={() => edit(edited => {
+        const moving = edited.pins.find(item => item.id === pin.id);
+        const parent = edited.piles.find(item => item.id === moving.pileID);
+        excludeFolderPin(parent, moving.path);
+        moving.position = [pile.position[0] + 44, pile.position[1] + 48];
+        delete moving.pileID;
+        delete moving.fromFolder;
+        raise(edited, moving);
+      })}>Take Out</button>}
+    </article>;
+  }
+
+  const freeformSize = board?.freeform ? {
+    minWidth: Math.max(0, ...placed.map(item => item.position[0] + 365), ...groups.map(group => group.frame[0][0] + group.frame[1][0])),
+    minHeight: Math.max(0, ...placed.map(item => item.position[1] + 305), ...groups.map(group => group.frame[0][1] + group.frame[1][1])),
+  } : undefined;
+
+  return <>
+    <button disabled={!vaultKey || busy} onClick={() => {
+      setMode(null);
+      setConnectFrom(null);
+      refreshed.current = null;
+      dialog.current.showModal();
+      setOpened(true);
+    }}>Boards</button>
+    <dialog ref={dialog} className="boards-dialog" aria-labelledby="boards-heading"
+      onClose={event => { if (!event.currentTarget.open) setOpened(false); }} onKeyDown={boardShortcut}>
+      <div className="board-header"><h2 id="boards-heading">Boards</h2>
+        <div className="actions">
+          <button disabled={blocked || !history.undo.length} onClick={() => undoChange(false)}>Undo</button>
+          <button disabled={blocked || !history.redo.length} onClick={() => undoChange(true)}>Redo</button>
+          <button onClick={closeBoard}>Close</button>
+        </div>
+      </div>
+      <div className="board-controls">
+        <select aria-label="Choose board" value={board?.id ?? ''} disabled={!available.length || blocked}
+          onChange={event => choose(event.target.value)}>
+          {!available.length && <option value="">Boards</option>}
+          {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+        <button disabled={!snapshot || blocked} onClick={() => nameForm('board')}>New Board…</button>
+        <button disabled={!folders.length || blocked} onClick={() => folderPicker('folder-board')}>Open Folder as Board…</button>
+        {board && <>
+          <button disabled={blocked} onClick={() => setMode('delete')}>Delete Board…</button>
+          <div className="segments" aria-label="Board view">
+            <button aria-pressed={!tree && !board.freeform} disabled={blocked} onClick={() => showLayout(false)}>Ordered</button>
+            <button aria-pressed={!tree && board.freeform} disabled={blocked} onClick={() => showLayout(true)}>Freeform</button>
+            <button aria-pressed={tree} disabled={blocked} onClick={() => { setTree(true); setMode(null); }}>Tree</button>
+          </div>
+          {board.sourceFolder != null ? <span>{board.sourceFolder}</span> :
+            <button disabled={blocked} onClick={() => { setQuery(''); setMode('add'); }}>Add / Remove…</button>}
+          <button disabled={blocked} onClick={() => nameForm('stack')}>New Stack…</button>
+          <button disabled={blocked} onClick={() => nameForm('group')}>New Group…</button>
+          <button disabled={blocked || !board.freeform || !board.pins.length}
+            onClick={() => setMode('order')}>Commit Reading Order…</button>
+          {board.freeform && <label className="board-toggle"><input type="checkbox" checked={board.snap} disabled={blocked}
+            onChange={event => edit(item => { item.snap = event.target.checked; })} /> Snap to grid</label>}
+          <div className="board-zoom" aria-label="Board zoom">
+            <button aria-label="Zoom out" disabled={zoom <= 0.3} onClick={() => changeZoom(-1)}>−</button>
+            <button title="Actual size" onClick={() => changeZoom(0)}>{Math.round(zoom * 100)}%</button>
+            <button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => changeZoom(1)}>+</button>
+          </div>
+        </>}
+        <button disabled={blocked} onClick={refresh}>Refresh</button>
+      </div>
+      <div className="board-scroller">
+        {mode === 'folder-board' || mode === 'folder-link' ? <form className="board-panel" onSubmit={selectFolder}>
+          <label>Folder <select autoFocus required value={folderChoice ?? '.'}
+            onChange={event => setFolderChoice(event.target.value === '.' ? null : event.target.value)}>
+            <option value="." disabled>Choose a folder</option>
+            {mode === 'folder-link' && <option value="">Notes</option>}
+            {folders.map(folder => <option key={folder} value={folder}>{folder}</option>)}
+          </select></label>
+          <div className="actions">
+            <button type="button" onClick={() => setMode(null)}>Cancel</button>
+            <button disabled={blocked || folderChoice == null}>{mode === 'folder-board' ? 'Open Board' : 'Link Folder'}</button>
+          </div>
+        </form> : mode && nameLabels[mode] ? <form key={mode} className="board-panel" onSubmit={create}>
+          <label>{nameLabels[mode]} <input autoFocus required={!editing} value={name} onChange={event => setName(event.target.value)} /></label>
+          <div className="actions">
+            <button type="button" onClick={() => setMode(null)}>Cancel</button>
+            {editing && <button type="button" disabled={blocked} onClick={deleteNamedItem}>
+              {mode === 'group-edit' ? 'Delete Group (Cards Stay)' : 'Delete Line'}
+            </button>}
+            <button disabled={blocked || (!editing && !name.trim())}>{editing ? 'Save' : 'Create'}</button>
+          </div>
+        </form> : mode === 'delete' && board ? <div className="board-panel">
+          <p>Delete “{board.name}”?</p><p>The cards stay in your library.</p>
+          <div className="actions"><button onClick={() => setMode(null)}>Cancel</button>
+            <button disabled={blocked} onClick={() => edit((_, boards) => {
+              boards.splice(boards.findIndex(item => item.id === active), 1);
+              return boards.find(item => item.sourceFolder == null || folders.includes(item.sourceFolder))?.id ?? '';
+            }, false)}>Delete Board</button></div>
+        </div> : mode === 'order' && board ? <div className="board-panel board-order">
+          <h3>Commit reading order</h3>
+          <p>Rows read left to right, from top to bottom. Cards in a stack stay together.</p>
+          <ol>{readingOrder(board).map(pin => <li key={pin.id}>{resolve(pin)?.title ?? pin.path}</li>)}</ol>
+          <div className="actions">
+            <button onClick={() => setMode(null)}>Cancel</button>
+            <button className="primary" disabled={blocked || !board.freeform} onClick={commitOrder}>Commit Order</button>
+          </div>
+        </div> : mode === 'add' && board ? <div className="board-panel">
+          <input type="search" aria-label="Find a card" placeholder="Find a card" autoFocus value={query} onChange={event => setQuery(event.target.value)} />
+          <button onClick={() => setMode(null)}>Done</button>
+          <ul className="board-picker">{library.entries.filter(card => [card.title, card.number, card.id].some(value =>
+            value?.toLowerCase().includes(query.trim().toLowerCase()))).map(card => {
+            const pin = board.pins.find(item => resolve(item)?.id === card.id);
+            return <li key={card.id}><button disabled={blocked} aria-pressed={Boolean(pin)} onClick={() => toggleCard(card, pin)}>
+              {pin ? '✓ ' : ''}{card.title}
+            </button></li>;
+          })}</ul>
+        </div> : board && tree ? <BoardZoomSurface zoom={zoom}>
+          <BoardTree key={board.id} cards={board.pins.map(resolve)} disabled={blocked} open={openPinnedCard} />
+        </BoardZoomSurface> : board ? <BoardZoomSurface zoom={zoom}>
+          <div ref={canvas} id="board-canvas" className={board.freeform ? 'freeform' : ''} style={freeformSize}>
+          {board.freeform && <>
+            {groups.map(group => <BoardGroup group={group} key={group.id} canvas={canvas} zoom={zoom}
+              members={() => groupMembers(board, group)} blocked={blocked}
+              move={delta => moveGroup(group, delta)}
+              resize={size => edit(edited => { edited.groups.find(item => item.id === group.id).frame[1] = size; })}
+              edit={() => nameForm('group-edit', group)} />)}
+            <BoardConnections links={links} canvas={canvas} items={placed}
+              blocked={blocked} edit={link => nameForm('link-edit', link)} />
+          </>}
+          {(board.freeform ? board.pins.filter(pin => !piles.some(pile => pile.id === pin.pileID)) : board.pins).map(pin => pinView(pin))}
+          {board.freeform ? piles.map(pile => <section className="board-card stack" key={pile.id} style={layout(pile)} data-board-item={pile.id}>
+            <h3 className="board-grip" onPointerDown={event => {
+              if (event.target === event.currentTarget) startMove(event, pile);
+            }}>
+              {selectionToggle(pile, pile.title)} {pile.title}
+            </h3>
+            {connectHandle(pile, pile.title)}
+            <div className="board-stack-folders">
+              <button disabled={blocked || board.sourceFolder != null} onClick={() => folderPicker('folder-link', pile)}>Link Folder…</button>
+              {pile.folders?.map(folder => <button key={folder} title="Unlink this folder"
+                aria-label={`Unlink ${folder || 'Notes'} from ${pile.title}`}
+                disabled={blocked} onClick={() => edit(edited => unlinkFolder(edited,
+                  edited.piles.find(item => item.id === pile.id), folder))}>{folder || 'Notes'} ×</button>)}
+            </div>
+            {board.pins.filter(pin => pin.pileID === pile.id).map(pin => pinView(pin, true))}
+          </section>) : board.pins.length > 0 && <div className="board-drop"
+            onDragOver={event => { if (event.dataTransfer.types.includes(dragType)) event.preventDefault(); }}
+            onDrop={event => drop(event, null)}>Drop at end</div>}
+        </div></BoardZoomSurface> : snapshot && <div className="board-panel">
+          <button onClick={() => nameForm('board')} disabled={blocked}>Create a Board…</button>
+        </div>}
+      </div>
+      <p id="board-status" role="status">{pending ? 'Working…' : status}</p>
+    </dialog>
+  </>;
+}

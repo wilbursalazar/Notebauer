@@ -1,0 +1,896 @@
+use notebauer_vault::{orientation_edit, DraftKind, Vault};
+use serde::Serialize;
+use std::sync::{Arc, Mutex};
+use tauri::{Manager, State};
+
+mod boards;
+mod reader;
+mod reader_windows;
+mod recovery;
+mod typeset;
+mod typeset_images;
+#[cfg(desktop)]
+mod watch;
+
+type OpenVault = Arc<Mutex<Option<Vault>>>;
+type ExternalCard = Arc<Mutex<Option<(String, Vault, String)>>>;
+
+async fn with_active_vault<T: Send + 'static>(
+    state: State<'_, OpenVault>,
+    vault_key: String,
+    action: impl FnOnce(&Vault) -> std::io::Result<T> + Send + 'static,
+) -> Result<T, String> {
+    let active = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = active.lock().map_err(|error| error.to_string())?;
+        let vault = guard.as_ref().ok_or("Open a vault first.")?;
+        if recovery::vault_key(vault.root()) != vault_key {
+            return Err("The active vault has changed.".into());
+        }
+        action(vault).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[derive(Clone, Serialize)]
+struct Card {
+    id: String,
+    title: String,
+    manuscript: bool,
+    external: bool,
+    number: Option<String>,
+    uid: Option<String>,
+    zettel: bool,
+    theme: Option<String>,
+    portrait: Option<bool>,
+    order: Option<f64>,
+    modified_at: Option<f64>,
+}
+
+impl From<notebauer_vault::Card> for Card {
+    fn from(card: notebauer_vault::Card) -> Self {
+        Self {
+            id: card.id,
+            title: card.title,
+            manuscript: card.manuscript,
+            external: false,
+            number: card.number,
+            uid: card.uid,
+            zettel: card.zettel,
+            theme: card.theme,
+            portrait: card.portrait,
+            order: card.order,
+            modified_at: card.modified_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct CreatedCard {
+    card: Card,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct EditorEdit {
+    from: usize,
+    to: usize,
+    insert: String,
+}
+
+#[derive(Serialize)]
+struct Library {
+    name: String,
+    cards: Vec<Card>,
+    folders: Vec<String>,
+    session: u64,
+    recovery_key: String,
+    recovery: Option<recovery::Draft>,
+    recovery_error: Option<String>,
+}
+
+fn load_vault(
+    app: &tauri::AppHandle,
+    path: &std::path::Path,
+    app_data: Result<std::path::PathBuf, String>,
+    remember: bool,
+    state: &OpenVault,
+    external: &ExternalCard,
+) -> Result<Library, String> {
+    let vault = Vault::open(path).map_err(|error| error.to_string())?;
+    let mut active = state.lock().map_err(|error| error.to_string())?;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let session = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(desktop)]
+    let (watcher, watch_error) = match watch::start(app.clone(), vault.clone(), state, session) {
+        Ok(watcher) => (Some(watcher), None),
+        Err(error) => (
+            None,
+            Some(format!("Could not watch vault changes: {error}")),
+        ),
+    };
+    #[cfg(mobile)]
+    let watch_error = {
+        let _ = app;
+        None
+    };
+    let (cards, folders) = vault.list_with_folders().map_err(|error| error.to_string())?;
+    let cards = cards.into_iter().map(Card::from).collect();
+    let recovery_key = recovery::vault_key(vault.root());
+    let (recovery, recovery_error) = match app_data {
+        Ok(folder) => {
+            let remember_error = if remember {
+                recovery::remember_vault(&folder, vault.root()).err()
+            } else {
+                None
+            };
+            match recovery::read(&folder, &recovery_key) {
+                Ok(draft) => (
+                    draft,
+                    remember_error
+                        .map(|error| format!("Could not remember the last vault: {error}")),
+                ),
+                Err(error) => (
+                    None,
+                    Some(format!("Could not read the recovered draft: {error}")),
+                ),
+            }
+        }
+        Err(error) => (
+            None,
+            Some(format!("Vault recovery data is unavailable: {error}")),
+        ),
+    };
+    let outside = recovery
+        .as_ref()
+        .filter(|draft| draft.external)
+        .and_then(|draft| {
+            let id = draft.id.as_ref()?;
+            let path = std::path::Path::new(id);
+            if !path.is_absolute() {
+                return None;
+            }
+            Some((
+                id.clone(),
+                Vault::open(path.parent()?).ok()?,
+                path.file_name()?.to_str()?.to_owned(),
+            ))
+        });
+    *external.lock().map_err(|error| error.to_string())? = outside;
+    let library = Library {
+        name: vault.name(),
+        cards,
+        folders,
+        session,
+        recovery_key,
+        recovery,
+        recovery_error: recovery_error.or(watch_error),
+    };
+    let changed_vault = active.as_ref().is_some_and(|previous| previous.root() != vault.root());
+    *active = Some(vault);
+    #[cfg(desktop)]
+    {
+        *app.state::<watch::Active>()
+            .lock()
+            .map_err(|error| error.to_string())? = watcher;
+    }
+    drop(active);
+    if changed_vault {
+        reader_windows::close_all(app);
+    }
+    Ok(library)
+}
+
+fn recovery_folder(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map(|path| path.join("recovery"))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn checkpoint_draft(
+    app: tauri::AppHandle,
+    key: String,
+    draft: Option<recovery::Draft>,
+) -> Result<(), String> {
+    let folder = recovery_folder(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        recovery::write(&folder, &key, draft).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn choose_vault(
+    app: tauri::AppHandle,
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+) -> Result<Option<Library>, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let recovery_folder = recovery_folder(&app);
+        let dialog = app.dialog().file().set_title("Open Notebauer Vault");
+        let state = Arc::clone(state.inner());
+        let external = Arc::clone(external.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            let Some(folder) = dialog.blocking_pick_folder() else {
+                return Ok::<_, String>(None);
+            };
+            let folder = folder.into_path().map_err(|error| error.to_string())?;
+            load_vault(&app, &folder, recovery_folder, true, &state, &external).map(Some)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, state, external);
+        Err("Vault selection is currently available on desktop.".into())
+    }
+}
+
+#[tauri::command]
+async fn reopen_vault(
+    app: tauri::AppHandle,
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+) -> Result<Option<Library>, String> {
+    let folder = recovery_folder(&app)?;
+    let state = Arc::clone(state.inner());
+    let external = Arc::clone(external.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(last) = recovery::last_vault(&folder).map_err(|error| error.to_string())? else {
+            return Ok(None);
+        };
+        load_vault(&app, &last, Ok(folder), false, &state, &external)
+            .map(Some)
+            .map_err(|error| format!("Could not reopen the last vault: {error}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn save_manuscript_copy(
+    state: State<'_, OpenVault>,
+    id: Option<String>,
+    text: String,
+) -> Result<CreatedCard, String> {
+    let state = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = state.lock().map_err(|error| error.to_string())?;
+        let vault = guard.as_ref().ok_or("Open a vault first.")?;
+        let card = vault
+            .save_manuscript_copy(id.as_deref(), &text)
+            .map_err(|error| error.to_string())?;
+        Ok(CreatedCard {
+            card: card.into(),
+            text,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn begin_draft(
+    state: State<'_, OpenVault>,
+    kind: String,
+    portrait: bool,
+) -> Result<String, String> {
+    let kind = DraftKind::try_from(kind.as_str()).map_err(|error| error.to_string())?;
+    let vault = state
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("Open a vault first.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        vault
+            .begin_draft(kind, portrait)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn create_card(
+    state: State<'_, OpenVault>,
+    kind: String,
+    text: String,
+    folder: Option<String>,
+) -> Result<Option<CreatedCard>, String> {
+    let kind = DraftKind::try_from(kind.as_str()).map_err(|error| error.to_string())?;
+    let vault = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault.lock().map_err(|error| error.to_string())?;
+        let vault = guard.as_ref().ok_or("Open a vault first.")?;
+        match vault.create_card_in(kind, &text, folder.as_deref()) {
+            Ok((card, text)) => Ok(Some(CreatedCard {
+                card: card.into(),
+                text,
+            })),
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidInput => Ok(None),
+            Err(error) => Err(error.to_string()),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn change_orientation(text: String, portrait: bool) -> Result<EditorEdit, String> {
+    let edit = orientation_edit(&text, portrait).map_err(|error| error.to_string())?;
+    Ok(EditorEdit {
+        from: edit.from,
+        to: edit.to,
+        insert: edit.insert,
+    })
+}
+
+#[tauri::command]
+async fn search_cards(
+    state: State<'_, OpenVault>,
+    query: String,
+    manuscripts: bool,
+) -> Result<Vec<String>, String> {
+    let vault = state
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("Open a vault first.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        vault
+            .search(&query, manuscripts)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn read_card(
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+    id: String,
+) -> Result<String, String> {
+    if let Some((_, folder, name)) = external
+        .lock()
+        .map_err(|error| error.to_string())?
+        .as_ref()
+        .filter(|(outside, _, _)| outside == &id)
+    {
+        return folder.read(name).map_err(|error| error.to_string());
+    }
+    let vault = state
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("Open a vault first.")?;
+    vault.read(&id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+async fn save_card(
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+    id: String,
+    expected: String,
+    text: String,
+) -> Result<CreatedCard, String> {
+    let vault = Arc::clone(state.inner());
+    let external = Arc::clone(external.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some((_, folder, name)) = external
+            .lock()
+            .map_err(|error| error.to_string())?
+            .as_ref()
+            .filter(|(outside, _, _)| outside == &id)
+        {
+            let text = folder
+                .save(name, &expected, &text)
+                .map_err(|error| error.to_string())?;
+            let card = Card {
+                id,
+                external: true,
+                ..folder.describe(name, &text).into()
+            };
+            return Ok(CreatedCard { card, text });
+        }
+        let guard = vault.lock().map_err(|error| error.to_string())?;
+        let vault = guard.as_ref().ok_or("Open a vault first.")?;
+        let text = vault
+            .save(&id, &expected, &text)
+            .map_err(|error| error.to_string())?;
+        Ok(CreatedCard {
+            card: vault.describe(&id, &text).into(),
+            text,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn save_card_as(
+    app: tauri::AppHandle,
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+    id: Option<String>,
+    expected: String,
+    text: String,
+) -> Result<Option<CreatedCard>, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let state = Arc::clone(state.inner());
+        let external = Arc::clone(external.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            let vault = state
+                .lock()
+                .map_err(|error| error.to_string())?
+                .clone()
+                .ok_or("Open a vault first.")?;
+            let source = id
+                .as_ref()
+                .map(|id| {
+                    let outside = external.lock().map_err(|error| error.to_string())?;
+                    Ok::<_, String>(
+                        outside
+                            .as_ref()
+                            .filter(|(key, _, _)| key == id)
+                            .map_or_else(
+                                || vault.root().join(id),
+                                |(_, folder, name)| folder.root().join(name),
+                            ),
+                    )
+                })
+                .transpose()?;
+            let suggestion = source
+                .as_ref()
+                .and_then(|source| source.file_name())
+                .and_then(|name| name.to_str())
+                .map(str::to_owned)
+                .unwrap_or_else(|| vault.suggested_card_name(&text));
+            let folder = source
+                .as_ref()
+                .and_then(|source| source.parent())
+                .filter(|folder| folder.is_dir())
+                .unwrap_or(vault.root());
+            let picker = app
+                .dialog()
+                .file()
+                .set_title("Save As")
+                .set_directory(folder)
+                .set_file_name(suggestion)
+                .add_filter("Markdown", &["md"]);
+            let Some(target) = picker.blocking_save_file() else {
+                return Ok(None);
+            };
+            let mut target = target.into_path().map_err(|error| error.to_string())?;
+            if target.extension().is_none() {
+                target.set_extension("md");
+            }
+            let name = target
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or("Choose a Markdown filename.")?
+                .to_owned();
+            let parent = Vault::open(target.parent().ok_or("Choose a folder.")?)
+                .map_err(|error| error.to_string())?;
+            let target = parent.root().join(&name);
+            let original = source
+                .as_ref()
+                .filter(|source| {
+                    **source == target
+                        || source
+                            .canonicalize()
+                            .ok()
+                            .zip(target.canonicalize().ok())
+                            .is_some_and(|(source, target)| source == target)
+                })
+                .map(|_| expected.as_str());
+            let text = vault
+                .save_as(&parent, &name, original, &text)
+                .map_err(|error| error.to_string())?;
+            let card = if let Ok(relative) = target.strip_prefix(vault.root()) {
+                let card = vault.describe(
+                    &relative
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
+                    &text,
+                );
+                vault.index_document(&card, &text);
+                card.into()
+            } else {
+                let id = target.to_string_lossy().into_owned();
+                let card = Card {
+                    id: id.clone(),
+                    external: true,
+                    ..parent.describe(&name, &text).into()
+                };
+                *external.lock().map_err(|error| error.to_string())? = Some((id, parent, name));
+                card
+            };
+            Ok(Some(CreatedCard { card, text }))
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, state, external, id, expected, text);
+        Err("Save As is currently available on desktop.".into())
+    }
+}
+
+fn asset_root(
+    state: &OpenVault,
+    external: &ExternalCard,
+    id: &str,
+) -> Result<Option<typeset::AssetRoot>, String> {
+    if let Some((_, folder, name)) = external
+        .lock()
+        .map_err(|error| error.to_string())?
+        .as_ref()
+        .filter(|(key, _, _)| key == id)
+    {
+        return Ok(Some(typeset::AssetRoot::new(folder.root(), name)));
+    }
+    Ok(state
+        .lock()
+        .map_err(|error| error.to_string())?
+        .as_ref()
+        .map(|vault| typeset::AssetRoot::new(vault.root(), id)))
+}
+
+#[tauri::command]
+async fn preview_pdf(
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+    id: String,
+    text: String,
+    portrait: bool,
+    font_size: u8,
+    color: bool,
+) -> Result<tauri::ipc::Response, String> {
+    let assets = asset_root(&state, &external, &id)?;
+    let data = tauri::async_runtime::spawn_blocking(move || {
+        typeset::render_preview(&text, &id, portrait, font_size, color, assets)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    Ok(tauri::ipc::Response::new(data))
+}
+
+#[tauri::command]
+async fn export_pdf(
+    app: tauri::AppHandle,
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+    id: String,
+    text: String,
+    portrait: bool,
+    font_size: u8,
+    color: bool,
+) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_dialog::DialogExt;
+        let assets = asset_root(&state, &external, &id)?;
+        let leaf = id.rsplit(['/', '\\']).next().unwrap_or(&id);
+        let name = format!(
+            "{}.pdf",
+            leaf.get(..leaf.len().saturating_sub(3)).unwrap_or("Card")
+        );
+        let picker = app
+            .dialog()
+            .file()
+            .set_title("Export PDF")
+            .set_file_name(name)
+            .add_filter("PDF", &["pdf"]);
+        tauri::async_runtime::spawn_blocking(move || {
+            let Some(path) = picker.blocking_save_file() else {
+                return Ok(false);
+            };
+            let path = path.into_path().map_err(|error| error.to_string())?;
+            let bytes = typeset::render(&text, &id, portrait, font_size, color, assets)?;
+            typeset::save_pdf(&path, &bytes)?;
+            Ok(true)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, state, external, id, text, portrait, font_size, color);
+        Err("PDF export is currently available on desktop.".into())
+    }
+}
+
+#[tauri::command]
+async fn save_pdf_beside(
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+    id: String,
+    text: String,
+    portrait: bool,
+    font_size: u8,
+    color: bool,
+) -> Result<String, String> {
+    let assets = asset_root(&state, &external, &id)?;
+    let vault = state
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or("Open a vault first.")?;
+    let external = Arc::clone(external.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = match external.lock().map_err(|error| error.to_string())?.as_ref() {
+            Some((key, folder, name)) if key == &id => folder.pdf_beside(name),
+            _ => vault.pdf_beside(&id),
+        }
+        .map_err(|error| error.to_string())?;
+        let pdf = typeset::render(&text, &id, portrait, font_size, color, assets)?;
+        typeset::save_pdf(&path, &pdf)?;
+        Ok(path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn can_print() -> bool {
+    cfg!(any(target_os = "macos", target_os = "linux"))
+}
+
+#[tauri::command]
+fn request_quit(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.app_handle().get_webview_window("main").unwrap_or(window)
+        .close().map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn desktop_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem};
+
+    let menu = Menu::default(app)?;
+    let menus = menu.items()?;
+    // Tauri puts the application menu first and its standard Quit action last.
+    if let Some(application) = menus.first().and_then(|menu| menu.as_submenu()) {
+        let items = application.items()?;
+        if let Some(quit) = items.last().and_then(|item| item.as_predefined_menuitem()) {
+            let routed_quit = MenuItem::with_id(
+                app,
+                "notebauer-quit",
+                quit.text()?,
+                true,
+                Some("CmdOrCtrl+Q"),
+            )?;
+            application.remove_at(items.len() - 1)?;
+            application.append(&routed_quit)?;
+        }
+    }
+    Ok(menu)
+}
+
+#[tauri::command]
+async fn print_card(
+    window: tauri::Window,
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+    id: String,
+    text: String,
+    portrait: bool,
+    font_size: u8,
+    color: bool,
+) -> Result<bool, String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let assets = asset_root(&state, &external, &id)?;
+        let pdf = tauri::async_runtime::spawn_blocking(move || {
+            typeset::render(&text, &id, portrait, font_size, color, assets)
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        send_to_printer(&window, pdf).await
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (
+            window, state, external, id, text, portrait, font_size, color,
+        );
+        Err("Direct card printing is currently available on macOS and Linux.".into())
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+async fn send_to_printer(window: &tauri::Window, pdf: Vec<u8>) -> Result<bool, String> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    let parent = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let outcome = print_on_main_thread(parent, &pdf);
+            let _ = send.send(outcome);
+        })
+        .map_err(|error| error.to_string())?;
+    match receive.await.map_err(|error| error.to_string())? {
+        1 => Ok(true),
+        0 => Ok(false),
+        _ => Err("Could not prepare the print job.".into()),
+    }
+}
+
+#[derive(Serialize)]
+struct BatchPrint {
+    printed: usize,
+    skipped: usize,
+    cancelled: bool,
+}
+
+#[tauri::command]
+async fn print_batch(
+    window: tauri::Window,
+    state: State<'_, OpenVault>,
+    ids: Vec<String>,
+    fallback_portrait: bool,
+    font_size: u8,
+    color: bool,
+) -> Result<BatchPrint, String> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        let vault = state
+            .lock()
+            .map_err(|error| error.to_string())?
+            .clone()
+            .ok_or("Open a vault first.")?;
+        let (jobs, skipped) = tauri::async_runtime::spawn_blocking(move || {
+            let mut groups = [Vec::new(), Vec::new()];
+            let mut skipped = 0;
+            for id in ids {
+                match vault.read(&id) {
+                    Ok(text) => {
+                        let portrait = typeset::portrait_from(&text, fallback_portrait);
+                        groups[usize::from(portrait)].push((id, text));
+                    }
+                    Err(_) => skipped += 1,
+                }
+            }
+            let mut jobs = Vec::new();
+            for (index, group) in groups
+                .iter()
+                .enumerate()
+                .filter(|(_, group)| !group.is_empty())
+            {
+                let cards = group.iter().map(|(id, text)| {
+                    (
+                        id.as_str(),
+                        text.as_str(),
+                        Some(typeset::AssetRoot::new(vault.root(), id)),
+                    )
+                });
+                let pdf = typeset::render_group(cards, index == 1, font_size, color)?;
+                jobs.push((group.len(), pdf));
+            }
+            if jobs.is_empty() {
+                return Err("Could not read any cards in the print list.".into());
+            }
+            Ok::<_, String>((jobs, skipped))
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+        let mut outcome = BatchPrint {
+            printed: 0,
+            skipped,
+            cancelled: false,
+        };
+        for (count, pdf) in jobs {
+            if !send_to_printer(&window, pdf).await? {
+                outcome.cancelled = true;
+                break;
+            }
+            outcome.printed += count;
+        }
+        Ok(outcome)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (window, state, ids, fallback_portrait, font_size, color);
+        Err("Direct card printing is currently available on macOS and Linux.".into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn print_on_main_thread(_window: tauri::Window, pdf: &[u8]) -> std::ffi::c_int {
+    extern "C" {
+        fn notebauer_print_pdf(bytes: *const u8, length: usize) -> std::ffi::c_int;
+    }
+    // PDFKit copies the bytes before running the operation.
+    unsafe { notebauer_print_pdf(pdf.as_ptr(), pdf.len()) }
+}
+
+#[cfg(target_os = "linux")]
+fn print_on_main_thread(window: tauri::Window, pdf: &[u8]) -> std::ffi::c_int {
+    use gtk::glib::translate::ToGlibPtr;
+    extern "C" {
+        fn notebauer_gtk_print_pdf(
+            parent: *mut gtk::ffi::GtkWindow,
+            bytes: *const u8,
+            length: usize,
+        ) -> std::ffi::c_int;
+    }
+    let Ok(parent) = window.gtk_window() else {
+        return -1;
+    };
+    let pointer: *mut gtk::ffi::GtkApplicationWindow = parent.to_glib_none().0;
+    // The GTK window stays alive for the synchronous operation, and Poppler owns a copy of the PDF bytes.
+    unsafe { notebauer_gtk_print_pdf(pointer.cast(), pdf.as_ptr(), pdf.len()) }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .manage(watch::Active::default());
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(desktop_menu).on_menu_event(|app, event| {
+        if event.id().as_ref() == "notebauer-quit" {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = request_quit(window);
+            }
+        }
+    });
+    builder
+        .manage(OpenVault::default())
+        .manage(ExternalCard::default())
+        .manage(reader_windows::Windows::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                reader_windows::close_all(window.app_handle());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            choose_vault,
+            reopen_vault,
+            checkpoint_draft,
+            begin_draft,
+            create_card,
+            change_orientation,
+            search_cards,
+            read_card,
+            boards::read_boards,
+            boards::write_boards,
+            reader::reader_media,
+            reader::reader_entry,
+            reader::reader_card_links,
+            reader::reader_pdf,
+            reader::reader_update,
+            reader::reader_make_card,
+            reader::reader_import,
+            reader_windows::reader_window_open,
+            reader_windows::reader_window_context,
+            reader_windows::reader_window_action,
+            save_card,
+            save_card_as,
+            save_manuscript_copy,
+            preview_pdf,
+            export_pdf,
+            save_pdf_beside,
+            can_print,
+            print_card,
+            print_batch,
+            request_quit
+        ])
+        .run(tauri::generate_context!())
+        .expect("could not launch Notebauer");
+}
