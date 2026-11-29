@@ -66,3 +66,25 @@ test('the macOS drag region is the bar right of the window buttons, minus its co
   assert.equal(inTitleDragRegion(region, 1150, 20), false, 'Print button');
   assert.equal(inTitleDragRegion(region, 600, 60), false, 'below the bar');
 });
+
+test('settings default like Swift and decide what New Card makes', async () => {
+  const { readPreferences, newCardKind } = await import('./app-layout.js');
+  const store = values => ({ getItem: key => values[key] ?? null });
+  assert.deepEqual(readPreferences(store({})), { appearance: 'system', editorSize: 'medium', newCardType: 'last', lastCardType: null });
+  assert.equal(readPreferences(store({ appearance: 'bogus', editorSize: 'large' })).appearance, 'system');
+  assert.equal(readPreferences(store({ editorSize: 'large' })).editorSize, 'large');
+  assert.equal(newCardKind({ newCardType: 'last', lastCardType: 'zettel' }), 'zettel');
+  assert.equal(newCardKind({ newCardType: 'last', lastCardType: null }), null, 'nothing used yet: ask');
+  assert.equal(newCardKind({ newCardType: 'ask', lastCardType: 'quick' }), null);
+  assert.equal(newCardKind({ newCardType: 'research', lastCardType: 'quick' }), 'research');
+});
+
+test('the Exposition outline follows Swift: #–### outside code and metadata, repeats numbered', async () => {
+  const { manuscriptOutline } = await import('./app-layout.js');
+  const text = ['---', 'title: x', '# not a heading', '---', '# Chapter One', 'Text', '## See [[Clement|him]] ##', '```', '# code', '```', '#### Too deep', '### Detail', '#NoSpace', '# Chapter One'].join('\n');
+  const outline = manuscriptOutline(text);
+  assert.deepEqual(outline.map(s => [s.title, s.level, s.line, s.key]), [
+    ['Chapter One', 1, 5, 'Chapter One'], ['See him', 2, 7, 'See him'], ['Detail', 3, 12, 'Detail'], ['Chapter One', 1, 14, 'Chapter One (2)'],
+  ]);
+  assert.deepEqual(manuscriptOutline('No headings here'), []);
+});

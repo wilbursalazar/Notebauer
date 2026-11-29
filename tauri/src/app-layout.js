@@ -97,3 +97,72 @@ export function inTitleDragRegion(region, x, y) {
   const inside = rect => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
   return inside(region.bar) && !region.controls.some(inside);
 }
+
+// ---- Settings (Swift's WorkflowSettings: the core options) ----
+
+export const APPEARANCES = [['system', 'System'], ['pencil', 'Pencil'], ['fog', 'Fog'], ['midnight', 'Midnight'], ['inkwell', 'Inkwell'], ['harbor', 'Harbor']];
+export const EDITOR_SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['extra-large', 'Extra Large']];
+// Swift: "New card type (⌘N)": Last used, or a type. "Ask" keeps the type dialog.
+export const NEW_CARD_TYPES = [['last', 'Last used'], ['ask', 'Ask each time'], ['research', 'Research'], ['zettel', 'Zettel'], ['quick', 'Quick']];
+const valid = (options, value, fallback) => options.some(([key]) => key === value) ? value : fallback;
+
+/** The stored preferences, with Swift's defaults. `storage` is localStorage-like. */
+export function readPreferences(storage) {
+  const read = key => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
+  return {
+    appearance: valid(APPEARANCES, read('appearance'), 'system'),
+    editorSize: valid(EDITOR_SIZES, read('editorSize'), 'medium'),
+    newCardType: valid(NEW_CARD_TYPES, read('new-card-type'), 'last'),
+    lastCardType: valid(CARD_TYPES.map(type => [type.key]), read('last-card-type'), null),
+  };
+}
+
+/** What ⌘N / New Card does: a draft of this type, or null to ask with the type dialog. */
+export function newCardKind({ newCardType, lastCardType }) {
+  if (newCardType === 'ask') return null;
+  if (newCardType === 'last') return lastCardType ?? null;
+  return newCardType;
+}
+
+// ---- Exposition outline (Swift's ManuscriptOutline.sections) ----
+
+/** A heading as words: link labels kept, brackets dropped, spaces collapsed. */
+export function plainTitle(raw) {
+  return raw.replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, '$1').replace(/\[\[([^\]]*)\]\]/g, '$1')
+    .replaceAll('[[', '').replaceAll(']]', '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The manuscript's #, ## and ### headings outside code and the metadata block, with their
+ * 1-based line numbers. A repeated title gets " (2)", " (3)" in its key, as in Swift.
+ */
+export function manuscriptOutline(text = '') {
+  if (!text.includes('#')) return [];
+  const lines = text.split('\n');
+  let start = 0;
+  if (/^(?:﻿)?---[ \t]*\r?$/.test(lines[0] ?? '')) {
+    const end = lines.findIndex((line, index) => index > 0 && /^(?:---|\.\.\.)[ \t]*\r?$/.test(line));
+    if (end > 0) start = end + 1;
+  }
+  const sections = [];
+  const seen = new Map();
+  let fence = null;
+  for (let index = start; index < lines.length; index++) {
+    const line = lines[index].replace(/\r$/, '');
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !line.slice(marker[0].length).trim()) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const heading = /^(#{1,3})[ \t]+(.+?)[ \t#]*$/.exec(line);
+    if (!heading) continue;
+    const title = plainTitle(heading[2].replace(/`[^`]*`/g, match => match));
+    if (!title) continue;
+    const count = (seen.get(title) ?? 0) + 1;
+    seen.set(title, count);
+    sections.push({ title, level: heading[1].length, line: index + 1, index: sections.length, key: count === 1 ? title : `${title} (${count})` });
+  }
+  return sections;
+}

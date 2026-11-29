@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ARRANGEMENT_ICONS, CARD_TYPES, railHelp, sidebarButton, titleDragRegion, wordCount, wordLabel } from './app-layout.js';
+import { APPEARANCES, ARRANGEMENT_ICONS, CARD_TYPES, EDITOR_SIZES, NEW_CARD_TYPES, railHelp, sidebarButton, titleDragRegion, wordCount, wordLabel } from './app-layout.js';
 import './app-layout.css';
 
 // Swift's window chrome for the Tauri port: the icon rail (CardSidebar.iconRail), the list header
@@ -275,4 +275,60 @@ export function TitleBar({ title = 'Notebauer', sidebars, onCycleSidebars, canBa
     {onPrint && <button type="button" className="chrome-print" title="Print or save a PDF (⌘P)" disabled={printDisabled} onClick={onPrint}>
       <ChromeIcon name="printerFill" size={15} /><span>Print</span></button>}
   </header>;
+}
+
+/**
+ * Settings (Swift's WorkflowSettings, core options): General (appearance, text size, card preview
+ * and output), Cards (what New Card makes, window layout) and Folders (the notes folder).
+ * `values` and `change(key, value)` come from the app; nothing here stores anything itself.
+ */
+export function SettingsDialog({ open, close, values, change, arrangements = [], vaultName = '', onChooseFolder, onShowFolder }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    if (open && !node.open) node.showModal();
+    if (!open && node.open) node.close();
+  }, [open]);
+  const select = (key, label, options) => <label className="chrome-setting">
+    <span>{label}</span>
+    <select value={values[key]} onChange={event => change(key, event.target.value)}>
+      {options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+    </select>
+  </label>;
+  return <dialog ref={dialog} className="chrome-settings" aria-label="Settings" onClose={close} onCancel={close}>
+    <header><h2>Settings</h2><button type="button" className="chrome-icon-button" aria-label="Close Settings" onClick={close}>×</button></header>
+    <section aria-label="General">
+      <h3>General</h3>
+      {select('appearance', 'Appearance', APPEARANCES)}
+      {select('editorSize', 'Text size', EDITOR_SIZES)}
+      {select('output', 'Card preview and output', [['card', 'Index Card'], ['document', 'Document']])}
+    </section>
+    <section aria-label="Cards">
+      <h3>Cards</h3>
+      {select('newCardType', 'New card type (⌘N)', NEW_CARD_TYPES)}
+      {select('arrangement', 'Window layout', arrangements)}
+    </section>
+    <section aria-label="Folders">
+      <h3>Folders</h3>
+      <div className="chrome-setting"><span>Notes folder</span><strong title={vaultName}>{vaultName || 'None chosen'}</strong></div>
+      <div className="chrome-setting-actions">
+        <button type="button" onClick={onChooseFolder}>Choose Another Folder…</button>
+        {vaultName && onShowFolder && <button type="button" onClick={onShowFolder}>Show in Finder</button>}
+      </div>
+    </section>
+  </dialog>;
+}
+
+/** Swift's Exposition outline: the manuscript's chapters, sections and subsections; click to go there. */
+export function ManuscriptOutline({ sections, current, select }) {
+  return <nav className="chrome-outline" aria-label="Outline">
+    <h3>Outline</h3>
+    {sections.length ? <ul>
+      {sections.map(section => <li key={section.key}>
+        <button type="button" className={`chrome-outline-item level-${section.level}`} aria-current={section.key === current ? 'true' : undefined}
+          title={section.title} onClick={() => select(section)}>{section.title}</button>
+      </li>)}
+    </ul> : <p>Start a line with # for a chapter, ## for a section or ### for a subsection.</p>}
+  </nav>;
 }

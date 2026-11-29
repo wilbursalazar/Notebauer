@@ -25,8 +25,8 @@ import { inFolder } from './board-folders.js';
 import { CardList, LibraryWidthHandle, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 // Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
-import { CardTypeBar, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
-import { LEAVE_SEARCH, nextSidebars, railItems, searchView } from './app-layout.js';
+import { CardTypeBar, ChromeMenu, ColorDot, IconRail, LibraryHeader, ManuscriptOutline, SettingsDialog, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
+import { LEAVE_SEARCH, manuscriptOutline, newCardKind, nextSidebars, railItems, readPreferences, searchView } from './app-layout.js';
 import { relocateWithDrafts } from './library-file-ops.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -81,6 +81,14 @@ function Notebauer() {
   });
   // Layout: Swift shows the search field only while searching (rail Search, ⌥⌘F, or a query).
   const [searching, setSearching] = useState(false);
+  // Layout: Settings (theme, text size, New Card type) and the Exposition outline's chosen section.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [preferences, setPreferences] = useState(() => readPreferences(localStorage));
+  const [outlineCurrent, setOutlineCurrent] = useState(null);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.appearance = preferences.appearance;
+    document.documentElement.dataset.editorSize = preferences.editorSize;
+  }, [preferences.appearance, preferences.editorSize]);
   // Layout: the ribbon's colour, shown at once after a change until the saved card catches up.
   const [ribbonColor, setRibbonColor] = useState(null);
   const [visited, setVisited] = useState({ ids: [], index: -1 });
@@ -257,6 +265,9 @@ function Notebauer() {
       } else if (key === 'e' && event.shiftKey && outputEntry) {
         event.preventDefault();
         void savePdfBeside();
+      } else if (key === ',' && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        setSettingsOpen(true);
       } else if (key === 'n' && vault) {
         event.preventDefault();
         if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
@@ -854,13 +865,17 @@ function Notebauer() {
   }
 
   function newCard(manuscript = writing) {
-    if (manuscript) beginDraft('manuscript');
-    else newCardDialog.current.showModal();
+    if (manuscript) return beginDraft('manuscript');
+    // Settings ▸ Cards ▸ New card type (Swift): Last used, a fixed type, or ask with the dialog.
+    const kind = newCardKind(readPreferences(localStorage));
+    if (kind) return beginDraft(kind);
+    newCardDialog.current.showModal();
   }
 
   async function loadDraft(kind) {
     const paper = localStorage.getItem('card-orientation') === 'portrait';
     const raw = await invoke('begin_draft', { kind, portrait: paper });
+    if (kind !== 'manuscript') localStorage.setItem('last-card-type', kind); // Settings: "Last used"
     await checkpoint(true);
     setStatus('');
     saved.current = editor.current.load(raw);
@@ -1491,6 +1506,11 @@ function Notebauer() {
   }, [shownSmart, vault?.cards, libraryLists, writing, filtered, librarySort]);
   const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null;
   const search = searchView({ media, writing, searching, query });
+  // Layout: the Exposition outline of the manuscript in the main editor (Swift's ExpositionOutline).
+  const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
+  const outline = useMemo(() => manuscriptOpen && editor.current ? manuscriptOutline(editor.current.text()) : [],
+    // Re-read after edits are saved or the card changes (the editor text is not React state).
+    [manuscriptOpen, card?.id, card?.draftKey, dirty, status]); // eslint-disable-line react-hooks/exhaustive-deps
   // Layout: the ribbon follows the focused card (primary or beside), as Swift's ribbonEditor does.
   const ribbonEntry = outputEntry && !documentOnly && !outputEntry.external ? outputEntry : null;
   const ribbonKey = ribbonEntry ? ribbonEntry.id ?? `draft:${ribbonEntry.draftKey}` : null;
@@ -1683,7 +1703,7 @@ function Notebauer() {
             else if (key === 'boards') boardsHost.current?.querySelector('button')?.click();
             else chooseSmart(key);
           }}
-          onSettings={null} />}
+          onSettings={() => setSettingsOpen(true)} />}
         {sidebars.list && <div className="chrome-list-column">
         <LibraryWidthHandle />
         <LibraryHeader
@@ -1717,6 +1737,11 @@ function Notebauer() {
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
           </div>}
+        {writing && !media && manuscriptOpen && <ManuscriptOutline sections={outline} current={outlineCurrent} select={section => {
+          setOutlineCurrent(section.key);
+          setFocusedPane('primary');
+          requestAnimationFrame(() => editor.current.revealLine(section.line));
+        }} />}
         </div>}
       </aside>
       <div className="chrome-editor-column">
@@ -1792,6 +1817,20 @@ function Notebauer() {
       liveStatus={dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}
       getText={() => outputEntry ? getOutputText() : ''} version={`${outputEntry?.id ?? outputEntry?.draftKey ?? ''}|${dirty}|${status}`}
       saved={!dirty} />
+    <SettingsDialog open={settingsOpen} close={() => setSettingsOpen(false)} arrangements={arrangements}
+      values={{ ...preferences, output: documentOutput ? 'document' : 'card', arrangement }}
+      change={(key, value) => {
+        if (key === 'output') return changeDocumentOutput(value === 'document');
+        if (key === 'arrangement') {
+          setArrangement(value);
+          localStorage.setItem('workspace-arrangement', value);
+          return;
+        }
+        localStorage.setItem({ appearance: 'appearance', editorSize: 'editorSize', newCardType: 'new-card-type' }[key], value);
+        setPreferences(readPreferences(localStorage));
+      }}
+      vaultName={vault?.name ?? ''} onChooseFolder={() => { setSettingsOpen(false); chooseVault(); }}
+      onShowFolder={vault ? () => libraryActions.reveal('') : null} />
     {besideMenu && <div className="card-context-menu" role="menu" aria-label="Card actions" ref={besideMenuRef}
       style={{ left: besideMenu.x, top: besideMenu.y }} onKeyDown={event => {
         const buttons = [...event.currentTarget.querySelectorAll('button')];
