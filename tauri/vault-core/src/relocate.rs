@@ -1,0 +1,535 @@
+// Card and folder moves and renames, with links following: a port of Swift's CardMutationService
+// rename / move / moveFolder (Sources/Core/CardMutations.swift), NotebauerVault.retitledFilename and
+// NoteEditing.setTitle.
+//
+// Contract with the app (see tauri/CARD-LIBRARY-HANDOFF.md):
+// - The app saves affected drafts first. `expected` holds the text it last saved or read for any
+//   file the operation may change; a file whose disk text differs is reported, nothing is written.
+// - Every file is also checked again just before it is written (stale-file guard).
+// - The result names each card's old and new id, and the new text of every file written, so open
+//   editors can follow renames and refresh their baselines.
+// - All or nothing: on a failure, finished steps are undone.
+
+use std::collections::HashMap;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::relink::{link_mapping, rewrite_links};
+use crate::{drafts, save_as, scan, visible, Card, Vault};
+
+static DATE_ID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^((?:[0-9]{12}|[0-9]{8}|[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{4})?)(?:-[0-9]{2,})?(?:[A-Za-z]+[0-9]*)*)(?:[ _-]|$)").unwrap()
+});
+static LUHMANN_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([0-9]+(?:[A-Za-z]+[0-9]*)*)(?:[ _-]|$)").unwrap());
+static DEBATE_ID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^((?:AFF|DEF)-[0-9]+(?:[a-z]+[0-9]*)*(?:-(?:OB|EV|AR|RE|NT)-[0-9]+(?:[a-z]+[0-9]*)*)*)(?:[ _-]|$)").unwrap()
+});
+static FILENAME_POLICY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^kaster_filename:[^\r\n]*").unwrap());
+
+/// What to move or rename. Card ids and folder paths are vault-relative.
+#[derive(Debug, Clone)]
+pub enum Relocation {
+    /// Into another folder ("" is the vault's top).
+    MoveCard { id: String, folder: String },
+    /// New title: heading and filename change together.
+    RenameCard { id: String, title: String },
+    /// Into another folder, with everything inside.
+    MoveFolder { path: String, into: String },
+    /// New name in the same parent folder.
+    RenameFolder { path: String, name: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Moved {
+    pub from: String,
+    pub to: String,
+}
+
+pub struct Relocated {
+    /// Every card that changed id (a folder move lists each card inside).
+    pub moved: Vec<Moved>,
+    /// The folder that moved, if any.
+    pub folder: Option<Moved>,
+    /// Every file written (after the move, by its new id) with its new text.
+    pub updated: Vec<(String, String)>,
+    /// The current card data for moved and updated cards.
+    pub cards: Vec<Card>,
+    /// With `dry_run`: the ids (before the move) of files that would be written or moved.
+    pub affected: Vec<String>,
+}
+
+struct Plan {
+    moves: Vec<Moved>,
+    folder: Option<Moved>,
+    /// (current id, new text, text read when planned)
+    writes: Vec<(String, String, String)>,
+    /// Cards that move but whose text does not change: (id, text read when planned).
+    untouched: Vec<(String, String)>,
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.to_owned())
+}
+
+fn stale(id: &str) -> io::Error {
+    io::Error::other(format!("{id} changed on disk. Save or reopen it, then try again."))
+}
+
+fn join(folder: &str, name: &str) -> String {
+    if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }
+}
+
+fn parent(id: &str) -> &str {
+    id.rsplit_once('/').map_or("", |(parent, _)| parent)
+}
+
+fn file_name(id: &str) -> &str {
+    id.rsplit('/').next().unwrap_or(id)
+}
+
+fn without_md(id: &str) -> &str {
+    if id.len() >= 3 && id[id.len() - 3..].eq_ignore_ascii_case(".md") { &id[..id.len() - 3] } else { id }
+}
+
+/// Swift's NoteEditing.setTitle: replace the first `# ` heading after the front matter, or add one.
+/// Text with an unterminated front matter is left alone.
+pub(crate) fn set_title(title: &str, text: &str) -> String {
+    let safe = title.lines().collect::<Vec<_>>().join(" ");
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    if drafts::OPENING.is_match(text) && drafts::HEADER.find(text).is_none() {
+        return text.to_owned();
+    }
+    let bom = if text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
+    let body_start = drafts::HEADER.find(text).map_or(bom, |header| header.end());
+    let mut offset = body_start;
+    for line in text[body_start..].split_inclusive('\n') {
+        let content = line.trim_end_matches(['\n', '\r']);
+        if content.starts_with("# ") {
+            return format!("{}# {safe}{}", &text[..offset], &text[offset + content.len()..]);
+        }
+        offset += line.len();
+    }
+    let before = if body_start > bom && !text[..body_start].ends_with('\n') { newline } else { "" };
+    format!("{}{before}# {safe}{newline}{newline}{}", &text[..body_start], &text[body_start..])
+}
+
+/// Swift's "kaster_filename: explicit": the filename was chosen, so automatic renaming leaves it.
+fn explicit_filename(text: &str) -> io::Result<String> {
+    let mut result = text.to_owned();
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let line = "kaster_filename: explicit";
+    if let Some(range) = drafts::field_range(text, &FILENAME_POLICY)? {
+        let line = if range.is_empty() { format!("{line}{newline}") } else { line.to_owned() };
+        result.replace_range(range, &line);
+    } else {
+        let bom = if text.starts_with('\u{feff}') { '\u{feff}'.len_utf8() } else { 0 };
+        result.insert_str(bom, &format!("---{newline}{line}{newline}---{newline}"));
+    }
+    Ok(result)
+}
+
+fn capture<'a>(pattern: &Regex, name: &'a str) -> Option<&'a str> {
+    pattern.captures(name)?.get(1).map(|found| found.as_str())
+}
+
+/// Swift's retitledFilename: Zettel cards with an ID use "21-3a-Title"; a filename ID is kept with
+/// its separator; otherwise "Title.md".
+fn retitled_filename(id: &str, text: &str, title: &str) -> Option<String> {
+    let safe = drafts::clean_title(title);
+    if safe.is_empty() {
+        return None;
+    }
+    if id.split('/').next().is_some_and(|top| top.eq_ignore_ascii_case("zettel")) && id.contains('/') {
+        if let Some(card_id) = save_as::card_id(text).ok().flatten() {
+            let safe_id = card_id.replace(['/', ','], "-");
+            return Some(format!("{safe_id}-{safe}.md"));
+        }
+    }
+    let stem = without_md(file_name(id));
+    let found = [capture(&DEBATE_ID, stem), capture(&DATE_ID, stem), capture(&LUHMANN_ID, stem)]
+        .into_iter()
+        .flatten()
+        .max_by_key(|found| found.len());
+    Some(match found {
+        None => format!("{safe}.md"),
+        Some(prefix) => {
+            let separator = stem[prefix.len()..].chars().next().map_or(" ".to_owned(), String::from);
+            format!("{prefix}{separator}{safe}.md")
+        }
+    })
+}
+
+/// Swift's uniqueURL: "Name.md", then "Name 2.md", "Name 3.md"… (the card itself does not count).
+fn unique_name(folder: &Path, filename: &str, excluding: &Path) -> PathBuf {
+    let (base, extension) = filename.rsplit_once('.').unwrap_or((filename, "md"));
+    let mut candidate = folder.join(filename);
+    let mut counter = 2;
+    while candidate.symlink_metadata().is_ok() && !same_file(&candidate, excluding) {
+        candidate = folder.join(format!("{base} {counter}.{extension}"));
+        counter += 1;
+    }
+    candidate
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// Replaces a file's text if it still holds `original` (temporary file, then rename).
+fn replace_text(file: &Path, original: &str, text: &str, id: &str) -> io::Result<()> {
+    if fs::read_to_string(file)? != original {
+        return Err(stale(id));
+    }
+    let temporary = file.with_file_name(format!(".notebauer-{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let result = (|| {
+        let mut copy = OpenOptions::new().create_new(true).write(true).open(&temporary)?;
+        copy.set_permissions(fs::metadata(file)?.permissions())?;
+        copy.write_all(text.as_bytes())?;
+        copy.sync_all()?;
+        drop(copy);
+        if fs::read_to_string(file)? != original {
+            return Err(stale(id));
+        }
+        fs::rename(&temporary, file)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+/// Renames without replacing an existing item (a case-only rename of the same file is allowed).
+fn move_item(from: &Path, to: &Path) -> io::Result<()> {
+    if to.symlink_metadata().is_ok() && !same_file(from, to) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} already exists there.", to.file_name().and_then(|n| n.to_str()).unwrap_or("An item"))));
+    }
+    fs::rename(from, to)
+}
+
+impl Vault {
+    fn plan(&self, request: &Relocation) -> io::Result<Plan> {
+        let mut texts: HashMap<String, String> = HashMap::new();
+        scan(&self.0, "", &mut |id, text, _| { texts.insert(id, text.to_owned()); }, &mut |_| {})?;
+        let read = |id: &str| texts.get(id).cloned().map_or_else(|| self.read(id), Ok);
+        let mut moves = Vec::new();
+        let mut folder = None;
+        let mut renamed_text: Option<(String, String)> = None;
+        match request {
+            Relocation::MoveCard { id, folder: into } => {
+                let source = self.card_path(id)?;
+                let destination_folder = self.folder_path(into).map_err(|_| invalid("Choose a folder in this vault."))?;
+                let to = join(into, file_name(id));
+                if to != *id {
+                    let target = destination_folder.join(file_name(id));
+                    if target.symlink_metadata().is_ok() && !same_file(&target, &source) {
+                        return Err(invalid(&format!("{} already exists in {}.", file_name(id), if into.is_empty() { "the vault" } else { into })));
+                    }
+                    moves.push(Moved { from: id.clone(), to });
+                }
+            }
+            Relocation::RenameCard { id, title } => {
+                let source = self.card_path(id)?;
+                let text = read(id)?;
+                let filename = retitled_filename(id, &text, title.trim()).ok_or_else(|| invalid("Enter a title."))?;
+                let new_text = explicit_filename(&set_title(title.trim(), &text))?;
+                let target = unique_name(source.parent().unwrap_or(&self.0), &filename, &source);
+                let new_name = target.file_name().and_then(|name| name.to_str()).ok_or_else(|| invalid("Invalid title."))?;
+                let to = join(parent(id), new_name);
+                if to != *id {
+                    moves.push(Moved { from: id.clone(), to });
+                }
+                renamed_text = Some((id.clone(), new_text));
+            }
+            Relocation::MoveFolder { path, into } => {
+                let name = file_name(path).to_owned();
+                folder = Some(self.plan_folder(path, &join(into, &name), into)?);
+            }
+            Relocation::RenameFolder { path, name } => {
+                let name = drafts::clean_title(name).trim().to_owned();
+                if name.is_empty() || !visible(&name) {
+                    return Err(invalid("Enter a folder name."));
+                }
+                let into = parent(path).to_owned();
+                folder = Some(self.plan_folder(path, &join(&into, &name), &into)?);
+            }
+        }
+        if let Some(Moved { from, to }) = &folder {
+            let prefix = format!("{from}/");
+            let mut inside: Vec<_> = texts.keys().filter(|id| id.starts_with(&prefix)).cloned().collect();
+            inside.sort();
+            moves.extend(inside.into_iter().map(|id| Moved { to: format!("{to}/{}", &id[prefix.len()..]), from: id }));
+        }
+        let paths: Vec<String> = texts.keys().map(|id| without_md(id).to_owned()).collect();
+        let link_moves: Vec<(String, String)> = moves.iter().map(|m| (without_md(&m.from).to_owned(), without_md(&m.to).to_owned())).collect();
+        let mapping = link_mapping(&paths, &link_moves);
+        let mut writes = Vec::new();
+        let mut ids: Vec<&String> = texts.keys().collect();
+        ids.sort();
+        for id in ids {
+            let original = &texts[id];
+            let base = match &renamed_text {
+                Some((renamed, text)) if renamed == id => text.clone(),
+                _ => original.clone(),
+            };
+            let updated = rewrite_links(&base, &mapping).unwrap_or(base);
+            if updated != *original {
+                writes.push((id.clone(), updated, original.clone()));
+            }
+        }
+        let written: std::collections::HashSet<&str> = writes.iter().map(|(id, _, _)| id.as_str()).collect();
+        let untouched = moves.iter().filter(|m| !written.contains(m.from.as_str()))
+            .map(|m| Ok((m.from.clone(), read(&m.from)?)))
+            .collect::<io::Result<Vec<_>>>()?;
+        Ok(Plan { moves, folder, writes, untouched })
+    }
+
+    fn plan_folder(&self, path: &str, to: &str, into: &str) -> io::Result<Moved> {
+        if path.is_empty() {
+            return Err(invalid("The vault itself cannot be moved."));
+        }
+        let source = self.folder_path(path).map_err(|_| invalid("That folder is no longer in the vault."))?;
+        let destination_parent = self.folder_path(into).map_err(|_| invalid("Choose a folder in this vault."))?;
+        if into == path || into.starts_with(&format!("{path}/")) {
+            return Err(invalid("A folder cannot move inside itself."));
+        }
+        let target = destination_parent.join(file_name(to));
+        if target.symlink_metadata().is_ok() && !same_file(&target, &source) {
+            return Err(invalid(&format!("A folder named {} already exists there.", file_name(to))));
+        }
+        Ok(Moved { from: path.to_owned(), to: to.to_owned() })
+    }
+
+    /// Moves or renames a card or folder, rewriting links that point at what moved.
+    /// `expected`: the text the app holds for files it has open (id → text). With `dry_run`, only
+    /// works out what would change (`affected`, `moved`) and writes nothing.
+    pub fn relocate(&self, request: &Relocation, expected: &HashMap<String, String>, dry_run: bool) -> io::Result<Relocated> {
+        let plan = self.plan(request)?;
+        for (id, _, original) in &plan.writes {
+            if expected.get(id).is_some_and(|text| text != original) {
+                return Err(stale(id));
+            }
+        }
+        for (id, original) in &plan.untouched {
+            if expected.get(id).is_some_and(|text| text != original) {
+                return Err(stale(id));
+            }
+        }
+        let mut affected: Vec<String> = plan.writes.iter().map(|(id, _, _)| id.clone())
+            .chain(plan.untouched.iter().map(|(id, _)| id.clone())).collect();
+        affected.sort();
+        affected.dedup();
+        if dry_run {
+            return Ok(Relocated { moved: plan.moves, folder: plan.folder, updated: Vec::new(), cards: Vec::new(), affected });
+        }
+        // Moved cards whose text did not change must still be what was planned.
+        for (id, original) in &plan.untouched {
+            if self.read(id)? != *original {
+                return Err(stale(id));
+            }
+        }
+        self.apply(&plan)?;
+        let new_id = |id: &str| plan.moves.iter().find(|m| m.from == id).map_or_else(|| id.to_owned(), |m| m.to.clone());
+        for Moved { from, .. } in &plan.moves {
+            self.refresh_card(from)?;
+        }
+        let mut cards = Vec::new();
+        let mut updated = Vec::new();
+        for (id, text, _) in &plan.writes {
+            updated.push((new_id(id), text.clone()));
+        }
+        updated.sort();
+        let mut refreshed: Vec<String> = plan.moves.iter().map(|m| m.to.clone()).chain(updated.iter().map(|(id, _)| id.clone())).collect();
+        refreshed.sort();
+        refreshed.dedup();
+        for id in refreshed {
+            if let Some(card) = self.refresh_card(&id)? {
+                cards.push(card);
+            }
+        }
+        Ok(Relocated { moved: plan.moves, folder: plan.folder, updated, cards, affected })
+    }
+
+    /// Writes, then moves; on any failure, undoes what was done (moves back, texts restored).
+    fn apply(&self, plan: &Plan) -> io::Result<()> {
+        self.check_root()?;
+        let mut written: Vec<(PathBuf, String, String)> = Vec::new();
+        let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut made: Option<PathBuf> = None;
+        let result = (|| -> io::Result<()> {
+            for (id, text, original) in &plan.writes {
+                let file = self.card_path(id)?;
+                replace_text(&file, original, text, id)?;
+                written.push((file, original.clone(), text.clone()));
+            }
+            let steps: Vec<(PathBuf, PathBuf)> = match &plan.folder {
+                Some(Moved { from, to }) => vec![(self.folder_path(from)?, self.0.join(to))],
+                None => plan.moves.iter().map(|m| Ok((self.card_path(&m.from)?, self.0.join(&m.to)))).collect::<io::Result<_>>()?,
+            };
+            for (from, to) in steps {
+                if let Some(folder) = to.parent().filter(|folder| !folder.exists()) {
+                    fs::create_dir_all(folder)?;
+                    made = Some(folder.to_owned());
+                }
+                move_item(&from, &to)?;
+                moved.push((from, to));
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            for (from, to) in moved.iter().rev() {
+                let _ = fs::rename(to, from);
+            }
+            if let Some(folder) = made {
+                let _ = fs::remove_dir(folder);
+            }
+            for (file, original, text) in written.iter().rev() {
+                let _ = replace_text(file, text, original, "");
+            }
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixture(PathBuf, Vault);
+    impl Drop for Fixture {
+        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+
+    fn vault(name: &str, files: &[(&str, &str)]) -> Fixture {
+        let root = std::env::temp_dir().join(format!("notebauer-relocate-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for (path, text) in files {
+            let file = root.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        fs::create_dir_all(root.join("Empty")).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        Fixture(root.canonicalize().unwrap(), vault)
+    }
+
+    fn none() -> HashMap<String, String> { HashMap::new() }
+
+    #[test]
+    fn titles_follow_swift() {
+        assert_eq!(set_title("New", "# Old\n\nBody"), "# New\n\nBody");
+        assert_eq!(set_title("New", "---\nx: 1\n---\nBody"), "---\nx: 1\n---\n# New\n\nBody");
+        assert_eq!(set_title("New", "Body only"), "# New\n\nBody only");
+        assert_eq!(set_title("New", "---\nunterminated"), "---\nunterminated");
+        assert_eq!(set_title("Two\nlines", "# A"), "# Two lines");
+        assert_eq!(retitled_filename("Quick/Old.md", "# Old", "New: idea").unwrap(), "New idea.md");
+        assert_eq!(retitled_filename("Research/20240101-note.md", "# x", "Fresh").unwrap(), "20240101-Fresh.md");
+        assert_eq!(retitled_filename("Zettel/21-1 Linking.md", "---\ncard_id: \"21/1\"\n---\n# Linking", "Joins").unwrap(), "21-1-Joins.md");
+        assert_eq!(retitled_filename("Quick/21 Memory.md", "# Memory", "Recall").unwrap(), "21 Recall.md");
+    }
+
+    #[test]
+    fn rename_card_updates_heading_filename_and_links() {
+        let f = vault("rename", &[
+            ("Quick/Old.md", "# Old\n\nSee [[Other]]."),
+            ("Quick/Other.md", "# Other\n\n[[Old]], [[Old#Part|label]], `[[Old]]`, [[Quick/Old]]"),
+            ("Quick/Taken.md", "# Taken"),
+        ]);
+        let result = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "Taken".into() }, &none(), false).unwrap();
+        assert_eq!(result.moved, vec![Moved { from: "Quick/Old.md".into(), to: "Quick/Taken 2.md".into() }]);
+        let renamed = fs::read_to_string(f.0.join("Quick/Taken 2.md")).unwrap();
+        assert!(renamed.starts_with("---\nkaster_filename: explicit\n---\n# Taken\n"), "{renamed}");
+        let other = fs::read_to_string(f.0.join("Quick/Other.md")).unwrap();
+        assert_eq!(other, "# Other\n\n[[Taken 2]], [[Taken 2#Part|label]], `[[Old]]`, [[Quick/Taken 2]]");
+        assert!(!f.0.join("Quick/Old.md").exists());
+        let ids: Vec<_> = result.updated.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["Quick/Other.md", "Quick/Taken 2.md"]);
+    }
+
+    #[test]
+    fn move_card_keeps_bare_links_and_rewrites_paths() {
+        let f = vault("move", &[
+            ("Quick/Solo.md", "# Solo"),
+            ("Topics/Ref.md", "[[Solo]] and [[Quick/Solo|s]]"),
+        ]);
+        let result = f.1.relocate(&Relocation::MoveCard { id: "Quick/Solo.md".into(), folder: "Topics".into() }, &none(), false).unwrap();
+        assert_eq!(result.moved[0].to, "Topics/Solo.md");
+        assert_eq!(fs::read_to_string(f.0.join("Topics/Ref.md")).unwrap(), "[[Solo]] and [[Topics/Solo|s]]");
+        assert!(result.cards.iter().any(|card| card.id == "Topics/Solo.md"));
+        let clash = f.1.relocate(&Relocation::MoveCard { id: "Topics/Solo.md".into(), folder: "Missing".into() }, &none(), false);
+        assert!(clash.is_err());
+    }
+
+    #[test]
+    fn ambiguous_bare_links_are_left_alone() {
+        let f = vault("ambiguous", &[
+            ("Quick/Note.md", "# Note"),
+            ("Research/Note.md", "# Note"),
+            ("Ref.md", "[[Note]] [[Research/Note]]"),
+        ]);
+        f.1.relocate(&Relocation::RenameCard { id: "Research/Note.md".into(), title: "Memo".into() }, &none(), false).unwrap();
+        assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Note]] [[Research/Memo]]");
+    }
+
+    #[test]
+    fn folder_rename_moves_cards_and_path_links() {
+        let f = vault("folder", &[
+            ("Topics/Logic/Modal.md", "# Modal\n[[Topics/Logic/Syllogism#Form]]"),
+            ("Topics/Logic/Syllogism.md", "# Syllogism"),
+            ("Ref.md", "[[Topics/Logic/Modal|m]] [[Syllogism]]"),
+        ]);
+        let result = f.1.relocate(&Relocation::RenameFolder { path: "Topics/Logic".into(), name: "Reasoning".into() }, &none(), false).unwrap();
+        assert_eq!(result.folder, Some(Moved { from: "Topics/Logic".into(), to: "Topics/Reasoning".into() }));
+        assert_eq!(result.moved.len(), 2);
+        assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Topics/Reasoning/Modal|m]] [[Syllogism]]");
+        assert_eq!(fs::read_to_string(f.0.join("Topics/Reasoning/Modal.md")).unwrap(), "# Modal\n[[Topics/Reasoning/Syllogism#Form]]");
+        assert!(!f.0.join("Topics/Logic").exists());
+        assert!(f.1.relocate(&Relocation::MoveFolder { path: "Topics".into(), into: "Topics/Reasoning".into() }, &none(), false).is_err());
+        let into_empty = f.1.relocate(&Relocation::MoveFolder { path: "Topics/Reasoning".into(), into: "Empty".into() }, &none(), false).unwrap();
+        assert_eq!(into_empty.folder.unwrap().to, "Empty/Reasoning");
+    }
+
+    #[test]
+    fn stale_files_stop_the_change() {
+        let f = vault("stale", &[("Quick/Old.md", "# Old"), ("Ref.md", "[[Old]]")]);
+        let mut expected = HashMap::new();
+        expected.insert("Ref.md".to_string(), "an older text".to_string());
+        let error = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "New".into() }, &expected, false).err().unwrap();
+        assert!(error.to_string().contains("Ref.md changed on disk"));
+        assert!(f.0.join("Quick/Old.md").exists());
+        assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Old]]");
+        let mut moved = HashMap::new();
+        moved.insert("Quick/Old.md".to_string(), "# Different".to_string());
+        assert!(f.1.relocate(&Relocation::MoveCard { id: "Quick/Old.md".into(), folder: "".into() }, &moved, false).is_err());
+    }
+
+    #[test]
+    fn dry_run_lists_affected_files_without_writing() {
+        let f = vault("dry", &[("Quick/Old.md", "# Old"), ("Ref.md", "[[Old]]"), ("Plain.md", "nothing")]);
+        let result = f.1.relocate(&Relocation::RenameCard { id: "Quick/Old.md".into(), title: "New".into() }, &none(), true).unwrap();
+        assert_eq!(result.affected, ["Quick/Old.md", "Ref.md"]);
+        assert_eq!(result.moved[0].to, "Quick/New.md");
+        assert!(f.0.join("Quick/Old.md").exists());
+        assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Old]]");
+    }
+
+    #[test]
+    fn a_failed_move_restores_rewritten_links() {
+        let f = vault("rollback", &[("Quick/Old.md", "# Old"), ("Ref.md", "[[Quick/Old]]")]);
+        let plan = f.1.plan(&Relocation::MoveCard { id: "Quick/Old.md".into(), folder: "Empty".into() }).unwrap();
+        // Something takes the destination after planning.
+        fs::write(f.0.join("Empty/Old.md"), "# Squatter").unwrap();
+        assert!(f.1.apply(&plan).is_err());
+        assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Quick/Old]]");
+        assert_eq!(fs::read_to_string(f.0.join("Quick/Old.md")).unwrap(), "# Old");
+    }
+}
