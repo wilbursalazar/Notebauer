@@ -1,4 +1,7 @@
-use super::Card;
+use super::{
+    links::{wiki_links, CardLinks, LinkIndex, WikiLink},
+    Card,
+};
 use icu_normalizer::ComposingNormalizer;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
@@ -9,7 +12,7 @@ static PRECEDES_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w#&/]$").
 static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^ {0,3}(`{3,}|~{3,})").unwrap());
 static TICKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`+").unwrap());
 
-fn folded(text: &str) -> String {
+pub(super) fn folded(text: &str) -> String {
     ComposingNormalizer::new_nfc()
         .normalize(&text.to_lowercase())
         .into_owned()
@@ -72,6 +75,44 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn wiki_backlinks_are_unambiguous_and_follow_saved_index_changes() {
+        let root =
+            std::env::temp_dir().join(format!("notebauer-wiki-links-{}", std::process::id()));
+        fs::create_dir_all(root.join("Research")).unwrap();
+        fs::create_dir_all(root.join("Quick")).unwrap();
+        fs::write(root.join("Research/Book.md"), "# Research Book").unwrap();
+        fs::write(root.join("Quick/Book.md"), "# Quick Book").unwrap();
+        let id = "Quick/Source.md";
+        let text = "# Source\n\n[[Book]]\n\nRead [[../Research/Book.md#Heading|the book]].\n[[Research/Book]]\n\n`[[Quick/Book]]`\n![[Quick/Book]]\n\\[[Quick/Book]]\n~~~\n[[Quick/Book]]\n~~~~\n";
+        fs::write(root.join(id), text).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        vault.list().unwrap();
+        assert_eq!(vault.links_for(id).unwrap().outgoing, ["Research/Book.md"]);
+        assert_eq!(
+            vault.links_for("Research/Book.md").unwrap().incoming,
+            [(
+                id.to_owned(),
+                "Read [[../Research/Book.md#Heading|the book]].".to_owned()
+            )]
+        );
+        assert!(vault
+            .links_for("Quick/Book.md")
+            .unwrap()
+            .incoming
+            .is_empty());
+        vault
+            .save(id, text, "# Source\n\n[[Quick/Book]]\n")
+            .unwrap();
+        assert!(vault
+            .links_for("Research/Book.md")
+            .unwrap()
+            .incoming
+            .is_empty());
+        assert_eq!(vault.links_for(id).unwrap().outgoing, ["Quick/Book.md"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn indexes_native_queries_and_updates_only_the_saved_card() {
         let root = std::env::temp_dir().join(format!("notebauer-search-{}", std::process::id()));
         let manuscripts = root.join("Workspaces/Exposition");
@@ -121,6 +162,7 @@ struct Entry {
     body: String,
     tags: HashSet<String>,
     manuscript: bool,
+    links: Vec<WikiLink>,
 }
 
 #[derive(Default)]
@@ -142,8 +184,40 @@ impl Index {
                 body: folded(text),
                 tags: tags(text).map(folded).collect(),
                 manuscript: card.manuscript,
+                links: wiki_links(text),
             },
         );
+    }
+
+    pub fn links_for(&self, id: &str) -> CardLinks {
+        let Some(card) = self.0.get(id) else {
+            return CardLinks::default();
+        };
+        let index = LinkIndex::new(
+            self.0
+                .iter()
+                .map(|(id, card)| (id.as_str(), card.path.as_str())),
+        );
+        let mut seen = HashSet::new();
+        let outgoing = card
+            .links
+            .iter()
+            .filter_map(|link| index.resolve(&card.path, link))
+            .filter(|target| seen.insert(*target))
+            .map(str::to_owned)
+            .collect();
+        let incoming = self
+            .0
+            .iter()
+            .filter_map(|(source, card)| {
+                let link = card
+                    .links
+                    .iter()
+                    .find(|link| index.resolve(&card.path, link) == Some(id))?;
+                Some((source.clone(), link.snippet.clone()))
+            })
+            .collect();
+        CardLinks { incoming, outgoing }
     }
 
     pub fn find(&self, query: &str, manuscripts: bool) -> Vec<String> {

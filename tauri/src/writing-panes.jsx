@@ -1,16 +1,14 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import { paneGap, paneLayout, resizePanes } from './pane-layout.js';
 
-export default function WritingPanes({ main, side, focused, focus, title, sideTitle, hidden }) {
+export default function WritingPanes({ panes, focused, focus, hidden }) {
   const row = useRef(null);
   const drag = useRef(null);
   const [width, setWidth] = useState(0);
-  const [fraction, setFraction] = useState(0.5);
-  const available = Math.max(0, width - 18);
-  const fold = Boolean(side && available < 400);
-  const mainFolded = fold && focused;
-  const sideFolded = fold && !focused;
-  const writingWidth = fold ? (mainFolded ? 30 : Math.max(0, available - 30))
-    : Math.max(200, Math.min(available * fraction, available - 200));
+  const [weights, setWeights] = useState({});
+  const ids = panes.map(pane => pane.id);
+  const slots = paneLayout(ids, width, focused, weights);
+  const split = panes.length > 1;
 
   useLayoutEffect(() => {
     const node = row.current;
@@ -21,43 +19,40 @@ export default function WritingPanes({ main, side, focused, focus, title, sideTi
     return () => observer.disconnect();
   }, []);
 
-  function spine(name, highlightSide) {
-    return <button type="button" className="writing-spine" title={name} onClick={() => focus(highlightSide)}>
-      {name}
-    </button>;
-  }
-
-  return <div className="writing-panes" ref={row} hidden={hidden} data-split={Boolean(side) || undefined}
-    style={{ '--primary-pane-width': writingWidth + 'px' }}>
-    <div className="writing-pane-slot" data-focused={side && !focused || undefined} data-folded={mainFolded || undefined}
-      onFocusCapture={() => { if (!mainFolded) focus(false); }} onPointerDownCapture={() => { if (!mainFolded) focus(false); }}>
-      {main}
-      {mainFolded && spine(title, false)}
-    </div>
-    {side && <>
-      <div className="writing-pane-divider" role="separator" aria-label="Resize writing panes"
-        aria-orientation="vertical" tabIndex={fold ? -1 : 0} aria-hidden={fold || undefined}
-        onDoubleClick={() => setFraction(0.5)}
-        onPointerDown={event => {
-          if (event.button !== 0 || fold) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { id: event.pointerId, x: event.clientX, width: writingWidth };
-        }}
-        onPointerMove={event => {
-          const start = drag.current;
-          if (start?.id === event.pointerId && !fold) setFraction((start.width + event.clientX - start.x) / available);
-        }}
-        onLostPointerCapture={() => { drag.current = null; }}
-        onKeyDown={event => {
-          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-          event.preventDefault();
-          setFraction(writingWidth / available + (event.key === 'ArrowRight' ? 0.05 : -0.05));
-        }} />
-      <div className="writing-pane-slot" data-focused={focused || undefined} data-folded={sideFolded || undefined}
-        onFocusCapture={() => { if (!sideFolded) focus(true); }} onPointerDownCapture={() => { if (!sideFolded) focus(true); }}>
-        {side}
-        {sideFolded && spine(sideTitle, true)}
-      </div>
-    </>}
+  return <div className="writing-panes" ref={row} hidden={hidden} data-split={split || undefined}
+    style={split ? { gridTemplateColumns: slots.map(slot => `${slot.width}px`).join(` ${paneGap}px `) } : undefined}>
+    {panes.map(({ id, title, content }, index) => {
+      const { folded } = slots[index];
+      const canResize = !folded && !slots[index + 1]?.folded;
+      return <Fragment key={id}>
+        <div className="writing-pane-slot" data-focused={split && focused === id || undefined} data-folded={folded || undefined}
+          onFocusCapture={() => { if (!folded) focus(id); }} onPointerDownCapture={() => { if (!folded) focus(id); }}>
+          {content}
+          {folded && <button type="button" className="writing-spine" title={title} onClick={() => focus(id)}>{title}</button>}
+        </div>
+        {index < panes.length - 1 && <div className="writing-pane-divider" role={canResize ? 'separator' : undefined}
+          aria-label={canResize ? 'Resize writing panes' : undefined} aria-orientation={canResize ? 'vertical' : undefined}
+          tabIndex={canResize ? 0 : undefined} aria-hidden={!canResize || undefined}
+          onDoubleClick={() => { if (canResize) setWeights({}); }}
+          onPointerDown={event => {
+            if (!canResize || event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { id, pointer: event.pointerId, x: event.clientX, ids, slots, weights };
+          }}
+          onPointerMove={event => {
+            const start = drag.current;
+            if (canResize && start?.id === id && start.pointer === event.pointerId) {
+              setWeights(resizePanes(start.weights, start.ids, start.slots, start.ids.indexOf(id), event.clientX - start.x));
+            }
+          }}
+          onLostPointerCapture={() => { drag.current = null; }}
+          onKeyDown={event => {
+            if (!canResize || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+            event.preventDefault();
+            const step = (slots[index].width + slots[index + 1].width) * 0.05;
+            setWeights(resizePanes(weights, ids, slots, index, event.key === 'ArrowRight' ? step : -step));
+          }} />}
+      </Fragment>;
+    })}
   </div>;
 }

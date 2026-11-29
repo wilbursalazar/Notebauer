@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -6,20 +6,33 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { Text } from '@codemirror/state';
 import { create as createEditor } from '../../electron/live-editor.mjs';
-import CardPreview, { initialPortrait } from './preview.jsx';
+import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import Boards from './boards.jsx';
-import PdfReader, { MediaLibrary, pdfLink } from './reader.jsx';
+import PdfReader, { MediaLibrary } from './reader.jsx';
 import ReaderWindow from './reader-window.jsx';
 import '../../electron/styles.css';
 import './shell.css';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
 import FolderBrowser from './folder-browser.jsx';
 import EditorTabs from './editor-tabs.jsx';
-import SideEditor from './side-editor.jsx';
+import SideEditor, { sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
+import { headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
+import QuickOpen from './quick-open.jsx';
 import { inFolder } from './board-folders.js';
-import { CardList, LibraryWidthHandle, SortMenu, useLibraryLists } from './card-library.jsx';
-import { smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
+
+const CardList = memo(function CardList({ entries, selected, primary, busy, actions }) {
+  return <ul id="cards">{entries.map(entry => <li key={entry.id}>
+    <button title={entry.id} aria-current={selected === entry.id ? 'true' : undefined} disabled={busy}
+      onContextMenu={event => {
+        if (busy || entry.manuscript || entry.id === primary) return;
+        actions.current.showBesideMenu(entry, event);
+      }}
+      onClick={() => actions.current.openFromLibrary(entry)}>
+      <span>{entry.title}</span><small>{entry.id}</small>
+    </button>
+  </li>)}</ul>;
+});
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -29,10 +42,12 @@ function Notebauer() {
   const newCardDialog = useRef(null);
   const printDialog = useRef(null);
   const draftSerial = useRef(0);
+  const paneSerial = useRef(0);
   const editor = useRef(null);
   const saved = useRef(null);
   const activeCard = useRef(null);
   const sideEditors = useRef(new Map());
+  const besideMenuRef = useRef(null);
   const autosave = useRef({ timer: null, pending: null, failed: null, copying: false });
   const recovery = useRef({ key: null, timer: null, pending: Promise.resolve(), recorded: false });
   const watching = useRef({ session: 0, queued: [], reload: null, reading: false });
@@ -46,19 +61,19 @@ function Notebauer() {
   const [boardChanges, setBoardChanges] = useState(0);
   const [card, setCard] = useState(null);
   const [openTabs, setOpenTabs] = useState([]);
-  const [sideTabs, setSideTabs] = useState([]);
-  const [sideID, setSideID] = useState(null);
-  const [sideFocused, setSideFocused] = useState(false);
+  const [sideGroups, setSideGroups] = useState([]);
+  const [focusedPane, setFocusedPane] = useState('primary');
   const [sidePreview, setSidePreview] = useState(false);
+  const [besideMenu, setBesideMenu] = useState(null);
+  const [quickOpen, setQuickOpen] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(true);
-  const [source, setSource] = useState(false);
+  const [source, setSource] = useState(() => localStorage.getItem('editor-source-mode') === 'source');
   const [query, setQuery] = useState('');
   const [searchResults, setSearchResults] = useState(null);
   const [writing, setWriting] = useState(false);
   const [media, setMedia] = useState(false);
   const [folder, setFolder] = useState(null);
-  const [smartList, setSmartList] = useState(null);
   const [mediaRevision, setMediaRevision] = useState(0);
   const [reading, setReading] = useState(null);
   const [readerExpanded, setReaderExpanded] = useState(false);
@@ -75,23 +90,51 @@ function Notebauer() {
   const [lastPrint, setLastPrint] = useState(() => Number(localStorage.getItem('last-print')) || 0);
   const [portrait, setPortrait] = useState(() => localStorage.getItem('card-orientation') === 'portrait');
   const [cardType, setCardType] = useState('zettel');
-  const [fontSize, setFontSize] = useState(9);
-  const [librarySort, setLibrarySort] = useState(() => validSort(localStorage.getItem('library-sort')));
+  const [fontSize, setFontSize] = useState(() => {
+    const savedSize = Number(localStorage.getItem('card-font-size'));
+    return cardFontSizes.includes(savedSize) ? savedSize : 9;
+  });
+
+  const focusedGroup = sideGroups.find(group => group.id === focusedPane);
+  const focusedSide = focusedGroup?.tabs.find(tab => tab.id === focusedGroup.selected);
+  const outputEntry = focusedSide ?? card;
+  const outputPortrait = focusedSide ? focusedSide.previewPortrait : portrait;
+  const getOutputText = useCallback(() => focusedSide
+    ? (sideEditors.current.get(focusedSide.id)?.text() ?? focusedSide.raw)
+    : editor.current.text(), [focusedSide]);
+
+  useEffect(() => {
+    if (!besideMenu) return;
+    const dismiss = event => {
+      if (!besideMenuRef.current?.contains(event.target)) setBesideMenu(null);
+    };
+    const escape = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setBesideMenu(null);
+      besideMenu.trigger.focus();
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    window.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      window.removeEventListener('keydown', escape);
+    };
+  }, [besideMenu]);
 
   useLayoutEffect(() => {
     editor.current = createEditor(editorParent.current, {
       nonce: '',
-      changed: () => {
-        setDirty(Boolean(saved.current && !editor.current.snapshot().eq(saved.current)));
-        previewSchedule.current?.();
-        actions.current.scheduleAutosave();
-        actions.current.scheduleRecovery();
-        actions.current.refreshOpenCard();
+      changed: (changes, snapshot) => {
+        sideEditors.current.get(activeCard.current?.id)?.change('primary', changes, snapshot);
+        actions.current.primaryChanged();
       },
       follow: (...args) => links.current.follow(...args),
       candidates: () => links.current.candidates(),
     });
   }, []);
+
+  useLayoutEffect(() => { editor.current.setSource(source); }, [source]);
 
   useLayoutEffect(() => {
     if (!card?.draftKey) return;
@@ -137,12 +180,14 @@ function Notebauer() {
       stopReaderEvents.forEach(stop => stop());
       clearTimeout(autosave.current.timer);
       clearTimeout(recovery.current.timer);
+      for (const document of sideEditors.current.values()) document.dispose();
+      sideEditors.current.clear();
     };
   }, []);
 
   useEffect(() => {
     function shortcut(event) {
-      if (busy || newCardDialog.current.open || printDialog.current.open || !(event.metaKey || event.ctrlKey)) return;
+      if (busy || quickOpen || newCardDialog.current.open || printDialog.current.open || !(event.metaKey || event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       if (key !== 'q' && document.querySelector('.boards-dialog[open]')) return;
       if ((key === 'f' || event.code === 'KeyF') && event.altKey && !event.shiftKey && vault) {
@@ -156,23 +201,26 @@ function Notebauer() {
       } else if (key === 'p' && vault && printSupported) {
         event.preventDefault();
         showPrintDialog();
-      } else if (key === 'e' && event.shiftKey && card) {
+      } else if (key === 'e' && event.shiftKey && outputEntry) {
         event.preventDefault();
         void savePdfBeside();
       } else if (key === 'n' && vault) {
         event.preventDefault();
-        // Sidebar integration: ⇧⌘N makes a folder in the folder shown (Swift); otherwise a new card.
-        if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
         newCard();
-      } else if (key === 's' && card) {
+      } else if (key === 'o' && vault && !event.shiftKey && !event.altKey) {
         event.preventDefault();
-        if (event.shiftKey && !card.manuscript && card.draftKind !== 'manuscript') saveCardAs();
+        setQuickOpen({ pane: focusedPane, append: false });
+      } else if (key === 's' && outputEntry) {
+        event.preventDefault();
+        if (focusedSide) {
+          if (!event.shiftKey) void sideEditors.current.get(focusedSide.id)?.save(true);
+        } else if (event.shiftKey && !card.manuscript && card.draftKind !== 'manuscript') saveCardAs();
         else saveCard();
       }
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [printSupported, card, busy, portrait, fontSize, vault, writing, dirty, color, lastPrint]);
+  }, [printSupported, card, busy, portrait, fontSize, vault, writing, dirty, color, lastPrint, focusedSide, outputEntry, getOutputText, outputPortrait, focusedPane, quickOpen]);
 
   const searchQuery = query.trim();
   useEffect(() => {
@@ -202,6 +250,19 @@ function Notebauer() {
       setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ?? 1, key });
     } catch (error) {
       if (key === readerSerial.current) setStatus(String(error));
+    }
+  }
+
+  async function openWikiPdf(target) {
+    const vaultKey = recovery.current.key;
+    const request = ++readerSerial.current;
+    try {
+      const files = await invoke('reader_media', { vaultKey });
+      if (vaultKey === recovery.current.key && request === readerSerial.current) {
+        await openPdf({ ...target, id: matchWikiPdf(target.id, files) });
+      }
+    } catch (error) {
+      if (vaultKey === recovery.current.key && request === readerSerial.current) setStatus(String(error));
     }
   }
 
@@ -252,7 +313,10 @@ function Notebauer() {
   }
 
   function showCard(next) {
+    const oldId = activeCard.current?.id;
+    if (oldId !== next?.id) sideEditors.current.get(oldId)?.detachPrimary();
     activeCard.current = next;
+    if (next?.id) bindPrimaryMirror(next.id, next.raw);
     autosave.current.failed = null;
     autosave.current.copying = false;
     setCard(next);
@@ -267,6 +331,21 @@ function Notebauer() {
         return available.map(tab => tab.id === id ? { id, title, manuscript, external, number } : tab);
       });
     }
+  }
+
+  function primaryChanged() {
+    setDirty(Boolean(needsSave()));
+    actions.current.schedulePreviewFor(activeCard.current?.id);
+    scheduleAutosave();
+    scheduleRecovery();
+    refreshOpenCard();
+  }
+
+  function bindPrimaryMirror(id, raw) {
+    const document = sideEditors.current.get(id);
+    if (!document) return;
+    document.bindPrimary(editor.current, raw, saved.current, editor.current.snapshot());
+    setSidePortrait(id, initialPortrait({ raw: editor.current.text() }, localStorage.getItem('card-orientation') === 'portrait'));
   }
 
   function needsSave() {
@@ -295,6 +374,7 @@ function Notebauer() {
     if (change.full || change.updated.length || change.removed.length) {
       const refreshed = new Set((change.full ?? change.updated).map(entry => entry.id));
       for (const [id, controller] of sideEditors.current) {
+        if (id === activeCard.current?.id) continue;
         if (change.full || refreshed.has(id) || change.removed.includes(id)) void controller.refresh(refreshed.has(id));
       }
     }
@@ -331,6 +411,7 @@ function Notebauer() {
       setPortrait(initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait'));
       previewSchedule.current?.();
       setStatus('Updated from disk');
+      sideEditors.current.get(selected.id)?.primaryStatus('Updated from disk');
     }).catch(error => {
       if (watch.session === session && activeCard.current === selected) setStatus(String(error));
     }).finally(() => {
@@ -397,7 +478,6 @@ function Notebauer() {
     setDirty(needsSave());
     setWriting(entry.manuscript || entry.draftKind === 'manuscript');
     setPortrait(initialPortrait({ raw: draft.text }, localStorage.getItem('card-orientation') === 'portrait'));
-    setFontSize(9);
     setSaveProblem(true);
     setStatus(changedOnDisk ? 'Recovered unsaved writing. The original changed on disk.' : 'Recovered unsaved writing.');
   }
@@ -414,10 +494,13 @@ function Notebauer() {
     watch.reload = null;
     setVault({ name: next.name, cards: next.cards, folders: next.folders, session: next.session });
     setOpenTabs([]);
-    setSideTabs([]);
-    setSideID(null);
-    setSideFocused(false);
+    for (const document of sideEditors.current.values()) document.dispose();
+    sideEditors.current.clear();
+    setSideGroups([]);
+    setFocusedPane('primary');
     setSidePreview(false);
+    setBesideMenu(null);
+    setQuickOpen(null);
     showCard(null);
     setDirty(false);
     setQuery('');
@@ -442,98 +525,183 @@ function Notebauer() {
     });
   }
 
-  async function loadCard(entry) {
+  async function loadCard(entry, heading) {
+    if (entry.id !== activeCard.current?.id && sideEditors.current.has(entry.id) && !(await allowBesideChange(entry.id))) return false;
     const raw = await invoke('read_card', { id: entry.id });
+    const line = headingLine(raw, heading);
     await checkpoint(true);
     setStatus('');
     saved.current = editor.current.load(raw.replace(/^\uFEFF/, ''));
     showCard({ ...entry, raw });
-    setSideFocused(false);
+    setFocusedPane('primary');
     setPortrait(initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait'));
-    setFontSize(9);
     setDirty(false);
+    if (line) focusPrimary(line);
     return true;
   }
 
-  function openCard(entry) {
-    if (sideTabs.some(tab => tab.id === entry.id)) return selectBeside(entry);
+  function openCard(entry, heading) {
     if (!entry.id || activeCard.current?.id === entry.id) return false;
-    return perform(async () => await canSwitch() && loadCard(entry));
+    if (sideGroupFor(entry.id) && !openTabs.some(tab => tab.id === entry.id)) return selectBeside(entry);
+    return perform(async () => await canSwitch() && loadCard(entry, heading));
+  }
+
+  function openMissingWikiCard(title) {
+    return perform(async () => {
+      if (autosave.current.pending) await autosave.current.pending;
+      if (needsSave() && (autosave.current.copying || !(await persistCard()))) return false;
+      const entry = await invoke('open_or_create_linked_quick_card', { title });
+      setVault(previous => ({
+        ...previous,
+        cards: [...previous.cards.filter(card => card.id !== entry.id), entry].sort((a, b) => a.id.localeCompare(b.id)),
+      }));
+      if (sideEditors.current.has(entry.id)) {
+        focusBeside(entry.id);
+        return true;
+      }
+      await loadCard(entry);
+      setWriting(false);
+      setMedia(false);
+      focusPrimary();
+      return true;
+    });
   }
 
   async function allowBesideChange(id) {
     const controller = sideEditors.current.get(id);
-    return !controller || await controller.save() ||
+    return !controller || await controller.flush() ||
       window.confirm('A card in the beside editor has unsaved changes. Discard them?');
   }
 
   async function flushBeside() {
     for (const id of sideEditors.current.keys()) {
+      if (id === activeCard.current?.id) continue;
       if (!(await allowBesideChange(id))) return false;
     }
     return true;
   }
 
-  function focusBeside(id) {
-    setSideID(id);
-    setSideFocused(true);
-    requestAnimationFrame(() => sideEditors.current.get(id)?.focus());
+  function focusPrimary(line) {
+    setFocusedPane('primary');
+    requestAnimationFrame(() => line ? editor.current.revealLine(line) : editor.current.focus());
   }
 
-  function selectBeside(tab) {
-    if (tab.id === sideID) {
-      focusBeside(tab.id);
+  function sideGroupFor(id) {
+    return sideGroups.find(group => group.tabs.some(tab => tab.id === id));
+  }
+
+  function focusBeside(id, line, groupId = sideGroupFor(id)?.id) {
+    if (!groupId) return;
+    setSideGroups(groups => groups.some(group => group.id === groupId && group.selected !== id)
+      ? groups.map(group => group.id === groupId ? { ...group, selected: id } : group) : groups);
+    setFocusedPane(groupId);
+    requestAnimationFrame(() => {
+      const target = sideEditors.current.get(id)?.view(groupId);
+      if (line) target?.revealLine(line);
+      else target?.focus();
+    });
+  }
+
+  function selectBeside(tab, line, group = sideGroupFor(tab.id)) {
+    if (!group) return false;
+    if (tab.id === group.selected) {
+      focusBeside(tab.id, line, group.id);
       return true;
     }
     return perform(async () => {
       // Changing tabs leaves the old document mounted and its unsaved text available.
-      await sideEditors.current.get(sideID)?.save();
-      focusBeside(tab.id);
+      await sideEditors.current.get(group.selected)?.save();
+      focusBeside(tab.id, line, group.id);
       return true;
     });
   }
 
-  function openBeside(entry) {
-    if (entry.manuscript || entry.external) return openCard(entry);
-    if (activeCard.current?.id === entry.id) {
-      setSideFocused(false);
-      editor.current.focus();
+  function openBeside(entry, heading, sourceGroup, mode) {
+    const primary = activeCard.current?.id === entry.id;
+    if (primary && !mode) {
+      focusPrimary(headingLine(editor.current.text(), heading));
       return true;
     }
-    if (sideTabs.some(tab => tab.id === entry.id)) return selectBeside(entry);
+    if (entry.manuscript || entry.external) return openCard(entry, heading);
+    const existing = sideEditors.current.get(entry.id);
+    const inSource = sourceGroup?.tabs.some(tab => tab.id === entry.id);
+    const currentGroup = inSource ? sourceGroup : sideGroupFor(entry.id);
+    const newPane = mode === 'move' || mode === 'mirror';
+    if (existing && (!mode || (inSource && !newPane))) return selectBeside(entry, headingLine(existing.text(), heading), currentGroup);
     return perform(async () => {
-      const raw = await invoke('read_card', { id: entry.id });
-      setSideTabs(previous => [...previous, { ...entry, raw }]);
-      setOpenTabs(previous => previous.filter(tab => tab.id !== entry.id));
-      focusBeside(entry.id);
+      if (existing && !primary && mode === 'move' && !(await existing.flush())) return false;
+      const replaced = mode === 'replace' ? sourceGroup?.selected : null;
+      const lastView = replaced && activeCard.current?.id !== replaced &&
+        !sideGroups.some(group => group !== sourceGroup && group.tabs.some(tab => tab.id === replaced));
+      if (lastView && !(await sideEditors.current.get(replaced)?.flush())) return false;
+      const raw = primary ? editor.current.text() : existing ? existing.text() : await invoke('read_card', { id: entry.id });
+      const line = headingLine(raw, heading);
+      const previewPortrait = initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait');
+      const tab = currentGroup?.tabs.find(tab => tab.id === entry.id) ?? { ...entry, raw, previewPortrait };
+      if (!existing) sideEditors.current.set(entry.id, sideDocument(entry.id, raw, actions));
+      if (primary) bindPrimaryMirror(entry.id, activeCard.current.raw);
+      const target = sourceGroup ?? sideGroups[0];
+      const groupId = newPane || !target ? `beside-${++paneSerial.current}` : target.id;
+      setSideGroups(groups => {
+        if (!newPane && target) return groups.map(group => group.id === groupId ? {
+          ...group, tabs: replaced ? group.tabs.map(item => item.id === replaced ? tab : item) : [...group.tabs, tab], selected: tab.id,
+        } : group);
+        const added = { id: groupId, tabs: [tab], selected: tab.id };
+        const index = sourceGroup ? groups.findIndex(group => group.id === sourceGroup.id) + 1 : 0;
+        const next = [...groups.slice(0, index), added, ...groups.slice(index)];
+        return existing && mode === 'move' ? next.map(group => group.id === currentGroup?.id ? withoutTab(group, tab.id) : group)
+          .filter(group => group.tabs.length) : next;
+      });
+      if (lastView) {
+        sideEditors.current.get(replaced)?.dispose();
+        sideEditors.current.delete(replaced);
+      }
+      if (!primary) setOpenTabs(previous => previous.filter(tab => tab.id !== entry.id));
+      focusBeside(entry.id, line, groupId);
       return true;
     });
   }
 
-  function removeBeside(id) {
-    const index = sideTabs.findIndex(tab => tab.id === id);
-    const remaining = sideTabs.filter(tab => tab.id !== id);
-    setSideTabs(remaining);
-    if (sideID === id) setSideID((remaining[Math.max(0, index - 1)] ?? remaining[0])?.id ?? null);
-    if (!remaining.length) {
-      setSideFocused(false);
-      setSidePreview(false);
+  function withoutTab(group, id) {
+    const index = group.tabs.findIndex(tab => tab.id === id);
+    if (index < 0) return group;
+    const tabs = group.tabs.filter(tab => tab.id !== id);
+    const selected = group.selected === id ? tabs[Math.min(index, tabs.length - 1)]?.id : group.selected;
+    return { ...group, tabs, selected };
+  }
+
+  function removeBeside(id, groupId) {
+    const remaining = sideGroups.map(group => !groupId || group.id === groupId ? withoutTab(group, id) : group)
+      .filter(group => group.tabs.length);
+    if (!remaining.some(group => group.tabs.some(tab => tab.id === id))) {
+      sideEditors.current.get(id)?.dispose();
+      sideEditors.current.delete(id);
     }
+    setSideGroups(remaining);
+    if (focusedPane !== 'primary' && !remaining.some(group => group.id === focusedPane)) {
+      const index = sideGroups.findIndex(group => group.id === focusedPane);
+      const previous = sideGroups.slice(0, index).findLast(group => remaining.some(item => item.id === group.id));
+      setFocusedPane(previous?.id ?? 'primary');
+    }
+    if (!remaining.length) setSidePreview(false);
   }
 
-  function closeBeside(tab) {
+  function closeBeside(tab, groupId) {
     return perform(async () => {
-      if (!(await allowBesideChange(tab.id))) return false;
-      removeBeside(tab.id);
+      const mirrored = activeCard.current?.id === tab.id || sideGroups.some(group => group.id !== groupId && group.tabs.some(item => item.id === tab.id));
+      if (!mirrored && !(await allowBesideChange(tab.id))) return false;
+      removeBeside(tab.id, groupId);
       return true;
     });
   }
 
-  function makeMain(tab) {
+  function makeMain(tab, groupId) {
     return perform(async () => {
-      if (!(await allowBesideChange(tab.id)) || !(await canSwitch())) return false;
-      await loadCard(tab);
-      removeBeside(tab.id);
+      if (tab.id !== activeCard.current?.id) {
+        if (!(await canSwitch()) || !(await loadCard(tab))) return false;
+      }
+      removeBeside(tab.id, groupId);
+      focusPrimary();
       return true;
     });
   }
@@ -549,10 +717,9 @@ function Notebauer() {
     await checkpoint(true);
     setStatus('');
     saved.current = editor.current.load(raw);
-    setSideFocused(false);
+    setFocusedPane('primary');
     showCard({ id: null, draftFolder: kind === 'manuscript' || media || !folders?.includes(folder) ? null : folder, title: kind === 'manuscript' ? 'Untitled Manuscript' : 'Untitled Card', raw, draftKind: kind, draftKey: ++draftSerial.current });
     setPortrait(paper);
-    setFontSize(9);
     setDirty(false);
     setQuery('');
     return true;
@@ -579,9 +746,11 @@ function Notebauer() {
   }
 
   function outputCard(command) {
-    if (!card || busy) return;
+    if (!outputEntry || busy) return;
     return perform(async () => {
-      const completed = await invoke(command, { id: card.id ?? 'Draft.md', text: editor.current.text(), portrait, fontSize, color });
+      const completed = await invoke(command, {
+        id: outputEntry.id ?? 'Draft.md', text: getOutputText(), portrait: outputPortrait, fontSize, color,
+      });
       if (completed) {
         if (command === 'print_card') rememberPrint();
         setStatus(command === 'print_card' ? 'Print job completed' : 'PDF exported');
@@ -590,7 +759,7 @@ function Notebauer() {
   }
 
   function rememberPrint() {
-    if (writing || card?.manuscript || card?.draftKind === 'manuscript') return;
+    if (!focusedSide && (writing || card?.manuscript || card?.draftKind === 'manuscript')) return;
     const now = Date.now();
     localStorage.setItem('last-print', String(now));
     setLastPrint(now);
@@ -598,15 +767,19 @@ function Notebauer() {
 
   function savePdfBeside() {
     return perform(async () => {
-      if (autosave.current.pending) await autosave.current.pending;
-      if (needsSave() && !await persistCard(true)) return;
-      const current = activeCard.current;
+      if (focusedSide) {
+        if (!(await sideEditors.current.get(focusedSide.id)?.flush(true))) return;
+      } else {
+        if (autosave.current.pending) await autosave.current.pending;
+        if (needsSave() && !await persistCard(true)) return;
+      }
+      const current = focusedSide ?? activeCard.current;
       if (!current?.id) {
         setStatus('Write some text before saving a PDF.');
         return;
       }
       const name = await invoke('save_pdf_beside', {
-        id: current.id, text: editor.current.text(), portrait, fontSize, color,
+        id: current.id, text: getOutputText(), portrait: outputPortrait, fontSize, color,
       });
       setStatus(`Saved ${name}.`);
     });
@@ -617,6 +790,13 @@ function Notebauer() {
     return perform(async () => {
       if (autosave.current.pending) await autosave.current.pending;
       if (needsSave() && !await persistCard()) return;
+      for (const { id } of entries) {
+        const controller = sideEditors.current.get(id);
+        if (controller && !(await controller.flush())) {
+          setStatus('Save the beside card before printing this list.');
+          return;
+        }
+      }
       const result = await invoke('print_batch', {
         ids: entries.map(entry => entry.id),
         fallbackPortrait: localStorage.getItem('card-orientation') === 'portrait',
@@ -665,12 +845,14 @@ function Notebauer() {
         : previous.cards.map(item => item.id === current.id ? result.card : item) }));
       setDirty(needsSave());
       setStatus(manual ? 'Saved' : 'Autosaved');
+      sideEditors.current.get(result.card.id)?.primaryStatus(manual ? 'Saved' : 'Autosaved');
       void checkpoint();
       return true;
     }).catch(error => {
       job.failed = snapshot;
       setSaveProblem(true);
       setStatus(String(error));
+      sideEditors.current.get(current.id)?.primaryStatus(String(error));
       return false;
     }).finally(() => {
       job.pending = null;
@@ -743,25 +925,62 @@ function Notebauer() {
   }
 
   function changePortrait(value) {
-    if (!card || busy || portrait === value) return;
+    if (!outputEntry || busy || outputPortrait === value) return;
     return perform(async () => {
-      if (!card.manuscript && card.draftKind !== 'manuscript') {
-        const edit = await invoke('change_orientation', { text: editor.current.text(), portrait: value });
-        editor.current.changeMetadata(edit);
+      if (focusedSide) {
+        const controller = sideEditors.current.get(focusedSide.id);
+        if (!controller) return;
+        const edit = await invoke('change_orientation', { text: controller.text(), portrait: value });
+        controller.view(focusedGroup.id)?.changeMetadata(edit);
+        setSidePortrait(focusedSide.id, value);
+        if (focusedSide.id === card?.id) setPortrait(value);
+      } else {
+        if (!card.manuscript && card.draftKind !== 'manuscript') {
+          const edit = await invoke('change_orientation', { text: editor.current.text(), portrait: value });
+          editor.current.changeMetadata(edit);
+        }
+        setPortrait(value);
+        if (sideEditors.current.has(card.id)) setSidePortrait(card.id, value);
       }
-      setPortrait(value);
       localStorage.setItem('card-orientation', value ? 'portrait' : 'landscape');
     });
   }
 
+  function setSidePortrait(id, portrait) {
+    setSideGroups(groups => groups.map(group => group.tabs.some(tab => tab.id === id && tab.previewPortrait !== portrait) ? {
+      ...group, tabs: group.tabs.map(tab => tab.id === id ? { ...tab, previewPortrait: portrait } : tab),
+    } : group));
+  }
+
+  function showWorkspaceMenu(event, items) {
+    if (busy) return;
+    event.preventDefault();
+    const trigger = event.currentTarget;
+    const bounds = trigger.getBoundingClientRect();
+    setBesideMenu({ items, trigger,
+      x: Math.max(0, Math.min(event.clientX || bounds.left, window.innerWidth - 165)),
+      y: Math.max(0, Math.min(event.clientY || bounds.bottom, window.innerHeight - (items.length * 25 + 8))),
+    });
+  }
+
   actions.current = {
-    scheduleAutosave,
-    scheduleRecovery,
+    primaryChanged,
+    savePrimaryFromMirror: async manual => {
+      if (autosave.current.pending && !(await autosave.current.pending)) return false;
+      if (autosave.current.copying) return false;
+      return persistCard(manual);
+    },
     applyVaultChanges,
-    refreshOpenCard,
     openCard,
     openBeside,
-    openFromLibrary: entry => sideFocused ? openBeside(entry) : openCard(entry),
+    showBesideMenu: (entry, event) => showWorkspaceMenu(event, [
+      ['Open Beside', () => openBeside(entry)],
+      ...(sideGroups.length ? [['Open in New Pane', () => openBeside(entry, null, focusedGroup, 'move')]] : []),
+    ]),
+    schedulePreviewFor: id => {
+      if (id === (focusedSide?.id ?? activeCard.current?.id)) previewSchedule.current?.();
+    },
+    openFromLibrary: entry => focusedGroup ? openBeside(entry, null, focusedGroup, 'replace') : openCard(entry),
     showReaderCard,
     linkCandidates: () => links.current.candidates(),
     followLink: (...args) => links.current.follow(...args),
@@ -769,6 +988,7 @@ function Notebauer() {
       ...previous,
       cards: previous.cards.map(card => card.id === entry.id ? entry : card),
     })),
+    sideRefreshed: (id, raw) => setSidePortrait(id, initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait')),
     returnReader: source => {
       readerPages.current.set(source.id, source.page);
       setReaderExpanded(false);
@@ -793,7 +1013,6 @@ function Notebauer() {
   const shownFolder = !media && !writing && !searchQuery && folders?.includes(folder) ? folder : null;
   const chooseFolder = useCallback(path => {
     setFolder(path);
-    setSmartList(null);
     setSearchResults(null);
     setQuery('');
     setMedia(false);
@@ -802,34 +1021,11 @@ function Notebauer() {
   useEffect(() => {
     if (folder && folders && !folders.includes(folder)) setFolder(null);
   }, [folder, folders]);
-  // Sidebar integration: Recent, Favorites and Unprinted (Swift's library rail).
-  const chooseSmart = useCallback(key => {
-    setSmartList(key);
-    setFolder(null);
-    setSearchResults(null);
-    setQuery('');
-    setMedia(false);
-    setWriting(false);
-  }, []);
-  const shownSmart = !media && !writing && !searchQuery ? smartList : null;
-  const { recents, favorites, toggleFavorite } = useLibraryLists(vault ? recovery.current.key ?? vault.name : '',
-    card?.id && !card.manuscript && !card.external ? card.id : null);
-  const smartCounts = useMemo(() => Object.fromEntries(['recent', 'favorites', 'unprinted'].map(key =>
-    [key, smartListCards(key, vault?.cards ?? [], { recents, favorites, lastPrint }).entries.length])), [vault, recents, favorites, lastPrint]);
 
   const matches = searchQuery ? searchResults : null;
   const filtered = useMemo(() => vault?.cards.filter(entry => entry.manuscript === writing &&
     (!shownFolder || inFolder(entry.id, shownFolder)) && (!matches || matches.has(entry.id))) ?? [],
   [vault, writing, shownFolder, matches]);
-  // Sidebar integration: cards follow the chosen sort, manuscripts keep their own order (as in Swift).
-  const listed = useMemo(() => {
-    if (shownSmart) {
-      const { entries, sorted } = smartListCards(shownSmart, vault?.cards ?? [], { recents, favorites, lastPrint });
-      return sorted ? sortCards(entries, librarySort) : entries;
-    }
-    return writing ? filtered : sortCards(filtered, librarySort);
-  }, [filtered, writing, librarySort, shownSmart, vault, recents, favorites, lastPrint]);
-  const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null;
   const printable = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript)
     .sort((a, b) => printOrder.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`)), [vault]);
   const printFolders = useMemo(() => [...new Set(printable.flatMap(entry => {
@@ -839,9 +1035,19 @@ function Notebauer() {
   const changedCards = useMemo(() => printable.filter(entry => (entry.modified_at ?? 0) > lastPrint), [printable, lastPrint]);
 
   function showPrintDialog() {
-    setPrintScope(card ? 'current' : 'changed');
+    setPrintScope(outputEntry ? 'current' : 'changed');
     setPrintFolder(printFolders[0] ?? '');
     printDialog.current.showModal();
+  }
+
+  function toggleEditorSource() {
+    setSource(!source);
+    localStorage.setItem('editor-source-mode', source ? 'live' : 'source');
+  }
+
+  function changeFontSize(size) {
+    setFontSize(size);
+    localStorage.setItem('card-font-size', String(size));
   }
 
   function submitPrint(event) {
@@ -851,46 +1057,70 @@ function Notebauer() {
     else if (printScope === 'changed') printBatch(changedCards);
     else if (printFolder) printBatch(printable.filter(entry => entry.id.startsWith(printFolder + '/')));
   }
-  // Sidebar integration: folder actions for the card library (Swift's library and card menus).
-  const libraryActions = {
-    async createFolder(parent, name) {
-      try {
-        const path = await invoke('create_folder', { parent, name });
-        setVault(previous => previous && !previous.folders.includes(path) ? { ...previous, folders: [...previous.folders, path] } : previous);
-        setStatus(`Created folder ${path.split('/').at(-1)}.`);
-        return path;
-      } catch (error) {
-        setStatus(String(error));
-        return null;
-      }
-    },
-    reveal: path => invoke('reveal_in_folder', { path }).catch(error => setStatus(String(error))),
-    printFolder: printSupported ? path => printBatch(printable.filter(entry => inFolder(entry.id, path))) : null,
-    countIn: path => printable.filter(entry => inFolder(entry.id, path)).length,
-    newCardIn: path => { chooseFolder(path); newCard(); },
-  };
   links.current = {
     candidates: () => (vault?.cards ?? []).flatMap(entry => {
       const destination = entry.id.replace(/\.md$/i, '');
       return /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
     }),
-    follow(value, wiki) {
+    follow(value, wiki, sourceSide, sourcePane) {
       if (busy) return;
-      const pdf = vault && pdfLink(value);
-      if (pdf) {
-        openPdf(pdf);
-        return;
+      const source = sourceSide ?? (activeCard.current?.external ? null : activeCard.current?.id);
+      try {
+        if (!wiki && /^[a-z][a-z\d+.-]*:/i.test(value.trim())) {
+          void invoke('open_external_card_link', { value }).then(() => setStatus('Opened link.'), error => setStatus(String(error)));
+          return;
+        }
+        const pdf = vault && pdfLink(value, wiki, source);
+        if (pdf) {
+          void (wiki ? openWikiPdf(pdf) : openPdf(pdf));
+          return;
+        }
+        const { entry, heading, newTitle } = resolveCardLink(value, wiki, source, vault?.cards ?? []);
+        setStatus('');
+        if (newTitle) {
+          if (sourceSide) throw new Error('The linked note was not found.');
+          if (!vault) throw new Error('Open a vault before creating a linked card.');
+          void openMissingWikiCard(newTitle);
+        } else if (entry) openBeside(entry, heading, sideGroups.find(group => group.id === sourcePane));
+        else if (sourceSide) focusBeside(sourceSide, headingLine(sideEditors.current.get(sourceSide).text(), heading), sourcePane);
+        else focusPrimary(headingLine(editor.current.text(), heading));
+      } catch (error) {
+        setStatus(error.message);
       }
-      if (!wiki) return;
-      const target = value.split('#', 1)[0].trim().replace(/^\//, '').replace(/\.md$/i, '').toLowerCase();
-      const matches = (vault?.cards ?? []).filter(entry => {
-        const id = entry.id.replace(/\.md$/i, '').toLowerCase();
-        return id === target || (!target.includes('/') && id.split('/').at(-1) === target);
-      });
-      if (matches.length === 1) openBeside(matches[0]);
-      else setStatus('This link does not identify a unique card.');
     },
   };
+
+  function renderBesideGroup(group) {
+    const { id, selected, tabs } = group;
+    const active = tabs.find(tab => tab.id === selected);
+    const title = cardsById.get(selected)?.title ?? active.title;
+    return { id, title, content: <section className="beside-editor" aria-label="Beside workspace" data-pane={id}
+      onKeyDown={event => {
+        if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!busy) void sideEditors.current.get(selected)?.save(true);
+        }
+      }}>
+      <EditorTabs tabs={tabs.map(tab => cardsById.get(tab.id) ?? tab)} active={selected} busy={busy}
+        label="Beside tabs" newLabel="Open card beside" panel={`${id}-panel`} onSelect={tab => selectBeside(tab, null, group)}
+        onClose={tab => closeBeside(tab, id)} onMenu={(tab, event) => showWorkspaceMenu(event, [
+          ['Open Beside', () => openBeside(tab, null, group, 'mirror')],
+          ...(tabs.length > 1 ? [['Move to New Pane', () => openBeside(tab, null, group, 'move')]] : []),
+          ['Move to Main Editor', () => makeMain(tab, id)],
+          ['Close Tab', () => closeBeside(tab, id)],
+        ])} onNew={() => setQuickOpen({ pane: id, append: true })} />
+      <div className="beside-toolbar">
+        <button disabled={busy} onClick={() => makeMain(active, id)}>Make Main</button>
+        <button disabled={busy} onClick={toggleEditorSource}>{source ? 'Live' : 'Source'}</button>
+        <button hidden={Boolean(reading)} aria-pressed={sidePreview} onClick={() => setSidePreview(value => !value)}>
+          {sidePreview ? 'Hide Preview' : 'Show Preview'}
+        </button>
+      </div>
+      {tabs.map(tab => <SideEditor key={tab.id} tab={tab} group={id} active={tab.id === selected}
+        busy={busy} source={source} document={sideEditors.current.get(tab.id)} actions={actions} />)}
+    </section> };
+  }
 
   return <>
     <header className="toolbar">
@@ -906,24 +1136,19 @@ function Notebauer() {
         <Boards key={vault?.session ?? 0} vaultKey={vault && recovery.current.key}
           cards={vault?.cards ?? []} boardChanges={boardChanges} busy={busy}
           openCard={openCard} color={color} fontSize={fontSize} portrait={portrait} />
-        <button onClick={() => outputCard('export_pdf')} disabled={!card || busy}>Export PDF</button>
+        <button onClick={() => outputCard('export_pdf')} disabled={!outputEntry || busy}>Export PDF</button>
         {printSupported && <button className="primary" onClick={showPrintDialog} disabled={!vault || busy}>Print</button>}
       </div>
     </header>
     <main className={`workspace tauri-workspace${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}`}>
       <aside className="library" aria-label="Card library" hidden={readerExpanded}>
-        <LibraryWidthHandle />
         <div className="library-header">
-          <div className="library-heading"><h2 title={vault?.name}>{smartListInfo(shownSmart)?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
-            {printSupported && !writing && !media && <button onClick={() => printBatch(listed)} disabled={busy || !listed.length}>Print List</button>}
+          <div className="library-heading"><h2 title={vault?.name}>{shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
+            {printSupported && !writing && !media && <button onClick={() => printBatch(filtered)} disabled={busy || !filtered.length}>Print List</button>}
             {!media && <button onClick={() => newCard()} disabled={!vault || busy}>{writing ? 'New Manuscript' : 'New Card'}</button>}
-            {!writing && !media && <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
-              setLibrarySort(value);
-              localStorage.setItem('library-sort', value);
-            }} />}
           </div>
           <div className="segments" aria-label="Workspace">
-            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !shownSmart && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
+            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
             <button disabled={!vault || busy} aria-pressed={!media && writing} onClick={() => { setMedia(false); setWriting(true); }}>Exposition</button>
             <button disabled={!vault || busy} aria-pressed={media} onClick={() => setMedia(true)}>Media</button>
           </div>
@@ -931,52 +1156,27 @@ function Notebauer() {
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
         </div>
-        {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} storageKey={recovery.current.key ?? vault.name}
-          smart={shownSmart} chooseSmart={chooseSmart} counts={smartCounts} actions={libraryActions}
+        {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards}
           selected={shownFolder} choose={chooseFolder} busy={busy} hidden={media || writing || Boolean(searchQuery)} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
           <div className="library-results">
-            <CardList entries={listed} draft={libraryDraft} selected={sideFocused ? sideID : card?.id} primary={card?.id}
-              busy={busy} actions={actions} onEnter={() => editor.current.focus()}
-              emptyMessage={vault && !searchQuery && !shownFolder ? smartListInfo(shownSmart)?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
-              scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
-              favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal}
-              onPrint={printSupported && !writing ? printBatch : null} />
+            <CardList entries={filtered} selected={focusedSide?.id ?? card?.id} primary={card?.id} busy={busy} actions={actions} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
           </div>}
       </aside>
       <WorkspaceSplit arrangement={arrangement} reader={Boolean(reading)} expanded={readerExpanded}
-        writingOnly={Boolean(sideID && !sidePreview && !reading)}>
-      <WritingPanes hidden={readerExpanded} focused={sideFocused} focus={setSideFocused}
-        title={card?.title ?? 'Writing'} sideTitle={cardsById.get(sideID)?.title ?? 'Beside editor'}
-        side={sideID && <section className="beside-editor" aria-label="Beside workspace"
-          onKeyDown={event => {
-            if ((event.metaKey || event.ctrlKey) && !event.shiftKey && event.key.toLowerCase() === 's') {
-              event.preventDefault();
-              event.stopPropagation();
-              if (!busy) void sideEditors.current.get(sideID)?.save(true);
-            }
-          }}>
-          <EditorTabs tabs={sideTabs.map(tab => cardsById.get(tab.id) ?? tab)} active={sideID} busy={busy}
-            label="Beside tabs" newLabel="Open card beside" onSelect={selectBeside} onClose={closeBeside} onNew={() => {
-              setWriting(false);
-              setMedia(false);
-              searchField.current.focus();
-            }} />
-          <div className="beside-toolbar">
-            <button disabled={busy} onClick={() => makeMain(cardsById.get(sideID) ?? sideTabs.find(tab => tab.id === sideID))}>Make Main</button>
-            <button hidden={Boolean(reading)} aria-pressed={sidePreview} onClick={() => setSidePreview(value => !value)}>
-              {sidePreview ? 'Hide Preview' : 'Show Preview'}
-            </button>
-          </div>
-          {sideTabs.map(tab => <SideEditor key={tab.id} tab={tab} active={tab.id === sideID}
-            busy={busy} editors={sideEditors} actions={actions} />)}
-        </section>} main={
+        writingOnly={Boolean(sideGroups.length && !sidePreview && !reading)}>
+      <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
+        panes={[{ id: 'primary', title: card?.title ?? 'Writing', content:
       <section id="writing-pane" className="work-area" aria-label="Card workspace" hidden={readerExpanded}>
         {vault && <EditorTabs tabs={editorTabs} active={card?.id} busy={busy} manuscript={manuscriptTabs}
-          onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptTabs)} />}
+          onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptTabs)}
+          onMenu={(tab, event) => showWorkspaceMenu(event, [
+            ...(tab.id && !tab.manuscript && !tab.external ? [['Open Beside', () => openBeside(tab, null, null, tab.id === card?.id ? 'mirror' : undefined)]] : []),
+            ['Close Tab', () => closeTab(tab)],
+          ])} />}
         <div className="empty" hidden={!!card}>
           <div className="blank-card" aria-hidden="true"><span /><span /><span /></div>
           <h1>{vault ? 'Select a card' : 'Open a vault'}</h1>
@@ -986,7 +1186,7 @@ function Notebauer() {
           <header className="card-header">
             <div className="card-heading"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
             <div className="actions">
-              <button onClick={() => { editor.current.setSource(!source); setSource(!source); }} disabled={busy}>{source ? 'Live' : 'Source'}</button>
+              <button onClick={toggleEditorSource} disabled={busy}>{source ? 'Live' : 'Source'}</button>
               <button onClick={saveCard} disabled={!dirty || busy}>Save</button>
               {card && !card.manuscript && card.draftKind !== 'manuscript' &&
                 <button onClick={saveCardAs} disabled={busy}>Save As…</button>}
@@ -997,15 +1197,39 @@ function Notebauer() {
           <div id="live-editor" ref={editorParent} />
         </div>
         <footer className="workspace-status"><span id="status" role="status">{dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}</span></footer>
-      </section>} />
+      </section> }, ...sideGroups.map(renderBesideGroup)]} />
       {reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}
         toggleExpanded={() => setReaderExpanded(value => !value)} close={closeReader} rememberPage={rememberReaderPage}
         detach={detachReader} libraryCards={vault?.cards}
         parentCard={card?.number} showReaderCard={showReaderCard} /> :
-        <CardPreview key={card?.id ?? card?.draftKey ?? ''} card={card} editor={editor} schedule={previewSchedule}
-          portrait={portrait} setPortrait={changePortrait} fontSize={fontSize} setFontSize={setFontSize} color={color} busy={busy} />}
+        <CardPreview key={outputEntry?.id ?? outputEntry?.draftKey ?? ''} card={outputEntry} getText={getOutputText}
+          enabled={!sideGroups.length || sidePreview} schedule={previewSchedule} portrait={outputPortrait} setPortrait={changePortrait}
+          fontSize={fontSize} setFontSize={changeFontSize} color={color} busy={busy} vaultKey={vault && recovery.current.key}
+          cards={cardsById} openCard={actions.current.openFromLibrary} />}
       </WorkspaceSplit>
     </main>
+    {besideMenu && <div className="card-context-menu" role="menu" aria-label="Card actions" ref={besideMenuRef}
+      style={{ left: besideMenu.x, top: besideMenu.y }} onKeyDown={event => {
+        const buttons = [...event.currentTarget.querySelectorAll('button')];
+        const index = buttons.indexOf(document.activeElement);
+        let next;
+        if (event.key === 'ArrowDown') next = (index + 1) % buttons.length;
+        else if (event.key === 'ArrowUp') next = (index + buttons.length - 1) % buttons.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = buttons.length - 1;
+        else return;
+        event.preventDefault();
+        buttons[next].focus();
+      }}>
+      {besideMenu.items.map(([label, action], index) => <button key={label} autoFocus={index === 0} role="menuitem"
+        onClick={() => { setBesideMenu(null); void action(); }}>{label}</button>)}
+    </div>}
+    {quickOpen && <QuickOpen cards={cardsById} close={() => setQuickOpen(null)} choose={entry => {
+      const group = sideGroups.find(item => item.id === quickOpen.pane);
+      setQuickOpen(null);
+      if (group) void openBeside(entry, null, group, quickOpen.append ? 'choose' : 'replace');
+      else void openCard(entry);
+    }} />}
     <dialog ref={newCardDialog}>
       <form method="dialog" onSubmit={event => {
         if (event.nativeEvent.submitter?.value === 'cancel') return;
@@ -1028,8 +1252,8 @@ function Notebauer() {
         <h2 id="print-heading">Print</h2>
         <fieldset>
           <legend>What to print</legend>
-          <label><input type="radio" name="print-scope" checked={printScope === 'current'} disabled={!card}
-            onChange={() => setPrintScope('current')} /> This card{card ? `: ${card.title}` : ''}</label>
+          <label><input type="radio" name="print-scope" checked={printScope === 'current'} disabled={!outputEntry}
+            onChange={() => setPrintScope('current')} /> This card{outputEntry ? `: ${outputEntry.title}` : ''}</label>
           <label><input type="radio" name="print-scope" checked={printScope === 'changed'}
             onChange={() => setPrintScope('changed')} /> Cards changed since your last print ({changedCards.length})</label>
           <label><input type="radio" name="print-scope" checked={printScope === 'folder'} disabled={!printFolders.length}
@@ -1049,8 +1273,8 @@ function Notebauer() {
         </fieldset>
         <div className="actions">
           <button type="button" onClick={() => printDialog.current.close()}>Cancel</button>
-          {printScope === 'current' && card && <button type="button" onClick={() => { printDialog.current.close(); void savePdfBeside(); }}>Save PDF</button>}
-          <button className="primary" disabled={printScope === 'current' ? !card : printScope === 'changed' ? !changedCards.length : !printFolder}>Print…</button>
+          {printScope === 'current' && outputEntry && <button type="button" onClick={() => { printDialog.current.close(); void savePdfBeside(); }}>Save PDF</button>}
+          <button className="primary" disabled={printScope === 'current' ? !outputEntry : printScope === 'changed' ? !changedCards.length : !printFolder}>Print…</button>
         </div>
       </form>
     </dialog>

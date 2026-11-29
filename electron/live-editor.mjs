@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirr
 import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
 import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { Compartment, EditorSelection, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, EditorSelection, EditorState, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, showTooltip, ViewPlugin } from '@codemirror/view';
 
 const inlineSyntax = {
@@ -359,6 +359,7 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
   const editable = new Compartment();
   let source = initialSource;
   let disabled = false;
+  let synchronizing = false;
   const extensions = () => [
     mode.of(source ? sourceMode : live), editable.of([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
     EditorView.cspNonce.of(nonce), EditorView.lineWrapping, history(),
@@ -367,7 +368,9 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     autocompletion({ override: [linkCompletion(candidates)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 12 }),
-    EditorView.updateListener.of(update => { if (update.docChanged) changed(); }),
+    EditorView.updateListener.of(update => {
+      if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);
+    }),
   ];
   const view = new EditorView({ parent, state: EditorState.create({ extensions: extensions() }) });
   view.dom.addEventListener('mousedown', event => {
@@ -385,6 +388,11 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     },
     replaceText(text) {
       if (view.state.doc.toString() !== text) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    },
+    syncChanges(changes) {
+      synchronizing = true;
+      try { view.dispatch({ changes, filter: false, annotations: Transaction.addToHistory.of(false) }); }
+      finally { synchronizing = false; }
     },
     changeMetadata(change) {
       if (view.state.sliceDoc(change.from, change.to) !== change.insert) view.dispatch({ changes: change, filter: false });
