@@ -1,0 +1,79 @@
+/* Swift's window chrome (sizes in pt from CardSidebar, NotebauerChrome and ContentView+CardTypes).
+   Uses the shell's theme tokens, so every appearance follows. Not loaded by main.jsx yet. */
+
+.chrome-icon { display: block; flex: none; }
+
+/* ---- Icon rail: 46 wide, 34 × 30 buttons, 4 apart, 10 top and bottom ---- */
+.chrome-rail { width: 46px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 10px 0; background: var(--sidebar); border-right: 1px solid var(--line); height: 100%; }
+.chrome-rail-button { display: grid; place-items: center; width: 34px; height: 30px; min-height: 0; padding: 0;
+  border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: default; }
+.chrome-rail-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.chrome-rail-button[aria-current] { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.chrome-rail-button[aria-current] .chrome-icon { stroke-width: 1.8; }
+.chrome-rail-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.chrome-rail-small { height: 28px; }
+.chrome-rail-spacer { flex: 1; min-height: 8px; }
+
+/* ---- List header: icon, 13 pt semibold title, New / Print / Sort; 12 × 10 padding ---- */
+.chrome-list-header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+.chrome-list-icon { color: var(--muted); display: flex; }
+.chrome-list-title { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chrome-icon-button { display: grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0;
+  border: 0; border-radius: 5px; background: transparent; color: var(--ink); }
+.chrome-icon-button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.chrome-icon-button:disabled { opacity: .4; }
+
+/* ---- Card-type ribbon: a 2-pt-padded group on 12% grey, 6-pt rounded items, accent when selected ---- */
+.chrome-ribbon { display: flex; align-items: center; gap: 8px; padding: 6px 12px; min-width: 0; }
+.chrome-ribbon-spacer { flex: 1; min-width: 4px; }
+.chrome-types { display: inline-flex; align-items: center; padding: 2px; border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 12%, transparent); flex: none; }
+.chrome-type { display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 4px 9px; border: 0;
+  border-radius: 6px; background: transparent; color: var(--ink); font-size: 12px; font-weight: 400; }
+.chrome-type[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
+.chrome-type .chrome-icon { stroke-width: 1.8; }
+.chrome-types-divider { width: 1px; height: 14px; margin: 0 3px; background: color-mix(in srgb, var(--muted) 25%, transparent); }
+
+.chrome-color-dot { width: 14px; height: 14px; min-height: 0; padding: 0; border-radius: 50%; border: 0; cursor: default;
+  background: var(--label-color, var(--muted)); }
+.chrome-color-dot.none { background: transparent; border: 1.5px dashed var(--muted); }
+[data-color="red"] { --label-color: #e5484d; }
+[data-color="orange"] { --label-color: #f2994a; }
+[data-color="yellow"] { --label-color: #e8c33a; }
+[data-color="green"] { --label-color: #46a758; }
+[data-color="blue"] { --label-color: #3e7bd8; }
+[data-color="purple"] { --label-color: #9b5de5; }
+.chrome-menu-swatch { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--label-color, transparent); }
+
+.chrome-tag-box { width: 110px; min-height: 0; height: 24px; padding: 2px 8px; font-size: 12px; border-radius: 6px; }
+
+/* ---- Menus ---- */
+.chrome-menu { position: relative; display: inline-flex; }
+.chrome-menu-button { display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 3px 6px; border: 0;
+  border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; }
+.chrome-menu-button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.chrome-menu-list { position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; min-width: 180px; padding: 5px; display: grid;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent); }
+.chrome-ribbon > .chrome-menu:last-child .chrome-menu-list { left: auto; right: 0; }
+.chrome-status .chrome-menu-list { top: auto; bottom: calc(100% + 4px); }
+.chrome-menu-list button { display: flex; align-items: center; min-height: 24px; padding: 2px 10px 2px 4px; border: 0;
+  border-radius: 5px; background: transparent; color: var(--ink); font-size: 13px; text-align: left; }
+.chrome-menu-list button:is(:hover, :focus-visible):enabled { background: var(--accent); color: var(--on-accent, #fff); outline: none; }
+.chrome-menu-list button:disabled { opacity: .45; }
+.chrome-menu-check { display: inline-grid; place-items: center; width: 18px; }
+.chrome-menu-separator { height: 1px; margin: 4px 8px; background: var(--line); }
+
+/* ---- Status bar: 26 tall, 14 side padding, 11 pt secondary text ---- */
+.chrome-status { display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 14px; box-sizing: border-box;
+  font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); background: var(--surface); }
+.chrome-status .chrome-menu-button { padding: 2px 4px; font-size: 11px; }
+.chrome-status-location { display: inline-flex; align-items: center; gap: 6px; }
+.chrome-status-message { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.chrome-status-words { font-variant-numeric: tabular-nums; }
+.chrome-status-divider { width: 1px; height: 12px; background: var(--line); }
+.chrome-status-saved { display: inline-flex; align-items: center; gap: 4px; }
+.chrome-status-dot { width: 6px; height: 6px; border-radius: 50%; background: #f2994a; }
