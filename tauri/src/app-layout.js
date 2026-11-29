@@ -113,7 +113,8 @@ export function readPreferences(storage) {
     appearance: valid(APPEARANCES, read('appearance'), 'system'),
     editorSize: valid(EDITOR_SIZES, read('editorSize'), 'medium'),
     newCardType: valid(NEW_CARD_TYPES, read('new-card-type'), 'last'),
-    lastCardType: valid(CARD_TYPES.map(type => [type.key]), read('last-card-type'), null),
+    // Swift's kasterLastMode starts as Zettel, so "Last used" never asks; "Ask each time" does.
+    lastCardType: valid(CARD_TYPES.map(type => [type.key]), read('last-card-type'), 'zettel'),
   };
 }
 

@@ -70,7 +70,10 @@ test('the macOS drag region is the bar right of the window buttons, minus its co
 test('settings default like Swift and decide what New Card makes', async () => {
   const { readPreferences, newCardKind } = await import('./app-layout.js');
   const store = values => ({ getItem: key => values[key] ?? null });
-  assert.deepEqual(readPreferences(store({})), { appearance: 'system', editorSize: 'medium', newCardType: 'last', lastCardType: null });
+  assert.deepEqual(readPreferences(store({})), { appearance: 'system', editorSize: 'medium', newCardType: 'last', lastCardType: 'zettel' });
+  // Regression (Wilbur, Nov 29): ⌘N asked for a type on a fresh profile; Swift's Last used starts at Zettel.
+  assert.equal(newCardKind(readPreferences(store({}))), 'zettel');
+  assert.equal(newCardKind(readPreferences(store({ 'new-card-type': 'ask' }))), null, 'Ask each time keeps the prompt');
   assert.equal(readPreferences(store({ appearance: 'bogus', editorSize: 'large' })).appearance, 'system');
   assert.equal(readPreferences(store({ editorSize: 'large' })).editorSize, 'large');
   assert.equal(newCardKind({ newCardType: 'last', lastCardType: 'zettel' }), 'zettel');
