@@ -10,6 +10,7 @@ import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import Boards from './boards.jsx';
 import PdfReader, { MediaLibrary } from './reader.jsx';
 import ReaderWindow from './reader-window.jsx';
+import EditorWindow from './editor-window.jsx';
 import '../../electron/styles.css';
 import './shell.css';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
@@ -37,6 +38,7 @@ function Notebauer() {
   const saved = useRef(null);
   const activeCard = useRef(null);
   const sideEditors = useRef(new Map());
+  const detachedEditors = useRef(new Map());
   const besideMenuRef = useRef(null);
   const autosave = useRef({ timer: null, pending: null, failed: null, copying: false });
   const recovery = useRef({ key: null, timer: null, pending: Promise.resolve(), recorded: false });
@@ -143,7 +145,7 @@ function Notebauer() {
     let disposed = false;
     let unlisten;
     let unwatch;
-    const stopReaderEvents = [];
+    const stopWindowEvents = [];
     const window = getCurrentWebviewWindow();
     for (const [event, handle] of [
       ['reader-window-page', payload => readerPages.current.set(payload.source.id, payload.source.page)],
@@ -154,7 +156,26 @@ function Notebauer() {
         if (!disposed && payload.vaultKey === recovery.current.key) handle(payload);
       }).then(stop => {
         if (disposed) stop();
-        else stopReaderEvents.push(stop);
+        else stopWindowEvents.push(stop);
+      }).catch(error => setStatus(String(error)));
+    }
+    for (const [event, handle] of [
+      ['editor-window-return', payload => actions.current.returnDetachedEditor(payload)],
+      ['editor-window-link', ({ id, vaultKey, value, wiki }) => {
+        if (vaultKey === recovery.current.key) links.current.follow(value, wiki, id);
+      }],
+      ['editor-window-printed', ({ vaultKey }) => {
+        if (vaultKey === recovery.current.key) actions.current.rememberCardPrint();
+      }],
+      ['editor-window-closed', label => {
+        for (const [id, open] of detachedEditors.current) {
+          if (open === label) detachedEditors.current.delete(id);
+        }
+      }],
+    ]) {
+      window.listen(event, ({ payload }) => { if (!disposed) void handle(payload); }).then(stop => {
+        if (disposed) stop();
+        else stopWindowEvents.push(stop);
       }).catch(error => setStatus(String(error)));
     }
     listen('vault-changed', ({ payload }) => actions.current.applyVaultChanges(payload)).then(stop => {
@@ -173,7 +194,7 @@ function Notebauer() {
       disposed = true;
       unlisten?.();
       unwatch?.();
-      stopReaderEvents.forEach(stop => stop());
+      stopWindowEvents.forEach(stop => stop());
       clearTimeout(autosave.current.timer);
       clearTimeout(recovery.current.timer);
       for (const document of sideEditors.current.values()) document.dispose();
@@ -517,10 +538,17 @@ function Notebauer() {
 
   function chooseVault() {
     return perform(async () => {
+      if (!(await canLeaveWorkspace())) return;
       if (!(await canSwitch()) || !(await flushBeside())) return;
       await recovery.current.pending;
       await loadVault(await invoke('choose_vault'));
     });
+  }
+
+  async function canLeaveWorkspace() {
+    if (!(await invoke('editor_windows_open'))) return true;
+    setStatus('Close or return detached card windows before leaving this workspace.');
+    return false;
   }
 
   async function loadCard(entry, heading) {
@@ -539,6 +567,7 @@ function Notebauer() {
   }
 
   function openCard(entry, heading, keepFocus = false) {
+    if (detachedEditors.current.has(entry.id)) return focusDetachedEditor(entry.id);
     if (!entry.id || activeCard.current?.id === entry.id) return false;
     const sideGroup = sideGroupFor(entry.id);
     if (sideGroup && !openTabs.some(tab => tab.id === entry.id)) return selectBeside(entry, undefined, sideGroup, keepFocus);
@@ -616,6 +645,7 @@ function Notebauer() {
   }
 
   function openBeside(entry, heading, sourceGroup, mode, keepFocus = false) {
+    if (detachedEditors.current.has(entry.id)) return focusDetachedEditor(entry.id);
     const primary = activeCard.current?.id === entry.id;
     if (primary && !mode) {
       focusPrimary(headingLine(editor.current.text(), heading));
@@ -705,6 +735,62 @@ function Notebauer() {
       focusPrimary();
       return true;
     });
+  }
+
+  async function focusDetachedEditor(id) {
+    try {
+      const found = await invoke('editor_window_focus', { label: detachedEditors.current.get(id) });
+      if (!found) detachedEditors.current.delete(id);
+      return found;
+    } catch (error) {
+      setStatus(String(error));
+      return false;
+    }
+  }
+
+  function detachEditor(tab) {
+    return perform(async () => {
+      const id = tab.id;
+      if (activeCard.current?.id === id) {
+        if (autosave.current.pending) await autosave.current.pending;
+        if (needsSave() && !(await persistCard(true))) return false;
+      } else {
+        const document = sideEditors.current.get(id);
+        if (document && !(await document.flush(true))) return false;
+      }
+      const label = await invoke('editor_window_open', { id, vaultKey: recovery.current.key });
+      detachedEditors.current.set(id, label);
+      if (activeCard.current?.id === id) {
+        const neighbor = editorTabs.find(entry => entry.id && entry.id !== id);
+        if (neighbor) await loadCard(neighbor).catch(error => setStatus(String(error)));
+        if (activeCard.current?.id === id) {
+          await checkpoint(true);
+          showCard(null);
+          setDirty(false);
+          saved.current = null;
+          setFocusedPane('primary');
+        }
+      }
+      removeBeside(id);
+      setOpenTabs(previous => previous.filter(entry => entry.id !== id));
+      return true;
+    });
+  }
+
+  async function returnDetachedEditor({ label, id, vaultKey }) {
+    const opened = vaultKey === recovery.current.key && await perform(async () => {
+      const entry = cardsById.get(id);
+      if (!entry || !(await canSwitch()) || !(await loadCard(entry))) return false;
+      setWriting(entry.manuscript);
+      setMedia(false);
+      focusPrimary();
+      return true;
+    });
+    try {
+      await invoke('editor_window_returned', { label, opened: Boolean(opened) });
+    } catch (error) {
+      setStatus(String(error));
+    }
   }
 
   function newCard(manuscript = writing) {
@@ -986,6 +1072,7 @@ function Notebauer() {
       else editor.current.focus();
     },
     printBatch,
+    rememberCardPrint: () => rememberPrint(true),
     showReaderCard,
     linkCandidates: () => links.current.candidates(),
     followLink: (...args) => links.current.follow(...args),
@@ -1000,7 +1087,9 @@ function Notebauer() {
       setReading({ ...source, key: ++readerSerial.current });
     },
     reopenVault: () => perform(async () => loadVault(await invoke('reopen_vault'))),
+    returnDetachedEditor,
     prepareClose: () => perform(async () => {
+      if (!(await canLeaveWorkspace())) return false;
       if (!(await canSwitch()) || !(await flushBeside())) return false;
       await checkpoint(true);
       return true;
@@ -1165,6 +1254,7 @@ function Notebauer() {
           ['Open Beside', () => openBeside(tab, null, group, 'mirror')],
           ...(tabs.length > 1 ? [['Move to New Pane', () => openBeside(tab, null, group, 'move')]] : []),
           ['Move to Main Editor', () => makeMain(tab, id)],
+          ['Move to New Window', () => detachEditor(tab)],
           ['Close Tab', () => closeBeside(tab, id)],
         ])} onNew={() => setQuickOpen({ pane: id, append: true })} />
       <div className="beside-toolbar">
@@ -1242,6 +1332,7 @@ function Notebauer() {
           onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptTabs)}
           onMenu={(tab, event) => showWorkspaceMenu(event, [
             ...(tab.id && !tab.manuscript && !tab.external ? [['Open Beside', () => openBeside(tab, null, null, tab.id === card?.id ? 'mirror' : undefined)]] : []),
+            ...(tab.id && !tab.external ? [['Move to New Window', () => detachEditor(tab)]] : []),
             ['Close Tab', () => closeTab(tab)],
           ])} />}
         <div className="empty" hidden={!!card}>
@@ -1354,6 +1445,7 @@ function Notebauer() {
   </>;
 }
 
+const windowLabel = getCurrentWindow().label;
 createRoot(document.getElementById('root')).render(
-  getCurrentWindow().label.startsWith('reader-') ? <ReaderWindow /> : <Notebauer />,
+  windowLabel.startsWith('reader-') ? <ReaderWindow /> : windowLabel.startsWith('editor-') ? <EditorWindow /> : <Notebauer />,
 );

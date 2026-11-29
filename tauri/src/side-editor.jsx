@@ -152,7 +152,7 @@ export function sideDocument(id, initial, actions) {
   };
 }
 
-export default function SideEditor({ tab, group, active, busy, source, document, actions }) {
+export default function SideEditor({ tab, group, active, busy, source, document, actions, saveLabel = 'Save beside card' }) {
   const parent = useRef(null);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
@@ -178,7 +178,7 @@ export default function SideEditor({ tab, group, active, busy, source, document,
     <div className="side-card-body" ref={parent} />
     <div className="side-card-footer">
       <span role="status">{dirty && (!status || status === 'Saved' || status === 'Autosaved') ? 'Draft' : status}</span>
-      <button disabled={!dirty || busy} onClick={() => document.save(true)}>Save beside card</button>
+      <button disabled={!dirty || busy} onClick={() => document.save(true)}>{saveLabel}</button>
     </div>
   </div>;
 }

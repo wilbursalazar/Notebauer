@@ -8,7 +8,7 @@ Claude's sidebar and integration checkpoint from `claude/card-library` at `f15a0
 
 The relevant Tauri files are `src/card-library.jsx`, `src/card-library.css`, `src/folder-browser.jsx`, and the library section of `src/main.jsx`. Preserve vault-wide search, folder-scoped Print List, and saving new cards to the selected folder. A normal library selection replaces the focused side tab after saving it. The side tab’s plus button adds a tab through Go to Card.
 
-Claude's next task is the vault-side rename, move, and delete implementation and tests. The agreed save and file-version contract is in [the library handoff](CARD-LIBRARY-HANDOFF.md). Codex owns the editor save and pane integration.
+Claude is implementing vault-side rename, move, and delete. The link rewrite and move and rename routines are on Claude's branch through `63b335e`. The save and file-version contract is in [the library handoff](CARD-LIBRARY-HANDOFF.md). Codex owns the editor save and pane integration. When merging, keep both sets of command registrations in `src-tauri/src/lib.rs`.
 
 Run `node --test tauri/src/*.test.js` and `npm --prefix tauri run build` from the repository root before handing back a library change.
 
@@ -20,6 +20,7 @@ The sidebar checkpoint passed 29 Node tests, 15 vault-core tests, and 12 Tauri a
 - Card formatting and Document output passed macOS and Debian checks. Document jobs used US Letter in AppKit and A4 in GTK under the test defaults. Mixed card jobs kept their 3 × 5 and 5 × 3 sizes.
 - Clickable links in both PDF preview styles passed on macOS and Debian. The tests covered navigation from the focused pane, heading jumps, and opening a PDF on the requested page. The default print raster still matched Swift.
 - The latest signed Apple Silicon test-drive build includes the integrated sidebar, clickable preview links, and bundled Typst resources.
-- Detached windows, moving tabs back into the main workspace, and Windows runtime verification remain open after the sidebar integration.
+- Saved primary and beside tabs can move to a native editor window through the tab menu and return through Move to Main Window. Reopening the card raises its existing window. The new code is in `src/editor-window.jsx`, `src-tauri/src/editor_windows.rs`, and the tab and window handling in `src/main.jsx`. A detached editor uses the same conflict-checked save path as a beside editor. Close or return detached editors before switching vaults or quitting. The native workflow passed on macOS and Debian.
+- The detached editor still needs preview and inspector integration, tab drag gestures, and Windows runtime verification. Before integrating vault file operations, account for a detached editor when discarding or remapping any affected tab or draft.
 
-Limit changes to the sidebar integration when touching `src/main.jsx`. Flag shared-file edits in your handoff. See [Tauri parity notes](PARITY.md) for verified behavior and testing limits. Record the next work item and test results here at each checkpoint.
+Coordinate changes to `src/main.jsx` at the handoff. See [Tauri parity notes](PARITY.md) for verified behavior and testing limits. Record the next work item and test results here at each checkpoint.

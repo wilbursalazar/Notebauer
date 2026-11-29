@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
 mod boards;
+mod editor_windows;
 mod library;
 mod external_links;
 mod paper;
@@ -936,6 +937,7 @@ pub fn run() {
         .manage(OpenVault::default())
         .manage(ExternalCard::default())
         .manage(reader_windows::Windows::default())
+        .manage(editor_windows::Windows::default())
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 reader_windows::close_all(window.app_handle());
@@ -968,6 +970,14 @@ pub fn run() {
             reader_windows::reader_window_open,
             reader_windows::reader_window_context,
             reader_windows::reader_window_action,
+            editor_windows::editor_window_open,
+            editor_windows::editor_windows_open,
+            editor_windows::editor_window_focus,
+            editor_windows::editor_window_context,
+            editor_windows::editor_window_link,
+            editor_windows::editor_window_printed,
+            editor_windows::editor_window_return,
+            editor_windows::editor_window_returned,
             save_card,
             save_card_as,
             save_manuscript_copy,
