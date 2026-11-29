@@ -14,6 +14,9 @@ import '../../electron/styles.css';
 import './shell.css';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
 import FolderBrowser from './folder-browser.jsx';
+// Sidebar integration (Claude, card library): see CARD-LIBRARY-HANDOFF.md.
+import { CardList, LibraryWidthHandle, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
+import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 import EditorTabs from './editor-tabs.jsx';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
@@ -21,19 +24,6 @@ import { headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-link
 import QuickOpen from './quick-open.jsx';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder } from './board-folders.js';
-
-const CardList = memo(function CardList({ entries, selected, primary, busy, actions }) {
-  return <ul id="cards">{entries.map(entry => <li key={entry.id}>
-    <button title={entry.id} aria-current={selected === entry.id ? 'true' : undefined} disabled={busy}
-      onContextMenu={event => {
-        if (busy || entry.manuscript || entry.id === primary) return;
-        actions.current.showBesideMenu(entry, event);
-      }}
-      onClick={() => actions.current.openFromLibrary(entry)}>
-      <span>{entry.title}</span><small>{entry.id}</small>
-    </button>
-  </li>)}</ul>;
-});
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -75,6 +65,8 @@ function Notebauer() {
   const [writing, setWriting] = useState(false);
   const [media, setMedia] = useState(false);
   const [folder, setFolder] = useState(null);
+  const [smartList, setSmartList] = useState(null);
+  const [librarySort, setLibrarySort] = useState(() => validSort(localStorage.getItem('library-sort')));
   const [mediaRevision, setMediaRevision] = useState(0);
   const [reading, setReading] = useState(null);
   const [readerExpanded, setReaderExpanded] = useState(false);
@@ -211,6 +203,8 @@ function Notebauer() {
         void savePdfBeside();
       } else if (key === 'n' && vault) {
         event.preventDefault();
+        // Sidebar integration: ⇧⌘N makes a folder in the folder shown (Swift); otherwise a new card.
+        if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
         newCard();
       } else if (key === 'o' && vault && !event.shiftKey && !event.altKey) {
         event.preventDefault();
@@ -987,6 +981,8 @@ function Notebauer() {
       if (id === (focusedSide?.id ?? activeCard.current?.id)) previewSchedule.current?.();
     },
     openFromLibrary: entry => focusedGroup ? openBeside(entry, null, focusedGroup, 'replace') : openCard(entry),
+    // Sidebar integration: the card menu's Open in New Pane (same as showBesideMenu's item).
+    openInNewPane: entry => openBeside(entry, null, focusedGroup, 'move'),
     showReaderCard,
     linkCandidates: () => links.current.candidates(),
     followLink: (...args) => links.current.follow(...args),
@@ -1019,6 +1015,7 @@ function Notebauer() {
   const shownFolder = !media && !writing && !searchQuery && folders?.includes(folder) ? folder : null;
   const chooseFolder = useCallback(path => {
     setFolder(path);
+    setSmartList(null);
     setSearchResults(null);
     setQuery('');
     setMedia(false);
@@ -1032,6 +1029,32 @@ function Notebauer() {
   const filtered = useMemo(() => vault?.cards.filter(entry => entry.manuscript === writing &&
     (!shownFolder || inFolder(entry.id, shownFolder)) && (!matches || matches.has(entry.id))) ?? [],
   [vault, writing, shownFolder, matches]);
+  // Sidebar integration: Library lists (All Cards, Recent, Favorites, Unprinted, board stacks) and sorting.
+  const chooseSmart = useCallback(key => {
+    setSmartList(key);
+    setFolder(null);
+    setSearchResults(null);
+    setQuery('');
+    setMedia(false);
+    setWriting(false);
+  }, []);
+  const libraryKey = vault ? recovery.current.key ?? vault.name : '';
+  const shownSmart = !media && !writing && !searchQuery ? smartList : null;
+  const { recents, favorites, toggleFavorite } = useLibraryLists(libraryKey,
+    card?.id && !card.manuscript && !card.external ? card.id : null);
+  const boards = useBoardStacks(vault && recovery.current.key);
+  const smartInfo = smartListInfo(shownSmart, boards);
+  const libraryCounts = useMemo(() => smartCounts(vault?.cards ?? [], { recents, favorites, lastPrint, boards }),
+    [vault, recents, favorites, lastPrint, boards]);
+  const listed = useMemo(() => {
+    if (shownSmart) {
+      const { entries, sorted } = smartListCards(shownSmart, vault?.cards ?? [], { recents, favorites, lastPrint, boards });
+      return sorted ? sortCards(entries, librarySort) : entries;
+    }
+    // Manuscripts keep their own order, as in Swift.
+    return writing ? filtered : sortCards(filtered, librarySort);
+  }, [filtered, writing, librarySort, shownSmart, vault, recents, favorites, lastPrint, boards]);
+  const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null;
   const printable = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript)
     .sort((a, b) => printOrder.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`)), [vault]);
   const printFolders = useMemo(() => [...new Set(printable.flatMap(entry => {
@@ -1039,6 +1062,34 @@ function Notebauer() {
     return slash > 0 ? [entry.id.slice(0, slash)] : [];
   }))].sort(printOrder.compare), [printable]);
   const changedCards = useMemo(() => printable.filter(entry => (entry.modified_at ?? 0) > lastPrint), [printable, lastPrint]);
+
+  // Sidebar integration: folder actions for the library menus (Swift's library and card menus).
+  // A stable object that calls the latest functions, so the memoised sidebar does not redraw per render.
+  const libraryLatest = useRef({});
+  libraryLatest.current = {
+    async createFolder(parent, name) {
+      try {
+        const path = await invoke('create_folder', { parent, name });
+        setVault(previous => previous && !previous.folders.includes(path) ? { ...previous, folders: [...previous.folders, path] } : previous);
+        setStatus(`Created folder ${path.split('/').at(-1)}.`);
+        return path;
+      } catch (error) {
+        setStatus(String(error));
+        return null;
+      }
+    },
+    reveal: path => invoke('reveal_in_folder', { path }).catch(error => setStatus(String(error))),
+    printFolder: path => printBatch(printable.filter(entry => inFolder(entry.id, path))),
+    countIn: path => printable.filter(entry => inFolder(entry.id, path)).length,
+    newCardIn: path => { chooseFolder(path); newCard(false); },
+  };
+  const libraryActions = useMemo(() => ({
+    createFolder: (...args) => libraryLatest.current.createFolder(...args),
+    reveal: path => libraryLatest.current.reveal(path),
+    printFolder: printSupported ? path => libraryLatest.current.printFolder(path) : null,
+    countIn: path => libraryLatest.current.countIn(path),
+    newCardIn: path => libraryLatest.current.newCardIn(path),
+  }), [printSupported]);
 
   function showPrintDialog() {
     setPrintScope(outputEntry ? 'current' : 'changed');
@@ -1158,13 +1209,18 @@ function Notebauer() {
     </header>
     <main className={`workspace tauri-workspace${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}`}>
       <aside className="library" aria-label="Card library" hidden={readerExpanded}>
+        <LibraryWidthHandle />
         <div className="library-header">
-          <div className="library-heading"><h2 title={vault?.name}>{shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
-            {printSupported && !writing && !media && <button onClick={() => printBatch(filtered)} disabled={busy || !filtered.length}>Print List</button>}
+          <div className="library-heading"><h2 title={vault?.name}>{smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
+            {printSupported && !writing && !media && <button onClick={() => printBatch(listed)} disabled={busy || !listed.length}>Print List</button>}
             {!media && <button onClick={() => newCard()} disabled={!vault || busy}>{writing ? 'New Manuscript' : 'New Card'}</button>}
+            {!writing && !media && <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
+              setLibrarySort(value);
+              localStorage.setItem('library-sort', value);
+            }} />}
           </div>
           <div className="segments" aria-label="Workspace">
-            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
+            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !shownSmart && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
             <button disabled={!vault || busy} aria-pressed={!media && writing} onClick={() => { setMedia(false); setWriting(true); }}>Exposition</button>
             <button disabled={!vault || busy} aria-pressed={media} onClick={() => setMedia(true)}>Media</button>
           </div>
@@ -1172,12 +1228,18 @@ function Notebauer() {
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
         </div>
-        {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards}
+        {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} storageKey={libraryKey}
+          smart={shownSmart} chooseSmart={chooseSmart} counts={libraryCounts} boards={boards} actions={libraryActions}
           selected={shownFolder} choose={chooseFolder} busy={busy} hidden={media || writing || Boolean(searchQuery)} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
           <div className="library-results">
-            <CardList entries={filtered} selected={focusedSide?.id ?? card?.id} primary={card?.id} busy={busy} actions={actions} />
+            <CardList entries={listed} draft={libraryDraft} selected={focusedSide?.id ?? card?.id} primary={card?.id}
+              busy={busy} actions={actions} onEnter={() => editor.current.focus()}
+              emptyMessage={vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
+              scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
+              favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal}
+              onPrint={printSupported && !writing ? printBatch : null} newPane={sideGroups.length > 0} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
           </div>}

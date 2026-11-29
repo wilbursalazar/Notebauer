@@ -171,7 +171,7 @@ export function PopupMenu({ x, y, items, close }) {
 }
 
 export const CardList = memo(function CardList({ entries, draft, selected, primary, busy, actions, onEnter, emptyMessage,
-  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null }) {
+  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null, newPane = false }) {
   const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const rowRefs = useRef({});
   const list = useRef(null);
@@ -219,6 +219,9 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
     const items = [];
     if (entry.id !== selected) items.push({ label: 'Open', run: () => { if (!busy) actions.current.openFromLibrary(entry); }, disabled: busy });
     if (!entry.manuscript && entry.id !== primary) items.push({ label: 'Open Beside', run: () => actions.current.openBeside(entry), disabled: busy });
+    if (!entry.manuscript && entry.id !== primary && newPane && actions.current.openInNewPane) {
+      items.push({ label: 'Open in New Pane', run: () => actions.current.openInNewPane(entry), disabled: busy });
+    }
     if (printable(entry)) {
       items.push('-');
       if (choosing && picked.has(entry.id)) items.push({ label: `Print ${chosen.length} Selected Cards`, run: () => onPrint(chosen), disabled: busy });
