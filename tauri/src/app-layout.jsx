@@ -320,15 +320,69 @@ export function SettingsDialog({ open, close, values, change, arrangements = [],
   </dialog>;
 }
 
-/** Swift's Exposition outline: the manuscript's chapters, sections and subsections; click to go there. */
-export function ManuscriptOutline({ sections, current, select }) {
+const SECTION_TYPE = 'application/x-notebauer-section';
+const LIBRARY_TYPE = 'application/x-notebauer-library';
+const draggedCards = event => {
+  try { return JSON.parse(event.dataTransfer.getData(LIBRARY_TYPE) || 'null')?.cards ?? []; } catch { return []; }
+};
+
+/**
+ * Swift's Exposition outline: the manuscript's chapters, sections and subsections. Click to go
+ * there and show its stack; drop cards on a section to add them to its stack; drag a section
+ * (with its text) before another, or to the end.
+ */
+export function ManuscriptOutline({ sections, current, select, counts = {}, onDropCards = null, onMoveSection = null }) {
+  const [target, setTarget] = useState(null);
+  const accepts = event => event.dataTransfer.types.includes(LIBRARY_TYPE) ? 'cards' : event.dataTransfer.types.includes(SECTION_TYPE) ? 'section' : null;
+  const over = (event, key) => {
+    const kind = accepts(event);
+    if (!kind || (kind === 'cards' && !onDropCards) || (kind === 'section' && !onMoveSection) || (kind === 'cards' && key === 'end')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = kind === 'cards' ? 'copy' : 'move';
+    setTarget(key);
+  };
+  const drop = (event, key) => {
+    event.preventDefault();
+    setTarget(null);
+    const section = event.dataTransfer.getData(SECTION_TYPE);
+    if (section) { if (section !== key) onMoveSection?.(section, key === 'end' ? null : key); return; }
+    const cards = draggedCards(event);
+    if (cards.length && key !== 'end') onDropCards?.(key, cards);
+  };
   return <nav className="chrome-outline" aria-label="Outline">
     <h3>Outline</h3>
-    {sections.length ? <ul>
+    {sections.length ? <ul onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTarget(null); }}>
       {sections.map(section => <li key={section.key}>
-        <button type="button" className={`chrome-outline-item level-${section.level}`} aria-current={section.key === current ? 'true' : undefined}
-          title={section.title} onClick={() => select(section)}>{section.title}</button>
+        <button type="button" className={`chrome-outline-item level-${section.level}${target === section.key ? ' drop-target' : ''}`}
+          aria-current={section.key === current ? 'true' : undefined} title="Drag to move this section. Drop cards here to add them to its stack."
+          draggable={onMoveSection ? 'true' : undefined}
+          onDragStart={onMoveSection ? event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData(SECTION_TYPE, section.key); } : undefined}
+          onDragOver={event => over(event, section.key)} onDrop={event => drop(event, section.key)}
+          onClick={() => select(section)}>
+          <span>{section.title}</span>{counts[section.key] ? <span className="chrome-outline-count">{counts[section.key]}</span> : null}
+        </button>
       </li>)}
-    </ul> : <p>Start a line with # for a chapter, ## for a section or ### for a subsection.</p>}
+      {onMoveSection && <li className={`chrome-outline-end${target === 'end' ? ' drop-target' : ''}`} aria-hidden="true"
+        onDragOver={event => over(event, 'end')} onDrop={event => drop(event, 'end')} />}
+    </ul> : <p>Start a line with # for a chapter, ## for a section or ### for a subsection. Then drop cards on it to gather its research.</p>}
   </nav>;
+}
+
+/** The chosen section's stack (Swift's stack beside the manuscript): open, drag into the text, or remove. */
+export function SectionStack({ title, cards, open, remove }) {
+  return <section className="chrome-stack" aria-label={`Stack: ${title}`}>
+    <h3>Stack · {title}</h3>
+    {cards.length ? <ul>
+      {cards.map(card => <li key={card.id}>
+        <button type="button" className="chrome-stack-card" title={card.id} draggable="true" onClick={() => open(card)}
+          onDragStart={event => {
+            event.dataTransfer.effectAllowed = 'copyMove';
+            event.dataTransfer.setData(LIBRARY_TYPE, JSON.stringify({ cards: [card.id] }));
+            event.dataTransfer.setData('text/plain', `[[${card.id.split('/').at(-1).replace(/\.md$/i, '')}]]`);
+          }}>{card.title}</button>
+        <button type="button" className="chrome-stack-remove" aria-label={`Remove ${card.title} from this stack`} title="Remove from this stack"
+          onClick={() => remove(card)}>×</button>
+      </li>)}
+    </ul> : <p>Drop cards on this section in the outline to gather them here.</p>}
+  </section>;
 }

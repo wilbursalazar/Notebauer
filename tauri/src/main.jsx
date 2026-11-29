@@ -25,7 +25,8 @@ import { inFolder } from './board-folders.js';
 import { CardList, LibraryWidthHandle, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 // Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
-import { CardTypeBar, ChromeMenu, ColorDot, IconRail, LibraryHeader, ManuscriptOutline, SettingsDialog, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
+import { CardTypeBar, ChromeMenu, ColorDot, IconRail, LibraryHeader, ManuscriptOutline, SectionStack, SettingsDialog, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
+import { attachCards, detachCard, moveSection, pileCards, syncManuscriptBoard } from './exposition-stacks.js';
 import { LEAVE_SEARCH, manuscriptOutline, newCardKind, nextSidebars, railItems, readPreferences, searchView } from './app-layout.js';
 import { relocateWithDrafts } from './library-file-ops.js';
 
@@ -85,6 +86,7 @@ function Notebauer() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [preferences, setPreferences] = useState(() => readPreferences(localStorage));
   const [outlineCurrent, setOutlineCurrent] = useState(null);
+  const [manuscriptStacks, setManuscriptStacks] = useState(null);
   useLayoutEffect(() => {
     document.documentElement.dataset.appearance = preferences.appearance;
     document.documentElement.dataset.editorSize = preferences.editorSize;
@@ -1511,6 +1513,41 @@ function Notebauer() {
   const outline = useMemo(() => manuscriptOpen && editor.current ? manuscriptOutline(editor.current.text()) : [],
     // Re-read after edits are saved or the card changes (the editor text is not React state).
     [manuscriptOpen, card?.id, card?.draftKey, dirty, status]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Layout: section stacks (Swift's ExpositionStacks): the saved manuscript's board in .kaster-boards.json.
+  const manuscriptPath = manuscriptOpen && card?.id && !card.external ? card.id : null;
+  const outlineKeys = outline.map(section => section.key).join('\n');
+  async function updateManuscriptStacks(change) {
+    if (!vault || !manuscriptPath) return null;
+    const vaultKey = recovery.current.key;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const snapshot = await invoke('read_boards', { vaultKey });
+        const synced = syncManuscriptBoard(snapshot.boards, manuscriptPath, card.title, outline);
+        const { boards, result } = change ? change(synced) : { boards: synced.boards, result: null };
+        if (JSON.stringify(boards) !== JSON.stringify(snapshot.boards)) {
+          await invoke('write_boards', { vaultKey, boards, revision: snapshot.revision });
+          window.dispatchEvent(new Event('notebauer-boards-changed'));
+        }
+        setManuscriptStacks({ path: manuscriptPath, boards, boardId: synced.boardId, piles: synced.piles });
+        return result;
+      } catch (error) {
+        if (attempt) setStatus(`Couldn't update this manuscript's stacks: ${error}`);
+      }
+    }
+    return null;
+  }
+  useEffect(() => {
+    if (!manuscriptPath) { setManuscriptStacks(null); return undefined; }
+    const timer = setTimeout(() => { void updateManuscriptStacks(); }, 700);
+    return () => clearTimeout(timer);
+  }, [manuscriptPath, outlineKeys, vault?.session]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stacks = manuscriptStacks?.path === manuscriptPath ? manuscriptStacks : null;
+  const stackCounts = useMemo(() => {
+    const board = stacks?.boards.find(item => item.id === stacks.boardId);
+    return Object.fromEntries(Object.entries(stacks?.piles ?? {}).map(([key, pile]) => [key, board?.pins.filter(pin => pin.pileID === pile).length ?? 0]));
+  }, [stacks]);
+  const currentStack = stacks && outlineCurrent && stacks.piles[outlineCurrent]
+    ? pileCards(stacks.boards, stacks.boardId, stacks.piles[outlineCurrent], vault?.cards ?? []) : null;
   // Layout: the ribbon follows the focused card (primary or beside), as Swift's ribbonEditor does.
   const ribbonEntry = outputEntry && !documentOnly && !outputEntry.external ? outputEntry : null;
   const ribbonKey = ribbonEntry ? ribbonEntry.id ?? `draft:${ribbonEntry.draftKey}` : null;
@@ -1737,11 +1774,32 @@ function Notebauer() {
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
           </div>}
-        {writing && !media && manuscriptOpen && <ManuscriptOutline sections={outline} current={outlineCurrent} select={section => {
-          setOutlineCurrent(section.key);
-          setFocusedPane('primary');
-          requestAnimationFrame(() => editor.current.revealLine(section.line));
-        }} />}
+        {!media && manuscriptOpen && <ManuscriptOutline sections={outline} current={outlineCurrent} counts={stackCounts}
+          select={section => {
+            setOutlineCurrent(section.key);
+            setFocusedPane('primary');
+            requestAnimationFrame(() => editor.current.revealLine(section.line));
+          }}
+          onDropCards={manuscriptPath ? async (key, ids) => {
+            const cards = ids.map(id => cardsById.get(id)).filter(entry => entry && !entry.manuscript);
+            const added = await updateManuscriptStacks(synced => {
+              const result = attachCards(synced.boards, synced.boardId, synced.piles[key], cards);
+              return { boards: result.boards, result: result.added };
+            });
+            setOutlineCurrent(key);
+            if (added != null) setStatus(added ? `${added === 1 ? 'Card' : `${added} cards`} added to “${key}”.` : `Already in “${key}”.`);
+          } : null}
+          onMoveSection={(key, before) => {
+            if (busy || !editor.current) return;
+            const text = editor.current.text();
+            const next = moveSection(text, key, before);
+            if (!next) return;
+            editor.current.changeMetadata({ from: 0, to: text.length, insert: next });
+            setStatus(before ? `Moved “${key}” before “${before}”.` : `Moved “${key}” to the end.`);
+          }} />}
+        {!media && currentStack && <SectionStack title={outlineCurrent} cards={currentStack}
+          open={entry => { if (!busy) void openBeside(entry); }}
+          remove={entry => void updateManuscriptStacks(synced => ({ boards: detachCard(synced.boards, synced.boardId, synced.piles[outlineCurrent], entry.id), result: null }))} />}
         </div>}
       </aside>
       <div className="chrome-editor-column">

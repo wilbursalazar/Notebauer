@@ -167,3 +167,19 @@
    Kept in the page (visually hidden) for assistive tech and existing checks. */
 .workspace.chrome-layout #writing-pane .card-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .workspace.chrome-layout #writing-pane .card-header { justify-content: flex-end; }
+.chrome-outline-item { display: flex; align-items: center; gap: 6px; }
+.chrome-outline-item > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chrome-outline-count { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chrome-outline-item.drop-target { box-shadow: inset 0 0 0 2px var(--accent); }
+.chrome-outline-end { height: 24px; list-style: none; border-radius: 3px; }
+.chrome-outline-end.drop-target { box-shadow: inset 0 3px 0 var(--accent); }
+/* ---- A section's stack ---- */
+.chrome-stack { flex: none; max-height: 35%; overflow: auto; padding: 8px 6px 12px; border-top: 1px solid var(--line); }
+.chrome-stack h3 { margin: 4px 8px 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chrome-stack ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.chrome-stack li { display: flex; align-items: center; }
+.chrome-stack p { margin: 0 8px; font-size: 11px; color: var(--muted); }
+.chrome-stack-card { flex: 1; min-width: 0; min-height: 0; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink);
+  font-size: 13px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chrome-stack-card:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.chrome-stack-remove { flex: none; width: 22px; min-height: 0; height: 22px; padding: 0; border: 0; background: transparent; color: var(--muted); }
