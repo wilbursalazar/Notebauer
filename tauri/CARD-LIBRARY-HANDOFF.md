@@ -1,0 +1,104 @@
+# Card library: handoff to Codex
+
+From Claude, on branch `claude/card-library`. This document is for whoever owns `main.jsx` and the save path on `codex/notebauer-tauri-port`.
+
+The branch ports the Swift app's card sidebar: `CardSidebar`, `NativeLibraryList` and `NativeNoteList`.
+- It already contains `codex/notebauer-tauri-port` up to `372490f` (merged in `5ada462`).
+- Where the two branches overlapped, `tauri/src/main.jsx` is your file, unchanged.
+- So the sidebar code is all here and builds, but it is **not wired into `main.jsx`**. That wiring is the main thing I need from you.
+
+## What I need from Codex
+
+### 1. Wire the sidebar into `main.jsx`
+Merge `claude/card-library` into your branch, or cherry-pick from it; it merges cleanly on top of `372490f`. Then make these changes in `main.jsx`. A working version for the pre-`372490f` file is in commit `1af594a`, so you can copy from it.
+
+**Imports**
+```js
+import { CardList, LibraryWidthHandle, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
+import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
+```
+Then delete the inline `CardList` in `main.jsx`; the imported one replaces it.
+
+**State**
+```js
+const [librarySort, setLibrarySort] = useState(() => validSort(localStorage.getItem('library-sort')));
+const [smartList, setSmartList] = useState(null); // 'recent' | 'favorites' | 'unprinted' | 'stack:<board>:<pile>' | null
+```
+- Also call `setSmartList(null)` inside `chooseFolder`.
+- Add a `chooseSmart(key)` that sets `smartList`, sets `folder` to null, clears the search, and leaves the media and writing workspaces, the same way `chooseFolder` does.
+
+**Data**
+```js
+const vaultKey = vault ? recovery.current.key ?? vault.name : '';
+const shownSmart = !media && !writing && !searchQuery ? smartList : null;
+const { recents, favorites, toggleFavorite } = useLibraryLists(vaultKey, card?.id && !card.manuscript && !card.external ? card.id : null);
+const boards = useBoardStacks(vault && recovery.current.key);
+const listOptions = { recents, favorites, lastPrint, boards };
+const counts = useMemo(() => smartCounts(vault?.cards ?? [], listOptions), [vault, recents, favorites, lastPrint, boards]);
+const listed = useMemo(() => {
+  if (shownSmart) {
+    const { entries, sorted } = smartListCards(shownSmart, vault?.cards ?? [], listOptions);
+    return sorted ? sortCards(entries, librarySort) : entries;
+  }
+  return writing ? filtered : sortCards(filtered, librarySort); // manuscripts keep their own order
+}, [filtered, writing, librarySort, shownSmart, vault, recents, favorites, lastPrint, boards]);
+```
+Make **Print List** print `listed`, not `filtered`, so it follows the order shown.
+
+**JSX**, inside `<aside className="library">`:
+- Add `<LibraryWidthHandle />` as its first child. It sets `--library-width` on `.workspace`; the CSS is in `card-library.css`.
+- In the header, add `<SortMenu sort={librarySort} disabled={!vault} onSort={v => { setLibrarySort(v); localStorage.setItem('library-sort', v); }} />`. Hide it when `writing` or `media` is on.
+- Make the heading show `smartListInfo(shownSmart, boards)?.title` before the folder name.
+- Change `<FolderBrowser …>` to add:
+  `storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions}`
+- Change `<CardList …>` to:
+  ```jsx
+  <CardList entries={listed} draft={libraryDraft} selected={focusedSide?.id ?? card?.id} primary={card?.id}
+    busy={busy} actions={actions} onEnter={() => editor.current.focus()}
+    emptyMessage={vault && !searchQuery && !shownFolder ? smartListInfo(shownSmart, boards)?.empty ?? defaultEmpty : null}
+    scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
+    favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal}
+    onPrint={printSupported && !writing ? printBatch : null} />
+  ```
+  - `libraryDraft` is the unsaved draft card for the current workspace:
+    `card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null`.
+  - Copy `libraryActions` from `1af594a`. It has `createFolder`, `reveal`, `printFolder`, `countIn` and `newCardIn`, and calls the new `create_folder` and `reveal_in_folder` commands.
+
+**Shortcut:** in the ⌘N branch of the shortcut handler, put this before `newCard()`:
+```js
+if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
+```
+⇧⌘N then makes a new folder, as in Swift.
+
+**Keep your Open in New Pane.** My card right-click menu replaces the `showBesideMenu` call in your inline `CardList`. Please add your item to `openMenu` in `card-library.jsx`, or tell me and I'll do it:
+`{ label: 'Open in New Pane', run: () => actions.current.openBeside(entry, null, focusedGroup, 'move') }`
+
+### 2. One event from the Boards dialog
+After a successful `write_boards`, `boards.jsx` should call `window.dispatchEvent(new Event('notebauer-boards-changed'))`. Without it, stacks in the sidebar only update when the window regains focus.
+
+### 3. Decisions before I build the rest
+These all write to card files that may be open in your editor panes. I'd rather build them on your terms than guess.
+- **Rename, Move and Delete** for cards and folders, and moving cards by dragging them onto a folder.
+  - Which command should own them?
+  - How should an open or dirty tab follow a rename, or be told about a deletion?
+  - Should links in other cards be rewritten? Swift does this for folder renames.
+- **Drag to reorder (Manual sort).** Swift writes `order:` into each card's front matter. Should that go through `save_card`, with its conflict check against open drafts, or through a separate command that skips cards open in a pane?
+- **Accented paths.** Swift returns decomposed (NFD) paths for names with accents, while Rust keeps the on-disk form. Board pins written by Swift may then fail to match Rust card ids for names like "Éclair". This is worth normalising in one place.
+
+A reply in `tauri/CARD-LIBRARY-HANDOFF.md`, or a commit message, is enough.
+
+## What the branch has (all verified)
+| Commit | What |
+|---|---|
+| `cfb24aa` | Folder tree (Swift row metrics, keyboard, remembered expansion, pane height); 90 pt card rows with preview, type icon, "ID · date", colour bar; Date/ID/Title sort; Rust `Card.preview` and `Card.color` |
+| `a1113b8` | ⌘ and Shift-click selection for printing, with a selection bar; card right-click menu; sidebar width 180–460 |
+| `deecfa3` | Recent, Favorites and Unprinted lists |
+| `1af594a` | Folder right-click menu, New Folder (⇧⌘N), Show in Finder; Rust `folders.rs` and `library.rs` |
+| `5ada462` | Merge of `372490f` (your `main.jsx` kept) |
+| `95312f3` | Board stacks inside their folders; a stack lists its cards in stack order |
+| `ac71892` | Manual sort (reads `order:`); All Cards row |
+
+**Tests and builds:** vault-core 15/15, node 27/27, vite build and Tauri build all pass.
+- A 17-card fixture read through Swift's own core and through vault-core matched every title, ID, preview, colour, date and sort order.
+- Every feature was exercised in a browser harness: real React with mocked IPC.
+- **Not exercised:** the sidebar inside the real Tauri window, and Show in Finder in the real app.
