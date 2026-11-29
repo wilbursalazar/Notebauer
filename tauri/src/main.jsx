@@ -25,7 +25,7 @@ import { inFolder } from './board-folders.js';
 import { CardList, LibraryWidthHandle, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 // Window layout (Claude, this pass): Swift's title bar, icon rail, list header, ribbon and status bar.
-import { CardTypeBar, IconRail, LibraryHeader, StatusBar, TitleBar } from './app-layout.jsx';
+import { CardTypeBar, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
 import { nextSidebars, railItems } from './app-layout.js';
 import { relocateWithDrafts } from './library-file-ops.js';
 
@@ -80,6 +80,8 @@ function Notebauer() {
   });
   // Layout: Swift shows the search field only while searching (rail Search, ⌥⌘F, or a query).
   const [searching, setSearching] = useState(false);
+  // Layout: the ribbon's colour, shown at once after a change until the saved card catches up.
+  const [ribbonColor, setRibbonColor] = useState(null);
   const [visited, setVisited] = useState({ ids: [], index: -1 });
   const visiting = useRef(null);
   const boardsHost = useRef(null);
@@ -1424,6 +1426,18 @@ function Notebauer() {
     return writing ? filtered : sortCards(filtered, librarySort);
   }, [shownSmart, vault?.cards, libraryLists, writing, filtered, librarySort]);
   const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null;
+  // Layout: the ribbon follows the focused card (primary or beside), as Swift's ribbonEditor does.
+  const ribbonEntry = outputEntry && !documentOnly && !outputEntry.external ? outputEntry : null;
+  const ribbonKey = ribbonEntry ? ribbonEntry.id ?? `draft:${ribbonEntry.draftKey}` : null;
+  const ribbonType = ribbonEntry?.draftKind && ribbonEntry.draftKind !== 'manuscript' ? ribbonEntry.draftKind
+    : ['research', 'zettel', 'quick'].find(kind => ribbonEntry?.id?.toLowerCase().startsWith(kind + '/')) ?? null;
+  const savedRibbonColor = ribbonEntry?.id ? cardsById.get(ribbonEntry.id)?.color ?? ribbonEntry.color ?? null : null;
+  const ribbonColorShown = ribbonColor?.key === ribbonKey ? ribbonColor.value : savedRibbonColor;
+  useEffect(() => {
+    if (ribbonColor && (ribbonColor.key !== ribbonKey || ribbonColor.value === savedRibbonColor)) setRibbonColor(null);
+  }, [ribbonColor, ribbonKey, savedRibbonColor]);
+  const vaultThemes = useMemo(() => [...new Set((vault?.cards ?? []).map(entry => entry.theme).filter(Boolean))]
+    .sort((a, b) => a.localeCompare(b)), [vault?.cards]);
   const printable = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript)
     .sort((a, b) => printOrder.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`)), [vault]);
   const printFolders = useMemo(() => [...new Set(printable.flatMap(entry => {
@@ -1636,9 +1650,21 @@ function Notebauer() {
         </div>}
       </aside>
       <div className="chrome-editor-column">
-      {!readerExpanded && <CardTypeBar current={card?.draftKind && card.draftKind !== 'manuscript' ? card.draftKind : ['research', 'zettel', 'quick'].find(kind => card?.id?.toLowerCase().startsWith(kind + '/')) ?? null} exposition={writing && !media}
+      {!readerExpanded && <CardTypeBar current={ribbonType} exposition={writing && !media}
         onType={kind => { if (vault && !busy) void beginDraft(kind); }}
-        onExposition={() => { if (vault && !busy) { setSearching(false); setMedia(false); setWriting(true); } }} />}
+        onExposition={() => { if (vault && !busy) { setSearching(false); setMedia(false); setWriting(true); } }}>
+        {/* Swift's modeSpecificControls: the colour dot for any card; Quick cards add the tag box (Promote stays with Codex). */}
+        {ribbonEntry && <ColorDot color={ribbonColorShown} onChange={async value => {
+          if (await actions.current.changeCardMetadata('color', value)) {
+            setRibbonColor({ key: ribbonKey, value });
+            setStatus(value ? `Colour label: ${value}.` : 'Colour label removed.');
+          }
+        }} />}
+        {ribbonEntry && ribbonType === 'quick' && <TagBox tags={vaultThemes} cardTags={ribbonEntry.theme ? [ribbonEntry.theme] : []}
+          onTag={async tag => {
+            if (await actions.current.changeCardMetadata('theme', tag)) setStatus(`Tagged #${tag}.`);
+          }} />}
+      </CardTypeBar>}
       <WorkspaceSplit arrangement={arrangement} reader={Boolean(reading)} expanded={readerExpanded}
         writingOnly={Boolean(sideGroups.length && !sidePreview && !reading)}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
