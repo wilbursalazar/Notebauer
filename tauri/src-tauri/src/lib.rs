@@ -6,6 +6,7 @@ use tauri::{Manager, State};
 mod boards;
 mod library;
 mod external_links;
+mod paper;
 mod reader;
 mod reader_windows;
 mod recovery;
@@ -612,10 +613,17 @@ async fn preview_pdf(
     portrait: bool,
     font_size: u8,
     color: bool,
+    layout: Option<typeset::CardLayout>,
+    document: Option<bool>,
+    interactive: Option<bool>,
 ) -> Result<tauri::ipc::Response, String> {
     let assets = asset_root(&state, &external, &id)?;
     let data = tauri::async_runtime::spawn_blocking(move || {
-        typeset::render_preview(&text, &id, portrait, font_size, color, assets)
+        typeset::render_preview(
+            &text, &id, portrait, font_size, color, assets, layout.unwrap_or_default(), typeset::PreviewOptions {
+                document: document.unwrap_or_default(), interactive: interactive.unwrap_or_default(),
+            },
+        )
     })
     .await
     .map_err(|error| error.to_string())??;
@@ -632,10 +640,13 @@ async fn export_pdf(
     portrait: bool,
     font_size: u8,
     color: bool,
+    layout: Option<typeset::CardLayout>,
+    document: Option<bool>,
 ) -> Result<bool, String> {
     #[cfg(desktop)]
     {
         use tauri_plugin_dialog::DialogExt;
+        let paper = paper::for_output(&app, document).await;
         let assets = asset_root(&state, &external, &id)?;
         let leaf = id.rsplit(['/', '\\']).next().unwrap_or(&id);
         let name = format!(
@@ -653,7 +664,9 @@ async fn export_pdf(
                 return Ok(false);
             };
             let path = path.into_path().map_err(|error| error.to_string())?;
-            let bytes = typeset::render(&text, &id, portrait, font_size, color, assets)?;
+            let bytes = typeset::render(
+                &text, &id, portrait, font_size, color, assets, layout.unwrap_or_default(), paper,
+            )?;
             typeset::save_pdf(&path, &bytes)?;
             Ok(true)
         })
@@ -662,13 +675,14 @@ async fn export_pdf(
     }
     #[cfg(mobile)]
     {
-        let _ = (app, state, external, id, text, portrait, font_size, color);
+        let _ = (app, state, external, id, text, portrait, font_size, color, layout, document);
         Err("PDF export is currently available on desktop.".into())
     }
 }
 
 #[tauri::command]
 async fn save_pdf_beside(
+    app: tauri::AppHandle,
     state: State<'_, OpenVault>,
     external: State<'_, ExternalCard>,
     id: String,
@@ -676,7 +690,10 @@ async fn save_pdf_beside(
     portrait: bool,
     font_size: u8,
     color: bool,
+    layout: Option<typeset::CardLayout>,
+    document: Option<bool>,
 ) -> Result<String, String> {
+    let paper = paper::for_output(&app, document).await;
     let assets = asset_root(&state, &external, &id)?;
     let vault = state
         .lock()
@@ -690,7 +707,9 @@ async fn save_pdf_beside(
             _ => vault.pdf_beside(&id),
         }
         .map_err(|error| error.to_string())?;
-        let pdf = typeset::render(&text, &id, portrait, font_size, color, assets)?;
+        let pdf = typeset::render(
+            &text, &id, portrait, font_size, color, assets, layout.unwrap_or_default(), paper,
+        )?;
         typeset::save_pdf(&path, &pdf)?;
         Ok(path
             .file_name()
@@ -747,12 +766,17 @@ async fn print_card(
     portrait: bool,
     font_size: u8,
     color: bool,
+    layout: Option<typeset::CardLayout>,
+    document: Option<bool>,
 ) -> Result<bool, String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
+        let paper = paper::for_output(window.app_handle(), document).await;
         let assets = asset_root(&state, &external, &id)?;
         let pdf = tauri::async_runtime::spawn_blocking(move || {
-            typeset::render(&text, &id, portrait, font_size, color, assets)
+            typeset::render(
+                &text, &id, portrait, font_size, color, assets, layout.unwrap_or_default(), paper,
+            )
         })
         .await
         .map_err(|error| error.to_string())??;
@@ -761,7 +785,7 @@ async fn print_card(
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
         let _ = (
-            window, state, external, id, text, portrait, font_size, color,
+            window, state, external, id, text, portrait, font_size, color, layout, document,
         );
         Err("Direct card printing is currently available on macOS and Linux.".into())
     }
@@ -799,6 +823,7 @@ async fn print_batch(
     fallback_portrait: bool,
     font_size: u8,
     color: bool,
+    layout: Option<typeset::CardLayout>,
 ) -> Result<BatchPrint, String> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
@@ -832,7 +857,9 @@ async fn print_batch(
                         Some(typeset::AssetRoot::new(vault.root(), id)),
                     )
                 });
-                let pdf = typeset::render_group(cards, index == 1, font_size, color)?;
+                let pdf = typeset::render_group(
+                    cards, index == 1, font_size, color, layout.unwrap_or_default(),
+                )?;
                 jobs.push((group.len(), pdf));
             }
             if jobs.is_empty() {
@@ -858,7 +885,7 @@ async fn print_batch(
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
-        let _ = (window, state, ids, fallback_portrait, font_size, color);
+        let _ = (window, state, ids, fallback_portrait, font_size, color, layout);
         Err("Direct card printing is currently available on macOS and Linux.".into())
     }
 }

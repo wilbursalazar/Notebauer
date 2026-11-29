@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { cardInfo } from './card-info.js';
+import CardFormatting, { OutputStyle } from './card-formatting.jsx';
+import { previewLinkButtons } from '../../electron/preview-links.mjs';
 
 let pdfLibrary;
 export const cardFontSizes = [7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24];
@@ -25,7 +27,7 @@ const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyl
 const inspectorTabs = ['preview', 'backlinks', 'info'];
 
 export default function CardPreview({ card, getText, schedule, enabled = true, portrait, setPortrait, fontSize, setFontSize, color, busy,
-  vaultKey, cards, openCard }) {
+  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink }) {
   const [pdf, setPdf] = useState(null);
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
@@ -39,6 +41,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   const [created, setCreated] = useState(null);
   const stage = useRef(null);
   const sheet = useRef(null);
+  const follow = useRef(followLink);
+  follow.current = followLink;
 
   useEffect(() => {
     if (!enabled || !vaultKey || !card?.id || card.external) return;
@@ -84,7 +88,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       let next;
       try {
         const [data, { getDocument, worker }] = await Promise.all([
-          invoke('preview_pdf', { id: card.id ?? '', text: getText(), portrait, fontSize, color }),
+          invoke('preview_pdf', { id: card.id ?? '', text: getText(), portrait, fontSize, color, layout, document: isDocument, interactive: true }),
           loadPdfLibrary(),
         ]);
         if (disposed || pending) return;
@@ -119,7 +123,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       clearTimeout(timer);
       void current?.destroy().catch(() => {});
     };
-  }, [card?.id, portrait, fontSize, color, getText, schedule, enabled, tab]);
+  }, [card?.id, portrait, fontSize, color, layout, isDocument, getText, schedule, enabled, tab]);
 
   useEffect(() => {
     if (!pdf || tab !== 'preview') return;
@@ -136,18 +140,24 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         const sheetPage = await pdf.getPage(page);
         if (stale || revision !== requested) return;
         const unit = sheetPage.getViewport({ scale: 1 });
-        const scale = Math.min((stage.current.clientWidth - 26) / unit.width, (stage.current.clientHeight - 26) / unit.height);
+        const fitWidth = (stage.current.clientWidth - 26) / unit.width;
+        const scale = isDocument ? fitWidth : Math.min(fitWidth, (stage.current.clientHeight - 26) / unit.height);
         if (scale <= 0) return;
         const viewport = sheetPage.getViewport({ scale });
-        const ratio = window.devicePixelRatio || 1;
+        const displayRatio = window.devicePixelRatio || 1;
+        const ratio = isDocument ? Math.min(displayRatio, 8192 / Math.max(viewport.width, viewport.height),
+          Math.sqrt(16_000_000 / (viewport.width * viewport.height))) : displayRatio;
         const canvas = document.createElement('canvas');
         canvas.width = Math.ceil(viewport.width * ratio);
         canvas.height = Math.ceil(viewport.height * ratio);
         canvas.style.width = viewport.width + 'px';
         canvas.setAttribute('aria-label', `Page ${page} of ${pdf.numPages}`);
         running = sheetPage.render({ canvas, viewport, transform: [ratio, 0, 0, ratio, 0, 0] });
-        await running.promise;
-        if (!stale && revision === requested) sheet.current.replaceChildren(canvas);
+        const [annotations] = await Promise.all([sheetPage.getAnnotations().catch(() => []), running.promise]);
+        if (!stale && revision === requested) {
+          const buttons = previewLinkButtons(annotations, viewport, (...args) => follow.current(...args));
+          sheet.current.replaceChildren(canvas, ...buttons);
+        }
       } catch (error) {
         if (!stale && revision === requested && error.name !== 'RenderingCancelledException') setStatus(error.message);
       }
@@ -159,7 +169,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       observer.disconnect();
       running?.cancel();
     };
-  }, [pdf, page, tab]);
+  }, [pdf, page, tab, isDocument]);
 
   function chooseTab(next) {
     setTab(next);
@@ -183,7 +193,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     ['File', parts.at(-1) ?? 'Unsaved draft'], ['Folder', parts.slice(0, -1).join('/') || 'Vault'],
     ['Created', created == null ? '—' : dates.format(created)],
     ['Modified', metadata?.modified_at == null ? '—' : dates.format(metadata.modified_at)],
-    ['Card size', portrait ? '3 × 5 in' : '5 × 3 in'], ['Printing', 'Print at 100% scale'],
+    [isDocument ? 'Paper' : 'Card size', isDocument ? 'Default document paper' : `${portrait ? '3 × 5 in' : '5 × 3 in'} · ${layout.margin}/8 in inset`],
+    ['Printing', 'Print at 100% scale'],
     ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
   ];
 
@@ -195,6 +206,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     </div>
     {tab === 'preview' ? <>
     <div className="preview-controls">
+      <OutputStyle document={isDocument} change={changeDocument} disabled={!card || documentOnly || busy} />
+      {!isDocument && <>
       <select aria-label="Card orientation" value={portrait ? 'portrait' : 'landscape'} disabled={!card || busy} onChange={event => setPortrait(event.target.value === 'portrait')}>
         <option value="landscape">Landscape · 5 × 3</option>
         <option value="portrait">Portrait · 3 × 5</option>
@@ -202,8 +215,10 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       <select aria-label="Preview text size" value={fontSize} disabled={!card || busy} onChange={event => setFontSize(Number(event.target.value))}>
         {cardFontSizes.map(size => <option key={size} value={size}>{size} pt</option>)}
       </select>
+      </>}
     </div>
-    <div className="preview-stage" ref={stage}>
+    <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />
+    <div className="preview-stage" ref={stage} data-document={isDocument || undefined}>
       {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
     </div>
     {pdf?.numPages > 1 && <div className="preview-controls">

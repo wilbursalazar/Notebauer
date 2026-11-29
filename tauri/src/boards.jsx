@@ -22,7 +22,7 @@ const nameLabels = {
 
 let thumbnailQueue = Promise.resolve();
 
-function BoardFace({ card, portrait, fontSize, color }) {
+function BoardFace({ card, portrait, fontSize, color, layout }) {
   const sheet = useRef(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -39,7 +39,7 @@ function BoardFace({ card, portrait, fontSize, color }) {
           const raw = await invoke('read_card', { id: card.id });
           if (disposed) return;
           const [data, { getDocument, worker }] = await Promise.all([
-            invoke('preview_pdf', { id: card.id, text: raw, portrait: initialPortrait({ raw }, portrait), fontSize, color }),
+            invoke('preview_pdf', { id: card.id, text: raw, portrait: initialPortrait({ raw }, portrait), fontSize, color, layout }),
             loadPdfLibrary(),
           ]);
           if (disposed) return;
@@ -72,7 +72,7 @@ function BoardFace({ card, portrait, fontSize, color }) {
       observer.disconnect();
       paint?.cancel();
     };
-  }, [card.id, card.modified_at, portrait, fontSize, color]);
+  }, [card.id, card.modified_at, portrait, fontSize, color, layout]);
   return <div className="board-face">
     <div className="board-face-sheet" ref={sheet} />
     {error && <small role="status">{error}</small>}
@@ -88,7 +88,7 @@ function raise(board, item) {
   item.layer = [...board.pins, ...board.piles].reduce((top, entry) => Math.max(top, entry.layer ?? 0), 0) + 1;
 }
 
-export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, portrait, fontSize, color }) {
+export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, portrait, fontSize, color, layout }) {
   const dialog = useRef(null);
   const canvas = useRef(null);
   const inFlight = useRef(false);
@@ -473,7 +473,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
       {selectionToggle(pin, label)}
       <button disabled={!card || blocked} onClick={() => openPinnedCard(card)}>{label}</button>
       {!insideStack && board.freeform && connectHandle(pin, label)}
-      {card && !insideStack && <BoardFace card={card} portrait={portrait} fontSize={fontSize} color={color} />}
+      {card && !insideStack && <BoardFace card={card} portrait={portrait} fontSize={fontSize} color={color} layout={layout} />}
       {insideStack && <button disabled={blocked} onClick={() => edit(edited => {
         const moving = edited.pins.find(item => item.id === pin.id);
         const parent = edited.piles.find(item => item.id === moving.pileID);

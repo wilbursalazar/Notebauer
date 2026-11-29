@@ -39,6 +39,8 @@
 .card-context-menu button { min-height: 25px; padding: 3px 8px; border-color: transparent; font-size: 12px; text-align: left; }
 .workspace-split > :last-child { grid-area: preview; min-width: 0; min-height: 0; }
 .workspace-split > .print-preview { display: flex; border-left: 0; }
+.print-preview .preview-controls { flex-wrap: wrap; }
+.preview-stage[data-document] { align-content: start; }
 .inspector-tabs { display: flex; gap: 12px; }
 .inspector-tabs button { border: 0; border-radius: 0; background: transparent; color: var(--muted); padding: 4px 0; }
 .inspector-tabs button[aria-pressed="true"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
@@ -85,6 +87,12 @@
 .print-dialog .print-folder { display: flex; align-items: center; gap: 8px; }
 .print-dialog select { min-width: 0; flex: 1; }
 .print-dialog .actions button:first-child { margin-right: auto; }
+.card-formatting { padding: 5px 10px; font-size: 12px; }
+.card-formatting summary { cursor: pointer; }
+.card-formatting fieldset { display: grid; gap: 6px; border: 0; padding: 7px 0 0; margin: 0; }
+.card-formatting label { display: flex; align-items: center; gap: 5px; }
+.print-dialog .card-formatting { padding-inline: 0; }
+.print-dialog .card-formatting fieldset { padding-top: 7px; }
 .quick-open { width: min(560px, 90vw); padding: 14px; }
 .quick-open form { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; height: min(360px, 70vh); }
 .quick-open input { width: 100%; }

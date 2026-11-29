@@ -1,22 +1,9 @@
 import { getDocument, GlobalWorkerOptions, PDFWorker } from './node_modules/pdfjs-dist/build/pdf.min.mjs';
+import { previewLinkButtons } from './preview-links.mjs';
 
 const assets = new URL('./node_modules/pdfjs-dist/', import.meta.url);
 GlobalWorkerOptions.workerSrc = new URL('build/pdf.worker.min.mjs', assets).href;
 let worker;
-
-function previewTarget(raw) {
-  if (!raw) return null;
-  const link = /^cardify-preview:\/\/(wiki|url)\/([\w-]+)$/i.exec(raw);
-  if (link) {
-    try {
-      const decoded = atob(link[2].replace(/-/g, '+').replace(/_/g, '/'));
-      const value = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(decoded, ch => ch.charCodeAt(0)));
-      if (value) return { value, wiki: link[1].toLowerCase() === 'wiki' };
-    } catch { return null; }
-  }
-  if (/^(?:https?:\/\/|zotero:\/\/)/i.test(raw) || /^[^:\\\u0000?#]+\.(?:md|pdf)(?:#.*)?$/i.test(raw)) return { value: raw, wiki: false };
-  return null;
-}
 
 export async function preparePreview(data, stage, { fitWidth, zoom, anchor, onError, onFollow }) {
   worker ??= new PDFWorker();
@@ -90,23 +77,8 @@ export async function preparePreview(data, stage, { fitWidth, zoom, anchor, onEr
       try {
         const [annotations] = await Promise.all([page.getAnnotations().catch(() => []), currentTask.promise]);
         if (!disposed && wanted.has(slot)) {
-          slot.append(canvas);
+          slot.append(canvas, ...previewLinkButtons(annotations, viewport, onFollow));
           mounted.add(slot);
-          for (const annotation of annotations) {
-            const target = previewTarget(annotation.unsafeUrl ?? annotation.url);
-            if (!target || !annotation.rect?.every(Number.isFinite) || annotation.rect.length !== 4) continue;
-            const [left, top] = viewport.convertToViewportPoint(annotation.rect[0], annotation.rect[3]);
-            const [right, bottom] = viewport.convertToViewportPoint(annotation.rect[2], annotation.rect[1]);
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'print-preview-link';
-            button.setAttribute('aria-label', `Open ${target.value}`);
-            button.title = target.value;
-            Object.assign(button.style, { left: `${Math.min(left, right)}px`, top: `${Math.min(top, bottom)}px`,
-              width: `${Math.abs(right - left)}px`, height: `${Math.abs(bottom - top)}px` });
-            button.addEventListener('click', () => onFollow(target.value, target.wiki));
-            slot.append(button);
-          }
         }
       } finally {
         currentTask = null;

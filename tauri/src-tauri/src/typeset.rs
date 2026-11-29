@@ -1,4 +1,5 @@
 pub use crate::typeset_images::AssetRoot;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use regex::{Captures, Regex};
 use sha2::{Digest, Sha256};
 use std::{
@@ -23,6 +24,9 @@ static HEADER: LazyLock<Regex> = LazyLock::new(|| {
 });
 static INLINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\\.|\x60+[^\x60\n]*\x60+|(!?)\[\[([^\]\n]+)\]\]|==([^=\n]+)==|!\[([^\]\n]*)\]\((<[^>\n]+>|[^)\s]+)\)").unwrap()
+});
+static PREVIEW_INLINE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r#"{}|(\[[^\]\n]+\]\([ \t]*)(<[^>\n]+>|[^<>()\s]+)([ \t]*(?:"[^"\n]*"|'[^'\n]*')?[ \t]*\))"#, INLINE.as_str())).unwrap()
 });
 static FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^ {0,3}(\x60{3,}|~{3,})(.*)$").unwrap());
@@ -52,9 +56,17 @@ pub fn portrait_from(text: &str, fallback: bool) -> bool {
         })
 }
 
+fn preview_url(kind: &str, target: &str) -> String {
+    format!(
+        "cardify-preview://{kind}/{}",
+        URL_SAFE_NO_PAD.encode(target)
+    )
+}
+
 fn prepare(
     text: &str,
     id: &str,
+    interactive: bool,
     mut image: impl FnMut(&str) -> Option<String>,
 ) -> (String, Option<String>) {
     let end = HEADER.find(text).map(|header| header.end()).unwrap_or(0);
@@ -71,6 +83,11 @@ fn prepare(
         .trim_start_matches(['\r', '\n'])
         .replace("\r\n", "\n");
     let mut fence: Option<(char, usize)> = None;
+    let inline = if interactive {
+        &*PREVIEW_INLINE
+    } else {
+        &*INLINE
+    };
     let markdown = source
         .split('\n')
         .map(|line| {
@@ -93,7 +110,7 @@ fn prepare(
             if fence.is_some() || line.starts_with("    ") || line.starts_with('\t') {
                 return line.to_owned();
             }
-            INLINE
+            inline
                 .replace_all(line, |m: &Captures| {
                     if let Some(wiki) = m.get(2).filter(|_| &m[1] != "!") {
                         let raw = wiki.as_str();
@@ -113,7 +130,13 @@ fn prepare(
                                 format!("{name}#{fragment}")
                             }
                         };
-                        label.replace('[', "\\[").replace(']', "\\]")
+                        let label = label.replace('[', "\\[").replace(']', "\\]");
+                        if interactive {
+                            let destination = raw.split('|').next().unwrap_or(raw);
+                            format!("[{label}]({})", preview_url("wiki", destination))
+                        } else {
+                            label
+                        }
                     } else if let Some(highlight) = m.get(3) {
                         format!("<mark>{}</mark>", highlight.as_str())
                     } else if let Some(alt) = m.get(4) {
@@ -122,6 +145,13 @@ fn prepare(
                             None if alt.as_str().is_empty() => String::new(),
                             None => format!("*[{}]*", alt.as_str()),
                         }
+                    } else if let Some(destination) = m.get(7).filter(|_| interactive) {
+                        let destination = destination.as_str();
+                        let destination = destination
+                            .strip_prefix('<')
+                            .and_then(|raw| raw.strip_suffix('>'))
+                            .unwrap_or(destination);
+                        format!("{}{}{}", &m[6], preview_url("url", destination), &m[8])
                     } else {
                         m[0].to_owned()
                     }
@@ -319,6 +349,47 @@ pub fn save_pdf(path: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::rename(temporary, path).map_err(|error| error.to_string())
 }
 
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CardLayout {
+    margin: u8,
+    dot_grid: bool,
+    justify: bool,
+    hyphenate: bool,
+}
+
+impl Default for CardLayout {
+    fn default() -> Self {
+        Self {
+            margin: 3,
+            dot_grid: false,
+            justify: true,
+            hyphenate: false,
+        }
+    }
+}
+
+impl CardLayout {
+    fn margin_points(self) -> u32 {
+        match self.margin {
+            2 => 18,
+            4 => 36,
+            _ => 27,
+        }
+    }
+}
+
+enum PageLayout {
+    Card { portrait: bool, font_size: u8 },
+    Document { paper: Option<(f64, f64)> },
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct PreviewOptions {
+    pub document: bool,
+    pub interactive: bool,
+}
+
 pub fn render(
     text: &str,
     id: &str,
@@ -326,8 +397,17 @@ pub fn render(
     font_size: u8,
     color: bool,
     assets: Option<AssetRoot>,
+    layout: CardLayout,
+    paper: Option<(f64, f64)>,
 ) -> Result<Vec<u8>, String> {
-    render_group([(id, text, assets)], portrait, font_size, color)
+    let page = paper.map_or(
+        PageLayout::Card {
+            portrait,
+            font_size,
+        },
+        |paper| PageLayout::Document { paper: Some(paper) },
+    );
+    render_cards([(id, text, assets)], page, color, layout, None)
 }
 
 pub fn render_group<'a>(
@@ -335,8 +415,18 @@ pub fn render_group<'a>(
     portrait: bool,
     font_size: u8,
     color: bool,
+    layout: CardLayout,
 ) -> Result<Vec<u8>, String> {
-    render_cards(cards, portrait, font_size, color, false)
+    render_cards(
+        cards,
+        PageLayout::Card {
+            portrait,
+            font_size,
+        },
+        color,
+        layout,
+        None,
+    )
 }
 
 pub fn render_preview(
@@ -346,18 +436,35 @@ pub fn render_preview(
     font_size: u8,
     color: bool,
     assets: Option<AssetRoot>,
+    layout: CardLayout,
+    preview: PreviewOptions,
 ) -> Result<Vec<u8>, String> {
-    render_cards([(id, text, assets)], portrait, font_size, color, true)
+    let page = if preview.document {
+        PageLayout::Document { paper: None }
+    } else {
+        PageLayout::Card {
+            portrait,
+            font_size,
+        }
+    };
+    render_cards([(id, text, assets)], page, color, layout, Some(preview))
 }
 
 fn render_cards<'a>(
     cards: impl IntoIterator<Item = (&'a str, &'a str, Option<AssetRoot>)>,
-    portrait: bool,
-    font_size: u8,
+    page: PageLayout,
     color: bool,
-    preview: bool,
+    layout: CardLayout,
+    preview: Option<PreviewOptions>,
 ) -> Result<Vec<u8>, String> {
-    let native = Path::new("/Applications/Notebauer.app/Contents/Resources/typst");
+    let bundled = env::current_exe().ok().and_then(|executable| {
+        let resources = executable.parent()?.parent()?.join("Resources/typst");
+        (resources.join("typst").is_file() && resources.join("packages").is_dir())
+            .then_some(resources)
+    });
+    let native = bundled
+        .as_deref()
+        .unwrap_or_else(|| Path::new("/Applications/Notebauer.app/Contents/Resources/typst"));
     let packages = env::var_os("NOTEBAUER_TYPST_PACKAGES")
         .map(PathBuf::from)
         .or_else(|| {
@@ -377,8 +484,45 @@ fn render_cards<'a>(
         });
     let io = |error: std::io::Error| error.to_string();
     let job = Job::create_in(&env::temp_dir()).map_err(io)?;
-    let (width, height) = if portrait { (3, 5) } else { (5, 3) };
-    let font_size = font_size.clamp(6, 36);
+    let (page, font_size, text_width, background) = match page {
+        PageLayout::Card {
+            portrait,
+            font_size,
+        } => {
+            let (width, height) = if portrait { (3, 5) } else { (5, 3) };
+            let margin = layout.margin_points();
+            let inset = 2 * margin;
+            let background = if layout.dot_grid {
+                format!("place(top + left, dx: {margin}pt, dy: {margin}pt, rect(width: 100% - {inset}pt, height: 100% - {inset}pt, stroke: none, fill: tiling(size: (12pt, 12pt), place(dx: 2.55pt, dy: 2.55pt, circle(radius: 0.45pt, fill: cmyk(0%, 0%, 0%, 28%))))))")
+            } else {
+                "none".into()
+            };
+            (
+                format!("width: {width}in, height: {height}in, margin: {margin}pt"),
+                font_size.clamp(6, 36),
+                f64::from(width * 72 - inset),
+                background,
+            )
+        }
+        PageLayout::Document { paper } => {
+            let (dimensions, width) = match paper {
+                Some((width, height)) => (format!("width: {width}pt, height: {height}pt"), width),
+                None => ("width: 5.5in, height: auto".into(), 396.0),
+            };
+            (
+                format!("{dimensions}, margin: (x: 0.45in, y: 0.4in)"),
+                11,
+                width - 64.8,
+                "none".into(),
+            )
+        }
+    };
+    let flow = if layout.justify {
+        "justify: true, justification-limits: (spacing: (min: 80%, max: 150%), tracking: (min: -0.012em, max: 0.025em))"
+    } else {
+        "justify: false,"
+    };
+    let hyphenate = layout.hyphenate;
     let accent = if color {
         r##"rgb("#6b40c2")"##
     } else {
@@ -391,11 +535,11 @@ fn render_cards<'a>(
     };
     let mut config = format!(
         r#"
-#let card-page = (width: {width}in, height: {height}in, margin: 27pt)
-#let card-background = none
+#let card-page = ({page})
+#let card-background = {background}
 #let card-size = {font_size}pt
-#let card-flow = (justify: true, justification-limits: (spacing: (min: 80%, max: 150%), tracking: (min: -0.012em, max: 0.025em)))
-#let card-hyphenate = false
+#let card-flow = ({flow})
+#let card-hyphenate = {hyphenate}
 #let accent = {accent}
 #let marker = {marker}
 "#
@@ -404,26 +548,31 @@ fn render_cards<'a>(
     let mut graphics = false;
     for (index, (id, text, assets)) in cards.into_iter().enumerate() {
         let mut images = 0;
-        let (markdown, number) = prepare(text, id, |location| {
-            let staged = crate::typeset_images::stage(
-                assets.as_ref()?,
-                location,
-                &job.0,
-                index,
-                images,
-                color,
-            )?;
-            images += 1;
-            Some(staged)
-        });
+        let (markdown, number) = prepare(
+            text,
+            id,
+            preview.is_some_and(|options| options.interactive),
+            |location| {
+                let staged = crate::typeset_images::stage(
+                    assets.as_ref()?,
+                    location,
+                    &job.0,
+                    index,
+                    images,
+                    color,
+                )?;
+                images += 1;
+                Some(staged)
+            },
+        );
         let (mut markdown, mut has_drawing) = drawings(&markdown);
-        if preview && has_drawing {
+        if preview.is_some() && has_drawing {
             let mut needs_graphics = false;
             let mut drawing_index = 0;
             let prepared = DRAWING.replace_all(&markdown, |capture: &Captures<'_>| {
                 let name = format!("notebauer-drawing-{index}-{drawing_index}.pdf");
                 drawing_index += 1;
-                if let Ok(pdf) = preview_drawing(&capture[1], &config, width, color, &binary, &packages) {
+                if let Ok(pdf) = preview_drawing(&capture[1], &config, text_width, color, &binary, &packages) {
                     if fs::write(job.0.join(&name), pdf.as_slice()).is_ok() {
                         return format!("<!--raw-typst\n#block(width: 100%, move(dx: -24pt, image(\"{name}\", width: 100% + 48pt)))\n-->");
                     }
@@ -488,7 +637,7 @@ static DRAWING_CACHE: Mutex<VecDeque<CachedDrawing>> = Mutex::new(VecDeque::new(
 fn preview_drawing(
     code: &str,
     config: &str,
-    width: u32,
+    text_width: f64,
     color: bool,
     binary: &Path,
     packages: &Path,
@@ -525,7 +674,7 @@ fn preview_drawing(
     fs::write(job.0.join("ids.json"), "[]").map_err(io)?;
     fs::write(job.0.join("drawing.typ"), code).map_err(io)?;
     // Keep the card's text width and leave room for marks extending into its margins.
-    let drawing_width = width * 72 - 2 * 27 + 2 * 24;
+    let drawing_width = text_width + 48.0;
     let source = format!(
         "{LAYOUT}\n#set page(width: {drawing_width}pt, height: auto, margin: (x: 24pt, y: 1.5pt), background: none, fill: none)\n#eval(read(\"drawing.typ\"), mode: \"markup\", scope: kscope)\n"
     );
@@ -583,6 +732,7 @@ mod tests {
         let (source, id) = prepare(
             "---\ncard_id: '2/4'\n...\n# Heading\n[[Zettel/Note|Label]] and ==ink==\n`[[literal]]`",
             "Research/Note.md",
+            false,
             |_| None,
         );
         assert_eq!(
@@ -597,11 +747,30 @@ mod tests {
         let (source, _) = prepare(
             "![Local](<path space.png>) ![Missing](bad.png) `![Literal](code.png)`",
             "Card.md",
+            false,
             |location| (location == "<path space.png>").then(|| "image-0-0.png".into()),
         );
         assert_eq!(
             source,
             "![Local](image-0-0.png) *[Missing]* `![Literal](code.png)`"
+        );
+    }
+
+    #[test]
+    fn encodes_preview_actions_without_adding_them_to_saved_or_printed_cards() {
+        let text =
+            "[[Quick/Café#Heading|Open card]] [PDF](<../Book Notes.pdf#page=2>) `[[example]]`";
+        let (preview, _) = prepare(text, "Quick/Index.md", true, |_| None);
+        let wiki = preview_url("wiki", "Quick/Café#Heading");
+        let pdf = preview_url("url", "../Book Notes.pdf#page=2");
+        assert_eq!(
+            preview,
+            format!("[Open card]({wiki}) [PDF]({pdf}) `[[example]]`")
+        );
+        let (paper, _) = prepare(text, "Quick/Index.md", false, |_| None);
+        assert_eq!(
+            paper,
+            "Open card [PDF](<../Book Notes.pdf#page=2>) `[[example]]`"
         );
     }
 
@@ -618,6 +787,8 @@ mod tests {
             8,
             false,
             None,
+            CardLayout::default(),
+            None,
         )
         .unwrap();
         fs::write(destination, pdf).unwrap();
@@ -629,20 +800,34 @@ mod tests {
         let drawing = "```typst\n#rect(width: 20pt, height: 6pt, fill: red)\n```";
         let count = || DRAWING_CACHE.lock().unwrap().len();
         let initial = count();
-        render_preview(drawing, "test.md", false, 9, true, None).unwrap();
+        let layout = CardLayout::default();
+        let preview = PreviewOptions::default();
+        render_preview(drawing, "test.md", false, 9, true, None, layout, preview).unwrap();
         assert_eq!(count(), initial + 1);
         let edit = format!("Edited text\n\n{drawing}");
-        render_preview(&edit, "test.md", false, 9, true, None).unwrap();
+        render_preview(&edit, "test.md", false, 9, true, None, layout, preview).unwrap();
         assert_eq!(count(), initial + 1);
-        render(&edit, "test.md", true, 9, true, None).unwrap();
+        render(&edit, "test.md", true, 9, true, None, layout, None).unwrap();
         assert_eq!(count(), initial + 1);
-        render_preview(&edit, "test.md", true, 9, true, None).unwrap();
-        render_preview(&edit, "test.md", false, 10, true, None).unwrap();
-        render_preview(&edit, "test.md", false, 9, false, None).unwrap();
-        assert_eq!(count(), initial + 4);
+        render_preview(&edit, "test.md", true, 9, true, None, layout, preview).unwrap();
+        render_preview(&edit, "test.md", false, 10, true, None, layout, preview).unwrap();
+        render_preview(&edit, "test.md", false, 9, false, None, layout, preview).unwrap();
+        let wide = CardLayout {
+            margin: 4,
+            ..layout
+        };
+        render_preview(&edit, "test.md", false, 9, true, None, wide, preview).unwrap();
+        assert_eq!(count(), initial + 5);
+
+        let document = PreviewOptions {
+            document: true,
+            ..preview
+        };
+        render_preview(&edit, "test.md", false, 9, true, None, layout, document).unwrap();
+        assert_eq!(count(), initial + 6);
 
         let needs_card = "```typst\n#context assert(page.width == 5in)\n```";
-        render_preview(needs_card, "test.md", false, 9, true, None).unwrap();
-        assert_eq!(count(), initial + 4);
+        render_preview(needs_card, "test.md", false, 9, true, None, layout, preview).unwrap();
+        assert_eq!(count(), initial + 6);
     }
 }
