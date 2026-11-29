@@ -47,7 +47,9 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   // Board stacks are listed only when their rows can be chosen (they need chooseSmart).
   const stacks = useMemo(() => chooseSmart && boards?.length ? stacksByFolder(boards) : null, [chooseSmart, boards]);
   const rows = useMemo(() => [...smartRows, ...visibleFolders(groups, expanded, '', 0, [], stacks)], [smartRows, groups, expanded, stacks]);
-  const isCurrent = row => row.smart ? row.smart === smart : !smart && row.path === selected;
+  // All Cards is the unfiltered library: current when no list or folder is chosen.
+  const isCurrent = row => row.smart === 'all' ? (smart === 'all' || (!smart && selected == null))
+    : row.smart ? row.smart === smart : !smart && row.path === selected;
   const focused = rows.find(row => row.path === focusPath) ?? rows.find(isCurrent) ?? rows[0];
 
   useEffect(() => {
@@ -108,7 +110,8 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   function select(row) {
     setFocusPath(row.path);
     if (busy || isCurrent(row)) return;
-    if (row.smart) chooseSmart(row.smart);
+    if (row.smart === 'all') choose(null);
+    else if (row.smart) chooseSmart(row.smart);
     else choose(row.path);
   }
 
@@ -139,7 +142,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       }
       case 'Enter':
       case ' ':
-        if (!busy) { if (row.smart) chooseSmart(row.smart); else choose(row.path); }
+        if (!busy) { if (row.smart === 'all') choose(null); else if (row.smart) chooseSmart(row.smart); else choose(row.path); }
         break;
       default:
         return;

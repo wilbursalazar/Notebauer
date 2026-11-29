@@ -29,7 +29,8 @@ test('does not change the input and falls back to Date Modified', () => {
   const copy = [...cards];
   sortCards(cards, 'title');
   assert.deepEqual(cards, copy);
-  assert.equal(validSort('manual'), 'modified');
+  assert.equal(validSort('manual'), 'manual');
+  assert.equal(validSort('bogus'), 'modified');
   assert.deepEqual(ids(sortCards(cards, 'bogus')), ids(sortCards(cards, 'modified')));
 });
 
@@ -136,4 +137,18 @@ test('board stacks sit in their folders like Swift, and list cards in stack orde
   const rows = visibleFolders(folderGroups(['Quick', 'Zettel'], []), new Set(['Zettel']), '', 0, [], stacks);
   assert.deepEqual(rows.map(r => r.path), ['Quick', 'Zettel', ':stack:B1:P1', ':stack:B1:P2']);
   assert.equal(rows[1].children, true);
+});
+
+test('Manual sort follows Swift: order values first, then Card ID; All Cards counts every card', async () => {
+  const { sortCards, smartCounts, SORTS } = await import('./card-library.js');
+  assert.equal(SORTS[0][0], 'manual');
+  const cards = [
+    { id: 'a.md', title: 'Alpha', number: '2' }, { id: 'b.md', title: 'Beta', order: 5 },
+    { id: 'c.md', title: 'Gamma', order: 1.5 }, { id: 'd.md', title: 'Delta', number: '10' },
+    { id: 'e.md', title: 'Eps', order: 5, number: '1' }, { id: 'm.md', title: 'Ms', manuscript: true },
+  ];
+  assert.deepEqual(sortCards(cards.slice(0, 5), 'manual').map(c => c.id), ['c.md', 'b.md', 'e.md', 'a.md', 'd.md']);
+  const counts = smartCounts(cards, { lastPrint: Infinity });
+  assert.equal(counts.all, 5);
+  assert.equal(counts.unprinted, 0);
 });

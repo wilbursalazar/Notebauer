@@ -15,6 +15,7 @@ const paths = {
   sort: <path d="M5 13V3M2.6 5.4 5 3l2.4 2.4M11 3v10M8.6 10.6 11 13l2.4-2.4" />,
   chevron: <path d="m6 3.5 4.5 4.5L6 12.5" />,
   check: <path d="m3 8.5 3 3 7-7" />,
+  cards: <path d="M2.5 5.5h9v8h-9zM4.5 3.5h9v8" />,
   stack: <path d="M3.5 6.5h9v7h-9zM4.8 4.5h6.4M6 2.5h4" />,
   clock: <><circle cx="8" cy="8" r="6" /><path d="M8 4.6V8l2.4 1.6" /></>,
   star: <path d="m8 1.9 1.85 3.9 4.25.55-3.1 2.95.8 4.2L8 11.45 4.2 13.5l.8-4.2-3.1-2.95 4.25-.55z" />,

@@ -2,7 +2,9 @@
 // Behaviour follows Swift's CardSidebar (Sources/App/CardSidebar.swift).
 
 /** The sort orders offered in the list header, in Swift's menu order (Manual is not ported). */
+// Swift's NoteListSort order. Manual reads each card's `order:` (reordering by drag is not ported yet).
 export const SORTS = [
+  ['manual', 'Manual'],
   ['modified', 'Date Modified'],
   ['id', 'Card ID'],
   ['title', 'Title'],
@@ -25,6 +27,15 @@ export function sortCards(entries, sort) {
   const list = [...entries];
   const byPath = (a, b) => exact.compare(a.id, b.id);
   switch (validSort(sort)) {
+    case 'manual':
+      // Swift's sortedByOrder: cards with `order:` first, by value; the rest by Card ID.
+      return list.sort((a, b) => {
+        const x = Number.isFinite(a.order) ? a.order : null, y = Number.isFinite(b.order) ? b.order : null;
+        if (x != null && y != null && x !== y) return x - y;
+        if (x != null && y == null) return -1;
+        if (x == null && y != null) return 1;
+        return compare(idKey(a), idKey(b)) || byPath(a, b);
+      });
     case 'modified':
       return list.sort((a, b) => (b.modified_at ?? -Infinity) - (a.modified_at ?? -Infinity) || byPath(a, b));
     case 'id':
@@ -116,6 +127,7 @@ export const pickedInOrder = (picked, entries) => entries.filter(entry => picked
 // ---- Smart lists: Recent, Favorites, Unprinted (Swift's library rail) ----
 
 export const SMART_LISTS = [
+  { key: 'all', title: 'All Cards', icon: 'cards', empty: 'No Markdown cards here yet.' },
   { key: 'recent', title: 'Recent', icon: 'clock', empty: 'Cards you open appear here.' },
   { key: 'favorites', title: 'Favorites', icon: 'star', empty: 'Right-click a card and choose Add to Favorites.' },
   { key: 'unprinted', title: 'Unprinted', icon: 'printer', empty: 'Every card has been printed since it last changed.' },
@@ -153,6 +165,11 @@ export function smartListCards(key, cards, { recents = [], favorites = [], lastP
     default:
       return { entries: library, sorted: true };
   }
+}
+
+/** Every list's count for the Library section, in one pass of the caller's data. */
+export function smartCounts(cards, options = {}) {
+  return Object.fromEntries(SMART_LISTS.map(list => [list.key, smartListCards(list.key, cards, options).entries.length]));
 }
 
 // ---- Sidebar width (Swift: 180–460 pt, 238 by default) ----
