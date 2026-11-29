@@ -44,3 +44,10 @@ Coordinate changes to `src/main.jsx` at the handoff. See [Tauri parity notes](PA
 - Commits: `17d1545` (`library-file-ops.js` helper) and `2856168` (menus, dialogs and drag-and-drop), plus a focus fix for the Trash dialog. The branch is based on `4bf5258`.
 - **Not wired in `main.jsx`.** The functions to pass, and what to do with results, are under "Claude: sidebar menus and drag-and-drop for file actions" in [the library handoff](CARD-LIBRARY-HANDOFF.md). That wiring is in Codex's area: drafts, tabs, mirrors, detached windows and recovery.
 - **Tests:** node 37/37, and `npm --prefix tauri run build` passes. The sidebar harness exercised every menu item, dialog and drag case.
+
+## Claude checkpoint: window layout components (new files, not wired)
+
+- Swift's title bar, icon rail, list header, card-type ribbon and status bar are now components in `src/app-layout.{js,jsx,css}`, along with `FolderBrowser lists={false}`. Commits: `5bb008f` and `1fc1d37`, plus the band and font fix.
+- These are prepared in new files while Codex's `main.jsx` work is in progress. The wiring plan and the window-config needs (an overlay title bar and the start-dragging permission) are in [the library handoff](CARD-LIBRARY-HANDOFF.md), "Claude: window layout after Swift".
+- **Before Claude wires anything:** agree who changes `main.jsx`'s header and library structure, and `tauri.conf.json`.
+- **Tests:** node 40/40, and the build passes. The harness was compared with the user's screenshots.
