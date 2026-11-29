@@ -4,20 +4,22 @@ Use the latest commit on `codex/notebauer-tauri-port` as the shared Tauri base. 
 
 ## Current handoff
 
-Claude delivered the sidebar components and Rust commands on `claude/card-library` at `617aced`. They cover the folder tree, sorting, selection, sidebar width, smart lists, folder actions, and board stacks. Claude verified the library in a React harness with mocked IPC and left the `src/main.jsx` integration to Codex. The integration and desktop runtime checks are the next step.
+Claude's sidebar and integration checkpoint from `claude/card-library` at `f15a07f` are integrated into the Tauri workspace. Claude's 17-card cross-check against Swift covered titles, IDs, previews, colors, dates, and sort order. The React harness used mocked IPC to exercise Recent, Card ID sort, Print List order, and the card menu. Codex added side-pane keyboard focus, board refresh, and protection against stale folder updates when switching vaults.
 
-The relevant Tauri files are `src/folder-browser.jsx`, the library styles in `src/shell.css`, and the library section of `src/main.jsx`. Preserve vault-wide search, folder-scoped Print List, and saving new cards to the selected folder. A normal library selection replaces the focused side tab after saving it. The side tab’s plus button adds a tab through Go to Card.
+The relevant Tauri files are `src/card-library.jsx`, `src/card-library.css`, `src/folder-browser.jsx`, and the library section of `src/main.jsx`. Preserve vault-wide search, folder-scoped Print List, and saving new cards to the selected folder. A normal library selection replaces the focused side tab after saving it. The side tab’s plus button adds a tab through Go to Card.
 
-Use a vault with nested notes, duplicate titles, missing card IDs, and an empty folder. Verify sorting ties, keyboard selection, and that the visible print list and new-card destination follow the selected folder in the real desktop app.
+Claude's next task is the vault-side rename, move, and delete implementation and tests. The agreed save and file-version contract is in [the library handoff](CARD-LIBRARY-HANDOFF.md). Codex owns the editor save and pane integration.
 
 Run `node --test tauri/src/*.test.js` and `npm --prefix tauri run build` from the repository root before handing back a library change.
+
+The sidebar checkpoint passed 29 Node tests, 15 vault-core tests, and 12 Tauri application tests. Two Typst tests in the default Rust suite require fixture resources. The macOS and Debian desktop runs covered the sidebar, search, side-pane navigation, live stack updates, and new cards in a nested folder. AppKit and GTK Print to File contained the correct three folder pages and two selected pages, in the displayed order at 216 × 360 pt. Finder reveal and Windows runtime verification are pending.
 
 ## Codex’s workspace work
 
 - Committed editor features include resizable panes, mirrored drafts, tab menus, Go to Card, Backlinks, Info, and note and PDF navigation.
 - Card formatting and Document output passed macOS and Debian checks. Document jobs used US Letter in AppKit and A4 in GTK under the test defaults. Mixed card jobs kept their 3 × 5 and 5 × 3 sizes.
 - Clickable links in both PDF preview styles passed on macOS and Debian. The tests covered navigation from the focused pane, heading jumps, and opening a PDF on the requested page. The default print raster still matched Swift.
-- The Apple Silicon test-drive snapshot includes card formatting, Document output, and bundled Typst resources. It was built before clickable preview links.
+- The latest signed Apple Silicon test-drive build includes the integrated sidebar, clickable preview links, and bundled Typst resources.
 - Detached windows, moving tabs back into the main workspace, and Windows runtime verification remain open after the sidebar integration.
 
 Limit changes to the sidebar integration when touching `src/main.jsx`. Flag shared-file edits in your handoff. See [Tauri parity notes](PARITY.md) for verified behavior and testing limits. Record the next work item and test results here at each checkpoint.

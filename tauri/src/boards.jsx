@@ -189,6 +189,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
         const edited = boards.find(item => item.id === current.id);
         if (syncBoardFolders(edited, library, new Set(next.existing_pins))) {
           setSnapshot(await invoke('write_boards', { vaultKey, boards, revision: next.revision }));
+          window.dispatchEvent(new Event('notebauer-boards-changed'));
           setHistory(emptyHistory);
         }
       }
@@ -199,6 +200,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     try {
       const saved = await invoke('write_boards', { vaultKey, boards, revision: snapshot.revision });
       setSnapshot({ boards, revision: saved.revision });
+      window.dispatchEvent(new Event('notebauer-boards-changed'));
     } catch (error) {
       const latest = await invoke('read_boards', { vaultKey }).catch(() => null);
       if (latest) acceptBoardRead(latest);

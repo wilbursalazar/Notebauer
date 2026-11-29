@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -21,19 +21,8 @@ import { headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-link
 import QuickOpen from './quick-open.jsx';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder } from './board-folders.js';
-
-const CardList = memo(function CardList({ entries, selected, primary, busy, actions }) {
-  return <ul id="cards">{entries.map(entry => <li key={entry.id}>
-    <button title={entry.id} aria-current={selected === entry.id ? 'true' : undefined} disabled={busy}
-      onContextMenu={event => {
-        if (busy || entry.manuscript || entry.id === primary) return;
-        actions.current.showBesideMenu(entry, event);
-      }}
-      onClick={() => actions.current.openFromLibrary(entry)}>
-      <span>{entry.title}</span><small>{entry.id}</small>
-    </button>
-  </li>)}</ul>;
-});
+import { CardList, LibraryWidthHandle, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
+import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -75,6 +64,8 @@ function Notebauer() {
   const [writing, setWriting] = useState(false);
   const [media, setMedia] = useState(false);
   const [folder, setFolder] = useState(null);
+  const [librarySort, setLibrarySort] = useState(() => validSort(localStorage.getItem('library-sort')));
+  const [smartList, setSmartList] = useState(null);
   const [mediaRevision, setMediaRevision] = useState(0);
   const [reading, setReading] = useState(null);
   const [readerExpanded, setReaderExpanded] = useState(false);
@@ -211,6 +202,7 @@ function Notebauer() {
         void savePdfBeside();
       } else if (key === 'n' && vault) {
         event.preventDefault();
+        if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
         newCard();
       } else if (key === 'o' && vault && !event.shiftKey && !event.altKey) {
         event.preventDefault();
@@ -513,6 +505,7 @@ function Notebauer() {
     setWriting(false);
     setMedia(false);
     setFolder(null);
+    setSmartList(null);
     closeReader();
     readerPages.current.clear();
     saved.current = null;
@@ -545,9 +538,10 @@ function Notebauer() {
     return true;
   }
 
-  function openCard(entry, heading) {
+  function openCard(entry, heading, keepFocus = false) {
     if (!entry.id || activeCard.current?.id === entry.id) return false;
-    if (sideGroupFor(entry.id) && !openTabs.some(tab => tab.id === entry.id)) return selectBeside(entry);
+    const sideGroup = sideGroupFor(entry.id);
+    if (sideGroup && !openTabs.some(tab => tab.id === entry.id)) return selectBeside(entry, undefined, sideGroup, keepFocus);
     return perform(async () => await canSwitch() && loadCard(entry, heading));
   }
 
@@ -595,44 +589,46 @@ function Notebauer() {
     return sideGroups.find(group => group.tabs.some(tab => tab.id === id));
   }
 
-  function focusBeside(id, line, groupId = sideGroupFor(id)?.id) {
+  function focusBeside(id, line, groupId = sideGroupFor(id)?.id, keepFocus = false) {
     if (!groupId) return;
     setSideGroups(groups => groups.some(group => group.id === groupId && group.selected !== id)
       ? groups.map(group => group.id === groupId ? { ...group, selected: id } : group) : groups);
     setFocusedPane(groupId);
-    requestAnimationFrame(() => {
+    if (!keepFocus) requestAnimationFrame(() => {
       const target = sideEditors.current.get(id)?.view(groupId);
       if (line) target?.revealLine(line);
       else target?.focus();
     });
   }
 
-  function selectBeside(tab, line, group = sideGroupFor(tab.id)) {
+  function selectBeside(tab, line, group = sideGroupFor(tab.id), keepFocus = false) {
     if (!group) return false;
     if (tab.id === group.selected) {
-      focusBeside(tab.id, line, group.id);
+      focusBeside(tab.id, line, group.id, keepFocus);
       return true;
     }
     return perform(async () => {
       // Changing tabs leaves the old document mounted and its unsaved text available.
       await sideEditors.current.get(group.selected)?.save();
-      focusBeside(tab.id, line, group.id);
+      focusBeside(tab.id, line, group.id, keepFocus);
       return true;
     });
   }
 
-  function openBeside(entry, heading, sourceGroup, mode) {
+  function openBeside(entry, heading, sourceGroup, mode, keepFocus = false) {
     const primary = activeCard.current?.id === entry.id;
     if (primary && !mode) {
       focusPrimary(headingLine(editor.current.text(), heading));
       return true;
     }
-    if (entry.manuscript || entry.external) return openCard(entry, heading);
+    if (entry.manuscript || entry.external) return openCard(entry, heading, keepFocus);
     const existing = sideEditors.current.get(entry.id);
     const inSource = sourceGroup?.tabs.some(tab => tab.id === entry.id);
     const currentGroup = inSource ? sourceGroup : sideGroupFor(entry.id);
     const newPane = mode === 'move' || mode === 'mirror';
-    if (existing && (!mode || (inSource && !newPane))) return selectBeside(entry, headingLine(existing.text(), heading), currentGroup);
+    if (existing && (!mode || (inSource && !newPane))) {
+      return selectBeside(entry, headingLine(existing.text(), heading), currentGroup, keepFocus);
+    }
     return perform(async () => {
       if (existing && !primary && mode === 'move' && !(await existing.flush())) return false;
       const replaced = mode === 'replace' ? sourceGroup?.selected : null;
@@ -662,7 +658,7 @@ function Notebauer() {
         sideEditors.current.delete(replaced);
       }
       if (!primary) setOpenTabs(previous => previous.filter(tab => tab.id !== entry.id));
-      focusBeside(entry.id, line, groupId);
+      focusBeside(entry.id, line, groupId, keepFocus);
       return true;
     });
   }
@@ -763,8 +759,8 @@ function Notebauer() {
     });
   }
 
-  function rememberPrint() {
-    if (!focusedSide && (writing || card?.manuscript || card?.draftKind === 'manuscript')) return;
+  function rememberPrint(batch = false) {
+    if (!batch && !focusedSide && (writing || card?.manuscript || card?.draftKind === 'manuscript')) return;
     const now = Date.now();
     localStorage.setItem('last-print', String(now));
     setLastPrint(now);
@@ -810,7 +806,7 @@ function Notebauer() {
         layout: cardLayout,
       });
       const count = result.printed;
-      if (count) rememberPrint();
+      if (count) rememberPrint(true);
       const printed = count ? `Printed ${count} ${count === 1 ? 'card' : 'cards'}.` : '';
       const skipped = result.skipped ? `Skipped ${result.skipped} unreadable.` : '';
       setStatus([printed, skipped, result.cancelled ? 'Batch print cancelled.' : ''].filter(Boolean).join(' '));
@@ -979,14 +975,17 @@ function Notebauer() {
     applyVaultChanges,
     openCard,
     openBeside,
-    showBesideMenu: (entry, event) => showWorkspaceMenu(event, [
-      ['Open Beside', () => openBeside(entry)],
-      ...(sideGroups.length ? [['Open in New Pane', () => openBeside(entry, null, focusedGroup, 'move')]] : []),
-    ]),
+    openInNewPane: sideGroups.length ? entry => openBeside(entry, null, focusedGroup, 'move') : null,
     schedulePreviewFor: id => {
       if (id === (focusedSide?.id ?? activeCard.current?.id)) previewSchedule.current?.();
     },
-    openFromLibrary: entry => focusedGroup ? openBeside(entry, null, focusedGroup, 'replace') : openCard(entry),
+    openFromLibrary: (entry, keepFocus) => focusedGroup
+      ? openBeside(entry, null, focusedGroup, 'replace', keepFocus) : openCard(entry, undefined, keepFocus),
+    focusLibraryEditor: () => {
+      if (focusedSide) sideEditors.current.get(focusedSide.id)?.view(focusedGroup.id)?.focus();
+      else editor.current.focus();
+    },
+    printBatch,
     showReaderCard,
     linkCandidates: () => links.current.candidates(),
     followLink: (...args) => links.current.follow(...args),
@@ -1019,11 +1018,16 @@ function Notebauer() {
   const shownFolder = !media && !writing && !searchQuery && folders?.includes(folder) ? folder : null;
   const chooseFolder = useCallback(path => {
     setFolder(path);
+    setSmartList(null);
     setSearchResults(null);
     setQuery('');
     setMedia(false);
     setWriting(false);
   }, []);
+  const chooseSmart = useCallback(key => {
+    chooseFolder(null);
+    setSmartList(key);
+  }, [chooseFolder]);
   useEffect(() => {
     if (folder && folders && !folders.includes(folder)) setFolder(null);
   }, [folder, folders]);
@@ -1032,6 +1036,22 @@ function Notebauer() {
   const filtered = useMemo(() => vault?.cards.filter(entry => entry.manuscript === writing &&
     (!shownFolder || inFolder(entry.id, shownFolder)) && (!matches || matches.has(entry.id))) ?? [],
   [vault, writing, shownFolder, matches]);
+  const vaultKey = vault ? recovery.current.key ?? vault.name : '';
+  const shownSmart = vault && !media && !writing && !searchQuery ? smartList : null;
+  const { recents, favorites, toggleFavorite } = useLibraryLists(vaultKey,
+    outputEntry?.id && !outputEntry.manuscript && !outputEntry.external ? outputEntry.id : null);
+  const boards = useBoardStacks(vault && recovery.current.key, boardChanges);
+  const smartInfo = smartListInfo(shownSmart, boards);
+  const libraryLists = useMemo(() => ({ recents, favorites, lastPrint, boards }), [recents, favorites, lastPrint, boards]);
+  const counts = useMemo(() => smartCounts(vault?.cards ?? [], libraryLists), [vault?.cards, libraryLists]);
+  const listed = useMemo(() => {
+    if (shownSmart) {
+      const { entries, sorted } = smartListCards(shownSmart, vault?.cards ?? [], libraryLists);
+      return sorted ? sortCards(entries, librarySort) : entries;
+    }
+    return writing ? filtered : sortCards(filtered, librarySort);
+  }, [shownSmart, vault?.cards, libraryLists, writing, filtered, librarySort]);
+  const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === writing ? card : null;
   const printable = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript)
     .sort((a, b) => printOrder.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`)), [vault]);
   const printFolders = useMemo(() => [...new Set(printable.flatMap(entry => {
@@ -1039,6 +1059,27 @@ function Notebauer() {
     return slash > 0 ? [entry.id.slice(0, slash)] : [];
   }))].sort(printOrder.compare), [printable]);
   const changedCards = useMemo(() => printable.filter(entry => (entry.modified_at ?? 0) > lastPrint), [printable, lastPrint]);
+  const printLibraryCards = useCallback(entries => actions.current.printBatch(entries), []);
+  const revealLibraryItem = useCallback(path => invoke('reveal_in_folder', { path }).catch(error => setStatus(String(error))), []);
+  const libraryActions = {
+    async createFolder(parent, name) {
+      try {
+        const path = await invoke('create_folder', { parent, name });
+        if (watching.current.session !== vault.session) return null;
+        setVault(previous => previous?.session === vault.session && !previous.folders.includes(path)
+          ? { ...previous, folders: [...previous.folders, path] } : previous);
+        setStatus(`Created folder ${path.split('/').at(-1)}.`);
+        return path;
+      } catch (error) {
+        setStatus(String(error));
+        return null;
+      }
+    },
+    reveal: revealLibraryItem,
+    printFolder: printSupported ? path => printBatch(sortCards(printable.filter(entry => inFolder(entry.id, path)), librarySort)) : null,
+    countIn: path => printable.filter(entry => inFolder(entry.id, path)).length,
+    newCardIn: path => { chooseFolder(path); newCard(false); },
+  };
 
   function showPrintDialog() {
     setPrintScope(outputEntry ? 'current' : 'changed');
@@ -1158,13 +1199,18 @@ function Notebauer() {
     </header>
     <main className={`workspace tauri-workspace${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}`}>
       <aside className="library" aria-label="Card library" hidden={readerExpanded}>
+        <LibraryWidthHandle />
         <div className="library-header">
-          <div className="library-heading"><h2 title={vault?.name}>{shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
-            {printSupported && !writing && !media && <button onClick={() => printBatch(filtered)} disabled={busy || !filtered.length}>Print List</button>}
+          <div className="library-heading"><h2 title={vault?.name}>{smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (searchQuery && !media ? 'Search' : vault?.name ?? 'Card Library')}</h2>
+            {!writing && !media && <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
+              setLibrarySort(value);
+              localStorage.setItem('library-sort', value);
+            }} />}
+            {printSupported && !writing && !media && <button onClick={() => printBatch(listed)} disabled={busy || !listed.length}>Print List</button>}
             {!media && <button onClick={() => newCard()} disabled={!vault || busy}>{writing ? 'New Manuscript' : 'New Card'}</button>}
           </div>
           <div className="segments" aria-label="Workspace">
-            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
+            <button disabled={!vault || busy} aria-pressed={!media && !writing && !shownFolder && !shownSmart && !searchQuery} onClick={() => chooseFolder(null)}>Cards</button>
             <button disabled={!vault || busy} aria-pressed={!media && writing} onClick={() => { setMedia(false); setWriting(true); }}>Exposition</button>
             <button disabled={!vault || busy} aria-pressed={media} onClick={() => setMedia(true)}>Media</button>
           </div>
@@ -1173,11 +1219,16 @@ function Notebauer() {
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); event.currentTarget.blur(); } }} />
         </div>
         {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards}
-          selected={shownFolder} choose={chooseFolder} busy={busy} hidden={media || writing || Boolean(searchQuery)} />}
+          storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions}
+          selected={shownFolder} choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || Boolean(searchQuery)} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
           <div className="library-results">
-            <CardList entries={filtered} selected={focusedSide?.id ?? card?.id} primary={card?.id} busy={busy} actions={actions} />
+            <CardList entries={listed} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
+              emptyMessage={vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? (writing ? 'No manuscripts here yet.' : 'No Markdown cards here yet.') : null}
+              scope={`${vault?.session}|${writing}|${shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
+              favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal}
+              onPrint={printSupported && !writing ? printLibraryCards : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
           </div>}

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
 mod boards;
+mod library;
 mod external_links;
 mod paper;
 mod reader;
@@ -48,6 +49,8 @@ struct Card {
     portrait: Option<bool>,
     order: Option<f64>,
     modified_at: Option<f64>,
+    preview: String,
+    color: Option<String>,
 }
 
 impl From<notebauer_vault::Card> for Card {
@@ -64,6 +67,8 @@ impl From<notebauer_vault::Card> for Card {
             portrait: card.portrait,
             order: card.order,
             modified_at: card.modified_at,
+            preview: card.preview,
+            color: card.color,
         }
     }
 }
@@ -949,6 +954,8 @@ pub fn run() {
             change_orientation,
             search_cards,
             read_card,
+            library::create_folder,
+            library::reveal_in_folder,
             boards::read_boards,
             boards::write_boards,
             reader::reader_media,
