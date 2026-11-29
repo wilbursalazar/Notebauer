@@ -19,6 +19,7 @@ import SideEditor, { sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
 import { headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
+import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder } from './board-folders.js';
 
 const CardList = memo(function CardList({ entries, selected, primary, busy, actions }) {
@@ -94,10 +95,14 @@ function Notebauer() {
     const savedSize = Number(localStorage.getItem('card-font-size'));
     return cardFontSizes.includes(savedSize) ? savedSize : 9;
   });
+  const [cardLayout, setCardLayout] = useState(savedCardLayout);
+  const [documentOutput, setDocumentOutput] = useState(() => localStorage.getItem('card-output-mode') === 'document');
 
   const focusedGroup = sideGroups.find(group => group.id === focusedPane);
   const focusedSide = focusedGroup?.tabs.find(tab => tab.id === focusedGroup.selected);
   const outputEntry = focusedSide ?? card;
+  const documentOnly = Boolean(outputEntry?.manuscript || outputEntry?.draftKind === 'manuscript');
+  const outputDocument = documentOnly || documentOutput;
   const outputPortrait = focusedSide ? focusedSide.previewPortrait : portrait;
   const getOutputText = useCallback(() => focusedSide
     ? (sideEditors.current.get(focusedSide.id)?.text() ?? focusedSide.raw)
@@ -220,7 +225,7 @@ function Notebauer() {
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [printSupported, card, busy, portrait, fontSize, vault, writing, dirty, color, lastPrint, focusedSide, outputEntry, getOutputText, outputPortrait, focusedPane, quickOpen]);
+  }, [printSupported, card, busy, portrait, fontSize, cardLayout, vault, writing, dirty, color, lastPrint, focusedSide, outputEntry, getOutputText, outputPortrait, outputDocument, focusedPane, quickOpen]);
 
   const searchQuery = query.trim();
   useEffect(() => {
@@ -749,7 +754,7 @@ function Notebauer() {
     if (!outputEntry || busy) return;
     return perform(async () => {
       const completed = await invoke(command, {
-        id: outputEntry.id ?? 'Draft.md', text: getOutputText(), portrait: outputPortrait, fontSize, color,
+        id: outputEntry.id ?? 'Draft.md', text: getOutputText(), portrait: outputPortrait, fontSize, color, layout: cardLayout, document: outputDocument,
       });
       if (completed) {
         if (command === 'print_card') rememberPrint();
@@ -779,7 +784,7 @@ function Notebauer() {
         return;
       }
       const name = await invoke('save_pdf_beside', {
-        id: current.id, text: getOutputText(), portrait: outputPortrait, fontSize, color,
+        id: current.id, text: getOutputText(), portrait: outputPortrait, fontSize, color, layout: cardLayout, document: outputDocument,
       });
       setStatus(`Saved ${name}.`);
     });
@@ -802,6 +807,7 @@ function Notebauer() {
         fallbackPortrait: localStorage.getItem('card-orientation') === 'portrait',
         fontSize,
         color,
+        layout: cardLayout,
       });
       const count = result.printed;
       if (count) rememberPrint();
@@ -1050,6 +1056,16 @@ function Notebauer() {
     localStorage.setItem('card-font-size', String(size));
   }
 
+  function changeCardLayout(next) {
+    setCardLayout(next);
+    localStorage.setItem('card-layout', JSON.stringify(next));
+  }
+
+  function changeDocumentOutput(next) {
+    setDocumentOutput(next);
+    localStorage.setItem('card-output-mode', next ? 'document' : 'card');
+  }
+
   function submitPrint(event) {
     event.preventDefault();
     printDialog.current.close();
@@ -1135,7 +1151,7 @@ function Notebauer() {
         <button onClick={chooseVault} disabled={busy}>Open Vault</button>
         <Boards key={vault?.session ?? 0} vaultKey={vault && recovery.current.key}
           cards={vault?.cards ?? []} boardChanges={boardChanges} busy={busy}
-          openCard={openCard} color={color} fontSize={fontSize} portrait={portrait} />
+          openCard={openCard} color={color} fontSize={fontSize} portrait={portrait} layout={cardLayout} />
         <button onClick={() => outputCard('export_pdf')} disabled={!outputEntry || busy}>Export PDF</button>
         {printSupported && <button className="primary" onClick={showPrintDialog} disabled={!vault || busy}>Print</button>}
       </div>
@@ -1205,7 +1221,9 @@ function Notebauer() {
         <CardPreview key={outputEntry?.id ?? outputEntry?.draftKey ?? ''} card={outputEntry} getText={getOutputText}
           enabled={!sideGroups.length || sidePreview} schedule={previewSchedule} portrait={outputPortrait} setPortrait={changePortrait}
           fontSize={fontSize} setFontSize={changeFontSize} color={color} busy={busy} vaultKey={vault && recovery.current.key}
-          cards={cardsById} openCard={actions.current.openFromLibrary} />}
+          layout={cardLayout} changeLayout={changeCardLayout} document={outputDocument} documentOnly={documentOnly}
+          changeDocument={changeDocumentOutput} cards={cardsById} openCard={actions.current.openFromLibrary}
+          followLink={(value, wiki) => links.current.follow(value, wiki, focusedSide?.id, focusedGroup?.id)} />}
       </WorkspaceSplit>
     </main>
     {besideMenu && <div className="card-context-menu" role="menu" aria-label="Card actions" ref={besideMenuRef}
@@ -1271,6 +1289,10 @@ function Notebauer() {
             <button type="button" aria-pressed={color} onClick={() => { setColor(true); localStorage.setItem('print-ink', 'color'); }}>Color</button>
           </div>
         </fieldset>
+      {printScope === 'current' && <label className="print-folder">Output
+        <OutputStyle document={outputDocument} change={changeDocumentOutput} disabled={!outputEntry || documentOnly || busy} />
+      </label>}
+      <CardFormatting layout={cardLayout} change={changeCardLayout} disabled={busy} document={printScope === 'current' && outputDocument} />
         <div className="actions">
           <button type="button" onClick={() => printDialog.current.close()}>Cancel</button>
           {printScope === 'current' && outputEntry && <button type="button" onClick={() => { printDialog.current.close(); void savePdfBeside(); }}>Save PDF</button>}

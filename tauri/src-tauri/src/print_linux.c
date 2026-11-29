@@ -1,6 +1,13 @@
 #include <gtk/gtk.h>
 #include <poppler.h>
 
+void notebauer_default_paper(double *width, double *height) {
+    GtkPaperSize *paper = gtk_paper_size_new(NULL);
+    *width = gtk_paper_size_get_width(paper, GTK_UNIT_POINTS);
+    *height = gtk_paper_size_get_height(paper, GTK_UNIT_POINTS);
+    gtk_paper_size_free(paper);
+}
+
 static void draw_card_page(GtkPrintOperation *operation, GtkPrintContext *context, gint index, gpointer data) {
     (void)operation;
     PopplerPage *page = poppler_document_get_page(POPPLER_DOCUMENT(data), index);
@@ -18,7 +25,8 @@ static GtkPrintOperation *card_print_operation(PopplerDocument *document) {
     poppler_page_get_size(first, &width, &height);
     g_object_unref(first);
 
-    GtkPaperSize *paper = gtk_paper_size_new_custom("notebauer-3x5", "Notebauer 3 × 5 in", MIN(width, height), MAX(width, height), GTK_UNIT_POINTS);
+    gboolean index_card = MIN(width, height) == 216 && MAX(width, height) == 360;
+    GtkPaperSize *paper = gtk_paper_size_new_custom(index_card ? "notebauer-3x5" : "notebauer-document", index_card ? "Notebauer 3 × 5 in" : "Notebauer document", MIN(width, height), MAX(width, height), GTK_UNIT_POINTS);
     GtkPageSetup *setup = gtk_page_setup_new();
     gtk_page_setup_set_paper_size(setup, paper);
     gtk_paper_size_free(paper);
@@ -29,7 +37,7 @@ static GtkPrintOperation *card_print_operation(PopplerDocument *document) {
     gtk_page_setup_set_bottom_margin(setup, 0, GTK_UNIT_POINTS);
 
     GtkPrintOperation *operation = gtk_print_operation_new();
-    gtk_print_operation_set_job_name(operation, "Notebauer card");
+    gtk_print_operation_set_job_name(operation, index_card ? "Notebauer card" : "Notebauer document");
     gtk_print_operation_set_n_pages(operation, pages);
     gtk_print_operation_set_unit(operation, GTK_UNIT_POINTS);
     gtk_print_operation_set_use_full_page(operation, TRUE);

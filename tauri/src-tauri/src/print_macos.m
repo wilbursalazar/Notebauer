@@ -1,6 +1,12 @@
 #import <AppKit/AppKit.h>
 #import <PDFKit/PDFKit.h>
 
+void notebauer_default_paper(double *width, double *height) {
+    NSSize size = NSPrintInfo.sharedPrintInfo.paperSize;
+    *width = size.width;
+    *height = size.height;
+}
+
 static NSPrintOperation *cardPrintOperation(PDFDocument *document) {
     PDFPage *page = [document pageAtIndex:0];
     if (!page) return nil;
