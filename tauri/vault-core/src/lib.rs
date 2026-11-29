@@ -11,6 +11,8 @@ mod relink;
 pub use relink::{link_mapping, rewrite_links};
 mod relocate;
 mod order;
+mod import;
+pub use import::{import_message, ImportKind, Imported, ATTACHMENTS};
 pub use relocate::{Moved, Relocated, Relocation};
 mod links;
 mod save_as;

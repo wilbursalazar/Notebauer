@@ -63,3 +63,30 @@ export async function relocateWithDrafts({ invoke, request, saveDrafts, savedTex
   }
   return invoke('relocate', { request, expected: savedTexts(plan.affected), preparedIds: plan.affected, dryRun: false });
 }
+
+const READABLE = /\.(pdf|epub)$/i;
+
+/**
+ * Swift's VaultImport.link: "[report.pdf](../Attachments/report.pdf)", relative to the card's
+ * folder, each path segment percent-encoded so the link stays one token; "]" in the label escaped.
+ */
+export function attachmentLink(attachment, card) {
+  const target = attachment.split('/');
+  const base = card ? card.split('/').slice(0, -1) : [];
+  let common = 0;
+  while (common < base.length && common < target.length - 1 && target[common] === base[common]) common++;
+  const relative = [...Array(base.length - common).fill('..'), ...target.slice(common)];
+  const label = target.at(-1).replaceAll(']', '\\]');
+  return `[${label}](${relative.map(part => part === '..' ? part : encodeURIComponent(part)).join('/')})`;
+}
+
+/** The links a Finder drop on the editor inserts (Swift's importDroppedFiles with linkNotes). */
+export function dropLinks({ imported = [], inside = [] }, card) {
+  const name = id => `[[${id.split('/').at(-1).replace(/\.(md|markdown|txt)$/i, '')}]]`;
+  return [
+    ...inside.filter(id => READABLE.test(id) || /\.(png|jpe?g|gif|heic|tiff?|webp|svg)$/i.test(id)).map(id => attachmentLink(id, card)),
+    ...imported.filter(item => item.kind === 'attachment').map(item => attachmentLink(item.to, card)),
+    ...imported.filter(item => item.kind === 'note').map(item => name(item.to)),
+    ...inside.filter(id => /\.md$/i.test(id)).map(name),
+  ];
+}

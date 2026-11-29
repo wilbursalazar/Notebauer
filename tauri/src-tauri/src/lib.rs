@@ -1040,6 +1040,7 @@ pub fn run() {
             library::relocate,
             library::trash_card,
             library::save_manual_order,
+            library::import_dropped,
             window_drag::set_title_drag_region,
             boards::read_boards,
             boards::write_boards,

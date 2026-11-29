@@ -29,7 +29,7 @@ import { smartCounts, smartListCards, smartListInfo, sortCards, validSort } from
 import { CardTypeBar, ChromeMenu, ColorDot, IconRail, LibraryHeader, ManuscriptOutline, SectionStack, SettingsDialog, StatusBar, TagBox, TitleBar } from './app-layout.jsx';
 import { attachCards, detachCard, moveSection, pileCards, placeCards, syncManuscriptBoard } from './exposition-stacks.js';
 import { LEAVE_SEARCH, manuscriptOutline, newCardKind, nextSidebars, railItems, readPreferences, searchView, sectionAtLine } from './app-layout.js';
-import { relocateWithDrafts } from './library-file-ops.js';
+import { dropLinks, parentOf, relocateWithDrafts } from './library-file-ops.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -1542,6 +1542,42 @@ function Notebauer() {
     const timer = setTimeout(() => { void updateManuscriptStacks(); }, 700);
     return () => clearTimeout(timer);
   }, [manuscriptPath, outlineKeys, vault?.session]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Layout: files dropped in from Finder (Swift's importDroppedFiles). Tauri delivers OS file drops
+  // with paths and a position; the element under it picks the folder (a folder row, the Folders
+  // heading, the editor's card folder, or the folder shown). On the editor they are also linked.
+  chrome.current.dropFiles = async (paths, position) => {
+    if (!vault || busy || !paths.length) return;
+    const scale = window.devicePixelRatio || 1;
+    const x = (position?.x ?? 0) / scale, y = (position?.y ?? 0) / scale;
+    const element = document.elementFromPoint(x, y);
+    const row = element?.closest?.('.library-folders [data-path]');
+    const inEditor = Boolean(element?.closest?.('#live-editor')) && card && !card.external;
+    const cardFolder = card?.id && !card.external ? parentOf(card.id) : null;
+    const folder = row && !row.dataset.path.startsWith(':') ? row.dataset.path
+      : element?.closest?.('.library-section-heading') ? ''
+      : inEditor ? cardFolder ?? shownFolder ?? '' : shownFolder ?? cardFolder ?? '';
+    try {
+      const result = await invoke('import_dropped', { paths, folder });
+      const links = inEditor ? dropLinks(result, card.id ?? `${folder ? `${folder}/` : ''}Draft.md`) : [];
+      if (links.length) {
+        const at = editor.current.positionAt(x, y) ?? editor.current.text().length;
+        editor.current.insertText(links.join(' '), at);
+      }
+      setStatus(result.message || (links.length ? (links.length === 1 ? 'Link inserted.' : `${links.length} links inserted.`) : 'Nothing to move in.'));
+      if (result.imported.length) void refreshNotes();
+    } catch (error) {
+      setStatus(`Could not move the files in: ${error}`);
+    }
+  };
+  useEffect(() => {
+    if (!vault) return undefined;
+    let live = true, stop = null;
+    const window = getCurrentWebviewWindow();
+    Promise.resolve(window.onDragDropEvent?.(event => {
+      if (event.payload?.type === 'drop') void chrome.current.dropFiles?.(event.payload.paths ?? [], event.payload.position);
+    })).then(unlisten => { if (live) stop = unlisten; else unlisten?.(); }, () => {});
+    return () => { live = false; stop?.(); };
+  }, [vault?.session]);
   // Layout: the outline's current section follows the cursor in the manuscript (Swift), which also
   // picks the stack shown. The cursor line comes from CodeMirror's own state (EditorView.findFromDOM).
   useEffect(() => {

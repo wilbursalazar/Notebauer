@@ -355,3 +355,49 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[derive(Serialize)]
+pub struct ImportedFile {
+    from: String,
+    /// The new vault path.
+    to: String,
+    kind: &'static str,
+}
+
+#[derive(Serialize)]
+pub struct ImportResult {
+    imported: Vec<ImportedFile>,
+    skipped: Vec<String>,
+    /// Dropped files already in the vault (vault paths): link them.
+    inside: Vec<String>,
+    message: String,
+}
+
+/// Files dropped in from Finder (Swift's importDroppedFiles): notes move into `folder` (.txt
+/// becomes .md), PDFs, EPUBs and images into Attachments, folders whole. Others stay in place.
+/// Files already in the vault are left for the app to link.
+#[tauri::command]
+pub async fn import_dropped(state: State<'_, OpenVault>, paths: Vec<String>, folder: String) -> Result<ImportResult, String> {
+    let vault = open_vault(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths: Vec<std::path::PathBuf> = paths.into_iter().map(std::path::PathBuf::from).collect();
+        let (imported, skipped, inside) = vault.import_dropped(&paths, &folder).map_err(|error| error.to_string())?;
+        let message = notebauer_vault::import_message(&imported, &skipped);
+        Ok(ImportResult {
+            imported: imported.into_iter().map(|item| ImportedFile {
+                from: item.from.to_string_lossy().into_owned(),
+                to: item.to,
+                kind: match item.kind {
+                    notebauer_vault::ImportKind::Note => "note",
+                    notebauer_vault::ImportKind::Attachment => "attachment",
+                    notebauer_vault::ImportKind::Folder => "folder",
+                },
+            }).collect(),
+            skipped,
+            inside,
+            message,
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
