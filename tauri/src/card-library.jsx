@@ -91,16 +91,25 @@ export function NameDialog({ request, done }) {
 export function ConfirmDialog({ request, done }) {
   const dialog = useRef(null);
   const confirm = useRef(null);
+  const suppress = useRef(null);
   useLayoutEffect(() => {
     if (!request) return;
+    if (suppress.current) suppress.current.checked = false;
     if (!dialog.current.open) dialog.current.showModal();
     requestAnimationFrame(() => confirm.current?.focus());
   }, [request]);
   if (!request) return null;
-  const finish = answer => { dialog.current?.close(); done(answer); };
+  const finish = answer => {
+    const remember = answer && Boolean(suppress.current?.checked);
+    dialog.current?.close();
+    done(answer, remember);
+  };
   return <dialog ref={dialog} className="library-name-dialog" aria-label={request.title} onCancel={event => { event.preventDefault(); finish(false); }}>
     <h2>{request.title}</h2>
     {request.message && <p>{request.message}</p>}
+    {request.suppression && <label className="library-confirm-suppression">
+      <input type="checkbox" ref={suppress} />{request.suppression}
+    </label>}
     <div className="library-name-actions">
       <button type="button" onClick={() => finish(false)}>Cancel</button>
       <button type="button" className="primary" onClick={() => finish(true)}

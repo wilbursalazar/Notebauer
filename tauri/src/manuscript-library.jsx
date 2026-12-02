@@ -76,7 +76,7 @@ export function ManuscriptFolderRows({ folder, root, subfolders, details, choose
         } else if (isExposition(plan.path)) {
           void moveFolder(plan.path, path);
         } else {
-          void convertFolder(plan.path, path);
+          void convertFolder(plan.path, path, true);
         }
       },
     };

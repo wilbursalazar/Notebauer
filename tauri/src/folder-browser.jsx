@@ -132,7 +132,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
         return;
       }
       if (plan.kind === 'moveFolder' && !isExposition(plan.path)) {
-        await actions.convertFolder?.(plan.path, folder);
+        await actions.convertFolder?.(plan.path, folder, true);
         return;
       }
     }
@@ -171,6 +171,10 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       }) });
       if (actions.labelFolder) items.push({ label: 'Colour Label…', disabled: busy, run: () => actions.labelFolder(row.path, name) });
       if (actions.reveal) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(row.path) });
+      if (actions.convertFolder && expositionRoot && !row.collection && folders.includes(row.path) &&
+          !isExposition(row.path) && !expositionRoot.startsWith(row.path + '/')) {
+        items.push({ label: 'Convert Folder to Exposition', disabled: busy, run: () => actions.convertFolder(row.path) });
+      }
     } else if (!row) {
       items.push({ label: 'New Folder…', disabled: busy, run: () => newFolder('') });
       if (selected) items.push({ label: `New Folder Inside ${selected.split('/').at(-1)}…`, disabled: busy, run: () => newFolder(selected) });

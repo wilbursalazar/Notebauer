@@ -29,7 +29,7 @@ import { inFolder, linkFolder, syncLinkedFolders, unlinkFolder } from './board-f
 import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
 import { bibliographyEdit, formatZoteroCitation, researchCitations } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
-import { CardList, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
+import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { cardKind, isExposition, manuscriptFolderDetails, smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
@@ -44,6 +44,7 @@ import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } fro
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, replaceDraftBody } from './card-addons.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const SKIP_EXPOSITION_CONVERSION_WARNING = 'kasterSkipExpositionConversionWarning';
 const builtInTemplates = [
   { key: 'idea', kind: 'zettel', title: 'Idea' },
   { key: 'reading', kind: 'research', title: 'Reading' },
@@ -93,6 +94,7 @@ function Notebauer() {
   const [besideMenu, setBesideMenu] = useState(null);
   const [quickOpen, setQuickOpen] = useState(null);
   const [manuscriptLibrary, setManuscriptLibrary] = useState(null);
+  const [conversionPrompt, setConversionPrompt] = useState(null);
   const [orderRevision, setOrderRevision] = useState(0);
   const [findMode, setFindMode] = useState(null);
   const [findQuery, setFindQuery] = useState('');
@@ -2415,30 +2417,26 @@ function Notebauer() {
     addToIndex: entry => { setStatus(''); setIndexRequest({ entry }); },
     renameCard: (id, title) => perform(() => relocateFile({ kind: 'renameCard', id, title })),
     moveCards: (ids, folder) => perform(async () => Boolean(await relocateFile({ kind: 'moveCards', ids, folder }))),
-    convertCards: (ids, destination = expositionFolder, dragged = false) => {
-      if (dragged && !confirmExpositionConversion(ids)) return false;
-      return perform(async () => {
-        if (!(await canSwitch())) return false;
-        const result = await relocateFile({ kind: 'moveCards', ids, folder: destination });
-        if (!result || !result.moved.length) return false;
-        const first = result.cards.find(entry => entry.id === result.moved[0].to);
-        chooseFolder(destination);
-        if (first && activeCard.current?.id !== first.id) await loadCard(first);
-        if (first) focusPrimary();
-        setStatus(result.moved.length === 1 ? 'Converted to an Exposition manuscript.' : `Converted ${result.moved.length} cards to Exposition manuscripts.`);
-        return true;
-      });
-    },
-    convertFolder: (path, destination) => {
-      if (!confirmExpositionConversion([path])) return false;
-      return perform(async () => {
-        const result = await relocateFile({ kind: 'moveFolder', path, into: destination });
-        if (!result?.folder) return false;
-        chooseFolder(result.folder.to);
-        setStatus('Moved the folder into Exposition. Its Markdown files are now manuscripts.');
-        return true;
-      });
-    },
+    convertCards: (ids, destination = expositionFolder, dragged = false) => perform(async () => {
+      if (dragged && !(await confirmExpositionConversion(ids))) return false;
+      if (!(await canSwitch())) return false;
+      const result = await relocateFile({ kind: 'moveCards', ids, folder: destination });
+      if (!result || !result.moved.length) return false;
+      const first = result.cards.find(entry => entry.id === result.moved[0].to);
+      chooseFolder(destination);
+      if (first && activeCard.current?.id !== first.id) await loadCard(first);
+      if (first) focusPrimary();
+      setStatus(result.moved.length === 1 ? 'Converted to an Exposition manuscript.' : `Converted ${result.moved.length} cards to Exposition manuscripts.`);
+      return true;
+    }),
+    convertFolder: (path, destination = expositionFolder, dragged = false) => perform(async () => {
+      if (dragged && !(await confirmExpositionConversion([path]))) return false;
+      const result = await relocateFile({ kind: 'moveFolder', path, into: destination });
+      if (!result?.folder) return false;
+      chooseFolder(result.folder.to);
+      setStatus('Moved the folder into Exposition. Its Markdown files are now manuscripts.');
+      return true;
+    }),
     renameFolder: (path, name) => perform(() => relocateFile({ kind: 'renameFolder', path, name })),
     moveFolder: (path, into) => perform(() => relocateFile({ kind: 'moveFolder', path, into })),
     trashCard: trashLibraryCard,
@@ -2525,8 +2523,24 @@ function Notebauer() {
   }
 
   function confirmExpositionConversion(paths) {
-    const subject = paths.length === 1 ? `“${entryName(paths[0]).replace(/\.md$/i, '')}”` : `${paths.length} cards`;
-    return window.confirm(`Convert ${subject} to Exposition?\n\nThe Markdown becomes manuscript text and leaves the card library. Drop it back into a library folder to make it a card again.`);
+    if (localStorage.getItem(SKIP_EXPOSITION_CONVERSION_WARNING) === 'true') return true;
+    const subject = paths.length === 1 ? `“${entryName(paths[0]).replace(/\.md$/i, '')}”` : `${paths.length} items`;
+    return new Promise(resolve => setConversionPrompt({
+      title: `Convert ${subject} to Exposition?`,
+      message: 'The Markdown becomes manuscript text and leaves the card library. Move it back into a library folder to make it a card again.',
+      confirm: 'Convert',
+      suppression: "Don't remind me again",
+      resolve,
+    }));
+  }
+
+  function finishExpositionConversion(confirmed, remember) {
+    if (!conversionPrompt) return;
+    setConversionPrompt(null);
+    if (confirmed && remember) {
+      try { localStorage.setItem(SKIP_EXPOSITION_CONVERSION_WARNING, 'true'); } catch { /* storage unavailable */ }
+    }
+    conversionPrompt.resolve(confirmed);
   }
 
   async function organizeManuscript(request) {
@@ -3056,6 +3070,7 @@ function Notebauer() {
       setBesideMenu(null);
       if (focus) besideMenu.trigger.focus();
     }} />}
+    <ConfirmDialog request={conversionPrompt} done={finishExpositionConversion} />
     {manuscriptLibrary && vault && <ManuscriptLibrary initial={manuscriptLibrary} root={expositionFolder}
       folders={folders} manuscripts={manuscripts} vaultKey={vaultKey} orderRevision={orderRevision}
       open={openCard} create={folder => newCard(true, folder)}

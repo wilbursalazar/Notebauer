@@ -129,6 +129,8 @@
 .library-name-dialog h2 { margin: 0 0 4px; font-size: 15px; }
 .library-name-dialog p { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
 .library-name-dialog input { width: 100%; box-sizing: border-box; min-height: 30px; }
+.library-confirm-suppression { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.library-confirm-suppression input { width: auto; min-height: 0; margin: 0; }
 .library-name-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .library-name-actions button { min-height: 28px; padding: 3px 14px; }
 
