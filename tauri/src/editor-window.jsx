@@ -35,6 +35,7 @@ export default function EditorWindow() {
   const currentId = useRef(null);
   const fileRequest = useRef(null);
   const working = useRef(false);
+  const workspaceMenu = useRef(null);
   const previewSchedule = useRef(null);
   const getText = useCallback(() => current.current?.text() ?? '', []);
   const color = localStorage.getItem('print-ink') === 'color';
@@ -107,6 +108,18 @@ export default function EditorWindow() {
     });
   }
 
+  workspaceMenu.current = command => {
+    if (!card) return;
+    if (command === 'workspace-print' && printSupported) return output('print_card');
+    if (command === 'workspace-save-pdf') return run(async document => {
+      if (!(await document.flush(true))) return;
+      const name = await invoke('save_pdf_beside', {
+        id: card.id, text: document.text(), portrait, fontSize, color, layout, document: documentOutputSelected,
+      });
+      setStatus(`Saved ${name}.`);
+    });
+  };
+
   function changePortrait(value) {
     return run(async document => {
       const edit = await invoke('change_orientation', { text: document.text(), portrait: value });
@@ -129,6 +142,7 @@ export default function EditorWindow() {
     });
     const view = getCurrentWebviewWindow();
     Promise.all([
+      track(view.listen('workspace-menu-command', ({ payload }) => workspaceMenu.current(payload))),
       track(view.listen('editor-window-request-return', returnToMain)),
       track(view.listen('editor-window-prepare-file', async ({ payload: request }) => {
         let expected = null;

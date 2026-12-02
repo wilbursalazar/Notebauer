@@ -69,6 +69,7 @@ function Notebauer() {
   const groupDialog = useRef(null);
   const labelDialog = useRef(null);
   const printDialog = useRef(null);
+  const printChosenResearch = useRef(null);
   const draftSerial = useRef(0);
   const paneSerial = useRef(0);
   const editor = useRef(null);
@@ -200,6 +201,8 @@ function Notebauer() {
 
   const focusedGroup = sideGroups.find(group => group.id === focusedPane);
   const focusedSide = focusedGroup?.tabs.find(tab => tab.id === focusedGroup.selected);
+  const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
+  const newDocumentIsManuscript = manuscriptOpen || writing || isExposition(folder);
   const outputEntry = focusedSide ?? card;
   const documentOnly = Boolean(outputEntry?.manuscript || outputEntry?.draftKind === 'manuscript');
   const outputDocument = documentOnly || documentOutput;
@@ -207,6 +210,15 @@ function Notebauer() {
   const getOutputText = useCallback(() => focusedSide
     ? (sideEditors.current.get(focusedSide.id)?.text() ?? focusedSide.raw)
     : editor.current.text(), [focusedSide]);
+  const printEntry = manuscriptOpen ? card : outputEntry;
+  const printDocument = manuscriptOpen || outputDocument;
+
+  useEffect(() => {
+    if (/Mac/i.test(navigator.platform)) invoke('set_workspace_menu_context', {
+      manuscriptOpen, newDocumentIsManuscript,
+    })
+      .catch(error => setStatus(String(error)));
+  }, [manuscriptOpen, newDocumentIsManuscript]);
 
   useLayoutEffect(() => {
     editor.current = createEditor(editorParent.current, {
@@ -254,6 +266,7 @@ function Notebauer() {
     }
     for (const [event, handle] of [
       ['notebauer-settings', () => setSettingsOpen(true)],
+      ['workspace-menu-command', command => chrome.current.workspaceCommand(command)],
       ['notebauer-capture-ready', () => signalCapture(value => value + 1)],
       ['board-window-action', payload => actions.current.answerBoardWindow(payload)],
       ['editor-window-return', payload => actions.current.returnDetachedEditor(payload)],
@@ -299,6 +312,14 @@ function Notebauer() {
   }, []);
 
   useEffect(() => {
+    function focusWritingShortcut(event) {
+      if (event.key !== 'Enter' || !event.shiftKey || !(event.metaKey || event.ctrlKey) || event.altKey ||
+          event.defaultPrevented || busy || document.querySelector('dialog[open]')) return;
+      if (!chrome.current.toggleWritingFocus()) return;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+
     function shortcut(event) {
       if (busy || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       const key = event.key.toLowerCase();
@@ -313,9 +334,8 @@ function Notebauer() {
       if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && key.startsWith('arrow') &&
           chrome.current.navigateZettel?.(key)) { event.preventDefault(); return; }
       if (!(event.metaKey || event.ctrlKey)) return;
-      if (key === 'enter' && event.shiftKey && !event.altKey && chrome.current.toggleWritingFocus?.()) { event.preventDefault(); return; }
       const pressedF = key === 'f' || event.code === 'KeyF';
-      if (pressedF && !event.altKey && event.shiftKey && outputEntry) { event.preventDefault(); chrome.current.citeZotero(); return; }
+      if (pressedF && !event.altKey && event.shiftKey && outputEntry) { event.preventDefault(); citeWorkspace(); return; }
       if (outputEntry && pressedF && (event.altKey === event.shiftKey)) {
         event.preventDefault();
         setFindMode(event.altKey ? 'replace' : 'find');
@@ -345,7 +365,8 @@ function Notebauer() {
       }
       if (key === '2' && event.ctrlKey && event.metaKey) {
         event.preventDefault();
-        chrome.current.toggleCardList();
+        if (manuscriptOpen) toggleManuscriptPane();
+        else chrome.current.toggleCardList();
         return;
       }
       if (event.altKey && !event.shiftKey && ['arrowdown', 'arrowright'].includes(key) &&
@@ -369,7 +390,8 @@ function Notebauer() {
       }
       if (key === '1' && event.ctrlKey && event.metaKey) {
         event.preventDefault();
-        chrome.current.toggleLibrary?.();
+        if (manuscriptOpen) showQuickOpen();
+        else chrome.current.toggleLibrary();
         return;
       }
       if ((key === 'f' || event.code === 'KeyF') && event.altKey && !event.shiftKey && vault) {
@@ -383,7 +405,7 @@ function Notebauer() {
         showPrintDialog();
       } else if (key === 'e' && event.shiftKey && outputEntry) {
         event.preventDefault();
-        void savePdfBeside();
+        void savePdfBeside(manuscriptOpen);
       } else if (key === ',' && !event.shiftKey && !event.altKey) {
         event.preventDefault();
         setSettingsOpen(true);
@@ -394,13 +416,13 @@ function Notebauer() {
         event.preventDefault();
         if (event.altKey) { void newCard(true); return; }
         if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
-        newCard();
+        newWorkspaceDocument();
       } else if (key === 'o' && event.shiftKey && !event.altKey && vault) {
         event.preventDefault();
-        void openMarkdownFile();
+        void chrome.current.workspaceCommand('workspace-open');
       } else if ((key === 'o' || key === 'k') && vault && !event.shiftKey && !event.altKey) {
         event.preventDefault();
-        setQuickOpen({ pane: focusedPane, append: false });
+        showQuickOpen();
       } else if (key === 's' && outputEntry) {
         event.preventDefault();
         if (focusedSide) {
@@ -409,9 +431,13 @@ function Notebauer() {
         else saveCard();
       }
     }
+    window.addEventListener('keydown', focusWritingShortcut, true);
     window.addEventListener('keydown', shortcut);
-    return () => window.removeEventListener('keydown', shortcut);
-  }, [printSupported, card, busy, portrait, fontSize, cardLayout, vault, writing, dirty, color, lastPrint, focusedSide, outputEntry, getOutputText, outputPortrait, outputDocument, focusedPane, quickOpen, source, findMode, findQuery, replacement]);
+    return () => {
+      window.removeEventListener('keydown', focusWritingShortcut, true);
+      window.removeEventListener('keydown', shortcut);
+    };
+  }, [printSupported, card, busy, portrait, fontSize, cardLayout, vault, writing, dirty, color, lastPrint, focusedSide, outputEntry, getOutputText, outputPortrait, outputDocument, focusedPane, quickOpen, source, findMode, findQuery, replacement, rightMode, sideGroups, folder]);
 
   function findEditor() {
     return focusedSide ? sideEditors.current.get(focusedSide.id)?.view(focusedGroup.id) : editor.current;
@@ -914,6 +940,23 @@ function Notebauer() {
     return openBeside(entry, null, focusedGroup ?? sideGroups[0], focusedGroup ? 'replace' : undefined);
   }
 
+  function openWorkspaceFile() {
+    return manuscriptOpen ? openFileBeside() : openMarkdownFile();
+  }
+
+  function showQuickOpen() {
+    if (vault) setQuickOpen({ pane: focusedPane, navigate: true });
+  }
+
+  function chooseQuickOpen(entry) {
+    const group = sideGroups.find(item => item.id === quickOpen.pane);
+    setQuickOpen(null);
+    if (quickOpen.navigate && manuscriptOpen && !entry.manuscript) {
+      return openBeside(entry, null, group ?? sideGroups[0], group ? 'replace' : undefined);
+    }
+    return openResearchCard(entry, false, group ?? null, quickOpen.append ? 'choose' : 'replace');
+  }
+
   function openMissingWikiCard(title) {
     return perform(async () => {
       if (autosave.current.pending) await autosave.current.pending;
@@ -963,7 +1006,14 @@ function Notebauer() {
     setSideGroups(groups => groups.some(group => group.id === groupId && group.selected !== id)
       ? groups.map(group => group.id === groupId ? { ...group, selected: id } : group) : groups);
     setFocusedPane(groupId);
-    if (activeCard.current?.manuscript || activeCard.current?.draftKind === 'manuscript') setRightMode('cards');
+    if (activeCard.current?.manuscript || activeCard.current?.draftKind === 'manuscript') {
+      setRightMode('cards');
+      if (focusWriting && !keepFocus) {
+        clearTimeout(peekTimer.current);
+        setResearchPeek(false);
+        setFocusWriting(false);
+      }
+    }
     if (!keepFocus) requestAnimationFrame(() => {
       const target = sideEditors.current.get(id)?.view(groupId);
       if (line) target?.revealLine(line);
@@ -1148,6 +1198,10 @@ function Notebauer() {
     newCardDialog.current.showModal();
   }
 
+  function newWorkspaceDocument() {
+    return newCard(newDocumentIsManuscript);
+  }
+
   async function loadDraft(kind, related = null, destination = folder, template = null) {
     const paper = localStorage.getItem('card-orientation') === 'portrait';
     const parent = related?.number ?? null;
@@ -1204,7 +1258,7 @@ function Notebauer() {
   }
 
   function changeRibbonType(kind, parent = null) {
-    const exposition = writing || (manuscriptTabs && !focusedSide);
+    const exposition = writing || (manuscriptOpen && !focusedSide);
     if (!vault || busy || (!exposition && kind === ribbonType)) return;
     if (exposition) return leaveExposition();
     if (!ribbonEntry) return !outputEntry && beginDraft(kind);
@@ -1269,7 +1323,7 @@ function Notebauer() {
     return perform(async () => {
       if (!(await canSwitch())) return false;
       const closed = activeCard.current?.id;
-      const opened = next?.id ? await loadCard(next) : await loadDraft(manuscriptTabs ? 'manuscript'
+      const opened = next?.id ? await loadCard(next) : await loadDraft(manuscriptOpen ? 'manuscript'
         : cardTemplates.find(template => template.key === cardType)?.kind ?? cardType);
       if (opened && closed) setOpenTabs(previous => previous.filter(open => open.id !== closed));
       return opened;
@@ -1489,14 +1543,21 @@ function Notebauer() {
     });
   }
 
-  function outputCard(command) {
-    if (!outputEntry || busy) return;
+  function outputSource(manuscript) {
+    return manuscript
+      ? { entry: card, beside: null, text: () => editor.current.text(), portrait, document: true }
+      : { entry: outputEntry, beside: focusedSide, text: getOutputText, portrait: outputPortrait, document: outputDocument };
+  }
+
+  function outputCard(command, manuscript = false) {
+    const target = outputSource(manuscript);
+    if (!target.entry || busy) return;
     return perform(async () => {
       const completed = await invoke(command, {
-        id: outputEntry.id ?? 'Draft.md', text: getOutputText(), portrait: outputPortrait, fontSize, color, layout: cardLayout, document: outputDocument,
+        id: target.entry.id ?? 'Draft.md', text: target.text(), portrait: target.portrait, fontSize, color, layout: cardLayout, document: target.document,
       });
       if (completed) {
-        if (command === 'print_card') rememberPrint();
+        if (command === 'print_card' && !manuscript) rememberPrint();
         setStatus(command === 'print_card' ? 'Print job completed' : 'PDF exported');
       }
     });
@@ -1509,21 +1570,22 @@ function Notebauer() {
     setLastPrint(now);
   }
 
-  function savePdfBeside() {
+  function savePdfBeside(manuscript = false) {
+    const target = outputSource(manuscript);
     return perform(async () => {
-      if (focusedSide) {
-        if (!(await sideEditors.current.get(focusedSide.id)?.flush(true))) return;
+      if (target.beside) {
+        if (!(await sideEditors.current.get(target.beside.id)?.flush(true))) return;
       } else {
         if (autosave.current.pending) await autosave.current.pending;
         if (needsSave() && !await persistCard(true)) return;
       }
-      const current = focusedSide ?? activeCard.current;
+      const current = target.beside ?? activeCard.current;
       if (!current?.id) {
         setStatus('Write some text before saving a PDF.');
         return;
       }
       const name = await invoke('save_pdf_beside', {
-        id: current.id, text: getOutputText(), portrait: outputPortrait, fontSize, color, layout: cardLayout, document: outputDocument,
+        id: current.id, text: target.text(), portrait: target.portrait, fontSize, color, layout: cardLayout, document: target.document,
       });
       setStatus(`Saved ${name}.`);
     });
@@ -1780,7 +1842,6 @@ function Notebauer() {
     }),
   };
 
-  const manuscriptTabs = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
   const cardsById = useMemo(() => new Map(vault?.cards.map(entry => [entry.id, entry])), [vault?.cards]);
   const allCards = vault?.cards ?? [];
   const manuscripts = useMemo(() => (vault?.cards ?? []).filter(entry => entry.manuscript), [vault?.cards]);
@@ -1834,7 +1895,23 @@ function Notebauer() {
     return null;
   };
   chrome.current = {
-    citeZotero: showZoteroPicker,
+    workspaceCommand(command) {
+      if (busy || !vault || document.querySelector('dialog[open]')) return;
+      switch (command) {
+        case 'workspace-new': return newWorkspaceDocument();
+        case 'workspace-go': return showQuickOpen();
+        case 'workspace-open': return openWorkspaceFile();
+        case 'workspace-save-pdf': return printEntry && savePdfBeside(manuscriptOpen);
+        case 'workspace-print':
+          if (!printSupported) return;
+          if (document.activeElement?.closest('#exposition-research') && printChosenResearch.current?.()) return;
+          return showPrintDialog();
+        case 'workspace-cite': return citeWorkspace();
+        case 'workspace-link': return insertCardLink();
+        case 'workspace-library': return manuscriptOpen ? showQuickOpen() : chrome.current.toggleLibrary();
+        case 'workspace-pane': return manuscriptOpen ? toggleManuscriptPane() : chrome.current.toggleCardList();
+      }
+    },
     webLink: insertWebLink,
     navigateZettel: navigateZettelTree,
     openBoards,
@@ -1848,7 +1925,7 @@ function Notebauer() {
       return true;
     },
     toggleWritingFocus() {
-      if (!manuscriptTabs) return false;
+      if (!manuscriptOpen) return false;
       updateWritingFocus(!focusWriting);
       return true;
     },
@@ -1938,7 +2015,6 @@ function Notebauer() {
     (!shownManuscriptFolder || (card.draftFolder ?? expositionFolder) === shownManuscriptFolder) ? card : null;
   const search = searchView({ media, writing, searching, query });
   // Layout: the Exposition outline of the manuscript in the main editor (Swift's ExpositionOutline).
-  const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
   const outline = useMemo(() => manuscriptOpen && editor.current ? manuscriptOutline(editor.current.text()) : [],
     [manuscriptOpen, card, manuscriptRevision]); // eslint-disable-line react-hooks/exhaustive-deps
   const manuscriptPath = card?.manuscript && !card.external && cardsById.has(card.id) ? card.id : null;
@@ -2224,6 +2300,14 @@ function Notebauer() {
     setRightMode(mode);
   }
 
+  function toggleManuscriptPane() {
+    if (rightMode === 'hidden') showManuscriptPane(lastRightMode.current);
+    else {
+      showManuscriptPane('hidden');
+      focusPrimary();
+    }
+  }
+
   function updateWritingFocus(value) {
     clearTimeout(peekTimer.current);
     setResearchPeek(false);
@@ -2366,6 +2450,19 @@ function Notebauer() {
   function showZoteroPicker() {
     if (busy || !outputEntry || outputEntry.external) return;
     setCitationRequest(citationTarget(focusedSide, focusedGroup));
+  }
+
+  function citeWorkspace() {
+    if (manuscriptOpen) setCitationRequest(citationTarget());
+    else showZoteroPicker();
+  }
+
+  function insertCardLink() {
+    if (!outputEntry) return;
+    if (manuscriptOpen) {
+      setFocusedPane('primary');
+      editor.current.replaceSelection('[[');
+    } else if (!outputEntry.external) findEditor()?.replaceSelection('[[');
   }
 
   function updateZoteroBibliography() {
@@ -2567,7 +2664,7 @@ function Notebauer() {
   }
 
   function showPrintDialog() {
-    setPrintScope(outputEntry ? 'current' : 'changed');
+    setPrintScope(printEntry ? 'current' : 'changed');
     setPrintFolder(printFolders[0] ?? '');
     printDialog.current.showModal();
   }
@@ -2766,7 +2863,7 @@ function Notebauer() {
     event.preventDefault();
     if (!printSupported) return;
     printDialog.current.close();
-    if (printScope === 'current') outputCard('print_card');
+    if (printScope === 'current') outputCard('print_card', manuscriptOpen);
     else if (printScope === 'changed') printBatch(changedCards);
     else if (printFolder) printBatch(printable.filter(entry => entry.id.startsWith(printFolder + '/')));
   }
@@ -2815,7 +2912,7 @@ function Notebauer() {
           if (!busy) void sideEditors.current.get(selected)?.save(true);
         }
       }}>
-      <EditorTabs tabs={tabs.map(tab => cardsById.get(tab.id) ?? tab)} active={selected} busy={busy} quiet={manuscriptTabs}
+      <EditorTabs tabs={tabs.map(tab => cardsById.get(tab.id) ?? tab)} active={selected} busy={busy} quiet={manuscriptOpen}
         focused={focusedPane === id} onTearOff={detachEditor} onBeside={() => openBeside(active, null, group, 'mirror')}
         onInspector={() => setSidePreview(value => !value)} inspectorVisible={sidePreview}
         label="Beside tabs" newLabel="Open card beside" panel={`${id}-panel`} onSelect={tab => selectBeside(tab, null, group)}
@@ -2840,19 +2937,19 @@ function Notebauer() {
       zoom={interfaceSettings.zoom}
       canBack={Boolean(historyTarget(-1))} canForward={Boolean(historyTarget(1))}
       onBack={() => chrome.current.navigate(-1)} onForward={() => chrome.current.navigate(1)}
-      onSearch={vault ? () => setQuickOpen({ pane: focusedPane, append: false }) : null}
+      onSearch={vault ? showQuickOpen : null}
       arrangement={arrangement} arrangements={arrangements} onArrangement={readerExpanded ? null : value => {
         setArrangement(value);
         localStorage.setItem('workspace-arrangement', value);
         if (manuscriptOpen && !reading) showManuscriptPane('preview');
       }}
       cardActions={[
-        { label: 'Save PDF', disabled: !outputEntry?.id || busy, run: () => void savePdfBeside() },
+        { label: 'Save PDF', disabled: !printEntry?.id || busy, run: () => void savePdfBeside(manuscriptOpen) },
         { label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') },
         '-',
         { label: source ? 'Show Live Editor' : 'Show Markdown Source', disabled: !outputEntry || busy, run: toggleEditorSource },
         { label: 'Quick Add…', disabled: busy, run: () => setCapture({ clip: {} }) },
-        { label: 'Open Markdown File…', disabled: !vault || busy, run: openMarkdownFile },
+        { label: manuscriptOpen ? 'Open File Beside…' : 'Open Markdown File…', disabled: !vault || busy, run: openWorkspaceFile },
         { label: 'Save', disabled: !outputEntry || busy, run: () => focusedSide ? sideEditors.current.get(focusedSide.id)?.save(true) : saveCard() },
         ...(card && !focusedSide && !documentOnly ? [{ label: 'Save As…', disabled: busy, run: saveCardAs }] : []),
         ...(outputEntry?.id && !outputEntry?.external && !documentOnly ? [
@@ -2965,25 +3062,19 @@ function Notebauer() {
           </div>}
           <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={rightMode !== 'hidden'}
             title={rightMode === 'hidden' ? 'Show research pane' : 'Hide research pane'}
-            onClick={() => showManuscriptPane(rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
+            onClick={toggleManuscriptPane}><ChromeIcon name="inspector" /></button>
           <button type="button" className="chrome-icon-button" aria-label="Focus Writing" title="Focus Writing (⇧⌘↩)"
             onClick={() => updateWritingFocus(true)}><ChromeIcon name="focus" /></button>
           <ChromeMenu label="Manuscript actions" icon="more" bare disabled={busy || !vault} items={[
             { label: 'Save Manuscript', run: saveCard },
             { label: 'Save a Copy', run: saveManuscriptCopy },
             '-',
-            { label: 'Insert Card Link', run: () => {
-              setFocusedPane('primary');
-              editor.current.replaceSelection('[[');
-            } },
-            { label: 'Cite Zotero Source…', run: () => setCitationRequest(citationTarget()) },
+            { label: 'Insert Card Link', run: insertCardLink },
+            { label: 'Cite Zotero Source…', run: citeWorkspace },
             { label: 'Open File Beside…', run: () => void openFileBeside() },
             { label: "Show the Manuscript's Board", run: () => void openBoards() },
             '-',
-            { label: printSupported ? 'Print or Save PDF…' : 'Save PDF…', run: () => {
-              setFocusedPane('primary');
-              showPrintDialog();
-            } },
+            { label: printSupported ? 'Print or Save PDF…' : 'Save PDF…', run: showPrintDialog },
           ]} />
         </div>}>
         {manuscriptOpen && <ChromeMenu label="Manuscripts" icon="exposition" items={[
@@ -3037,7 +3128,7 @@ function Notebauer() {
         data-manuscript={manuscriptOpen || undefined} data-exposition-font={interfaceSettings.expositionFont}
         data-exposition-width={interfaceSettings.expositionWidth} data-exposition-spacing={interfaceSettings.expositionSpacing}
         style={{ '--exposition-text-scale': interfaceSettings.expositionTextSize }}>
-        {vault && <EditorTabs tabs={editorTabs} active={card?.id} busy={busy} manuscript={manuscriptTabs} label="Open tabs"
+        {vault && <EditorTabs tabs={editorTabs} active={card?.id} busy={busy} manuscript={manuscriptOpen} label="Open tabs"
           focused={focusedPane === 'primary'} onTearOff={detachEditor}
           onManuscriptDrag={(transfer, tab) => writeManuscriptDrag(transfer, [tab.id], allCards)}
           onReturnTab={label => {
@@ -3047,7 +3138,7 @@ function Notebauer() {
           }}
           onBeside={card?.id && !card.external && !card.manuscript ? () => openBeside(card, null, null, 'mirror') : null}
           onInspector={!manuscriptOpen && sideGroups.length ? () => setSidePreview(value => !value) : null} inspectorVisible={sidePreview}
-          onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptTabs)}
+          onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptOpen)}
           onMenu={(tab, event) => showWorkspaceMenu(event, [
             ...(tab.id && tab.manuscript && !tab.external ? [
               ['Rename Manuscript…', () => setManuscriptLibrary({ mode: 'rename', id: tab.id })],
@@ -3108,7 +3199,8 @@ function Notebauer() {
         preferredCardMode={highlightCard} changePreferredCardMode={value => changeSetting('highlightCard', value)}
         parentCard={card?.number} showReaderCard={showReaderCard} /> : researchVisible ?
         <ManuscriptResearch key={card?.id ?? card?.draftKey} sections={outline} active={currentSection?.key} allCards={allCards} showColors
-          busy={busy} printCards={printSupported ? printBatch : null} makeBoard={canEditStacks ? makeResearchBoard : null}
+          busy={busy} printCards={printSupported ? printBatch : null} printChosenRef={printChosenResearch}
+          makeBoard={canEditStacks ? makeResearchBoard : null}
           moveCard={canEditStacks && !busy ? moveResearchCard : null}
           moveTargets={stacks ? outline.filter(section => Object.hasOwn(stacks.piles, section.key)) : []}
           moveSection={!busy ? moveManuscriptSection : null}
@@ -3215,11 +3307,8 @@ function Notebauer() {
       members={cardsInStack(quickOpen.section.key)} colourMark={interfaceSettings.colourMark}
       save={(add, remove) => saveResearchPicker(quickOpen, add, remove)}
       close={() => setQuickOpen(null)} />}
-    {quickOpen && !quickOpen.section && <QuickOpen cards={cardsById} cardsOnly={quickOpen.pane !== 'primary'} close={() => setQuickOpen(null)} choose={entry => {
-      const group = sideGroups.find(item => item.id === quickOpen.pane);
-      setQuickOpen(null);
-      void openResearchCard(entry, false, group ?? null, quickOpen.append ? 'choose' : 'replace');
-    }} />}
+    {quickOpen && !quickOpen.section && <QuickOpen cards={cardsById}
+      cardsOnly={quickOpen.pane !== 'primary' && !quickOpen.navigate} close={() => setQuickOpen(null)} choose={chooseQuickOpen} />}
     {groupAssignment && <dialog ref={groupDialog} aria-label="Link Board Group" onClose={() => setGroupAssignment(null)}>
       <form method="dialog" onSubmit={event => {
         if (event.nativeEvent.submitter?.value === 'cancel') return;
@@ -3312,8 +3401,8 @@ function Notebauer() {
         <h2 id="print-heading">Print</h2>
         <fieldset>
           <legend>What to print</legend>
-          <label><input type="radio" name="print-scope" checked={printScope === 'current'} disabled={!outputEntry}
-            onChange={() => setPrintScope('current')} /> {documentOnly ? 'This manuscript' : 'This card'}{outputEntry ? `: ${outputEntry.title}` : ''}</label>
+          <label><input type="radio" name="print-scope" checked={printScope === 'current'} disabled={!printEntry}
+            onChange={() => setPrintScope('current')} /> {manuscriptOpen ? 'This manuscript' : 'This card'}{printEntry ? `: ${printEntry.title}` : ''}</label>
           <label><input type="radio" name="print-scope" checked={printScope === 'changed'}
             onChange={() => setPrintScope('changed')} /> Cards changed since your last print ({changedCards.length})</label>
           <label><input type="radio" name="print-scope" checked={printScope === 'folder'} disabled={!printFolders.length}
@@ -3332,14 +3421,14 @@ function Notebauer() {
           </div>
         </fieldset>
       {printScope === 'current' && <label className="print-folder">Output
-        <OutputStyle document={outputDocument} change={changeDocumentOutput} disabled={!outputEntry || documentOnly || busy} />
+        <OutputStyle document={printDocument} change={changeDocumentOutput} disabled={!printEntry || manuscriptOpen || busy} />
       </label>}
-      <CardFormatting layout={cardLayout} change={changeCardLayout} disabled={busy} document={printScope === 'current' && outputDocument} />
+      <CardFormatting layout={cardLayout} change={changeCardLayout} disabled={busy} document={printScope === 'current' && printDocument} />
         <div className="actions">
           <button type="button" onClick={() => printDialog.current.close()}>Cancel</button>
-          {printScope === 'current' && outputEntry && <button type="button" onClick={() => { printDialog.current.close(); void savePdfBeside(); }}>Save PDF</button>}
+          {printScope === 'current' && printEntry && <button type="button" onClick={() => { printDialog.current.close(); void savePdfBeside(manuscriptOpen); }}>Save PDF</button>}
           <button className="primary" disabled={!printSupported ||
-            (printScope === 'current' ? !outputEntry : printScope === 'changed' ? !changedCards.length : !printFolder)}>Print…</button>
+            (printScope === 'current' ? !printEntry : printScope === 'changed' ? !changedCards.length : !printFolder)}>Print…</button>
         </div>
       </form>
     </dialog>

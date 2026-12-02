@@ -1046,7 +1046,7 @@ fn request_quit(window: tauri::WebviewWindow) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn desktop_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
     let menu = Menu::default(app)?;
     let menus = menu.items()?;
@@ -1067,7 +1067,52 @@ fn desktop_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri
             application.append(&routed_quit)?;
         }
     }
+    if let Some(file) = menus.get(1).and_then(|menu| menu.as_submenu()) {
+        file.prepend_items(&[
+            &MenuItem::with_id(app, "workspace-new", "New Card", true, Some("Cmd+N"))?,
+            &MenuItem::with_id(app, "workspace-go", "Go to Card…", true, Some("Cmd+O"))?,
+            &MenuItem::with_id(app, "workspace-open", "Open Markdown File…", true, Some("Cmd+Shift+O"))?,
+            &PredefinedMenuItem::separator(app)?,
+        ])?;
+        file.append_items(&[
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "workspace-save-pdf", "Save PDF", true, None::<&str>)?,
+            &MenuItem::with_id(app, "workspace-print", "Print…", true, Some("Cmd+P"))?,
+        ])?;
+    }
+    if let Some(view) = menus.get(3).and_then(|menu| menu.as_submenu()) {
+        view.prepend_items(&[
+            &MenuItem::with_id(app, "workspace-library", "Cycle Library and Card List", true, Some("Ctrl+Cmd+1"))?,
+            &MenuItem::with_id(app, "workspace-pane", "Show or Hide Card List", true, Some("Ctrl+Cmd+2"))?,
+            &PredefinedMenuItem::separator(app)?,
+        ])?;
+    }
+    let card = Submenu::with_items(app, "Card", true, &[
+        &MenuItem::with_id(app, "workspace-cite", "Cite Zotero Source…", true, Some("Cmd+Shift+F"))?,
+        &MenuItem::with_id(app, "workspace-link", "Link to Card…", true, None::<&str>)?,
+    ])?;
+    menu.insert(&card, 4)?;
     Ok(menu)
+}
+
+#[tauri::command]
+fn set_workspace_menu_context(app: tauri::AppHandle, manuscript_open: bool, new_document_is_manuscript: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if let Some(menu) = app.menu() {
+        let items = menu.items().map_err(|error| error.to_string())?;
+        if let Some(file) = items.get(1).and_then(|item| item.as_submenu()) {
+            let new = if new_document_is_manuscript { "New Manuscript" } else { "New Card" };
+            let open = if manuscript_open { "Open File Beside…" } else { "Open Markdown File…" };
+            for (id, title) in [("workspace-new", new), ("workspace-open", open)] {
+                if let Some(item) = file.get(id).as_ref().and_then(|item| item.as_menuitem()) {
+                    item.set_text(title).map_err(|error| error.to_string())?;
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, manuscript_open, new_document_is_manuscript);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1280,9 +1325,17 @@ pub fn run() {
                 let _ = request_quit(window);
             }
         }
-        if event.id().as_ref() == "notebauer-settings" {
+        let command = event.id().as_ref();
+        if command == "notebauer-settings" {
             use tauri::Emitter;
             let _ = app.emit_to("main", "notebauer-settings", ());
+        } else if command.starts_with("workspace-") {
+            use tauri::Emitter;
+            let target = app.webview_windows().into_values().find(|window| window.is_focused().unwrap_or(false))
+                .or_else(|| app.get_webview_window("main"));
+            if let Some(window) = target {
+                let _ = window.emit_to(window.label(), "workspace-menu-command", command);
+            }
         }
     });
     builder
@@ -1320,6 +1373,7 @@ pub fn run() {
             zotero::zotero_search,
             zotero::zotero_source,
             zotero::zotero_bibliography,
+            set_workspace_menu_context,
             open_markdown_file,
             titlebar::set_title_drag_regions,
             manuscript_scroll::set_manuscript_scroll_region,
