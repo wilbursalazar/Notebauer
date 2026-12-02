@@ -716,7 +716,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
       {!insideStack && !board.freeform && pile && <strong className="board-pile-label">{pile.title}</strong>}
       {!insideStack && board.freeform && <span className="board-grip"
         onPointerDown={event => startMove(event, pin)}
-        aria-label="Drag to move">⠿</span>}
+        aria-label="Drag to move"><Glyph name="grip" size={14} /></span>}
       {selectionToggle(pin, label)}
       <button disabled={!card || blocked} onClick={() => openPinnedCard(card)}>{label}</button>
       {!insideStack && board.freeform && connectHandle(pin, label)}
@@ -771,9 +771,9 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
           {board.freeform && <label className="board-toggle"><input type="checkbox" checked={board.snap} disabled={blocked}
             onChange={event => edit(item => { item.snap = event.target.checked; })} /> Snap to grid</label>}
           <div className="board-zoom" aria-label="Board zoom">
-            <button aria-label="Zoom out" disabled={zoom <= 0.3} onClick={() => changeZoom(-1)}>−</button>
+            <button aria-label="Zoom out" disabled={zoom <= 0.3} onClick={() => changeZoom(-1)}><Glyph name="minus" size={13} /></button>
             <button title="Actual size" onClick={() => changeZoom(0)}>{Math.round(zoom * 100)}%</button>
-            <button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => changeZoom(1)}>+</button>
+            <button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => changeZoom(1)}><Glyph name="plus" size={13} /></button>
             {board.freeform && !tree && <>
               <button type="button" aria-label="Fit board" title="Fit the whole board on screen" disabled={blocked || (!placed.length && !groups.length)}
                 onClick={() => fitBoard(false)}><Glyph name="fullscreen" size={15} /></button>
@@ -892,7 +892,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
               {pile.folders?.map(folder => <button key={folder} title="Unlink this folder"
                 aria-label={`Unlink ${folder || 'Notes'} from ${pile.title}`}
                 disabled={blocked} onClick={() => edit(edited => unlinkFolder(edited,
-                  edited.piles.find(item => item.id === pile.id), folder))}>{folder || 'Notes'} ×</button>)}
+                  edited.piles.find(item => item.id === pile.id), folder))}>{folder || 'Notes'} <Glyph name="close" size={9} /></button>)}
             </div>
             {board.pins.filter(pin => pin.pileID === pile.id).map(pin => pinView(pin, true))}
             <div className="board-drop board-stack-drop"

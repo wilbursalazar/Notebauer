@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { loadPdfLibrary } from './preview.jsx';
+import { Glyph } from './icons.jsx';
 import ReaderPages, { markRect, pdfRect } from './reader-pages.jsx';
 import ReaderHighlightMenu from './reader-highlight-menu.jsx';
 import { inFolder } from './board-folders.js';
@@ -458,9 +459,9 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       <div className={`reader-content${showCardStrip ? ' reader-with-cards' : ''}`}>
         <div className="reader-document">
           <div className="reader-pages">
-            <button aria-label="Previous PDF page" disabled={!documentPdf || page <= 1} onClick={() => navigate(page - 1)}>‹</button>
+            <button aria-label="Previous PDF page" disabled={!documentPdf || page <= 1} onClick={() => navigate(page - 1)}><Glyph name="back" size={12} /></button>
             <span aria-label="PDF page counter">{label(page)} / {documentPdf?.numPages ?? '…'}</span>
-            <button aria-label="Next PDF page" disabled={!documentPdf || page >= documentPdf.numPages} onClick={() => navigate(page + 1)}>›</button>
+            <button aria-label="Next PDF page" disabled={!documentPdf || page >= documentPdf.numPages} onClick={() => navigate(page + 1)}><Glyph name="forward" size={12} /></button>
             <form onSubmit={event => {
               event.preventDefault();
               const value = Number(new FormData(event.currentTarget).get('page'));

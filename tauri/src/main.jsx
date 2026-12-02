@@ -35,7 +35,7 @@ import { cardKind, isExposition, manuscriptFolderDetails, smartCounts, smartList
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
-import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptResearch } from './exposition-panes.jsx';
+import { ManuscriptEditorRow, ManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, pileCards, placeCards, planSectionMove, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
@@ -149,8 +149,6 @@ function Notebauer() {
   const [showMetadata, setShowMetadata] = useState(() => localStorage.getItem('show-card-metadata') === 'true');
   const [manuscriptRevision, setManuscriptRevision] = useState(0);
   const [outlineCurrent, setOutlineCurrent] = useState(null);
-  const [showOutline, setShowOutline] = useState(() => localStorage.getItem('exposition-outline-visible') !== 'false');
-  const [outlinePinned, setOutlinePinned] = useState(() => localStorage.getItem('exposition-outline-pinned') !== 'false');
   const cursorSection = useRef(null);
   const [manuscriptStacks, setManuscriptStacks] = useState(null);
   const [foldedStacks, setFoldedStacks] = useState(() => new Set());
@@ -2855,7 +2853,7 @@ function Notebauer() {
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); setSearching(false); event.currentTarget.blur(); } }} />
           {!media && <button type="button" className="chrome-icon-button chrome-search-end" title="End search" aria-label="End search"
-            onClick={() => { setQuery(''); setSearching(false); }}>×</button>}
+            onClick={() => { setQuery(''); setSearching(false); }}><ChromeIcon name="close" size={13} /></button>}
         </div>}
         {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} colours={folderLabels}
           storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
@@ -2910,11 +2908,6 @@ function Notebauer() {
             <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
             <button type="button" aria-pressed={rightMode === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>
           </div>}
-          <button type="button" className="chrome-icon-button" aria-label="Outline pane" aria-pressed={showOutline}
-            title={showOutline ? 'Hide the outline' : 'Show the outline'} onClick={() => {
-              setShowOutline(!showOutline);
-              localStorage.setItem('exposition-outline-visible', String(!showOutline));
-            }}><ChromeIcon name="sidebarLeft" /></button>
           <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={rightMode !== 'hidden'}
             title={rightMode === 'hidden' ? 'Show research pane' : 'Hide research pane'}
             onClick={() => showManuscriptPane(rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
@@ -2995,18 +2988,8 @@ function Notebauer() {
           <h1>{vault ? 'Select a card' : 'Open a vault'}</h1>
           {!vault && <button className="primary" onClick={chooseVault} disabled={busy}>Choose Folder</button>}
         </div>
-        <ManuscriptEditorRow hidden={!card}
-          outline={manuscriptOpen && showOutline && !focusWriting && !readerExpanded ? {
-            sections: outline, active: currentSection?.key, pinned: outlinePinned, select: selectSection,
-            togglePin: () => {
-              setOutlinePinned(!outlinePinned);
-              localStorage.setItem('exposition-outline-pinned', String(!outlinePinned));
-            },
-            place: canEditStacks && !busy ? placeResearchCards : null,
-            moveSection: busy ? null : moveManuscriptSection,
-          } : null}>
+        <ManuscriptEditorRow hidden={!card}>
         <div className="editor">
-          {manuscriptOpen && <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />}
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
           {((hasMetadata && !source) || (dirty && saveProblem)) && <div className="editor-metadata-bar">
             {hasMetadata && !source && <button type="button" disabled={busy} onClick={() => {

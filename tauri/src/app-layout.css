@@ -9,7 +9,6 @@
   border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: default; }
 .chrome-rail-button:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .chrome-rail-button[aria-current] { color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.chrome-rail-button[aria-current] .chrome-icon { stroke-width: 1.8; }
 .chrome-rail-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .chrome-rail-small { height: 28px; }
 .chrome-rail-spacer { flex: 1; min-height: 8px; }
@@ -31,7 +30,6 @@
 .chrome-type { display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 2px 5px; border: 0;
   border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 500; }
 .chrome-type[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--accent); font-weight: 600; }
-.chrome-type .chrome-icon { stroke-width: 1.8; }
 .chrome-exposition-switch { margin-left: 4px; }
 
 .chrome-color-dot { width: 14px; height: 14px; min-height: 0; padding: 0; border-radius: 50%; border: 0; cursor: default;
@@ -144,41 +142,8 @@
   .chrome-ribbon { flex-wrap: wrap; align-content: center; min-height: var(--chrome-band); height: auto; padding-block: 5px; }
   .chrome-ribbon-spacer { display: none; }
 }
-.exposition-editor-row { display: grid; position: relative; flex: 1; min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.exposition-editor-row[data-outline-pinned] { grid-template-columns: min(var(--outline-width), 42%) 6px minmax(0, 1fr); }
+.exposition-editor-row { display: grid; flex: 1; min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .exposition-editor-row > .editor { gap: 0; min-width: 0; }
-.exposition-outline { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.exposition-outline header { display: flex; justify-content: space-between; align-items: center; padding: 12px 12px 6px; color: var(--muted); }
-.exposition-outline h2 { margin: 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
-.exposition-outline :is(header button, .exposition-outline-item), .exposition-chapters button {
-  background: transparent; border: 0; min-height: 24px;
-}
-.exposition-outline header button { display: grid; place-items: center; padding: 3px 4px; }
-.exposition-outline-items { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding: 0 6px 12px; }
-.exposition-outline .exposition-outline-item {
-  flex: none; padding: 5px 8px; padding-inline-start: calc(8px + var(--section-indent)); border-radius: 6px;
-  text-align: start; color: var(--muted); font-size: 13px;
-}
-.exposition-outline-item span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.exposition-outline-item[aria-current], .exposition-outline-item:hover { background: var(--selection); color: var(--ink); }
-.exposition-outline-item[data-drop] { box-shadow: inset 0 0 0 2px var(--accent); }
-.exposition-outline-end { min-height: 36px; }
-.exposition-outline-end[data-drop] { box-shadow: inset 0 2px var(--accent); }
-.exposition-outline-divider { display: grid; place-items: center; cursor: col-resize; touch-action: none; }
-.exposition-outline-divider::before { content: ""; width: 1px; height: 100%; background: var(--line); }
-.exposition-outline-divider:is(:focus-visible, :hover, :active)::before { width: 2px; background: var(--accent); }
-.exposition-outline-overlay { position: absolute; inset: 0 auto 0 0; z-index: 2; display: flex; min-width: 12px; }
-.exposition-outline-edge { position: absolute; inset: 0 auto 0 0; width: 12px; border: 0; padding: 0; background: transparent; border-radius: 0; }
-.exposition-outline-edge:focus-visible { outline-offset: -3px; z-index: 1; }
-.exposition-outline-overlay > .exposition-outline {
-  width: min(var(--outline-width), 64vw); padding-inline-start: 10px; background: var(--sidebar);
-  border-inline-end: 1px solid var(--line); box-shadow: 4px 0 18px #0002;
-}
-.exposition-chapters { display: flex; flex: none; gap: 4px; align-items: center; overflow: auto; scrollbar-width: none;
-  padding: 4px 10px; border-bottom: 1px solid var(--line); }
-.exposition-chapters button { flex: none; border-radius: 20px; padding: 3px 9px; white-space: nowrap; font-size: 12px; color: var(--muted); }
-.exposition-chapters button[aria-current], .exposition-chapters button:hover { background: var(--selection); color: var(--ink); }
-.exposition-chapters button[aria-current] { font-weight: 600; }
 .exposition-controls, .exposition-pane-tabs { display: flex; align-items: center; gap: 4px; }
 .focus-writing .chrome-editor-column { position: relative; }
 .focus-writing #writing-pane { padding-top: 35px; }

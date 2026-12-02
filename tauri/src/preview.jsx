@@ -4,6 +4,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { cardInfo } from './card-info.js';
 import CardFormatting, { OutputStyle } from './card-formatting.jsx';
 import { previewLinkButtons } from '../../electron/preview-links.mjs';
+import { Glyph } from './icons.jsx';
 
 let pdfLibrary;
 export const cardFontSizes = [7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24];
@@ -227,9 +228,9 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
     </div>
     {pdf?.numPages > 1 && <div className="preview-controls">
-        <button aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
+        <button aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}><Glyph name="back" size={12} /></button>
         <span>{page} / {pdf.numPages}</span>
-        <button aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>›</button>
+        <button aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><Glyph name="forward" size={12} /></button>
     </div>}
     <p id="preview-status" role="status">{card ? status : ''}</p>
     </> : tab === 'backlinks' ? <div className="card-backlinks">
