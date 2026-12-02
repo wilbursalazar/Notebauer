@@ -118,9 +118,8 @@
 .chrome-titlebar, .chrome-title, .chrome-list-title, .chrome-ribbon, .chrome-status { font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; }
 
 /* ---- Wiring into the Tauri workspace ---- */
-.chrome-visually-hidden, .chrome-boards-host > button:first-child { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+.chrome-visually-hidden { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.chrome-boards-host { display: contents; }
 /* The library column holds the rail and the list side by side; the workspace column fits both. */
 .workspace.tauri-workspace.chrome-layout { --chrome-rail-width: 46px; --chrome-list-width: var(--library-width, 238px); }
 .workspace.tauri-workspace.chrome-layout:not(.reading-workspace):not(.reading-expanded) {

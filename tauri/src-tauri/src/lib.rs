@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
+mod board_window;
 mod boards;
 mod editor_windows;
 mod library;
@@ -242,6 +243,8 @@ fn load_vault(
             .map_err(|error| error.to_string())? = Some(watch::Session { id: session, watcher });
     }
     drop(active);
+    #[cfg(desktop)]
+    board_window::desktop::close(app);
     if changed_vault {
         reader_windows::close_all(app);
     }
@@ -501,6 +504,7 @@ async fn create_card(
     state: State<'_, OpenVault>,
     kind: String,
     text: String,
+    vault_key: Option<String>,
     folder: Option<String>,
     parent: Option<String>,
     continuation: Option<bool>,
@@ -511,6 +515,9 @@ async fn create_card(
     tauri::async_runtime::spawn_blocking(move || {
         let guard = vault.lock().map_err(|error| error.to_string())?;
         let vault = guard.as_ref().ok_or("Open a vault first.")?;
+        if vault_key.is_some_and(|key| key != recovery::vault_key(vault.root())) {
+            return Err("The active vault has changed.".into());
+        }
         let zettel = notebauer_vault::ZettelDraft {
             parent: parent.as_deref(),
             continuation: continuation.unwrap_or(false),
@@ -1227,7 +1234,8 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_dialog::init())
-        .manage(watch::Active::default());
+        .manage(watch::Active::default())
+        .manage(board_window::desktop::BoardWindow::default());
     #[cfg(target_os = "macos")]
     let builder = builder.menu(desktop_menu).on_menu_event(|app, event| {
         if event.id().as_ref() == "notebauer-quit" {
@@ -1255,9 +1263,18 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 reader_windows::close_all(window.app_handle());
+                #[cfg(desktop)]
+                board_window::desktop::close(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
+            board_window::board_window_open,
+            #[cfg(desktop)]
+            board_window::desktop::board_window_context,
+            #[cfg(desktop)]
+            board_window::desktop::board_window_action,
+            #[cfg(desktop)]
+            board_window::desktop::board_window_answer,
             capture::browser_clipper_code,
             capture::save_web_clip,
             capture::take_capture,

@@ -145,7 +145,9 @@ function ManuscriptDestination({ source, group, manuscripts, blocked, cancel, se
   </form>;
 }
 
-export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, portrait, fontSize, color, layout, onAssignGroup, onCreatedCard, manuscripts, onSendResearch }) {
+export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, portrait, fontSize, color, layout,
+  onAssignGroup, onCreatedCard, manuscripts, onSendResearch, closeWindow, target }) {
+  const standalone = Boolean(closeWindow);
   const [annotation, setAnnotation] = useState('');
   const [menu, setMenu] = useState(null);
   const savedAnnotation = useRef(null);
@@ -157,8 +159,9 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
   const pan = useRef(null);
   const inFlight = useRef(false);
   const refreshed = useRef(null);
-  const folderRequest = useRef(null);
-  const [opened, setOpened] = useState(false);
+  const handledRequest = useRef(null);
+  const [dialogTarget, setDialogTarget] = useState(null);
+  const [opened, setOpened] = useState(standalone);
   const [snapshot, setSnapshot] = useState(null);
   const [folders, setFolders] = useState(empty);
   const [folderChoice, setFolderChoice] = useState(null);
@@ -193,25 +196,28 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
   const links = board?.links ?? empty;
   const researchSource = mode === 'send-stack' ? piles.find(pile => pile.id === editing)
     : mode === 'send-group' ? groups.find(group => group.id === editing) : null;
+  const requestedTarget = standalone ? target : dialogTarget;
 
   useEffect(() => {
     if (!opened || pending || inFlight.current) return;
     const previous = refreshed.current;
-    if (previous?.active === active && previous.cards === cards && previous.boardChanges === boardChanges) return;
-    void refresh();
-  }, [opened, pending, active, cards, boardChanges]);
+    const request = requestedTarget !== handledRequest.current ? requestedTarget : null;
+    if (!request && previous?.active === active && previous.cards === cards && previous.boardChanges === boardChanges) return;
+    handledRequest.current = requestedTarget;
+    void refresh(request);
+  }, [opened, pending, active, cards, boardChanges, requestedTarget]);
   useEffect(() => {
-    function showFolder(event) {
-      if (!vaultKey || inFlight.current || typeof event.detail !== 'string') return;
-      folderRequest.current = event.detail;
+    if (standalone) return;
+    function showTarget(event) {
+      if (!vaultKey) return;
+      setDialogTarget(event.detail);
       refreshed.current = null;
       if (!dialog.current.open) showBoardDialog();
-      if (opened) void refresh();
-      else setOpened(true);
+      setOpened(true);
     }
-    window.addEventListener('notebauer-open-folder-board', showFolder);
-    return () => window.removeEventListener('notebauer-open-folder-board', showFolder);
-  });
+    window.addEventListener('notebauer-open-board', showTarget);
+    return () => window.removeEventListener('notebauer-open-board', showTarget);
+  }, [vaultKey, standalone]);
 
   async function run(operation) {
     if (inFlight.current) return false;
@@ -239,7 +245,9 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
   }
 
   async function openPinnedCard(card) {
-    if (await openCard(card)) closeBoard(false);
+    try {
+      if (await openCard(card) && !standalone) closeBoard(false);
+    } catch (error) { setStatus(String(error)); }
   }
 
   function showBoardDialog() {
@@ -267,24 +275,23 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     }
   }
 
-  function acceptBoardRead(next) {
+  function acceptBoardRead(next, selected = active) {
     setFolders(next.folders);
     if (snapshot && snapshot.revision?.join() !== next.revision?.join()) setHistory(emptyHistory);
     setSnapshot(next);
     const shown = next.boards.filter(item => item.sourceFolder == null || next.folders.includes(item.sourceFolder));
-    const current = shown.find(item => item.id === active) ?? shown[0];
+    const current = shown.find(item => item.id === selected) ?? shown[0];
     if ((current?.id ?? '') !== active) choose(current?.id ?? '');
     return current;
   }
 
-  function refresh() {
+  function refresh(target) {
     return run(async () => {
       const request = { active, cards, boardChanges };
       refreshed.current = request;
       const next = await invoke('read_boards', { vaultKey });
-      const folder = folderRequest.current;
-      folderRequest.current = null;
-      if (folder != null) {
+      if (target?.type === 'folder') {
+        const folder = target.value;
         if (!next.folders.includes(folder)) throw new Error('That folder is no longer in this vault.');
         const boards = structuredClone(next.boards);
         let item = boards.find(board => board.sourceFolder === folder);
@@ -294,15 +301,15 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
         }
         syncBoardFolders(item, library, new Set(next.existing_pins));
         const snapshot = JSON.stringify(boards) === JSON.stringify(next.boards) ? next
-          : await invoke('write_boards', { vaultKey, boards, revision: next.revision });
-        acceptBoardRead(snapshot);
+          : { ...next, ...await invoke('write_boards', { vaultKey, boards, revision: next.revision }) };
+        acceptBoardRead(snapshot, item.id);
         request.active = item.id;
-        choose(item.id);
         if (snapshot !== next) window.dispatchEvent(new Event('notebauer-boards-changed'));
         return;
       }
-      const current = acceptBoardRead(next);
+      const current = acceptBoardRead(next, target?.value);
       request.active = current?.id ?? '';
+      if (target && current?.id !== target.value) throw new Error('That board is no longer available.');
       if (current && (current.sourceFolder != null || current.piles?.some(pile => pile.folders?.length))) {
         const boards = structuredClone(next.boards);
         const edited = boards.find(item => item.id === current.id);
@@ -636,7 +643,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
       const created = await run(async () => {
         const template = await invoke('begin_draft', { kind: 'quick', portrait });
         const text = template.replace(/# $/, `# ${name.trim()}\n\n${annotation.trim()}\n`);
-        const result = await invoke('create_card', { kind: 'quick', text });
+        const result = await invoke('create_card', { kind: 'quick', text, vaultKey });
         if (!result) throw new Error('Give the annotation a title and some text.');
         entry = result.card;
         savedAnnotation.current = entry;
@@ -724,21 +731,14 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     minHeight: Math.max(0, ...placed.map(item => item.position[1] + 305), ...groups.map(group => group.frame[0][1] + group.frame[1][1])),
   } : undefined;
 
-  return <>
-    <button disabled={!vaultKey || busy} onClick={() => {
-      setMode(null);
-      setConnectFrom(null);
-      refreshed.current = null;
-      showBoardDialog();
-      setOpened(true);
-    }}>Boards</button>
-    <dialog ref={dialog} className="boards-dialog" aria-labelledby="boards-heading"
-      onClose={afterBoardClose} onKeyDown={boardShortcut}>
+  const Container = standalone ? 'section' : 'dialog';
+  return <Container ref={dialog} className={standalone ? 'boards-dialog boards-window' : 'boards-dialog'}
+    aria-labelledby="boards-heading" onClose={standalone ? undefined : afterBoardClose} onKeyDown={boardShortcut}>
       <div className="board-header"><h2 id="boards-heading">Boards</h2>
         <div className="actions">
           <button disabled={blocked || !history.undo.length} onClick={() => undoChange(false)}>Undo</button>
           <button disabled={blocked || !history.redo.length} onClick={() => undoChange(true)}>Redo</button>
-          <button onClick={() => closeBoard()}>Close</button>
+          <button onClick={closeWindow ?? (() => closeBoard())}>Close</button>
         </div>
       </div>
       <div className="board-controls">
@@ -910,6 +910,5 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
         setMenu(null);
       if (focus) (menu.trigger.matches('button') ? menu.trigger : menu.trigger.querySelector('button'))?.focus();
       }} />}
-    </dialog>
-  </>;
+  </Container>;
 }

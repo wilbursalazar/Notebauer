@@ -9,6 +9,7 @@ import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../../electron/live-editor.mjs';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import Boards from './boards.jsx';
+import BoardWindow from './board-window.jsx';
 import PdfReader, { MediaLibrary } from './reader.jsx';
 import ReaderWindow from './reader-window.jsx';
 import EditorWindow from './editor-window.jsx';
@@ -165,7 +166,6 @@ function Notebauer() {
   }, [interfaceSettings.zoom]);
   const [visited, setVisited] = useState({ ids: [], index: -1 });
   const visiting = useRef(null);
-  const boardsHost = useRef(null);
   const chrome = useRef({});
   const [mediaRevision, setMediaRevision] = useState(0);
   const [reading, setReading] = useState(null);
@@ -255,6 +255,7 @@ function Notebauer() {
     for (const [event, handle] of [
       ['notebauer-settings', () => setSettingsOpen(true)],
       ['notebauer-capture-ready', () => signalCapture(value => value + 1)],
+      ['board-window-action', payload => actions.current.answerBoardWindow(payload)],
       ['editor-window-return', payload => actions.current.returnDetachedEditor(payload)],
       ['editor-window-link', ({ id, vaultKey, value, wiki }) => {
         if (vaultKey === recovery.current.key) links.current.follow(value, wiki, id);
@@ -334,7 +335,7 @@ function Notebauer() {
       }
       if ((key === 'b' || event.code === 'KeyB') && event.altKey && !event.shiftKey && vault) {
         event.preventDefault();
-        boardsHost.current?.querySelector('button')?.click();
+        void chrome.current.openBoards();
         return;
       }
       if ((key === 'r' || event.code === 'KeyR') && event.altKey && !event.shiftKey && vault) {
@@ -1736,6 +1737,7 @@ function Notebauer() {
     printBatch,
     rememberCardPrint: () => rememberPrint(true),
     showReaderCard,
+    answerBoardWindow,
     linkCandidates: () => links.current.candidates(),
     followLink: (...args) => links.current.follow(...args),
     passageActions,
@@ -1825,6 +1827,7 @@ function Notebauer() {
     citeZotero: showZoteroPicker,
     webLink: insertWebLink,
     navigateZettel: navigateZettelTree,
+    openBoards,
     toggleCardList() {
       if (!libraryVisible) { setLibraryVisible(true); localStorage.setItem('library-visible', 'true'); }
       setCardListVisible(!libraryVisible || !cardListVisible);
@@ -1932,14 +1935,14 @@ function Notebauer() {
   const canEditStacks = Boolean(manuscriptPath || card?.draftKind === 'manuscript');
   const vaultSession = vault?.session;
 
-  async function updateSavedManuscript(manuscript, isCurrent, change) {
+  async function updateSavedManuscript(manuscript, isCurrent, change, { createEmpty = false } = {}) {
     const vaultKey = recovery.current.key;
     const sections = manuscriptSections(manuscript.raw);
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const snapshot = await invoke('read_boards', { vaultKey });
         if (!isCurrent()) return null;
-        if (!change && !sections.length && !snapshot.boards.some(board => board.manuscript === manuscript.id)) return null;
+        if (!change && !createEmpty && !sections.length && !snapshot.boards.some(board => board.manuscript === manuscript.id)) return null;
         const synced = syncManuscriptBoard(snapshot.boards, manuscript.id, manuscript.title, sections);
         syncLinkedFolders(synced.boards.find(board => board.id === synced.boardId), researchCards);
         const boards = change ? change(synced) : synced.boards;
@@ -1968,6 +1971,49 @@ function Notebauer() {
       if (isCurrent()) setStatus(`Couldn't update this manuscript's stacks: ${error}`);
       return false;
     }
+  }
+
+  function openBoards(target = null) {
+    if (!vault) return;
+    return perform(async () => {
+      const vaultKey = recovery.current.key;
+      const current = activeCard.current;
+      let destination = target;
+      if (!destination && current?.manuscript && current.id && !current.external) {
+        if (autosave.current.pending) await autosave.current.pending;
+        if (needsSave() && !(await persistCard(true))) return false;
+        const manuscript = activeCard.current;
+        const isCurrent = () => watching.current.session === vaultSession && activeCard.current === manuscript;
+        const stacks = await updateSavedManuscript(manuscript, isCurrent, null, { createEmpty: true });
+        if (!stacks) return false;
+        setManuscriptStacks(stacks);
+        destination = { type: 'board', value: stacks.boardId };
+      }
+      if (!(await invoke('board_window_open', { vaultKey, session: vaultSession, target: destination }))) {
+        window.dispatchEvent(new CustomEvent('notebauer-open-board', { detail: destination }));
+      }
+      return true;
+    });
+  }
+
+  async function answerBoardWindow({ number, vaultKey: key, session, action }) {
+    let notice = null;
+    let error = null;
+    try {
+      if (recovery.current.key !== key || watching.current.session !== session) {
+        throw new Error('The active vault has changed.');
+      }
+      const entry = cardsById.get(action.type === 'open' ? action.id : action.destination);
+      if (!entry) throw new Error('That card is no longer available.');
+      if (action.type === 'open') {
+        if (!(await openResearchCard(entry, false))) {
+          throw new Error('The editor could not open the card. Check the current draft in the main window.');
+        }
+      } else {
+        notice = await sendBoardResearch(action.board, action.id, action.group, entry, action.section);
+      }
+    } catch (problem) { error = String(problem); }
+    await invoke('board_window_answer', { number, notice, error }).catch(problem => setStatus(String(problem)));
   }
 
   async function sendBoardResearch(board, id, group, destination, selected) {
@@ -2406,7 +2452,7 @@ function Notebauer() {
       path, title, color: Object.hasOwn(folderLabels, path) ? folderLabels[path] : null, folder: true,
     }),
     makeSection: manuscriptOpen ? makeSection : null,
-    openBoard: path => window.dispatchEvent(new CustomEvent('notebauer-open-folder-board', { detail: path })),
+    openBoard: path => void openBoards({ type: 'folder', value: path }),
     printFolder: printSupported ? path => printBatch(sortCards(printable.filter(entry => inFolder(entry.id, path)), librarySort)) : null,
     countIn: path => printable.filter(entry => inFolder(entry.id, path)).length,
     newCardIn: path => { chooseFolder(path); newCard(false, path); },
@@ -2759,7 +2805,6 @@ function Notebauer() {
         ] : []),
       ]}
       onPrint={printSupported ? showPrintDialog : null} printDisabled={!vault || busy} />}
-    <span className="chrome-boards-host" ref={boardsHost}>
       <Boards key={vault?.session ?? 0} vaultKey={vault && recovery.current.key}
         cards={vault?.cards ?? []} boardChanges={boardChanges} busy={busy}
         manuscripts={manuscripts} onSendResearch={sendBoardResearch}
@@ -2768,7 +2813,6 @@ function Notebauer() {
           ...previous, cards: [...previous.cards.filter(card => card.id !== entry.id), entry],
         }))}
         openCard={entry => openResearchCard(entry, false, null)} color={color} fontSize={fontSize} portrait={portrait} layout={cardLayout} />
-    </span>
     <main data-colour-mark={interfaceSettings.colourMark} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
       <aside id="card-library" className="library chrome-library" aria-label="Card library" hidden={readerExpanded || !libraryVisible || focusWriting}>
         <IconRail items={railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault) })}
@@ -2781,7 +2825,7 @@ function Notebauer() {
             else if (key === 'search') chrome.current.search();
             else if (key === 'boards') {
               trigger.focus({ preventScroll: true });
-              boardsHost.current?.querySelector('button')?.click();
+              void openBoards();
             }
             else if (key === 'index' || key === 'bibliography') void openReference(key);
             else chooseSmart(key);
@@ -2873,6 +2917,7 @@ function Notebauer() {
         {manuscriptOpen && <ChromeMenu label="Manuscripts" icon="exposition" items={[
           { label: 'New Manuscript', disabled: busy, run: () => newCard(true) },
           { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
+          { label: "Show the Manuscript's Board", disabled: busy || !vault, run: () => void openBoards() },
           { label: 'Update Zotero Bibliography…', disabled: busy, run: updateZoteroBibliography },
           ...manuscripts.map(entry => ({ label: entry.id.slice(expositionFolder.length + 1).replace(/\.md$/i, '').replaceAll('/', ' › '),
             checked: entry.id === card?.id, disabled: busy, run: () => openCard(entry) })),
@@ -3235,5 +3280,6 @@ if (windowLabel !== 'main') {
   applySavedAppearance();
 }
 createRoot(document.getElementById('root')).render(
-  windowLabel.startsWith('reader-') ? <ReaderWindow /> : windowLabel.startsWith('editor-') ? <EditorWindow /> : <Notebauer />,
+  windowLabel === 'boards' ? <BoardWindow /> : windowLabel.startsWith('reader-') ? <ReaderWindow />
+    : windowLabel.startsWith('editor-') ? <EditorWindow /> : <Notebauer />,
 );
