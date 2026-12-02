@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardDrop, folderDrop, relocateWithDrafts, reorderedIds, trashPrompt } from './library-file-ops.js';
+import { cardDrop, folderDrop, manuscriptParentShortcut, relocateWithDrafts, reorderedIds, trashPrompt } from './library-file-ops.js';
+
+test('the Exposition parent shortcut is scoped to nested folders and the primary modifier', () => {
+  const root = 'Workspaces/Exposition';
+  const folder = root + '/Draft/Act One';
+  const commandUp = { key: 'ArrowUp', metaKey: true };
+  const controlUp = { key: 'ArrowUp', ctrlKey: true };
+  assert.equal(manuscriptParentShortcut(commandUp, folder, root, true), root + '/Draft');
+  assert.equal(manuscriptParentShortcut(controlUp, root + '/Draft', root, false), root);
+  assert.equal(manuscriptParentShortcut(commandUp, root, root, true), null);
+  assert.equal(manuscriptParentShortcut(commandUp, null, root, true), null);
+  assert.equal(manuscriptParentShortcut(commandUp, 'Workspaces/Exposition Copy/Draft', root, true), null);
+  assert.equal(manuscriptParentShortcut(controlUp, folder, root, true), null);
+  assert.equal(manuscriptParentShortcut(commandUp, folder, root, false), null);
+  for (const option of ['altKey', 'shiftKey', 'ctrlKey', 'repeat', 'defaultPrevented']) {
+    assert.equal(manuscriptParentShortcut({ ...commandUp, [option]: true }, folder, root, true), null, option);
+  }
+});
 
 test('dropping cards on a card reorders within a folder and moves from another, as in Swift', () => {
   const list = ['Z/a.md', 'Z/b.md', 'Z/c.md', 'Z/d.md'];

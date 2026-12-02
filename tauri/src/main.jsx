@@ -39,7 +39,7 @@ import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, pileCards, placeCards, planSectionMove, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { accentColor, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, stepZoom, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
-import { DRAG_TYPE, parentOf, readCardDrag, relocateWithDrafts } from './library-file-ops.js';
+import { DRAG_TYPE, manuscriptParentShortcut, parentOf, readCardDrag, relocateWithDrafts } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, replaceDraftBody } from './card-addons.js';
 
@@ -1789,6 +1789,14 @@ function Notebauer() {
     setMedia(false);
     setWriting(false);
   }, []);
+  function browseParentManuscriptFolder(event) {
+    if (busy || event.target.closest?.('dialog, [role="menu"], input, textarea, [contenteditable="true"]')) return;
+    const parent = manuscriptParentShortcut(event, shownManuscriptFolder, expositionFolder, /Mac/i.test(navigator.platform));
+    if (!parent) return;
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+    chooseFolder(parent);
+  }
   const chooseSmart = useCallback(key => {
     chooseFolder(null);
     setSmartList(key);
@@ -2770,7 +2778,8 @@ function Notebauer() {
           choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
-          <div className="library-results">
+          <div className="library-results" tabIndex={shownManuscriptFolder ? -1 : undefined}
+            onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : undefined}>
             {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
               choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
               convertCards={libraryActions.convertCards} convertFolder={libraryActions.convertFolder}

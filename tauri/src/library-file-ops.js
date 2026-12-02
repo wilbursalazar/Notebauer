@@ -6,6 +6,13 @@ import { cardLink } from './card-links.js';
 
 export const DRAG_TYPE = 'application/x-notebauer-library';
 
+export function manuscriptParentShortcut(event, folder, root, mac) {
+  const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (!folder?.startsWith(root + '/') || event.key !== 'ArrowUp' || !modifier || event.shiftKey ||
+      event.altKey || event.repeat || event.defaultPrevented) return null;
+  return parentOf(folder);
+}
+
 export function writeCardDrag(transfer, ids, cards, section) {
   transfer.effectAllowed = 'copyMove';
   transfer.setData(DRAG_TYPE, JSON.stringify({ cards: ids, section }));

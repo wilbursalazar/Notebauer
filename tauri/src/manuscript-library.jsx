@@ -83,7 +83,10 @@ export function ManuscriptFolderRows({ folder, root, subfolders, choose, move, m
   }
   return <>
     {relative.length > 0 && <nav className="manuscript-crumbs" aria-label="Manuscript path">
-      <button type="button" aria-label="Parent manuscript folder" onClick={() => choose(parentOf(folder))}>‹</button>
+      <button type="button" aria-label="Parent manuscript folder"
+        title={/Mac/i.test(navigator.platform) ? 'Parent manuscript folder (⌘↑)' : 'Parent manuscript folder (Ctrl+↑)'}
+        aria-keyshortcuts={/Mac/i.test(navigator.platform) ? 'Meta+ArrowUp' : 'Control+ArrowUp'}
+        onClick={() => choose(parentOf(folder))}>‹</button>
       {crumbs.map((path, i) => <React.Fragment key={path}>
         {i > 0 && <span aria-hidden="true">›</span>}
         <button type="button" aria-current={path === folder ? 'location' : undefined}
