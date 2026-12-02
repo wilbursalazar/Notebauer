@@ -38,7 +38,7 @@ import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, L
 import { ManuscriptEditorRow, ManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, pileCards, placeCards, planSectionMove, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, pileCards, placeCards, planSectionMove, researchBoardFromGroups, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { accentColor, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, stepZoom, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
 import { manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
@@ -1989,10 +1989,37 @@ function Notebauer() {
         setManuscriptStacks(stacks);
         destination = { type: 'board', value: stacks.boardId };
       }
-      if (!(await invoke('board_window_open', { vaultKey, session: vaultSession, target: destination }))) {
-        window.dispatchEvent(new CustomEvent('notebauer-open-board', { detail: destination }));
-      }
+      await presentBoardWindow(vaultKey, destination);
       return true;
+    });
+  }
+
+  async function presentBoardWindow(vaultKey, target) {
+    if (!(await invoke('board_window_open', { vaultKey, session: vaultSession, target }))) {
+      window.dispatchEvent(new CustomEvent('notebauer-open-board', { detail: target }));
+    }
+  }
+
+  function makeResearchBoard(groups) {
+    const manuscript = activeCard.current;
+    if (!vault || !manuscript?.manuscript) return;
+    return perform(async () => {
+      const title = manuscript.id?.split('/').at(-1).replace(/\.md$/i, '') ?? manuscript.title;
+      const board = researchBoardFromGroups(title, groups);
+      if (!board.pins.length) return;
+      const vaultKey = recovery.current.key;
+      for (let attempt = 0; ; attempt++) {
+        const snapshot = await invoke('read_boards', { vaultKey });
+        try {
+          await invoke('write_boards', { vaultKey, boards: [...snapshot.boards, board], revision: snapshot.revision });
+          break;
+        } catch (error) {
+          if (attempt || !String(error).includes('Boards changed on disk')) throw error;
+        }
+      }
+      window.dispatchEvent(new Event('notebauer-boards-changed'));
+      setStatus(`Made “${board.name}” with ${board.pins.length} ${board.pins.length === 1 ? 'card' : 'cards'}.`);
+      await presentBoardWindow(vaultKey, { type: 'board', value: board.id });
     });
   }
 
@@ -3034,6 +3061,7 @@ function Notebauer() {
         preferredCardMode={highlightCard} changePreferredCardMode={value => changeSetting('highlightCard', value)}
         parentCard={card?.number} showReaderCard={showReaderCard} /> : researchVisible ?
         <ManuscriptResearch key={card?.id ?? card?.draftKey} sections={outline} active={currentSection?.key} allCards={allCards} showColors
+          busy={busy} printCards={printSupported ? printBatch : null} makeBoard={canEditStacks ? makeResearchBoard : null}
           moveSection={!busy ? moveManuscriptSection : null}
           onPointerEnter={focusWriting ? () => peekResearch(true) : undefined} onPointerLeave={focusWriting ? () => peekResearch(false) : undefined}
           cardsFor={cardsInStack}

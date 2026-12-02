@@ -121,18 +121,33 @@ export function attachCards(boards, boardId, pileId, cards) {
   const list = structuredClone(boards);
   const board = list.find(item => item.id === boardId);
   const pile = board?.piles?.find(item => item.id === pileId);
-  if (!pile) return { boards: list, added: 0 };
+  return { boards: list, added: pile ? attachCardsToPile(board, pile, cards) : 0 };
+}
+
+function attachCardsToPile(board, pile, cards) {
   let added = 0;
   let layer = [...board.pins, ...board.piles].reduce((top, entry) => Math.max(top, entry.layer ?? 0), 0);
   for (const card of cards) {
     const path = cardPath(card.id);
-    if (board.pins.some(pin => pinMatches(pin, pileId, card))) continue;
-    const pin = { id: uuid(), path, position: [...(pile.position ?? [0, 0])], pileID: pileId, layer: ++layer };
+    if (board.pins.some(pin => pinMatches(pin, pile.id, card))) continue;
+    const pin = { id: uuid(), path, position: [...(pile.position ?? [0, 0])], pileID: pile.id, layer: ++layer };
     if (card.uid) pin.uid = card.uid;
     board.pins.push(pin);
     added++;
   }
-  return { boards: list, added };
+  return added;
+}
+
+export function researchBoardFromGroups(title, groups) {
+  const board = { id: uuid(), name: `${title} · Research`, pins: [], piles: [], freeform: true, snap: false, groups: [], links: [] };
+  for (const group of groups) {
+    if (!group.cards.length) continue;
+    const index = board.piles.length;
+    const pile = { id: uuid(), title: group.title, position: [20 + index % 3 * 400, 20 + Math.floor(index / 3) * 520], layer: 0 };
+    board.piles.push(pile);
+    attachCardsToPile(board, pile, group.cards);
+  }
+  return board;
 }
 
 /** A card leaves a pile (its pin goes; the card file is untouched). */

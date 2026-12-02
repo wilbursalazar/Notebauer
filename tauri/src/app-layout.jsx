@@ -253,7 +253,8 @@ export const SECTION_TYPE = 'application/x-notebauer-section';
  * end zone to put them last (Swift's place).
  */
 export function SectionStack({ section, cards, allCards, folders, groups, showColors, current, collapsed, toggle,
-  jump, open, insert, cite, remove, unlink, add, addGroup, unlinkGroup, makeSection, context, moveSection, place = null }) {
+  jump, open, insert, cite, remove, unlink, add, addGroup, unlinkGroup, makeSection, context, moveSection, place = null,
+  chooseCard, isChosen, printSelection }) {
   const [target, setTarget] = useState(null);
   const over = (event, key) => {
     const effect = place && researchDragEffect(event.dataTransfer, event.altKey);
@@ -317,9 +318,17 @@ export function SectionStack({ section, cards, allCards, folders, groups, showCo
     {!collapsed && (cards.length ? <ul>
       {cards.map(card => <li key={card.id} className={target === card.id ? 'drop-before' : undefined}
         onDragOver={event => over(event, card.id)} onDrop={event => drop(event, card.id)}>
-        <button type="button" className="chrome-stack-card" title={card.id} draggable="true" onClick={() => open(card)}
+        <button type="button" className="chrome-stack-card" title={card.id} draggable="true" aria-pressed={isChosen(card)}
+          aria-description="Double-click or press Enter to open beside the manuscript"
+          onClick={event => chooseCard(event, card)} onDoubleClick={() => open(card)}
+          onKeyDown={event => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            open(card);
+          }}
           onContextMenu={context ? event => context(event, [
             ['Open Beside', () => open(card)], ['Insert Passage', () => insert(card)], ['Cite Card', () => cite(card)],
+            ...(printSelection ? [printSelection(card)] : []),
             ...(makeSection ? [
               ['Make Chapter from Card', () => makeSection(card, 1)],
               ['Make Section from Card', () => makeSection(card, 2)],

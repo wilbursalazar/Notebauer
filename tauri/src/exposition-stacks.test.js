@@ -1,9 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveSection, pileCards, planSectionMove, researchSources, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveSection, pileCards, planSectionMove,
+  researchBoardFromGroups, researchSources, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { manuscriptOutline } from './app-layout.js';
 
 const ids = (() => { let n = 0; return () => `ID${++n}`; })();
+
+test('a new research board preserves group membership and order without tying its piles to the manuscript', () => {
+  const passage = { id: 'Research/Source.md', uid: 'SOURCE' };
+  const claim = { id: 'Quick/Claim.md' };
+  const board = researchBoardFromGroups('A manuscript', [
+    { title: 'Evidence', cards: [passage, claim, passage] }, { title: 'Empty', cards: [] },
+    { title: 'Findings', cards: [passage] }, { title: 'Caveats', cards: [claim] }, { title: 'Appendix', cards: [passage] },
+  ]);
+  assert.equal(board.name, 'A manuscript · Research');
+  assert.equal(board.manuscript, undefined);
+  assert.deepEqual(board.piles.map(pile => [pile.title, pile.position]), [
+    ['Evidence', [20, 20]], ['Findings', [420, 20]], ['Caveats', [820, 20]], ['Appendix', [20, 540]],
+  ]);
+  assert.deepEqual(board.piles.map(pile => pileCards([board], board.id, pile.id, [passage, claim])), [
+    [passage, claim], [passage], [claim], [passage],
+  ]);
+});
 
 test('the research picker preserves nested folder order and deduplicates boards by card identity', () => {
   const first = { id: 'Research/Book/Passage.md', title: 'Passage', uid: 'A', order: 1 };
