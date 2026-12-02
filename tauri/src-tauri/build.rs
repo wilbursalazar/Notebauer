@@ -7,6 +7,7 @@ fn main() {
         println!("cargo:rerun-if-changed=src/gray_pdf_macos.m");
         println!("cargo:rerun-if-changed=src/trash_macos.m");
         println!("cargo:rerun-if-changed=src/titlebar_macos.m");
+        println!("cargo:rerun-if-changed=src/manuscript_scroll_macos.m");
         println!("cargo:rerun-if-changed=src/capture_macos.m");
         cc::Build::new()
             .file("src/print_macos.m")
@@ -14,6 +15,7 @@ fn main() {
             .file("src/gray_pdf_macos.m")
             .file("src/trash_macos.m")
             .file("src/titlebar_macos.m")
+            .file("src/manuscript_scroll_macos.m")
             .file("src/capture_macos.m")
             .flag("-fobjc-arc")
             .compile("notebauer_print_macos");

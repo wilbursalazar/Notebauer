@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { Glyph } from './icons.jsx';
 import { DRAG_TYPE, folderDrop, parentOf, readCardDrag, reorderedIds } from './library-file-ops.js';
 import { isExposition, manuscriptName } from './card-library.js';
@@ -31,6 +32,41 @@ export function useManuscriptOrder(vaultKey, folder, revision, onError) {
     return () => { active = false; };
   }, [vaultKey, folder, revision, onError]);
   return snapshot?.vaultKey === vaultKey && snapshot?.folder === folder ? snapshot : null;
+}
+
+export function useManuscriptSwipe(results, active, zoom, openParent) {
+  const action = useRef(openParent);
+  const regionUpdate = useRef(Promise.resolve());
+  useLayoutEffect(() => { action.current = openParent; }, [openParent]);
+  useLayoutEffect(() => {
+    if (!active || !/Mac/i.test(navigator.platform) || !results.current) return;
+    const node = results.current;
+    let disposed = false;
+    let stop;
+    function update(region) {
+      regionUpdate.current = regionUpdate.current
+        .then(() => invoke('set_manuscript_scroll_region', { region }))
+        .catch(console.error);
+    }
+    function measure() {
+      const { left, top, width, height } = node.getBoundingClientRect();
+      update(width > 0 && height > 0 ? [left, top, width, height].map(value => value * zoom) : null);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    window.addEventListener('resize', measure);
+    measure();
+    listen('notebauer-manuscript-parent-swipe', () => { if (!disposed) action.current(); })
+      .then(remove => { if (disposed) remove(); else stop = remove; })
+      .catch(console.error);
+    return () => {
+      disposed = true;
+      stop?.();
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+      update(null);
+    };
+  }, [results, active, zoom]);
 }
 
 export function ManuscriptFolderRows({ folder, root, subfolders, details, choose, move, moveFolder, convertCards, convertFolder, reorder, menu, busy }) {

@@ -6,6 +6,7 @@ use tauri::{Manager, State};
 mod boards;
 mod editor_windows;
 mod library;
+mod manuscript_scroll;
 mod external_links;
 mod paper;
 mod reader;
@@ -1267,6 +1268,7 @@ pub fn run() {
             zotero::zotero_bibliography,
             open_markdown_file,
             titlebar::set_title_drag_regions,
+            manuscript_scroll::set_manuscript_scroll_region,
             choose_vault,
             reopen_vault,
             refresh_vault,

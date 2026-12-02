@@ -22,7 +22,7 @@ import WritingPanes from './writing-panes.jsx';
 import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
-import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder } from './manuscript-library.jsx';
+import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
 import CaptureDialog from './capture.jsx';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder, linkFolder, syncLinkedFolders, unlinkFolder } from './board-folders.js';
@@ -60,6 +60,7 @@ function readFolderLabels(key) {
 
 function Notebauer() {
   const editorParent = useRef(null);
+  const manuscriptResults = useRef(null);
   const searchField = useRef(null);
   const focusSearchOnMount = useRef(false);
   const newCardDialog = useRef(null);
@@ -1792,13 +1793,22 @@ function Notebauer() {
     setMedia(false);
     setWriting(false);
   }, []);
+  const manuscriptParent = shownManuscriptFolder && shownManuscriptFolder !== expositionFolder
+    ? parentOf(shownManuscriptFolder) : null;
+  const openParentManuscriptFolder = useCallback(() => {
+    if (!manuscriptParent || busy || document.querySelector('dialog[open]')) return false;
+    manuscriptResults.current?.focus({ preventScroll: true });
+    chooseFolder(manuscriptParent);
+    return true;
+  }, [busy, manuscriptParent, chooseFolder]);
+  useManuscriptSwipe(manuscriptResults,
+    Boolean(manuscriptParent && libraryVisible && cardListVisible && !focusWriting && !readerExpanded && !busy),
+    interfaceSettings.zoom, openParentManuscriptFolder);
+
   function browseParentManuscriptFolder(event) {
-    if (busy || event.target.closest?.('dialog, [role="menu"], input, textarea, [contenteditable="true"]')) return;
-    const parent = manuscriptParentShortcut(event, shownManuscriptFolder, expositionFolder, /Mac/i.test(navigator.platform));
-    if (!parent) return;
-    event.preventDefault();
-    event.currentTarget.focus({ preventScroll: true });
-    chooseFolder(parent);
+    if (event.target.closest?.('dialog, [role="menu"], input, textarea, [contenteditable="true"]')) return;
+    if (manuscriptParentShortcut(event, shownManuscriptFolder, expositionFolder, /Mac/i.test(navigator.platform)) &&
+        openParentManuscriptFolder()) event.preventDefault();
   }
   const chooseSmart = useCallback(key => {
     chooseFolder(null);
@@ -2808,7 +2818,7 @@ function Notebauer() {
           choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
-          <div className="library-results" tabIndex={shownManuscriptFolder ? -1 : undefined}
+          <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : undefined}>
             {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
               details={manuscriptFolderMeta} choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
