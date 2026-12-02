@@ -2,6 +2,8 @@
 
 This branch contains Universal alongside the native Swift app. Universal uses the `tauri` and `electron` directories. The native Mac source is in `Sources` and its stable download is [Notebauer for Mac](https://github.com/wilbursalazar/Notebauer/releases/latest/download/Notebauer-Mac.zip).
 
+Apple silicon preview builds appear as **Notebauer Universal preview** prereleases in [GitHub Releases](https://github.com/wilbursalazar/Notebauer/releases). Download `Notebauer-Universal-macOS-arm64.zip` and move the extracted app to Applications. Preview builds are ad-hoc signed. Windows and Linux currently require a source checkout.
+
 On another device, sign in to GitHub with access to this private repository and clone the branch.
 
 ```sh
