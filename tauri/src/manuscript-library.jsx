@@ -33,7 +33,7 @@ export function useManuscriptOrder(vaultKey, folder, revision, onError) {
   return snapshot?.vaultKey === vaultKey && snapshot?.folder === folder ? snapshot : null;
 }
 
-export function ManuscriptFolderRows({ folder, root, subfolders, choose, move, moveFolder, convertCards, convertFolder, reorder, menu, busy }) {
+export function ManuscriptFolderRows({ folder, root, subfolders, details, choose, move, moveFolder, convertCards, convertFolder, reorder, menu, busy }) {
   const relative = folder === root ? [] : folder.slice(root.length + 1).split('/');
   const crumbs = [root, ...relative.map((_, i) => `${root}/${relative.slice(0, i + 1).join('/')}`)];
   function siblingInsertion(event, path, source) {
@@ -101,7 +101,11 @@ export function ManuscriptFolderRows({ folder, root, subfolders, choose, move, m
             event.dataTransfer.effectAllowed = 'move';
             event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ folder: path }));
           }} onDragEnd={() => { dragged.current = null; }}
-          {...dropProps(path)}><Glyph name="folder" size={16} /><span>{entryName(path)}</span></button>
+          {...dropProps(path)}>
+          <span className="manuscript-folder-title">{entryName(path)}</span>
+          <span className="manuscript-folder-meta"><Glyph name="folder" size={11} /><span>{details.get(path)}</span></span>
+          <Glyph name="disclosure" size={12} className="manuscript-folder-chevron" />
+        </button>
       </li>)}
     </ul>}
   </>;

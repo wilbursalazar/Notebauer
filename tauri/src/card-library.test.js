@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ancestors, cardKind, folderGroups, nextIndex, relativeDate, rowMeta, sortCards, validSort, visibleFolders } from './card-library.js';
+import { ancestors, cardKind, folderGroups, manuscriptFolderDetails, nextIndex, relativeDate, rowMeta, sortCards, validSort, visibleFolders } from './card-library.js';
 
 const cards = [
   { id: 'Zettel/21-10 Ten.md', title: 'Ten', number: '21/10', modified_at: 300 },
@@ -10,6 +10,19 @@ const cards = [
   { id: 'Zettel/21-1a.md', title: 'Älter', number: '21/1a', modified_at: 300 },
 ];
 const ids = list => list.map(card => card.id);
+
+test('manuscript folders show Swift-style counts for direct children only', () => {
+  const root = 'Workspaces/Exposition';
+  const [book, spare, empty] = ['Book', 'Spare', 'Empty'].map(name => `${root}/${name}`);
+  const chapters = ['Book/Chapter.md', 'Book/Part/Deeper.md', 'Spare/Part/Another.md'].map(path => ({ id: `${root}/${path}` }));
+  assert.deepEqual([...manuscriptFolderDetails([book, spare, empty], [
+    book, spare, empty, `${book}/Part`, `${book}/Part/More`, `${spare}/Part`, `${spare}/Second`,
+  ], chapters)], [
+    [book, '1 manuscript · 1 folder'],
+    [spare, '2 folders'],
+    [empty, '0 manuscripts'],
+  ]);
+});
 
 test('sorts by date modified, newest first, with undated cards last', () => {
   assert.deepEqual(ids(sortCards(cards, 'modified')),

@@ -30,7 +30,7 @@ import { insertCitation, manuscriptInsertion, researchSectionInsertion } from '.
 import { bibliographyEdit, formatZoteroCitation, researchCitations } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
 import { CardList, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
-import { cardKind, isExposition, smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
+import { cardKind, isExposition, manuscriptFolderDetails, smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
@@ -1768,7 +1768,7 @@ function Notebauer() {
   const manuscriptTabs = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
   const cardsById = useMemo(() => new Map(vault?.cards.map(entry => [entry.id, entry])), [vault?.cards]);
   const allCards = vault?.cards ?? [];
-  const manuscripts = allCards.filter(entry => entry.manuscript);
+  const manuscripts = useMemo(() => (vault?.cards ?? []).filter(entry => entry.manuscript), [vault?.cards]);
   const researchCards = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript), [vault?.cards]);
   const editorTabs = openTabs
     .filter(tab => tab.external || card?.id === tab.id || cardsById.has(tab.id))
@@ -1880,6 +1880,9 @@ function Notebauer() {
   const manuscriptSubfolders = useMemo(() => shownManuscriptFolder
     ? arrangeManuscripts(folders.filter(path => parentOf(path) === shownManuscriptFolder), shownOrder?.order) : [],
   [shownManuscriptFolder, folders, shownOrder]);
+  const manuscriptFolderMeta = useMemo(() => manuscriptSubfolders.length
+    ? manuscriptFolderDetails(manuscriptSubfolders, folders, manuscripts) : new Map(),
+  [manuscriptSubfolders, folders, manuscripts]);
   const folderLabels = useMemo(() => folderLabelState.key === vaultKey ? folderLabelState.labels : readFolderLabels(vaultKey),
     [folderLabelState, vaultKey]);
   const shownSmart = vault && !media && !writing && !searchQuery ? smartList : null;
@@ -2794,7 +2797,7 @@ function Notebauer() {
           <div className="library-results" tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : undefined}>
             {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
-              choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
+              details={manuscriptFolderMeta} choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
               convertCards={libraryActions.convertCards} convertFolder={libraryActions.convertFolder}
               reorder={shownOrder ? paths => saveExpositionOrder(paths, listed.map(entry => entry.id)) : null}
               menu={(event, path) => showWorkspaceMenu(event, [

@@ -375,11 +375,19 @@
 .manuscript-crumbs button { min-width: 0; min-height: 22px; padding: 1px 4px; border-color: transparent; background: transparent;
   color: inherit; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .manuscript-crumbs button[aria-current] { color: var(--ink); font-weight: 600; }
-.manuscript-folder-rows { margin: 0; padding: 4px 6px 0; list-style: none; }
-.manuscript-folder-rows button { display: flex; width: 100%; align-items: center; gap: 7px; min-height: 29px; padding: 2px 8px;
-  border-color: transparent; background: transparent; font-size: 13px; text-align: start; }
-.manuscript-folder-rows button svg { flex: none; color: light-dark(#0071db, #1594ff); }
-.manuscript-folder-rows button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manuscript-folder-rows { margin: 0; padding: 0 8px; list-style: none; }
+.manuscript-folder-rows li { position: relative; }
+.manuscript-folder-rows li::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 1px;
+  transform: scaleY(.5); transform-origin: bottom; background: var(--library-hairline); pointer-events: none; }
+.manuscript-folder-rows button { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) 12px;
+  grid-template-rows: auto auto; align-items: center; align-content: center; column-gap: 5px; row-gap: 3px;
+  min-height: 52px; padding: 7px 8px 7px 10px; border: 0; border-radius: 8px; background: transparent; text-align: start; }
+.manuscript-folder-title { grid-column: 1; grid-row: 1; font-size: 14px; font-weight: 600; }
+.manuscript-folder-meta { grid-column: 1; grid-row: 2; display: flex; gap: 4px; align-items: center; min-width: 0;
+  color: var(--muted); font-size: 11px; }
+.manuscript-folder-meta svg { flex: none; color: var(--accent); }
+.manuscript-folder-title, .manuscript-folder-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.manuscript-folder-chevron { grid-column: 2; grid-row: 1 / span 2; color: var(--muted); }
 .manuscript-crumbs button:is(:hover, :focus-visible, .library-drop-target),
 .manuscript-folder-rows button:is(:hover, :focus-visible, .library-drop-target) { background: var(--library-hover); }
 .manuscript-folder-rows button[data-manuscript-insert] { position: relative; }

@@ -81,6 +81,24 @@ export function rowMeta(entry, now = new Date(), locale = undefined) {
   return date ? `${id} · ${date}` : id;
 }
 
+/** Mirrors the direct-child counts in Swift's manuscript folder rows. */
+export function manuscriptFolderDetails(paths, folders, manuscripts) {
+  const totals = new Map(paths.map(path => [path, { manuscripts: 0, folders: 0 }]));
+  function count(path, kind) {
+    const separator = path.lastIndexOf('/');
+    if (separator < 0) return;
+    const parent = totals.get(path.slice(0, separator));
+    if (parent) parent[kind]++;
+  }
+  for (const folder of folders) count(folder, 'folders');
+  for (const { id } of manuscripts) count(id, 'manuscripts');
+  const label = (value, name) => `${value} ${name}${value === 1 ? '' : 's'}`;
+  return new Map([...totals].map(([path, { manuscripts, folders }]) => [path, [
+    manuscripts || !folders ? label(manuscripts, 'manuscript') : null,
+    folders ? label(folders, 'folder') : null,
+  ].filter(Boolean).join(' · ')]));
+}
+
 const TYPES = { research: 'research', zettel: 'zettel', quick: 'quick', bibliography: 'bibliography' };
 /** The card type from its top-level folder (Swift's cardType), or 'manuscript'. */
 export function cardKind(entry) {
