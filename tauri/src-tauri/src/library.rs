@@ -79,6 +79,8 @@ fn reveal(target: &Path) -> std::io::Result<()> {
 pub enum RelocationRequest {
     MoveCard { id: String, folder: String },
     MoveCards { ids: Vec<String>, folder: String },
+    #[serde(rename_all = "camelCase")]
+    PlaceManuscript { id: String, folder: String, names: Vec<String>, expected_order: Option<String> },
     RenameCard { id: String, title: String },
     #[serde(rename_all = "camelCase")]
     ChangeCardType { id: String, card_type: String, parent: Option<String>, timestamp: Option<String>, confirmed_destination: Option<String> },
@@ -93,6 +95,8 @@ impl TryFrom<RelocationRequest> for Relocation {
         Ok(match request {
             RelocationRequest::MoveCard { id, folder } => Relocation::MoveCard { id, folder },
             RelocationRequest::MoveCards { ids, folder } => Relocation::MoveCards { ids, folder },
+            RelocationRequest::PlaceManuscript { id, folder, names, expected_order } =>
+                Relocation::PlaceManuscript { id, folder, names, expected_order },
             RelocationRequest::RenameCard { id, title } => Relocation::RenameCard { id, title },
             RelocationRequest::ChangeCardType { id, card_type, parent, timestamp, confirmed_destination } => Relocation::ChangeCardType {
                 id, kind: DraftKind::try_from(card_type.as_str())?, parent, timestamp, confirmed_destination,
@@ -399,6 +403,44 @@ mod tests {
         fs::write(&file, &original).unwrap();
         assert!(boards_following(&file, &original, &moved, None).unwrap());
         assert!(String::from_utf8(fs::read(&file).unwrap()).unwrap().contains("Quick/New"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn placed_chapter_keeps_board_stack_and_pin_identity() {
+        let dir = std::env::temp_dir().join(format!("notebauer-place-chapter-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let source = "Workspaces/Exposition/Source/Chapter.md";
+        let folder = "Workspaces/Exposition/Book";
+        let destination = "Workspaces/Exposition/Book/Chapter.md";
+        let text = "# Heading\n\nA citation.[^1]\n\n[^1]: A source.\n";
+        fs::create_dir_all(dir.join(source).parent().unwrap()).unwrap();
+        fs::create_dir_all(dir.join(folder)).unwrap();
+        fs::write(dir.join(source), text).unwrap();
+        fs::write(dir.join(folder).join("Ending.md"), "# Ending\n").unwrap();
+        fs::write(dir.join(folder).join(".kaster-order"), "Ending.md\n").unwrap();
+        let mut board = json!({
+            "id": "board", "manuscript": source,
+            "piles": [{"id": "stack", "sectionAnchor": "saved-anchor"}],
+            "pins": [{"id": "pin", "pileID": "stack", "path": "Research/Source"}]
+        });
+        let file = dir.join(".kaster-boards.json");
+        let original = serde_json::to_vec(&[&board]).unwrap();
+        fs::write(&file, &original).unwrap();
+        let request: RelocationRequest = serde_json::from_value(json!({
+            "kind": "placeManuscript", "id": source, "folder": folder,
+            "names": ["Chapter.md", "Ending.md"], "expectedOrder": "Ending.md\n"
+        })).unwrap();
+        let vault = notebauer_vault::Vault::open(&dir).unwrap();
+        vault.relocate_with(&request.try_into().unwrap(), &HashMap::new(), false, None, |moves, folder| {
+            boards_following(&file, &original, moves, folder).map(|_| ())
+        }).unwrap();
+
+        let reopened = notebauer_vault::Vault::open(&dir).unwrap();
+        assert_eq!(reopened.read(destination).unwrap(), text);
+        assert_eq!(reopened.manuscript_order(folder).unwrap().as_deref(), Some("Chapter.md\nEnding.md\n"));
+        board["manuscript"] = json!(destination);
+        assert_eq!(serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap(), json!([board]));
         fs::remove_dir_all(dir).unwrap();
     }
 }

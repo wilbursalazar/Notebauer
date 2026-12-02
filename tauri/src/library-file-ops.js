@@ -3,12 +3,15 @@
 // The app (main.jsx) supplies the editor side: saving drafts and following moved or removed cards.
 
 import { cardLink } from './card-links.js';
+import { isExposition } from './card-library.js';
 
 export const DRAG_TYPE = 'application/x-notebauer-library';
+export const MANUSCRIPT_DRAG_TYPE = 'application/x-notebauer-manuscript';
 
 export function writeCardDrag(transfer, ids, cards, section) {
   transfer.effectAllowed = 'copyMove';
   transfer.setData(DRAG_TYPE, JSON.stringify({ cards: ids, section }));
+  if (ids.length === 1 && isExposition(ids[0])) transfer.setData(MANUSCRIPT_DRAG_TYPE, '1');
   transfer.setData('text/plain', ids.map(id => cardLink(id, cards)).join(' '));
 }
 
@@ -34,6 +37,21 @@ export function reorderedIds(ids, dragged, target) {
   const at = rest.indexOf(target);
   rest.splice(at < 0 ? rest.length : at, 0, ...dragged.filter(id => ids.includes(id)));
   return rest;
+}
+
+/** Place a chapter from an open tab or from the current manuscript folder. */
+export function manuscriptDrop(ids, source, folder, target = null, after = false) {
+  if (!isExposition(source) || source === target) return null;
+  const moves = parentOf(source) !== folder;
+  const chapter = moves ? `${folder}/${source.split('/').at(-1)}` : source;
+  // Keep the anchor explicit. A duplicate name is reported by relocation, never treated as a reorder.
+  const before = target && after ? ids.slice(ids.indexOf(target) + 1).find(id => id !== chapter) : target;
+  const order = reorderedIds(moves ? [...ids, chapter] : ids, [chapter], before);
+  return { folder, moves, order };
+}
+
+export function convertsToManuscript(source, entry) {
+  return !isExposition(source) && entry?.manuscript === true;
 }
 
 /**

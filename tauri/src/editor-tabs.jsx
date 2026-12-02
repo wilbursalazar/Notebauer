@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { ChromeIcon } from './app-layout.jsx';
 import { displayCardTitle } from './app-layout.js';
 import { manuscriptName } from './card-library.js';
+import { writeCardDrag } from './library-file-ops.js';
 
 export const DETACHED_TAB_TYPE = 'application/x-notebauer-editor-tab';
 
@@ -76,6 +77,7 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
           const current = index === activeIndex;
           const width = current && protectActive ? 110 : inactive;
           const dragged = pull?.id === tab.id ? pull : null;
+          const manuscriptDrag = Boolean(tab.id && tab.manuscript && !tab.external);
           const tearable = onTearOff && tab.id && !tab.external;
           const title = tab.manuscript && tab.id ? manuscriptName(tab.id) : displayCardTitle(tab.title);
           return <div className="editor-tab" data-current={current || undefined} data-crowded={width < 96 || undefined} key={tab.id ?? 'draft'}
@@ -83,6 +85,11 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
             ref={current ? selected : null} style={{ width: quiet ? undefined : width, transform: dragged ? `translate(${dragged.x}px, ${dragged.y}px)` : undefined }}>
             <button type="button" className="editor-tab-title" role="tab" aria-selected={current}
               aria-controls={panel} title={tab.id ?? 'Unsaved draft'} disabled={busy}
+              draggable={manuscriptDrag && !busy}
+              onDragStart={manuscriptDrag ? event => {
+                if (gesture.current) event.preventDefault();
+                else writeCardDrag(event.dataTransfer, [tab.id], tabs);
+              } : undefined}
               tabIndex={index === Math.max(0, activeIndex) ? 0 : -1} onClick={event => {
                 if (suppressClick.current && event.detail > 0) { suppressClick.current = false; return; }
                 onSelect(tab);
@@ -90,6 +97,8 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
               onPointerDown={event => {
                 suppressClick.current = false;
                 if (!tearable || busy || event.button !== 0 || event.ctrlKey || event.pointerType === 'touch') return;
+                // A manuscript tab normally drags into the shelf. Option-drag still tears it off.
+                if (manuscriptDrag && !event.altKey) return;
                 event.currentTarget.setPointerCapture(event.pointerId);
                 gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
               }}

@@ -81,6 +81,8 @@
   border-color: transparent; background: var(--surface); color: var(--muted); opacity: 0; }
 #cards.library-cards .library-card-row:is(:hover, :focus-within) > .library-open-beside { opacity: 1; }
 #cards.library-cards .library-empty { padding: 20px; text-align: center; font-size: 11px; color: var(--muted); }
+#cards.library-cards .library-manuscript-end { min-height: 24px; }
+#cards.library-cards .library-manuscript-end[data-manuscript-insert] { box-shadow: inset 0 2px 0 var(--accent); }
 #cards.library-cards [aria-disabled] { cursor: progress; }
 
 /* ---- Choosing several cards (⌘- and Shift-click) ---- */

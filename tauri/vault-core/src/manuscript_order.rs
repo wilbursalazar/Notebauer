@@ -21,6 +21,10 @@ fn names(text: &str) -> impl Iterator<Item = &str> {
     text.split(['\n', '\r', '\u{0085}', '\u{000b}', '\u{000c}', '\u{2028}', '\u{2029}']).filter(|line| !line.is_empty())
 }
 
+fn stale() -> io::Error {
+    io::Error::other("The manuscript order changed on disk. Try the reorder again.")
+}
+
 impl Vault {
     pub fn manuscript_order(&self, folder: &str) -> io::Result<Option<String>> {
         if !is_manuscript_folder(folder) {
@@ -33,6 +37,22 @@ impl Vault {
         }
     }
 
+    pub(crate) fn check_manuscript_order(&self, folder: &str, expected: Option<&str>) -> io::Result<()> {
+        if self.manuscript_order(folder)?.as_deref() != expected {
+            return Err(stale());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn restore_manuscript_order(&self, folder: &str, original: Option<&str>, written: &str) -> io::Result<()> {
+        let path = self.folder_path(folder)?.join(FILE);
+        match original {
+            Some(text) => crate::relocate::replace_text(&path, written, text, "The manuscript order"),
+            None if read_order(&path)?.as_deref() == Some(written) => fs::remove_file(path),
+            None => Err(stale()),
+        }
+    }
+
     /// Swift's ManuscriptOrder writes one entry name per line in the containing folder.
     pub fn save_manuscript_order(&self, folder: &str, entries: &[String], expected: Option<&str>) -> io::Result<String> {
         if !is_manuscript_folder(folder) {
@@ -40,7 +60,6 @@ impl Vault {
         }
         let folder = self.folder_path(folder)?;
         let path = folder.join(FILE);
-        let stale = || io::Error::other("The manuscript order changed on disk. Try the reorder again.");
         let mut seen = HashSet::new();
         for name in entries {
             if !visible(name) || name.contains('/') || names(name).next() != Some(name.as_str()) || !seen.insert(name) {

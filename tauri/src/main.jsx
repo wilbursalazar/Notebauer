@@ -39,7 +39,7 @@ import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, pileCards, placeCards, planSectionMove, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { accentColor, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, stepZoom, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
-import { DRAG_TYPE, parentOf, readCardDrag, relocateWithDrafts } from './library-file-ops.js';
+import { convertsToManuscript, DRAG_TYPE, parentOf, readCardDrag, relocateWithDrafts } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, replaceDraftBody } from './card-addons.js';
 
@@ -1318,7 +1318,7 @@ function Notebauer() {
         const edited = result?.updated?.find(item => item.id === (destination ?? id));
         const entry = result?.cards?.find(item => item.id === (destination ?? id));
         const update = (destination || edited) && entry ? { card: entry, text: edited?.text ?? expected } : null;
-        const converted = Boolean(destination && entry?.manuscript);
+        const converted = Boolean(destination && convertsToManuscript(id, entry));
         const removed = result?.deletedId === id || converted;
         if (detachedEditors.current.get(id) === label && (destination || removed)) {
           detachedEditors.current.delete(id);
@@ -1348,7 +1348,7 @@ function Notebauer() {
     const details = new Map(cards.map(entry => [entry.id, entry]));
     const convertedEditors = new Map(moved.flatMap(({ from, to }) => {
       const entry = details.get(to);
-      return entry?.manuscript && (sideEditors.current.has(from) || detachedEditors.current.has(from)) ? [[from, entry]] : [];
+      return convertsToManuscript(from, entry) && (sideEditors.current.has(from) || detachedEditors.current.has(from)) ? [[from, entry]] : [];
     }));
     const retarget = id => moves.get(id) ?? id;
     const folderPath = path => movedFolder && path != null && (path === movedFolder.from || inFolder(path, movedFolder.from))
@@ -2388,6 +2388,18 @@ function Notebauer() {
     newCardIn: path => { chooseFolder(path); newCard(false, path); },
     organizeManuscript: (mode, id) => setManuscriptLibrary({ mode, id }),
     reorderManuscripts: shownOrder ? ids => saveExpositionOrder(manuscriptSubfolders, ids) : null,
+    placeManuscript: shownOrder ? (id, { folder, moves, order }) => {
+      if (folder !== shownOrder.folder) return false;
+      if (!moves) return saveExpositionOrder(manuscriptSubfolders, order);
+      const names = [...manuscriptSubfolders, ...order].map(entryName);
+      return perform(async () => {
+        try {
+          return await relocateFile({ kind: 'placeManuscript', id, folder, names, expectedOrder: shownOrder.order });
+        } finally {
+          setOrderRevision(revision => revision + 1);
+        }
+      });
+    } : null,
     addToIndex: entry => { setStatus(''); setIndexRequest({ entry }); },
     renameCard: (id, title) => perform(() => relocateFile({ kind: 'renameCard', id, title })),
     moveCards: (ids, folder) => perform(async () => Boolean(await relocateFile({ kind: 'moveCards', ids, folder }))),
@@ -2783,6 +2795,7 @@ function Notebauer() {
                 [REVEAL_LABEL, () => revealLibraryItem(path)],
               ])} />}
             <CardList entries={search.waiting ? [] : listed} allCards={allCards} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
+              manuscriptFolder={shownManuscriptFolder}
               showColors={!/^Research(?:\/|$)/i.test(shownFolder ?? '') || interfaceSettings.researchColors}
               showTheme={!manuscriptList}
               emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching cards.' : 'Type to search every card.')

@@ -1,6 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardDrop, folderDrop, relocateWithDrafts, reorderedIds, trashPrompt } from './library-file-ops.js';
+import { cardDrop, convertsToManuscript, folderDrop, manuscriptDrop, relocateWithDrafts, reorderedIds, trashPrompt } from './library-file-ops.js';
+
+test('a manuscript row places a chapter from another folder before, after or at the end', () => {
+  const folder = 'Workspaces/Exposition/Destination';
+  const [first, second, third] = ['Zeta.md', 'Alpha.md', 'Beta.md'].map(name => `${folder}/${name}`);
+  const incoming = 'Workspaces/Exposition/Source/Chapter 📘.md';
+  const moved = `${folder}/Chapter 📘.md`;
+  const shown = [first, second, third];
+  assert.deepEqual(manuscriptDrop(shown, incoming, folder, second), { folder, moves: true, order: [first, moved, second, third] });
+  assert.deepEqual(manuscriptDrop(shown, incoming, folder, second, true), { folder, moves: true, order: [first, second, moved, third] });
+  assert.deepEqual(manuscriptDrop(shown, incoming, folder, third, true), { folder, moves: true, order: [...shown, moved] });
+  assert.deepEqual(manuscriptDrop(shown, incoming, folder), { folder, moves: true, order: [...shown, moved] });
+  assert.deepEqual(manuscriptDrop([], incoming, folder), { folder, moves: true, order: [moved] });
+  assert.deepEqual(manuscriptDrop(shown, third, folder, first, true), { folder, moves: false, order: [first, third, second] });
+  assert.equal(manuscriptDrop(shown, second, folder, second), null);
+  assert.equal(manuscriptDrop(shown, 'Research/Note.md', folder, second), null);
+});
+
+test('moving an existing manuscript is distinct from converting a card for open editor updates', () => {
+  const manuscript = { id: 'Workspaces/Exposition/Book/Chapter.md', manuscript: true };
+  assert.equal(convertsToManuscript('Research/Chapter.md', manuscript), true);
+  assert.equal(convertsToManuscript('Workspaces/Exposition/Chapter.md', manuscript), false);
+  assert.equal(convertsToManuscript('Research/Chapter.md', { manuscript: false }), false);
+  assert.equal(convertsToManuscript('Research/Chapter.md', undefined), false);
+});
 
 test('dropping cards on a card reorders within a folder and moves from another, as in Swift', () => {
   const list = ['Z/a.md', 'Z/b.md', 'Z/c.md', 'Z/d.md'];

@@ -4,7 +4,7 @@ import { SORTS, cardKind, clampWidth, isExposition, manuscriptName, nextIndex, p
 import { Icon } from './library-icons.jsx';
 import { displayCardTitle } from './app-layout.js';
 import { cardLink } from './card-links.js';
-import { cardDrop, parentOf, reorderedIds, trashPrompt, writeCardDrag } from './library-file-ops.js';
+import { cardDrop, MANUSCRIPT_DRAG_TYPE, manuscriptDrop, parentOf, readCardDrag, reorderedIds, trashPrompt, writeCardDrag } from './library-file-ops.js';
 import './card-library.css';
 
 // The card list, after Swift's NativeNoteList: tall rows with title, two lines of text and an
@@ -241,7 +241,7 @@ export function PopupMenu({ x, y, items, close }) {
   </div>;
 }
 
-export const CardList = memo(function CardList({ entries, allCards = entries, draft, selected, primary, busy, actions, emptyMessage, showColors = true, showTheme = false,
+export const CardList = memo(function CardList({ entries, allCards = entries, draft, selected, primary, busy, actions, emptyMessage, manuscriptFolder, showColors = true, showTheme = false,
   scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null, fileActions = null, folders = [] }) {
   const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const rowRefs = useRef({});
@@ -387,12 +387,15 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       });
     },
     over(event, entry) {
-      if (!dragged.current || dragged.current.includes(entry.id) || (entry.manuscript && !fileActions.reorderManuscripts)) return;
+      if (busy || dragged.current?.includes(entry?.id)) return;
+      const manuscript = !entry || entry.manuscript;
+      if (manuscript ? !manuscriptFolder || !fileActions.placeManuscript || !event.dataTransfer.types.includes(MANUSCRIPT_DRAG_TYPE)
+        : !dragged.current) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
-      if (entry.manuscript) {
+      if (manuscript) {
         const row = event.currentTarget.getBoundingClientRect();
-        event.currentTarget.dataset.manuscriptInsert = event.clientY < row.top + row.height / 2 ? 'before' : 'after';
+        event.currentTarget.dataset.manuscriptInsert = !entry || event.clientY < row.top + row.height / 2 ? 'before' : 'after';
       } else event.currentTarget.classList.add('library-drop-target');
     },
     leave(event) {
@@ -405,20 +408,23 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       delete event.currentTarget.dataset.manuscriptInsert;
       const ids = dragged.current;
       dragged.current = null;
-      if (busy || !ids || ids.includes(entry.id)) return;
-      if (entry.manuscript) {
+      if (busy) return;
+      if (!entry || entry.manuscript) {
+        if (!manuscriptFolder || !fileActions.placeManuscript) return;
         const row = event.currentTarget.getBoundingClientRect();
-        const before = event.clientY < row.top + row.height / 2 ? entry.id
-          : entries.slice(entries.findIndex(item => item.id === entry.id) + 1).find(item => !ids.includes(item.id))?.id;
-        fileActions.reorderManuscripts?.(reorderedIds(entries.map(item => item.id), ids, before));
+        const [source] = readCardDrag(event.dataTransfer).ids;
+        if (!source) return;
+        const plan = manuscriptDrop(entries.map(item => item.id), source, manuscriptFolder, entry?.id, event.clientY >= row.top + row.height / 2);
+        if (plan) fileActions.placeManuscript(source, plan);
         return;
       }
+      if (!ids || ids.includes(entry.id)) return;
       const plan = ids && cardDrop(entries.filter(card => !card.manuscript).map(card => card.id), ids, entry.id);
       if (!plan) return;
       if (plan.kind === 'move') fileActions.moveCards(plan.ids, plan.folder);
       else fileActions.reorderCards?.(plan.ids);
     },
-  }, [fileActions, choosing, picked, chosen, entries, allCards, busy]);
+  }, [fileActions, choosing, picked, chosen, entries, allCards, busy, manuscriptFolder]);
 
   function onRowMenu(event, entry, index) {
     event.preventDefault();
@@ -459,6 +465,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     actions.current.openFromLibrary(entries[next], true);
   }
 
+  const endLabel = !entries.length && !draft ? emptyMessage : null;
   return <>
     <ul id="cards" className={`library-cards${choosing ? ' library-choosing' : ''}`} ref={list} onKeyDown={onKeyDown} aria-label="Cards"
       aria-multiselectable={onPrint || fileActions?.convertCards ? 'true' : undefined}>
@@ -474,7 +481,11 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       {entries.map((entry, index) => <CardRow key={entry.id} entry={entry} index={index} current={selected === entry.id}
         picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs} showColors={showColors}
         onRowClick={onRowClick} onRowMenu={onRowMenu} drag={drag} showTheme={showTheme} />)}
-      {!entries.length && !draft && emptyMessage && <li className="library-empty">{emptyMessage}</li>}
+      {manuscriptFolder && fileActions?.placeManuscript && drag ? <li className={endLabel ? 'library-empty library-manuscript-end' : 'library-manuscript-end'}
+        role={endLabel ? undefined : 'presentation'}
+        onDragOver={event => drag.over(event, null)} onDragLeave={drag.leave} onDrop={event => drag.drop(event, null)}>
+        {endLabel}
+      </li> : endLabel && <li className="library-empty">{endLabel}</li>}
     </ul>
     {choosing && <div className="library-selection-bar" role="status">
       <span>{chosen.length} selected</span>
