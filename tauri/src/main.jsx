@@ -2396,7 +2396,7 @@ function Notebauer() {
       return perform(async () => {
         if (!(await canSwitch())) return false;
         const result = await relocateFile({ kind: 'moveCards', ids, folder: destination });
-        if (!result?.moved.length) return false;
+        if (!result || !result.moved.length) return false;
         const first = result.cards.find(entry => entry.id === result.moved[0].to);
         chooseFolder(destination);
         if (first && activeCard.current?.id !== first.id) await loadCard(first);
