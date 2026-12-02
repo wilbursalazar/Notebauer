@@ -5,6 +5,7 @@
 import { cardLink } from './card-links.js';
 
 export const DRAG_TYPE = 'application/x-notebauer-library';
+export const MANUSCRIPT_DRAG_TYPE = 'application/x-notebauer-manuscript';
 
 export function manuscriptParentShortcut(event, folder, root, mac) {
   const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -17,6 +18,11 @@ export function writeCardDrag(transfer, ids, cards, section) {
   transfer.effectAllowed = 'copyMove';
   transfer.setData(DRAG_TYPE, JSON.stringify({ cards: ids, section }));
   transfer.setData('text/plain', ids.map(id => cardLink(id, cards)).join(' '));
+}
+
+export function writeManuscriptDrag(transfer, ids, cards) {
+  writeCardDrag(transfer, ids, cards);
+  transfer.setData(MANUSCRIPT_DRAG_TYPE, 'true');
 }
 
 export function readCardDrag(transfer) {
@@ -41,6 +47,18 @@ export function reorderedIds(ids, dragged, target) {
   const at = rest.indexOf(target);
   rest.splice(at < 0 ? rest.length : at, 0, ...dragged.filter(id => ids.includes(id)));
   return rest;
+}
+
+/** Keeps the displayed chapter order while inserting chapters from this folder or another. */
+export function manuscriptDrop(listIds, draggedIds, target, after) {
+  const index = listIds.indexOf(target);
+  const dragged = [...new Set(draggedIds)];
+  if (index < 0 || !dragged.length || dragged.includes(target)) return null;
+  const folder = parentOf(target);
+  const moved = dragged.filter(id => parentOf(id) !== folder);
+  const before = after ? listIds.slice(index + 1).find(id => !dragged.includes(id)) : target;
+  const order = reorderedIds([...listIds, ...moved], dragged, before);
+  return { folder, moved, order };
 }
 
 /**

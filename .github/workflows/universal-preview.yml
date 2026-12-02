@@ -28,7 +28,9 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: tauri/package-lock.json
+          cache-dependency-path: |
+            tauri/package-lock.json
+            electron/package-lock.json
       - name: Install Typst 0.15.1
         run: |
           set -euo pipefail
@@ -41,6 +43,7 @@ jobs:
       - name: Install JavaScript dependencies and run tests
         run: |
           npm --prefix tauri ci
+          npm --prefix electron ci --ignore-scripts
           node --test tauri/src/*.test.js electron/*.test.cjs
           cargo test --locked --manifest-path tauri/vault-core/Cargo.toml
       - name: Build Mac preview

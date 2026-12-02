@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardDrop, folderDrop, manuscriptParentShortcut, relocateWithDrafts, reorderedIds, trashPrompt } from './library-file-ops.js';
+import { cardDrop, folderDrop, manuscriptDrop, manuscriptParentShortcut, relocateWithDrafts, reorderedIds, trashPrompt } from './library-file-ops.js';
 
 test('the Exposition parent shortcut is scoped to nested folders and the primary modifier', () => {
   const root = 'Workspaces/Exposition';
@@ -26,6 +26,24 @@ test('dropping cards on a card reorders within a folder and moves from another, 
   assert.deepEqual(cardDrop(list, ['Z/d.md'], 'Z/a.md'), { kind: 'reorder', ids: ['Z/d.md', 'Z/a.md', 'Z/b.md', 'Z/c.md'] });
   assert.deepEqual(cardDrop(list, ['Q/x.md'], 'Z/b.md'), { kind: 'move', ids: ['Q/x.md'], folder: 'Z' });
   assert.equal(cardDrop(list, ['Z/b.md'], 'Z/b.md'), null);
+});
+
+test('dropping manuscripts between rows retains the position for both moved and existing chapters', () => {
+  const folder = 'Workspaces/Exposition/Destination';
+  const [first, second, third] = ['Opening.md', 'Middle.md', 'Final.md'].map(name => folder + '/' + name);
+  const chapters = [first, second, third];
+  const elsewhere = 'Workspaces/Exposition/Source/New chapter.md';
+  assert.deepEqual(manuscriptDrop(chapters, [elsewhere], second, false), {
+    folder, moved: [elsewhere], order: [first, elsewhere, second, third],
+  });
+  assert.deepEqual(manuscriptDrop(chapters, [elsewhere, second], first, true), {
+    folder, moved: [elsewhere], order: [first, elsewhere, second, third],
+  });
+  assert.deepEqual(manuscriptDrop(chapters, [first], third, true), {
+    folder, moved: [], order: [second, third, first],
+  });
+  assert.equal(manuscriptDrop(chapters, [first], first, false), null);
+  assert.equal(manuscriptDrop(chapters, [first], elsewhere, false), null);
 });
 
 test('dropping on a folder moves cards or folders, never a folder into itself', () => {

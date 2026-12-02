@@ -4,7 +4,7 @@ import { SORTS, cardKind, clampWidth, isExposition, manuscriptName, nextIndex, p
 import { Icon } from './library-icons.jsx';
 import { displayCardTitle } from './app-layout.js';
 import { cardLink } from './card-links.js';
-import { cardDrop, parentOf, reorderedIds, trashPrompt, writeCardDrag } from './library-file-ops.js';
+import { cardDrop, manuscriptDrop, MANUSCRIPT_DRAG_TYPE, parentOf, readCardDrag, reorderedIds, trashPrompt, writeCardDrag, writeManuscriptDrag } from './library-file-ops.js';
 import './card-library.css';
 
 // The card list, after Swift's NativeNoteList: tall rows with title, two lines of text and an
@@ -377,7 +377,8 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     start(event, entry) {
       const ids = choosing && picked.has(entry.id) ? chosen.filter(card => !card.manuscript).map(card => card.id) : [entry.id];
       dragged.current = ids;
-      writeCardDrag(event.dataTransfer, ids, allCards);
+      if (entry.manuscript) writeManuscriptDrag(event.dataTransfer, ids, allCards);
+      else writeCardDrag(event.dataTransfer, ids, allCards);
     },
     end() {
       dragged.current = null;
@@ -387,7 +388,9 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       });
     },
     over(event, entry) {
-      if (!dragged.current || dragged.current.includes(entry.id) || (entry.manuscript && !fileActions.reorderManuscripts)) return;
+      const canDrop = entry.manuscript
+        ? fileActions.moveManuscripts && event.dataTransfer.types.includes(MANUSCRIPT_DRAG_TYPE) : dragged.current;
+      if (busy || !canDrop || dragged.current?.includes(entry.id)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       if (entry.manuscript) {
@@ -403,14 +406,17 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       event.preventDefault();
       event.currentTarget.classList.remove('library-drop-target');
       delete event.currentTarget.dataset.manuscriptInsert;
-      const ids = dragged.current;
+      const ids = entry.manuscript && event.dataTransfer.types.includes(MANUSCRIPT_DRAG_TYPE)
+        ? readCardDrag(event.dataTransfer).ids : dragged.current;
       dragged.current = null;
       if (busy || !ids || ids.includes(entry.id)) return;
       if (entry.manuscript) {
+        if (!ids.every(id => allCards.some(card => card.id === id && card.manuscript))) return;
         const row = event.currentTarget.getBoundingClientRect();
-        const before = event.clientY < row.top + row.height / 2 ? entry.id
-          : entries.slice(entries.findIndex(item => item.id === entry.id) + 1).find(item => !ids.includes(item.id))?.id;
-        fileActions.reorderManuscripts?.(reorderedIds(entries.map(item => item.id), ids, before));
+        const plan = manuscriptDrop(entries.map(item => item.id), ids, entry.id, event.clientY >= row.top + row.height / 2);
+        if (!plan) return;
+        if (plan.moved.length) fileActions.moveManuscripts?.(plan);
+        else fileActions.reorderManuscripts?.(plan.order);
         return;
       }
       const plan = ids && cardDrop(entries.filter(card => !card.manuscript).map(card => card.id), ids, entry.id);

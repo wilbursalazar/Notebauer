@@ -79,6 +79,8 @@ fn reveal(target: &Path) -> std::io::Result<()> {
 pub enum RelocationRequest {
     MoveCard { id: String, folder: String },
     MoveCards { ids: Vec<String>, folder: String },
+    #[serde(rename_all = "camelCase")]
+    MoveManuscripts { ids: Vec<String>, folder: String, entries: Vec<String>, expected_order: Option<String> },
     RenameCard { id: String, title: String },
     #[serde(rename_all = "camelCase")]
     ChangeCardType { id: String, card_type: String, parent: Option<String>, timestamp: Option<String>, confirmed_destination: Option<String> },
@@ -93,6 +95,8 @@ impl TryFrom<RelocationRequest> for Relocation {
         Ok(match request {
             RelocationRequest::MoveCard { id, folder } => Relocation::MoveCard { id, folder },
             RelocationRequest::MoveCards { ids, folder } => Relocation::MoveCards { ids, folder },
+            RelocationRequest::MoveManuscripts { ids, folder, entries, expected_order } =>
+                Relocation::MoveManuscripts { ids, folder, entries, expected_order },
             RelocationRequest::RenameCard { id, title } => Relocation::RenameCard { id, title },
             RelocationRequest::ChangeCardType { id, card_type, parent, timestamp, confirmed_destination } => Relocation::ChangeCardType {
                 id, kind: DraftKind::try_from(card_type.as_str())?, parent, timestamp, confirmed_destination,

@@ -6,7 +6,7 @@ import { manuscriptName } from './card-library.js';
 export const DETACHED_TAB_TYPE = 'application/x-notebauer-editor-tab';
 
 export default function EditorTabs({ tabs, active, busy, manuscript, quiet = manuscript, label, newLabel, panel = 'live-editor', focused = true,
-  onSelect, onClose, onNew, onMenu, onBeside, onInspector, inspectorVisible, onTearOff, onReturnTab }) {
+  onSelect, onClose, onNew, onMenu, onBeside, onInspector, inspectorVisible, onTearOff, onReturnTab, onManuscriptDrag }) {
   const row = useRef(null);
   const list = useRef(null);
   const selected = useRef(null);
@@ -16,6 +16,7 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
   const [frozenWidth, setFrozenWidth] = useState(null);
   const [pull, setPull] = useState(null);
   const [dropTarget, setDropTarget] = useState(false);
+  const mac = /Mac/i.test(navigator.platform);
   const activeIndex = tabs.findIndex(tab => tab.id === active);
   const even = Math.max(44, Math.min(200, available / Math.max(1, tabs.length)));
   const protectActive = frozenWidth === null && tabs.length > 1 && even < 110;
@@ -44,6 +45,7 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
   }, [active, tabs.length, available, frozenWidth]);
 
   function finishPull(event, tab) {
+    if (event.type === 'pointerup') event.currentTarget.draggable = false;
     const origin = gesture.current;
     if (!origin || origin.pointer !== event.pointerId) return;
     gesture.current = null;
@@ -77,18 +79,27 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
           const width = current && protectActive ? 110 : inactive;
           const dragged = pull?.id === tab.id ? pull : null;
           const tearable = onTearOff && tab.id && !tab.external;
+          const movable = onManuscriptDrag && tab.manuscript && tab.id && !tab.external;
           const title = tab.manuscript && tab.id ? manuscriptName(tab.id) : displayCardTitle(tab.title);
           return <div className="editor-tab" data-current={current || undefined} data-crowded={width < 96 || undefined} key={tab.id ?? 'draft'}
             data-focused={current && focused || undefined} data-pulling={Boolean(dragged) || undefined}
             ref={current ? selected : null} style={{ width: quiet ? undefined : width, transform: dragged ? `translate(${dragged.x}px, ${dragged.y}px)` : undefined }}>
             <button type="button" className="editor-tab-title" role="tab" aria-selected={current}
-              aria-controls={panel} title={tab.id ?? 'Unsaved draft'} disabled={busy}
+              aria-controls={panel}
+              title={movable ? `${tab.id}\n${mac ? 'Option' : 'Shift'}-drag to place in an Exposition folder`
+                : tab.id ?? 'Unsaved draft'} disabled={busy}
               tabIndex={index === Math.max(0, activeIndex) ? 0 : -1} onClick={event => {
                 if (suppressClick.current && event.detail > 0) { suppressClick.current = false; return; }
                 onSelect(tab);
               }}
               onPointerDown={event => {
                 suppressClick.current = false;
+                event.currentTarget.draggable = false;
+                if (movable && !busy && (mac ? event.altKey : event.shiftKey) && event.button === 0 &&
+                    event.pointerType !== 'touch') {
+                  event.currentTarget.draggable = true;
+                  return;
+                }
                 if (!tearable || busy || event.button !== 0 || event.ctrlKey || event.pointerType === 'touch') return;
                 event.currentTarget.setPointerCapture(event.pointerId);
                 gesture.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
@@ -103,6 +114,8 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
               }}
               onPointerUp={event => finishPull(event, tab)} onPointerCancel={event => finishPull(event, tab)}
               onLostPointerCapture={event => finishPull(event, tab)}
+              onDragStart={movable ? event => onManuscriptDrag(event.dataTransfer, tab) : undefined}
+              onDragEnd={movable ? event => { event.currentTarget.draggable = false; } : undefined}
               onContextMenu={onMenu ? event => onMenu(tab, event) : undefined}
               onKeyDown={event => {
                 if (onMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {

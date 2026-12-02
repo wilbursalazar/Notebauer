@@ -21,6 +21,10 @@ fn names(text: &str) -> impl Iterator<Item = &str> {
     text.split(['\n', '\r', '\u{0085}', '\u{000b}', '\u{000c}', '\u{2028}', '\u{2029}']).filter(|line| !line.is_empty())
 }
 
+pub(crate) fn stale_order() -> io::Error {
+    io::Error::other("The manuscript order changed on disk. Try the reorder again.")
+}
+
 impl Vault {
     pub fn manuscript_order(&self, folder: &str) -> io::Result<Option<String>> {
         if !is_manuscript_folder(folder) {
@@ -40,20 +44,19 @@ impl Vault {
         }
         let folder = self.folder_path(folder)?;
         let path = folder.join(FILE);
-        let stale = || io::Error::other("The manuscript order changed on disk. Try the reorder again.");
         let mut seen = HashSet::new();
         for name in entries {
             if !visible(name) || name.contains('/') || names(name).next() != Some(name.as_str()) || !seen.insert(name) {
                 return Err(io::Error::other("Choose distinct manuscripts or folders in Exposition."));
             }
-            let meta = folder.join(name).symlink_metadata().map_err(|_| stale())?;
+            let meta = folder.join(name).symlink_metadata().map_err(|_| stale_order())?;
             if !meta.is_dir() && !(meta.is_file() && name.to_ascii_lowercase().ends_with(".md")) {
-                return Err(stale());
+                return Err(stale_order());
             }
         }
         let text = entries.join("\n") + "\n";
         if read_order(&path)?.as_deref() != expected {
-            return Err(stale());
+            return Err(stale_order());
         }
         if let Some(original) = expected {
             if original != text {
@@ -67,13 +70,24 @@ impl Vault {
                 file.write_all(text.as_bytes())?;
                 file.sync_all()?;
                 drop(file);
-                if read_order(&path)?.is_some() { return Err(stale()); }
+                if read_order(&path)?.is_some() { return Err(stale_order()); }
                 fs::rename(&temporary, &path)
             })();
             if result.is_err() { let _ = fs::remove_file(&temporary); }
             result?;
         }
         Ok(text)
+    }
+
+    pub(crate) fn restore_manuscript_order(&self, folder: &str, original: Option<&str>, written: &str) -> io::Result<()> {
+        let path = self.folder_path(folder)?.join(FILE);
+        if let Some(original) = original {
+            return crate::relocate::replace_text(&path, written, original, "The manuscript order");
+        }
+        if read_order(&path)?.as_deref() != Some(written) {
+            return Err(stale_order());
+        }
+        fs::remove_file(&path)
     }
 
     pub(crate) fn manuscript_order_rename(&self, moved: &Moved) -> io::Result<Option<(PathBuf, String, String)>> {
