@@ -149,6 +149,13 @@ impl Vault {
         fs::read_to_string(self.card_path(id)?)
     }
 
+    /// Reads a file selected explicitly, relative to its containing folder.
+    pub fn read_picked_text(&self, name: &str) -> io::Result<String> {
+        let text = fs::read_to_string(self.picked_text_path(name)?)?;
+        if !is_markdown_name(name) { validate_plain_text(&text)?; }
+        Ok(text)
+    }
+
     pub fn find_card_link(&self, marker: &str) -> io::Result<Option<String>> {
         let candidates = self.search(marker, false)?;
         let mut stale = false;
@@ -207,8 +214,29 @@ impl Vault {
         Ok(self.card_path(id)?.with_extension("pdf"))
     }
 
+    pub fn pdf_beside_picked_text(&self, name: &str) -> io::Result<PathBuf> {
+        let source = self.picked_text_path(name)?;
+        let output = source.with_extension("pdf");
+        if name.to_ascii_lowercase().ends_with(".pdf") {
+            return Err(io::Error::other("Choose a different destination for the PDF."));
+        }
+        Ok(output)
+    }
+
     pub fn save(&self, id: &str, expected: &str, text: &str) -> io::Result<String> {
         let file = self.card_path(id)?;
+        self.save_document(id, file, expected, text, true)
+    }
+
+    /// Saves a picked document without treating a non-Markdown file as part of the card index.
+    pub fn save_picked_text(&self, name: &str, expected: &str, text: &str) -> io::Result<String> {
+        let file = self.picked_text_path(name)?;
+        let markdown = is_markdown_name(name);
+        if !markdown { validate_plain_text(text)?; }
+        self.save_document(name, file, expected, text, markdown)
+    }
+
+    fn save_document(&self, id: &str, file: PathBuf, expected: &str, text: &str, markdown: bool) -> io::Result<String> {
         let conflict =
             || io::Error::other("This card changed on disk. Copy your edits before reopening it.");
         if fs::read_to_string(&file)? != expected {
@@ -216,11 +244,15 @@ impl Vault {
         }
         let original = expected.strip_prefix('\u{FEFF}').unwrap_or(expected);
         let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
-        let normalized = text.replace("\r\n", "\n");
-        if original.replace("\r\n", "\n") == normalized {
+        let normalize = |text: &str| {
+            let lf = text.replace("\r\n", "\n");
+            if markdown { lf } else { lf.replace('\r', "\n") }
+        };
+        let normalized = normalize(text);
+        if normalize(original) == normalized {
             return Ok(expected.to_owned());
         }
-        if !is_manuscript(id) {
+        if markdown && !is_manuscript(id) {
             let number = save_as::card_id(text).ok().flatten();
             if let Some(number) = number.filter(|number| drafts::valid_number(number)) {
                 if save_as::card_id(original).ok().flatten().as_deref() != Some(&number) {
@@ -231,6 +263,8 @@ impl Vault {
         let crlf = original.contains("\r\n") && !original.replace("\r\n", "").contains('\n');
         let text = if crlf {
             normalized.replace('\n', "\r\n")
+        } else if !markdown && original.contains('\r') && !original.contains('\n') {
+            normalized.replace('\n', "\r")
         } else {
             normalized
         };
@@ -254,7 +288,7 @@ impl Vault {
             copy.write_all(content.as_bytes())?;
             copy.sync_all()?;
             drop(copy);
-            if self.card_path(id)? != file || fs::read_to_string(&file)? != expected {
+            if self.regular_path(id, "Invalid document path.")? != file || fs::read_to_string(&file)? != expected {
                 return Err(conflict());
             }
             fs::rename(&temporary, &file)
@@ -263,7 +297,7 @@ impl Vault {
             let _ = fs::remove_file(&temporary);
         }
         result.map(|_| {
-            self.index_document(&self.describe(id, &content), &content);
+            if markdown { self.index_document(&self.describe(id, &content), &content); }
             content
         })
     }
@@ -277,10 +311,18 @@ impl Vault {
 
     fn card_path(&self, id: &str) -> io::Result<PathBuf> {
         let message = "Invalid vault card path.";
-        if !id.to_ascii_lowercase().ends_with(".md") {
+        if !is_markdown_name(id) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
         }
         self.regular_path(id, message)
+    }
+
+    fn picked_text_path(&self, name: &str) -> io::Result<PathBuf> {
+        let message = "Invalid picked file path.";
+        if name.contains('/') {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+        }
+        self.regular_path(name, message)
     }
 
     fn regular_path(&self, id: &str, message: &str) -> io::Result<PathBuf> {
@@ -302,6 +344,17 @@ impl Vault {
         }
         Ok(path)
     }
+}
+
+fn is_markdown_name(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("md"))
+}
+
+fn validate_plain_text(text: &str) -> io::Result<()> {
+    if text.bytes().any(|byte| (byte < b' ' && !matches!(byte, b'\t' | b'\n' | b'\r' | b'\x0c')) || byte == 0x7f) {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "Choose a UTF-8 plain-text file."));
+    }
+    Ok(())
 }
 
 fn visible(name: &str) -> bool {
@@ -465,6 +518,30 @@ mod tests {
         assert!(vault.save(relative, old, "# Conflict").is_err());
         assert!(vault.read("../Card.MD").is_err());
         assert_eq!(vault.read(relative).unwrap(), saved);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn picked_plain_text_stays_outside_the_card_index_and_preserves_disk_bytes() {
+        let root = std::env::temp_dir().join(format!("notebauer-picked-text-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let old = "\u{FEFF}Notes\r\nRésumé\r\n";
+        fs::write(root.join("Field notes"), old).unwrap();
+        fs::write(root.join("Binary.txt"), b"\0PNG").unwrap();
+        fs::write(root.join("Malformed.txt"), [0xff]).unwrap();
+        assert!(vault.read("Field notes").is_err());
+        assert_eq!(vault.read_picked_text("Field notes").unwrap(), old);
+        assert!(vault.read_picked_text("Binary.txt").is_err());
+        assert!(vault.read_picked_text("Malformed.txt").is_err());
+        assert!(vault.read_picked_text("../Field notes").is_err());
+        assert_eq!(vault.save_picked_text("Field notes", old, "Notes\nRésumé\n").unwrap(), old);
+        let saved = vault.save_picked_text("Field notes", old, "Notes\nEdited\n").unwrap();
+        assert_eq!(saved, "\u{FEFF}Notes\r\nEdited\r\n");
+        assert!(vault.save_picked_text("Field notes", old, "Conflict").is_err());
+        assert_eq!(fs::read(root.join("Field notes")).unwrap(), saved.as_bytes());
+        assert_eq!(vault.pdf_beside_picked_text("Field notes").unwrap(), vault.root().join("Field notes.pdf"));
+        assert!(vault.list().unwrap().is_empty());
         fs::remove_dir_all(root).unwrap();
     }
 }

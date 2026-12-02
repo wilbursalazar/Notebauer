@@ -627,11 +627,10 @@ function Notebauer() {
     if (next?.id) {
       const { id, title, manuscript, external, number } = next;
       setOpenTabs(previous => {
-        const available = external ? previous.filter(tab => !tab.external || tab.id === id) : previous;
-        const old = available.find(tab => tab.id === id);
-        if (!old) return [...available, { id, title, manuscript, external, number }];
+        const old = previous.find(tab => tab.id === id);
+        if (!old) return [...previous, { id, title, manuscript, external, number }];
         if (old.title === title && old.manuscript === manuscript && old.external === external && old.number === number) return previous;
-        return available.map(tab => tab.id === id ? { id, title, manuscript, external, number } : tab);
+        return previous.map(tab => tab.id === id ? { id, title, manuscript, external, number } : tab);
       });
     }
   }
@@ -905,7 +904,7 @@ function Notebauer() {
 
   async function openFileBeside() {
     const session = watching.current.session;
-    const result = await perform(() => invoke('open_markdown_file'));
+    const result = await perform(() => invoke('open_markdown_file', { allowPlainText: true }));
     if (!result || watching.current.session !== session) return;
     const entry = result.card;
     if (!entry.external) setVault(previous => previous && ({

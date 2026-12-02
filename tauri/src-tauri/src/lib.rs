@@ -643,32 +643,76 @@ async fn search_cards(
     .map_err(|error| error.to_string())?
 }
 
+#[cfg(target_os = "macos")]
+fn pick_plain_text(app: &tauri::AppHandle, root: &std::path::Path) -> Result<Option<std::path::PathBuf>, String> {
+    use std::ffi::{c_char, c_void, CStr, CString, OsStr};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::PathBuf;
+
+    extern "C" {
+        fn notebauer_pick_plain_text(folder: *const c_char) -> *mut c_char;
+        fn free(pointer: *mut c_void);
+    }
+    let directory = CString::new(root.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
+    let (send, receive) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let path = unsafe { notebauer_pick_plain_text(directory.as_ptr()) };
+        let selected = if path.is_null() { None } else {
+            let selected = PathBuf::from(OsStr::from_bytes(unsafe { CStr::from_ptr(path) }.to_bytes()));
+            unsafe { free(path.cast()); }
+            Some(selected)
+        };
+        let _ = send.send(selected);
+    }).map_err(|error| error.to_string())?;
+    receive.recv().map_err(|error| error.to_string())
+}
+
+#[cfg(desktop)]
+fn pick_text_file(app: &tauri::AppHandle, root: &std::path::Path, allow_plain_text: bool) -> Result<Option<std::path::PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    #[cfg(target_os = "macos")]
+    if allow_plain_text { return pick_plain_text(app, root); }
+
+    let picker = app.dialog().file().set_directory(root);
+    let picker = if allow_plain_text {
+        picker.set_title("Open File Beside")
+    } else {
+        picker.set_title("Open Markdown File").add_filter("Markdown", &["md"])
+    };
+    picker.blocking_pick_file().map(|file| file.into_path().map_err(|error| error.to_string())).transpose()
+}
+
 #[tauri::command]
 async fn open_markdown_file(
     app: tauri::AppHandle, state: State<'_, OpenVault>, external: State<'_, ExternalCard>,
+    allow_plain_text: Option<bool>,
 ) -> Result<Option<CreatedCard>, String> {
     #[cfg(desktop)]
     {
-        use tauri_plugin_dialog::DialogExt;
         let state = Arc::clone(state.inner());
         let external = Arc::clone(external.inner());
         return tauri::async_runtime::spawn_blocking(move || {
             let vault = state.lock().map_err(|error| error.to_string())?.clone().ok_or("Open a vault first.")?;
-            let file = app.dialog().file().set_title("Open Markdown File").set_directory(vault.root())
-                .add_filter("Markdown", &["md"]).blocking_pick_file();
-            let Some(file) = file else { return Ok(None); };
-            let file = file.into_path().map_err(|error| error.to_string())?.canonicalize().map_err(|error| error.to_string())?;
-            let name = file.file_name().and_then(|name| name.to_str()).ok_or("Choose a Markdown file.")?.to_owned();
-            if !name.to_ascii_lowercase().ends_with(".md") { return Err("Choose a Markdown file.".into()); }
-            if let Ok(relative) = file.strip_prefix(vault.root()) {
+            let allow_plain_text = allow_plain_text.unwrap_or_default();
+            let Some(file) = pick_text_file(&app, vault.root(), allow_plain_text)? else { return Ok(None); };
+            let file = file.canonicalize().map_err(|error| error.to_string())?;
+            let name = file.file_name().and_then(|name| name.to_str()).ok_or("Choose a text file.")?.to_owned();
+            let markdown = file.extension().and_then(|extension| extension.to_str())
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("md"));
+            if !markdown && !allow_plain_text { return Err("Choose a Markdown file.".into()); }
+            if let Some(relative) = file.strip_prefix(vault.root()).ok().filter(|_| markdown) {
                 let id = relative.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
                 let text = vault.read(&id).map_err(|error| error.to_string())?;
                 let card = vault.describe(&id, &text);
                 vault.index_document(&card, &text);
                 return Ok(Some(CreatedCard { card: card.into(), text }));
             }
-            let folder = Vault::open(file.parent().ok_or("Choose a Markdown file.")?).map_err(|error| error.to_string())?;
-            let text = folder.read(&name).map_err(|error| error.to_string())?;
+            let folder = Vault::open(file.parent().ok_or("Choose a text file.")?).map_err(|error| error.to_string())?;
+            let text = folder.read_picked_text(&name).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::InvalidData { "Choose a UTF-8 plain-text file.".into() }
+                else { error.to_string() }
+            })?;
             let id = file.to_string_lossy().into_owned();
             let card = Card { id: id.clone(), external: true, ..folder.describe(&name, &text).into() };
             external.lock().map_err(|error| error.to_string())?.insert(id, (folder, name));
@@ -677,7 +721,7 @@ async fn open_markdown_file(
     }
     #[cfg(mobile)]
     {
-        let _ = (app, state, external);
+        let _ = (app, state, external, allow_plain_text);
         Err("Open Markdown File is available on desktop.".into())
     }
 }
@@ -693,7 +737,7 @@ async fn read_card(
         .map_err(|error| error.to_string())?
         .get(&id)
     {
-        return folder.read(name).map_err(|error| error.to_string());
+        return folder.read_picked_text(name).map_err(|error| error.to_string());
     }
     let vault = state
         .lock()
@@ -720,7 +764,7 @@ async fn save_card(
             .get(&id)
         {
             let text = folder
-                .save(name, &expected, &text)
+                .save_picked_text(name, &expected, &text)
                 .map_err(|error| error.to_string())?;
             let card = Card {
                 id,
@@ -971,7 +1015,7 @@ async fn save_pdf_beside(
     let external = Arc::clone(external.inner());
     tauri::async_runtime::spawn_blocking(move || {
         let path = match external.lock().map_err(|error| error.to_string())?.get(&id) {
-            Some((folder, name)) => folder.pdf_beside(name),
+            Some((folder, name)) => folder.pdf_beside_picked_text(name),
             _ => vault.pdf_beside(&id),
         }
         .map_err(|error| error.to_string())?;
