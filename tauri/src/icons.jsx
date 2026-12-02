@@ -7,6 +7,7 @@ const panel = <rect x="3" y="4.5" width="18" height="15" rx="2.5" />;
 const book = <path d="M5 4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v16H7a2 2 0 0 1-2-2zm0 14a2 2 0 0 1 2-2h12" />;
 const grid = <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />;
 const star = 'm12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.9z';
+const pin = 'M9 4h6l-1 6 3 3v2H7v-2l3-3z';
 const paths = {
   cards: <><rect x="4" y="7" width="16" height="13" rx="2.5" /><path d="M7 4h10M8 11h8m-8 4h5" /></>,
   clock: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></>,
@@ -24,6 +25,8 @@ const paths = {
   split: <>{panel}<path d="M12 5v14" /></>,
   inspector: <>{panel}<path d="M15.5 5v14m2-10.5h1.5m-1.5 3h1.5" /></>,
   outline: <path d="M4.5 6h2m3 0h10m-13 6h2m3 0h8m-11 6h2m3 0h6" />,
+  pin: <><path d={pin} /><path d="M12 15v6" /></>,
+  pinFill: <><path d={pin} fill="currentColor" /><path d="M12 15v6" /></>,
   focus: <><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4" /><circle cx="12" cy="12" r="2.5" /></>,
   fullscreen: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />,
   plus: <path d="M12 5v14M5 12h14" />,

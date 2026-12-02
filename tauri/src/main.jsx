@@ -35,12 +35,12 @@ import { cardKind, isExposition, manuscriptFolderDetails, smartCounts, smartList
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
-import { ManuscriptEditorRow, ManuscriptResearch } from './exposition-panes.jsx';
+import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, pileCards, placeCards, planSectionMove, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { accentColor, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, stepZoom, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
-import { DRAG_TYPE, manuscriptParentShortcut, parentOf, readCardDrag, relocateWithDrafts, writeManuscriptDrag } from './library-file-ops.js';
+import { manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, replaceDraftBody } from './card-addons.js';
 
@@ -149,6 +149,8 @@ function Notebauer() {
   const [showMetadata, setShowMetadata] = useState(() => localStorage.getItem('show-card-metadata') === 'true');
   const [manuscriptRevision, setManuscriptRevision] = useState(0);
   const [outlineCurrent, setOutlineCurrent] = useState(null);
+  const [showOutline, setShowOutline] = useState(() => localStorage.getItem('exposition-outline-visible') !== 'false');
+  const [outlinePinned, setOutlinePinned] = useState(() => localStorage.getItem('exposition-outline-pinned') !== 'false');
   const cursorSection = useRef(null);
   const [manuscriptStacks, setManuscriptStacks] = useState(null);
   const [foldedStacks, setFoldedStacks] = useState(() => new Set());
@@ -2908,6 +2910,11 @@ function Notebauer() {
             <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
             <button type="button" aria-pressed={rightMode === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>
           </div>}
+          <button type="button" className="chrome-icon-button" aria-label="Outline pane" aria-pressed={showOutline}
+            title={showOutline ? 'Hide the outline' : 'Show the outline'} onClick={() => {
+              setShowOutline(!showOutline);
+              localStorage.setItem('exposition-outline-visible', String(!showOutline));
+            }}><ChromeIcon name="sidebarLeft" /></button>
           <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={rightMode !== 'hidden'}
             title={rightMode === 'hidden' ? 'Show research pane' : 'Hide research pane'}
             onClick={() => showManuscriptPane(rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
@@ -2988,8 +2995,18 @@ function Notebauer() {
           <h1>{vault ? 'Select a card' : 'Open a vault'}</h1>
           {!vault && <button className="primary" onClick={chooseVault} disabled={busy}>Choose Folder</button>}
         </div>
-        <ManuscriptEditorRow hidden={!card}>
+        <ManuscriptEditorRow hidden={!card}
+          outline={manuscriptOpen && showOutline && !focusWriting && !readerExpanded ? {
+            sections: outline, active: currentSection?.key, pinned: outlinePinned, select: selectSection,
+            togglePin: () => {
+              setOutlinePinned(!outlinePinned);
+              localStorage.setItem('exposition-outline-pinned', String(!outlinePinned));
+            },
+            place: canEditStacks && !busy ? placeResearchCards : null,
+            moveSection: busy ? null : moveManuscriptSection,
+          } : null}>
         <div className="editor">
+          {manuscriptOpen && <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />}
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
           {((hasMetadata && !source) || (dirty && saveProblem)) && <div className="editor-metadata-bar">
             {hasMetadata && !source && <button type="button" disabled={busy} onClick={() => {
@@ -3014,15 +3031,15 @@ function Notebauer() {
             <button type="button" onClick={() => { setFindMode(null); findEditor()?.focus(); }}>Close</button>
           </form>}
           <div id="live-editor" ref={editorParent} onDragOverCapture={manuscriptOpen ? event => {
-            if (busy || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
+            if (busy || !researchDragEffect(event.dataTransfer)) return;
             event.preventDefault();
             event.stopPropagation();
             event.dataTransfer.dropEffect = 'copy';
           } : undefined} onDropCapture={manuscriptOpen ? event => {
-            if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
+            if (busy || !researchDragEffect(event.dataTransfer)) return;
             event.preventDefault();
             event.stopPropagation();
-            const entries = readCardDrag(event.dataTransfer).ids.map(id => cardsById.get(id)).filter(Boolean);
+            const entries = readResearchDrag(event.dataTransfer).ids.map(id => cardsById.get(id)).filter(Boolean);
             insertResearchLinks(entries, editor.current.positionAt(event.clientX, event.clientY) ?? undefined);
           } : undefined} />
         </div>

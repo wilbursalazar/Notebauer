@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardDrop, folderDrop, manuscriptDrop, manuscriptParentShortcut, relocateWithDrafts, reorderedIds, trashPrompt } from './library-file-ops.js';
+import { cardDrop, folderDrop, manuscriptDrop, manuscriptParentShortcut, readCardDrag, readResearchDrag, relocateWithDrafts,
+  reorderedIds, researchDragEffect, trashPrompt, writeStackDrag } from './library-file-ops.js';
+
+test('dragging a library stack copies its cards in order and cannot relocate them', () => {
+  const data = new Map();
+  const transfer = { get types() { return [...data.keys()]; }, setData: (type, value) => data.set(type, value),
+    getData: type => data.get(type) ?? '' };
+  const ids = ['Sources/Second.md', 'Sources/First.md'];
+  writeStackDrag(transfer, ids);
+  assert.equal(researchDragEffect(transfer, true), 'copy');
+  assert.deepEqual(readResearchDrag(transfer).ids, ids);
+  assert.deepEqual(readCardDrag(transfer).ids, []);
+});
 
 test('the Exposition parent shortcut is scoped to nested folders and the primary modifier', () => {
   const root = 'Workspaces/Exposition';

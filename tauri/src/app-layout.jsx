@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ARRANGEMENT_ICONS, CARD_TYPES, railHelp, sidebarButton, wordCount, wordLabel } from './app-layout.js';
-import { DRAG_TYPE, readCardDrag, writeCardDrag } from './library-file-ops.js';
+import { readResearchDrag, researchDragEffect, writeCardDrag } from './library-file-ops.js';
 import { cardLink } from './card-links.js';
 import { Glyph } from './icons.jsx';
 import './app-layout.css';
@@ -256,16 +256,17 @@ export function SectionStack({ section, cards, allCards, folders, groups, showCo
   jump, open, insert, cite, remove, unlink, add, addGroup, unlinkGroup, makeSection, context, moveSection, place = null }) {
   const [target, setTarget] = useState(null);
   const over = (event, key) => {
-    if (!place || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
+    const effect = place && researchDragEffect(event.dataTransfer, event.altKey);
+    if (!effect) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = event.altKey ? 'move' : 'copy';
+    event.dataTransfer.dropEffect = effect;
     setTarget(key);
   };
   const drop = (event, beforeId) => {
     event.preventDefault();
     setTarget(null);
-    const cards = readCardDrag(event.dataTransfer);
-    if (cards.ids.length || cards.folder) place?.(cards, beforeId, event.altKey);
+    const cards = readResearchDrag(event.dataTransfer);
+    if (cards.ids.length || cards.folder) place?.(cards, beforeId, researchDragEffect(event.dataTransfer, event.altKey) === 'move');
   };
   return <section className="chrome-stack" aria-label={`Stack: ${section.title}`}
     data-section={section.key} style={{ '--section-depth': section.level }} data-current={current || undefined}

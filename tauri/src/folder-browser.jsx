@@ -1,8 +1,8 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { SMART_LISTS, ancestors, folderGroups, isExposition, stacksByFolder, visibleFolders } from './card-library.js';
+import { SMART_LISTS, ancestors, folderGroups, isExposition, stackCards, stacksByFolder, visibleFolders } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
-import { DRAG_TYPE, folderDrop, readCardDrag } from './library-file-ops.js';
+import { DRAG_TYPE, folderDrop, readCardDrag, writeStackDrag } from './library-file-ops.js';
 import './card-library.css';
 
 // The Library's folder tree, after Swift's NativeLibraryList: a "Folders" heading, rows that fold,
@@ -281,6 +281,8 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       <ul role="tree" aria-label="Library and folders" ref={tree} onKeyDown={onKeyDown}>
         {rows.map((row, index) => {
           const current = isCurrent(row);
+          const stack = row.smart?.startsWith('stack:') && row.count > 0;
+          const movable = !row.smart && !row.manuscriptShelf && (!row.collection || folders.includes(row.path)) && actions?.moveFolder;
           const colour = !row.smart && Object.hasOwn(colours, row.path) ? colours[row.path] : null;
           const heading = smartRows.length > 0 && index === smartRows.length;
           return <React.Fragment key={row.path}>{heading && <li role="presentation" className="library-section-heading" {...dropProps('')}>Folders</li>}
@@ -292,8 +294,12 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
             onFocus={() => setFocusPath(row.path)} onClick={() => select(row)}
             {...(row.smart === 'exposition' && expositionCards ? dropProps(expositionCards, false, true) :
               row.smart ? {} : dropProps(row.path, row.children && !row.open))}
-            draggable={!row.smart && !row.manuscriptShelf && (!row.collection || folders.includes(row.path)) && actions?.moveFolder && !busy ? 'true' : undefined}
-            onDragStart={!row.smart && !row.manuscriptShelf && actions?.moveFolder ? event => {
+            draggable={!busy && Boolean(stack || movable)}
+            onDragStart={stack ? event => {
+              const entries = stackCards(boards, row.smart, cards);
+              if (!entries.length) { event.preventDefault(); return; }
+              writeStackDrag(event.dataTransfer, entries.map(card => card.id));
+            } : movable ? event => {
               draggedFolder.current = row.path;
               event.dataTransfer.effectAllowed = 'copyMove';
               event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ folder: row.path }));

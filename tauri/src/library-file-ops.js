@@ -6,6 +6,7 @@ import { cardLink } from './card-links.js';
 
 export const DRAG_TYPE = 'application/x-notebauer-library';
 export const MANUSCRIPT_DRAG_TYPE = 'application/x-notebauer-manuscript';
+const STACK_DRAG_TYPE = 'application/x-notebauer-stack-cards';
 
 export function manuscriptParentShortcut(event, folder, root, mac) {
   const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
@@ -25,9 +26,24 @@ export function writeManuscriptDrag(transfer, ids, cards) {
   transfer.setData(MANUSCRIPT_DRAG_TYPE, 'true');
 }
 
-export function readCardDrag(transfer) {
+export function writeStackDrag(transfer, ids) {
+  transfer.effectAllowed = 'copy';
+  transfer.setData(STACK_DRAG_TYPE, JSON.stringify({ cards: ids }));
+}
+
+export function researchDragEffect(transfer, move) {
+  if (transfer.types.includes(STACK_DRAG_TYPE)) return 'copy';
+  if (transfer.types.includes(DRAG_TYPE)) return move ? 'move' : 'copy';
+  return null;
+}
+
+export function readResearchDrag(transfer) {
+  return readCardDrag(transfer, transfer.types.includes(STACK_DRAG_TYPE) ? STACK_DRAG_TYPE : DRAG_TYPE);
+}
+
+export function readCardDrag(transfer, type = DRAG_TYPE) {
   try {
-    const payload = JSON.parse(transfer.getData(DRAG_TYPE));
+    const payload = JSON.parse(transfer.getData(type));
     return {
       ids: Array.isArray(payload?.cards) ? payload.cards.filter(id => typeof id === 'string' && id) : [],
       section: typeof payload?.section === 'string' ? payload.section : null,
