@@ -893,8 +893,7 @@ function Notebauer() {
       if (!(await canSwitch())) return false;
       const result = await invoke('open_markdown_file');
       if (!result) return false;
-      if (result.card.external) setOpenTabs(previous => previous.filter(tab => !tab.external));
-      else setVault(previous => previous && ({ ...previous, cards: [...previous.cards.filter(card => card.id !== result.card.id), result.card] }));
+      if (!result.card.external) setVault(previous => previous && ({ ...previous, cards: [...previous.cards.filter(card => card.id !== result.card.id), result.card] }));
       await loadCard(result.card);
       setWriting(false);
       setMedia(false);
@@ -902,6 +901,18 @@ function Notebauer() {
       focusPrimary();
       return true;
     });
+  }
+
+  async function openFileBeside() {
+    const session = watching.current.session;
+    const result = await perform(() => invoke('open_markdown_file'));
+    if (!result || watching.current.session !== session) return;
+    const entry = result.card;
+    if (!entry.external) setVault(previous => previous && ({
+      ...previous, cards: [...previous.cards.filter(card => card.id !== entry.id), entry],
+    }));
+    if (entry.manuscript) return openCard(entry);
+    return openBeside(entry, null, focusedGroup ?? sideGroups[0], focusedGroup ? 'replace' : undefined);
   }
 
   function openMissingWikiCard(title) {
@@ -982,7 +993,7 @@ function Notebauer() {
       focusPrimary(headingLine(editor.current.text(), heading));
       return true;
     }
-    if (entry.manuscript || entry.external) return openCard(entry, heading, keepFocus);
+    if (entry.manuscript) return openCard(entry, heading, keepFocus);
     const existing = sideEditors.current.get(entry.id);
     const inSource = sourceGroup?.tabs.some(tab => tab.id === entry.id);
     const currentGroup = inSource ? sourceGroup : sideGroupFor(entry.id);
@@ -2754,6 +2765,7 @@ function Notebauer() {
 
   function submitPrint(event) {
     event.preventDefault();
+    if (!printSupported) return;
     printDialog.current.close();
     if (printScope === 'current') outputCard('print_card');
     else if (printScope === 'changed') printBatch(changedCards);
@@ -2957,12 +2969,31 @@ function Notebauer() {
             onClick={() => showManuscriptPane(rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
           <button type="button" className="chrome-icon-button" aria-label="Focus Writing" title="Focus Writing (⇧⌘↩)"
             onClick={() => updateWritingFocus(true)}><ChromeIcon name="focus" /></button>
+          <ChromeMenu label="Manuscript actions" icon="more" bare disabled={busy || !vault} items={[
+            { label: 'Save Manuscript', run: saveCard },
+            { label: 'Save a Copy', run: saveManuscriptCopy },
+            '-',
+            { label: 'Insert Card Link', run: () => {
+              setFocusedPane('primary');
+              editor.current.replaceSelection('[[');
+            } },
+            { label: 'Cite Zotero Source…', run: () => setCitationRequest(citationTarget()) },
+            { label: 'Open File Beside…', run: () => void openFileBeside() },
+            { label: "Show the Manuscript's Board", run: () => void openBoards() },
+            '-',
+            { label: printSupported ? 'Print or Save PDF…' : 'Save PDF…', run: () => {
+              setFocusedPane('primary');
+              showPrintDialog();
+            } },
+          ]} />
         </div>}>
         {manuscriptOpen && <ChromeMenu label="Manuscripts" icon="exposition" items={[
           { label: 'New Manuscript', disabled: busy, run: () => newCard(true) },
           { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
           { label: "Show the Manuscript's Board", disabled: busy || !vault, run: () => void openBoards() },
           { label: 'Update Zotero Bibliography…', disabled: busy, run: updateZoteroBibliography },
+          { label: REVEAL_LABEL.replace('Show in ', 'Show Exposition Folder in '), disabled: busy || !folders?.includes(expositionFolder),
+            run: () => void invoke('reveal_in_folder', { path: expositionFolder, openContents: true }).catch(error => setStatus(String(error))) },
           ...manuscripts.map(entry => ({ label: entry.id.slice(expositionFolder.length + 1).replace(/\.md$/i, '').replaceAll('/', ' › '),
             checked: entry.id === card?.id, disabled: busy, run: () => openCard(entry) })),
         ]} />}
@@ -3283,7 +3314,7 @@ function Notebauer() {
         <fieldset>
           <legend>What to print</legend>
           <label><input type="radio" name="print-scope" checked={printScope === 'current'} disabled={!outputEntry}
-            onChange={() => setPrintScope('current')} /> This card{outputEntry ? `: ${outputEntry.title}` : ''}</label>
+            onChange={() => setPrintScope('current')} /> {documentOnly ? 'This manuscript' : 'This card'}{outputEntry ? `: ${outputEntry.title}` : ''}</label>
           <label><input type="radio" name="print-scope" checked={printScope === 'changed'}
             onChange={() => setPrintScope('changed')} /> Cards changed since your last print ({changedCards.length})</label>
           <label><input type="radio" name="print-scope" checked={printScope === 'folder'} disabled={!printFolders.length}
@@ -3308,7 +3339,8 @@ function Notebauer() {
         <div className="actions">
           <button type="button" onClick={() => printDialog.current.close()}>Cancel</button>
           {printScope === 'current' && outputEntry && <button type="button" onClick={() => { printDialog.current.close(); void savePdfBeside(); }}>Save PDF</button>}
-          <button className="primary" disabled={printScope === 'current' ? !outputEntry : printScope === 'changed' ? !changedCards.length : !printFolder}>Print…</button>
+          <button className="primary" disabled={!printSupported ||
+            (printScope === 'current' ? !outputEntry : printScope === 'changed' ? !changedCards.length : !printFolder)}>Print…</button>
         </div>
       </form>
     </dialog>

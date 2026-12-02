@@ -145,6 +145,7 @@
 .exposition-editor-row { display: grid; flex: 1; min-height: 0; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .exposition-editor-row > .editor { gap: 0; min-width: 0; }
 .exposition-controls, .exposition-pane-tabs { display: flex; align-items: center; gap: 4px; }
+.exposition-controls .chrome-menu-list { inset-inline: auto 0; }
 .focus-writing .chrome-editor-column { position: relative; }
 .focus-writing #writing-pane { padding-top: 35px; }
 .focus-writing #writing-pane > .editor-tab-bar { display: none; }

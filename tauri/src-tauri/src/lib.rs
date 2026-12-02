@@ -24,7 +24,7 @@ mod vault_access_ios;
 mod watch;
 
 type OpenVault = Arc<Mutex<Option<Vault>>>;
-type ExternalCard = Arc<Mutex<Option<(String, Vault, String)>>>;
+type ExternalCard = Arc<Mutex<std::collections::HashMap<String, (Vault, String)>>>;
 
 async fn with_active_vault<T: Send + 'static>(
     state: State<'_, OpenVault>,
@@ -217,13 +217,12 @@ fn load_vault(
             if !path.is_absolute() {
                 return None;
             }
-            Some((
-                id.clone(),
+            Some((id.clone(), (
                 Vault::open(path.parent()?).ok()?,
                 path.file_name()?.to_str()?.to_owned(),
-            ))
+            )))
         });
-    *external.lock().map_err(|error| error.to_string())? = outside;
+    *external.lock().map_err(|error| error.to_string())? = outside.into_iter().collect();
     let library = Library {
         name: vault.name(),
         path: vault.root().to_string_lossy().into_owned(),
@@ -672,7 +671,7 @@ async fn open_markdown_file(
             let text = folder.read(&name).map_err(|error| error.to_string())?;
             let id = file.to_string_lossy().into_owned();
             let card = Card { id: id.clone(), external: true, ..folder.describe(&name, &text).into() };
-            *external.lock().map_err(|error| error.to_string())? = Some((id, folder, name));
+            external.lock().map_err(|error| error.to_string())?.insert(id, (folder, name));
             Ok(Some(CreatedCard { card, text }))
         }).await.map_err(|error| error.to_string())?;
     }
@@ -689,11 +688,10 @@ async fn read_card(
     external: State<'_, ExternalCard>,
     id: String,
 ) -> Result<String, String> {
-    if let Some((_, folder, name)) = external
+    if let Some((folder, name)) = external
         .lock()
         .map_err(|error| error.to_string())?
-        .as_ref()
-        .filter(|(outside, _, _)| outside == &id)
+        .get(&id)
     {
         return folder.read(name).map_err(|error| error.to_string());
     }
@@ -716,11 +714,10 @@ async fn save_card(
     let vault = Arc::clone(state.inner());
     let external = Arc::clone(external.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some((_, folder, name)) = external
+        if let Some((folder, name)) = external
             .lock()
             .map_err(|error| error.to_string())?
-            .as_ref()
-            .filter(|(outside, _, _)| outside == &id)
+            .get(&id)
         {
             let text = folder
                 .save(name, &expected, &text)
@@ -771,13 +768,10 @@ async fn save_card_as(
                 .map(|id| {
                     let outside = external.lock().map_err(|error| error.to_string())?;
                     Ok::<_, String>(
-                        outside
-                            .as_ref()
-                            .filter(|(key, _, _)| key == id)
-                            .map_or_else(
-                                || vault.root().join(id),
-                                |(_, folder, name)| folder.root().join(name),
-                            ),
+                        outside.get(id).map_or_else(
+                            || vault.root().join(id),
+                            |(folder, name)| folder.root().join(name),
+                        ),
                     )
                 })
                 .transpose()?;
@@ -844,7 +838,7 @@ async fn save_card_as(
                     external: true,
                     ..parent.describe(&name, &text).into()
                 };
-                *external.lock().map_err(|error| error.to_string())? = Some((id, parent, name));
+                external.lock().map_err(|error| error.to_string())?.insert(id, (parent, name));
                 card
             };
             Ok(Some(CreatedCard { card, text }))
@@ -864,11 +858,10 @@ fn asset_root(
     external: &ExternalCard,
     id: &str,
 ) -> Result<Option<typeset::AssetRoot>, String> {
-    if let Some((_, folder, name)) = external
+    if let Some((folder, name)) = external
         .lock()
         .map_err(|error| error.to_string())?
-        .as_ref()
-        .filter(|(key, _, _)| key == id)
+        .get(id)
     {
         return Ok(Some(typeset::AssetRoot::indexed(folder, name)));
     }
@@ -977,8 +970,8 @@ async fn save_pdf_beside(
         .ok_or("Open a vault first.")?;
     let external = Arc::clone(external.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let path = match external.lock().map_err(|error| error.to_string())?.as_ref() {
-            Some((key, folder, name)) if key == &id => folder.pdf_beside(name),
+        let path = match external.lock().map_err(|error| error.to_string())?.get(&id) {
+            Some((folder, name)) => folder.pdf_beside(name),
             _ => vault.pdf_beside(&id),
         }
         .map_err(|error| error.to_string())?;

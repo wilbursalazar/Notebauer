@@ -48,26 +48,35 @@ pub async fn create_manuscript_folder(state: State<'_, OpenVault>, parent: Strin
 
 /// Selects a card, file or folder in the system file manager.
 #[tauri::command]
-pub async fn reveal_in_folder(state: State<'_, OpenVault>, path: String) -> Result<(), String> {
+pub async fn reveal_in_folder(
+    state: State<'_, OpenVault>,
+    path: String,
+    open_contents: Option<bool>,
+) -> Result<(), String> {
     let vault = open_vault(&state)?;
-    let target = vault.item_path(&path).map_err(|error| error.to_string())?;
-    reveal(&target).map_err(|error| format!("Could not show the item: {error}"))
+    let open_contents = open_contents.unwrap_or(false);
+    let target = if open_contents { vault.folder_path(&path) } else { vault.item_path(&path) }
+        .map_err(|error| error.to_string())?;
+    reveal(&target, open_contents).map_err(|error| format!("Could not show the item: {error}"))
 }
 
 #[cfg(target_os = "macos")]
-fn reveal(target: &Path) -> std::io::Result<()> {
-    Command::new("/usr/bin/open").arg("-R").arg(target).spawn().map(|_| ())
+fn reveal(target: &Path, open_contents: bool) -> std::io::Result<()> {
+    let mut command = Command::new("/usr/bin/open");
+    if !open_contents { command.arg("-R"); }
+    command.arg("--").arg(target).spawn().map(|_| ())
 }
 
 #[cfg(target_os = "windows")]
-fn reveal(target: &Path) -> std::io::Result<()> {
+fn reveal(target: &Path, open_contents: bool) -> std::io::Result<()> {
+    if open_contents { return Command::new("explorer").arg(target).spawn().map(|_| ()); }
     let mut select = std::ffi::OsString::from("/select,");
     select.push(target.as_os_str());
     Command::new("explorer").arg(select).spawn().map(|_| ())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn reveal(target: &Path) -> std::io::Result<()> {
+fn reveal(target: &Path, _open_contents: bool) -> std::io::Result<()> {
     // Most Linux file managers cannot select an item from the command line: open its folder.
     let folder = if target.is_dir() { target } else { target.parent().unwrap_or(target) };
     Command::new("xdg-open").arg(folder).spawn().map(|_| ())
