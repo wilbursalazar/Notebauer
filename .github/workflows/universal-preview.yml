@@ -1,0 +1,59 @@
+name: Notebauer Universal preview
+
+on:
+  push:
+    branches: [universal]
+    paths: ['tauri/**', 'electron/**', '.github/workflows/universal-preview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: universal-macos-preview
+  cancel-in-progress: false
+
+jobs:
+  macos-preview:
+    if: github.ref == 'refs/heads/universal'
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: tauri/package-lock.json
+      - name: Install Typst 0.15.1
+        run: |
+          set -euo pipefail
+          archive=typst-aarch64-apple-darwin.tar.xz
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 --output "$archive" "https://github.com/typst/typst/releases/download/v0.15.1/$archive"
+          echo "48f62ed034aa3a7978309579ac6ca00045e2ef0da73114e8af27cfd8e74dc05a  $archive" | shasum -a 256 -c
+          tar -xf "$archive"
+          echo "$RUNNER_TEMP/typst-aarch64-apple-darwin" >> "$GITHUB_PATH"
+      - name: Install JavaScript dependencies and run tests
+        run: |
+          npm --prefix tauri ci
+          node --test tauri/src/*.test.js electron/*.test.cjs
+          cargo test --locked --manifest-path tauri/vault-core/Cargo.toml
+      - name: Build Mac preview
+        run: bash tauri/scripts/package-macos.sh "$RUNNER_TEMP/notebauer-universal"
+      - name: Publish preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release="universal-preview-${GITHUB_SHA:0:8}"
+          if gh release view "$release" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$release" "$RUNNER_TEMP/notebauer-universal/Notebauer-Universal-macOS-arm64.zip" "$RUNNER_TEMP/notebauer-universal/SHA256SUMS.txt" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "Notebauer Universal preview ${GITHUB_SHA:0:8}" \
+            --notes "Apple silicon macOS preview of the universal branch. The native Swift Mac app is available in the stable release. Windows and Linux installers are not included in this preview."
