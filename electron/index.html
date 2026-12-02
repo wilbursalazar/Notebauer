@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'nonce-__EDITOR_STYLE_NONCE__'; style-src-attr 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self'; font-src 'self' blob:; base-uri 'none'; form-action 'none'">
+  <meta name="editor-style-nonce" content="__EDITOR_STYLE_NONCE__">
+  <title>Notebauer</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="node_modules/pdfjs-dist/web/pdf_viewer.css">
+  <script src="node_modules/markdown-it/dist/browser/markdown-it.umd.min.js" defer></script>
+  <script src="node_modules/markdown-it-footnote/dist/markdown-it-footnote.min.js" defer></script>
+  <script src="card-format.js" defer></script>
+  <script src="artifacts.js" defer></script>
+  <script src="board-view.js" defer></script>
+  <script src=".build/live-editor.js" defer></script>
+  <script src="renderer.js" defer></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Notebauer</div>
+    <div class="actions">
+      <button id="quick-open" class="icon-button" title="Go to Card" aria-label="Go to Card" disabled>⌕</button>
+      <button id="print-options" class="primary" disabled>Print</button>
+    </div>
+  </header>
+  <main class="workspace">
+    <nav class="workspace-rail" aria-label="Vault tools">
+      <button id="open" class="icon-button" title="Open Vault" aria-label="Open Vault">▱</button>
+      <button id="boards-open" class="icon-button" title="Boards" aria-label="Boards" disabled>▦</button>
+      <button id="media-open" class="icon-button" title="PDF Reader" aria-label="PDF Reader" disabled>▤</button>
+      <div class="rail-bottom">
+        <button id="refresh" class="icon-button" title="Refresh Vault" aria-label="Refresh Vault" disabled>↻</button>
+        <button id="settings" class="icon-button" title="Settings" aria-label="Settings">⚙</button>
+      </div>
+    </nav>
+    <aside class="library" aria-label="Card library">
+      <div class="library-header">
+        <div class="library-heading"><h2 id="vault-name">Card Library</h2><button id="new" title="New Card" disabled>New Card</button></div>
+        <div class="segments" aria-label="Workspace">
+          <button id="library-mode" aria-pressed="true" disabled>Cards</button>
+          <button id="writing-mode" aria-pressed="false" disabled>Exposition</button>
+        </div>
+        <input id="search" type="search" placeholder="Search cards…" aria-label="Search cards" disabled>
+        <select id="folders" aria-label="Filter by card folder" disabled hidden><option value="">All folders</option></select>
+      </div>
+      <details class="folder-tree" open><summary>Folders</summary><div id="folder-list" aria-label="Filter by card folder"></div></details>
+      <p id="card-count" class="card-count" aria-live="polite"></p>
+      <ul id="cards"></ul>
+    </aside>
+    <section class="work-area" aria-label="Card workspace">
+      <div class="empty" id="empty">
+        <div class="blank-card" aria-hidden="true"><span></span><span></span><span></span></div>
+        <h1 id="empty-title">Open a vault</h1>
+        <p id="empty-text">Choose a folder with your Markdown cards to get started.</p>
+        <button id="open-empty" class="primary">Choose Folder</button>
+      </div>
+      <div id="card" class="editor" hidden>
+        <header class="card-header">
+          <div class="card-heading"><p id="card-path"></p><h1 id="card-title"></h1></div>
+          <div class="actions">
+            <button id="artifact-toggle" aria-pressed="false" hidden>Structured Editor</button>
+            <button id="source-toggle" aria-pressed="false">Source</button>
+            <button id="preview-toggle" aria-pressed="false">Preview</button>
+            <button id="save" class="primary" disabled>Save</button>
+          </div>
+        </header>
+        <div id="live-editor"></div>
+        <div id="artifact-editor" aria-label="Structured card editor" hidden></div>
+        <article id="preview" class="preview" aria-label="Markdown preview" tabindex="-1" hidden></article>
+        <footer class="card-tools">
+          <div class="actions">
+            <button id="branch" hidden>Branch</button>
+            <button id="continue" hidden>Continue</button>
+          </div>
+          <details id="connections" hidden>
+            <summary id="link-count">Links</summary>
+            <div id="link-list"></div>
+          </details>
+        </footer>
+      </div>
+      <footer class="workspace-status">
+        <select id="vault-menu" aria-label="Notes folder menu" hidden></select>
+        <span id="status" role="status"></span>
+      </footer>
+    </section>
+    <aside class="print-preview" aria-label="Print preview">
+      <div class="preview-header"><h2>Preview</h2></div>
+      <div class="preview-controls">
+        <select id="preview-size" aria-label="Preview page size" disabled>
+          <option value="landscape">Landscape · 5 × 3</option>
+          <option value="portrait">Portrait · 3 × 5</option>
+          <option value="document">Letter</option>
+        </select>
+        <select id="preview-font" aria-label="Preview text size" disabled>
+          <option value="8">8 pt</option>
+          <option value="9" selected>9 pt</option>
+          <option value="10">10 pt</option>
+          <option value="11">11 pt</option>
+          <option value="12">12 pt</option>
+        </select>
+        <span id="preview-pages" role="status"></span>
+      </div>
+      <div id="print-preview-page" class="preview-stage"></div>
+      <p id="preview-status" role="status"></p>
+    </aside>
+  </main>
+  <dialog id="new-card">
+    <form id="new-form">
+      <h2 id="new-heading">New Card</h2>
+      <label id="kind-label" for="new-kind">Card type</label>
+      <select id="new-kind">
+        <option value="quick">Quick</option>
+        <option value="research">Research</option>
+        <option value="zettel">Zettel</option>
+        <option value="todo">To-Do List</option>
+        <option value="habits">Habit Tracker</option>
+      </select>
+      <label for="new-title">Title</label>
+      <input id="new-title" maxlength="240" required autofocus>
+      <div class="actions">
+        <button id="cancel-new" type="button">Cancel</button>
+        <button class="primary" id="create-submit" type="submit">Create Card</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="boards-dialog" class="boards-dialog">
+    <div class="board-header">
+      <h2>Boards</h2>
+      <button id="boards-close">Close</button>
+    </div>
+    <div class="board-controls">
+      <label for="board-select">Board</label>
+      <select id="board-select"></select>
+      <button id="board-new">New Board</button>
+      <button id="board-pin">Pin Current Card</button>
+      <button id="board-stack">Stack Selected</button>
+      <label class="board-toggle"><input id="board-freeform" type="checkbox"> Freeform</label>
+    </div>
+    <div class="board-scroller"><div id="board-canvas"></div></div>
+    <p id="board-status" role="status"></p>
+  </dialog>
+  <dialog id="board-name-dialog">
+    <form id="board-name-form">
+      <h2 id="board-name-heading">New Board</h2>
+      <label for="board-name">Name</label>
+      <input id="board-name" required maxlength="120" autofocus>
+      <div class="actions"><button type="button" id="board-name-close">Cancel</button><button class="primary">Create</button></div>
+    </form>
+  </dialog>
+  <dialog id="print-dialog">
+    <form method="dialog">
+      <h2>Print or Export PDF</h2>
+      <fieldset class="print-scopes">
+        <legend>What to print</legend>
+        <label><input id="print-current" type="radio" name="print-scope" value="current" checked> <span id="print-current-label">This card</span></label>
+        <label><input id="print-changed" type="radio" name="print-scope" value="changed"> <span id="print-changed-label">Cards changed since your last print</span></label>
+        <label><input id="print-folder-scope" type="radio" name="print-scope" value="folder"> All cards in a folder</label>
+      </fieldset>
+      <label id="print-folder-field" hidden>Folder <select id="print-folder"></select></label>
+      <label id="paper-field">Page size
+      <select id="paper-size">
+        <option value="landscape">5 × 3 in landscape card</option>
+        <option value="portrait">3 × 5 in portrait card</option>
+        <option value="document">US Letter document</option>
+      </select>
+      </label>
+      <label for="print-font">Card text size</label>
+      <select id="print-font">
+        <option value="8">8 pt</option>
+        <option value="9" selected>9 pt</option>
+        <option value="10">10 pt</option>
+        <option value="11">11 pt</option>
+        <option value="12">12 pt</option>
+      </select>
+      <label for="print-ink">Ink</label>
+      <select id="print-ink"><option value="black">Black only</option><option value="color">Color</option></select>
+      <label class="board-toggle"><input id="print-grid" type="checkbox"> Dot grid</label>
+      <div class="actions">
+        <button value="cancel" autofocus>Cancel</button>
+        <button id="print" type="button">Print</button>
+        <button id="export-pdf" type="button" class="primary">Export PDF</button>
+      </div>
+      <button id="save-pdf-beside" type="button">Save PDF Beside Card</button>
+    </form>
+  </dialog>
+  <dialog id="settings-dialog">
+    <form method="dialog">
+      <h2>Appearance</h2>
+      <label for="appearance">Theme</label>
+      <select id="appearance">
+        <option value="system">System</option>
+        <optgroup label="Light">
+          <option value="pencil">Pencil</option>
+          <option value="paper">Paper</option>
+          <option value="fog">Fog</option>
+        </optgroup>
+        <optgroup label="Dark">
+          <option value="inkwell">Slate</option>
+          <option value="midnight">Midnight</option>
+          <option value="harbor">Harbor</option>
+        </optgroup>
+      </select>
+      <label for="editor-size">Editor text size</label>
+      <select id="editor-size">
+        <option value="small">Small</option>
+        <option value="medium">Medium</option>
+        <option value="large">Large</option>
+        <option value="extra-large">Extra large</option>
+      </select>
+      <label class="board-toggle"><input id="print-link-numbers" type="checkbox" checked> Print card numbers after links</label>
+      <div class="actions"><button class="primary">Done</button></div>
+    </form>
+  </dialog>
+  <dialog id="quick-open-dialog" class="quick-open">
+    <form method="dialog">
+      <h2>Go to Card</h2>
+      <input id="quick-query" type="search" aria-label="Search title, ID, path, or text" placeholder="Search title, ID, path, or text…" autofocus>
+      <ul id="quick-results" aria-label="Matching cards"></ul>
+      <div class="actions"><button value="cancel" type="submit">Close</button></div>
+    </form>
+  </dialog>
+  <dialog id="media-dialog">
+    <div class="board-header"><h2>PDF Reader</h2><button id="media-close">Close</button></div>
+    <p><button id="media-import" class="primary">Import or Open PDF</button></p>
+    <ul id="media-list"></ul>
+  </dialog>
+  <dialog id="pdf-dialog" class="pdf-dialog">
+    <div class="board-header">
+      <h2 id="pdf-title">PDF Reader</h2>
+      <button id="pdf-close">Close</button>
+    </div>
+    <div class="board-controls">
+      <button id="pdf-prev">Previous</button>
+      <output id="pdf-page"></output>
+      <button id="pdf-next">Next</button>
+      <button id="pdf-mark" class="primary" disabled>Highlight Selection</button>
+      <input id="pdf-note" aria-label="Optional highlight note" placeholder="Optional note">
+    </div>
+    <div class="pdf-content">
+      <div class="pdf-scroll"><div id="pdf-sheet"></div></div>
+      <aside aria-label="Highlights"><h3>Highlights</h3><ul id="pdf-highlights"></ul></aside>
+    </div>
+    <p id="pdf-status" role="status"></p>
+  </dialog>
+</body>
+</html>

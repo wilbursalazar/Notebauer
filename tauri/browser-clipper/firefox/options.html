@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Send to Notebauer</title>
+<body>
+  <h1>Pair with Notebauer</h1>
+  <p>Open Notebauer → Settings → General → Browser Clipper. Enable clips and copy the pairing code.</p>
+  <form>
+    <label>Pairing code <input name="pairingCode" type="password" required pattern="[a-f0-9]{48}" autocomplete="off"></label>
+    <button>Save</button>
+  </form>
+  <p id="status" role="status"></p>
+  <script src="options.js"></script>
+</body>
+</html>

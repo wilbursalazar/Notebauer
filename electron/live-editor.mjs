@@ -1,0 +1,591 @@
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
+import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
+import { markdown } from '@codemirror/lang-markdown';
+import { syntaxTree } from '@codemirror/language';
+import { Compartment, EditorSelection, EditorState, Facet, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin } from '@codemirror/view';
+
+const inlineSyntax = {
+  defineNodes: ['WikiLink', 'FootnoteRef', 'MarkedText', 'StruckText', 'MathText', 'UnderlineText', 'SmallCapsText', 'SupText', 'SubText', 'VaultMark'],
+  parseInline: [{
+    name: 'NotebauerInline',
+    before: 'HTMLTag',
+    parse(context, next, position) {
+      const first = String.fromCharCode(next);
+      if (!'[$=~<'.includes(first)) return -1;
+      const text = context.text.slice(position - context.offset);
+      const paired = (type, opening, closing, inner) => {
+        const end = position + opening + inner + closing;
+        return context.addElement(context.elt(type, position, end, [
+          context.elt('VaultMark', position, position + opening),
+          context.elt('VaultMark', end - closing, end),
+        ]));
+      };
+      if (first === '[') {
+        const wiki = /^\[\[([^\]\n]+)\]\]/.exec(text);
+        if (wiki) {
+          const alias = wiki[1].indexOf('|');
+          const path = wiki[1].split('#', 1)[0];
+          const hidden = alias >= 0 ? alias + 1 : path.lastIndexOf('/') + 1;
+          if (hidden < wiki[1].length) return paired('WikiLink', 2 + hidden, 2, wiki[1].length - hidden);
+        }
+        const note = /^\[\^([^\]\s]+)\](?!:)/.exec(text);
+        if (note) return paired('FootnoteRef', 2, 1, note[1].length);
+      } else if (first === '<') {
+        const match = /^<(u|sc|sup|sub)>([^\n]+?)<\/\1>/.exec(text);
+        if (match) {
+          const type = { u: 'UnderlineText', sc: 'SmallCapsText', sup: 'SupText', sub: 'SubText' }[match[1]];
+          return paired(type, match[1].length + 2, match[1].length + 3, match[2].length);
+        }
+      } else {
+        const match = /^(==|~~|\${1,2})(?=\S)([^\n]+?)(?<=\S)\1/.exec(text);
+        if (match) {
+          const type = match[1] === '==' ? 'MarkedText' : match[1] === '~~' ? 'StruckText' : 'MathText';
+          return paired(type, match[1].length, match[1].length, match[2].length);
+        }
+      }
+      return -1;
+    },
+  }],
+};
+
+const conceal = Decoration.replace({});
+const marker = Decoration.mark({ class: 'nb-markdown-symbol' });
+const styles = new Map(Object.entries({
+  StrongEmphasis: 'nb-bold', Emphasis: 'nb-italic', InlineCode: 'nb-code',
+  FootnoteRef: 'nb-footnote', MarkedText: 'nb-highlight',
+  StruckText: 'nb-strike', MathText: 'nb-math', UnderlineText: 'nb-underline',
+  SmallCapsText: 'nb-smallcaps', SupText: 'nb-sup', SubText: 'nb-sub',
+}).map(([name, className]) => [name, Decoration.mark({ class: className })]));
+const headings = Array.from({ length: 6 }, (_, index) => Decoration.line({ attributes: { class: `nb-heading nb-heading-${index + 1}` } }));
+const quote = Decoration.line({ attributes: { class: 'nb-quote' } });
+const tag = Decoration.mark({ class: 'nb-tag' });
+const link = Decoration.mark({ class: 'nb-link' });
+const frontBlock = Decoration.replace({ block: true });
+const metadataVisible = Facet.define({ combine: values => values.includes(true) });
+const listMarker = Decoration.mark({ class: 'nb-list-marker' });
+const paragraphEnd = Decoration.line({ attributes: { class: 'nb-paragraph-end' } });
+
+function frontmatter(doc) {
+  const first = doc.line(1);
+  if (!/^\uFEFF?---[ \t]*$/.test(first.text)) return { ranges: Decoration.none, to: 0, scanTo: first.to };
+  for (let number = 2; number <= doc.lines; number++) {
+    const line = doc.line(number);
+    if (/^(?:---|\.\.\.)[ \t]*$/.test(line.text)) {
+      const to = line.to < doc.length ? line.to + 1 : line.to;
+      return { ranges: Decoration.set([frontBlock.range(0, line.to)]), to, scanTo: line.to };
+    }
+  }
+  return { ranges: Decoration.none, to: 0, scanTo: doc.length };
+}
+
+const frontmatterField = StateField.define({
+  create: state => frontmatter(state.doc),
+  update(value, transaction) {
+    if (!transaction.docChanged) return value;
+    let touchesHeader = false;
+    transaction.changes.iterChanges(from => { if (from <= value.scanTo) touchesHeader = true; });
+    return touchesHeader ? frontmatter(transaction.newDoc) : value;
+  },
+  provide: field => [
+    EditorView.decorations.compute([field, metadataVisible], state => state.facet(metadataVisible) ? Decoration.none : state.field(field).ranges),
+    EditorView.atomicRanges.of(view => view.state.facet(metadataVisible) ? Decoration.none : view.state.field(field).ranges),
+  ],
+});
+
+function editingLines(view) {
+  if (!view.hasFocus) return [];
+  const { doc } = view.state;
+  return view.state.selection.ranges.map(range => [doc.lineAt(range.from).from, doc.lineAt(range.to).to]);
+}
+
+function atNode(tree, position, names) {
+  for (const side of [1, -1]) {
+    let node = tree.resolveInner(position, side);
+    for (; node; node = node.parent) if (names.includes(node.name)) return node;
+  }
+  return null;
+}
+
+function linkAt(event) {
+  if (event.button !== 0 || event.detail !== 1 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+  const link = event.target instanceof Element ? event.target.closest('[data-live-destination]') : null;
+  return link ? { target: link.dataset.liveDestination, wiki: link.dataset.liveWiki === 'true' } : null;
+}
+
+function linkCompletion(candidates) {
+  return context => {
+    const { state, pos } = context;
+    if (!state.selection.main.empty) return null;
+    const line = state.doc.lineAt(pos);
+    const before = state.sliceDoc(line.from, pos);
+    const index = before.lastIndexOf('[[');
+    if (index < 0 || /[![]/.test(before.charAt(index - 1)) || /[\[\]]/.test(before.slice(index + 2))) return null;
+    const prefix = before.slice(0, index);
+    if ((/\\+$/.exec(prefix)?.[0].length ?? 0) % 2) return null;
+    const from = line.from + index;
+    if (atNode(syntaxTree(state), from, ['FencedCode', 'CodeBlock', 'InlineCode'])) return null;
+    if ((prefix.match(/`/g)?.length ?? 0) % 2) return null;
+    const query = before.slice(index + 2).normalize('NFC').toLowerCase();
+    const to = pos + (/^\]{1,2}/.exec(state.sliceDoc(pos, Math.min(pos + 2, line.to)))?.[0].length ?? 0);
+    const options = [];
+    for (const item of candidates()) {
+      if (query && !item.search.includes(query)) continue;
+      options.push({
+        label: item.label,
+        detail: item.detail,
+        type: 'text',
+        apply(view, completion, start, end) {
+          const insert = `[[${item.destination}]]`;
+          view.dispatch({ changes: { from: start, to: end, insert }, selection: { anchor: start + insert.length },
+            annotations: [pickedCompletion.of(completion), isolateHistory.of('full')], userEvent: 'input.complete' });
+        },
+      });
+      if (options.length >= 30) break;
+    }
+    return options.length ? { from, to, options, filter: false } : null;
+  };
+}
+
+function createDecorations(view, active) {
+  const { state } = view;
+  const source = state.field(frontmatterField).to;
+  const ranges = [];
+  const lineStarts = new Set();
+  const seen = new Set();
+  const isEditing = (from, to) => active.some(([start, end]) => from <= end && to > start);
+  const markerRange = (from, to) => {
+    if (to <= from) return;
+    ranges.push((isEditing(from, to) ? marker : conceal).range(from, to));
+  };
+  const styledLink = (target, wiki, from, to) => {
+    if (isEditing(from, to)) return link;
+    return Decoration.mark({ class: 'nb-link', attributes: { 'data-live-destination': target, 'data-live-wiki': String(wiki) } });
+  };
+  const tags = /(?<![\p{L}\p{N}_#&])#[A-Za-z][\w/-]*/gu;
+  const tree = syntaxTree(state);
+  for (const visible of view.visibleRanges) {
+    if (visible.to < source) continue;
+    tree.iterate({ from: Math.max(source, visible.from), to: visible.to, enter(node) {
+      if (node.to <= source) return false;
+      const { name, from, to } = node;
+      const key = `${name}:${from}:${to}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (name === 'FencedCode' || name === 'CodeBlock') return false;
+      if (name === 'ListMark') ranges.push(listMarker.range(from, to));
+      if (name === 'Paragraph' && node.node.parent?.name === 'Document') {
+        ranges.push(paragraphEnd.range(state.doc.lineAt(to).from));
+      }
+      if (name.startsWith('ATXHeading')) {
+        const level = Number(name.at(-1));
+        const line = state.doc.lineAt(from);
+        ranges.push(headings[level - 1].range(line.from));
+      } else if (name === 'HeaderMark') {
+        const line = state.doc.lineAt(from);
+        const trailing = /\S/.test(state.sliceDoc(line.from, from));
+        const whitespace = trailing ? /[ \t]+$/.exec(state.sliceDoc(line.from, from))?.[0].length ?? 0 : /^[ \t]*/.exec(state.sliceDoc(to, line.to))[0].length;
+        markerRange(trailing ? from - whitespace : from, trailing ? to : to + whitespace);
+      } else if (name === 'CodeMark' || name === 'EmphasisMark' || (name === 'VaultMark' && node.node.parent?.name !== 'MathText')) {
+        markerRange(from, to);
+      } else if (name === 'ListMark') {
+        ranges.push(tag.range(from, to));
+      } else if (name === 'WikiLink') {
+        const target = state.sliceDoc(from + 2, to - 2).split('|', 1)[0];
+        ranges.push(styledLink(target, true, from, to).range(from, to));
+      } else if (name === 'Link') {
+        const syntax = node.node;
+        const url = syntax.getChild('URL');
+        const marks = syntax.getChildren('LinkMark');
+        if (url && marks.length >= 3 && marks[1].from > from + 1) {
+          markerRange(marks[0].from, marks[0].to);
+          markerRange(marks[1].from, to);
+          const target = state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '');
+          ranges.push(styledLink(target, false, from, to).range(marks[0].to, marks[1].from));
+        }
+      } else if (name === 'QuoteMark') {
+        const position = state.doc.lineAt(from).from;
+        if (!lineStarts.has(position)) ranges.push(quote.range(position));
+        lineStarts.add(position);
+      } else if (styles.has(name)) {
+        ranges.push(styles.get(name).range(from, to));
+      }
+    } });
+    let line = state.doc.lineAt(Math.max(source, visible.from));
+    while (line.from < visible.to) {
+      if (!/^ {4}|^\t/.test(line.text)) {
+        const comment = /^<!-- cardify:[^\r\n]*-->[ \t]*$/.exec(line.text);
+        if (comment) markerRange(line.from, line.to);
+        for (const match of line.text.matchAll(tags)) {
+          const from = line.from + match.index;
+          let enclosed = tree.resolveInner(from, 1);
+          while (enclosed.parent && !['InlineCode', 'FencedCode', 'CodeBlock', 'Link', 'WikiLink', 'MathText'].includes(enclosed.name)) enclosed = enclosed.parent;
+          if (!enclosed.parent) ranges.push(tag.range(from, from + match[0].length));
+        }
+      }
+      if (line.number === state.doc.lines) break;
+      line = state.doc.line(line.number + 1);
+    }
+  }
+  return RangeSet.of(ranges, true);
+}
+
+const liveDecorations = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.active = editingLines(view);
+    this.decorations = createDecorations(view, this.active);
+  }
+  update(update) {
+    const active = editingLines(update.view);
+    const moved = active.length !== this.active.length || active.some(([from, to], i) => from !== this.active[i][0] || to !== this.active[i][1]);
+    this.active = active;
+    if (moved || update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+      this.decorations = createDecorations(update.view, active);
+    }
+  }
+}, { decorations: value => value.decorations });
+
+const protectMetadata = EditorState.changeFilter.of(transaction => {
+  if (transaction.startState.facet(metadataVisible)) return true;
+  const start = transaction.startState.field(frontmatterField).to;
+  if (!start || transaction.isUserEvent('undo') || transaction.isUserEvent('redo')) return true;
+  let touchesMetadata = false;
+  transaction.changes.iterChangedRanges(from => { if (from < start) touchesMetadata = true; });
+  return !touchesMetadata;
+});
+const live = [frontmatterField, protectMetadata, liveDecorations, EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
+const sourceMode = [
+  EditorView.editorAttributes.of({ class: 'nb-source-mode' }),
+  EditorView.contentAttributes.of({ autocorrect: 'off', spellcheck: 'false', writingsuggestions: 'false' }),
+];
+
+function wrap(open, close = open) {
+  return view => {
+    if (view.state.readOnly || view.composing) return false;
+    const { state } = view;
+    const edit = state.changeByRange(range => {
+      const { from, to } = range;
+      const selected = state.sliceDoc(from, to);
+      const positioned = (start, end) => EditorSelection.range(range.anchor <= range.head ? start : end, range.anchor <= range.head ? end : start);
+      if (selected.length >= open.length + close.length && selected.startsWith(open) && selected.endsWith(close)) {
+        const inner = selected.slice(open.length, selected.length - close.length);
+        return { changes: { from, to, insert: inner }, range: positioned(from, from + inner.length) };
+      }
+      if (from >= open.length && to + close.length <= state.doc.length && state.sliceDoc(from - open.length, from) === open && state.sliceDoc(to, to + close.length) === close) {
+        const start = from - open.length;
+        return { changes: { from: start, to: to + close.length, insert: selected }, range: positioned(start, start + selected.length) };
+      }
+      return { changes: { from, to, insert: open + selected + close }, range: positioned(from + open.length, to + open.length) };
+    });
+    view.dispatch({ ...edit, annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format' });
+    return true;
+  };
+}
+
+function heading(number) {
+  return view => {
+    if (view.state.readOnly || view.composing) return false;
+    const { state } = view;
+    const range = state.selection.main;
+    const line = state.doc.lineAt(range.from);
+    const prefix = /^#{1,6}[ \t]+/.exec(line.text)?.[0] ?? '';
+    const insert = number ? `${'#'.repeat(number)} ` : '';
+    if (prefix === insert) return true;
+    const shift = insert.length - prefix.length;
+    const map = position => Math.max(line.from + insert.length, position + shift);
+    view.dispatch({ changes: { from: line.from, to: line.from + prefix.length, insert },
+      selection: { anchor: map(range.anchor), head: map(range.head) }, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+    return true;
+  };
+}
+
+function prefixLines(pattern, prefix) {
+  return view => {
+    const { state } = view;
+    if (state.readOnly || view.composing) return false;
+    const { from, to } = state.selection.main;
+    const first = state.doc.lineAt(from);
+    const last = state.doc.lineAt(to > from ? to - 1 : to);
+    const lines = Array.from({ length: last.number - first.number + 1 }, (_, index) => state.doc.line(first.number + index));
+    const remove = lines.every(line => pattern.test(line.text));
+    const changes = state.changes(lines.map((line, index) => ({
+      from: line.from,
+      to: line.from + (pattern.exec(line.text)?.[0].length ?? 0),
+      insert: remove ? '' : prefix(index),
+    })));
+    view.dispatch({ changes, selection: state.selection.map(changes),
+      annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+    return true;
+  };
+}
+
+const inlineFormats = [
+  { key: 'Mod-b', title: 'Bold', label: 'B', style: 'bold', run: wrap('**') },
+  { key: 'Mod-i', title: 'Italic', label: 'I', style: 'italic', run: wrap('*') },
+  { key: 'Mod-u', title: 'Underline', label: 'U', style: 'underline', run: wrap('<u>', '</u>') },
+  { key: 'Mod-Shift-x', title: 'Strikethrough', label: 'S', style: 'strike', run: wrap('~~') },
+  { key: 'Mod-Shift-h', title: 'Highlight', label: 'Mark', run: wrap('==') },
+  { key: 'Mod-Alt-c', title: 'Inline Code', label: 'Code', run: wrap('`') },
+  { title: 'Wiki Link', label: 'Link', run: wrap('[[', ']]') },
+];
+const blockFormats = [
+  { title: 'Paragraph', run: heading(0) },
+  ...[1, 2, 3, 4, 5, 6].map(level => ({ title: `Heading ${level}`, run: heading(level) })),
+  { title: 'Block quote', run: prefixLines(/^> ?/, () => '> ') },
+  { title: 'Bulleted list', run: prefixLines(/^[-+*] +/, () => '- ') },
+  { title: 'Numbered list', run: prefixLines(/^\d+\. +/, index => `${index + 1}. `) },
+  { title: 'Code block', run: wrap('\n```\n', '\n```\n') },
+];
+const moreInlineFormats = [
+  { title: 'Superscript', run: wrap('<sup>', '</sup>') },
+  { title: 'Subscript', run: wrap('<sub>', '</sub>') },
+  { title: 'Small Caps', run: wrap('<sc>', '</sc>') },
+  { title: 'Inline Math', run: wrap('$') },
+  { title: 'Display Math', run: wrap('\n$$\n', '\n$$\n') },
+];
+const dismissFormat = StateEffect.define();
+const formatDismissed = StateField.define({
+  create: () => false,
+  update(value, transaction) {
+    if (transaction.effects.some(effect => effect.is(dismissFormat))) return true;
+    return !transaction.docChanged && transaction.startState.selection.eq(transaction.newSelection) && value;
+  },
+});
+const selectionTools = extraActions => showTooltip.compute(['selection', 'doc', EditorState.readOnly, formatDismissed], state => {
+  const { from, to, empty } = state.selection.main;
+  if (state.readOnly || empty || state.field(formatDismissed) || from < (state.field(frontmatterField, false)?.to ?? 0)) return null;
+  const doc = state.doc;
+  const wikiAllowed = doc.lineAt(from).number === doc.lineAt(to).number && !/[\[\]]/.test(doc.sliceString(from, to));
+  return {
+    pos: from, above: true,
+    create(view) {
+      const dom = document.createElement('div');
+      dom.className = 'nb-format-tooltip';
+      dom.setAttribute('role', 'toolbar');
+      dom.setAttribute('aria-label', 'Selection formatting');
+      dom.addEventListener('mousedown', event => event.preventDefault());
+      const apply = item => {
+        if (view.state.doc !== doc || view.state.selection.main.from !== from || view.state.selection.main.to !== to) return;
+        item.run(view);
+      };
+      const actionButton = item => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.title = item.title;
+        button.textContent = item.label ?? item.title;
+        button.setAttribute('aria-label', item.title);
+        if (item.style) button.classList.add(`nb-${item.style}`);
+        button.disabled = item.title === 'Wiki Link' && !wikiAllowed;
+        button.addEventListener('click', () => {
+          view.focus();
+          apply(item);
+        });
+        return button;
+      };
+      dom.append(...inlineFormats.map(actionButton));
+      const extras = extraActions?.({ text: doc.sliceString(from, to), line: doc.lineAt(from).number }) ?? [];
+      if (extras.length) dom.append(actionButton(extras[0]));
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.textContent = '⋯';
+      more.title = 'More selection actions';
+      more.setAttribute('aria-label', more.title);
+      more.setAttribute('aria-expanded', 'false');
+      const menu = document.createElement('div');
+      menu.className = 'nb-format-more';
+      menu.hidden = true;
+      menu.append(...[...blockFormats, ...moreInlineFormats, ...extras.slice(1)].map(actionButton));
+      more.addEventListener('click', () => {
+        menu.hidden = !menu.hidden;
+        more.setAttribute('aria-expanded', String(!menu.hidden));
+      });
+      menu.addEventListener('click', () => { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); });
+      dom.append(more, menu);
+      return { dom };
+    },
+  };
+});
+
+const formatKeys = [
+  ...inlineFormats.filter(item => item.key).map(({ key, run }) => ({ key, run })),
+  { key: 'Mod-1', run: heading(1) }, { key: 'Mod-2', run: heading(2) },
+  { key: 'Mod-3', run: heading(3) }, { key: 'Mod-Alt-0', run: heading(0) },
+  { key: 'Mod-a', run: view => {
+    if (view.state.facet(metadataVisible)) return false;
+    const start = view.state.field(frontmatterField, false)?.to;
+    if (!start) return false;
+    view.dispatch({ selection: { anchor: start, head: view.state.doc.length }, userEvent: 'select' });
+    return true;
+  } },
+  { key: 'Escape', run: view => {
+    if (view.state.selection.main.empty || view.state.field(formatDismissed)) return false;
+    view.dispatch({ effects: dismissFormat.of(null) });
+    return true;
+  } },
+];
+
+export function create(parent, { nonce, changed, follow, candidates, initialSource = false, selectionActions, selectionContext }) {
+  const mode = new Compartment();
+  const editable = new Compartment();
+  const metadata = new Compartment();
+  const writingScroll = new Compartment();
+  let source = initialSource;
+  let disabled = false;
+  let synchronizing = false;
+  let showMetadata = false;
+  let typewriter = false;
+  let scrollFrame;
+  const extensions = () => [
+    mode.of(source ? sourceMode : live), editable.of([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
+    metadata.of(metadataVisible.of(showMetadata)),
+    writingScroll.of(typewriter ? scrollPastEnd() : []),
+    EditorView.cspNonce.of(nonce), EditorView.lineWrapping, history(),
+    EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
+    formatDismissed, selectionTools(selectionActions),
+    EditorView.domEventHandlers({
+      contextmenu(event, view) {
+        const { from, to, empty } = view.state.selection.main;
+        if (!selectionContext || empty || view.state.readOnly) return false;
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (pos != null && (pos < from || pos > to)) return false;
+        const selection = { text: view.state.sliceDoc(from, to), line: view.state.doc.lineAt(from).number };
+        const copy = async (cut = false) => {
+          const doc = view.state.doc;
+          await navigator.clipboard.writeText(selection.text);
+          if (cut && doc === view.state.doc) {
+            view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete.cut' });
+          }
+          view.focus();
+        };
+        const paste = async () => {
+          const doc = view.state.doc;
+          const insert = await navigator.clipboard.readText();
+          if (insert && doc === view.state.doc) {
+            view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.paste' });
+          }
+          view.focus();
+        };
+        return selectionContext(event, selection, view.contentDOM, [
+          ['Cut', () => copy(true)], ['Copy', copy], ['Paste', paste],
+        ]);
+      },
+    }),
+    keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
+    markdown({ extensions: inlineSyntax }),
+    autocompletion({ override: [linkCompletion(candidates)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 12 }),
+    EditorView.updateListener.of(update => {
+      if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);
+      if (typewriter && update.view.hasFocus && update.transactions.some(transaction => transaction.isUserEvent('input') || transaction.isUserEvent('delete'))) {
+        cancelAnimationFrame(scrollFrame);
+        scrollFrame = requestAnimationFrame(() => {
+          if (typewriter && view.hasFocus) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }) });
+        });
+      }
+    }),
+  ];
+  const view = new EditorView({ parent, state: EditorState.create({ extensions: extensions() }) });
+  view.dom.addEventListener('mousedown', event => {
+    const target = linkAt(event);
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    follow(target.target, target.wiki);
+  }, { capture: true });
+  return {
+    load(doc) {
+      const normalized = doc.replace(/\r\n?/g, '\n');
+      view.setState(EditorState.create({ doc: normalized, extensions: extensions(), selection: { anchor: normalized.length } }));
+      return view.state.doc;
+    },
+    syncChanges(changes) {
+      synchronizing = true;
+      try { view.dispatch({ changes, filter: false, annotations: Transaction.addToHistory.of(false) }); }
+      finally { synchronizing = false; }
+    },
+    changeMetadata(change) {
+      if (view.state.sliceDoc(change.from, change.to) !== change.insert) view.dispatch({ changes: change, filter: false });
+    },
+    positionAt(x, y) { return view.posAtCoords({ x, y }, false); },
+    insertText(text, position = view.state.selection.main.head) {
+      const from = Math.max(frontmatter(view.state.doc).to, position);
+      view.dispatch({ changes: { from, insert: text }, selection: { anchor: from + text.length }, userEvent: 'input.drop' });
+    },
+    editAtCursor(edit) {
+      const at = Math.max(frontmatter(view.state.doc).to, view.state.selection.main.head);
+      const update = edit(view.state.doc.toString(), at);
+      if (!update) return false;
+      view.dispatch({ changes: update.changes, selection: { anchor: update.caret }, scrollIntoView: true, userEvent: 'input' });
+      view.focus();
+      return true;
+    },
+    selectedText() {
+      const { from, to } = view.state.selection.main;
+      return view.state.sliceDoc(from, to);
+    },
+    replaceSelection(insert) {
+      const { from, to } = view.state.selection.main;
+      view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' });
+      view.focus();
+    },
+    findText(query, direction = 1, replacement) {
+      if (!query) return false;
+      const { state } = view;
+      const expression = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+      const start = state.facet(metadataVisible) ? 0 : frontmatter(state.doc).to;
+      const matches = [...state.sliceDoc(start).matchAll(expression)];
+      if (!matches.length) return false;
+      const { from, to } = state.selection.main;
+      if (replacement != null && matches.some(match => match.index + start === from && from + match[0].length === to)) {
+        view.dispatch({ changes: { from, to, insert: replacement }, selection: { anchor: from + replacement.length }, userEvent: 'input.replace' });
+        return true;
+      }
+      const match = direction < 0 ? matches.findLast(match => match.index + start < from) ?? matches.at(-1)
+        : matches.find(match => match.index + start >= to) ?? matches[0];
+      const anchor = match.index + start;
+      view.dispatch({ selection: { anchor, head: anchor + match[0].length }, scrollIntoView: true });
+      view.focus();
+      return true;
+    },
+    text() { return view.state.doc.toString(); },
+    snapshot() { return view.state.doc; },
+    revealLine(number, atEnd = false, selectTitle = false) {
+      const line = view.state.doc.line(number);
+      const marker = /^\s*#{1,6}\s+/.exec(line.text)?.[0].length ?? 0;
+      if (selectTitle) view.focus();
+      view.dispatch({
+        selection: { anchor: atEnd ? line.to : line.from + marker, head: selectTitle ? line.to : undefined },
+        effects: EditorView.scrollIntoView(line.from, atEnd ? { y: 'start', yMargin: 60 } : { y: 'center' }),
+      });
+      if (!selectTitle) view.focus();
+    },
+    setSource(value) {
+      if (source === value) return;
+      source = value;
+      const { doc, selection } = view.state;
+      const start = source || showMetadata ? 0 : frontmatter(doc).to;
+      const visible = selection.ranges.map(range => EditorSelection.range(Math.max(start, range.anchor), Math.max(start, range.head)));
+      view.dispatch({ effects: mode.reconfigure(source ? sourceMode : live), selection: EditorSelection.create(visible, selection.mainIndex) });
+    },
+    hasMetadata() { return frontmatter(view.state.doc).to > 0; },
+    setMetadataVisible(value) {
+      if (showMetadata === value) return;
+      showMetadata = value;
+      const { doc, selection } = view.state;
+      const start = value || source ? 0 : frontmatter(doc).to;
+      const visible = selection.ranges.map(range => EditorSelection.range(Math.max(start, range.anchor), Math.max(start, range.head)));
+      view.dispatch({ effects: metadata.reconfigure(metadataVisible.of(value)), selection: EditorSelection.create(visible, selection.mainIndex) });
+    },
+    setTypewriter(value) {
+      if (typewriter === value) return;
+      typewriter = value;
+      view.dispatch({ effects: writingScroll.reconfigure(value ? scrollPastEnd() : []) });
+    },
+    setDisabled(value) {
+      if (value === disabled) return;
+      disabled = value;
+      view.dispatch({ effects: editable.reconfigure([EditorState.readOnly.of(value), EditorView.editable.of(!value)]) });
+    },
+    focus() { view.focus(); },
+    destroy() { cancelAnimationFrame(scrollFrame); view.destroy(); },
+  };
+}

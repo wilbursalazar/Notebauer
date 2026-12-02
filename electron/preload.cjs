@@ -1,0 +1,54 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+async function request(channel, ...args) {
+  const { value, error } = await ipcRenderer.invoke(channel, ...args);
+  if (error) throw new Error(error);
+  return value;
+}
+
+contextBridge.exposeInMainWorld('notebauer', {
+  restoreVault: () => request('vault:restore'),
+  openVault: () => request('vault:open'),
+  switchVault: id => request('vault:switch', id),
+  revealVault: () => request('vault:reveal'),
+  listCards: () => request('vault:list'),
+  vaultChanges: (folder, paths) => request('vault:changes', folder, paths),
+  onVaultChange: callback => {
+    ipcRenderer.on('vault:changed', (_event, folder, paths, error) => callback(folder, paths, error));
+  },
+  onFileDrop: (destination, receive) => {
+    window.addEventListener('dragover', event => {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = destination(event.clientX, event.clientY) ? 'move' : 'none';
+    }, true);
+    window.addEventListener('drop', event => {
+      if (!event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.isTrusted) return;
+      const target = destination(event.clientX, event.clientY);
+      if (!target) return;
+      const files = Array.from(event.dataTransfer.files, file => webUtils.getPathForFile(file)).filter(Boolean);
+      if (!files.length) return;
+      receive(target, () => request('vault:drop', target.folder, files));
+    }, true);
+  },
+  readCard: id => request('card:read', id),
+  saveCard: (id, text, revision) => request('card:save', id, text, revision),
+  createCard: draft => request('card:create', draft),
+  readBoards: () => request('boards:read'),
+  writeBoards: (boards, revision) => request('boards:write', boards, revision),
+  importPDF: () => request('pdf:import'),
+  openPDF: id => request('pdf:open', id),
+  openAttachment: id => request('attachment:open', id),
+  highlightPDF: (id, draft) => request('pdf:highlight', id, draft),
+  makeHighlightCard: (id, highlight) => request('pdf:card', id, highlight),
+  exportPDF: (id, text, format, options) => request('card:pdf', id, text, format, options),
+  savePDFBesideCard: (id, text, format, options) => request('card:save-pdf', id, text, format, options),
+  previewPDF: (id, text, format, options) => request('card:preview', id, text, format, options),
+  print: (id, text, format, options) => request('card:print', id, text, format, options),
+  printScopes: pendingID => request('vault:print-scopes', pendingID),
+  printBatch: (scope, folder, orientation, options) => request('vault:print', scope, folder, orientation, options),
+  openExternal: link => request('link:external', link),
+});

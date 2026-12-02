@@ -1,0 +1,16 @@
+{
+  "app": {
+    "windows": [{
+      "label": "main",
+      "title": "Notebauer",
+      "width": 1120,
+      "height": 760,
+      "minWidth": 610,
+      "minHeight": 460,
+      "dragDropEnabled": false,
+      "titleBarStyle": "Overlay",
+      "hiddenTitle": true,
+      "acceptFirstMouse": true
+    }]
+  }
+}

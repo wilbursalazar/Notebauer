@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
+
+const source = 'Quick/Source.md';
+const local = { id: 'Quick/Next Card.md' };
+const remote = { id: 'Research/Next Card.md' };
+const cards = [local, remote];
+
+test('dragged card links distinguish duplicated names including root notes', () => {
+  const top = { id: 'Next Card.md' };
+  const all = [...cards, top, { id: 'research/next card.md' }];
+  for (const [card, target] of [[local, 'Quick/Next Card'], [remote, 'Research/Next Card'], [top, '/Next Card']]) {
+    assert.equal(cardLink(card.id, all), `[[${target}]]`);
+    assert.equal(resolveCardLink(target, true, source, all).entry, card);
+  }
+  assert.equal(cardLink(remote.id, [remote]), '[[Next Card]]');
+});
+
+test('dragged card links encode filename punctuation that wiki links reserve', () => {
+  const entry = { id: 'Research/Claim [1] #draft (a).md' };
+  const link = cardLink(entry.id, [entry]);
+  const destination = '/Research/Claim%20%5B1%5D%20%23draft%20%28a%29.md';
+  assert.equal(link, `[Claim \\[1\\] #draft (a)](${destination})`);
+  assert.equal(resolveCardLink(destination, false, source, [entry]).entry, entry);
+});
+
+test('relative Markdown and explicit wiki links resolve in the source pane’s folder', () => {
+  assert.deepEqual(resolveCardLink('Next%20Card.md#R%C3%A9sum%C3%A9', false, source, cards), {
+    entry: local, heading: 'Résumé',
+  });
+  assert.equal(resolveCardLink('../Research/Next%20Card.md', false, source, cards).entry, remote);
+  assert.equal(resolveCardLink('./Next Card#Heading', true, source, cards).entry, local);
+  assert.throws(() => resolveCardLink('Next Card', true, source, cards), /More than one note/);
+  assert.throws(() => resolveCardLink('../../Next%20Card.md', false, source, cards), /leaves the selected vault/);
+});
+
+test('same-card headings work in drafts and malformed fragments are rejected', () => {
+  assert.deepEqual(resolveCardLink('#A%20heading', false, null, cards), { heading: 'A heading' });
+  assert.throws(() => resolveCardLink('#', true, source, cards), /heading is empty/);
+  assert.throws(() => resolveCardLink('#^paragraph', true, source, cards), /Block links/);
+  assert.throws(() => resolveCardLink('#%zz', false, source, cards), /link is invalid/);
+});
+
+test('a missing wiki card exposes its title, while missing Markdown and media links do not', () => {
+  assert.deepEqual(resolveCardLink('Research/New card#Heading', true, source, cards), { newTitle: 'New card' });
+  assert.throws(() => resolveCardLink('New%20card.md', false, source, cards), /note was not found/);
+  assert.throws(() => resolveCardLink('Attachments/Missing.pdf', true, source, cards), /note was not found/);
+  assert.throws(() => resolveCardLink('../Secret', true, source, cards), /path is not supported/);
+});
+
+test('heading lookup skips metadata and fenced code and matches case-insensitively', () => {
+  const card = ['\uFEFF---', 'orientation: portrait', '# Résumé', '...', '~~~md', '# Résumé', '~~~', '   ## Résumé ##'].join('\r\n');
+  assert.equal(headingLine(card, 're\u0301sume\u0301'), 8);
+  assert.throws(() => headingLine(card, 'Missing'), /heading was not found/);
+});
+
+test('PDF links preserve page and highlight and resolve relative paths inside the vault', () => {
+  assert.deepEqual(pdfLink('../Media/A%20Book.pdf#page=3&highlight=xyz', false, source), {
+    id: 'Media/A Book.pdf', page: 3, highlight: 'xyz',
+  });
+  assert.equal(pdfLink('/Media/A%20Book.pdf#page=1', false, source).id, 'Media/A Book.pdf');
+  assert.equal(pdfLink('A Book.pdf', true, source).id, 'A Book.pdf');
+  assert.equal(pdfLink('https://example.com/A.pdf', false, source), null);
+  assert.throws(() => pdfLink('../../Private.pdf', false, source), /leaves the selected vault/);
+});
+
+test('wiki PDF matching prefers an explicit path and rejects an ambiguous filename', () => {
+  const files = [{ path: 'Media/A Book.pdf' }, { path: 'Research/A Book.pdf' }, { path: 'Media/Unique.pdf' }];
+  assert.equal(matchWikiPdf('media/a book.pdf', files), 'Media/A Book.pdf');
+  assert.equal(matchWikiPdf('Unique.pdf', files), 'Media/Unique.pdf');
+  assert.throws(() => matchWikiPdf('A Book.pdf', files), /More than one PDF/);
+});
