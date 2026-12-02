@@ -43,6 +43,8 @@ The combined fetch now succeeds offline for Windows, Linux and iOS Simulator aft
 
 The Windows check exposed a missing `icons/icon.ico`. Tauri's icon generator created it from the existing PNG, and the rerun reached the resource compiler. This Mac lacks `x86_64-w64-mingw32-windres`. The Linux app check reached GLib's native build scripts and requires a Linux environment with the GTK, WebKitGTK and Poppler development libraries, or a target sysroot configured for `pkg-config`. The previous Debian fixture is unavailable in this session. The iOS Simulator SDK accepts the Objective-C vault bridge. SwiftPM's manifest compilation now reaches the point where it tries to start its nested sandbox, which this session blocks. CoreSimulator is also unavailable to the session. Runtime verification on these three targets remains open.
 
+The private GitHub repository has the Universal source on the [`universal` branch](https://github.com/wilbursalazar/Notebauer/tree/universal) and the [native Swift Mac download](https://github.com/wilbursalazar/Notebauer/releases/download/v1.14.2/Notebauer-Mac.zip) on stable release `v1.14.2`. The signed Apple silicon preview ZIP passed archive, architecture, and signature checks. Publishing it as a separate prerelease is pending an authenticated GitHub release session. The preview workflow is present on the Universal branch, but GitHub has recorded no runs there. Windows, Linux, and iOS release assets remain pending platform verification.
+
 To reproduce the Cargo cache on another development machine, run this from a network-enabled terminal at the repository root. Add `--offline` to verify that the cache is complete for these targets.
 
 ```sh
