@@ -1,10 +1,28 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveSection, pileCards, planSectionMove,
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, moveSection, pileCards, planSectionMove,
   researchBoardFromGroups, researchSources, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { manuscriptOutline } from './app-layout.js';
 
 const ids = (() => { let n = 0; return () => `ID${++n}`; })();
+
+test('moving a linked research card retains the existing destination pin and excludes it at the source', () => {
+  const card = { id: 'Research/Linked/Passage.md', uid: 'PASSAGE' };
+  const other = { id: 'Research/Other.md' };
+  const boards = [{ id: 'book', piles: [
+    { id: 'first', folders: ['Research/Linked'] }, { id: 'second' },
+  ], pins: [
+    { id: 'linked', path: 'Research/Linked/Passage', uid: 'PASSAGE', pileID: 'first', fromFolder: true },
+    { id: 'manual', path: 'Research/Linked/Passage', uid: 'PASSAGE', pileID: 'second' },
+    { id: 'other', path: 'Research/Other', pileID: 'second' },
+  ] }];
+  assert.equal(moveCardsBetweenPiles(boards, 'book', 'first', 'deleted', [card]), boards);
+  const moved = moveCardsBetweenPiles(boards, 'book', 'first', 'second', [card]);
+  assert.deepEqual(moved[0].piles[0].excluded, ['Research/Linked/Passage']);
+  assert.deepEqual(moved[0].pins.map(pin => pin.id), ['other', 'manual']);
+  assert.deepEqual(pileCards(moved, 'book', 'second', [card, other]), [other, card]);
+  assert.equal(boards[0].pins.length, 3);
+});
 
 test('a new research board preserves group membership and order without tying its piles to the manuscript', () => {
   const passage = { id: 'Research/Source.md', uid: 'SOURCE' };

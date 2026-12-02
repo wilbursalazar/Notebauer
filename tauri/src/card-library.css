@@ -104,6 +104,10 @@
   background: transparent; border-color: transparent; border-radius: 5px; color: var(--ink); }
 .library-menu button:is(:hover, :focus-visible):enabled { background: var(--accent); color: var(--on-accent); outline: none; }
 .library-menu button:disabled { opacity: .45; }
+.library-popup-menus { display: contents; }
+.library-menu button[aria-haspopup="menu"] { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.library-menu button[aria-expanded="true"] { background: var(--selection); }
+.library-context-submenu { max-width: calc(100vw - 4px); max-height: min(420px, 85vh); overflow: auto; }
 .library-menu-separator { height: 1px; margin: 4px 8px; background: var(--line); }
 
 /* ---- Sidebar width ---- */

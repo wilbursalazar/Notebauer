@@ -313,3 +313,10 @@ export function placeCards(boards, boardId, pileId, cards, beforeCard) {
   board.pins = rest;
   return list;
 }
+
+export function moveCardsBetweenPiles(boards, boardId, source, target, cards, beforeCard) {
+  const piles = boards.find(item => item.id === boardId)?.piles;
+  if (source === target || !piles?.some(pile => pile.id === source) || !piles.some(pile => pile.id === target)) return boards;
+  const placed = placeCards(boards, boardId, target, cards, beforeCard);
+  return changeStackMembership(placed, boardId, source, [], cards);
+}

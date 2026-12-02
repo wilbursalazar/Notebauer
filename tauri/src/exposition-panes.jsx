@@ -13,7 +13,7 @@ export function ManuscriptEditorRow({ hidden, children }) {
 
 export function ManuscriptResearch({ sections, active, allCards, cardsFor, foldersFor, groupsFor, folded, setFolded, reveal, showColors,
   select, open, insert, cite, add, addGroup, remove, unlink, unlinkGroup, makeSection, context, place, moveSection,
-  printCards, makeBoard, busy, onPointerEnter, onPointerLeave }) {
+  printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave }) {
   const list = useRef(null);
   const [appendTarget, setAppendTarget] = useState(false);
   const [chosen, setChosen] = useState(() => new Set());
@@ -26,7 +26,9 @@ export function ManuscriptResearch({ sections, active, allCards, cardsFor, folde
     if (!reveal) return;
     const viewport = list.current;
     const stack = [...viewport.children].find(node => node.dataset.section === reveal.key);
-    if (stack) viewport.scrollTop += stack.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    if (!stack) return;
+    viewport.scrollTop += stack.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    if (reveal.focusHeading) stack.querySelector('.chrome-stack-header h3 button')?.focus({ preventScroll: true });
   }, [reveal]);
   function chooseAll() {
     setChosen(new Set(research.flatMap(group => group.cards.map(card => rowKey(group.section, card)))));
@@ -89,6 +91,8 @@ export function ManuscriptResearch({ sections, active, allCards, cardsFor, folde
           const cards = chosen.has(rowKey(section, card)) ? selectedCards : [card];
           return [cards.length > 1 ? `Print ${cards.length} Cards` : 'Print Card', () => printCards(cards)];
         })}
+        moveTargets={moveCard ? moveTargets.filter(target => target.key !== section.key) : []}
+        moveCard={moveCard && ((card, target) => moveCard(card, section.key, target))}
         allCards={allCards} current={active === section.key} collapsed={folded.has(section.key)}
         toggle={() => setFolded(previous => {
           const next = new Set(previous);

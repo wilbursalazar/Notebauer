@@ -208,8 +208,13 @@ const CardRow = memo(function CardRow({ entry, index, current, picked, favorite,
 
 /** A small popup menu at a point: arrow keys, Return, Escape, click outside to close. */
 export function PopupMenu({ x, y, items, close }) {
+  const menus = useRef(null);
   const root = useRef(null);
   const buttons = useRef([]);
+  const childMenu = useRef(null);
+  const childButtons = useRef([]);
+  const [submenu, setSubmenu] = useState(null);
+  const parentItem = submenu && items[submenu.index];
   useLayoutEffect(() => {
     const menu = root.current;
     if (!menu) return;
@@ -218,11 +223,37 @@ export function PopupMenu({ x, y, items, close }) {
     menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - box.height - 4))}px`;
     (buttons.current.find(button => button && !button.disabled) ?? menu).focus();
   }, [x, y]);
+  useLayoutEffect(() => {
+    const menu = childMenu.current;
+    const parent = submenu && buttons.current[submenu.index];
+    if (!menu || !parent) return;
+    const { width, height } = menu.getBoundingClientRect();
+    const { left, right, top } = parent.getBoundingClientRect();
+    const openLeft = right + width + 2 > window.innerWidth;
+    menu.style.left = `${Math.max(2, openLeft ? left - width + 2 : right - 2)}px`;
+    menu.style.top = `${Math.max(4, Math.min(top, window.innerHeight - height - 4))}px`;
+    if (submenu.focus) childButtons.current.find(button => button && !button.disabled)?.focus();
+  }, [submenu]);
+
+  function closeSubmenu() {
+    if (!submenu) return;
+    buttons.current[submenu.index]?.focus();
+    setSubmenu(null);
+  }
+  function openSubmenu(index, focus) {
+    setSubmenu(previous => previous?.index === index && (!focus || previous.focus) ? previous : { index, focus });
+  }
   useEffect(() => {
-    const outside = event => { if (!root.current?.contains(event.target)) close(false); };
+    const outside = event => { if (!menus.current?.contains(event.target)) close(false); };
     const away = () => close(false);
     // Escape closes the menu wherever focus is (it may stay on the row when every item is unavailable).
-    const escape = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); } };
+    const escape = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (submenu) closeSubmenu();
+      else close(true);
+    };
     document.addEventListener('keydown', escape, true);
     document.addEventListener('pointerdown', outside, true);
     window.addEventListener('blur', away);
@@ -233,20 +264,46 @@ export function PopupMenu({ x, y, items, close }) {
       window.removeEventListener('blur', away);
       window.removeEventListener('resize', away);
     };
-  }, [close]);
-  function onKeyDown(event) {
-    const live = buttons.current.filter(button => button && !button.disabled);
+  }, [close, submenu]);
+  function onKeyDown(event, nested = false) {
+    const live = (nested ? childButtons : buttons).current.filter(button => button && !button.disabled);
     const index = live.indexOf(document.activeElement);
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (step) { event.preventDefault(); live[(index + step + live.length) % live.length]?.focus(); }
     else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); (event.key === 'Home' ? live[0] : live.at(-1))?.focus(); }
     else if (event.key === 'Tab') { event.preventDefault(); close(true); }
+    else if (event.key === 'ArrowLeft' && nested) { event.preventDefault(); closeSubmenu(); }
+    else if (event.key === 'ArrowRight' && !nested) {
+      const anchor = buttons.current.indexOf(document.activeElement);
+      if (items[anchor]?.children?.length) {
+        event.preventDefault();
+        openSubmenu(anchor, true);
+      }
+    }
   }
-  return <div className="library-menu library-context-menu" role="menu" tabIndex={-1} ref={root} style={{ left: x, top: y }} onKeyDown={onKeyDown}
-    onContextMenu={event => event.preventDefault()}>
+  return <div className="library-popup-menus" ref={menus} onContextMenu={event => event.preventDefault()}>
+  <div className="library-menu library-context-menu" role="menu" tabIndex={-1} ref={root} style={{ left: x, top: y }}
+    onKeyDown={event => onKeyDown(event)}>
     {items.map((item, index) => item === '-' ? <div key={index} className="library-menu-separator" role="separator" /> :
       <button key={index} type="button" role="menuitem" disabled={item.disabled} ref={node => { buttons.current[index] = node; }}
-        onClick={() => { close(true); item.run(); }}>{item.label}</button>)}
+        aria-haspopup={item.children?.length ? 'menu' : undefined}
+        aria-expanded={item.children?.length ? submenu?.index === index : undefined}
+        onPointerEnter={event => {
+          if (event.pointerType === 'touch') return;
+          if (item.children?.length && !item.disabled) openSubmenu(index, false);
+          else setSubmenu(null);
+        }}
+        onClick={() => {
+          if (item.children?.length) openSubmenu(index, true);
+          else { close(true); item.run(); }
+        }}>{item.label}{item.children?.length ? <Icon name="chevron" /> : null}</button>)}
+  </div>
+  {parentItem?.children?.length ? <div className="library-menu library-context-submenu" role="menu"
+    aria-label={parentItem.label} ref={childMenu} onKeyDown={event => onKeyDown(event, true)}>
+    {parentItem.children.map((item, index) => <button key={index} type="button" role="menuitem" disabled={item.disabled}
+      style={{ paddingInlineStart: 12 + (item.depth ?? 0) * 12 }} ref={node => { childButtons.current[index] = node; }}
+      onClick={() => { close(true); item.run(); }}>{item.label}</button>)}
+  </div> : null}
   </div>;
 }
 

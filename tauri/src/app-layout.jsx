@@ -254,7 +254,7 @@ export const SECTION_TYPE = 'application/x-notebauer-section';
  */
 export function SectionStack({ section, cards, allCards, folders, groups, showColors, current, collapsed, toggle,
   jump, open, insert, cite, remove, unlink, add, addGroup, unlinkGroup, makeSection, context, moveSection, place = null,
-  chooseCard, isChosen, printSelection }) {
+  chooseCard, isChosen, printSelection, moveTargets, moveCard }) {
   const [target, setTarget] = useState(null);
   const over = (event, key) => {
     const effect = place && researchDragEffect(event.dataTransfer, event.altKey);
@@ -269,6 +269,22 @@ export function SectionStack({ section, cards, allCards, folders, groups, showCo
     const cards = readResearchDrag(event.dataTransfer);
     if (cards.ids.length || cards.folder) place?.(cards, beforeId, researchDragEffect(event.dataTransfer, event.altKey) === 'move');
   };
+  function cardMenu(event, card) {
+    context(event, [
+      ['Open Beside', () => open(card)], ['Insert Passage', () => insert(card)], ['Cite Card', () => cite(card)],
+      ...(printSelection ? [printSelection(card)] : []),
+      ...(moveTargets.length ? [{ label: 'Move to Section', children: moveTargets.map(target => ({
+        label: target.key, depth: target.level - 1, run: () => moveCard(card, target),
+      })) }] : []),
+      ...(makeSection ? [
+        ['Make Chapter from Card', () => makeSection(card, 1)],
+        ['Make Section from Card', () => makeSection(card, 2)],
+        ['Make Subsection from Card', () => makeSection(card, 3)],
+      ] : []),
+      ['Copy Card Link', () => navigator.clipboard?.writeText(cardLink(card.id, allCards))],
+      ['Remove from This Stack', () => remove(card)],
+    ]);
+  }
   return <section className="chrome-stack" aria-label={`Stack: ${section.title}`}
     data-section={section.key} style={{ '--section-depth': section.level }} data-current={current || undefined}
     onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTarget(null); }}>
@@ -322,21 +338,12 @@ export function SectionStack({ section, cards, allCards, folders, groups, showCo
           aria-description="Double-click or press Enter to open beside the manuscript"
           onClick={event => chooseCard(event, card)} onDoubleClick={() => open(card)}
           onKeyDown={event => {
-            if (event.key !== 'Enter') return;
-            event.preventDefault();
-            open(card);
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              open(card);
+            } else if (context && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) cardMenu(event, card);
           }}
-          onContextMenu={context ? event => context(event, [
-            ['Open Beside', () => open(card)], ['Insert Passage', () => insert(card)], ['Cite Card', () => cite(card)],
-            ...(printSelection ? [printSelection(card)] : []),
-            ...(makeSection ? [
-              ['Make Chapter from Card', () => makeSection(card, 1)],
-              ['Make Section from Card', () => makeSection(card, 2)],
-              ['Make Subsection from Card', () => makeSection(card, 3)],
-            ] : []),
-            ['Copy Card Link', () => navigator.clipboard?.writeText(cardLink(card.id, allCards))],
-            ['Remove from This Stack', () => remove(card)],
-          ]) : undefined}
+          onContextMenu={context ? event => cardMenu(event, card) : undefined}
           onDragStart={event => writeCardDrag(event.dataTransfer, [card.id], allCards, section.key)}>
           {showColors && card.color && <span className="card-label-mark" data-color={card.color} role="img" aria-label={`Colour label: ${card.color}`} />}
           <span className="chrome-stack-card-content">

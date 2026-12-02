@@ -38,7 +38,7 @@ import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, L
 import { ManuscriptEditorRow, ManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, pileCards, placeCards, planSectionMove, researchBoardFromGroups, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, placeCards, planSectionMove, researchBoardFromGroups, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { accentColor, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, stepZoom, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
 import { manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
@@ -1709,7 +1709,7 @@ function Notebauer() {
     if (busy) return;
     event.preventDefault();
     const bounds = trigger.getBoundingClientRect();
-    setBesideMenu({ items: items.map(([label, run]) => ({ label, run })), trigger,
+    setBesideMenu({ items: items.map(item => Array.isArray(item) ? { label: item[0], run: item[1] } : item), trigger,
       x: event.clientX || bounds.left, y: event.clientY || bounds.bottom,
     });
   }
@@ -2081,18 +2081,19 @@ function Notebauer() {
     return () => clearTimeout(timer);
   }, [manuscriptPath, card?.raw, card?.title, vaultSession, boards, researchCards]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  function updateManuscriptStack(key, change) {
+  function updateManuscriptStack(key, change, onSaved) {
     if (!canEditStacks) return;
     return perform(async () => {
       if (autosave.current.pending) await autosave.current.pending;
       if (needsSave() && (autosave.current.copying || !(await persistCard()))) return;
       const manuscript = activeCard.current;
       if (!manuscript?.manuscript || manuscript.external || (manuscriptPath && manuscript.id !== manuscriptPath)) return;
-      await syncSavedManuscript(manuscript, synced => {
+      const saved = await syncSavedManuscript(manuscript, synced => {
         if (!Object.hasOwn(synced.piles, key)) throw new Error('The section has changed. Select it in Research and try again.');
         const pile = synced.piles[key];
         return change(synced, pile);
       });
+      if (saved) onSaved?.();
     });
   }
   // Layout: the outline's current section follows the cursor in the manuscript (Swift), which also
@@ -2178,8 +2179,8 @@ function Notebauer() {
     if (!result) throw new Error('The editor is busy. Try again.');
   }
 
-  function revealStack(key) {
-    setStackReveal({ key });
+  function revealStack(key, focusHeading = false) {
+    setStackReveal({ key, focusHeading });
     setFoldedStacks(previous => {
       if (!previous.has(key)) return previous;
       const next = new Set(previous);
@@ -2244,11 +2245,27 @@ function Notebauer() {
         linkFolder(board, board.piles.find(item => item.id === pile), linkedFolder, researchCards);
         return boards;
       }
-      let next = placeCards(boards, boardId, pile, entries, cardsById.get(beforeId));
-      if (move && section !== key && Object.hasOwn(piles, section)) {
-        for (const entry of entries) next = detachCard(next, boardId, piles[section], entry);
+      const before = cardsById.get(beforeId);
+      return move && section !== key && Object.hasOwn(piles, section)
+        ? moveCardsBetweenPiles(boards, boardId, piles[section], pile, entries, before)
+        : placeCards(boards, boardId, pile, entries, before);
+    });
+  }
+
+  async function moveResearchCard(entry, from, to) {
+    const source = stacks?.piles[from];
+    const target = stacks?.piles[to.key];
+    if (!source || !target || source === target || watching.current.session !== vaultSession ||
+        activeCard.current?.id !== manuscriptPath) return;
+    await updateManuscriptStack(to.key, ({ boards, boardId, piles }, pile) => {
+      if (boardId !== stacks.boardId || source !== piles[from] || target !== pile ||
+          !pileCards(boards, boardId, source, researchCards).some(card => card.id === entry.id)) {
+        throw new Error('The research stacks have changed. Open Move to Section again.');
       }
-      return next;
+      return moveCardsBetweenPiles(boards, boardId, source, target, [entry]);
+    }, () => {
+      revealStack(to.key, true);
+      setStatus(`Moved “${entry.title}” to “${to.key}”.`);
     });
   }
 
@@ -3062,6 +3079,8 @@ function Notebauer() {
         parentCard={card?.number} showReaderCard={showReaderCard} /> : researchVisible ?
         <ManuscriptResearch key={card?.id ?? card?.draftKey} sections={outline} active={currentSection?.key} allCards={allCards} showColors
           busy={busy} printCards={printSupported ? printBatch : null} makeBoard={canEditStacks ? makeResearchBoard : null}
+          moveCard={canEditStacks && !busy ? moveResearchCard : null}
+          moveTargets={stacks ? outline.filter(section => Object.hasOwn(stacks.piles, section.key)) : []}
           moveSection={!busy ? moveManuscriptSection : null}
           onPointerEnter={focusWriting ? () => peekResearch(true) : undefined} onPointerLeave={focusWriting ? () => peekResearch(false) : undefined}
           cardsFor={cardsInStack}
