@@ -24,6 +24,8 @@ pub struct Context {
     card: Card,
     text: String,
     vault_key: String,
+    cards: Vec<Card>,
+    folders: Vec<String>,
 }
 
 fn require_main(window: &WebviewWindow) -> Result<(), String> {
@@ -267,10 +269,14 @@ pub async fn editor_window_context(
     let key = vault_key.clone();
     with_active_vault(vault, vault_key, move |vault| {
         let text = vault.read(&id)?;
+        let card: Card = vault.describe(&id, &text).into();
+        let (cards, folders) = if card.manuscript { vault.list_with_folders()? } else { (Vec::new(), Vec::new()) };
         Ok(Context {
-            card: vault.describe(&id, &text).into(),
+            card,
             text,
             vault_key: key,
+            cards: cards.into_iter().map(Into::into).collect(),
+            folders,
         })
     })
     .await

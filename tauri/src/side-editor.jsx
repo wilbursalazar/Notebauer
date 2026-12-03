@@ -162,7 +162,7 @@ export function sideDocument(id, initial, actions) {
   };
 }
 
-export default function SideEditor({ tab, group, active, busy, source, typewriter = false, document, actions, saveLabel = 'Save beside card' }) {
+export default function SideEditor({ tab, group, active, busy, source, typewriter = false, document, actions, saveLabel = 'Save beside card', editorId }) {
   const parent = useRef(null);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
@@ -173,6 +173,7 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
       changed: (changes, snapshot) => document.change(group, changes, snapshot),
       follow: (value, wiki) => actions.current.followLink(value, wiki, tab.id, group),
       candidates: () => actions.current.linkCandidates(),
+      selectionChanged: actions.current.sideSelectionChanged && (line => actions.current.sideSelectionChanged(tab.id, line)),
     });
     const detach = document.attach(group, editor, (modified, message) => {
       setDirty(modified);
@@ -186,7 +187,7 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
   useLayoutEffect(() => { document.view(group)?.setTypewriter(typewriter); }, [typewriter, document, group]);
 
   return <div className="side-card-editor" id={active ? `${group}-panel` : undefined} hidden={!active} aria-label={`Beside editor for ${tab.title}`}>
-    <div className="side-card-body" ref={parent} />
+    <div className="side-card-body" id={editorId} ref={parent} />
     <div className="side-card-footer">
       <span role="status">{dirty && (!status || status === 'Saved' || status === 'Autosaved') ? 'Draft' : status}</span>
       <button disabled={!dirty || busy} onClick={() => document.save(true)}>{saveLabel}</button>

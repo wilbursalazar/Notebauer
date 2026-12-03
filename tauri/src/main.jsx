@@ -26,7 +26,7 @@ import ResearchPicker from './research-picker.jsx';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
 import CaptureDialog from './capture.jsx';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
-import { inFolder, linkFolder, syncLinkedFolders, unlinkFolder } from './board-folders.js';
+import { inFolder, linkFolder, unlinkFolder } from './board-folders.js';
 import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
 import { bibliographyEdit, formatZoteroCitation, researchCitations } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
@@ -38,7 +38,8 @@ import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, L
 import { ManuscriptEditorRow, ManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, placeCards, planSectionMove, researchBoardFromGroups, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
+import { saveExpositionBoard } from './exposition-board.js';
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, placeCards, planSectionMove, researchBoardFromGroups, resolveManuscriptSection } from './exposition-stacks.js';
 import { accentColor, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, stepZoom, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
 import { manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
@@ -2021,30 +2022,9 @@ function Notebauer() {
   const canEditStacks = Boolean(manuscriptPath || card?.draftKind === 'manuscript');
   const vaultSession = vault?.session;
 
-  async function updateSavedManuscript(manuscript, isCurrent, change, { createEmpty = false } = {}) {
-    const vaultKey = recovery.current.key;
-    const sections = manuscriptSections(manuscript.raw);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const snapshot = await invoke('read_boards', { vaultKey });
-        if (!isCurrent()) return null;
-        if (!change && !createEmpty && !sections.length && !snapshot.boards.some(board => board.manuscript === manuscript.id)) return null;
-        const synced = syncManuscriptBoard(snapshot.boards, manuscript.id, manuscript.title, sections);
-        syncLinkedFolders(synced.boards.find(board => board.id === synced.boardId), researchCards);
-        const boards = change ? change(synced) : synced.boards;
-        syncResearchGroups(boards, boards.find(board => board.id === synced.boardId), researchCards);
-        if (JSON.stringify(boards) !== JSON.stringify(snapshot.boards)) {
-          await invoke('write_boards', { vaultKey, boards, revision: snapshot.revision });
-          window.dispatchEvent(new Event('notebauer-boards-changed'));
-        }
-        if (!isCurrent()) return null;
-        return { session: vaultSession, path: manuscript.id, boards, boardId: synced.boardId, piles: synced.piles };
-      } catch (error) {
-        if (!isCurrent()) return null;
-        if (attempt) throw error;
-      }
-    }
-    return null;
+  async function updateSavedManuscript(manuscript, isCurrent, change, options) {
+    const stacks = await saveExpositionBoard(recovery.current.key, manuscript, researchCards, isCurrent, change, options);
+    return stacks && { session: vaultSession, path: manuscript.id, ...stacks };
   }
 
   async function syncSavedManuscript(manuscript, change) {

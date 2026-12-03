@@ -424,7 +424,7 @@ const formatKeys = [
   } },
 ];
 
-export function create(parent, { nonce, changed, follow, candidates, initialSource = false, selectionActions, selectionContext }) {
+export function create(parent, { nonce, changed, follow, candidates, initialSource = false, selectionActions, selectionContext, selectionChanged }) {
   const mode = new Compartment();
   const editable = new Compartment();
   const metadata = new Compartment();
@@ -475,6 +475,9 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     autocompletion({ override: [linkCompletion(candidates)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 12 }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);
+      if (selectionChanged && (update.selectionSet || update.docChanged) && update.view.hasFocus) {
+        selectionChanged(update.state.doc.lineAt(update.state.selection.main.head).number);
+      }
       if (typewriter && update.view.hasFocus && update.transactions.some(transaction => transaction.isUserEvent('input') || transaction.isUserEvent('delete'))) {
         cancelAnimationFrame(scrollFrame);
         scrollFrame = requestAnimationFrame(() => {

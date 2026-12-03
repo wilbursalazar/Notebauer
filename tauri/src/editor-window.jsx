@@ -2,12 +2,15 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { interfacePreferences } from './app-layout.js';
+import { ChromeIcon } from './app-layout.jsx';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import { headingLine } from './card-links.js';
 import { savedCardLayout } from './card-formatting.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
 import { DETACHED_TAB_TYPE } from './editor-tabs.jsx';
+import DetachedResearch from './detached-research.jsx';
 
 const paperOrientation = raw => initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait');
 
@@ -18,6 +21,12 @@ export default function EditorWindow() {
   const [busy, setBusy] = useState(false);
   const [printSupported, setPrintSupported] = useState(false);
   const [inspector, setInspector] = useState(false);
+  const [research, setResearch] = useState(true);
+  const [cards, setCards] = useState([]);
+  const [folders, setFolders] = useState([]);
+  const [boardChanges, setBoardChanges] = useState(0);
+  const [cursor, setCursor] = useState(1);
+  const [, refreshSections] = useState(0);
   const [vaultKey, setVaultKey] = useState(null);
   const [linkRevision, setLinkRevision] = useState(0);
   const [portrait, setPortrait] = useState(false);
@@ -33,13 +42,20 @@ export default function EditorWindow() {
   });
   const current = useRef(null);
   const currentId = useRef(null);
+  const isManuscript = useRef(false);
+  const linkCards = useRef([]);
+  linkCards.current = cards;
   const fileRequest = useRef(null);
   const working = useRef(false);
   const workspaceMenu = useRef(null);
+  const researchCommands = useRef(null);
+  const printChosenResearch = useRef(null);
   const previewSchedule = useRef(null);
   const getText = useCallback(() => current.current?.text() ?? '', []);
   const color = localStorage.getItem('print-ink') === 'color';
   const documentOutputSelected = Boolean(card?.manuscript || documentOutput);
+  const researchVisible = Boolean(card?.manuscript && research && !inspector);
+  const preferences = interfacePreferences(localStorage);
   const actions = useRef({
     sideSaved(entry) {
       setCard(entry);
@@ -47,8 +63,15 @@ export default function EditorWindow() {
       setPortrait(paperOrientation(current.current.savedText()));
     },
     sideRefreshed: (_id, raw) => setPortrait(paperOrientation(raw)),
-    schedulePreviewFor: () => previewSchedule.current?.(),
-    linkCandidates: () => [],
+    schedulePreviewFor() {
+      previewSchedule.current?.();
+      if (isManuscript.current) refreshSections(revision => revision + 1);
+    },
+    sideSelectionChanged: (_id, line) => { if (isManuscript.current) setCursor(line); },
+    linkCandidates: () => linkCards.current.flatMap(entry => {
+      const destination = entry.id.replace(/\.md$/i, '');
+      return /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
+    }),
     followLink(value, wiki) {
       if (value.startsWith('#')) {
         try {
@@ -65,7 +88,7 @@ export default function EditorWindow() {
     },
   });
 
-  async function run(action) {
+  async function run(action, onError = error => setStatus(String(error))) {
     if (!current.current || working.current) return false;
     working.current = true;
     setBusy(true);
@@ -73,7 +96,7 @@ export default function EditorWindow() {
     try {
       return await action(current.current);
     } catch (error) {
-      setStatus(String(error));
+      onError(error);
       return false;
     } finally {
       working.current = false;
@@ -108,9 +131,34 @@ export default function EditorWindow() {
     });
   }
 
+  function printResearch(entries) {
+    return run(async document => {
+      if (!(await document.flush(true))) return;
+      const result = await invoke('print_batch', {
+        ids: entries.map(entry => entry.id), fallbackPortrait: localStorage.getItem('card-orientation') === 'portrait',
+        fontSize, color, layout,
+      });
+      if (result.printed) await invoke('editor_window_printed');
+      const printed = result.printed ? `Printed ${result.printed} ${result.printed === 1 ? 'card' : 'cards'}.` : '';
+      const skipped = result.skipped ? `Skipped ${result.skipped} unreadable.` : '';
+      setStatus([printed, skipped, result.cancelled ? 'Batch print cancelled.' : ''].filter(Boolean).join(' '));
+    });
+  }
+
+  function toggleResearch() {
+    if (researchVisible) setResearch(false);
+    else { setResearch(true); setInspector(false); }
+  }
+
   workspaceMenu.current = command => {
-    if (!card) return;
-    if (command === 'workspace-print' && printSupported) return output('print_card');
+    if (!card || busy || document.querySelector('dialog[open]')) return;
+    if (command === 'workspace-print' && printSupported) {
+      if (document.activeElement?.closest('#exposition-research') && printChosenResearch.current?.()) return;
+      return output('print_card');
+    }
+    if (command === 'workspace-pane' && card.manuscript) return toggleResearch();
+    if (command === 'workspace-cite') return researchCommands.current?.cite();
+    if (command === 'workspace-link') return researchCommands.current?.link();
     if (command === 'workspace-save-pdf') return run(async document => {
       if (!(await document.flush(true))) return;
       const name = await invoke('save_pdf_beside', {
@@ -163,6 +211,7 @@ export default function EditorWindow() {
             current.current = sideDocument(update.card.id, update.text, actions);
           } else current.current.replaceSaved(update.text);
           setCard(update.card);
+          isManuscript.current = update.card.manuscript;
           setPortrait(paperOrientation(update.text));
           setLinkRevision(revision => revision + 1);
           previewSchedule.current?.();
@@ -182,6 +231,15 @@ export default function EditorWindow() {
         }
       })),
       track(listen('vault-changed', ({ payload }) => {
+        if (isManuscript.current) {
+          if (payload.folders) setFolders(payload.folders);
+          if (payload.boards_changed) setBoardChanges(value => value + 1);
+          if (payload.full) setCards(payload.full);
+          else if (payload.updated.length || payload.removed.length) setCards(previous => {
+            const changed = new Map(payload.updated.map(entry => [entry.id, entry]));
+            return [...previous.filter(entry => !changed.has(entry.id) && !payload.removed.includes(entry.id)), ...payload.updated];
+          });
+        }
         const id = currentId.current;
         if (!id || fileRequest.current != null) return;
         const entry = (payload.full ?? payload.updated).find(card => card.id === id);
@@ -192,8 +250,11 @@ export default function EditorWindow() {
     ]).then(() => invoke('editor_window_context')).then(result => {
       if (!live) return;
       currentId.current = result.card.id;
+      isManuscript.current = result.card.manuscript;
       current.current = sideDocument(currentId.current, result.text, actions);
       setCard(result.card);
+      setCards(result.cards);
+      setFolders(result.folders);
       setVaultKey(result.vaultKey);
       setPortrait(paperOrientation(result.text));
     }).catch(error => { if (live) setStatus(String(error)); });
@@ -206,7 +267,7 @@ export default function EditorWindow() {
   }, []);
 
   function shortcut(event) {
-    if (!(event.metaKey || event.ctrlKey)) return;
+    if (event.defaultPrevented || document.querySelector('dialog[open]') || !(event.metaKey || event.ctrlKey)) return;
     const key = event.key.toLowerCase();
     if (key === 's') {
       event.preventDefault();
@@ -214,24 +275,33 @@ export default function EditorWindow() {
     } else if (key === 'p' && printSupported) {
       event.preventDefault();
       if (card) void output('print_card');
+    } else if (key === 'f' && event.shiftKey && !event.altKey && card?.manuscript && !busy) {
+      event.preventDefault();
+      researchCommands.current?.cite();
     } else if (key === 'q') {
       event.preventDefault();
       void invoke('request_quit').catch(error => setStatus(String(error)));
     }
   }
 
-  return <div style={{ height: '100%', display: 'grid' }} onKeyDown={shortcut}>
-    <WorkspaceSplit arrangement={arrangement} writingOnly={!inspector}>
+  return <div className={card?.manuscript ? 'chrome-layout detached-workspace' : undefined} style={{ height: '100%', display: 'grid' }} onKeyDown={shortcut}>
+    <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible} writingOnly={!inspector && !researchVisible}>
       <div className="writing-panes"><div className="writing-pane-slot">
-        <section id="writing-pane" className="work-area detached-editor" aria-label="Detached card editor">
+        <section id="writing-pane" className="work-area detached-editor" aria-label={card?.manuscript ? 'Detached manuscript editor' : 'Detached card editor'}
+          data-manuscript={card?.manuscript || undefined} data-exposition-font={preferences.expositionFont}
+          data-exposition-width={preferences.expositionWidth} data-exposition-spacing={preferences.expositionSpacing}
+          style={{ '--exposition-text-scale': preferences.expositionTextSize }}>
           <header className="card-header">
             <div className="card-heading" draggable={Boolean(card && !busy)}
-              title={card ? 'Drag to the main tab bar to return this card' : undefined}
+              title={card ? 'Drag to the main tab bar to return this document' : undefined}
               onDragStart={event => {
                 event.dataTransfer.effectAllowed = 'move';
                 event.dataTransfer.setData(DETACHED_TAB_TYPE, getCurrentWebviewWindow().label);
               }}><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title ?? 'Notebauer'}</h1></div>
             <div className="actions">
+              {card?.manuscript && <button type="button" title="Research pane" aria-label="Research pane" aria-pressed={researchVisible} onClick={toggleResearch}>
+                <ChromeIcon name="inspector" />
+              </button>}
               <button disabled={!card || busy} onClick={() => setSource(value => !value)}>{source ? 'Live' : 'Source'}</button>
               <button disabled={!card} aria-pressed={inspector} onClick={() => setInspector(value => !value)}>
                 {inspector ? 'Hide Inspector' : 'Show Inspector'}
@@ -242,11 +312,16 @@ export default function EditorWindow() {
             </div>
           </header>
           {card && <SideEditor tab={card} group="detached" active busy={busy} source={source} document={current.current}
-            actions={actions} saveLabel="Save" />}
+            typewriter={card.manuscript && preferences.typewriter} editorId={card.manuscript ? 'live-editor' : undefined} actions={actions} saveLabel="Save" />}
           {status && <p className="workspace-status" role="status">{status}</p>}
         </section>
       </div></div>
-      <CardPreview key={card?.id} card={card} getText={getText} schedule={previewSchedule} enabled={inspector}
+      <>{card?.manuscript && <DetachedResearch key={card.id} card={card} document={current.current} cards={cards} folders={folders}
+        vaultKey={vaultKey} boardChanges={boardChanges} cursor={cursor} busy={busy} visible={researchVisible}
+        printChosenRef={printChosenResearch} commandsRef={researchCommands} run={run} setStatus={setStatus}
+        openCard={entry => actions.current.followLink('/' + entry.id.replace(/\.md$/i, ''), true)}
+        printCards={printSupported ? printResearch : null} />}
+      {!researchVisible && <CardPreview key={card?.id} card={card} getText={getText} schedule={previewSchedule} enabled={inspector}
         portrait={portrait} setPortrait={changePortrait} fontSize={fontSize} setFontSize={value => {
           setFontSize(value);
           localStorage.setItem('card-font-size', String(value));
@@ -258,7 +333,7 @@ export default function EditorWindow() {
           localStorage.setItem('card-output-mode', value ? 'document' : 'card');
         }} vaultKey={vaultKey} linkRevision={linkRevision}
         openCard={({ id }) => actions.current.followLink('/' + id.replace(/\.md$/i, ''), true)}
-        followLink={actions.current.followLink} />
+        followLink={actions.current.followLink} />}</>
     </WorkspaceSplit>
   </div>;
 }
