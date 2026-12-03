@@ -1,14 +1,27 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import SideEditor, { sideDocument } from './side-editor.jsx';
-import { headingLine } from './card-links.js';
+import { cardLink, headingLine } from './card-links.js';
 import { savedCardLayout } from './card-formatting.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
+import { DETACHED_TAB_TYPE } from './editor-tabs.jsx';
+import { ChromeIcon } from './app-layout.jsx';
+import { changeStoredZoom, interfacePreferences, manuscriptOutline, sectionAtLine } from './app-layout.js';
+import { DetachedManuscriptResearch, ManuscriptChapterTabs, ManuscriptEditorRow, saveResearchBoard, updateManuscriptResearch } from './exposition-panes.jsx';
+import { manuscriptSectionReference, manuscriptSections, moveCardsBetweenPiles, placeCards, planSectionMove,
+  resolveManuscriptSection } from './exposition-stacks.js';
+import { isExposition, manuscriptName } from './card-library.js';
+import { linkFolder } from './board-folders.js';
+import { insertCitation, manuscriptInsertion } from './manuscript-insertion.js';
+import { formatZoteroCitation, researchCitations } from './zotero-citations.js';
+import ZoteroPicker, { CitationChoice } from './zotero-dialog.jsx';
 
 const paperOrientation = raw => initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait');
+const writingSettings = new Set(['exposition-font', 'exposition-width', 'exposition-spacing', 'exposition-text-size',
+  'typewriter-mode', 'research-colour-labels']);
 
 export default function EditorWindow() {
   const [card, setCard] = useState(null);
@@ -26,6 +39,26 @@ export default function EditorWindow() {
   });
   const [layout, setLayout] = useState(savedCardLayout);
   const [documentOutput, setDocumentOutput] = useState(() => localStorage.getItem('card-output-mode') === 'document');
+  const [manuscriptText, setManuscriptText] = useState(null);
+  const [manuscriptLine, setManuscriptLine] = useState(1);
+  const [showOutline, setShowOutline] = useState(true);
+  const [showResearch, setShowResearch] = useState(true);
+  const [vaultCards, setVaultCards] = useState(null);
+  const [researchReveal, setResearchReveal] = useState(null);
+  const [boardRevision, setBoardRevision] = useState(0);
+  const [citationChoice, setCitationChoice] = useState(null);
+  const [zoteroTarget, setZoteroTarget] = useState(null);
+  const zoteroStyle = localStorage.getItem('zotero-style') || 'chicago-notes-bibliography';
+  const [expositionStyle, setExpositionStyle] = useState(() => interfacePreferences(localStorage));
+  useEffect(() => {
+    const update = event => {
+      if (event.storageArea === localStorage && (event.key === null || writingSettings.has(event.key))) {
+        setExpositionStyle(interfacePreferences(localStorage));
+      }
+    };
+    window.addEventListener('storage', update);
+    return () => window.removeEventListener('storage', update);
+  }, []);
   const [arrangement] = useState(() => {
     const stored = localStorage.getItem('workspace-arrangement');
     return arrangements.some(([mode]) => mode === stored) ? stored : 'editor-left';
@@ -37,7 +70,16 @@ export default function EditorWindow() {
   const previewSchedule = useRef(null);
   const getText = useCallback(() => current.current?.text() ?? '', []);
   const color = localStorage.getItem('print-ink') === 'color';
-  const documentOutputSelected = Boolean(card?.manuscript || documentOutput);
+  const manuscript = Boolean(card?.manuscript);
+  const researchVisible = Boolean(manuscript && vaultKey && vaultCards && showResearch && !inspector);
+  const documentOutputSelected = manuscript || documentOutput;
+  const outline = useMemo(() => manuscriptText ? manuscriptOutline(manuscriptText.toString()) : [], [manuscriptText]);
+  const trackManuscript = useCallback((line, text) => {
+    setManuscriptLine(line);
+    setManuscriptText(text);
+  }, []);
+  const currentSection = sectionAtLine(outline, manuscriptLine) ?? outline[0];
+  const savedManuscript = manuscript ? current.current?.savedText() : null;
   const actions = useRef({
     sideSaved(entry) {
       setCard(entry);
@@ -47,6 +89,10 @@ export default function EditorWindow() {
     sideRefreshed: (_id, raw) => setPortrait(paperOrientation(raw)),
     schedulePreviewFor: () => previewSchedule.current?.(),
     linkCandidates: () => [],
+    selectionZotero() {
+      const view = current.current?.view('detached');
+      if (view && !working.current) setZoteroTarget({ view, expected: view.snapshot() });
+    },
     followLink(value, wiki) {
       if (value.startsWith('#')) {
         try {
@@ -63,7 +109,7 @@ export default function EditorWindow() {
     },
   });
 
-  async function run(action) {
+  async function run(action, onError = error => setStatus(String(error))) {
     if (!current.current || working.current) return false;
     working.current = true;
     setBusy(true);
@@ -71,7 +117,7 @@ export default function EditorWindow() {
     try {
       return await action(current.current);
     } catch (error) {
-      setStatus(String(error));
+      onError(error);
       return false;
     } finally {
       working.current = false;
@@ -106,6 +152,116 @@ export default function EditorWindow() {
     });
   }
 
+  function printResearch(entries) {
+    return run(async () => {
+      const { printed, skipped, cancelled } = await invoke('print_batch', {
+        ids: entries.map(entry => entry.id),
+        fallbackPortrait: localStorage.getItem('card-orientation') === 'portrait',
+        fontSize, color, layout,
+      });
+      if (printed) await invoke('editor_window_printed');
+      setStatus([
+        printed ? `Printed ${printed} ${printed === 1 ? 'card' : 'cards'}.` : '',
+        skipped ? `Skipped ${skipped} unreadable.` : '',
+        cancelled ? 'Batch print cancelled.' : '',
+      ].filter(Boolean).join(' '));
+    });
+  }
+
+  function makeResearchBoard(groups) {
+    return run(async () => {
+      const board = await saveResearchBoard(vaultKey, card, groups);
+      if (!board) return;
+      const count = board.pins.length;
+      await invoke('editor_window_show_board', { boardId: board.id });
+      setStatus(`Made “${board.name}” with ${count} ${count === 1 ? 'card' : 'cards'}.`);
+    });
+  }
+
+  async function writeResearchCitation(view, expected, source) {
+    let text = source.text;
+    if (source.action === 'open-pdf') {
+      try {
+        const parent = await invoke('zotero_source', { library: source.library, key: source.key,
+          style: localStorage.getItem('zotero-style') || 'chicago-notes-bibliography', attachmentOnly: true });
+        text = `${formatZoteroCitation(parent)} ${text}`;
+      } catch { /* The saved attachment citation remains usable offline. */ }
+    }
+    if (current.current?.view('detached') !== view || !view.snapshot().eq(expected)) {
+      throw new Error('The editor changed. Place the cursor again and retry the citation.');
+    }
+    return view.editAtCursor((writing, at) => insertCitation(writing, at, text));
+  }
+
+  function useResearchCard(entry, cite = false) {
+    return run(async document => {
+      const view = document.view('detached');
+      if (!view) return false;
+      const expected = view.snapshot();
+      const raw = await invoke('read_card', { id: entry.id });
+      if (!cite) {
+        if (current.current?.view('detached') !== view || !view.snapshot().eq(expected)) {
+          throw new Error('The editor changed. Place the cursor again and retry the insertion.');
+        }
+        return view.editAtCursor((writing, at) => manuscriptInsertion(raw, writing, at));
+      }
+      const sources = researchCitations(raw);
+      if (sources.length > 1) {
+        setCitationChoice({ title: entry.title, sources, view, expected });
+        return true;
+      }
+      return writeResearchCitation(view, expected, sources[0] ?? { text: cardLink(entry.id, vaultCards) });
+    });
+  }
+
+  async function editResearch(section, change) {
+    const result = await run(async document => {
+      const isCurrent = () => current.current === document && currentId.current === card.id;
+      if (!isCurrent() || !(await document.flush(true))) throw new Error('Save the manuscript before editing its research.');
+      const raw = await invoke('read_card', { id: card.id });
+      if (!isCurrent() || raw !== document.savedText()) throw new Error('The manuscript changed. Reopen its research stack.');
+      const target = resolveManuscriptSection(manuscriptSections(raw), section);
+      if (!target) throw new Error('The section changed. Reopen its research stack.');
+      const updated = await updateManuscriptResearch({ vaultKey, manuscript: { ...card, raw },
+        cards: vaultCards.filter(entry => !entry.manuscript), isCurrent,
+        change: (snapshot, folders) => change(snapshot, snapshot.piles[target.key], folders),
+      });
+      if (!updated) throw new Error('The manuscript closed before the research change was saved.');
+      setBoardRevision(revision => revision + 1);
+      return target.key;
+    }, error => { throw error; });
+    if (!result) throw new Error('The editor is busy. Try again.');
+    return result;
+  }
+
+  async function placeResearch(key, { ids, section, folder, manuscript: source }, before, move, revealDestination = false) {
+    const target = manuscriptSectionReference(manuscriptSections(getText()), key);
+    const cards = vaultCards.filter(entry => !entry.manuscript);
+    const byId = new Map(cards.map(entry => [entry.id, entry]));
+    const entries = ids.map(id => byId.get(id)).filter(Boolean);
+    if (!target || (!entries.length && (!folder || isExposition(folder)))) return;
+    try {
+      const savedKey = await editResearch(target, ({ boards, boardId, piles }, pile, folders) => {
+        if (folder && !isExposition(folder) && folders.includes(folder)) {
+          const board = boards.find(item => item.id === boardId);
+          linkFolder(board, board.piles.find(item => item.id === pile), folder, cards);
+          return boards;
+        }
+        if (!entries.length) throw new Error('That research folder is no longer available.');
+        return move && source === card.id && Object.hasOwn(piles, section) && piles[section] !== pile
+          ? moveCardsBetweenPiles(boards, boardId, piles[section], pile, entries, byId.get(before))
+          : placeCards(boards, boardId, pile, entries, byId.get(before));
+      });
+      if (revealDestination) {
+        setResearchReveal({ key: savedKey });
+        setShowResearch(true);
+        setInspector(false);
+      }
+    } catch (error) {
+      setStatus(String(error));
+    }
+  }
+
   function changePortrait(value) {
     return run(async document => {
       const edit = await invoke('change_orientation', { text: document.text(), portrait: value });
@@ -120,6 +276,20 @@ export default function EditorWindow() {
   }, [card?.id]);
 
   useEffect(() => {
+    if (!savedManuscript || !vaultKey || !vaultCards || card.external) return;
+    const document = current.current;
+    let live = true;
+    const isCurrent = () => live && current.current === document && currentId.current === card.id &&
+      document.savedText() === savedManuscript;
+    const timer = setTimeout(() => {
+      void updateManuscriptResearch({ vaultKey, manuscript: { ...card, raw: savedManuscript },
+        cards: vaultCards.filter(entry => !entry.manuscript), isCurrent })
+        .catch(error => { if (isCurrent()) setStatus(String(error)); });
+    }, 200);
+    return () => { live = false; clearTimeout(timer); };
+  }, [savedManuscript, card?.id, card?.title, card?.external, vaultKey, vaultCards]);
+
+  useEffect(() => {
     let live = true;
     const stops = [];
     const track = listener => listener.then(stop => {
@@ -128,6 +298,7 @@ export default function EditorWindow() {
     });
     const view = getCurrentWebviewWindow();
     Promise.all([
+      track(view.listen('editor-window-request-return', returnToMain)),
       track(view.listen('editor-window-prepare-file', async ({ payload: request }) => {
         let expected = null;
         if (current.current && !working.current) {
@@ -167,7 +338,17 @@ export default function EditorWindow() {
       })),
       track(listen('vault-changed', ({ payload }) => {
         const id = currentId.current;
-        if (!id || fileRequest.current != null) return;
+        if (!id) return;
+        if (payload.boards_changed) setBoardRevision(revision => revision + 1);
+        if (payload.full || payload.updated.length || payload.removed.length) setVaultCards(previous => {
+          if (!previous) return previous;
+          if (payload.full) return payload.full;
+          const cards = new Map(previous.map(entry => [entry.id, entry]));
+          for (const removed of payload.removed) cards.delete(removed);
+          for (const entry of payload.updated) cards.set(entry.id, entry);
+          return [...cards.values()];
+        });
+        if (fileRequest.current != null) return;
         const entry = (payload.full ?? payload.updated).find(card => card.id === id);
         if (entry) setCard(entry);
         if (entry || payload.full || payload.removed.includes(id)) void current.current?.refresh(Boolean(entry));
@@ -179,6 +360,7 @@ export default function EditorWindow() {
       current.current = sideDocument(currentId.current, result.text, actions);
       setCard(result.card);
       setVaultKey(result.vaultKey);
+      setVaultCards(result.vaultCards);
       setPortrait(paperOrientation(result.text));
     }).catch(error => { if (live) setStatus(String(error)); });
     invoke('can_print').then(value => { if (live) setPrintSupported(value); }).catch(() => {});
@@ -192,7 +374,11 @@ export default function EditorWindow() {
   function shortcut(event) {
     if (!(event.metaKey || event.ctrlKey)) return;
     const key = event.key.toLowerCase();
-    if (key === 's') {
+    if (manuscript && !event.defaultPrevented && !event.altKey && ['=', '+', '-', '0'].includes(key) &&
+        event.target.closest?.('.side-card-body')) {
+      event.preventDefault();
+      setExpositionStyle(changeStoredZoom(localStorage, 'exposition-text-size', key));
+    } else if (key === 's') {
       event.preventDefault();
       if (!busy) void run(document => document.flush(true));
     } else if (key === 'p' && printSupported) {
@@ -204,27 +390,91 @@ export default function EditorWindow() {
     }
   }
 
-  return <div style={{ height: '100%', display: 'grid' }} onKeyDown={shortcut}>
-    <WorkspaceSplit arrangement={arrangement} writingOnly={!inspector}>
+  function selectSection(section) {
+    current.current?.view('detached')?.revealLine(section.line, true);
+    setResearchReveal({ key: section.key });
+  }
+
+  function moveSection(key, before) {
+    const view = current.current?.view('detached');
+    if (working.current || !view) return;
+    const text = view.text();
+    const next = planSectionMove(text, key, before);
+    if (!next) return;
+    view.changeMetadata({ from: 0, to: text.length, insert: next.text });
+    const section = manuscriptOutline(next.text).find(item => item.line === next.line);
+    if (section) selectSection(section);
+  }
+  const editor = card && <SideEditor tab={card} group="detached" active busy={busy} source={source} document={current.current}
+    actions={actions} saveLabel="Save" typewriter={expositionStyle.typewriter}
+    onSelectionLine={manuscript ? trackManuscript : undefined} />;
+
+  return <div className="detached-workspace" onKeyDown={shortcut}>
+    <header className="card-header detached-toolbar">
+      <div className="card-heading detached-tab" draggable={Boolean(card && !busy)}
+        title={card ? `${card.id}\nDrag to the main tab bar to return this ${manuscript ? 'manuscript' : 'card'}` : undefined}
+        onDragStart={event => {
+          event.dataTransfer.effectAllowed = 'move';
+          event.dataTransfer.setData(DETACHED_TAB_TYPE, getCurrentWebviewWindow().label);
+        }}><p id="card-path">{card?.id}</p>
+        <ChromeIcon name={manuscript ? 'exposition' : 'cards'} size={14} />
+        <h1 id="card-title">{manuscript ? manuscriptName(card.id) : card?.title ?? 'Notebauer'}</h1>
+      </div>
+      <div className="actions">
+        <button disabled={!card || busy} onClick={() => setSource(value => !value)}>{source ? 'Live' : 'Source'}</button>
+        {manuscript && <button type="button" className="chrome-icon-button" aria-label="Manuscript outline" aria-pressed={showOutline}
+          title={showOutline ? 'Hide Outline' : 'Show Outline'} onClick={() => setShowOutline(value => !value)}>
+          <ChromeIcon name="sidebarLeft" size={15} />
+        </button>}
+        {manuscript && <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={researchVisible}
+          title={researchVisible ? 'Hide Research' : 'Show Research'} onClick={() => {
+            setShowResearch(!researchVisible);
+            setInspector(false);
+          }}><ChromeIcon name="research" size={15} /></button>}
+        <button type="button" className="chrome-icon-button" disabled={!card} aria-pressed={inspector}
+          aria-label={inspector ? 'Hide Inspector' : 'Show Inspector'} title={inspector ? 'Hide Inspector' : 'Show Inspector'}
+          onClick={() => setInspector(value => !value)}><ChromeIcon name="inspector" size={15} /></button>
+        <button disabled={!card || busy} onClick={() => output('export_pdf')}>Export PDF</button>
+        {printSupported && <button disabled={!card || busy} onClick={() => output('print_card')}>Print</button>}
+        <button className="detached-return" aria-label="Move to Main Window" title="Move to Main Window"
+          disabled={!card || busy} onClick={returnToMain}>
+          <ChromeIcon name="back" size={14} /><span>Move to Main Window</span>
+        </button>
+      </div>
+    </header>
+    <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
+      writingOnly={!researchVisible && !inspector}>
       <div className="writing-panes"><div className="writing-pane-slot">
-        <section id="writing-pane" className="work-area detached-editor" aria-label="Detached card editor">
-          <header className="card-header">
-            <div className="card-heading"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title ?? 'Notebauer'}</h1></div>
-            <div className="actions">
-              <button disabled={!card || busy} onClick={() => setSource(value => !value)}>{source ? 'Live' : 'Source'}</button>
-              <button disabled={!card} aria-pressed={inspector} onClick={() => setInspector(value => !value)}>
-                {inspector ? 'Hide Inspector' : 'Show Inspector'}
-              </button>
-              <button disabled={!card || busy} onClick={() => output('export_pdf')}>Export PDF</button>
-              {printSupported && <button disabled={!card || busy} onClick={() => output('print_card')}>Print</button>}
-              <button disabled={!card || busy} onClick={returnToMain}>Move to Main Window</button>
+        <section id="writing-pane" className="work-area detached-editor" aria-label={manuscript ? 'Detached manuscript editor' : 'Detached card editor'}
+          data-manuscript={manuscript || undefined} data-exposition-font={expositionStyle.expositionFont}
+          data-exposition-width={expositionStyle.expositionWidth} data-exposition-spacing={expositionStyle.expositionSpacing}
+          style={{ '--exposition-text-scale': expositionStyle.expositionTextSize }}>
+          {manuscript ? <ManuscriptEditorRow outline={showOutline ? { sections: outline, current: currentSection, select: selectSection,
+            moveSection: !busy ? moveSection : null,
+            place: !busy && vaultKey && vaultCards
+              ? (key, payload) => placeResearch(key, payload, undefined, false, true) : null,
+          } : null}>
+            <div className="editor">
+              <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />
+              {editor}
             </div>
-          </header>
-          {card && <SideEditor tab={card} group="detached" active busy={busy} source={source} document={current.current}
-            actions={actions} saveLabel="Save" />}
+          </ManuscriptEditorRow> : editor}
           {status && <p className="workspace-status" role="status">{status}</p>}
         </section>
       </div></div>
+      {researchVisible ? <DetachedManuscriptResearch key={card.id} manuscript={card} text={manuscriptText} sections={outline}
+        current={currentSection} reveal={researchReveal} allCards={vaultCards} vaultKey={vaultKey} boardRevision={boardRevision}
+        showColors={expositionStyle.researchColors}
+        select={selectSection} open={entry => actions.current.followLink('/' + entry.id.replace(/\.md$/i, ''), true)}
+        insert={entry => void useResearchCard(entry)} cite={entry => void useResearchCard(entry, true)} edit={editResearch} place={placeResearch}
+        moveSection={!busy ? moveSection : null}
+        printCards={printSupported ? printResearch : null}
+        makeBoard={makeResearchBoard}
+        onMove={(key, title) => {
+          setResearchReveal({ key, focusHeading: true });
+          setStatus(`Moved “${title}” to “${key}”.`);
+        }}
+        busy={busy} onError={setStatus} /> :
       <CardPreview key={card?.id} card={card} getText={getText} schedule={previewSchedule} enabled={inspector}
         portrait={portrait} setPortrait={changePortrait} fontSize={fontSize} setFontSize={value => {
           setFontSize(value);
@@ -237,7 +487,18 @@ export default function EditorWindow() {
           localStorage.setItem('card-output-mode', value ? 'document' : 'card');
         }} vaultKey={vaultKey} linkRevision={linkRevision}
         openCard={({ id }) => actions.current.followLink('/' + id.replace(/\.md$/i, ''), true)}
-        followLink={actions.current.followLink} />
+        followLink={actions.current.followLink} />}
     </WorkspaceSplit>
+    {zoteroTarget && <ZoteroPicker style={zoteroStyle} close={() => setZoteroTarget(null)}
+      choose={async (source, locator, pdfPage) => {
+        await writeResearchCitation(zoteroTarget.view, zoteroTarget.expected, { text: formatZoteroCitation(source, locator, pdfPage) });
+        setZoteroTarget(null);
+      }} />}
+    {citationChoice && <CitationChoice title={citationChoice.title} sources={citationChoice.sources} close={() => setCitationChoice(null)}
+      choose={source => {
+        const { view, expected } = citationChoice;
+        setCitationChoice(null);
+        void run(() => writeResearchCitation(view, expected, source));
+      }} />}
   </div>;
 }

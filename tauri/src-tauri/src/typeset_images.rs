@@ -6,6 +6,7 @@ use url::Url;
 pub struct AssetRoot {
     scope: PathBuf,
     folder: PathBuf,
+    index: Option<(notebauer_vault::Vault, String)>,
 }
 
 impl AssetRoot {
@@ -17,7 +18,20 @@ impl AssetRoot {
         Self {
             scope: root.to_owned(),
             folder: folder.map_or_else(|| root.to_owned(), |folder| root.join(folder)),
+            index: None,
         }
+    }
+
+    pub fn indexed(vault: &notebauer_vault::Vault, id: &str) -> Self {
+        let mut root = Self::new(vault.root(), id);
+        root.index = Some((vault.clone(), id.to_owned()));
+        root
+    }
+
+    pub fn index_links(&self, text: &str) -> Result<Vec<notebauer_vault::SubjectLink>, String> {
+        self.index.as_ref().map_or(Ok(Vec::new()), |(vault, id)| {
+            vault.index_links(id, text).map_err(|error| error.to_string())
+        })
     }
 
     fn locate(&self, location: &str) -> Option<PathBuf> {

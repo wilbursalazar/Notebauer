@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{"label": "main", "title": "Notebauer", "width": 1120, "height": 760, "minWidth": 610, "minHeight": 460}],
+    "windows": [{"label": "main", "title": "Notebauer", "width": 1120, "height": 760, "minWidth": 610, "minHeight": 460, "dragDropEnabled": false}],
     "security": {"csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost"}
   }
 }

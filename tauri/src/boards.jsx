@@ -6,6 +6,10 @@ import BoardTree from './board-tree.jsx';
 import { BoardConnections, BoardGroup, BoardZoomSurface, dragBoardItems, dragConnection } from './board-canvas.jsx';
 import { groupFrame, groupMembers, offsetPosition, placedItems, readingOrder } from './board-layout.js';
 import { cardPath, excludeFolderPin, linkFolder, syncBoardFolders, unlinkFolder } from './board-folders.js';
+import { PopupMenu } from './card-library.jsx';
+import { cardLink } from './card-links.js';
+import { manuscriptSections } from './exposition-stacks.js';
+import { Glyph } from './icons.jsx';
 
 const uuid = () => crypto.randomUUID().toUpperCase();
 const dragType = 'application/x-notebauer-board-pin';
@@ -80,6 +84,19 @@ function BoardFace({ card, portrait, fontSize, color, layout }) {
   </div>;
 }
 
+function BoardAnnotation({ card }) {
+  const [body, setBody] = useState('');
+  useEffect(() => {
+    let active = true;
+    invoke('read_card', { id: card.id }).then(raw => {
+      if (active) setBody(raw.replace(/^\uFEFF?---[^\S\n]*\n[\s\S]*?^(?:---|\.\.\.)[^\S\n]*\n/m, '')
+        .replace(/^# .*\r?\n/, '').trim());
+    }, () => { if (active) setBody(card.preview); });
+    return () => { active = false; };
+  }, [card.id, card.modified_at, card.preview]);
+  return <p className="board-annotation-text">{body}</p>;
+}
+
 function nextPosition(board) {
   const count = board.pins.filter(pin => !pin.pileID).length + board.piles.length;
   return [20 + count % 2 * 400, 20 + Math.floor(count / 2) * 325];
@@ -89,12 +106,62 @@ function raise(board, item) {
   item.layer = [...board.pins, ...board.piles].reduce((top, entry) => Math.max(top, entry.layer ?? 0), 0) + 1;
 }
 
-export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, portrait, fontSize, color, layout }) {
+function ManuscriptDestination({ source, group, manuscripts, blocked, cancel, send }) {
+  const [path, setPath] = useState('');
+  const [outline, setOutline] = useState(null);
+  const [key, setKey] = useState('');
+  const [error, setError] = useState('');
+  const target = manuscripts.find(manuscript => manuscript.id === path);
+  useEffect(() => {
+    if (!path || !target) return undefined;
+    let current = true;
+    invoke('read_card', { id: path }).then(raw => {
+      if (current) setOutline(manuscriptSections(raw));
+    }, error => { if (current) setError(String(error)); });
+    return () => { current = false; };
+  }, [path, target?.modified_at]);
+  const section = outline?.find(section => section.key === key);
+  return <form className="board-panel" aria-label={group ? 'Link Group to Manuscript' : 'Use Stack in Manuscript'} onSubmit={event => {
+    event.preventDefault();
+    if (!target || !section || blocked) return;
+    const repeated = outline.some(item => item !== section && item.title === section.title && item.level === section.level);
+    void send(target, { ...section, repeated });
+  }}>
+    <h3>{group ? 'Link' : 'Use'} “{source.title}” in Manuscript</h3>
+    <label>Manuscript <select autoFocus required disabled={blocked} value={path} onChange={event => {
+      setPath(event.target.value); setOutline(null); setKey(''); setError('');
+    }}>
+      <option value="">Choose a manuscript</option>
+      {manuscripts.map(manuscript => <option key={manuscript.id} value={manuscript.id}>{manuscript.title}</option>)}
+    </select></label>
+    {target && <label>Section <select required disabled={blocked || !outline?.length} value={key}
+      onChange={event => setKey(event.target.value)}>
+      <option value="">{!outline ? 'Loading sections…' : outline.length ? 'Choose a section' : 'Add a heading to the manuscript first'}</option>
+      {outline?.map(item => <option key={item.key} value={item.key}>{'　'.repeat(item.level - 1)}{item.key}</option>)}
+    </select></label>}
+    {error && <p role="status">{error}</p>}
+    <div className="actions"><button type="button" disabled={blocked} onClick={cancel}>Cancel</button>
+      <button className="primary" disabled={blocked || !section}>{group ? 'Link Group' : 'Add Cards to Section'}</button></div>
+  </form>;
+}
+
+export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, portrait, fontSize, color, layout,
+  onAssignGroup, onCreatedCard, manuscripts, onSendResearch, closeWindow, target }) {
+  const standalone = Boolean(closeWindow);
+  const [annotation, setAnnotation] = useState('');
+  const [menu, setMenu] = useState(null);
+  const savedAnnotation = useRef(null);
   const dialog = useRef(null);
+  const previousFocus = useRef(null);
+  const restoreFocus = useRef(true);
   const canvas = useRef(null);
+  const viewport = useRef(null);
+  const pan = useRef(null);
   const inFlight = useRef(false);
   const refreshed = useRef(null);
-  const [opened, setOpened] = useState(false);
+  const handledRequest = useRef(null);
+  const [dialogTarget, setDialogTarget] = useState(null);
+  const [opened, setOpened] = useState(standalone);
   const [snapshot, setSnapshot] = useState(null);
   const [folders, setFolders] = useState(empty);
   const [folderChoice, setFolderChoice] = useState(null);
@@ -127,13 +194,30 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
   const placed = useMemo(() => board ? placedItems(board) : empty, [board]);
   const groups = board?.groups ?? empty;
   const links = board?.links ?? empty;
+  const researchSource = mode === 'send-stack' ? piles.find(pile => pile.id === editing)
+    : mode === 'send-group' ? groups.find(group => group.id === editing) : null;
+  const requestedTarget = standalone ? target : dialogTarget;
 
   useEffect(() => {
     if (!opened || pending || inFlight.current) return;
     const previous = refreshed.current;
-    if (previous?.active === active && previous.cards === cards && previous.boardChanges === boardChanges) return;
-    void refresh();
-  }, [opened, pending, active, cards, boardChanges]);
+    const request = requestedTarget !== handledRequest.current ? requestedTarget : null;
+    if (!request && previous?.active === active && previous.cards === cards && previous.boardChanges === boardChanges) return;
+    handledRequest.current = requestedTarget;
+    void refresh(request);
+  }, [opened, pending, active, cards, boardChanges, requestedTarget]);
+  useEffect(() => {
+    if (standalone) return;
+    function showTarget(event) {
+      if (!vaultKey) return;
+      setDialogTarget(event.detail);
+      refreshed.current = null;
+      if (!dialog.current.open) showBoardDialog();
+      setOpened(true);
+    }
+    window.addEventListener('notebauer-open-board', showTarget);
+    return () => window.removeEventListener('notebauer-open-board', showTarget);
+  }, [vaultKey, standalone]);
 
   async function run(operation) {
     if (inFlight.current) return false;
@@ -161,31 +245,71 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
   }
 
   async function openPinnedCard(card) {
-    if (await openCard(card)) closeBoard();
+    try {
+      if (await openCard(card) && !standalone) closeBoard(false);
+    } catch (error) { setStatus(String(error)); }
   }
 
-  function closeBoard() {
+  function showBoardDialog() {
+    previousFocus.current = document.activeElement;
+    restoreFocus.current = true;
+    dialog.current.showModal();
+  }
+
+  function closeBoard(restore = true) {
+    restoreFocus.current = restore;
+    setMenu(null);
     setOpened(false);
     dialog.current.close();
   }
 
-  function acceptBoardRead(next) {
+  function afterBoardClose(event) {
+    if (event.currentTarget.open) return;
+    setOpened(false);
+    const target = previousFocus.current;
+    previousFocus.current = null;
+    if (restoreFocus.current && target instanceof HTMLElement) {
+      requestAnimationFrame(() => {
+        if (!dialog.current?.open && target.isConnected && target.getClientRects().length) target.focus({ preventScroll: true });
+      });
+    }
+  }
+
+  function acceptBoardRead(next, selected = active) {
     setFolders(next.folders);
     if (snapshot && snapshot.revision?.join() !== next.revision?.join()) setHistory(emptyHistory);
     setSnapshot(next);
     const shown = next.boards.filter(item => item.sourceFolder == null || next.folders.includes(item.sourceFolder));
-    const current = shown.find(item => item.id === active) ?? shown[0];
+    const current = shown.find(item => item.id === selected) ?? shown[0];
     if ((current?.id ?? '') !== active) choose(current?.id ?? '');
     return current;
   }
 
-  function refresh() {
+  function refresh(target) {
     return run(async () => {
       const request = { active, cards, boardChanges };
       refreshed.current = request;
       const next = await invoke('read_boards', { vaultKey });
-      const current = acceptBoardRead(next);
+      if (target?.type === 'folder') {
+        const folder = target.value;
+        if (!next.folders.includes(folder)) throw new Error('That folder is no longer in this vault.');
+        const boards = structuredClone(next.boards);
+        let item = boards.find(board => board.sourceFolder === folder);
+        if (!item) {
+          item = { id: uuid(), name: folder.split('/').at(-1), sourceFolder: folder, pins: [], piles: [], freeform: false, snap: false };
+          boards.push(item);
+        }
+        syncBoardFolders(item, library, new Set(next.existing_pins));
+        const snapshot = JSON.stringify(boards) === JSON.stringify(next.boards) ? next
+          : { ...next, ...await invoke('write_boards', { vaultKey, boards, revision: next.revision }) };
+        acceptBoardRead(snapshot, item.id);
+        request.active = item.id;
+        if (snapshot !== next) window.dispatchEvent(new Event('notebauer-boards-changed'));
+        return;
+      }
+      const current = acceptBoardRead(next, target?.value);
       request.active = current?.id ?? '';
+      if (target && current?.id !== target.value) throw new Error('That board is no longer available.');
       if (current && (current.sourceFolder != null || current.piles?.some(pile => pile.folders?.length))) {
         const boards = structuredClone(next.boards);
         const edited = boards.find(item => item.id === current.id);
@@ -243,9 +367,33 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
   }
 
   function changeZoom(direction) {
-    const next = clampZoom(direction === 0 ? 1 : zoom * (direction > 0 ? 1.2 : 1 / 1.2));
+    saveZoom(clampZoom(direction === 0 ? 1 : zoom * (direction > 0 ? 1.2 : 1 / 1.2)));
+  }
+
+  function saveZoom(next) {
     setZoom(next);
     localStorage.setItem(zoomKey, String(next));
+  }
+
+  function fitBoard(onlySelected) {
+    const surface = canvas.current;
+    const scroller = viewport.current;
+    if (!surface || !scroller) return;
+    const nodes = [...surface.querySelectorAll(onlySelected ? '[data-board-item]' : '[data-board-item], .board-group')]
+      .filter(node => !onlySelected || selection.includes(node.dataset.boardItem));
+    if (!nodes.length) return;
+    const left = Math.min(...nodes.map(node => node.offsetLeft));
+    const right = Math.max(...nodes.map(node => node.offsetLeft + node.offsetWidth));
+    const top = Math.min(...nodes.map(node => node.offsetTop));
+    const bottom = Math.max(...nodes.map(node => node.offsetTop + node.offsetHeight));
+    const scale = clampZoom(Math.min((scroller.clientWidth - 36) / (right - left), (scroller.clientHeight - 36) / (bottom - top)));
+    saveZoom(scale);
+    requestAnimationFrame(() => {
+      if (canvas.current !== surface) return;
+      const horizontal = (surface.offsetLeft + (left + right) / 2) * scale - scroller.clientWidth / 2;
+      const vertical = (surface.offsetTop + (top + bottom) / 2) * scale - scroller.clientHeight / 2;
+      scroller.scrollTo(horizontal, vertical);
+    });
   }
 
   function boardShortcut(event) {
@@ -328,6 +476,40 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
       delta => move(item, offsetPosition(item.position, delta)));
   }
 
+  function showMenu(event, items) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (blocked) return;
+    const trigger = event.currentTarget;
+    const rect = trigger.getBoundingClientRect();
+    setMenu({ trigger, items, x: Math.max(4, Math.min(event.clientX || rect.left, innerWidth - 220)),
+      y: Math.max(4, Math.min(event.clientY || rect.top, innerHeight - items.length * 28 - 12)) });
+  }
+
+  function takeOut(edited, pin, pile, index = 0) {
+    const moving = edited.pins.find(item => item.id === pin.id);
+    const parent = edited.piles.find(item => item.id === moving.pileID);
+    excludeFolderPin(parent, moving.path);
+    moving.position = [pile.position[0] + 44 + index % 3 * 34, pile.position[1] + 48 + index * 38];
+    delete moving.pileID;
+    delete moving.fromFolder;
+    delete moving.fromGroup;
+    raise(edited, moving);
+  }
+
+  function stackMenu(event, pile) {
+    showMenu(event, [
+      ...(manuscripts.length ? [{ label: 'Use in Manuscript…', run: () => nameForm('send-stack', pile) }] : []),
+      { label: 'Unstack', run: async () => {
+        if (await edit(edited => {
+          edited.pins.filter(pin => pin.pileID === pile.id).forEach((pin, index) => takeOut(edited, pin, pile, index));
+          edited.piles = edited.piles.filter(item => item.id !== pile.id);
+          edited.links = (edited.links ?? []).filter(link => link.from !== pile.id && link.to !== pile.id);
+        })) setSelection(previous => previous.filter(id => id !== pile.id));
+      } },
+    ]);
+  }
+
   function moveGroup(group, delta) {
     return edit(edited => {
       const target = edited.groups.find(item => item.id === group.id);
@@ -367,16 +549,17 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
       }} />;
   }
 
-  function drop(event, before) {
+  function drop(event, before, stack = null) {
     const id = event.dataTransfer.getData(dragType);
     if (!id) return;
     event.preventDefault();
-    if (blocked || id === before || !board.pins.some(pin => pin.id === id)) return;
+    if (blocked || id === before || !board.pins.some(pin => pin.id === id && (!stack || pin.pileID === stack))) return;
     void edit(edited => {
       const index = edited.pins.findIndex(pin => pin.id === id);
       const [pin] = edited.pins.splice(index, 1);
-      const target = edited.pins.findIndex(item => item.id === before);
-      edited.pins.splice(target < 0 ? edited.pins.length : target, 0, pin);
+      const target = edited.pins.findIndex(item => item.id === before && (!stack || item.pileID === stack));
+      const last = stack ? edited.pins.findLastIndex(item => item.pileID === stack) : -1;
+      edited.pins.splice(target >= 0 ? target : last >= 0 ? last + 1 : edited.pins.length, 0, pin);
     });
   }
 
@@ -389,6 +572,10 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
   function groupRectangles(edited) {
     return placedItems(edited).map(item => {
       if (Object.hasOwn(item, 'path')) {
+        if (item.annotation) {
+          const node = [...(canvas.current?.querySelectorAll('[data-board-item]') ?? [])].find(element => element.dataset.boardItem === item.id);
+          return { ...item, size: [node?.offsetWidth ?? 270, node?.offsetHeight ?? 144] };
+        }
         const card = resolve(item);
         const upright = card && (card.portrait ?? portrait);
         return { ...item, size: upright ? [216, 395] : [360, 250] };
@@ -448,6 +635,34 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     }
   }
 
+  async function createAnnotation(event) {
+    event.preventDefault();
+    if (!board || blocked || !name.trim() || !annotation.trim()) return;
+    let entry = savedAnnotation.current;
+    if (!entry) {
+      const created = await run(async () => {
+        const template = await invoke('begin_draft', { kind: 'quick', portrait });
+        const text = template.replace(/# $/, `# ${name.trim()}\n\n${annotation.trim()}\n`);
+        const result = await invoke('create_card', { kind: 'quick', text, vaultKey });
+        if (!result) throw new Error('Give the annotation a title and some text.');
+        entry = result.card;
+        savedAnnotation.current = entry;
+        onCreatedCard?.(entry);
+      });
+      if (!created) return;
+    }
+    if (await edit(edited => {
+      if (edited.pins.some(pin => pin.path === cardPath(entry))) return;
+      edited.pins.push({ id: uuid(), uid: entry.uid ?? undefined, path: cardPath(entry),
+        position: nextPosition(edited), annotation: true });
+      edited.freeform = true;
+    })) {
+      savedAnnotation.current = null;
+      setMode(null);
+      setTree(false);
+    }
+  }
+
   async function deleteNamedItem() {
     const field = mode === 'group-edit' ? 'groups' : 'links';
     if (await edit(edited => { edited[field] = edited[field].filter(item => item.id !== editing); })) {
@@ -464,29 +679,50 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     const card = resolve(pin);
     const pile = piles.find(item => item.id === pin.pileID);
     const label = card?.title ?? 'Missing card · ' + pin.path;
-    return <article key={pin.id} className={insideStack ? 'stack-card' : 'board-card'}
+    return <article key={pin.id} className={insideStack ? 'stack-card' : `board-card${pin.annotation ? ' board-annotation' : ''}`}
       data-board-item={!insideStack && board.freeform ? pin.id : undefined}
-      style={insideStack ? undefined : layout(pin)} draggable={!board.freeform && !blocked}
-      onDragStart={event => event.dataTransfer.setData(dragType, pin.id)}
-      onDragOver={event => { if (!board.freeform && event.dataTransfer.types.includes(dragType)) event.preventDefault(); }}
-      onDrop={event => { if (!board.freeform) drop(event, pin.id); }}>
+      style={insideStack ? undefined : layout(pin)} draggable={(insideStack || !board.freeform) && !blocked}
+      onDragStart={event => {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData(dragType, pin.id);
+      }}
+      onDragOver={event => { if ((insideStack || !board.freeform) && event.dataTransfer.types.includes(dragType)) event.preventDefault(); }}
+      onDrop={event => { if (insideStack || !board.freeform) drop(event, pin.id, insideStack ? pile?.id : null); }}
+      onContextMenu={event => showMenu(event, [
+        ...(card ? [
+          { label: 'Open Card', run: () => openPinnedCard(card) },
+          { label: 'Copy Card Link', run: () => navigator.clipboard?.writeText(cardLink(card.id, cards)) },
+        ] : []),
+        { label: selection.length > 1 ? 'Stack Selected Cards…' : 'New Stack with This Card…', run: () => {
+          if (selection.length <= 1) setSelection([pin.id]);
+          nameForm('stack');
+        } },
+        ...(board.freeform && selection.length > 1 ? [{ label: 'Group Selected Items…', run: () => nameForm('group') }] : []),
+        ...piles.filter(item => item.id !== pin.pileID).map(item => ({
+          label: `Move to ${item.title}`,
+          run: () => edit(edited => {
+            const moving = edited.pins.find(value => value.id === pin.id);
+            const previous = edited.piles.find(value => value.id === moving.pileID);
+            if (previous) excludeFolderPin(previous, moving.path);
+            moving.pileID = item.id;
+            delete moving.fromFolder;
+            delete moving.fromGroup;
+            edited.freeform = true;
+          }),
+        })),
+        ...(pile ? [{ label: 'Take Out of Stack', run: () => edit(edited => takeOut(edited, pin, pile)) }] : []),
+        ...(board.sourceFolder == null ? [{ label: 'Remove from Board', run: () => edit(edited => removePin(edited, pin)) }] : []),
+      ])}>
       {!insideStack && !board.freeform && pile && <strong className="board-pile-label">{pile.title}</strong>}
       {!insideStack && board.freeform && <span className="board-grip"
         onPointerDown={event => startMove(event, pin)}
-        aria-label="Drag to move">⠿</span>}
+        aria-label="Drag to move"><Glyph name="grip" size={14} /></span>}
       {selectionToggle(pin, label)}
       <button disabled={!card || blocked} onClick={() => openPinnedCard(card)}>{label}</button>
       {!insideStack && board.freeform && connectHandle(pin, label)}
-      {card && !insideStack && <BoardFace card={card} portrait={portrait} fontSize={fontSize} color={color} layout={layout} />}
-      {insideStack && <button disabled={blocked} onClick={() => edit(edited => {
-        const moving = edited.pins.find(item => item.id === pin.id);
-        const parent = edited.piles.find(item => item.id === moving.pileID);
-        excludeFolderPin(parent, moving.path);
-        moving.position = [pile.position[0] + 44, pile.position[1] + 48];
-        delete moving.pileID;
-        delete moving.fromFolder;
-        raise(edited, moving);
-      })}>Take Out</button>}
+      {card && !insideStack && (pin.annotation ? <BoardAnnotation card={card} />
+        : <BoardFace card={card} portrait={portrait} fontSize={fontSize} color={color} layout={layout} />)}
+      {insideStack && <button disabled={blocked} onClick={() => edit(edited => takeOut(edited, pin, pile))}>Take Out</button>}
     </article>;
   }
 
@@ -495,21 +731,14 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     minHeight: Math.max(0, ...placed.map(item => item.position[1] + 305), ...groups.map(group => group.frame[0][1] + group.frame[1][1])),
   } : undefined;
 
-  return <>
-    <button disabled={!vaultKey || busy} onClick={() => {
-      setMode(null);
-      setConnectFrom(null);
-      refreshed.current = null;
-      dialog.current.showModal();
-      setOpened(true);
-    }}>Boards</button>
-    <dialog ref={dialog} className="boards-dialog" aria-labelledby="boards-heading"
-      onClose={event => { if (!event.currentTarget.open) setOpened(false); }} onKeyDown={boardShortcut}>
+  const Container = standalone ? 'section' : 'dialog';
+  return <Container ref={dialog} className={standalone ? 'boards-dialog boards-window' : 'boards-dialog'}
+    aria-labelledby="boards-heading" onClose={standalone ? undefined : afterBoardClose} onKeyDown={boardShortcut}>
       <div className="board-header"><h2 id="boards-heading">Boards</h2>
         <div className="actions">
           <button disabled={blocked || !history.undo.length} onClick={() => undoChange(false)}>Undo</button>
           <button disabled={blocked || !history.redo.length} onClick={() => undoChange(true)}>Redo</button>
-          <button onClick={closeBoard}>Close</button>
+          <button onClick={closeWindow ?? (() => closeBoard())}>Close</button>
         </div>
       </div>
       <div className="board-controls">
@@ -531,20 +760,64 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
             <button disabled={blocked} onClick={() => { setQuery(''); setMode('add'); }}>Add / Remove…</button>}
           <button disabled={blocked} onClick={() => nameForm('stack')}>New Stack…</button>
           <button disabled={blocked} onClick={() => nameForm('group')}>New Group…</button>
+          <button disabled={blocked || board.sourceFolder != null} onClick={() => {
+            savedAnnotation.current = null;
+            setName('');
+            setAnnotation('');
+            setMode('annotation');
+          }}>New Annotation…</button>
           <button disabled={blocked || !board.freeform || !board.pins.length}
             onClick={() => setMode('order')}>Commit Reading Order…</button>
           {board.freeform && <label className="board-toggle"><input type="checkbox" checked={board.snap} disabled={blocked}
             onChange={event => edit(item => { item.snap = event.target.checked; })} /> Snap to grid</label>}
           <div className="board-zoom" aria-label="Board zoom">
-            <button aria-label="Zoom out" disabled={zoom <= 0.3} onClick={() => changeZoom(-1)}>−</button>
+            <button aria-label="Zoom out" disabled={zoom <= 0.3} onClick={() => changeZoom(-1)}><Glyph name="minus" size={13} /></button>
             <button title="Actual size" onClick={() => changeZoom(0)}>{Math.round(zoom * 100)}%</button>
-            <button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => changeZoom(1)}>+</button>
+            <button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => changeZoom(1)}><Glyph name="plus" size={13} /></button>
+            {board.freeform && !tree && <>
+              <button type="button" aria-label="Fit board" title="Fit the whole board on screen" disabled={blocked || (!placed.length && !groups.length)}
+                onClick={() => fitBoard(false)}><Glyph name="fullscreen" size={15} /></button>
+              <button type="button" aria-label="Focus selection" title="Fit the selected cards and stacks on screen"
+                disabled={blocked || !selection.some(id => placed.some(item => item.id === id))}
+                onClick={() => fitBoard(true)}><Glyph name="focus" size={15} /></button>
+            </>}
           </div>
         </>}
         <button disabled={blocked} onClick={refresh}>Refresh</button>
       </div>
-      <div className="board-scroller">
-        {mode === 'folder-board' || mode === 'folder-link' ? <form className="board-panel" onSubmit={selectFolder}>
+      <div className="board-scroller" ref={viewport} data-pan-canvas={Boolean(board?.freeform && !tree && !mode) || undefined}
+        onPointerDown={event => {
+          if (blocked || !board?.freeform || tree || mode || event.pointerType === 'touch' ||
+              (event.button !== 1 && (event.button !== 0 || event.target !== canvas.current))) return;
+          event.preventDefault();
+          const node = event.currentTarget;
+          pan.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, left: node.scrollLeft, top: node.scrollTop };
+          node.dataset.panning = 'true';
+          node.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={event => {
+          const start = pan.current;
+          if (start?.pointer === event.pointerId) {
+            event.currentTarget.scrollTo(start.left + start.x - event.clientX, start.top + start.y - event.clientY);
+          }
+        }}
+        onLostPointerCapture={event => {
+          if (pan.current?.pointer !== event.pointerId) return;
+          pan.current = null;
+          delete event.currentTarget.dataset.panning;
+        }}>
+        {researchSource ? <ManuscriptDestination key={editing}
+          source={researchSource} group={mode === 'send-group'} manuscripts={manuscripts} blocked={blocked} cancel={() => setMode(null)}
+          send={(destination, section) => run(async () => {
+            const notice = await onSendResearch(board.id, editing, mode === 'send-group', destination, section);
+            setMode(null);
+            setStatus(notice);
+          })} /> : mode === 'annotation' ? <form className="board-panel board-annotation-form" onSubmit={createAnnotation}>
+          <label>Title <input autoFocus required value={name} disabled={Boolean(savedAnnotation.current)} onChange={event => setName(event.target.value)} /></label>
+          <label>Annotation <textarea required value={annotation} disabled={Boolean(savedAnnotation.current)} onChange={event => setAnnotation(event.target.value)} /></label>
+          <div className="actions"><button type="button" onClick={() => setMode(null)}>Cancel</button>
+            <button disabled={blocked} className="primary">{savedAnnotation.current ? 'Retry Adding to Board' : 'Add Annotation'}</button></div>
+        </form> : mode === 'folder-board' || mode === 'folder-link' ? <form className="board-panel" onSubmit={selectFolder}>
           <label>Folder <select autoFocus required value={folderChoice ?? '.'}
             onChange={event => setFolderChoice(event.target.value === '.' ? null : event.target.value)}>
             <option value="." disabled>Choose a folder</option>
@@ -562,6 +835,8 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
             {editing && <button type="button" disabled={blocked} onClick={deleteNamedItem}>
               {mode === 'group-edit' ? 'Delete Group (Cards Stay)' : 'Delete Line'}
             </button>}
+            {mode === 'group-edit' && (onAssignGroup || manuscripts.length > 0) && !board?.manuscript && <button type="button" disabled={blocked}
+              onClick={() => onAssignGroup ? onAssignGroup(board.id, editing) : setMode('send-group')}>Link to Exposition Section…</button>}
             <button disabled={blocked || (!editing && !name.trim())}>{editing ? 'Save' : 'Create'}</button>
           </div>
         </form> : mode === 'delete' && board ? <div className="board-panel">
@@ -604,10 +879,12 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
           </>}
           {(board.freeform ? board.pins.filter(pin => !piles.some(pile => pile.id === pin.pileID)) : board.pins).map(pin => pinView(pin))}
           {board.freeform ? piles.map(pile => <section className="board-card stack" key={pile.id} style={layout(pile)} data-board-item={pile.id}>
-            <h3 className="board-grip" onPointerDown={event => {
+            <h3 className="board-grip" onContextMenu={board.manuscript ? undefined : event => stackMenu(event, pile)} onPointerDown={event => {
               if (event.target === event.currentTarget) startMove(event, pile);
             }}>
               {selectionToggle(pile, pile.title)} {pile.title}
+              {!board.manuscript && <button type="button" className="board-stack-menu" disabled={blocked}
+                aria-label={`Actions for ${pile.title}`} aria-haspopup="menu" onClick={event => stackMenu(event, pile)}><Glyph name="more" size={15} /></button>}
             </h3>
             {connectHandle(pile, pile.title)}
             <div className="board-stack-folders">
@@ -615,9 +892,12 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
               {pile.folders?.map(folder => <button key={folder} title="Unlink this folder"
                 aria-label={`Unlink ${folder || 'Notes'} from ${pile.title}`}
                 disabled={blocked} onClick={() => edit(edited => unlinkFolder(edited,
-                  edited.piles.find(item => item.id === pile.id), folder))}>{folder || 'Notes'} ×</button>)}
+                  edited.piles.find(item => item.id === pile.id), folder))}>{folder || 'Notes'} <Glyph name="close" size={9} /></button>)}
             </div>
             {board.pins.filter(pin => pin.pileID === pile.id).map(pin => pinView(pin, true))}
+            <div className="board-drop board-stack-drop"
+              onDragOver={event => { if (event.dataTransfer.types.includes(dragType)) event.preventDefault(); }}
+              onDrop={event => drop(event, null, pile.id)}>Drop at end</div>
           </section>) : board.pins.length > 0 && <div className="board-drop"
             onDragOver={event => { if (event.dataTransfer.types.includes(dragType)) event.preventDefault(); }}
             onDrop={event => drop(event, null)}>Drop at end</div>}
@@ -626,6 +906,9 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
         </div>}
       </div>
       <p id="board-status" role="status">{pending ? 'Working…' : status}</p>
-    </dialog>
-  </>;
+      {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} close={focus => {
+        setMenu(null);
+      if (focus) (menu.trigger.matches('button') ? menu.trigger : menu.trigger.querySelector('button'))?.focus();
+      }} />}
+  </Container>;
 }

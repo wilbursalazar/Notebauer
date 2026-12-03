@@ -1,6 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardDrop, folderDrop, relocateWithDrafts, reorderedIds, trashPrompt } from './library-file-ops.js';
+import { cardDrop, folderDrop, manuscriptDrop, manuscriptParentShortcut, readCardDrag, readResearchDrag, relocateWithDrafts,
+  reorderedIds, researchDragEffect, trashPrompt, writeCardDrag, writeStackDrag } from './library-file-ops.js';
+
+test('dragging a library stack copies its cards in order and cannot relocate them', () => {
+  const data = new Map();
+  const transfer = { get types() { return [...data.keys()]; }, setData: (type, value) => data.set(type, value),
+    getData: type => data.get(type) ?? '' };
+  const ids = ['Sources/Second.md', 'Sources/First.md'];
+  writeStackDrag(transfer, ids);
+  assert.equal(researchDragEffect(transfer, true), 'copy');
+  assert.deepEqual(readResearchDrag(transfer).ids, ids);
+  assert.deepEqual(readCardDrag(transfer).ids, []);
+});
+
+test('a Research drag identifies its manuscript even when another manuscript has the same section title', () => {
+  const data = new Map();
+  const transfer = { get types() { return [...data.keys()]; }, setData: (type, value) => data.set(type, value),
+    getData: type => data.get(type) ?? '' };
+  const id = 'Research/Source.md';
+  const manuscript = 'Workspaces/Exposition/Book.md';
+  writeCardDrag(transfer, [id], [{ id }], 'Evidence', manuscript);
+  assert.deepEqual(readResearchDrag(transfer), { ids: [id], section: 'Evidence', folder: null, manuscript });
+});
+
+test('the Exposition parent shortcut is scoped to nested folders and the primary modifier', () => {
+  const root = 'Workspaces/Exposition';
+  const folder = root + '/Draft/Act One';
+  const commandUp = { key: 'ArrowUp', metaKey: true };
+  const controlUp = { key: 'ArrowUp', ctrlKey: true };
+  assert.equal(manuscriptParentShortcut(commandUp, folder, root, true), root + '/Draft');
+  assert.equal(manuscriptParentShortcut(controlUp, root + '/Draft', root, false), root);
+  assert.equal(manuscriptParentShortcut(commandUp, root, root, true), null);
+  assert.equal(manuscriptParentShortcut(commandUp, null, root, true), null);
+  assert.equal(manuscriptParentShortcut(commandUp, 'Workspaces/Exposition Copy/Draft', root, true), null);
+  assert.equal(manuscriptParentShortcut(controlUp, folder, root, true), null);
+  assert.equal(manuscriptParentShortcut(commandUp, folder, root, false), null);
+  for (const option of ['altKey', 'shiftKey', 'ctrlKey', 'repeat', 'defaultPrevented']) {
+    assert.equal(manuscriptParentShortcut({ ...commandUp, [option]: true }, folder, root, true), null, option);
+  }
+});
 
 test('dropping cards on a card reorders within a folder and moves from another, as in Swift', () => {
   const list = ['Z/a.md', 'Z/b.md', 'Z/c.md', 'Z/d.md'];
@@ -9,6 +48,30 @@ test('dropping cards on a card reorders within a folder and moves from another, 
   assert.deepEqual(cardDrop(list, ['Z/d.md'], 'Z/a.md'), { kind: 'reorder', ids: ['Z/d.md', 'Z/a.md', 'Z/b.md', 'Z/c.md'] });
   assert.deepEqual(cardDrop(list, ['Q/x.md'], 'Z/b.md'), { kind: 'move', ids: ['Q/x.md'], folder: 'Z' });
   assert.equal(cardDrop(list, ['Z/b.md'], 'Z/b.md'), null);
+});
+
+test('dropping manuscripts between rows retains the position for both moved and existing chapters', () => {
+  const folder = 'Workspaces/Exposition/Destination';
+  const [first, second, third] = ['Opening.md', 'Middle.md', 'Final.md'].map(name => folder + '/' + name);
+  const chapters = [first, second, third];
+  const elsewhere = 'Workspaces/Exposition/Source/New chapter.md';
+  assert.deepEqual(manuscriptDrop(chapters, [elsewhere], second, false), {
+    folder, moved: [elsewhere], order: [first, elsewhere, second, third],
+  });
+  assert.deepEqual(manuscriptDrop(chapters, [elsewhere, second], first, true), {
+    folder, moved: [elsewhere], order: [first, elsewhere, second, third],
+  });
+  assert.deepEqual(manuscriptDrop(chapters, [first], third, true), {
+    folder, moved: [], order: [second, third, first],
+  });
+  assert.equal(manuscriptDrop(chapters, [first], first, false), null);
+  assert.equal(manuscriptDrop(chapters, [first], elsewhere, false), null);
+  assert.deepEqual(manuscriptDrop(chapters, [elsewhere], null, false, folder), {
+    folder, moved: [elsewhere], order: [...chapters, elsewhere],
+  });
+  assert.deepEqual(manuscriptDrop([], [elsewhere], null, false, folder), {
+    folder, moved: [elsewhere], order: [elsewhere],
+  });
 });
 
 test('dropping on a folder moves cards or folders, never a folder into itself', () => {

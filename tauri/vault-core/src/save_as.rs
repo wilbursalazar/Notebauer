@@ -82,7 +82,7 @@ fn filename_id<'a>(pattern: &Regex, name: &'a str) -> Option<&'a str> {
         .map(|capture| capture.as_str())
 }
 
-pub(super) fn legacy_filename_id(name: &str) -> Option<&str> {
+pub fn legacy_filename_id(name: &str) -> Option<&str> {
     filename_id(&DATE_ID, name)
         .or_else(|| filename_id(&drafts::FILE_ID, name))
         .or_else(|| filename_id(&DEBATE_ID, name))

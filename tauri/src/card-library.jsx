@@ -1,8 +1,10 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { SORTS, cardKind, clampWidth, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
+import { SORTS, cardKind, clampWidth, isExposition, manuscriptName, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
 import { Icon } from './library-icons.jsx';
-import { DRAG_TYPE, cardDrop, parentOf, trashPrompt } from './library-file-ops.js';
+import { displayCardTitle } from './app-layout.js';
+import { cardLink } from './card-links.js';
+import { cardDrop, manuscriptDrop, MANUSCRIPT_DRAG_TYPE, parentOf, readCardDrag, reorderedIds, trashPrompt, writeCardDrag, writeManuscriptDrag } from './library-file-ops.js';
 import './card-library.css';
 
 // The card list, after Swift's NativeNoteList: tall rows with title, two lines of text and an
@@ -89,16 +91,25 @@ export function NameDialog({ request, done }) {
 export function ConfirmDialog({ request, done }) {
   const dialog = useRef(null);
   const confirm = useRef(null);
+  const suppress = useRef(null);
   useLayoutEffect(() => {
     if (!request) return;
+    if (suppress.current) suppress.current.checked = false;
     if (!dialog.current.open) dialog.current.showModal();
     requestAnimationFrame(() => confirm.current?.focus());
   }, [request]);
   if (!request) return null;
-  const finish = answer => { dialog.current?.close(); done(answer); };
+  const finish = answer => {
+    const remember = answer && Boolean(suppress.current?.checked);
+    dialog.current?.close();
+    done(answer, remember);
+  };
   return <dialog ref={dialog} className="library-name-dialog" aria-label={request.title} onCancel={event => { event.preventDefault(); finish(false); }}>
     <h2>{request.title}</h2>
     {request.message && <p>{request.message}</p>}
+    {request.suppression && <label className="library-confirm-suppression">
+      <input type="checkbox" ref={suppress} />{request.suppression}
+    </label>}
     <div className="library-name-actions">
       <button type="button" onClick={() => finish(false)}>Cancel</button>
       <button type="button" className="primary" onClick={() => finish(true)}
@@ -123,6 +134,7 @@ export function FolderPickerDialog({ request, done }) {
   return <dialog ref={dialog} className="library-name-dialog" aria-label={request.title} onCancel={event => { event.preventDefault(); finish(null); }}>
     <form method="dialog" onSubmit={event => { event.preventDefault(); finish(value); }}>
       <h2>{request.title}</h2>
+      {request.message && <p>{request.message}</p>}
       <select ref={field} value={value} aria-label="Folder" onChange={event => setValue(event.target.value)}>
         <option value="">Top of the vault</option>
         {request.folders.map(path => <option key={path} value={path} disabled={path === request.exclude}>{path}</option>)}
@@ -164,19 +176,23 @@ export function useBoardStacks(vaultKey, boardChanges) {
 
 const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Manuscript' };
 
-const CardRow = memo(function CardRow({ entry, index, current, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu, drag }) {
+const CardRow = memo(function CardRow({ entry, index, current, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu, drag, showColors, showTheme }) {
   const kind = cardKind(entry);
   const meta = rowMeta(entry, now);
-  return <li className="library-card-row" data-color={entry.color ?? undefined}
+  const theme = entry.tags?.[0] ?? entry.theme;
+  return <li className="library-card-row"
     onDragOver={drag ? event => drag.over(event, entry) : undefined} onDragLeave={drag ? event => drag.leave(event) : undefined}
     onDrop={drag ? event => drag.drop(event, entry) : undefined}>
     <button type="button" className="library-card" data-index={index} title={entry.id}
-      draggable={drag && !entry.manuscript && !busy ? 'true' : undefined} onDragStart={drag ? event => drag.start(event, entry) : undefined}
+      draggable={drag && !busy ? 'true' : undefined} onDragStart={drag ? event => drag.start(event, entry) : undefined}
       onDragEnd={drag ? () => drag.end() : undefined}
       ref={node => { if (node) rowRefs.current[index] = node; else delete rowRefs.current[index]; }}
       aria-current={current ? 'true' : undefined} aria-pressed={picked || undefined} aria-disabled={busy || undefined}
       onClick={event => onRowClick(event, entry, index)} onContextMenu={event => onRowMenu(event, entry, index)}>
-      <span className="library-card-heading"><span className="library-card-title">{entry.title}</span>
+      <span className="library-card-heading">
+        {showColors && entry.color && <span className="card-label-mark" data-color={entry.color} role="img" aria-label={`Colour label: ${entry.color}`} />}
+        <span className="library-card-title">{entry.manuscript ? manuscriptName(entry.id) : displayCardTitle(entry.title)}</span>
+        {showTheme && theme && <span className="library-card-theme" title={`Theme: #${theme}`}>#{theme}</span>}
         {favorite && <Icon name="starFill" title="Favorite" className="library-card-star" />}</span>
       <span className="library-card-preview">{entry.preview || 'No additional text'}</span>
       <span className="library-card-meta">
@@ -185,15 +201,20 @@ const CardRow = memo(function CardRow({ entry, index, current, picked, favorite,
       </span>
     </button>
     {!entry.manuscript && entry.id !== primary && <button type="button" className="library-open-beside"
-      aria-disabled={busy || undefined} aria-label={`Open ${entry.title} beside`} title="Open Beside"
-      onClick={() => { if (!busy) actions.current.openBeside(entry); }}>▥</button>}
+      aria-disabled={busy || undefined} aria-label={`Open ${displayCardTitle(entry.title)} beside`} title="Open Beside"
+      onClick={() => { if (!busy) actions.current.openBeside(entry); }}><Icon name="openBeside" /></button>}
   </li>;
 });
 
 /** A small popup menu at a point: arrow keys, Return, Escape, click outside to close. */
 export function PopupMenu({ x, y, items, close }) {
+  const menus = useRef(null);
   const root = useRef(null);
   const buttons = useRef([]);
+  const childMenu = useRef(null);
+  const childButtons = useRef([]);
+  const [submenu, setSubmenu] = useState(null);
+  const parentItem = submenu && items[submenu.index];
   useLayoutEffect(() => {
     const menu = root.current;
     if (!menu) return;
@@ -202,11 +223,37 @@ export function PopupMenu({ x, y, items, close }) {
     menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - box.height - 4))}px`;
     (buttons.current.find(button => button && !button.disabled) ?? menu).focus();
   }, [x, y]);
+  useLayoutEffect(() => {
+    const menu = childMenu.current;
+    const parent = submenu && buttons.current[submenu.index];
+    if (!menu || !parent) return;
+    const { width, height } = menu.getBoundingClientRect();
+    const { left, right, top } = parent.getBoundingClientRect();
+    const openLeft = right + width + 2 > window.innerWidth;
+    menu.style.left = `${Math.max(2, openLeft ? left - width + 2 : right - 2)}px`;
+    menu.style.top = `${Math.max(4, Math.min(top, window.innerHeight - height - 4))}px`;
+    if (submenu.focus) childButtons.current.find(button => button && !button.disabled)?.focus();
+  }, [submenu]);
+
+  function closeSubmenu() {
+    if (!submenu) return;
+    buttons.current[submenu.index]?.focus();
+    setSubmenu(null);
+  }
+  function openSubmenu(index, focus) {
+    setSubmenu(previous => previous?.index === index && (!focus || previous.focus) ? previous : { index, focus });
+  }
   useEffect(() => {
-    const outside = event => { if (!root.current?.contains(event.target)) close(false); };
+    const outside = event => { if (!menus.current?.contains(event.target)) close(false); };
     const away = () => close(false);
     // Escape closes the menu wherever focus is (it may stay on the row when every item is unavailable).
-    const escape = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); } };
+    const escape = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (submenu) closeSubmenu();
+      else close(true);
+    };
     document.addEventListener('keydown', escape, true);
     document.addEventListener('pointerdown', outside, true);
     window.addEventListener('blur', away);
@@ -217,24 +264,50 @@ export function PopupMenu({ x, y, items, close }) {
       window.removeEventListener('blur', away);
       window.removeEventListener('resize', away);
     };
-  }, [close]);
-  function onKeyDown(event) {
-    const live = buttons.current.filter(Boolean);
+  }, [close, submenu]);
+  function onKeyDown(event, nested = false) {
+    const live = (nested ? childButtons : buttons).current.filter(button => button && !button.disabled);
     const index = live.indexOf(document.activeElement);
     const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     if (step) { event.preventDefault(); live[(index + step + live.length) % live.length]?.focus(); }
     else if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); (event.key === 'Home' ? live[0] : live.at(-1))?.focus(); }
     else if (event.key === 'Tab') { event.preventDefault(); close(true); }
+    else if (event.key === 'ArrowLeft' && nested) { event.preventDefault(); closeSubmenu(); }
+    else if (event.key === 'ArrowRight' && !nested) {
+      const anchor = buttons.current.indexOf(document.activeElement);
+      if (items[anchor]?.children?.length) {
+        event.preventDefault();
+        openSubmenu(anchor, true);
+      }
+    }
   }
-  return <div className="library-menu library-context-menu" role="menu" tabIndex={-1} ref={root} style={{ left: x, top: y }} onKeyDown={onKeyDown}
-    onContextMenu={event => event.preventDefault()}>
+  return <div className="library-popup-menus" ref={menus} onContextMenu={event => event.preventDefault()}>
+  <div className="library-menu library-context-menu" role="menu" tabIndex={-1} ref={root} style={{ left: x, top: y }}
+    onKeyDown={event => onKeyDown(event)}>
     {items.map((item, index) => item === '-' ? <div key={index} className="library-menu-separator" role="separator" /> :
       <button key={index} type="button" role="menuitem" disabled={item.disabled} ref={node => { buttons.current[index] = node; }}
-        onClick={() => { close(true); item.run(); }}>{item.label}</button>)}
+        aria-haspopup={item.children?.length ? 'menu' : undefined}
+        aria-expanded={item.children?.length ? submenu?.index === index : undefined}
+        onPointerEnter={event => {
+          if (event.pointerType === 'touch') return;
+          if (item.children?.length && !item.disabled) openSubmenu(index, false);
+          else setSubmenu(null);
+        }}
+        onClick={() => {
+          if (item.children?.length) openSubmenu(index, true);
+          else { close(true); item.run(); }
+        }}>{item.label}{item.children?.length ? <Icon name="chevron" /> : null}</button>)}
+  </div>
+  {parentItem?.children?.length ? <div className="library-menu library-context-submenu" role="menu"
+    aria-label={parentItem.label} ref={childMenu} onKeyDown={event => onKeyDown(event, true)}>
+    {parentItem.children.map((item, index) => <button key={index} type="button" role="menuitem" disabled={item.disabled}
+      style={{ paddingInlineStart: 12 + (item.depth ?? 0) * 12 }} ref={node => { childButtons.current[index] = node; }}
+      onClick={() => { close(true); item.run(); }}>{item.label}</button>)}
+  </div> : null}
   </div>;
 }
 
-export const CardList = memo(function CardList({ entries, draft, selected, primary, busy, actions, emptyMessage,
+export const CardList = memo(function CardList({ entries, allCards = entries, draft, selected, primary, busy, actions, emptyMessage, manuscriptFolder, showColors = true, showTheme = false,
   scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null, fileActions = null, folders = [] }) {
   const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const rowRefs = useRef({});
@@ -266,12 +339,14 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
   }, [selectedIndex]);
 
   const printable = entry => Boolean(onPrint) && !entry.manuscript;
+  const selectable = entry => !entry.manuscript && Boolean(onPrint || fileActions?.convertCards);
 
   function onRowClick(event, entry, index) {
     const toggle = event.metaKey || event.ctrlKey, range = event.shiftKey;
-    if ((toggle || range) && printable(entry)) {
-      const next = pickCards(picked, entries.filter(printable), entries.filter(printable).indexOf(entry),
-        { toggle, range, anchor: anchor.current == null ? null : entries.filter(printable).findIndex(item => item.id === anchor.current), current: selected });
+    if ((toggle || range) && selectable(entry)) {
+      const available = entries.filter(selectable);
+      const next = pickCards(picked, available, available.indexOf(entry),
+        { toggle, range, anchor: anchor.current == null ? null : available.findIndex(item => item.id === anchor.current), current: selected });
       if (!range) anchor.current = entry.id;
       if (next.size > 1) { setPicked(next); return; }
       setPicked(new Set());
@@ -307,14 +382,41 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
       items.push({ label: favorite ? 'Remove from Favorites' : 'Add to Favorites', run: () => onToggleFavorite(entry.id) });
     }
     if (onReveal && !entry.external) items.push({ label: REVEAL_LABEL, run: () => onReveal(entry.id) });
-    items.push({ label: 'Copy Link', run: () => navigator.clipboard?.writeText(`[[${entry.id.replace(/\.md$/i, '')}]]`) });
+    items.push({ label: 'Copy Link', run: () => navigator.clipboard?.writeText(cardLink(entry.id, allCards)) });
+    if (entry.manuscript && fileActions?.organizeManuscript) {
+      items.push({ label: 'Rename File…', disabled: busy, run: () => fileActions.organizeManuscript('rename', entry.id) },
+        { label: 'Move to Manuscript Folder…', disabled: busy, run: () => fileActions.organizeManuscript('move', entry.id) },
+        { label: 'Move to Library as Card…', disabled: busy, run: () => setFolderPrompt({
+          title: `Move “${manuscriptName(entry.id)}” to the Library`,
+          message: 'The manuscript becomes a card. Its research stacks are kept if you move it back to Exposition.',
+          ids: [entry.id], folders: folders.filter(path => !isExposition(path)),
+        }) });
+      if (fileActions.reorderManuscripts) {
+        const ids = entries.map(item => item.id);
+        items.push({ label: 'Move Earlier', disabled: busy || index === 0,
+          run: () => fileActions.reorderManuscripts(reorderedIds(ids, [entry.id], ids[index - 1])) },
+        { label: 'Move Later', disabled: busy || index === ids.length - 1,
+          run: () => fileActions.reorderManuscripts(reorderedIds(ids, [entry.id], ids[index + 2])) });
+      }
+    }
+    if (fileActions?.addToIndex && !entry.manuscript && !entry.external) {
+      items.push({ label: 'Add to Index…', disabled: busy, run: () => fileActions.addToIndex(entry) });
+    }
+    if (fileActions?.makeSection && !entry.manuscript && !entry.external) {
+      items.push({ label: 'Make Chapter from Card', disabled: busy, run: () => fileActions.makeSection(entry, 1) },
+        { label: 'Make Section from Card', disabled: busy, run: () => fileActions.makeSection(entry, 2) });
+    }
     if (fileActions && !entry.manuscript && !entry.external) {
       const group = choosing && picked.has(entry.id) ? chosen.filter(card => !card.manuscript).map(card => card.id) : [entry.id];
       const many = group.length > 1;
       items.push('-');
+      if (fileActions.convertCards) items.push({
+        label: many ? `Convert ${group.length} Cards to Exposition` : 'Convert to Exposition', disabled: busy,
+        run: () => { setPicked(new Set()); void fileActions.convertCards(group); },
+      });
       if (fileActions.moveCards) {
         items.push({ label: many ? `Move ${group.length} Cards to…` : 'Move to…', disabled: busy, run: () => setFolderPrompt({
-          title: many ? `Move ${group.length} Cards to` : `Move “${entry.title}” to`, folders, ids: group,
+          title: many ? `Move ${group.length} Cards to` : `Move “${entry.title}” to`, folders: folders.filter(path => !isExposition(path)), ids: group,
           exclude: group.every(id => parentOf(id) === parentOf(group[0])) ? parentOf(group[0]) : null,
         }) });
         if (fileActions.createFolder) items.push({ label: 'Move to New Folder…', disabled: busy, run: () => setNamePrompt({
@@ -323,6 +425,7 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
         }) });
       }
       if (!many) {
+        if (fileActions.labelCard) items.push({ label: 'Colour Label…', disabled: busy, run: () => fileActions.labelCard(entry) });
         if (fileActions.renameCard) items.push({ label: 'Rename File…', disabled: busy, run: () => setNamePrompt({
           kind: 'rename', ids: [entry.id], title: 'Rename card', initial: entry.title, confirm: 'Rename', placeholder: 'Title',
           message: "Changes the card's title and filename together and updates links to it. Links with their own label keep the label.",
@@ -340,29 +443,57 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
     start(event, entry) {
       const ids = choosing && picked.has(entry.id) ? chosen.filter(card => !card.manuscript).map(card => card.id) : [entry.id];
       dragged.current = ids;
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ cards: ids }));
-      event.dataTransfer.setData('text/plain', ids.map(id => `[[${id.replace(/\.md$/i, '')}]]`).join(' '));
+      if (entry.manuscript) writeManuscriptDrag(event.dataTransfer, ids, allCards);
+      else writeCardDrag(event.dataTransfer, ids, allCards);
     },
-    end() { dragged.current = null; list.current?.querySelectorAll('.library-drop-target').forEach(node => node.classList.remove('library-drop-target')); },
+    end() {
+      dragged.current = null;
+      list.current?.querySelectorAll('.library-drop-target, [data-manuscript-insert]').forEach(node => {
+        node.classList.remove('library-drop-target');
+        delete node.dataset.manuscriptInsert;
+      });
+    },
     over(event, entry) {
-      if (!dragged.current || entry.manuscript || dragged.current.includes(entry.id)) return;
+      const manuscript = !entry || entry.manuscript;
+      const canDrop = manuscript
+        ? fileActions.moveManuscripts && event.dataTransfer.types.includes(MANUSCRIPT_DRAG_TYPE) : dragged.current;
+      if (busy || !canDrop || dragged.current?.includes(entry?.id)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
-      event.currentTarget.classList.add('library-drop-target');
+      if (manuscript) {
+        const row = event.currentTarget.getBoundingClientRect();
+        event.currentTarget.dataset.manuscriptInsert = !entry || event.clientY < row.top + row.height / 2 ? 'before' : 'after';
+      } else event.currentTarget.classList.add('library-drop-target');
     },
-    leave(event) { event.currentTarget.classList.remove('library-drop-target'); },
+    leave(event) {
+      event.currentTarget.classList.remove('library-drop-target');
+      delete event.currentTarget.dataset.manuscriptInsert;
+    },
     drop(event, entry) {
       event.preventDefault();
       event.currentTarget.classList.remove('library-drop-target');
-      const ids = dragged.current;
+      delete event.currentTarget.dataset.manuscriptInsert;
+      const manuscript = !entry || entry.manuscript;
+      const ids = manuscript
+        ? event.dataTransfer.types.includes(MANUSCRIPT_DRAG_TYPE) && readCardDrag(event.dataTransfer).ids
+        : dragged.current;
       dragged.current = null;
+      if (busy || !ids || ids.includes(entry?.id)) return;
+      if (manuscript) {
+        if (!ids.every(id => allCards.some(card => card.id === id && card.manuscript))) return;
+        const row = event.currentTarget.getBoundingClientRect();
+        const plan = manuscriptDrop(entries.map(item => item.id), ids, entry?.id, event.clientY >= row.top + row.height / 2, manuscriptFolder);
+        if (!plan) return;
+        if (plan.moved.length) fileActions.moveManuscripts?.(plan);
+        else fileActions.reorderManuscripts?.(plan.order);
+        return;
+      }
       const plan = ids && cardDrop(entries.filter(card => !card.manuscript).map(card => card.id), ids, entry.id);
-      if (!plan || busy) return;
+      if (!plan) return;
       if (plan.kind === 'move') fileActions.moveCards(plan.ids, plan.folder);
       else fileActions.reorderCards?.(plan.ids);
     },
-  }, [fileActions, choosing, picked, chosen, entries, busy]);
+  }, [fileActions, choosing, picked, chosen, entries, allCards, busy, manuscriptFolder]);
 
   function onRowMenu(event, entry, index) {
     event.preventDefault();
@@ -403,9 +534,10 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
     actions.current.openFromLibrary(entries[next], true);
   }
 
+  const endLabel = !entries.length && !draft ? emptyMessage : null;
   return <>
     <ul id="cards" className={`library-cards${choosing ? ' library-choosing' : ''}`} ref={list} onKeyDown={onKeyDown} aria-label="Cards"
-      aria-multiselectable={onPrint ? 'true' : undefined}>
+      aria-multiselectable={onPrint || fileActions?.convertCards ? 'true' : undefined}>
       {draft && <li className="library-card-row library-draft-row">
         <div className="library-card" aria-current="true">
           <span className="library-card-title">{draft.title}</span>
@@ -416,15 +548,18 @@ export const CardList = memo(function CardList({ entries, draft, selected, prima
         </div>
       </li>}
       {entries.map((entry, index) => <CardRow key={entry.id} entry={entry} index={index} current={selected === entry.id}
-        picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs}
-        onRowClick={onRowClick} onRowMenu={onRowMenu} drag={entry.manuscript ? null : drag} />)}
-      {!entries.length && !draft && emptyMessage && <li className="library-empty">{emptyMessage}</li>}
+        picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs} showColors={showColors}
+        onRowClick={onRowClick} onRowMenu={onRowMenu} drag={drag} showTheme={showTheme} />)}
+      {manuscriptFolder && fileActions?.moveManuscripts && drag ? <li className={endLabel ? 'library-empty library-manuscript-end' : 'library-manuscript-end'}
+        role={endLabel ? undefined : 'presentation'} onDragOver={event => drag.over(event, null)}
+        onDragLeave={drag.leave} onDrop={event => drag.drop(event, null)}>{endLabel}</li>
+        : endLabel && <li className="library-empty">{endLabel}</li>}
     </ul>
     {choosing && <div className="library-selection-bar" role="status">
       <span>{chosen.length} selected</span>
-      <button type="button" className="library-selection-print" disabled={busy} onClick={() => onPrint(chosen)}>
+      {onPrint && <button type="button" className="library-selection-print" disabled={busy} onClick={() => onPrint(chosen)}>
         <Icon name="printer" /> Print
-      </button>
+      </button>}
       <button type="button" className="library-selection-clear" aria-label="Clear selection" title="Clear selection"
         onClick={() => setPicked(new Set())}><Icon name="clear" /></button>
     </div>}

@@ -1,17 +1,17 @@
 // Card library commands: New Folder, Show in Finder, move / rename / Trash (Swift: createFolder,
-// activateFileViewerSelecting, CardMutationService). Contract: tauri/CARD-LIBRARY-HANDOFF.md.
+// activateFileViewerSelecting, CardMutationService).
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use notebauer_vault::{DraftKind, Moved, Relocation};
+use notebauer_vault::{is_manuscript_folder, DraftKind, Moved, Relocation};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
 
-use crate::{Card, OpenVault};
+use crate::{with_active_vault, Card, OpenVault};
 
 fn open_vault(state: &State<'_, OpenVault>) -> Result<notebauer_vault::Vault, String> {
     state
@@ -22,11 +22,35 @@ fn open_vault(state: &State<'_, OpenVault>) -> Result<notebauer_vault::Vault, St
 }
 
 #[tauri::command]
+pub async fn read_manuscript_order(state: State<'_, OpenVault>, vault_key: String, folder: String) -> Result<Option<String>, String> {
+    with_active_vault(state, vault_key, move |vault| vault.manuscript_order(&folder)).await
+}
+
+#[tauri::command]
+pub async fn read_research_texts(state: State<'_, OpenVault>, vault_key: String, ids: Vec<String>) -> Result<HashMap<String, String>, String> {
+    with_active_vault(state, vault_key, move |vault| {
+        Ok(ids.into_iter().filter_map(|id| vault.read(&id).ok().map(|text| (id, text))).collect())
+    }).await
+}
+
+#[tauri::command]
+pub async fn save_manuscript_order(state: State<'_, OpenVault>, vault_key: String, folder: String, names: Vec<String>, expected: Option<String>) -> Result<String, String> {
+    with_active_vault(state, vault_key, move |vault| vault.save_manuscript_order(&folder, &names, expected.as_deref())).await
+}
+
+#[tauri::command]
 pub async fn create_folder(state: State<'_, OpenVault>, parent: String, name: String) -> Result<String, String> {
     let vault = open_vault(&state)?;
     tauri::async_runtime::spawn_blocking(move || vault.create_folder(&parent, &name).map_err(|error| error.to_string()))
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn create_manuscript_folder(state: State<'_, OpenVault>, parent: String, name: String) -> Result<String, String> {
+    let vault = open_vault(&state)?;
+    tauri::async_runtime::spawn_blocking(move || vault.create_manuscript_folder(&parent, &name).map_err(|error| error.to_string()))
+        .await.map_err(|error| error.to_string())?
 }
 
 /// Selects a card, file or folder in the system file manager.
@@ -61,9 +85,12 @@ fn reveal(target: &Path) -> std::io::Result<()> {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RelocationRequest {
     MoveCard { id: String, folder: String },
+    MoveCards { ids: Vec<String>, folder: String },
+    #[serde(rename_all = "camelCase")]
+    MoveManuscripts { ids: Vec<String>, folder: String, entries: Vec<String>, expected_order: Option<String> },
     RenameCard { id: String, title: String },
     #[serde(rename_all = "camelCase")]
-    ChangeCardType { id: String, card_type: String, parent: Option<String>, confirmed_destination: Option<String> },
+    ChangeCardType { id: String, card_type: String, parent: Option<String>, timestamp: Option<String>, confirmed_destination: Option<String> },
     MoveFolder { path: String, into: String },
     RenameFolder { path: String, name: String },
 }
@@ -74,9 +101,12 @@ impl TryFrom<RelocationRequest> for Relocation {
     fn try_from(request: RelocationRequest) -> Result<Self, Self::Error> {
         Ok(match request {
             RelocationRequest::MoveCard { id, folder } => Relocation::MoveCard { id, folder },
+            RelocationRequest::MoveCards { ids, folder } => Relocation::MoveCards { ids, folder },
+            RelocationRequest::MoveManuscripts { ids, folder, entries, expected_order } =>
+                Relocation::MoveManuscripts { ids, folder, entries, expected_order },
             RelocationRequest::RenameCard { id, title } => Relocation::RenameCard { id, title },
-            RelocationRequest::ChangeCardType { id, card_type, parent, confirmed_destination } => Relocation::ChangeCardType {
-                id, kind: DraftKind::try_from(card_type.as_str())?, parent, confirmed_destination,
+            RelocationRequest::ChangeCardType { id, card_type, parent, timestamp, confirmed_destination } => Relocation::ChangeCardType {
+                id, kind: DraftKind::try_from(card_type.as_str())?, parent, timestamp, confirmed_destination,
             },
             RelocationRequest::MoveFolder { path, into } => Relocation::MoveFolder { path, into },
             RelocationRequest::RenameFolder { path, name } => Relocation::RenameFolder { path, name },
@@ -137,16 +167,32 @@ pub async fn relocate(
         let vault = active.as_ref().ok_or("Open a vault first.")?;
         let dry_run = dry_run.unwrap_or(false);
         let board_file = vault.root().join(".kaster-boards.json");
-        let board_before = if dry_run { None } else { fs::read(&board_file).ok() };
-        let result = vault.relocate(&request, &expected, dry_run, prepared_ids.as_deref())
-            .map_err(|error| error.to_string())?;
-        let (boards_updated, boards_warning) = match board_before {
-            Some(original) => match boards_following(&board_file, &original, &result.moved, result.folder.as_ref()) {
-                Ok(updated) => (updated, None),
-                Err(error) => (false, Some(format!("The cards moved, but boards could not follow: {error}"))),
-            },
-            None => (false, None),
-        };
+        let board_before = (!dry_run).then(|| fs::read(&board_file));
+        let mut boards_updated = false;
+        let mut boards_warning = None;
+        let result = vault.relocate_with(&request, &expected, dry_run, prepared_ids.as_deref(), |moves, folder| {
+            if moves.is_empty() && folder.is_none() { return Ok(()); }
+            let manuscript_move = moves.iter().chain(folder).any(|entry|
+                is_manuscript_folder(&entry.from) || is_manuscript_folder(&entry.to));
+            let result = match board_before {
+                Some(Ok(original)) => boards_following(&board_file, &original, moves, folder),
+                Some(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                    if manuscript_move && board_file.symlink_metadata().is_ok() {
+                        Err(std::io::Error::other("Boards changed on disk."))
+                    } else { Ok(false) }
+                }
+                Some(Err(error)) => Err(error),
+                None => Ok(false),
+            };
+            match result {
+                Ok(updated) => { boards_updated = updated; Ok(()) }
+                Err(error) if manuscript_move => Err(std::io::Error::other(format!("Could not update the manuscript’s research stacks: {error}"))),
+                Err(error) => {
+                    boards_warning = Some(format!("The cards moved, but boards could not follow: {error}"));
+                    Ok(())
+                }
+            }
+        }).map_err(|error| error.to_string())?;
         Ok(RelocationResult {
             moved: result.moved.into_iter().map(MovedId::from).collect(),
             folder: result.folder.map(MovedId::from),
@@ -166,8 +212,13 @@ pub async fn relocate(
 fn follow_moves(boards: &mut [Value], moved: &[Moved], folder: Option<&Moved>) -> bool {
     let strip = |id: &str| id.strip_suffix(".md").or_else(|| id.strip_suffix(".MD")).unwrap_or(id).to_owned();
     let paths: HashMap<String, String> = moved.iter().map(|m| (strip(&m.from), strip(&m.to))).collect();
+    let manuscripts: HashMap<&str, &str> = moved.iter().map(|m| (m.from.as_str(), m.to.as_str())).collect();
     let mut changed = false;
     for board in boards.iter_mut() {
+        if let Some(new) = board.get("manuscript").and_then(Value::as_str).and_then(|path| manuscripts.get(path)) {
+            board["manuscript"] = Value::String((*new).to_owned());
+            changed = true;
+        }
         if let (Some(folder), Some(source)) = (folder, board.get("sourceFolder").and_then(Value::as_str).map(str::to_owned)) {
             if source == folder.from || source.starts_with(&format!("{}/", folder.from)) {
                 let path = format!("{}{}", folder.to, &source[folder.from.len()..]);
@@ -189,6 +240,9 @@ fn follow_moves(boards: &mut [Value], moved: &[Moved], folder: Option<&Moved>) -
 
 /// Rewrites the board file to follow a move, if it still holds `original` (like write_boards).
 fn boards_following(file: &Path, original: &[u8], moved: &[Moved], folder: Option<&Moved>) -> std::io::Result<bool> {
+    if fs::read(file)? != original {
+        return Err(std::io::Error::other("Boards changed on disk."));
+    }
     let mut boards: Vec<Value> = serde_json::from_slice(original)?;
     if !follow_moves(&mut boards, moved, folder) {
         return Ok(false);
@@ -320,10 +374,12 @@ mod tests {
                 { "path": "Topics/Logic/Modal", "position": [0, 0] }, { "path": "Quick/Other", "uid": "U" } ] }),
             json!({ "id": "B", "name": "Loose", "pins": [{ "path": "Quick/Old" }], "extra": { "kept": true } }),
             json!({ "id": "C", "name": "Topics/Logic/Deep", "sourceFolder": "Topics/Logic/Deep", "pins": [] }),
+            json!({ "id": "D", "manuscript": "Workspaces/Exposition/Old.md", "piles": [{"id":"section"}] }),
         ];
         let moved = vec![
             Moved { from: "Topics/Logic/Modal.md".into(), to: "Topics/Reasoning/Modal.md".into() },
             Moved { from: "Quick/Old.md".into(), to: "Quick/New.md".into() },
+            Moved { from: "Workspaces/Exposition/Old.md".into(), to: "Workspaces/Exposition/New.md".into() },
         ];
         let folder = Moved { from: "Topics/Logic".into(), to: "Topics/Reasoning".into() };
         assert!(follow_moves(&mut boards, &moved, Some(&folder)));
@@ -334,6 +390,8 @@ mod tests {
         assert_eq!(boards[1]["pins"][0]["path"], "Quick/New");
         assert_eq!(boards[1]["extra"]["kept"], true);
         assert_eq!(boards[2]["sourceFolder"], "Topics/Reasoning/Deep");
+        assert_eq!(boards[3]["manuscript"], "Workspaces/Exposition/New.md");
+        assert_eq!(boards[3]["piles"][0]["id"], "section");
         assert!(!follow_moves(&mut boards, &[], None));
     }
 

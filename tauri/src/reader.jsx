@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { loadPdfLibrary } from './preview.jsx';
+import { Glyph } from './icons.jsx';
 import ReaderPages, { markRect, pdfRect } from './reader-pages.jsx';
 import ReaderHighlightMenu from './reader-highlight-menu.jsx';
 import { inFolder } from './board-folders.js';
@@ -100,7 +101,8 @@ async function captureFigure(documentPdf, mark) {
   return encoded.slice(encoded.indexOf(',') + 1);
 }
 
-export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, close, rememberPage, parentCard, showReaderCard, detach, returnToEditor, destination, libraryCards }) {
+export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, close, rememberPage, parentCard, showReaderCard,
+  detach, returnToEditor, destination, libraryCards, preferredCardMode, changePreferredCardMode }) {
   const { id } = source;
   const pending = useRef(false);
   const mounted = useRef(true);
@@ -118,7 +120,8 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   const [activeMark, setActiveMark] = useState(source.highlight);
   const [note, setNote] = useState('');
   const [color, setColor] = useState(colors[0][1]);
-  const [cardMode, setCardMode] = useState(() => localStorage.getItem(cardModeKey) ?? 'quick');
+  const [savedCardMode, setCardMode] = useState(() => localStorage.getItem(cardModeKey) ?? 'quick');
+  const cardMode = preferredCardMode ?? savedCardMode;
   const [cardPrompt, setCardPrompt] = useState(null);
   const [figureMode, setFigureMode] = useState(false);
   const [figureBox, setFigureBox] = useState(null);
@@ -456,9 +459,9 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       <div className={`reader-content${showCardStrip ? ' reader-with-cards' : ''}`}>
         <div className="reader-document">
           <div className="reader-pages">
-            <button aria-label="Previous PDF page" disabled={!documentPdf || page <= 1} onClick={() => navigate(page - 1)}>‹</button>
+            <button aria-label="Previous PDF page" disabled={!documentPdf || page <= 1} onClick={() => navigate(page - 1)}><Glyph name="back" size={12} /></button>
             <span aria-label="PDF page counter">{label(page)} / {documentPdf?.numPages ?? '…'}</span>
-            <button aria-label="Next PDF page" disabled={!documentPdf || page >= documentPdf.numPages} onClick={() => navigate(page + 1)}>›</button>
+            <button aria-label="Next PDF page" disabled={!documentPdf || page >= documentPdf.numPages} onClick={() => navigate(page + 1)}><Glyph name="forward" size={12} /></button>
             <form onSubmit={event => {
               event.preventDefault();
               const value = Number(new FormData(event.currentTarget).get('page'));
@@ -497,6 +500,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             <label>Card type <select value={cardMode} onChange={event => {
               setCardMode(event.target.value);
               localStorage.setItem(cardModeKey, event.target.value);
+              changePreferredCardMode?.(event.target.value);
             }}>{cardModes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           </div>
           {cardPrompt && <form className="reader-card-prompt" onSubmit={event => {

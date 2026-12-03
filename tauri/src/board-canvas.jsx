@@ -16,6 +16,7 @@ export function BoardZoomSurface({ zoom, children }) {
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     observer.observe(layer.current);
+    if (layer.current.firstElementChild) observer.observe(layer.current.firstElementChild);
     measure();
     return () => observer.disconnect();
   }, [zoom]);

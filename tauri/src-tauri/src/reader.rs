@@ -107,6 +107,17 @@ pub struct Citation {
     author: String,
     title: String,
     year: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+}
+
+pub(crate) fn cite_web_snapshot(
+    vault: &Vault, id: &str, author: &str, title: &str, published: &str, url: &str,
+) -> io::Result<()> {
+    vault.pdf_path(id)?;
+    let year = published.get(..4).filter(|year| year.bytes().all(|byte| byte.is_ascii_digit())).unwrap_or_default();
+    let citation = Citation { author: author.into(), title: title.into(), year: year.into(), url: Some(url.into()) };
+    update(vault.root(), id, Change::Citation { citation }).map(|_| ())
 }
 
 #[derive(Deserialize, Serialize)]
@@ -277,9 +288,19 @@ fn card_body(
     let author = citation.author.trim();
     let book = citation.title.trim();
     let year = citation.year.trim();
+    let web_url = citation.url.as_deref().and_then(|url| url::Url::parse(url).ok())
+        .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host());
+    let book_title = (!book.is_empty()).then(|| {
+        if let Some(url) = web_url {
+            let label = book.replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]");
+            format!("[*{label}*](<{url}>)")
+        } else {
+            format!("*{book}*")
+        }
+    });
     let cite = [
         (!author.is_empty()).then(|| author.to_owned()),
-        (!book.is_empty()).then(|| format!("*{book}*")),
+        book_title,
     ]
     .into_iter()
     .flatten()
@@ -705,6 +726,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_saved_web_highlight_cites_the_original_and_the_local_page() {
+        let citation = Citation {
+            author: "Researcher".into(),
+            title: "An article".into(),
+            year: "2026".into(),
+            url: Some("https://example.com/article".into()),
+        };
+        let mark = json!({"id":"mark", "text":"Evidence.", "pageIndex":2, "pageLabel":"3"});
+        let card = card_body("Attachments/Web Clips/Article.pdf", &mark, &citation, DraftKind::Research, "Evidence", None).unwrap();
+        assert!(card.contains("[*An article*](<https://example.com/article>) (2026)"));
+        assert!(card.contains("[3](/Attachments/Web%20Clips/Article.pdf#page=3&highlight=mark)"));
+    }
+
+    #[test]
     fn rolls_back_a_new_figure_when_card_creation_fails() {
         let root =
             std::env::temp_dir().join(format!("notebauer-figure-rollback-{}", std::process::id()));
@@ -790,6 +825,7 @@ mod tests {
                     author: "Author".into(),
                     title: "Example".into(),
                     year: "2026".into(),
+                    url: None,
                 },
             },
         )

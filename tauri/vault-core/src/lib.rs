@@ -4,19 +4,25 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
+mod bibliography;
 mod drafts;
 mod folders;
+mod subjects;
 mod preview;
 mod relink;
 pub use relink::{link_mapping, rewrite_links};
 mod relocate;
 mod order;
+mod manuscript_order;
 pub use relocate::{Moved, Relocated, Relocation};
 mod links;
 mod save_as;
 mod search;
-pub use drafts::{clean_title, color_edit, orientation_edit, theme_edit, DraftKind, MetadataEdit};
+pub use drafts::{card_number_edit, clean_title, color_edit, orientation_edit, remove_tag_edit, theme_edit, CardTemplate, DraftKind, MetadataEdit, ZettelDraft};
+pub use search::take_theme;
+pub use save_as::legacy_filename_id;
 pub use links::CardLinks;
+pub use subjects::{is_index_subject, Subject, SubjectLink};
 
 #[derive(Clone)]
 pub struct Vault(PathBuf, Arc<RwLock<search::Index>>);
@@ -25,10 +31,12 @@ pub struct Card {
     pub id: String,
     pub title: String,
     pub manuscript: bool,
+    pub kind: String,
     pub number: Option<String>,
     pub uid: Option<String>,
     pub zettel: bool,
     pub theme: Option<String>,
+    pub tags: Vec<String>,
     pub portrait: Option<bool>,
     pub order: Option<f64>,
     pub modified_at: Option<f64>,
@@ -36,6 +44,7 @@ pub struct Card {
     pub preview: String,
     /// A colour label from the `color:` metadata.
     pub color: Option<String>,
+    pub index_subject: bool,
 }
 
 impl Vault {
@@ -211,6 +220,14 @@ impl Vault {
         if original.replace("\r\n", "\n") == normalized {
             return Ok(expected.to_owned());
         }
+        if !is_manuscript(id) {
+            let number = save_as::card_id(text).ok().flatten();
+            if let Some(number) = number.filter(|number| drafts::valid_number(number)) {
+                if save_as::card_id(original).ok().flatten().as_deref() != Some(&number) {
+                    self.check_number(&number, Some(id))?;
+                }
+            }
+        }
         let crlf = original.contains("\r\n") && !original.replace("\r\n", "").contains('\n');
         let text = if crlf {
             normalized.replace('\n', "\r\n")
@@ -333,26 +350,33 @@ fn scan(
     Ok(())
 }
 
+fn is_manuscript(id: &str) -> bool {
+    id.to_ascii_lowercase().starts_with("workspaces/exposition/")
+}
+
+pub fn is_manuscript_folder(path: &str) -> bool {
+    path.eq_ignore_ascii_case(drafts::DraftKind::Manuscript.folder()) || is_manuscript(path)
+}
+
+fn folder_card_kind(id: &str) -> Option<&'static str> {
+    match id.split_once('/')?.0.to_ascii_lowercase().as_str() {
+        "zettel" => Some("zettel"),
+        "quick" => Some("quick"),
+        "research" => Some("research"),
+        "bibliography" => Some("bibliography"),
+        _ => None,
+    }
+}
+
 fn describe(id: String, text: &str, modified_at: Option<f64>) -> Card {
-    let manuscript = id
-        .to_ascii_lowercase()
-        .starts_with("workspaces/exposition/");
+    let manuscript = is_manuscript(&id);
     let filename = id.rsplit('/').next().unwrap_or(&id);
     let stem = filename.rsplit_once('.').map_or(filename, |(stem, _)| stem);
     let title = drafts::authored_title(text, manuscript)
         .unwrap_or(stem)
         .to_owned();
     let metadata_id = save_as::card_id(text).ok().flatten();
-    let luhmann = |id: &str| id.is_ascii() && drafts::LUHMANN_ROOT.is_match(id);
-    let zettel = match id
-        .split_once('/')
-        .map(|(folder, _)| folder.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("zettel") => true,
-        Some("research" | "quick" | "bibliography") => false,
-        _ => metadata_id.as_deref().is_some_and(luhmann),
-    };
+    let inferred_zettel = metadata_id.as_deref().is_some_and(|id| drafts::LUHMANN_ROOT.is_match(id));
     let number = metadata_id.or_else(|| save_as::legacy_filename_id(stem).map(str::to_owned));
     let header = drafts::HEADER.find(text);
     let metadata = |key| {
@@ -368,33 +392,37 @@ fn describe(id: String, text: &str, modified_at: Option<f64>) -> Card {
         })
     };
     let uid = metadata("uid:").map(str::to_owned);
+    let kind = if manuscript { "manuscript" } else {
+        folder_card_kind(&id)
+            .or_else(|| metadata("card_type:").filter(|kind| matches!(*kind, "quick" | "research" | "zettel" | "bibliography")))
+            .unwrap_or(if inferred_zettel { "zettel" } else { "quick" })
+    };
     let portrait = metadata("orientation:").map(|value| value.eq_ignore_ascii_case("portrait"));
     let order = metadata("order:")
         .and_then(|value| value.parse::<f64>().ok())
         .filter(|value| value.is_finite());
-    let zettel = !manuscript && zettel && number.as_deref().is_some_and(luhmann);
+    let zettel = kind == "zettel" && number.as_deref().is_some_and(drafts::valid_number);
     let color = preview::label(metadata("color:"));
     let preview = preview::text(&text[header.map_or(0, |header| header.end())..]);
-    let theme = if zettel {
-        search::tags(&text[header.map_or(0, |header| header.end())..])
-            .next()
-            .map(str::to_owned)
-    } else {
-        None
-    };
+    let tags: Vec<String> = search::tags(text).map(str::to_owned).collect();
+    let theme = zettel.then(|| tags.first().cloned()).flatten();
+    let index_subject = !manuscript && id != "Register.md" && is_index_subject(text);
     Card {
         id,
         title,
         manuscript,
+        kind: kind.to_owned(),
         number,
         uid,
         zettel,
         theme,
+        tags,
         portrait,
         order,
         modified_at,
         preview,
         color,
+        index_subject,
     }
 }
 

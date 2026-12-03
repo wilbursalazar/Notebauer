@@ -25,6 +25,7 @@ struct Changes {
     removed: Vec<String>,
     boards_changed: bool,
     media_changed: bool,
+    manuscript_order_changed: bool,
     error: Option<String>,
 }
 
@@ -51,6 +52,7 @@ pub fn refresh(
         removed: Vec::new(),
         boards_changed: true,
         media_changed: true,
+        manuscript_order_changed: true,
         error: None,
     };
     let mut warning = None;
@@ -71,6 +73,7 @@ struct Batch {
     files: HashSet<String>,
     boards_changed: bool,
     media_changed: bool,
+    manuscript_order_changed: bool,
 }
 
 impl Batch {
@@ -99,6 +102,10 @@ impl Batch {
             }
             if id == ".kaster-reader.json" {
                 self.media_changed = true;
+                continue;
+            }
+            if id.strip_suffix("/.kaster-order").is_some_and(notebauer_vault::is_manuscript_folder) {
+                self.manuscript_order_changed = true;
                 continue;
             }
             if id
@@ -168,6 +175,7 @@ pub fn start(
                     && batch.files.is_empty()
                     && !batch.boards_changed
                     && !batch.media_changed
+                    && !batch.manuscript_order_changed
                 {
                     continue;
                 }
@@ -187,6 +195,7 @@ pub fn start(
                     removed: Vec::new(),
                     boards_changed: batch.boards_changed,
                     media_changed: batch.media_changed,
+                    manuscript_order_changed: batch.manuscript_order_changed,
                     error: None,
                 };
                 if batch.full {

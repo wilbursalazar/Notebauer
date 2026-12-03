@@ -15,6 +15,10 @@ pub struct Draft {
     #[serde(default)]
     pub parent: Option<String>,
     #[serde(default)]
+    pub continuation: bool,
+    #[serde(default)]
+    pub proposed_number: Option<String>,
+    #[serde(default)]
     pub external: bool,
     #[serde(default)]
     pub copying: bool,
@@ -134,6 +138,8 @@ mod tests {
             kind: None,
             folder: None,
             parent: None,
+            continuation: false,
+            proposed_number: None,
             external: false,
             copying: false,
             baseline: "# Original\r\n".into(),

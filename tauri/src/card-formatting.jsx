@@ -1,6 +1,7 @@
 import React from 'react';
 
-const defaults = { margin: 3, dotGrid: false, justify: true, hyphenate: false };
+const defaults = { margin: 3, dotGrid: false, justify: true, hyphenate: false, themeHeader: 'left', linkNumbers: true };
+export const themePositions = [['left', 'Above title'], ['right', 'Beside card ID'], ['off', 'Hidden']];
 
 export function savedCardLayout() {
   try {
@@ -10,6 +11,8 @@ export function savedCardLayout() {
       dotGrid: value?.dotGrid === true,
       justify: value?.justify !== false,
       hyphenate: value?.hyphenate === true,
+      themeHeader: themePositions.some(([key]) => key === value?.themeHeader) ? value.themeHeader : defaults.themeHeader,
+      linkNumbers: value?.linkNumbers !== false,
     };
   } catch {
     return defaults;
@@ -33,6 +36,10 @@ export default function CardFormatting({ layout, change, disabled, document }) {
         <option value="2">2/8 in</option><option value="3">3/8 in</option><option value="4">4/8 in</option>
       </select></label>
       <label><input type="checkbox" checked={layout.dotGrid} onChange={event => change({ ...layout, dotGrid: event.target.checked })} /> Dot grid on cards</label>
+      <label>Theme <select aria-label="Theme placement" value={layout.themeHeader}
+        onChange={event => change({ ...layout, themeHeader: event.target.value })}>
+        {themePositions.map(([key, title]) => <option key={key} value={key}>{title}</option>)}
+      </select></label>
       </>}
       <label><input type="checkbox" checked={layout.justify} onChange={event => change({ ...layout, justify: event.target.checked })} /> Justify text</label>
       <label><input type="checkbox" checked={layout.hyphenate} onChange={event => change({ ...layout, hyphenate: event.target.checked })} /> Hyphenate words</label>

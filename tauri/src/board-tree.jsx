@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { branches } from './board-layout.js';
+import { Glyph } from './icons.jsx';
 
 export default function BoardTree({ cards, disabled, open }) {
   const { children, themes } = useMemo(() => branches(cards), [cards]);
@@ -26,7 +27,7 @@ export default function BoardTree({ cards, disabled, open }) {
               if (next.has(card.id)) next.delete(card.id);
               else next.add(card.id);
               return next;
-            })}>{expanded ? '⌄' : '›'}</button> : <span className="board-tree-disclosure" />}
+            })}><Glyph name={expanded ? 'chevron' : 'disclosure'} size={11} /></button> : <span className="board-tree-disclosure" />}
           <button className="board-tree-card" disabled={disabled} onClick={() => open(card)}>
             <span className="board-tree-number">{card.number}</span>
             <span>{card.title}</span>{tag}

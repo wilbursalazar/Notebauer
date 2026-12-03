@@ -2,8 +2,9 @@ import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirr
 import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
 import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { Compartment, EditorSelection, EditorState, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
-import { Decoration, EditorView, keymap, showTooltip, ViewPlugin } from '@codemirror/view';
+import { Compartment, EditorSelection, EditorState, Facet, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin } from '@codemirror/view';
+import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
 const inlineSyntax = {
   defineNodes: ['WikiLink', 'FootnoteRef', 'MarkedText', 'StruckText', 'MathText', 'UnderlineText', 'SmallCapsText', 'SupText', 'SubText', 'VaultMark'],
@@ -62,6 +63,9 @@ const quote = Decoration.line({ attributes: { class: 'nb-quote' } });
 const tag = Decoration.mark({ class: 'nb-tag' });
 const link = Decoration.mark({ class: 'nb-link' });
 const frontBlock = Decoration.replace({ block: true });
+const metadataVisible = Facet.define({ combine: values => values.includes(true) });
+const listMarker = Decoration.mark({ class: 'nb-list-marker' });
+const paragraphEnd = Decoration.line({ attributes: { class: 'nb-paragraph-end' } });
 
 function frontmatter(doc) {
   const first = doc.line(1);
@@ -84,7 +88,10 @@ const frontmatterField = StateField.define({
     transaction.changes.iterChanges(from => { if (from <= value.scanTo) touchesHeader = true; });
     return touchesHeader ? frontmatter(transaction.newDoc) : value;
   },
-  provide: field => [EditorView.decorations.from(field, value => value.ranges), EditorView.atomicRanges.of(view => view.state.field(field).ranges)],
+  provide: field => [
+    EditorView.decorations.compute([field, metadataVisible], state => state.facet(metadataVisible) ? Decoration.none : state.field(field).ranges),
+    EditorView.atomicRanges.of(view => view.state.facet(metadataVisible) ? Decoration.none : view.state.field(field).ranges),
+  ],
 });
 
 function editingLines(view) {
@@ -167,6 +174,10 @@ function createDecorations(view, active) {
       if (seen.has(key)) return;
       seen.add(key);
       if (name === 'FencedCode' || name === 'CodeBlock') return false;
+      if (name === 'ListMark') ranges.push(listMarker.range(from, to));
+      if (name === 'Paragraph' && node.node.parent?.name === 'Document') {
+        ranges.push(paragraphEnd.range(state.doc.lineAt(to).from));
+      }
       if (name.startsWith('ATXHeading')) {
         const level = Number(name.at(-1));
         const line = state.doc.lineAt(from);
@@ -236,6 +247,7 @@ const liveDecorations = ViewPlugin.fromClass(class {
 }, { decorations: value => value.decorations });
 
 const protectMetadata = EditorState.changeFilter.of(transaction => {
+  if (transaction.startState.facet(metadataVisible)) return true;
   const start = transaction.startState.field(frontmatterField).to;
   if (!start || transaction.isUserEvent('undo') || transaction.isUserEvent('redo')) return true;
   let touchesMetadata = false;
@@ -288,6 +300,26 @@ function heading(number) {
   };
 }
 
+function prefixLines(pattern, prefix) {
+  return view => {
+    const { state } = view;
+    if (state.readOnly || view.composing) return false;
+    const { from, to } = state.selection.main;
+    const first = state.doc.lineAt(from);
+    const last = state.doc.lineAt(to > from ? to - 1 : to);
+    const lines = Array.from({ length: last.number - first.number + 1 }, (_, index) => state.doc.line(first.number + index));
+    const remove = lines.every(line => pattern.test(line.text));
+    const changes = state.changes(lines.map((line, index) => ({
+      from: line.from,
+      to: line.from + (pattern.exec(line.text)?.[0].length ?? 0),
+      insert: remove ? '' : prefix(index),
+    })));
+    view.dispatch({ changes, selection: state.selection.map(changes),
+      annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+    return true;
+  };
+}
+
 const inlineFormats = [
   { key: 'Mod-b', title: 'Bold', label: 'B', style: 'bold', run: wrap('**') },
   { key: 'Mod-i', title: 'Italic', label: 'I', style: 'italic', run: wrap('*') },
@@ -297,6 +329,47 @@ const inlineFormats = [
   { key: 'Mod-Alt-c', title: 'Inline Code', label: 'Code', run: wrap('`') },
   { title: 'Wiki Link', label: 'Link', run: wrap('[[', ']]') },
 ];
+const blockFormats = [
+  { title: 'Paragraph', run: heading(0) },
+  ...[1, 2, 3, 4, 5, 6].map(level => ({ title: `Heading ${level}`, run: heading(level) })),
+  { title: 'Block quote', run: prefixLines(/^> ?/, () => '> ') },
+  { title: 'Bulleted list', run: prefixLines(/^[-+*] +/, () => '- ') },
+  { title: 'Numbered list', run: prefixLines(/^\d+\. +/, index => `${index + 1}. `) },
+  { title: 'Code block', run: wrap('\n```\n', '\n```\n') },
+];
+const moreInlineFormats = [
+  { title: 'Superscript', run: wrap('<sup>', '</sup>') },
+  { title: 'Subscript', run: wrap('<sub>', '</sub>') },
+  { title: 'Small Caps', run: wrap('<sc>', '</sc>') },
+  { title: 'Inline Math', run: wrap('$') },
+  { title: 'Display Math', run: wrap('\n$$\n', '\n$$\n') },
+];
+const extraFormats = [
+  { title: 'Checkbox list', run: prefixLines(/^[-+*] \[[ xX]\] /, () => '- [ ] ') },
+  { title: 'Web link', run(view) {
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to);
+    const address = /^https?:\/\//.test(text) ? text : 'https://';
+    const label = text.replace(/[\[\]]/g, '\\$&');
+    const offset = from + label.length + 3;
+    view.dispatch({ changes: { from, to, insert: `[${label}](${address})` },
+      selection: { anchor: offset, head: offset + address.length }, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+  } },
+  { title: 'Footnote', run(view) {
+    const { doc, selection } = view.state;
+    const text = doc.toString();
+    let number = 0;
+    for (const [, id] of text.matchAll(/\[\^(\d+)\]/g)) {
+      if (Number.isSafeInteger(Number(id))) number = Math.max(number, Number(id));
+    }
+    const ref = `[^${number + 1}]`;
+    const definition = (text.endsWith('\n') ? '\n' : '\n\n') + ref + ': ';
+    view.dispatch({ changes: [{ from: selection.main.to, insert: ref }, { from: doc.length, insert: definition }],
+      selection: { anchor: doc.length + ref.length + definition.length }, scrollIntoView: true,
+      annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+  } },
+];
+const allFormats = [...inlineFormats, ...blockFormats, ...moreInlineFormats, ...extraFormats];
 const dismissFormat = StateEffect.define();
 const formatDismissed = StateField.define({
   create: () => false,
@@ -305,33 +378,71 @@ const formatDismissed = StateField.define({
     return !transaction.docChanged && transaction.startState.selection.eq(transaction.newSelection) && value;
   },
 });
-const selectionTools = showTooltip.compute(['selection', 'doc', EditorState.readOnly, formatDismissed], state => {
+const selectionTools = (extraActions, options, icon) => showTooltip.compute(['selection', 'doc', EditorState.readOnly, formatDismissed], state => {
   const { from, to, empty } = state.selection.main;
   if (state.readOnly || empty || state.field(formatDismissed) || from < (state.field(frontmatterField, false)?.to ?? 0)) return null;
   const doc = state.doc;
+  const text = doc.sliceString(from, to);
+  const line = doc.lineAt(from);
   const wikiAllowed = doc.lineAt(from).number === doc.lineAt(to).number && !/[\[\]]/.test(doc.sliceString(from, to));
+  const extras = extraActions?.({ text, line: line.number }) ?? [];
+  const available = options && new Map([...allFormats, ...extras].map(item => [item.title, item]));
+  const ordered = options?.filter(({ title, visible }) => visible && available.has(title)).map(({ title }) => available.get(title));
+  if (ordered && !ordered.length) return null;
   return {
     pos: from, above: true,
     create(view) {
       const dom = document.createElement('div');
-      dom.className = 'nb-format-tooltip';
+      dom.className = ordered ? 'nb-format-tooltip nb-format-custom' : 'nb-format-tooltip';
+      if (ordered) dom.style.maxWidth = Math.max(58, Math.min(430, view.dom.clientWidth - 16)) + 'px';
       dom.setAttribute('role', 'toolbar');
       dom.setAttribute('aria-label', 'Selection formatting');
       dom.addEventListener('mousedown', event => event.preventDefault());
-      for (const item of inlineFormats) {
+      const apply = item => {
+        if (view.state.doc !== doc || view.state.selection.main.from !== from || view.state.selection.main.to !== to) return;
+        item.run(view);
+      };
+      const actionButton = item => {
         const button = document.createElement('button');
         button.type = 'button';
         button.title = item.title;
-        button.textContent = item.label;
+        const face = ordered && selectionToolbarItems.get(item.title)?.face;
+        const artwork = face && icon?.(face);
+        if (artwork) button.append(artwork);
+        else button.textContent = face || item.label || item.title;
         button.setAttribute('aria-label', item.title);
         if (item.style) button.classList.add(`nb-${item.style}`);
-        button.disabled = item.title === 'Wiki Link' && !wikiAllowed;
+        button.disabled = item.title === 'Wiki Link' && !wikiAllowed
+          || item.title === 'Web link' && text.includes('\n')
+          || /^Heading \d$/.test(item.title) && /^\s*(?:[-+*]|\d+[.)])\s/.test(line.text);
         button.addEventListener('click', () => {
-          if (view.state.doc === doc && view.state.selection.main.from === from && view.state.selection.main.to === to) item.run(view);
           view.focus();
+          apply(item);
         });
-        dom.append(button);
+        return button;
+      };
+      if (ordered) {
+        dom.append(...ordered.map(actionButton));
+        return { dom };
       }
+      dom.append(...inlineFormats.map(actionButton));
+      if (extras.length) dom.append(actionButton(extras[0]));
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.textContent = '⋯';
+      more.title = 'More selection actions';
+      more.setAttribute('aria-label', more.title);
+      more.setAttribute('aria-expanded', 'false');
+      const menu = document.createElement('div');
+      menu.className = 'nb-format-more';
+      menu.hidden = true;
+      menu.append(...[...blockFormats, ...moreInlineFormats, ...extras.slice(1)].map(actionButton));
+      more.addEventListener('click', () => {
+        menu.hidden = !menu.hidden;
+        more.setAttribute('aria-expanded', String(!menu.hidden));
+      });
+      menu.addEventListener('click', () => { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); });
+      dom.append(more, menu);
       return { dom };
     },
   };
@@ -342,6 +453,7 @@ const formatKeys = [
   { key: 'Mod-1', run: heading(1) }, { key: 'Mod-2', run: heading(2) },
   { key: 'Mod-3', run: heading(3) }, { key: 'Mod-Alt-0', run: heading(0) },
   { key: 'Mod-a', run: view => {
+    if (view.state.facet(metadataVisible)) return false;
     const start = view.state.field(frontmatterField, false)?.to;
     if (!start) return false;
     view.dispatch({ selection: { anchor: start, head: view.state.doc.length }, userEvent: 'select' });
@@ -354,25 +466,81 @@ const formatKeys = [
   } },
 ];
 
-export function create(parent, { nonce, changed, follow, candidates, initialSource = false }) {
+export function create(parent, { nonce, changed, follow, candidates, initialSource = false, selectionActions, selectionContext, onSelectionLine,
+  customizeSelectionToolbar = false, selectionIcon }) {
   const mode = new Compartment();
   const editable = new Compartment();
+  const metadata = new Compartment();
+  const writingScroll = new Compartment();
+  const selectionToolbar = new Compartment();
   let source = initialSource;
   let disabled = false;
   let synchronizing = false;
+  let showMetadata = false;
+  let typewriter = false;
+  let scrollFrame;
+  const toolbarExtension = () => selectionTools(selectionActions,
+    customizeSelectionToolbar ? readSelectionToolbar(window.localStorage) : null, selectionIcon);
   const extensions = () => [
     mode.of(source ? sourceMode : live), editable.of([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
+    metadata.of(metadataVisible.of(showMetadata)),
+    writingScroll.of(typewriter ? scrollPastEnd() : []),
     EditorView.cspNonce.of(nonce), EditorView.lineWrapping, history(),
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
-    formatDismissed, selectionTools,
+    formatDismissed, selectionToolbar.of(toolbarExtension()),
+    EditorView.domEventHandlers({
+      contextmenu(event, view) {
+        const { from, to, empty } = view.state.selection.main;
+        if (!selectionContext || empty || view.state.readOnly) return false;
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (pos != null && (pos < from || pos > to)) return false;
+        const selection = { text: view.state.sliceDoc(from, to), line: view.state.doc.lineAt(from).number };
+        const copy = async (cut = false) => {
+          const doc = view.state.doc;
+          await navigator.clipboard.writeText(selection.text);
+          if (cut && doc === view.state.doc) {
+            view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete.cut' });
+          }
+          view.focus();
+        };
+        const paste = async () => {
+          const doc = view.state.doc;
+          const insert = await navigator.clipboard.readText();
+          if (insert && doc === view.state.doc) {
+            view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input.paste' });
+          }
+          view.focus();
+        };
+        return selectionContext(event, selection, view.contentDOM, [
+          ['Cut', () => copy(true)], ['Copy', copy], ['Paste', paste],
+        ]);
+      },
+    }),
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     autocompletion({ override: [linkCompletion(candidates)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 12 }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);
+      if (onSelectionLine && (update.docChanged || update.selectionSet)) {
+        onSelectionLine(update.state.doc.lineAt(update.state.selection.main.head).number, update.state.doc);
+      }
+      if (typewriter && update.view.hasFocus && update.transactions.some(transaction => transaction.isUserEvent('input') || transaction.isUserEvent('delete'))) {
+        cancelAnimationFrame(scrollFrame);
+        scrollFrame = requestAnimationFrame(() => {
+          if (typewriter && view.hasFocus) view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'center' }) });
+        });
+      }
     }),
   ];
   const view = new EditorView({ parent, state: EditorState.create({ extensions: extensions() }) });
+  function updateToolbar(event) {
+    if (event.type === 'storage' && event.key !== SELECTION_TOOLBAR_KEY && event.key != null) return;
+    view.dispatch({ effects: selectionToolbar.reconfigure(toolbarExtension()) });
+  }
+  if (customizeSelectionToolbar) {
+    window.addEventListener(SELECTION_TOOLBAR_KEY, updateToolbar);
+    window.addEventListener('storage', updateToolbar);
+  }
   view.dom.addEventListener('mousedown', event => {
     const target = linkAt(event);
     if (!target) return;
@@ -384,10 +552,8 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     load(doc) {
       const normalized = doc.replace(/\r\n?/g, '\n');
       view.setState(EditorState.create({ doc: normalized, extensions: extensions(), selection: { anchor: normalized.length } }));
+      onSelectionLine?.(view.state.doc.lines, view.state.doc);
       return view.state.doc;
-    },
-    replaceText(text) {
-      if (view.state.doc.toString() !== text) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
     },
     syncChanges(changes) {
       synchronizing = true;
@@ -398,25 +564,79 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
       if (view.state.sliceDoc(change.from, change.to) !== change.insert) view.dispatch({ changes: change, filter: false });
     },
     positionAt(x, y) { return view.posAtCoords({ x, y }, false); },
-    insertText(text, position) {
+    insertText(text, position = view.state.selection.main.head) {
       const from = Math.max(frontmatter(view.state.doc).to, position);
       view.dispatch({ changes: { from, insert: text }, selection: { anchor: from + text.length }, userEvent: 'input.drop' });
     },
+    editAtCursor(edit) {
+      const at = Math.max(frontmatter(view.state.doc).to, view.state.selection.main.head);
+      const update = edit(view.state.doc.toString(), at);
+      if (!update) return false;
+      view.dispatch({ changes: update.changes, selection: { anchor: update.caret }, scrollIntoView: true, userEvent: 'input' });
+      view.focus();
+      return true;
+    },
+    selectedText() {
+      const { from, to } = view.state.selection.main;
+      return view.state.sliceDoc(from, to);
+    },
+    replaceSelection(insert) {
+      const { from, to } = view.state.selection.main;
+      view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' });
+      view.focus();
+    },
+    findText(query, direction = 1, replacement) {
+      if (!query) return false;
+      const { state } = view;
+      const expression = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+      const start = state.facet(metadataVisible) ? 0 : frontmatter(state.doc).to;
+      const matches = [...state.sliceDoc(start).matchAll(expression)];
+      if (!matches.length) return false;
+      const { from, to } = state.selection.main;
+      if (replacement != null && matches.some(match => match.index + start === from && from + match[0].length === to)) {
+        view.dispatch({ changes: { from, to, insert: replacement }, selection: { anchor: from + replacement.length }, userEvent: 'input.replace' });
+        return true;
+      }
+      const match = direction < 0 ? matches.findLast(match => match.index + start < from) ?? matches.at(-1)
+        : matches.find(match => match.index + start >= to) ?? matches[0];
+      const anchor = match.index + start;
+      view.dispatch({ selection: { anchor, head: anchor + match[0].length }, scrollIntoView: true });
+      view.focus();
+      return true;
+    },
     text() { return view.state.doc.toString(); },
     snapshot() { return view.state.doc; },
-    revealLine(number) {
+    revealLine(number, atEnd = false, selectTitle = false) {
       const line = view.state.doc.line(number);
       const marker = /^\s*#{1,6}\s+/.exec(line.text)?.[0].length ?? 0;
-      view.dispatch({ selection: { anchor: line.from + marker }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) });
-      view.focus();
+      if (selectTitle) view.focus();
+      view.dispatch({
+        selection: { anchor: atEnd ? line.to : line.from + marker, head: selectTitle ? line.to : undefined },
+        effects: EditorView.scrollIntoView(line.from, atEnd ? { y: 'start', yMargin: 60 } : { y: 'center' }),
+      });
+      if (!selectTitle) view.focus();
     },
     setSource(value) {
       if (source === value) return;
       source = value;
       const { doc, selection } = view.state;
-      const start = source ? 0 : frontmatter(doc).to;
+      const start = source || showMetadata ? 0 : frontmatter(doc).to;
       const visible = selection.ranges.map(range => EditorSelection.range(Math.max(start, range.anchor), Math.max(start, range.head)));
       view.dispatch({ effects: mode.reconfigure(source ? sourceMode : live), selection: EditorSelection.create(visible, selection.mainIndex) });
+    },
+    hasMetadata() { return frontmatter(view.state.doc).to > 0; },
+    setMetadataVisible(value) {
+      if (showMetadata === value) return;
+      showMetadata = value;
+      const { doc, selection } = view.state;
+      const start = value || source ? 0 : frontmatter(doc).to;
+      const visible = selection.ranges.map(range => EditorSelection.range(Math.max(start, range.anchor), Math.max(start, range.head)));
+      view.dispatch({ effects: metadata.reconfigure(metadataVisible.of(value)), selection: EditorSelection.create(visible, selection.mainIndex) });
+    },
+    setTypewriter(value) {
+      if (typewriter === value) return;
+      typewriter = value;
+      view.dispatch({ effects: writingScroll.reconfigure(value ? scrollPastEnd() : []) });
     },
     setDisabled(value) {
       if (value === disabled) return;
@@ -424,6 +644,11 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
       view.dispatch({ effects: editable.reconfigure([EditorState.readOnly.of(value), EditorView.editable.of(!value)]) });
     },
     focus() { view.focus(); },
-    destroy() { view.destroy(); },
+    destroy() {
+      window.removeEventListener(SELECTION_TOOLBAR_KEY, updateToolbar);
+      window.removeEventListener('storage', updateToolbar);
+      cancelAnimationFrame(scrollFrame);
+      view.destroy();
+    },
   };
 }

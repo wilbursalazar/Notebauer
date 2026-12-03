@@ -174,8 +174,9 @@ fn markdown_link_end(bytes: &[u8], i: usize, end: usize) -> Option<usize> {
 pub(crate) fn link_path(raw: &str) -> &str {
     let destination = raw.split('|').next().unwrap_or_default();
     let mut path = destination.split('#').next().unwrap_or_default().trim();
-    if path.len() >= 3 && path[path.len() - 3..].eq_ignore_ascii_case(".md") {
-        path = &path[..path.len() - 3];
+    let suffix = path.len().saturating_sub(3);
+    if path.get(suffix..).is_some_and(|extension| extension.eq_ignore_ascii_case(".md")) {
+        path = &path[..suffix];
     }
     path.strip_prefix('/').unwrap_or(path)
 }
