@@ -39,7 +39,7 @@ import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, L
 import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptResearch, saveResearchBoard, updateManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
 import { accentColor, changeStoredZoom, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
 import { manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
@@ -2144,12 +2144,12 @@ function Notebauer() {
     };
   }, [manuscriptOpen, outline]);
   const stacks = manuscriptStacks?.path === manuscriptPath && manuscriptStacks.session === vaultSession ? manuscriptStacks : null;
-  const cardsInStack = key => stacks && Object.hasOwn(stacks.piles, key)
-    ? pileCards(stacks.boards, stacks.boardId, stacks.piles[key], researchCards) : [];
+  const researchBoard = stacks?.boards.find(board => board.id === stacks.boardId);
+  const researchByPile = useMemo(() => pileCardsById(researchBoard, researchCards), [researchBoard, researchCards]);
+  const cardsInStack = useCallback(key => researchByPile.get(stacks?.piles[key]) ?? [], [researchByPile, stacks]);
   const currentSection = outline.find(section => section.key === outlineCurrent) ?? outline[0];
   const expositionPane = rightMode === 'cards' && !sideGroups.length ? 'stack' : rightMode;
   const researchVisible = manuscriptOpen && !reading && (focusWriting || expositionPane === 'stack');
-  const researchBoard = stacks?.boards.find(board => board.id === stacks.boardId);
 
   function openResearchPicker(key) {
     const snapshot = editor.current.snapshot();

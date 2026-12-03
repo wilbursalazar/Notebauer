@@ -1,10 +1,27 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, moveSection, pileCards, planSectionMove,
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, moveSection, pileCards, pileCardsById, planSectionMove,
   researchBoardFromGroups, researchSources, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { manuscriptOutline } from './app-layout.js';
 
 const ids = (() => { let n = 0; return () => `ID${++n}`; })();
+
+test('indexing every pile preserves card resolution and pin order within each stack', () => {
+  const first = { id: 'Research/Café.md', uid: 'FIRST' };
+  const second = { id: 'Research/Other.md', uid: 'SECOND' };
+  const cards = [first, second, { id: 'Notes/Résumé.md' }, { id: 'Notes/Résumé.md' }];
+  const board = { id: 'book', pins: [
+    { pileID: 'one', path: 'Research/Other' },
+    { pileID: 'two', path: 'Research/Café' },
+    { pileID: 'one', path: 'Research/Other', uid: 'FIRST' },
+    { pileID: 'one', path: 'Research/Café' },
+    { pileID: 'one', path: 'Notes/Résumé' },
+    { pileID: 'two', path: 'Research/Missing' },
+    { path: 'Research/Other' },
+  ] };
+  assert.deepEqual(pileCardsById(board, cards), new Map([['one', [second, first]], ['two', [first]]]));
+  assert.deepEqual(pileCardsById(null, cards), new Map());
+});
 
 test('moving a linked research card retains the existing destination pin and excludes it at the source', () => {
   const card = { id: 'Research/Linked/Passage.md', uid: 'PASSAGE' };

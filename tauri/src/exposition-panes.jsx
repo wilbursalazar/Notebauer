@@ -1,11 +1,11 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ChromeIcon, ChromeMenu, SECTION_TYPE, SectionStack } from './app-layout.jsx';
 import { PopupMenu } from './card-library.jsx';
 import { readResearchDrag, researchDragEffect } from './library-file-ops.js';
 import { researchCardText } from './manuscript-insertion.js';
 import { syncLinkedFolders, unlinkFolder } from './board-folders.js';
-import { changeStackMembership, detachCard, manuscriptSectionReference, manuscriptSections, moveCardsBetweenPiles, pileCards,
+import { changeStackMembership, detachCard, manuscriptSectionReference, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById,
   researchBoardFromGroups, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import ResearchPicker from './research-picker.jsx';
 
@@ -186,7 +186,8 @@ export function DetachedManuscriptResearch({ manuscript, text, sections, current
     return { ...synced, board };
   }, [boards, cards, manuscript.id, manuscript.title, savedSections]);
   const pileFor = key => stacks?.board.piles.find(pile => pile.id === stacks.piles[key]);
-  const cardsFor = key => stacks ? pileCards(stacks.boards, stacks.boardId, stacks.piles[key], cards) : [];
+  const cardsByPile = useMemo(() => pileCardsById(stacks?.board, cards), [stacks, cards]);
+  const cardsFor = useCallback(key => cardsByPile.get(stacks?.piles[key]) ?? [], [cardsByPile, stacks]);
   function describeSection(key) {
     return manuscriptSectionReference(savedSections, key);
   }
@@ -265,7 +266,8 @@ export function ManuscriptResearch({ sections, active, allCards, cardsFor, folde
   const [appendTarget, setAppendTarget] = useState(false);
   const [backgroundTarget, setBackgroundTarget] = useState(false);
   const [chosen, setChosen] = useState(() => new Set());
-  const research = sections.map(section => ({ section, title: section.title, cards: cardsFor(section.key) }));
+  const research = useMemo(() => sections.map(section => ({ section, title: section.title, cards: cardsFor(section.key) })),
+    [sections, cardsFor]);
   const selected = research.map(group => ({ ...group, cards: group.cards.filter(card => chosen.has(rowKey(group.section, card))) }));
   const allResearchCards = uniqueCards(research);
   const selectedCards = uniqueCards(selected);

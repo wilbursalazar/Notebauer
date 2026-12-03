@@ -223,6 +223,18 @@ export function pileCards(boards, boardId, pileId, cards) {
   return pinCardResolver(cards)(board.pins.filter(pin => pin.pileID === pileId));
 }
 
+export function pileCardsById(board, cards) {
+  const pinsByPile = new Map();
+  if (!board?.pins.length) return pinsByPile;
+  for (const pin of board.pins) {
+    if (!pin.pileID) continue;
+    if (!pinsByPile.has(pin.pileID)) pinsByPile.set(pin.pileID, []);
+    pinsByPile.get(pin.pileID).push(pin);
+  }
+  const resolve = pinCardResolver(cards);
+  return new Map([...pinsByPile].map(([id, pins]) => [id, resolve(pins)]));
+}
+
 function pinCardResolver(cards) {
   const byUid = new Map(cards.filter(card => card.uid).map(card => [card.uid, card]));
   const byPath = new PinPaths(cards.map(card => [cardPath(card.id), card]));
