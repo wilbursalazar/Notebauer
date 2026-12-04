@@ -2130,11 +2130,21 @@ function Notebauer() {
         editor.current.insertText(links.join(' '), at);
       }
       setStatus(result.message || (links.length ? (links.length === 1 ? 'Link inserted.' : `${links.length} links inserted.`) : 'Nothing to move in.'));
+      // A moved note keeps its old date, so it can sit far down a list sorted by date: open it.
+      const note = !links.length && result.imported.find(item => item.kind === 'note' && /\.md$/i.test(item.to));
+      if (note) pendingImport.current = note.to;
       if (result.imported.length) void refreshNotes();
     } catch (error) {
       setStatus(`Could not move the files in: ${error}`);
     }
   };
+  const pendingImport = useRef(null);
+  useEffect(() => {
+    const entry = pendingImport.current && cardsById.get(pendingImport.current);
+    if (!entry) return;
+    pendingImport.current = null;
+    openCard(entry);
+  }, [cardsById]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!vault) return undefined;
     let live = true, stop = null;
