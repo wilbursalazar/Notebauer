@@ -1,5 +1,5 @@
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
-import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
+import { autocompletion, pickedCompletion, startCompletion } from '@codemirror/autocomplete';
 import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
@@ -579,6 +579,13 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     selectedText() {
       const { from, to } = view.state.selection.main;
       return view.state.sliceDoc(from, to);
+    },
+    // Swift's Card ▸ Link to Card…: "[[" at the cursor opens the card completion.
+    startLink() {
+      const { from, to } = view.state.selection.main;
+      view.dispatch({ changes: { from, to, insert: '[[' }, selection: { anchor: from + 2 }, userEvent: 'input.type' });
+      view.focus();
+      startCompletion(view);
     },
     replaceSelection(insert) {
       const { from, to } = view.state.selection.main;

@@ -1044,7 +1044,135 @@ fn desktop_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri
             application.append(&routed_quit)?;
         }
     }
+    swift_menus(app, &menu)?;
     Ok(menu)
+}
+
+/// Swift's NotebauerCommands: File, Edit (Find), Format, Card and View items. Each item's id names
+/// its shortcut ("key:cmd+shift+e"); a click replays that keystroke in the focused window (see
+/// src/menu-keys.js), so the menu and the keyboard run the same handler. Typed shortcuts reach the
+/// page first and only fall through to the menu when the page leaves them alone.
+#[cfg(target_os = "macos")]
+fn swift_menus(app: &tauri::AppHandle, menu: &tauri::menu::Menu<tauri::Wry>) -> tauri::Result<()> {
+    use tauri::menu::{IsMenuItem, MenuItem, PredefinedMenuItem, Submenu};
+
+    enum Entry {
+        Item(&'static str, &'static str, Option<&'static str>),
+        Line,
+    }
+    use Entry::{Item, Line};
+    let build = |entries: &[Entry]| -> tauri::Result<Vec<Box<dyn IsMenuItem<tauri::Wry>>>> {
+        let mut items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = Vec::new();
+        for entry in entries {
+            match entry {
+                Item(id, label, accelerator) => items.push(Box::new(MenuItem::with_id(app, *id, *label, true, *accelerator)?)),
+                Line => items.push(Box::new(PredefinedMenuItem::separator(app)?)),
+            }
+        }
+        Ok(items)
+    };
+    let insert = |submenu: &Submenu<tauri::Wry>, at: usize, entries: &[Entry]| -> tauri::Result<()> {
+        for (offset, item) in build(entries)?.iter().enumerate() {
+            submenu.insert(item.as_ref(), at + offset)?;
+        }
+        Ok(())
+    };
+    let named = |name: &str| -> tauri::Result<Option<Submenu<tauri::Wry>>> {
+        for item in menu.items()? {
+            if let Some(submenu) = item.as_submenu() {
+                if submenu.text()? == name {
+                    return Ok(Some(submenu.clone()));
+                }
+            }
+        }
+        Ok(None)
+    };
+
+    if let Some(file) = named("File")? {
+        insert(&file, 0, &[
+            Item("key:cmd+n", "New Card", Some("CmdOrCtrl+N")),
+            Item("key:ctrl+alt+space", "New Quick Card…", Some("Ctrl+Alt+Space")),
+            Item("key:cmd+o", "Go to Card…", Some("CmdOrCtrl+O")),
+            Line,
+            Item("key:cmd+alt+f", "Search All Cards…", Some("CmdOrCtrl+Alt+F")),
+            Item("key:cmd+shift+o", "Open Markdown File…", Some("CmdOrCtrl+Shift+O")),
+            Line,
+            Item("key:cmd+s", "Save", Some("CmdOrCtrl+S")),
+            Item("key:cmd+shift+s", "Save As…", Some("CmdOrCtrl+Shift+S")),
+            Line,
+            Item("key:cmd+shift+e", "Save PDF", Some("CmdOrCtrl+Shift+E")),
+            Item("key:cmd+p", "Print…", Some("CmdOrCtrl+P")),
+            Line,
+        ])?;
+    }
+    let edit = named("Edit")?;
+    if let Some(edit) = &edit {
+        let end = edit.items()?.len();
+        insert(edit, end, &[
+            Line,
+            Item("key:cmd+f", "Find…", Some("CmdOrCtrl+F")),
+            Item("key:cmd+g", "Find Next", Some("CmdOrCtrl+G")),
+            Item("key:cmd+shift+g", "Find Previous", Some("CmdOrCtrl+Shift+G")),
+            Item("key:cmd+e", "Use Selection for Find", Some("CmdOrCtrl+E")),
+            Item("key:cmd+alt+shift+f", "Find and Replace…", Some("CmdOrCtrl+Alt+Shift+F")),
+        ])?;
+    }
+    let format = Submenu::with_items(app, "Format", true, &[])?;
+    for item in build(&[
+        Item("key:cmd+b", "Bold", Some("CmdOrCtrl+B")),
+        Item("key:cmd+i", "Italic", Some("CmdOrCtrl+I")),
+        Item("key:cmd+u", "Underline", Some("CmdOrCtrl+U")),
+        Item("key:cmd+shift+x", "Strikethrough", Some("CmdOrCtrl+Shift+X")),
+        Item("key:cmd+shift+h", "Highlight", Some("CmdOrCtrl+Shift+H")),
+        Item("key:cmd+alt+c", "Inline Code", Some("CmdOrCtrl+Alt+C")),
+        Line,
+        Item("key:cmd+1", "Heading 1", Some("CmdOrCtrl+1")),
+        Item("key:cmd+2", "Heading 2", Some("CmdOrCtrl+2")),
+        Item("key:cmd+3", "Heading 3", Some("CmdOrCtrl+3")),
+        Item("key:cmd+alt+0", "Body Text", Some("CmdOrCtrl+Alt+0")),
+        Line,
+        Item("key:cmd+k", "Web Link", Some("CmdOrCtrl+K")),
+    ])? {
+        format.append(item.as_ref())?;
+    }
+    let card = Submenu::with_items(app, "Card", true, &[])?;
+    for item in build(&[
+        Item("key:cmd+alt+b", "Boards", Some("CmdOrCtrl+Alt+B")),
+        Item("key:ctrl+up", "Parent Card", Some("Ctrl+ArrowUp")),
+        Item("key:ctrl+down", "First Child", Some("Ctrl+ArrowDown")),
+        Item("key:ctrl+left", "Previous Sibling", Some("Ctrl+ArrowLeft")),
+        Item("key:ctrl+right", "Next Sibling", Some("Ctrl+ArrowRight")),
+        Line,
+        Item("key:cmd+alt+down", "Continue", Some("CmdOrCtrl+Alt+ArrowDown")),
+        Item("key:cmd+alt+right", "Branch", Some("CmdOrCtrl+Alt+ArrowRight")),
+        Line,
+        Item("key:cmd+shift+f", "Cite Zotero Source…", Some("CmdOrCtrl+Shift+F")),
+        Line,
+        Item("key:cmd+alt+r", "Read from Zotero…", Some("CmdOrCtrl+Alt+R")),
+        Item("action:link-card", "Link to Card…", None),
+    ])? {
+        card.append(item.as_ref())?;
+    }
+    let after_edit = menu.items()?.iter().position(|item| item.as_submenu().is_some_and(|submenu| submenu.text().is_ok_and(|text| text == "Edit")))
+        .map_or(3, |index| index + 1);
+    menu.insert(&format, after_edit)?;
+    menu.insert(&card, after_edit + 1)?;
+    if let Some(view) = named("View")? {
+        insert(&view, 0, &[
+            Item("key:ctrl+cmd+1", "Cycle Library and Card List", Some("Ctrl+CmdOrCtrl+1")),
+            Item("key:ctrl+cmd+2", "Show or Hide Card List", Some("Ctrl+CmdOrCtrl+2")),
+            Item("key:cmd+alt+u", "Show Markdown Source", Some("CmdOrCtrl+Alt+U")),
+            Line,
+            Item("key:cmd+[", "Back", Some("CmdOrCtrl+BracketLeft")),
+            Item("key:cmd+]", "Forward", Some("CmdOrCtrl+BracketRight")),
+            Line,
+            Item("key:cmd+=", "Zoom In", Some("CmdOrCtrl+Equal")),
+            Item("key:cmd+-", "Zoom Out", Some("CmdOrCtrl+Minus")),
+            Item("key:cmd+0", "Actual Size", Some("CmdOrCtrl+0")),
+            Line,
+        ])?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1256,6 +1384,13 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = request_quit(window);
             }
+        }
+        let id = event.id().as_ref();
+        if id.starts_with("key:") || id.starts_with("action:") {
+            use tauri::Emitter;
+            let focused = app.webview_windows().into_values().find(|window| window.is_focused().unwrap_or(false));
+            let label = focused.map_or_else(|| "main".to_owned(), |window| window.label().to_owned());
+            let _ = app.emit_to(label.as_str(), "notebauer-menu", id.to_owned());
         }
         if event.id().as_ref() == "notebauer-settings" {
             use tauri::Emitter;

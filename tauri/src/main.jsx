@@ -4,6 +4,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import { replayMenuKey } from './menu-keys.js';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../../electron/live-editor.mjs';
@@ -2138,6 +2139,13 @@ function Notebauer() {
       setStatus(`Could not move the files in: ${error}`);
     }
   };
+  useEffect(() => {
+    const act = event => {
+      if (event.detail === 'action:link-card' && outputEntry) findEditor()?.startLink?.();
+    };
+    window.addEventListener('notebauer-menu-action', act);
+    return () => window.removeEventListener('notebauer-menu-action', act);
+  });
   const pendingImport = useRef(null);
   useEffect(() => {
     const entry = pendingImport.current && cardsById.get(pendingImport.current);
@@ -3418,6 +3426,10 @@ function Notebauer() {
 }
 
 const windowLabel = getCurrentWindow().label;
+// The native menu bar: a click replays its shortcut in this window; other items are actions.
+void getCurrentWebviewWindow().listen('notebauer-menu', ({ payload }) => {
+  if (!replayMenuKey(payload)) window.dispatchEvent(new CustomEvent('notebauer-menu-action', { detail: payload }));
+}).catch(() => {});
 if (windowLabel !== 'main') {
   const applySavedAppearance = () => {
     applyAppearance(document.documentElement, readPreferences(localStorage).appearance,

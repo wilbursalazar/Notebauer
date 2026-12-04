@@ -244,7 +244,7 @@ Files dropped from Finder move into the vault as in Swift's VaultImport (vault-c
 
 The goal is a 1-to-1 match with the Swift app. These Swift features have no Tauri counterpart yet, checked against the Swift sources at `~/Developer/Kaster` (bca6b31) by behaviour, not label. Work top-down; strike an item when it lands with its commit.
 
-1. **Native menu bar.** Swift has full File, Edit (Find), Format, Card and Boards menus with 37 shortcuts (`NotebauerCommands.swift`); Tauri's menu has only Settings. Most commands exist in the page already and need menu items that call them.
+1. ~~**Native menu bar.**~~ Done Dec 4: File, Edit (Find), Format, Card and View carry Swift's items and shortcuts. A click replays the shortcut in the focused window (`menu-keys.js`); Link to Card… inserts `[[` and opens the card completion. Still to add as their features land: Insert or Edit Diagram…, Open PDF or EPUB in Reader…, Scan Cards with iPhone…, Undo Last Scan. Menu clicks not yet exercised by hand.
 2. **Vault hygiene.** Duplicate-uid repair on refresh (`UIDRepair`: the oldest card keeps the uid, copies get new ones). Renaming a PDF or EPUB moves its links, highlight links and Reader records together (`AttachmentRename`).
 3. **New Linked Idea from Current…** (Card menu): a new card linked from the open one.
 4. **Artifacts menu:** To-Do (`TodoList`), Habit tracker (`HabitTracker`) and Outline (`Outline`, `OutlineEditor`) cards with their editors.
