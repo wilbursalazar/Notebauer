@@ -17,27 +17,38 @@ function rank(card, words, phrase) {
   return 7;
 }
 
-export default function QuickOpen({ cards, choose, close }) {
+export async function searchEntries(cards, text, cardsOnly, limit = 40) {
+  const queries = [invoke('search_cards', { query: text, manuscripts: false })];
+  if (!cardsOnly) queries.push(invoke('search_cards', { query: text, manuscripts: true }));
+  const groups = await Promise.all(queries);
+  const words = folded(text).split(/\s+/);
+  const phrase = words.join(' ');
+  return groups.flat().map(id => cards.get(id)).filter(Boolean).map(card => ({ card, score: rank(card, words, phrase) }))
+    .sort((a, b) => a.score - b.score || titleOrder.compare(a.card.title, b.card.title)).slice(0, limit).map(item => item.card);
+}
+
+export default function QuickOpen({ cards, choose, close, label = 'Go to Card', cardsOnly = false }) {
   const dialog = useRef(null);
   const latest = useRef('');
   const current = useRef(null);
   const [query, setQuery] = useState('');
+  const input = useRef(null);
+  const backdropDown = useRef(false);
   const [results, setResults] = useState({ query: '', entries: [] });
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState('');
   const text = query.trim();
-  const visible = results.query === text ? results.entries : [];
+  const visible = text ? results.query === text ? results.entries : []
+    : [...cards.values()].filter(card => !cardsOnly || !card.manuscript).sort((a, b) => titleOrder.compare(a.title, b.title)).slice(0, 12);
 
-  useLayoutEffect(() => { dialog.current.showModal(); }, []);
+  useLayoutEffect(() => {
+    dialog.current.showModal();
+    input.current.focus();
+  }, []);
 
   function search(text) {
     if (current.current?.query === text && current.current.cards === cards) return current.current.result;
-    const result = invoke('search_cards', { query: text, manuscripts: false }).then(ids => {
-      const words = folded(text).split(/\s+/);
-      const phrase = words.join(' ');
-      return ids.map(id => cards.get(id)).filter(Boolean).map(card => ({ card, score: rank(card, words, phrase) }))
-        .sort((a, b) => a.score - b.score || titleOrder.compare(a.card.title, b.card.title)).slice(0, 40).map(item => item.card);
-    });
+    const result = searchEntries(cards, text, cardsOnly);
     current.current = { query: text, cards, result };
     return result;
   }
@@ -56,12 +67,14 @@ export default function QuickOpen({ cards, choose, close }) {
   }, [selected, visible.length]);
 
   function open(entry) {
-    dialog.current.close();
     choose(entry);
   }
 
   async function openSelection() {
-    if (!text) return;
+    if (!text) {
+      if (visible[selected]) open(visible[selected]);
+      return;
+    }
     try {
       const entry = results.query === text ? visible[selected] : (await search(text))[0];
       if (dialog.current?.open && latest.current === text && entry) open(entry);
@@ -70,9 +83,18 @@ export default function QuickOpen({ cards, choose, close }) {
     }
   }
 
-  return <dialog className="quick-open" aria-label="Go to Card" ref={dialog} onClose={close}>
+  return <dialog className="quick-open" aria-label={label} ref={dialog} onClose={close}
+    onCancel={event => { event.preventDefault(); close(); }}
+    onKeyDown={event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }}
+    onPointerDown={event => { backdropDown.current = event.target === dialog.current; }}
+    onClick={event => { if (backdropDown.current && event.target === dialog.current) close(); }}>
     <form onSubmit={event => { event.preventDefault(); void openSelection(); }}>
-      <input type="search" role="combobox" aria-label="Go to Card" placeholder="Open a card: title, ID or words"
+      <input ref={input} type="search" role="combobox" aria-label={label} placeholder="Search by title, ID or words"
         autoFocus value={query} aria-controls="quick-open-results" aria-expanded={true} aria-autocomplete="list"
         aria-activedescendant={visible[selected] ? `quick-open-${selected}` : undefined}
         onChange={event => {
@@ -93,6 +115,7 @@ export default function QuickOpen({ cards, choose, close }) {
         </button>)}
       </div>
       {(error || (text && results.query === text && !visible.length)) && <p role="status">{error || 'No matching cards.'}</p>}
+      <div className="actions"><button type="button" onClick={close}>Cancel</button></div>
     </form>
   </dialog>;
 }

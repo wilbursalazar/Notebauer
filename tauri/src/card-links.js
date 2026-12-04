@@ -1,6 +1,19 @@
 const stem = path => path.replace(/\.md$/i, '');
 const key = value => value.normalize('NFC').toLowerCase();
 
+export function cardLink(id, cards) {
+  const path = stem(id);
+  const name = path.split('/').at(-1);
+  if (/[#|\[\]]/.test(path) || /\.(pdf|epub|md)$/i.test(path) || path.trim() !== path) {
+    const label = name.replace(/[\\\[\]]/g, '\\$&');
+    const url = id.split('/').map(part => encodeURIComponent(part).replace(/[()]/g, char =>
+      '%' + char.charCodeAt(0).toString(16))).join('/');
+    return `[${label}](/${url})`;
+  }
+  const matches = cards.filter(card => key(stem(card.id).split('/').at(-1)) === key(name));
+  return `[[${matches.length === 1 && matches[0].id === id ? name : path.includes('/') ? path : '/' + path}]]`;
+}
+
 export function pdfLink(value, wiki, source) {
   const hash = value.indexOf('#');
   const raw = (hash < 0 ? value : value.slice(0, hash)).trim();
@@ -69,6 +82,8 @@ export function resolveCardLink(value, wiki, source, cards) {
   }
 
   const byPath = target => {
+    const exact = cards.find(card => stem(card.id) === target);
+    if (exact) return [exact];
     const pathKey = key(target);
     return cards.filter(card => key(stem(card.id)) === pathKey);
   };

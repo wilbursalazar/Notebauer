@@ -18,15 +18,17 @@
 }
 
 :root[data-appearance="pencil"] { --paper: #f1f0ed; --gradient: #e7e5e0; --sidebar: #e7e5e0; --ink: #343238; --accent: #963d60; --on-accent: #faf7f8; --selection: #ead9df; }
-:root[data-appearance="fog"] { --paper: #ecefea; --gradient: #e6eae3; --sidebar: #e0e5de; --ink: #26302a; --accent: #3d6a4c; --on-accent: #f2f4f0; --selection: #d3e2d6; }
-:root:is([data-appearance="midnight"], [data-appearance="inkwell"], [data-appearance="harbor"]) {
+:root[data-appearance="paper"] { --heading: #2a2621; --symbols: #9a9184; }
+:root[data-appearance="fog"] { --paper: #ecefea; --gradient: #e6eae3; --sidebar: #e0e5de; --ink: #26302a; --accent: #3d6a4c; --on-accent: #f2f4f0; --selection: #d3e2d6; --heading: #223027; --symbols: #8a968c; }
+:root:is([data-appearance="midnight"], [data-appearance="inkwell"], [data-appearance="harbor"], [data-pack-tone="dark"]) {
   color-scheme: dark;
   --surface: color-mix(in srgb, var(--paper) 93%, white);
   --danger: #ffb1a9;
 }
 :root[data-appearance="midnight"] { --paper: #0a0a0e; --gradient: #1b152c; --sidebar: #181522; --ink: #f4f2fa; --accent: #bea8ff; --on-accent: #0a0a0e; --selection: #382d52; }
-:root[data-appearance="inkwell"] { --paper: #22212b; --gradient: #22212b; --sidebar: #2f2c3b; --ink: #e5e0ed; --accent: #b5adf2; --on-accent: #22212b; --selection: #48415f; }
-:root[data-appearance="harbor"] { --paper: #182026; --gradient: #1c252c; --sidebar: #212b33; --ink: #d6dee6; --accent: #6cb8be; --on-accent: #182026; --selection: #2c4650; }
+:root[data-appearance="inkwell"] { --paper: #22212b; --gradient: #22212b; --sidebar: #2f2c3b; --ink: #e5e0ed; --accent: #b5adf2; --on-accent: #22212b; --selection: #48415f; --heading: #d3cae8; --symbols: #9690a8; }
+:root[data-appearance="harbor"] { --paper: #182026; --gradient: #1c252c; --sidebar: #212b33; --ink: #d6dee6; --accent: #6cb8be; --on-accent: #182026; --selection: #2c4650; --heading: #c8dce4; --symbols: #6f7f8c; }
+:root[data-pack-tone] { --selection: color-mix(in srgb, var(--accent) 26%, var(--paper)); }
 @media (prefers-color-scheme: dark) {
   :root[data-appearance="system"] {
     color-scheme: dark;
@@ -133,11 +135,11 @@ textarea, .preview {
 :is(#live-editor, .side-card-body) .cm-content { padding: 11px clamp(12px, 2vw, 23px); caret-color: var(--ink); }
 :is(#live-editor, .side-card-body) .cm-line { padding: 0; }
 :is(#live-editor, .side-card-body) .nb-source-mode .cm-scroller { font-family: ui-monospace, monospace; }
-:is(#live-editor, .side-card-body) .nb-heading { font-weight: 640; line-height: 1.42; }
+:is(#live-editor, .side-card-body) .nb-heading { font-weight: 640; line-height: 1.42; color: var(--heading, var(--ink)); }
 :is(#live-editor, .side-card-body) .nb-heading-1 { font-size: 1.38em; font-weight: 730; }
 :is(#live-editor, .side-card-body) .nb-heading-2 { font-size: 1.2em; }
 :is(#live-editor, .side-card-body) .nb-heading-3 { font-size: 1.08em; }
-:is(#live-editor, .side-card-body) .nb-markdown-symbol { color: var(--muted); }
+:is(#live-editor, .side-card-body) .nb-markdown-symbol { color: var(--symbols, var(--muted)); }
 :is(#live-editor, .side-card-body) .nb-quote { color: var(--muted); font-style: italic; }
 :is(#live-editor, .side-card-body) .nb-bold { font-weight: 730; }
 :is(#live-editor, .side-card-body) .nb-italic { font-style: italic; }
@@ -154,9 +156,12 @@ textarea, .preview {
 :is(#live-editor, .side-card-body) .cm-tooltip { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
 :is(#live-editor, .side-card-body) .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--selection); color: var(--ink); }
 :is(#live-editor, .side-card-body) .nb-format-tooltip { display: flex; gap: 2px; padding: 3px; }
-:is(#live-editor, .side-card-body) .cm-editor:not(.cm-focused) .nb-format-tooltip { visibility: hidden; }
+:is(#live-editor, .side-card-body) .cm-editor:not(.cm-focused) .nb-format-tooltip:not(:focus-within) { visibility: hidden; }
 :is(#live-editor, .side-card-body) .nb-format-tooltip button { min-height: 22px; padding: 1px 6px; border-color: transparent; background: transparent; font-size: 12px; }
 :is(#live-editor, .side-card-body) .nb-format-tooltip button:hover:enabled { background: var(--selection); }
+.nb-format-more { position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; min-width: 145px; max-height: 240px; overflow: auto;
+  display: grid; padding: 4px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 6px 18px #0002; }
+.nb-format-more button { text-align: left; }
 
 .preview { overflow: auto; font: 17px/1.65 Georgia, serif; }
 .preview > :first-child { margin-top: 0; }

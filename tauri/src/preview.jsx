@@ -4,6 +4,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { cardInfo } from './card-info.js';
 import CardFormatting, { OutputStyle } from './card-formatting.jsx';
 import { previewLinkButtons } from '../../electron/preview-links.mjs';
+import { Glyph } from './icons.jsx';
 
 let pdfLibrary;
 export const cardFontSizes = [7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24];
@@ -25,11 +26,13 @@ export function initialPortrait(card, fallback = false) {
 const byTitle = new Intl.Collator(undefined, { numeric: true });
 const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const inspectorTabs = ['preview', 'backlinks', 'info'];
+const clampZoom = zoom => Math.min(4, Math.max(0.5, zoom));
 
 export default function CardPreview({ card, getText, schedule, enabled = true, portrait, setPortrait, fontSize, setFontSize, color, busy,
-  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision }) {
+  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision, compact }) {
   const [pdf, setPdf] = useState(null);
   const [page, setPage] = useState(1);
+  const [zoom, setZoom] = useState(1);
   const [status, setStatus] = useState('');
   const [tab, setTab] = useState(() => {
     const stored = localStorage.getItem('card-inspector-tab');
@@ -41,8 +44,62 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   const [created, setCreated] = useState(null);
   const stage = useRef(null);
   const sheet = useRef(null);
+  const zoomLevel = useRef(1);
+  const zoomAnchor = useRef(null);
   const follow = useRef(followLink);
   follow.current = followLink;
+
+  function zoomTo(value, event) {
+    const next = clampZoom(value);
+    if (!Number.isFinite(next) || next === zoomLevel.current) return;
+    const canvas = sheet.current?.querySelector('canvas');
+    if (canvas && event && !zoomAnchor.current) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width;
+      const y = (event.clientY - rect.top) / rect.height;
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) zoomAnchor.current = { x, y, left: event.clientX, top: event.clientY };
+    }
+    zoomLevel.current = next;
+    setZoom(next);
+  }
+
+  useEffect(() => {
+    if (!enabled || tab !== 'preview' || !pdf) return;
+    const node = stage.current;
+    let pinchStart = null;
+    function wheel(event) {
+      if (!event.metaKey && !event.ctrlKey) return;
+      if (!event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      if (pinchStart != null) return;
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
+      zoomTo(zoomLevel.current * Math.exp(-Math.max(-85, Math.min(85, delta)) * 0.009), event);
+    }
+    function beginPinch(event) {
+      event.preventDefault();
+      pinchStart = zoomLevel.current;
+    }
+    function pinch(event) {
+      if (pinchStart == null) return;
+      event.preventDefault();
+      zoomTo(pinchStart * event.scale, event);
+    }
+    function endPinch(event) {
+      event.preventDefault();
+      pinchStart = null;
+    }
+    node.addEventListener('wheel', wheel, { passive: false });
+    node.addEventListener('gesturestart', beginPinch, { passive: false });
+    node.addEventListener('gesturechange', pinch, { passive: false });
+    node.addEventListener('gestureend', endPinch, { passive: false });
+    return () => {
+      node.removeEventListener('wheel', wheel);
+      node.removeEventListener('gesturestart', beginPinch);
+      node.removeEventListener('gesturechange', pinch);
+      node.removeEventListener('gestureend', endPinch);
+      zoomAnchor.current = null;
+    };
+  }, [enabled, tab, Boolean(pdf)]);
 
   useEffect(() => {
     if (!enabled || !vaultKey || !card?.id || card.external) return;
@@ -140,13 +197,15 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         const sheetPage = await pdf.getPage(page);
         if (stale || revision !== requested) return;
         const unit = sheetPage.getViewport({ scale: 1 });
-        const fitWidth = (stage.current.clientWidth - 26) / unit.width;
-        const scale = isDocument ? fitWidth : Math.min(fitWidth, (stage.current.clientHeight - 26) / unit.height);
+        const inset = compact ? 14 : 26;
+        const fitWidth = (stage.current.clientWidth - inset) / unit.width;
+        const fit = isDocument ? fitWidth : Math.min(fitWidth, (stage.current.clientHeight - inset) / unit.height);
+        const scale = fit * zoom;
         if (scale <= 0) return;
         const viewport = sheetPage.getViewport({ scale });
         const displayRatio = window.devicePixelRatio || 1;
-        const ratio = isDocument ? Math.min(displayRatio, 8192 / Math.max(viewport.width, viewport.height),
-          Math.sqrt(16_000_000 / (viewport.width * viewport.height))) : displayRatio;
+        const ratio = Math.min(displayRatio, 8192 / Math.max(viewport.width, viewport.height),
+          Math.sqrt(16_000_000 / (viewport.width * viewport.height)));
         const canvas = document.createElement('canvas');
         canvas.width = Math.ceil(viewport.width * ratio);
         canvas.height = Math.ceil(viewport.height * ratio);
@@ -157,6 +216,14 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         if (!stale && revision === requested) {
           const buttons = previewLinkButtons(annotations, viewport, (...args) => follow.current(...args));
           sheet.current.replaceChildren(canvas, ...buttons);
+          const anchor = zoomAnchor.current;
+          if (anchor) {
+            const rect = canvas.getBoundingClientRect();
+            const cssScale = rect.width / viewport.width;
+            stage.current.scrollLeft += (rect.left + anchor.x * rect.width - anchor.left) / cssScale;
+            stage.current.scrollTop += (rect.top + anchor.y * rect.height - anchor.top) / cssScale;
+            zoomAnchor.current = null;
+          }
         }
       } catch (error) {
         if (!stale && revision === requested && error.name !== 'RenderingCancelledException') setStatus(error.message);
@@ -169,7 +236,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       observer.disconnect();
       running?.cancel();
     };
-  }, [pdf, page, tab, isDocument]);
+  }, [pdf, page, tab, isDocument, compact, zoom]);
 
   function chooseTab(next) {
     setTab(next);
@@ -201,15 +268,15 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
   ];
 
-  return <aside className="print-preview" aria-label={tab === 'preview' ? 'Print preview' : tab === 'backlinks' ? 'Card backlinks' : 'Card info'}>
+  return <aside className={`print-preview${compact ? ' compact-inspector' : ''}`} aria-label={tab === 'preview' ? 'Print preview' : tab === 'backlinks' ? 'Card backlinks' : 'Card info'}>
     <div className="preview-header inspector-tabs">
       <button aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>Preview</button>
-      <button aria-pressed={tab === 'backlinks'} onClick={() => chooseTab('backlinks')}>Backlinks{links ? ` (${links.incoming.length})` : ''}</button>
+      <button aria-pressed={tab === 'backlinks'} onClick={() => chooseTab('backlinks')}>Backlinks{compact || links ? ` (${links?.incoming.length ?? 0})` : ''}</button>
       <button aria-pressed={tab === 'info'} onClick={() => chooseTab('info')}>Info</button>
     </div>
     {tab === 'preview' ? <>
     <div className="preview-controls">
-      <OutputStyle document={isDocument} change={changeDocument} disabled={!card || documentOnly || busy} />
+      {!compact && <OutputStyle document={isDocument} change={changeDocument} disabled={!card || documentOnly || busy} />}
       {!isDocument && <>
       <select aria-label="Card orientation" value={portrait ? 'portrait' : 'landscape'} disabled={!card || busy} onChange={event => setPortrait(event.target.value === 'portrait')}>
         <option value="landscape">Landscape · 5 × 3</option>
@@ -219,15 +286,21 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         {cardFontSizes.map(size => <option key={size} value={size}>{size} pt</option>)}
       </select>
       </>}
+      {compact && pdf && <span className="preview-page-count">{pdf.numPages} {isDocument ? pdf.numPages === 1 ? 'page' : 'pages' : pdf.numPages === 1 ? 'card' : 'cards'}</span>}
     </div>
-    <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />
-    <div className="preview-stage" ref={stage} data-document={isDocument || undefined}>
+    {!compact && <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />}
+    <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
       {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
     </div>
-    {pdf?.numPages > 1 && <div className="preview-controls">
-        <button aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>
+    {pdf && <div className="preview-controls" role="group" aria-label="Preview navigation and zoom">
+      <button type="button" aria-label="Zoom out preview" disabled={zoom <= 0.5} onClick={() => zoomTo(zoom / 1.2)}>−</button>
+      <button type="button" aria-label="Fit preview" title="Fit preview" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
+      <button type="button" aria-label="Zoom in preview" disabled={zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}>+</button>
+      {pdf.numPages > 1 && <>
+        <button aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}><Glyph name="back" size={12} /></button>
         <span>{page} / {pdf.numPages}</span>
-        <button aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>›</button>
+        <button aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><Glyph name="forward" size={12} /></button>
+      </>}
     </div>}
     <p id="preview-status" role="status">{card ? status : ''}</p>
     </> : tab === 'backlinks' ? <div className="card-backlinks">

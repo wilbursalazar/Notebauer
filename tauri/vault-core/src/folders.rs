@@ -47,6 +47,23 @@ impl Vault {
         Ok(if parent.is_empty() { name } else { format!("{parent}/{name}") })
     }
 
+    pub fn create_manuscript_folder(&self, parent: &str, name: &str) -> io::Result<String> {
+        if !crate::is_manuscript_folder(parent) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Choose a folder in Exposition."));
+        }
+        if parent.eq_ignore_ascii_case(drafts::DraftKind::Manuscript.folder()) {
+            let (workspaces, exposition) = parent.split_once('/').unwrap();
+            for (outer, inner, path) in [("", workspaces, workspaces), (workspaces, exposition, parent)] {
+                match self.folder_path(path) {
+                    Ok(_) => {},
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => { self.create_folder(outer, inner)?; },
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        self.create_folder(parent, name)
+    }
+
     /// A card, file or folder in the vault, for Show in Finder.
     pub fn item_path(&self, path: &str) -> io::Result<PathBuf> {
         self.regular_path(path, "Invalid vault path.").or_else(|_| self.folder_path(path))

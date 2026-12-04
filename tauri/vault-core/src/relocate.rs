@@ -2,7 +2,7 @@
 // rename / move / moveFolder (Sources/Core/CardMutations.swift), NotebauerVault.retitledFilename and
 // NoteEditing.setTitle.
 //
-// Contract with the app (see tauri/CARD-LIBRARY-HANDOFF.md):
+// Contract with the app:
 // - The app saves affected drafts first. `expected` holds the text it last saved or read for any
 //   file the operation may change; a file whose disk text differs is reported, nothing is written.
 // - Every file is also checked again just before it is written (stale-file guard).
@@ -10,7 +10,7 @@
 //   editors can follow renames and refresh their baselines.
 // - All or nothing: on a failure, finished steps are undone.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -36,6 +36,15 @@ static FILENAME_POLICY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^kas
 pub enum Relocation {
     /// Into another folder ("" is the vault's top).
     MoveCard { id: String, folder: String },
+    /// Move a group in one transaction, including when cards become manuscripts by moving in.
+    MoveCards { ids: Vec<String>, folder: String },
+    /// Move chapters into an Exposition folder and save their placement with the relocation.
+    MoveManuscripts {
+        ids: Vec<String>,
+        folder: String,
+        entries: Vec<String>,
+        expected_order: Option<String>,
+    },
     /// New title: heading and filename change together.
     RenameCard { id: String, title: String },
     /// Change card type and file it under the new type's folder.
@@ -43,6 +52,7 @@ pub enum Relocation {
         id: String,
         kind: drafts::DraftKind,
         parent: Option<String>,
+        timestamp: Option<String>,
         confirmed_destination: Option<String>,
     },
     /// Into another folder, with everything inside.
@@ -73,10 +83,17 @@ pub struct Relocated {
 struct Plan {
     moves: Vec<Moved>,
     folder: Option<Moved>,
+    manuscript_order: Option<ManuscriptPlacement>,
     /// (current id, new text, text read when planned)
     writes: Vec<(String, String, String)>,
     /// Cards that move but whose text does not change: (id, text read when planned).
     untouched: Vec<(String, String)>,
+}
+
+struct ManuscriptPlacement {
+    folder: String,
+    entries: Vec<String>,
+    expected_order: Option<String>,
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -100,7 +117,8 @@ fn file_name(id: &str) -> &str {
 }
 
 fn without_md(id: &str) -> &str {
-    if id.len() >= 3 && id[id.len() - 3..].eq_ignore_ascii_case(".md") { &id[..id.len() - 3] } else { id }
+    let suffix = id.len().saturating_sub(3);
+    if id.get(suffix..).is_some_and(|end| end.eq_ignore_ascii_case(".md")) { &id[..suffix] } else { id }
 }
 
 /// Swift's NoteEditing.setTitle: replace the first `# ` heading after the front matter, or add one.
@@ -224,47 +242,93 @@ fn move_item(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 impl Vault {
+    fn move_destination(&self, folder: &str) -> io::Result<PathBuf> {
+        match self.folder_path(folder) {
+            Ok(path) => Ok(path),
+            Err(error) if error.kind() == io::ErrorKind::NotFound &&
+                folder.eq_ignore_ascii_case(drafts::DraftKind::Manuscript.folder()) => Ok(self.0.join(folder)),
+            Err(_) => Err(invalid("Choose a folder in this vault.")),
+        }
+    }
+
+    fn plan_card_moves(&self, ids: &[String], folder: &str) -> io::Result<Vec<Moved>> {
+        let destination = self.move_destination(folder)?;
+        let mut sources = HashSet::new();
+        let mut names = HashSet::new();
+        let mut moves = Vec::new();
+        for id in ids.iter().filter(|id| sources.insert(*id)) {
+            let source = self.card_path(id)?;
+            let name = file_name(id);
+            let to = join(folder, name);
+            if to == *id { continue; }
+            let target = destination.join(name);
+            if !names.insert(crate::search::folded(name)) || (target.symlink_metadata().is_ok() && !same_file(&target, &source)) {
+                let label = if folder.is_empty() { "the vault" } else { folder };
+                return Err(invalid(&format!("{name} already exists in {label} or in the selection.")));
+            }
+            moves.push(Moved { from: id.clone(), to });
+        }
+        Ok(moves)
+    }
+
     fn plan(&self, request: &Relocation) -> io::Result<Plan> {
         let mut texts: HashMap<String, String> = HashMap::new();
         scan(&self.0, "", &mut |id, text, _| { texts.insert(id, text.to_owned()); }, &mut |_| {})?;
         let read = |id: &str| texts.get(id).cloned().map_or_else(|| self.read(id), Ok);
         let mut moves = Vec::new();
         let mut folder = None;
+        let mut manuscript_order = None;
         let mut renamed_text: Option<(String, String)> = None;
         match request {
-            Relocation::MoveCard { id, folder: into } => {
-                let source = self.card_path(id)?;
-                let destination_folder = self.folder_path(into).map_err(|_| invalid("Choose a folder in this vault."))?;
-                let to = join(into, file_name(id));
-                if to != *id {
-                    let target = destination_folder.join(file_name(id));
-                    if target.symlink_metadata().is_ok() && !same_file(&target, &source) {
-                        return Err(invalid(&format!("{} already exists in {}.", file_name(id), if into.is_empty() { "the vault" } else { into })));
-                    }
-                    moves.push(Moved { from: id.clone(), to });
+            Relocation::MoveCard { id, folder } => moves = self.plan_card_moves(std::slice::from_ref(id), folder)?,
+            Relocation::MoveCards { ids, folder } => moves = self.plan_card_moves(ids, folder)?,
+            Relocation::MoveManuscripts { ids, folder, entries, expected_order } => {
+                if !super::is_manuscript_folder(folder) || ids.iter().any(|id| !super::is_manuscript(id)) {
+                    return Err(invalid("Choose manuscripts and a destination in Exposition."));
                 }
+                if self.manuscript_order(folder)?.as_ref() != expected_order.as_ref() {
+                    return Err(crate::manuscript_order::stale_order());
+                }
+                moves = self.plan_card_moves(ids, folder)?;
+                if moves.is_empty() || moves.iter().any(|entry| !entries.iter().any(|name| name == file_name(&entry.to))) {
+                    return Err(invalid("Choose a position for each manuscript in the destination folder."));
+                }
+                manuscript_order = Some(ManuscriptPlacement {
+                    folder: folder.clone(),
+                    entries: entries.clone(),
+                    expected_order: expected_order.clone(),
+                });
             }
             Relocation::RenameCard { id, title } => {
                 let source = self.card_path(id)?;
-                let text = read(id)?;
-                let filename = retitled_filename(id, &text, title.trim()).ok_or_else(|| invalid("Enter a title."))?;
-                let new_text = explicit_filename(&set_title(title.trim(), &text))?;
-                let target = unique_name(source.parent().unwrap_or(&self.0), &filename, &source);
+                let target = if super::is_manuscript(id) {
+                    let name = drafts::clean_title(without_md(title.trim()));
+                    if name.is_empty() { return Err(invalid("Enter a manuscript filename.")); }
+                    let target = source.with_file_name(format!("{name}.md"));
+                    if target.symlink_metadata().is_ok() && !same_file(&target, &source) {
+                        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "A manuscript with that name already exists."));
+                    }
+                    target
+                } else {
+                    let text = read(id)?;
+                    let filename = retitled_filename(id, &text, title.trim()).ok_or_else(|| invalid("Enter a title."))?;
+                    renamed_text = Some((id.clone(), explicit_filename(&set_title(title.trim(), &text))?));
+                    unique_name(source.parent().unwrap_or(&self.0), &filename, &source)
+                };
                 let new_name = target.file_name().and_then(|name| name.to_str()).ok_or_else(|| invalid("Invalid title."))?;
                 let to = join(parent(id), new_name);
                 if to != *id {
                     moves.push(Moved { from: id.clone(), to });
                 }
-                renamed_text = Some((id.clone(), new_text));
             }
-            Relocation::ChangeCardType { id, kind, parent, confirmed_destination } => {
+            Relocation::ChangeCardType { id, kind, parent, timestamp, confirmed_destination } => {
                 let source = self.card_path(id)?;
                 let text = read(id)?;
                 let card = self.describe(id, &text);
                 if card.manuscript || *kind == drafts::DraftKind::Manuscript {
                     return Err(invalid("Choose a card type for a Markdown card."));
                 }
-                let mut new_text = self.change_card_type(*kind, &text, parent.as_deref())?;
+                let mut new_text = self.change_card_type_with_id(*kind, &text, parent.as_deref(), timestamp.as_deref())?;
                 let body = &text[drafts::HEADER.find(&text).map_or(0, |header| header.end())..];
                 let heading = body.lines().find_map(|line| {
                     line.trim_start_matches('\u{feff}').strip_prefix("# ").map(str::trim)
@@ -289,6 +353,7 @@ impl Vault {
                 }
                 let filename = if *kind == drafts::DraftKind::Zettel {
                     let number = save_as::card_id(&new_text)?.ok_or_else(|| invalid("The card needs an ID."))?;
+                    self.check_number(&number, Some(id))?;
                     let stem = drafts::clean_title(&number.replace(['/', ','], "-"));
                     format!("{stem}-{title}.md")
                 } else {
@@ -333,15 +398,25 @@ impl Vault {
         let paths: Vec<String> = texts.keys().map(|id| without_md(id).to_owned()).collect();
         let link_moves: Vec<(String, String)> = moves.iter().map(|m| (without_md(&m.from).to_owned(), without_md(&m.to).to_owned())).collect();
         let mapping = link_mapping(&paths, &link_moves);
+        let destinations: HashMap<&str, &str> = moves.iter().map(|entry| (entry.from.as_str(), entry.to.as_str())).collect();
         let mut writes = Vec::new();
         let mut ids: Vec<&String> = texts.keys().collect();
         ids.sort();
         for id in ids {
             let original = &texts[id];
-            let base = match &renamed_text {
+            let mut base = match &renamed_text {
                 Some((renamed, text)) if renamed == id => text.clone(),
                 _ => original.clone(),
             };
+            if let Some(destination) = destinations.get(id.as_str()) {
+                if super::folder_card_kind(destination).is_none() && !super::is_manuscript(destination) {
+                    let kind = self.describe(id, original).kind;
+                    if matches!(kind.as_str(), "research" | "bibliography") &&
+                        self.describe(destination, &base).kind != kind {
+                        drafts::preserve_card_type(&mut base, &kind)?;
+                    }
+                }
+            }
             let updated = rewrite_links(&base, &mapping).unwrap_or(base);
             if updated != *original {
                 writes.push((id.clone(), updated, original.clone()));
@@ -351,15 +426,19 @@ impl Vault {
         let untouched = moves.iter().filter(|m| !written.contains(m.from.as_str()))
             .map(|m| Ok((m.from.clone(), read(&m.from)?)))
             .collect::<io::Result<Vec<_>>>()?;
-        Ok(Plan { moves, folder, writes, untouched })
+        Ok(Plan { moves, folder, manuscript_order, writes, untouched })
     }
 
     fn plan_folder(&self, path: &str, to: &str, into: &str) -> io::Result<Moved> {
         if path.is_empty() {
             return Err(invalid("The vault itself cannot be moved."));
         }
+        let root = drafts::DraftKind::Manuscript.folder();
+        if root.eq_ignore_ascii_case(path) || root.to_ascii_lowercase().starts_with(&format!("{}/", path.to_ascii_lowercase())) {
+            return Err(invalid("The Exposition workspace folder stays in place."));
+        }
         let source = self.folder_path(path).map_err(|_| invalid("That folder is no longer in the vault."))?;
-        let destination_parent = self.folder_path(into).map_err(|_| invalid("Choose a folder in this vault."))?;
+        let destination_parent = self.move_destination(into)?;
         if into == path || into.starts_with(&format!("{path}/")) {
             return Err(invalid("A folder cannot move inside itself."));
         }
@@ -374,6 +453,13 @@ impl Vault {
     /// `expected`: the text the app holds for files it has open (id → text). With `dry_run`, only
     /// works out what would change (`affected`, `moved`) and writes nothing.
     pub fn relocate(&self, request: &Relocation, expected: &HashMap<String, String>, dry_run: bool, prepared_ids: Option<&[String]>) -> io::Result<Relocated> {
+        self.relocate_with(request, expected, dry_run, prepared_ids, |_, _| Ok(()))
+    }
+
+    /// Commits associated vault metadata while file and link edits can still be rolled back.
+    pub fn relocate_with(&self, request: &Relocation, expected: &HashMap<String, String>, dry_run: bool,
+        prepared_ids: Option<&[String]>, commit: impl FnOnce(&[Moved], Option<&Moved>) -> io::Result<()>,
+    ) -> io::Result<Relocated> {
         let plan = self.plan(request)?;
         for (id, _, original) in &plan.writes {
             if expected.get(id).is_some_and(|text| text != original) {
@@ -404,7 +490,7 @@ impl Vault {
                 return Err(stale(id));
             }
         }
-        self.apply(&plan)?;
+        self.apply(&plan, commit)?;
         let new_id = |id: &str| plan.moves.iter().find(|m| m.from == id).map_or_else(|| id.to_owned(), |m| m.to.clone());
         for Moved { from, .. } in &plan.moves {
             self.refresh_card(from)?;
@@ -443,11 +529,14 @@ impl Vault {
     }
 
     /// Writes, then moves; on any failure, undoes what was done (moves back, texts restored).
-    fn apply(&self, plan: &Plan) -> io::Result<()> {
+    fn apply(&self, plan: &Plan, commit: impl FnOnce(&[Moved], Option<&Moved>) -> io::Result<()>) -> io::Result<()> {
         self.check_root()?;
+        let order_changes = plan.folder.as_ref().into_iter().chain(&plan.moves)
+            .map(|entry| self.manuscript_order_rename(entry)).collect::<io::Result<Vec<_>>>()?;
         let mut written: Vec<(PathBuf, String, String)> = Vec::new();
         let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-        let mut made: Option<PathBuf> = None;
+        let mut made = Vec::new();
+        let mut placed_order = None;
         let result = (|| -> io::Result<()> {
             for (id, text, original) in &plan.writes {
                 let file = self.card_path(id)?;
@@ -459,23 +548,45 @@ impl Vault {
                 None => plan.moves.iter().map(|m| Ok((self.card_path(&m.from)?, self.0.join(&m.to)))).collect::<io::Result<_>>()?,
             };
             for (from, to) in steps {
-                if let Some(folder) = to.parent().filter(|folder| !folder.exists()) {
-                    fs::create_dir_all(folder)?;
-                    made = Some(folder.to_owned());
-                }
                 let relative = to.strip_prefix(&self.0).expect("vault-relative destination");
                 let path = relative.to_str().ok_or_else(|| invalid("Invalid destination."))?;
-                self.folder_path(parent(&path.replace(std::path::MAIN_SEPARATOR, "/")))?;
+                let path = path.replace(std::path::MAIN_SEPARATOR, "/");
+                let destination = parent(&path);
+                if let Err(error) = self.folder_path(destination) {
+                    if error.kind() != io::ErrorKind::NotFound { return Err(error); }
+                    let mut outer = "";
+                    for end in destination.match_indices('/').map(|(end, _)| end).chain(std::iter::once(destination.len())) {
+                        let prefix = &destination[..end];
+                        if let Err(error) = self.folder_path(prefix) {
+                            if error.kind() != io::ErrorKind::NotFound { return Err(error); }
+                            let dir = self.folder_path(outer)?.join(file_name(prefix));
+                            fs::create_dir(&dir)?;
+                            made.push(dir);
+                        }
+                        outer = prefix;
+                    }
+                }
                 move_item(&from, &to)?;
                 moved.push((from, to));
             }
-            Ok(())
+            for (file, original, text) in order_changes.into_iter().flatten() {
+                replace_text(&file, &original, &text, "The manuscript order")?;
+                written.push((file, original, text));
+            }
+            if let Some(order) = &plan.manuscript_order {
+                let text = self.save_manuscript_order(&order.folder, &order.entries, order.expected_order.as_deref())?;
+                placed_order = Some((order, text));
+            }
+            commit(&plan.moves, plan.folder.as_ref())
         })();
         if result.is_err() {
+            if let Some((order, text)) = placed_order {
+                let _ = self.restore_manuscript_order(&order.folder, order.expected_order.as_deref(), &text);
+            }
             for (from, to) in moved.iter().rev() {
                 let _ = fs::rename(to, from);
             }
-            if let Some(folder) = made {
+            for folder in made.into_iter().rev() {
                 let _ = fs::remove_dir(folder);
             }
             for (file, original, text) in written.iter().rev() {
@@ -511,6 +622,197 @@ mod tests {
     fn none() -> HashMap<String, String> { HashMap::new() }
 
     #[test]
+    fn organizes_manuscripts_inside_exposition_without_retitling_the_text() {
+        let first = "Workspaces/Exposition/Original.md";
+        let text = "# A chapter heading\n\nWriting.\n";
+        let fixture = vault("manuscript-organization", &[(first, text), ("Quick/Card.md", "[[Workspaces/Exposition/Original]]")]);
+        let vault = &fixture.1;
+        let folder = vault.create_manuscript_folder("Workspaces/Exposition", "Book").unwrap();
+        let draft = vault.create_card_in(drafts::DraftKind::Manuscript, "# Another chapter\n", Some(&folder)).unwrap().0;
+        assert_eq!(draft.id, "Workspaces/Exposition/Book/Another chapter.md");
+        assert!(vault.create_card_in(drafts::DraftKind::Quick, "# Note", Some(&folder)).is_err());
+        let root = "Workspaces/Exposition";
+        let order = vault.save_manuscript_order(root, &["Original.md".into(), "Book".into()], None).unwrap();
+        assert_eq!(order, "Original.md\nBook\n");
+        assert!(vault.save_manuscript_order(root, &["Book".into(), "Original.md".into()], None).is_err());
+        let renamed = Relocation::RenameCard { id: first.into(), title: "Working draft 📘".into() };
+        let renamed = vault.relocate(&renamed, &none(), false, None).unwrap().moved.remove(0).to;
+        assert_eq!(vault.manuscript_order(root).unwrap().as_deref(), Some("Working draft 📘.md\nBook\n"));
+        assert_eq!(vault.read(&renamed).unwrap(), text);
+        let moved = Relocation::MoveCard { id: renamed, folder };
+        let moved = vault.relocate(&moved, &none(), false, None).unwrap().moved.remove(0).to;
+        assert_eq!(vault.read(&moved).unwrap(), text);
+        assert_eq!(vault.read("Quick/Card.md").unwrap(), "[[Workspaces/Exposition/Book/Working draft 📘]]");
+    }
+
+    #[test]
+    fn manuscript_relocation_rolls_back_when_associated_metadata_cannot_commit() {
+        let original = "Workspaces/Exposition/Original.md";
+        let link = "[[Workspaces/Exposition/Original]]";
+        let fixture = vault("manuscript-metadata-rollback", &[(original, "# Chapter"), ("Quick/Link.md", link)]);
+        let order = "Original.md\n";
+        fs::write(fixture.0.join("Workspaces/Exposition/.kaster-order"), order).unwrap();
+        let rename = Relocation::RenameCard { id: original.into(), title: "Renamed".into() };
+        let result = fixture.1.relocate_with(&rename, &none(), false, None, |moves, _| {
+            assert_eq!(moves[0].to, "Workspaces/Exposition/Renamed.md");
+            Err(io::Error::other("Boards changed on disk."))
+        });
+        assert!(result.is_err());
+        assert_eq!(fixture.1.manuscript_order("Workspaces/Exposition").unwrap().as_deref(), Some(order));
+        assert_eq!(fixture.1.read(original).unwrap(), "# Chapter");
+        assert_eq!(fixture.1.read("Quick/Link.md").unwrap(), link);
+        assert!(fixture.1.read("Workspaces/Exposition/Renamed.md").is_err());
+    }
+
+    #[test]
+    fn moves_a_chapter_between_folders_at_the_requested_position() {
+        let source = "Workspaces/Exposition/Source/New.md";
+        let folder = "Workspaces/Exposition/Book";
+        let destination = "Workspaces/Exposition/Book/New.md";
+        let link = "[[Workspaces/Exposition/Source/New#Chapter]]";
+        let text = "# Chapter\n\nA citation.[^1]\n\n[^1]: Source.\n";
+        let fixture = vault("place-chapter", &[
+            (source, text),
+            ("Workspaces/Exposition/Book/Opening.md", "# Opening"),
+            ("Workspaces/Exposition/Book/Final.md", "# Final"),
+            ("Quick/Link.md", link),
+        ]);
+        let vault = &fixture.1;
+        let request = Relocation::MoveManuscripts {
+            ids: vec![source.into()],
+            folder: folder.into(),
+            entries: ["Opening.md", "New.md", "Final.md"].map(str::to_owned).to_vec(),
+            expected_order: None,
+        };
+        let dry_run = vault.relocate(&request, &none(), true, None).unwrap();
+        assert_eq!(vault.manuscript_order(folder).unwrap(), None);
+        let result = vault.relocate(&request, &none(), false, Some(&dry_run.affected)).unwrap();
+        assert_eq!(result.moved[0].to, destination);
+        assert_eq!(vault.manuscript_order(folder).unwrap().as_deref(), Some("Opening.md\nNew.md\nFinal.md\n"));
+        assert_eq!(vault.read(destination).unwrap(), text);
+        assert_eq!(vault.read("Quick/Link.md").unwrap(), "[[Workspaces/Exposition/Book/New#Chapter]]");
+        assert!(vault.read(source).is_err());
+
+        let empty = vault.create_manuscript_folder("Workspaces/Exposition", "Empty").unwrap();
+        let placement = Relocation::MoveManuscripts {
+            ids: vec![destination.into()],
+            folder: empty.clone(),
+            entries: vec!["New.md".into()],
+            expected_order: None,
+        };
+        let result = vault.relocate(&placement, &none(), false, None).unwrap();
+        assert_eq!(vault.read(&result.moved[0].to).unwrap(), text);
+        assert_eq!(vault.manuscript_order(&empty).unwrap().as_deref(), Some("New.md\n"));
+    }
+
+    #[test]
+    fn chapter_placement_preserves_the_destination_order_on_conflict_or_rollback() {
+        let source = "Workspaces/Exposition/Source/Chapter.md";
+        let folder = "Workspaces/Exposition/Book";
+        let destination = "Workspaces/Exposition/Book/Chapter.md";
+        let order_path = "Workspaces/Exposition/Book/.kaster-order";
+        let fixture = vault("place-chapter-conflict", &[
+            (source, "# Chapter"),
+            ("Workspaces/Exposition/Book/Final.md", "# Final"),
+            ("Quick/Link.md", "[[Workspaces/Exposition/Source/Chapter]]"),
+        ]);
+        let vault = &fixture.1;
+        let request = |expected_order| Relocation::MoveManuscripts {
+            ids: vec![source.into()],
+            folder: folder.into(),
+            entries: vec!["Chapter.md".into(), "Final.md".into()],
+            expected_order,
+        };
+        let fail_after_order = |_: &[Moved], _: Option<&Moved>| {
+            assert_eq!(vault.manuscript_order(folder).unwrap().as_deref(), Some("Chapter.md\nFinal.md\n"));
+            Err(io::Error::other("Boards changed on disk."))
+        };
+        assert!(vault.relocate_with(&request(None), &none(), false, None, fail_after_order).is_err());
+        assert_eq!(vault.manuscript_order(folder).unwrap(), None);
+        fs::write(fixture.0.join(order_path), "Final.md\n").unwrap();
+        let stale = vault.relocate(&request(None), &none(), false, None).err().unwrap();
+        assert!(stale.to_string().contains("manuscript order changed"));
+        let existing_order = request(Some("Final.md\n".into()));
+        assert!(vault.relocate_with(&existing_order, &none(), false, None, fail_after_order).is_err());
+        assert_eq!(vault.manuscript_order(folder).unwrap().as_deref(), Some("Final.md\n"));
+        assert_eq!(vault.read(source).unwrap(), "# Chapter");
+        assert_eq!(vault.read("Quick/Link.md").unwrap(), "[[Workspaces/Exposition/Source/Chapter]]");
+        assert!(vault.read(destination).is_err());
+
+        fs::write(fixture.0.join(destination), "# Existing chapter").unwrap();
+        assert!(vault.relocate(&existing_order, &none(), false, None).is_err());
+        assert_eq!(vault.read(destination).unwrap(), "# Existing chapter");
+        assert_eq!(vault.read(source).unwrap(), "# Chapter");
+        assert_eq!(vault.manuscript_order(folder).unwrap().as_deref(), Some("Final.md\n"));
+    }
+
+    #[test]
+    fn manuscript_conversion_rejects_a_stale_saved_editor_baseline() {
+        let source = "Research/Draft.md";
+        let folder = "Workspaces/Exposition";
+        let destination = "Workspaces/Exposition/Draft.md";
+        let link = "Quick/Link.md";
+        let original = "# Draft\n";
+        let edited = "# Draft\n\nA new citation.[^1]\n\n[^1]: Source.\n";
+        let external = "# Draft\n\nAn external revision.\n";
+        let fixture = vault("convert-editor-conflict", &[(source, original), (link, "[[Research/Draft]]")]);
+        let vault = &fixture.1;
+        let request = Relocation::MoveCards { ids: vec![source.into()], folder: folder.into() };
+        let plan = vault.relocate(&request, &none(), true, None).unwrap();
+        let baseline = vault.save(source, original, edited).unwrap();
+        fs::write(fixture.0.join(source), external).unwrap();
+
+        assert!(vault.save(source, &baseline, edited).unwrap_err().to_string().contains("changed on disk"));
+        let expected = HashMap::from([(source.into(), baseline.clone())]);
+        let error = vault.relocate(&request, &expected, false, Some(&plan.affected)).err().unwrap();
+        assert!(error.to_string().contains("Research/Draft.md changed on disk"));
+        assert_eq!(vault.read(source).unwrap(), external);
+        assert_eq!(vault.read(link).unwrap(), "[[Research/Draft]]");
+        assert!(!fixture.0.join(folder).exists());
+
+        fs::write(fixture.0.join(source), baseline).unwrap();
+        vault.relocate(&request, &expected, false, Some(&plan.affected)).unwrap();
+        assert_eq!(vault.read(destination).unwrap(), edited);
+        assert_eq!(vault.read(link).unwrap(), "[[Workspaces/Exposition/Draft]]");
+    }
+
+    #[test]
+    fn converts_a_selection_as_one_change_and_can_move_it_back_to_cards() {
+        let chapter = "---\r\nuid: chapter-1\r\ncolor: blue\r\n---\r\n# Opening chapter\r\n\r\nA paragraph.[^1]\r\n\r\n[^1]: A citation.\r\n";
+        let note = "# Another chapter\n";
+        let link = "[[Research/Draft#Opening chapter|Read the opening]]";
+        let (first, second, reference) = ("Research/Draft.md", "Quick/Notes.md", "Quick/Reference.md");
+        let f = vault("batch-manuscript-conversion", &[(first, chapter), (second, note), (reference, link), ("Quick/Draft.md", "Untouched")]);
+        let shelf = "Workspaces/Exposition";
+        let convert = |ids: &[&str]| Relocation::MoveCards { ids: ids.iter().map(|id| (*id).to_owned()).collect(), folder: shelf.into() };
+        assert!(f.1.relocate(&convert(&[first, "Quick/Draft.md"]), &none(), false, None).is_err());
+        assert!(!f.0.join("Workspaces").exists());
+
+        let request = convert(&[first, second]);
+        let plan = f.1.relocate(&request, &none(), true, None).unwrap();
+        assert_eq!(plan.affected, [second, reference, first]);
+        let result = f.1.relocate_with(&request, &none(), false, Some(&plan.affected), |_, _| Err(io::Error::other("Boards changed.")));
+        assert!(result.is_err());
+        assert!(!f.0.join("Workspaces").exists());
+        assert_eq!(f.1.read(reference).unwrap(), link);
+        assert_eq!(f.1.read(first).unwrap(), chapter);
+        assert_eq!(f.1.read(second).unwrap(), note);
+
+        let converted = f.1.relocate(&request, &none(), false, Some(&plan.affected)).unwrap();
+        let manuscript = "Workspaces/Exposition/Draft.md";
+        assert_eq!(converted.moved[0].to, manuscript);
+        assert!(converted.cards.iter().find(|card| card.id == manuscript).unwrap().manuscript);
+        assert_eq!(f.1.read(manuscript).unwrap(), chapter);
+        assert_eq!(f.1.read("Workspaces/Exposition/Notes.md").unwrap(), note);
+        assert_eq!(f.1.read(reference).unwrap(), "[[Workspaces/Exposition/Draft#Opening chapter|Read the opening]]");
+
+        let restored = f.1.relocate(&Relocation::MoveCard { id: manuscript.into(), folder: "Research".into() }, &none(), false, None).unwrap();
+        assert!(!restored.cards.iter().find(|card| card.id == first).unwrap().manuscript);
+        assert_eq!(f.1.read(first).unwrap(), chapter);
+        assert_eq!(f.1.read(reference).unwrap(), link);
+    }
+
+    #[test]
     fn promotion_plans_and_moves_a_branch_with_its_links() {
         let original = "---\r\nuid: stable01\r\ncolor: red\r\n---\r\n# Naïve 🖋\r\n\r\nBody.\r\n";
         let f = vault("promote", &[
@@ -521,7 +823,7 @@ mod tests {
         ]);
         let mut request = Relocation::ChangeCardType {
             id: "Quick/Notes.md".into(), kind: drafts::DraftKind::Zettel, parent: Some("21".into()),
-            confirmed_destination: None,
+            timestamp: None, confirmed_destination: None,
         };
         let preview = f.1.relocate(&request, &none(), true, None).unwrap();
         let to = "Zettel/21-2-Naïve 🖋.md";
@@ -546,7 +848,7 @@ mod tests {
         let f = vault("change-type", &[("Quick/Notes.md", original)]);
         let request = Relocation::ChangeCardType {
             id: "Quick/Notes.md".into(), kind: drafts::DraftKind::Research, parent: None,
-            confirmed_destination: Some("Research/Notes.md".into()),
+            timestamp: None, confirmed_destination: Some("Research/Notes.md".into()),
         };
         fs::create_dir(f.0.join("Research")).unwrap();
         fs::write(f.0.join("Research/Notes.md"), "# Someone else's card").unwrap();
@@ -604,6 +906,21 @@ mod tests {
         assert!(result.cards.iter().any(|card| card.id == "Topics/Solo.md"));
         let clash = f.1.relocate(&Relocation::MoveCard { id: "Topics/Solo.md".into(), folder: "Missing".into() }, &none(), false, None);
         assert!(clash.is_err());
+    }
+
+    #[test]
+    fn collecting_research_in_an_untyped_folder_preserves_type_and_tags() {
+        let f = vault("research-collection", &[
+            ("Research/Source.md", "---\ncolor: blue\n---\n# Source\n\n#history"),
+            ("Exposition/Other.md", "# Other"),
+        ]);
+        let result = f.1.relocate(&Relocation::MoveCard {
+            id: "Research/Source.md".into(), folder: "Exposition".into(),
+        }, &none(), false, None).unwrap();
+        let card = result.cards.iter().find(|item| item.id == "Exposition/Source.md").unwrap();
+        assert_eq!(card.kind, "research");
+        assert_eq!(card.tags, ["history"]);
+        assert_eq!(card.color.as_deref(), Some("blue"));
     }
 
     #[test]
@@ -679,7 +996,7 @@ mod tests {
         let plan = f.1.plan(&Relocation::MoveCard { id: "Quick/Old.md".into(), folder: "Empty".into() }).unwrap();
         // Something takes the destination after planning.
         fs::write(f.0.join("Empty/Old.md"), "# Squatter").unwrap();
-        assert!(f.1.apply(&plan).is_err());
+        assert!(f.1.apply(&plan, |_, _| Ok(())).is_err());
         assert_eq!(fs::read_to_string(f.0.join("Ref.md")).unwrap(), "[[Quick/Old]]");
         assert_eq!(fs::read_to_string(f.0.join("Quick/Old.md")).unwrap(), "# Old");
     }

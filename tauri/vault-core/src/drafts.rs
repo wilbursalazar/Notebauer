@@ -22,6 +22,8 @@ static CARD_ID: LazyLock<Regex> = LazyLock::new(|| {
 });
 static CARD_ID_FIELD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^card_id:[^\r\n]*").unwrap());
+static CARD_TYPE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^card_type:[^\r\n]*").unwrap());
 pub(super) static LUHMANN_ROOT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^([0-9]{1,6})(?:[/,][0-9]+)?(?:[a-z]+[0-9]*)*(?:[/,][0-9a-z]+)*$").unwrap()
 });
@@ -29,6 +31,8 @@ pub(super) static FILE_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^([0-9]+(?:[a-z]+[0-9]*)*)(?:[ _-]|$)").unwrap());
 static DATE_FILE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9]{2}-[0-9]{2}-[0-9]{2}(?:[ _-]|$)").unwrap());
+static DATE_BASE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{4})?)(?:-[0-9]{2,})?(?:[a-zA-Z]+[0-9]*)*$").unwrap());
 static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#{1,6}(?:\s+|$)").unwrap());
 static ORIENTATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?mi)^orientation:[^\r\n]*").unwrap());
@@ -37,12 +41,87 @@ static COLOR: LazyLock<Regex> =
 static UID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^uid:[^\r\n]*").unwrap());
 
+#[derive(Clone, Copy)]
+pub enum CardTemplate {
+    Idea,
+    Reading,
+    Index,
+}
+
+impl TryFrom<&str> for CardTemplate {
+    type Error = io::Error;
+
+    fn try_from(value: &str) -> io::Result<Self> {
+        match value {
+            "idea" => Ok(Self::Idea),
+            "reading" => Ok(Self::Reading),
+            "index" => Ok(Self::Index),
+            _ => Err(io::Error::other("Choose a card template.")),
+        }
+    }
+}
+
+impl CardTemplate {
+    fn kind(self) -> DraftKind {
+        match self {
+            Self::Idea => DraftKind::Zettel,
+            Self::Reading => DraftKind::Research,
+            Self::Index => DraftKind::Quick,
+        }
+    }
+
+    pub fn markdown(self) -> &'static str {
+        match self {
+            Self::Idea => "# Idea\n\n\n\n## Related cards\n\n",
+            Self::Reading => "# Reading note\n\n## Quotation or summary\n\n\n\n## My response\n\n\n\nSource: \n\n## Related cards\n\n",
+            Self::Index => "# Index\n\n\n\n## Related cards\n\n- ",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DraftKind {
     Research,
     Zettel,
     Quick,
     Manuscript,
+}
+
+#[derive(Default)]
+pub struct ZettelDraft<'a> {
+    pub parent: Option<&'a str>,
+    pub continuation: bool,
+    pub proposed: Option<&'a str>,
+}
+
+pub fn card_number_edit(text: &str, number: &str) -> io::Result<Option<MetadataEdit>> {
+    let number = number.trim();
+    validate_number(number)?;
+    if number_in(text) == Some(number) {
+        return Ok(None);
+    }
+    frontmatter_change(text, &CARD_ID_FIELD, Some(format!("card_id: \"{number}\"")))
+        .map(|edit| edit.map(|(range, insert)| text_edit(text, range, insert)))
+}
+
+pub(super) fn preserve_card_type(text: &mut String, kind: &str) -> io::Result<()> {
+    set_field(text, &CARD_TYPE, format!("card_type: {kind}"))
+}
+
+fn validate_number(number: &str) -> io::Result<()> {
+    if valid_number(number) {
+        Ok(())
+    } else {
+        Err(io::Error::other("Enter a Zettel ID such as 21/3a, 02-12-26 or 02-12-26-0945."))
+    }
+}
+
+pub(super) fn valid_number(number: &str) -> bool {
+    number.len() <= 100 && (LUHMANN_ROOT.is_match(number) || DATE_BASE.is_match(number))
+}
+
+fn date_base(number: &str) -> Option<&str> {
+    DATE_BASE.captures(number)?.get(1).map(|part| part.as_str())
 }
 
 impl TryFrom<&str> for DraftKind {
@@ -68,7 +147,7 @@ impl DraftKind {
         }
     }
 
-    fn template(self) -> &'static str {
+    pub fn template(self) -> &'static str {
         match self {
             Self::Research => "# \n\n## Quotation\n\n> \n\n## Response\n\n",
             Self::Zettel => "# \n\n\n\n## Related cards\n\n",
@@ -154,16 +233,17 @@ fn set_field(text: &mut String, field: &Regex, line: String) -> io::Result<()> {
 }
 
 pub fn theme_edit(text: &str, theme: &str) -> io::Result<Option<MetadataEdit>> {
+    let theme = theme.trim();
     let name = theme.strip_prefix('#').unwrap_or(theme);
     let token = format!("#{name}");
     if super::search::tags(&token).next() != Some(name) {
         return Err(io::Error::other("Enter one tag starting with a letter."));
     }
     let start = HEADER.find(text).map_or(0, |header| header.end());
-    if let Some((offset, first)) = super::search::positioned_tags(&text[start..]).next() {
-        if super::search::folded(first) == super::search::folded(name) {
-            return Ok(None);
-        }
+    if super::search::tags(text).any(|tag| super::search::folded(tag) == super::search::folded(name)) {
+        return Ok(None);
+    }
+    if let Some((offset, _)) = super::search::positioned_tags(&text[start..]).next() {
         let index = start + offset;
         return Ok(Some(text_edit(text, index..index, token + " ")));
     }
@@ -172,6 +252,26 @@ pub fn theme_edit(text: &str, theme: &str) -> io::Result<Option<MetadataEdit>> {
     let separator = if trimmed.is_empty() { String::new() } else { newline.repeat(2) };
     let ending = if text.ends_with('\n') { newline } else { "" };
     Ok(Some(text_edit(text, trimmed.len()..text.len(), format!("{separator}{token}{ending}"))))
+}
+
+pub fn remove_tag_edit(text: &str, name: &str) -> Option<MetadataEdit> {
+    let name = super::search::folded(name.trim().trim_start_matches('#'));
+    let body = HEADER.find(text).map_or(0, |header| header.end());
+    let removals: Vec<_> = super::search::positioned_tags(&text[body..])
+        .filter(|(_, tag)| super::search::folded(tag) == name)
+        .map(|(offset, tag)| {
+            let start = body + offset;
+            let end = start + tag.len() + 1;
+            let end = end + usize::from(text.as_bytes().get(end) == Some(&b' '));
+            start..end
+        }).collect();
+    let start = removals.first()?.start;
+    let end = removals.last()?.end;
+    let mut updated = text[start..end].to_owned();
+    for range in removals.into_iter().rev() {
+        updated.replace_range(range.start - start..range.end - start, "");
+    }
+    Some(text_edit(text, start..end, updated))
 }
 
 fn text_edit(text: &str, range: std::ops::Range<usize>, insert: String) -> MetadataEdit {
@@ -205,6 +305,11 @@ pub(super) fn authored_title(text: &str, manuscript: bool) -> Option<&str> {
         if line.is_empty() || (line.starts_with("<!--") && line.ends_with("-->")) {
             return None;
         }
+        if !manuscript && (line.starts_with("Related: ") && line.ends_with(" this card.")
+            || line.split_whitespace().all(|word| word.starts_with('#') && super::search::tags(word).any(|tag| tag.len() + 1 == word.len())))
+        {
+            return None;
+        }
         if !manuscript
             && matches!(
                 line,
@@ -220,7 +325,7 @@ pub(super) fn authored_title(text: &str, manuscript: bool) -> Option<&str> {
     })
 }
 
-fn greatest_root(folder: &Path, greatest: &mut u32) -> io::Result<()> {
+fn greatest_root(folder: &Path, prefix: &str, greatest: &mut u32) -> io::Result<()> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -228,8 +333,12 @@ fn greatest_root(folder: &Path, greatest: &mut u32) -> io::Result<()> {
             continue;
         };
         let kind = entry.file_type()?;
+        let id = format!("{prefix}{name}");
+        if super::is_manuscript(&id) || id.eq_ignore_ascii_case("Workspaces/Exposition") {
+            continue;
+        }
         if kind.is_dir() {
-            greatest_root(&entry.path(), greatest)?;
+            greatest_root(&entry.path(), &format!("{id}/"), greatest)?;
         } else if kind.is_file() && name.to_ascii_lowercase().ends_with(".md") {
             let text = fs::read_to_string(entry.path()).map_err(|error| {
                 io::Error::other(format!(
@@ -300,40 +409,59 @@ pub fn clean_title(title: &str) -> String {
     }
 }
 
-fn next_reader_branch(root: &Path, parent: &str) -> io::Result<String> {
+fn used_numbers(root: &Path, except: Option<&str>) -> io::Result<HashSet<String>> {
+    let mut used = HashSet::new();
+    super::scan(root, "", &mut |path, text, _| {
+        if except == Some(path.as_str()) || super::is_manuscript(&path) {
+            return;
+        }
+        let stem = path.rsplit('/').next().unwrap_or(&path);
+        let stem = stem.rsplit_once('.').map_or(stem, |(stem, _)| stem);
+        if let Some(id) = number_in(text).or_else(|| super::save_as::legacy_filename_id(stem)) {
+            used.insert(id.to_ascii_lowercase());
+        }
+    }, &mut |_| {})?;
+    Ok(used)
+}
+
+fn next_related_number(root: &Path, parent: &str, continuation: bool) -> io::Result<String> {
     let parent = parent.trim();
+    if parent.len() > 100 || !parent.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/,-".contains(&byte)) {
+        return Err(io::Error::other("Enter a parent card ID such as 21/3."));
+    }
     let last = parent
         .as_bytes()
         .last()
         .copied()
         .ok_or_else(|| io::Error::other("Enter a parent card ID."))?;
-    if parent.len() > 100
-        || !parent
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"/,-".contains(&byte))
-    {
-        return Err(io::Error::other("Enter a parent card ID such as 21/3."));
+    let used = used_numbers(root, None)?;
+    if continuation {
+        if date_base(parent) == Some(parent) {
+            return Ok(next_timestamp(parent, &used));
+        }
+        let numeric = last.is_ascii_digit();
+        let split = parent.trim_end_matches(|ch: char|
+            if numeric { ch.is_ascii_digit() } else { ch.is_ascii_alphabetic() }).len();
+        let (prefix, suffix) = parent.split_at(split);
+        let upper = !numeric && suffix.bytes().all(|byte| byte.is_ascii_uppercase());
+        let (start, end, extra) = if numeric { (b'0', b'9', b'1') } else { (b'a', b'z', b'a') };
+        let mut next = suffix.to_ascii_lowercase().into_bytes();
+        loop {
+            if let Some(index) = next.iter().rposition(|value| *value < end) {
+                next[index] += 1;
+                next[index + 1..].fill(start);
+            } else {
+                next.fill(start);
+                next.insert(0, extra);
+            }
+            let suffix = std::str::from_utf8(&next).expect("ASCII card number");
+            let candidate = format!("{prefix}{}", if upper { suffix.to_ascii_uppercase() } else { suffix.to_owned() });
+            validate_number(&candidate)?;
+            if !used.contains(&candidate.to_ascii_lowercase()) {
+                return Ok(candidate);
+            }
+        }
     }
-    let mut used = HashSet::new();
-    super::scan(
-        root,
-        "",
-        &mut |path, text, _| {
-            if let Ok(Some(id)) = super::save_as::card_id(text) {
-                used.insert(id.to_ascii_lowercase());
-            }
-            if let Some(stem) = path
-                .rsplit('/')
-                .next()
-                .and_then(|name| name.rsplit_once('.').map(|(stem, _)| stem))
-            {
-                if let Some(id) = super::save_as::legacy_filename_id(stem) {
-                    used.insert(id.to_ascii_lowercase());
-                }
-            }
-        },
-        &mut |_| {},
-    )?;
     if parent.len() <= 6 && parent.bytes().all(|byte| byte.is_ascii_digit()) {
         let prefix = format!("{parent}/");
         let greatest = used
@@ -374,7 +502,22 @@ fn next_reader_branch(root: &Path, parent: &str) -> io::Result<String> {
     unreachable!()
 }
 
+fn next_timestamp(base: &str, used: &HashSet<String>) -> String {
+    if !used.contains(base) {
+        return base.to_owned();
+    }
+    (2..).map(|count| format!("{base}-{count:02}")).find(|id| !used.contains(id))
+        .expect("there are finitely many stored card IDs")
+}
+
 impl Vault {
+    pub fn check_number(&self, number: &str, except: Option<&str>) -> io::Result<()> {
+        validate_number(number)?;
+        if used_numbers(&self.0, except)?.contains(&number.to_ascii_lowercase()) {
+            return Err(io::Error::other(format!("Zettel ID {number} is already in use.")));
+        }
+        Ok(())
+    }
     pub fn suggested_card_name(&self, text: &str) -> String {
         let stem = authored_title(text, false)
             .map(clean_title)
@@ -385,7 +528,7 @@ impl Vault {
     fn next_zettel(&self) -> io::Result<u32> {
         self.check_root()?;
         let mut greatest = 0;
-        greatest_root(&self.0, &mut greatest)?;
+        greatest_root(&self.0, "", &mut greatest)?;
         if greatest >= 999_999 {
             return Err(io::Error::other(
                 "No more top-level card numbers are available.",
@@ -394,11 +537,28 @@ impl Vault {
         Ok(greatest + 1)
     }
 
+    pub fn auto_number_edit(&self, text: &str, timestamp: Option<&str>) -> io::Result<Option<MetadataEdit>> {
+        if number_in(text).is_some() {
+            return Ok(None);
+        }
+        card_number_edit(text, &self.propose_number(None, false, timestamp)?)
+    }
+
     pub fn change_card_type(
         &self,
         kind: DraftKind,
         original: &str,
         parent: Option<&str>,
+    ) -> io::Result<String> {
+        self.change_card_type_with_id(kind, original, parent, None)
+    }
+
+    pub fn change_card_type_with_id(
+        &self,
+        kind: DraftKind,
+        original: &str,
+        parent: Option<&str>,
+        timestamp: Option<&str>,
     ) -> io::Result<String> {
         if kind == DraftKind::Manuscript || (parent.is_some() && kind != DraftKind::Zettel) {
             return Err(io::Error::other("Choose a valid card type."));
@@ -409,8 +569,9 @@ impl Vault {
         if self.describe("", original).uid.is_none() {
             set_field(&mut text, &UID, format!("uid: {}", new_uid()?))?;
         }
-        if kind == DraftKind::Zettel && super::save_as::card_id(&text)?.is_none() {
-            let number = self.assign_card_number(parent)?;
+        if kind == DraftKind::Zettel && (parent.is_some()
+            || !super::save_as::card_id(&text)?.is_some_and(|number| valid_number(&number))) {
+            let number = self.propose_number(parent, false, timestamp)?;
             set_field(&mut text, &CARD_ID_FIELD, format!("card_id: \"{number}\""))?;
         }
         let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -434,21 +595,42 @@ impl Vault {
         Ok(text)
     }
 
-    fn assign_card_number(&self, parent: Option<&str>) -> io::Result<String> {
+    fn assign_card_number(&self, parent: Option<&str>, continuation: bool) -> io::Result<String> {
         match parent {
-            Some(parent) if LUHMANN_ROOT.is_match(parent) => next_reader_branch(&self.0, parent),
-            Some(_) => Err(io::Error::other("Choose a Zettel with a valid parent ID.")),
+            Some(parent) => {
+                validate_number(parent)?;
+                next_related_number(&self.0, parent, continuation)
+            }
             None => Ok(self.next_zettel()?.to_string()),
         }
     }
 
+    fn propose_number(&self, parent: Option<&str>, continuation: bool, timestamp: Option<&str>) -> io::Result<String> {
+        if parent.is_some() || timestamp.is_none() {
+            return self.assign_card_number(parent, continuation);
+        }
+        let timestamp = timestamp.unwrap();
+        if date_base(timestamp) != Some(timestamp) {
+            return Err(io::Error::other("Choose a timestamp such as 02-12-26 or 02-12-26-0945."));
+        }
+        Ok(next_timestamp(timestamp, &used_numbers(&self.0, None)?))
+    }
+
     pub fn begin_draft(&self, kind: DraftKind, portrait: bool) -> io::Result<String> {
+        self.begin_related_draft(kind, portrait, None, false)
+    }
+
+    pub fn begin_related_draft(&self, kind: DraftKind, portrait: bool, parent: Option<&str>, continuation: bool) -> io::Result<String> {
+        self.begin_draft_with_id(kind, portrait, parent, continuation, None)
+    }
+
+    pub fn begin_draft_with_id(&self, kind: DraftKind, portrait: bool, parent: Option<&str>, continuation: bool, timestamp: Option<&str>) -> io::Result<String> {
         if kind == DraftKind::Manuscript {
             return Ok(kind.template().into());
         }
         let uid = new_uid()?;
         let number = if kind == DraftKind::Zettel {
-            format!("card_id: \"{}\"\n", self.next_zettel()?)
+            format!("card_id: \"{}\"\n", self.propose_number(parent, continuation, timestamp)?)
         } else {
             String::new()
         };
@@ -457,6 +639,17 @@ impl Vault {
             "---\nuid: {uid}\norientation: {orientation}\n{number}---\n{}",
             kind.template()
         ))
+    }
+
+    pub fn begin_template(&self, template: CardTemplate, portrait: bool, timestamp: Option<&str>) -> io::Result<String> {
+        let draft = self.begin_draft_with_id(template.kind(), portrait, None, false, timestamp)?;
+        let header = HEADER.find(&draft).expect("a card draft has frontmatter").end();
+        let mut text = draft[..header].to_owned() + template.markdown();
+        if matches!(template, CardTemplate::Index) {
+            static INDEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^cardify_index:[^\r\n]*").unwrap());
+            set_field(&mut text, &INDEX, "cardify_index: true".into())?;
+        }
+        Ok(text)
     }
 
     pub fn create_card(&self, kind: DraftKind, text: &str) -> io::Result<(Card, String)> {
@@ -479,14 +672,20 @@ impl Vault {
         folder: Option<&str>,
         parent: Option<&str>,
     ) -> io::Result<(Card, String)> {
+        self.create_card_from_draft(kind, text, folder, ZettelDraft { parent, ..Default::default() })
+    }
+
+    pub fn create_card_from_draft(
+        &self, kind: DraftKind, text: &str, folder: Option<&str>, zettel: ZettelDraft<'_>,
+    ) -> io::Result<(Card, String)> {
         self.check_root()?;
-        if folder.is_some_and(|folder| {
-            let path = folder.to_ascii_lowercase();
-            kind == DraftKind::Manuscript
-                || path == "workspaces/exposition"
-                || path.starts_with("workspaces/exposition/")
-        }) {
-            return Err(io::Error::other("Choose a card folder outside Exposition."));
+        if let Some(folder) = folder {
+            let manuscript = kind == DraftKind::Manuscript;
+            if manuscript != super::is_manuscript_folder(folder) {
+                let message = if manuscript { "Choose a folder in Exposition for the manuscript." }
+                    else { "Choose a card folder outside Exposition." };
+                return Err(io::Error::other(message));
+            }
         }
         let mut text = text.to_owned();
         let title = authored_title(&text, kind == DraftKind::Manuscript)
@@ -504,15 +703,25 @@ impl Vault {
             ));
         }
         if kind == DraftKind::Zettel {
-            let number = self.assign_card_number(parent)?;
-            let range = field_range(&text, &CARD_ID_FIELD)?
-                .ok_or_else(|| io::Error::other("The Zettel draft is missing its frontmatter."))?;
-            let mut line = format!("card_id: \"{number}\"");
-            if range.is_empty() {
-                line.push_str(if text.contains("\r\n") { "\r\n" } else { "\n" });
-            }
-            text.replace_range(range, &line);
+            let requested = super::save_as::card_id(&text)?;
+            let number = match (zettel.proposed, requested) {
+                (Some(proposed), Some(number)) if number != proposed => {
+                    self.check_number(&number, None)?;
+                    number
+                }
+                (_, requested) => self.propose_number(zettel.parent, zettel.continuation,
+                    zettel.proposed.or(requested.as_deref()).and_then(date_base))?,
+            };
+            set_field(&mut text, &CARD_ID_FIELD, format!("card_id: \"{number}\""))?;
             stem = format!("{}-{stem}", number.replace(['/', ','], "-"));
+        }
+        if kind == DraftKind::Research && folder.is_some_and(|path|
+            !path.split('/').next().is_some_and(|top| top.eq_ignore_ascii_case("Research"))) {
+            preserve_card_type(&mut text, "research")?;
+        }
+        if kind == DraftKind::Zettel && folder.is_some_and(|path|
+            !path.split('/').next().is_some_and(|top| top.eq_ignore_ascii_case("Zettel"))) {
+            preserve_card_type(&mut text, "zettel")?;
         }
         let card = self.publish_card(
             folder.unwrap_or_else(|| kind.folder()),
@@ -557,7 +766,7 @@ impl Vault {
     ) -> io::Result<(Card, String)> {
         self.check_root()?;
         let (stem, text) = if kind == DraftKind::Zettel {
-            let number = next_reader_branch(&self.0, parent.unwrap_or_default())?;
+            let number = next_related_number(&self.0, parent.unwrap_or_default(), false)?;
             let stem = format!("{}-{title}", number.replace(['/', ','], "-"));
             (stem, format!("---\ncard_id: \"{number}\"\n---\n\n{body}"))
         } else {
@@ -591,7 +800,7 @@ impl Vault {
         self.publish_card(folder, &stem, text, true, false)
     }
 
-    fn publish_card(
+    pub(super) fn publish_card(
         &self,
         directory: &str,
         stem: &str,
@@ -600,7 +809,7 @@ impl Vault {
         exact_name: bool,
     ) -> io::Result<Card> {
         let mut folder = self.0.clone();
-        for part in directory.split('/') {
+        for part in directory.split('/').filter(|_| !directory.is_empty()) {
             if !visible(part) {
                 return Err(io::Error::other("Invalid vault folder."));
             }
@@ -641,7 +850,8 @@ impl Vault {
                 let _ = fs::remove_file(path);
                 return Err(error);
             }
-            let card = self.describe(&format!("{directory}/{name}"), text);
+            let id = if directory.is_empty() { name } else { format!("{directory}/{name}") };
+            let card = self.describe(&id, text);
             self.index_document(&card, text);
             return Ok(card);
         }
@@ -649,7 +859,7 @@ impl Vault {
     }
 }
 
-fn new_uid() -> io::Result<String> {
+pub(super) fn new_uid() -> io::Result<String> {
     let mut random = [0; 8];
     getrandom::fill(&mut random).map_err(|error| io::Error::other(error.to_string()))?;
     let chars = b"abcdefghjkmnpqrstuvwxyz23456789";
@@ -817,6 +1027,64 @@ mod tests {
     }
 
     #[test]
+    fn templates_and_unnumbered_zettels_use_the_next_card_id() {
+        let root = std::env::temp_dir().join(format!("notebauer-templates-{}", std::process::id()));
+        fs::create_dir_all(root.join("Workspaces/Exposition")).unwrap();
+        fs::create_dir(root.join("Zettel")).unwrap();
+        fs::write(root.join("Workspaces/Exposition/900-Manuscript.md"), "# A book").unwrap();
+        fs::write(root.join("Zettel/12-Evidence.md"), "# Evidence").unwrap();
+        let raw = "# Legacy Zettel\n\nOriginal text.\n";
+        fs::write(root.join("Zettel/Legacy.md"), raw).unwrap();
+        let vault = Vault::open(&root).unwrap();
+
+        let edit = vault.auto_number_edit(raw, None).unwrap().unwrap();
+        let numbered = edit.insert + raw;
+        assert_eq!(number_in(&numbered), Some("13"));
+        assert!(numbered.ends_with(raw));
+        assert!(vault.auto_number_edit(&numbered, None).unwrap().is_none());
+        assert!(vault.save("Zettel/Legacy.md", raw, &numbered).is_ok());
+
+        let idea = vault.begin_template(CardTemplate::Idea, true, None).unwrap();
+        assert_eq!(number_in(&idea), Some("14"));
+        assert!(idea.ends_with(CardTemplate::Idea.markdown()));
+        let (saved, _) = vault.create_card(DraftKind::Zettel, "# Idea without frontmatter").unwrap();
+        assert_eq!(saved.number.as_deref(), Some("14"));
+        let reading = vault.begin_template(CardTemplate::Reading, false, None).unwrap();
+        assert!(reading.ends_with(CardTemplate::Reading.markdown()));
+        assert!(number_in(&reading).is_none());
+        let index = vault.begin_template(CardTemplate::Index, false, None).unwrap();
+        assert!(crate::is_index_subject(&index));
+        let (saved, _) = vault.create_card(DraftKind::Quick, &index).unwrap();
+        assert!(saved.index_subject);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn dated_drafts_recheck_collisions_and_keep_their_type_outside_the_zettel_folder() {
+        let root = std::env::temp_dir().join(format!("notebauer-dates-{}", std::process::id()));
+        fs::create_dir_all(root.join("Topics")).unwrap();
+        fs::write(root.join("Topics/02-12-26-Capture.md"), "# Capture").unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let day = vault.begin_draft_with_id(DraftKind::Zettel, false, None, false, Some("02-12-26")).unwrap();
+        assert_eq!(number_in(&day), Some("02-12-26-02"));
+        let minute = "02-12-26-0935";
+        let draft = vault.begin_draft_with_id(DraftKind::Zettel, true, None, false, Some(minute)).unwrap();
+        assert_eq!(number_in(&draft), Some(minute));
+        fs::write(root.join("Topics/02-12-26-0935-External.md"), "# External").unwrap();
+        let (saved, written) = vault.create_card_from_draft(DraftKind::Zettel,
+            &draft.replacen("# ", "# New thought", 1), Some("Topics"),
+            ZettelDraft { proposed: Some(minute), ..Default::default() }).unwrap();
+        assert_eq!(saved.id, "Topics/02-12-26-0935-02-New thought.md");
+        assert_eq!(saved.number.as_deref(), Some("02-12-26-0935-02"));
+        assert!(saved.zettel);
+        assert!(written.contains("card_type: zettel"));
+        let (parent, _) = vault.create_card(DraftKind::Zettel, &day.replacen("# ", "# Parent", 1)).unwrap();
+        let branch = vault.begin_related_draft(DraftKind::Zettel, false, parent.number.as_deref(), false).unwrap();
+        assert_eq!(number_in(&branch), Some("02-12-26-02a"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn changes_orientation_without_rewriting_body_or_other_metadata() {
         let original = "\u{feff}---\r\ntags: 🧪\r\n...\r\n# First\r\n";
         let change = orientation_edit(original, true).unwrap();
@@ -858,5 +1126,41 @@ mod tests {
         let append = theme_edit("# Plain\n\nNo tags here.\n", "quote").unwrap().unwrap();
         assert_eq!(append.insert, "\n\n#quote\n");
         assert!(theme_edit("# Plain", "quote #other").is_err());
+    }
+
+    #[test]
+    fn tags_are_deduplicated_and_removed_without_touching_code_or_link_destinations() {
+        let original = "---\nexample: '#hidden'\n---\n# Card\n\n#Alpha #beta\n`#Alpha` [[#Alpha]]\n#ALPHA\n";
+        assert_eq!(super::super::search::tags(original).collect::<Vec<_>>(), ["Alpha", "beta"]);
+        assert!(theme_edit(original, "BETA").unwrap().is_none());
+        let edit = remove_tag_edit(original, "Alpha").unwrap();
+        let next = format!("{}{}{}", &original[..edit.from], edit.insert, &original[edit.to..]);
+        assert!(next.contains("#beta\n`#Alpha` [[#Alpha]]"));
+        assert_eq!(super::super::search::tags(&next).collect::<Vec<_>>(), ["beta"]);
+        assert_eq!(authored_title("# \n\n#tag\n", false), None);
+    }
+
+    #[test]
+    fn zettel_children_and_siblings_allocate_again_on_save_and_reject_duplicate_manual_ids() {
+        let root = std::env::temp_dir().join(format!("notebauer-related-id-{}", std::process::id()));
+        fs::create_dir_all(root.join("Zettel")).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        for (id, name) in [("21", "Parent"), ("21/1", "First"), ("21/2", "Second")] {
+            fs::write(root.join(format!("Zettel/{name}.md")), format!("---\ncard_id: \"{id}\"\n---\n# {name}\n")).unwrap();
+        }
+        let continuation = vault.begin_related_draft(DraftKind::Zettel, false, Some("21/1"), true).unwrap();
+        assert_eq!(number_in(&continuation), Some("21/3"));
+        let branch = vault.begin_related_draft(DraftKind::Zettel, false, Some("21/1"), false).unwrap();
+        assert_eq!(number_in(&branch), Some("21/1a"));
+        let (card, _) = vault.create_card_from_draft(DraftKind::Zettel,
+            &continuation.replace("# \n", "# Third\n"), Some(""), ZettelDraft {
+                parent: Some("21/1"), continuation: true, proposed: Some("21/3"),
+            }).unwrap();
+        assert_eq!(card.id, "21-3-Third.md");
+        let attempted = continuation.replace("21/3", "21/2").replace("# \n", "# Duplicate\n");
+        assert!(vault.create_card_from_draft(DraftKind::Zettel, &attempted, None, ZettelDraft {
+            parent: Some("21/1"), continuation: true, proposed: Some("21/3"),
+        }).err().expect("duplicate must be rejected").to_string().contains("already in use"));
+        fs::remove_dir_all(root).unwrap();
     }
 }

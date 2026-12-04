@@ -36,7 +36,19 @@
 })
 #let kcard(index, meta) = {
   let id = meta.at("id", default: none)
-  if id != none { place(top + right, dy: -14pt, text(size: 6.5pt, fill: cmyk(0%, 0%, 0%, 85%), id)) }
+  let theme = meta.at("theme", default: none)
+  let theme-right = meta.at("themeRight", default: false)
+  let theme-label = if theme != none { text(size: 7pt, weight: "bold", tracking: 0.06em, fill: ink, upper(theme)) }
+  let number-label(content) = text(size: 6.5pt, fill: cmyk(0%, 0%, 0%, 85%), content)
+  if theme != none and theme-right {
+    place(top + right, dy: -14.5pt, {
+      theme-label
+      if id != none { number-label([ · #id]) }
+    })
+  } else {
+    if id != none { place(top + right, dy: -14pt, number-label(id)) }
+    if theme != none { place(top + left, dy: -14.5pt, theme-label) }
+  }
   cmarker.render(
     read("card-" + str(index) + ".md"),
     math: kmath,
@@ -44,7 +56,14 @@
     set-document-title: false,
     label-prefix: "c" + str(index) + "-",
     task-list-marker: checked => kcheck(checked),
-    html: (u: (attrs, body) => underline(body), mark: (attrs, body) => highlight(fill: marker, body), sc: (attrs, body) => smallcaps(body), kn: (attrs, body) => text(fill: cmyk(0%, 0%, 0%, 55%), body)),
+    html: (
+      u: (attrs, body) => underline(body),
+      mark: (attrs, body) => highlight(fill: marker, body),
+      sc: (attrs, body) => smallcaps(body),
+      sup: (attrs, body) => super(body),
+      sub: (attrs, body) => sub(body),
+      kn: (attrs, body) => text(fill: cmyk(0%, 0%, 0%, 55%), body),
+    ),
     scope: kscope,
   )
 }

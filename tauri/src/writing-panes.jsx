@@ -1,14 +1,14 @@
 import React, { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { paneGap, paneLayout, resizePanes } from './pane-layout.js';
 
-export default function WritingPanes({ panes, focused, focus, hidden }) {
+export default function WritingPanes({ panes, focused, focus, hidden, hideBeside = false }) {
   const row = useRef(null);
   const drag = useRef(null);
   const [width, setWidth] = useState(0);
   const [weights, setWeights] = useState({});
-  const ids = panes.map(pane => pane.id);
+  const ids = (hideBeside ? panes.slice(0, 1) : panes).map(pane => pane.id);
   const slots = paneLayout(ids, width, focused, weights);
-  const split = panes.length > 1;
+  const split = ids.length > 1;
 
   useLayoutEffect(() => {
     const node = row.current;
@@ -22,15 +22,16 @@ export default function WritingPanes({ panes, focused, focus, hidden }) {
   return <div className="writing-panes" ref={row} hidden={hidden} data-split={split || undefined}
     style={split ? { gridTemplateColumns: slots.map(slot => `${slot.width}px`).join(` ${paneGap}px `) } : undefined}>
     {panes.map(({ id, title, content }, index) => {
-      const { folded } = slots[index];
+      const { folded } = slots[index] ?? {};
       const canResize = !folded && !slots[index + 1]?.folded;
       return <Fragment key={id}>
-        <div className="writing-pane-slot" data-focused={split && focused === id || undefined} data-folded={folded || undefined}
+        <div className="writing-pane-slot" hidden={index >= ids.length}
+          data-focused={split && focused === id || undefined} data-folded={folded || undefined}
           onFocusCapture={() => { if (!folded) focus(id); }} onPointerDownCapture={() => { if (!folded) focus(id); }}>
           {content}
           {folded && <button type="button" className="writing-spine" title={title} onClick={() => focus(id)}>{title}</button>}
         </div>
-        {index < panes.length - 1 && <div className="writing-pane-divider" role={canResize ? 'separator' : undefined}
+        {index < ids.length - 1 && <div className="writing-pane-divider" role={canResize ? 'separator' : undefined}
           aria-label={canResize ? 'Resize writing panes' : undefined} aria-orientation={canResize ? 'vertical' : undefined}
           tabIndex={canResize ? 0 : undefined} aria-hidden={!canResize || undefined}
           onDoubleClick={() => { if (canResize) setWeights({}); }}

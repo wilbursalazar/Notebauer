@@ -1,8 +1,8 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { SMART_LISTS, ancestors, folderGroups, stacksByFolder, visibleFolders } from './card-library.js';
+import { SMART_LISTS, ancestors, folderGroups, isExposition, stackCards, stacksByFolder, visibleFolders } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
-import { DRAG_TYPE, folderDrop } from './library-file-ops.js';
+import { DRAG_TYPE, folderDrop, readCardDrag, writeStackDrag } from './library-file-ops.js';
 import './card-library.css';
 
 // The Library's folder tree, after Swift's NativeLibraryList: a "Folders" heading, rows that fold,
@@ -26,7 +26,8 @@ function writeStored(key, value) {
 }
 
 export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '',
-  smart = null, chooseSmart = null, counts = {}, actions = null, boards = null, lists = true }) {
+  smart = null, chooseSmart = null, counts = {}, actions = null, boards = null, lists = true, onExposition, manuscriptCount,
+  expositionCards = null, expositionRoot, expositionSelected = false, colours = {} }) {
   // lists={false}: the icon rail shows All Cards, Recent, Favorites and Unprinted (Swift), so the tree starts at Folders.
   const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
   const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
@@ -34,6 +35,8 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   const [height, setHeight] = useState(() => clampHeight(readStored(HEIGHT_KEY, 230)));
   const [focusPath, setFocusPath] = useState(null);
   const tree = useRef(null);
+  const hoveringFolder = useRef(null);
+  useEffect(() => () => clearTimeout(hoveringFolder.current?.timer), []);
 
   useEffect(() => { writeStored(expandedKey, [...expanded]); }, [expandedKey, expanded]);
   // A folder chosen elsewhere (or restored) is revealed, as Swift's outline does.
@@ -48,10 +51,24 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     children: false, open: false, smart: list.key, icon: list.icon })) : [], [chooseSmart, lists]);
   // Board stacks are listed only when their rows can be chosen (they need chooseSmart).
   const stacks = useMemo(() => chooseSmart && boards?.length ? stacksByFolder(boards) : null, [chooseSmart, boards]);
-  const rows = useMemo(() => [...smartRows, ...visibleFolders(groups, expanded, '', 0, [], stacks)], [smartRows, groups, expanded, stacks]);
+  const rows = useMemo(() => {
+    const root = new Map(groups);
+    const exposition = onExposition ? [{ path: ':exposition', name: 'Exposition', icon: 'manuscript', depth: 0,
+      smart: 'exposition', count: manuscriptCount }] : [];
+    if (expositionRoot) exposition.push({ path: expositionRoot, name: 'Manuscripts', depth: 1,
+      parent: ':exposition', manuscriptShelf: true });
+    if (expositionCards) {
+      const children = groups.has(expositionCards) || Boolean(stacks?.get(expositionCards)?.length);
+      const open = children && expanded.has(expositionCards);
+      exposition.push({ path: expositionCards, name: 'Cards', depth: 1, parent: ':exposition', children, open, collection: true });
+      if (open) visibleFolders(groups, expanded, expositionCards, 2, exposition, stacks);
+      root.set('', (root.get('') ?? []).filter(row => row.path !== expositionCards));
+    }
+    return [...smartRows, ...exposition, ...visibleFolders(root, expanded, '', 0, [], stacks)];
+  }, [smartRows, groups, expanded, stacks, Boolean(onExposition), manuscriptCount, expositionCards, expositionRoot]);
   // All Cards is the unfiltered library: current when no list or folder is chosen.
   const isCurrent = row => row.smart === 'all' ? (smart === 'all' || (!smart && selected == null))
-    : row.smart ? row.smart === smart : !smart && row.path === selected;
+    : row.manuscriptShelf ? expositionSelected : row.smart ? row.smart === smart : !smart && row.path === selected;
   const focused = rows.find(row => row.path === focusPath) ?? rows.find(isCurrent) ?? rows[0];
 
   useEffect(() => {
@@ -85,43 +102,79 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
 
   // Drag cards or folders onto a folder (or the Folders heading, the vault's top) to move them.
   const canDrop = Boolean(actions?.moveCards || actions?.moveFolder);
-  function dropOver(event, folder) {
+  function cancelFolderHover() {
+    clearTimeout(hoveringFolder.current?.timer);
+    hoveringFolder.current = null;
+  }
+  function dropOver(event, folder, expand) {
     if (!canDrop || busy || !event.dataTransfer.types.includes(DRAG_TYPE)) return;
     const moving = draggedFolder.current;
     if (moving != null && !folderDrop({ folder: moving }, folder)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
     event.currentTarget.classList.add('library-drop-target');
+    if (hoveringFolder.current?.path === folder) return;
+    cancelFolderHover();
+    if (expand) hoveringFolder.current = { path: folder, timer: setTimeout(() => setOpen(folder, true), 550) };
   }
-  function dropOn(event, folder) {
+  async function dropOn(event, folder, exposition = false) {
     event.preventDefault();
+    cancelFolderHover();
     event.currentTarget.classList.remove('library-drop-target');
-    let payload = null;
-    try { payload = JSON.parse(event.dataTransfer.getData(DRAG_TYPE) || 'null'); } catch { payload = null; }
-    const plan = folderDrop(payload, folder);
+    const { ids, folder: source } = readCardDrag(event.dataTransfer);
+    const manuscripts = ids.length > 0 && ids.every(isExposition);
+    if (exposition && expositionRoot && (isExposition(source) || manuscripts)) folder = expositionRoot;
+    const plan = folderDrop({ folder: source, cards: ids }, folder);
     if (!plan || busy) return;
-    if (plan.kind === 'move') actions.moveCards?.(plan.ids, plan.folder);
-    else actions.moveFolder?.(plan.path, plan.into);
+    if (isExposition(folder)) {
+      if (plan.kind === 'move' && plan.ids.some(id => !isExposition(id))) {
+        await actions.convertCards?.(plan.ids, folder, true);
+        return;
+      }
+      if (plan.kind === 'moveFolder' && !isExposition(plan.path)) {
+        await actions.convertFolder?.(plan.path, folder, true);
+        return;
+      }
+    }
+    const collection = folder === expositionCards;
+    if (collection && !(await actions.ensureExpositionCards())) return;
+    const moved = plan.kind === 'move' ? await actions.moveCards?.(plan.ids, plan.folder)
+      : await actions.moveFolder?.(plan.path, plan.into);
+    if (collection && moved) choose(folder);
   }
-  const dropProps = folder => canDrop ? {
-    onDragOver: event => dropOver(event, folder),
-    onDragLeave: event => event.currentTarget.classList.remove('library-drop-target'),
-    onDrop: event => dropOn(event, folder),
+  const dropProps = (folder, expand = false, exposition = false) => canDrop ? {
+    onDragOver: event => dropOver(event, folder, expand),
+    onDragLeave: event => {
+      if (event.currentTarget.contains(event.relatedTarget)) return;
+      event.currentTarget.classList.remove('library-drop-target');
+      if (hoveringFolder.current?.path === folder) cancelFolderHover();
+    },
+    onDrop: event => dropOn(event, folder, exposition),
   } : {};
 
   function folderMenu(row, x, y) {
     if (!actions) return;
     const items = [];
-    if (row && !row.smart) {
+    if ((row?.smart === 'exposition' || row?.manuscriptShelf) && expositionRoot) {
+      items.push({ label: 'Browse Manuscripts', disabled: busy, run: onExposition },
+        { label: 'New Folder Inside…', disabled: busy, run: () => newFolder(expositionRoot) });
+      if (folders.includes(expositionRoot)) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(expositionRoot) });
+    } else if (row && !row.smart) {
       const name = row.name, count = actions.countIn?.(row.path) ?? 0;
       if (actions.printFolder) items.push({ label: `Print All Cards in ${name} (${count})`, disabled: busy || !count, run: () => actions.printFolder(row.path) }, '-');
       if (actions.newCardIn) items.push({ label: 'New Card Here', disabled: busy, run: () => actions.newCardIn(row.path) });
+      if (actions.openBoard && folders.includes(row.path)) items.push({ label: 'Open Folder as Board', disabled: busy, run: () => actions.openBoard(row.path) });
       items.push({ label: 'New Folder Inside…', disabled: busy, run: () => newFolder(row.path) });
-      if (actions.renameFolder) items.push({ label: 'Rename Folder…', disabled: busy, run: () => setNameRequest({
+      if (actions.renameFolder && !row.collection) items.push({ label: 'Rename Folder…', disabled: busy, run: () => setNameRequest({
         kind: 'rename', path: row.path, title: 'Rename Folder', initial: row.name, confirm: 'Rename', placeholder: 'Folder name',
         message: 'Cards inside keep their names; links that use the folder path are updated.',
       }) });
+      if (actions.labelFolder) items.push({ label: 'Colour Label…', disabled: busy, run: () => actions.labelFolder(row.path, name) });
       if (actions.reveal) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(row.path) });
+      if (actions.convertFolder && expositionRoot && !row.collection && folders.includes(row.path) &&
+          !isExposition(row.path) && !expositionRoot.startsWith(row.path + '/')) {
+        items.push({ label: 'Convert Folder to Exposition', disabled: busy, run: () => actions.convertFolder(row.path) });
+      }
     } else if (!row) {
       items.push({ label: 'New Folder…', disabled: busy, run: () => newFolder('') });
       if (selected) items.push({ label: `New Folder Inside ${selected.split('/').at(-1)}…`, disabled: busy, run: () => newFolder(selected) });
@@ -140,10 +193,14 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     });
   }
 
-  function select(row) {
+  async function select(row) {
     setFocusPath(row.path);
-    if (busy || isCurrent(row)) return;
-    if (row.smart === 'all') choose(null);
+    if (busy || (isCurrent(row) && !row.manuscriptShelf)) return;
+    if (row.smart === 'exposition' || row.manuscriptShelf) onExposition();
+    else if (row.collection) {
+      if (await actions.ensureExpositionCards()) choose(row.path);
+    }
+    else if (row.smart === 'all') choose(null);
     else if (row.smart) chooseSmart(row.smart);
     else choose(row.path);
   }
@@ -175,7 +232,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       }
       case 'Enter':
       case ' ':
-        if (!busy) { if (row.smart === 'all') choose(null); else if (row.smart) chooseSmart(row.smart); else choose(row.path); }
+        void select(row);
         break;
       default:
         return;
@@ -224,18 +281,27 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       <ul role="tree" aria-label="Library and folders" ref={tree} onKeyDown={onKeyDown}>
         {rows.map((row, index) => {
           const current = isCurrent(row);
+          const stack = row.smart?.startsWith('stack:') && row.count > 0;
+          const movable = !row.smart && !row.manuscriptShelf && (!row.collection || folders.includes(row.path)) && actions?.moveFolder;
+          const colour = !row.smart && Object.hasOwn(colours, row.path) ? colours[row.path] : null;
           const heading = smartRows.length > 0 && index === smartRows.length;
           return <React.Fragment key={row.path}>{heading && <li role="presentation" className="library-section-heading" {...dropProps('')}>Folders</li>}
           <li role="treeitem" data-path={row.path} aria-level={row.depth + 1}
             aria-expanded={row.children ? row.open : undefined} aria-selected={current}
             aria-disabled={busy || undefined} tabIndex={row === focused ? 0 : -1} title={row.path}
-            className="library-folder" style={{ '--depth': row.depth }}
+            className="library-folder" data-place={!row.smart || row.smart === 'exposition' || undefined} data-color={colour || undefined}
+            style={{ '--depth': row.depth }}
             onFocus={() => setFocusPath(row.path)} onClick={() => select(row)}
-            {...(row.smart ? {} : dropProps(row.path))}
-            draggable={!row.smart && actions?.moveFolder && !busy ? 'true' : undefined}
-            onDragStart={!row.smart && actions?.moveFolder ? event => {
+            {...(row.smart === 'exposition' && expositionCards ? dropProps(expositionCards, false, true) :
+              row.smart ? {} : dropProps(row.path, row.children && !row.open))}
+            draggable={!busy && Boolean(stack || movable)}
+            onDragStart={stack ? event => {
+              const entries = stackCards(boards, row.smart, cards);
+              if (!entries.length) { event.preventDefault(); return; }
+              writeStackDrag(event.dataTransfer, entries.map(card => card.id));
+            } : movable ? event => {
               draggedFolder.current = row.path;
-              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.effectAllowed = 'copyMove';
               event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ folder: row.path }));
             } : undefined}
             onDragEnd={() => { draggedFolder.current = null; }}>
@@ -243,7 +309,8 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
               onClick={event => { if (!row.children) return; event.stopPropagation(); setOpen(row.path, !row.open); }}>
               {row.children && <Icon name="chevron" />}
             </span>
-            <Icon name={row.smart ? row.icon : current ? 'folderFill' : 'folder'} className="library-folder-icon" />
+            <Icon name={row.smart ? row.icon : current || colour ? 'folderFill' : 'folder'} className="library-folder-icon"
+              title={colour ? `Colour label: ${colour}` : undefined} />
             <span className="library-folder-name">{row.name}</span>
             {row.smart && (counts[row.smart] ?? row.count) != null && <span className="library-folder-count">{counts[row.smart] ?? row.count}</span>}
           </li></React.Fragment>;

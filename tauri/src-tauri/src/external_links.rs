@@ -10,7 +10,7 @@ fn external_url(value: &str) -> Result<Url, String> {
     match url.scheme() {
         "http" | "https" if !host.is_empty() => Ok(url),
         "zotero"
-            if host.eq_ignore_ascii_case("select") || host.eq_ignore_ascii_case("open-pdf") =>
+            if host.eq_ignore_ascii_case("select") || host.eq_ignore_ascii_case("open-pdf") || host.eq_ignore_ascii_case("open") =>
         {
             Ok(url)
         }

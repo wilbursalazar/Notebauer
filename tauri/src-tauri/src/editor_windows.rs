@@ -24,6 +24,7 @@ pub struct Context {
     card: Card,
     text: String,
     vault_key: String,
+    vault_cards: Option<Vec<Card>>,
 }
 
 fn require_main(window: &WebviewWindow) -> Result<(), String> {
@@ -173,6 +174,7 @@ pub async fn editor_window_open(
     vault: State<'_, OpenVault>,
     vault_key: String,
     id: String,
+    position: Option<[f64; 2]>,
 ) -> Result<String, String> {
     require_main(&window)?;
     let title = with_active_vault(vault, vault_key.clone(), {
@@ -207,8 +209,13 @@ pub async fn editor_window_open(
     let builder =
         WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("index.html".into()))
             .title(title)
+            .disable_drag_drop_handler()
             .inner_size(740., 640.)
             .min_inner_size(420., 360.);
+    let builder = match position {
+        Some([x, y]) if x.is_finite() && y.is_finite() => builder.position(x - 32., y - 18.),
+        _ => builder,
+    };
     match builder.build() {
         Ok(child) => {
             let app = app.clone();
@@ -261,10 +268,17 @@ pub async fn editor_window_context(
     let key = vault_key.clone();
     with_active_vault(vault, vault_key, move |vault| {
         let text = vault.read(&id)?;
+        let card: Card = vault.describe(&id, &text).into();
+        let vault_cards = if card.manuscript {
+            Some(vault.list()?.into_iter().map(Into::into).collect())
+        } else {
+            None
+        };
         Ok(Context {
-            card: vault.describe(&id, &text).into(),
+            card,
             text,
             vault_key: key,
+            vault_cards,
         })
     })
     .await
@@ -295,6 +309,15 @@ pub fn editor_window_return(window: WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn editor_window_request_return(window: WebviewWindow, label: String) -> Result<(), String> {
+    require_main(&window)?;
+    let child = window.app_handle().get_webview_window(&label).ok_or("The detached editor has closed.")?;
+    context(&child)?;
+    child.emit_to(EventTarget::webview_window(&label), "editor-window-request-return", ())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn editor_window_printed(window: WebviewWindow) -> Result<(), String> {
     let editor = context(&window)?;
     window
@@ -305,6 +328,30 @@ pub fn editor_window_printed(window: WebviewWindow) -> Result<(), String> {
             editor,
         )
         .map_err(|error| error.to_string())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn editor_window_show_board(window: WebviewWindow, board_id: String) -> Result<(), String> {
+    let editor = context(&window)?;
+    let app = window.app_handle();
+    let main = app
+        .get_webview_window("main")
+        .ok_or("The main window has closed.")?;
+    let session = app
+        .state::<crate::watch::Active>()
+        .lock()
+        .map_err(|error| error.to_string())?
+        .as_ref()
+        .ok_or("Open a vault first.")?
+        .id;
+    crate::board_window::desktop::open(
+        main,
+        editor.vault_key,
+        session,
+        Some(crate::board_window::Target::Board(board_id)),
+    )
+    .await
 }
 
 #[tauri::command]

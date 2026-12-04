@@ -35,8 +35,6 @@ static DRAWING: LazyLock<Regex> =
 static CARD_ID: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?m)^card_id:[ \t]*(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^#'"/\r\n]+(?:/[A-Za-z0-9]+)*))[ \t]*(?:#[^\r\n]*)?$"#).unwrap()
 });
-static FILE_ID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([0-9]+(?:[a-z]+[0-9]*)*)(?:[ _-]|$)").unwrap());
 
 pub fn portrait_from(text: &str, fallback: bool) -> bool {
     HEADER
@@ -67,6 +65,7 @@ fn prepare(
     text: &str,
     id: &str,
     interactive: bool,
+    links: &[notebauer_vault::SubjectLink],
     mut image: impl FnMut(&str) -> Option<String>,
 ) -> (String, Option<String>) {
     let end = HEADER.find(text).map(|header| header.end()).unwrap_or(0);
@@ -75,9 +74,9 @@ fn prepare(
         .and_then(|m| (1..=3).find_map(|i| m.get(i)))
         .map(|n| n.as_str().trim().to_owned())
         .or_else(|| {
-            FILE_ID
-                .captures(id.rsplit(['/', '\\']).next().unwrap_or(id))
-                .map(|m| m[1].to_owned())
+            let filename = id.rsplit(['/', '\\']).next().unwrap_or(id);
+            let stem = filename.rsplit_once('.').map_or(filename, |(stem, _)| stem);
+            notebauer_vault::legacy_filename_id(stem).map(str::to_owned)
         });
     let source = text[end..]
         .trim_start_matches(['\r', '\n'])
@@ -114,16 +113,19 @@ fn prepare(
                 .replace_all(line, |m: &Captures| {
                     if let Some(wiki) = m.get(2).filter(|_| &m[1] != "!") {
                         let raw = wiki.as_str();
+                        let destination = raw.split('|').next().unwrap_or(raw);
+                        let (path, fragment) = destination.split_once('#').unwrap_or((destination, ""));
+                        let subject_link = links.iter().find(|link| link.destination == destination.trim());
                         let label = if let Some((_, alias)) = raw.split_once('|') {
                             alias.to_owned()
                         } else {
-                            let (path, fragment) = raw.split_once('#').unwrap_or((raw, ""));
                             let name = path.rsplit('/').next().unwrap_or(path);
                             let name = if name.to_ascii_lowercase().ends_with(".md") {
                                 &name[..name.len() - 3]
                             } else {
                                 name
                             };
+                            let name = subject_link.and_then(|link| link.title.as_deref()).unwrap_or(name);
                             if fragment.is_empty() {
                                 name.to_owned()
                             } else {
@@ -131,12 +133,16 @@ fn prepare(
                             }
                         };
                         let label = label.replace('[', "\\[").replace(']', "\\]");
-                        if interactive {
-                            let destination = raw.split('|').next().unwrap_or(raw);
+                        let mut rendered = if interactive {
                             format!("[{label}]({})", preview_url("wiki", destination))
                         } else {
                             label
+                        };
+                        if let Some(number) = subject_link.and_then(|link| link.number.as_deref().filter(|number|
+                            !link.label.to_ascii_lowercase().contains(&number.to_ascii_lowercase()))) {
+                            rendered.push_str(&format!(" <kn>({number})</kn>"));
                         }
+                        rendered
                     } else if let Some(highlight) = m.get(3) {
                         format!("<mark>{}</mark>", highlight.as_str())
                     } else if let Some(alt) = m.get(4) {
@@ -356,6 +362,17 @@ pub struct CardLayout {
     dot_grid: bool,
     justify: bool,
     hyphenate: bool,
+    theme_header: ThemeHeader,
+    link_numbers: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ThemeHeader {
+    Off,
+    #[default]
+    Left,
+    Right,
 }
 
 impl Default for CardLayout {
@@ -365,6 +382,8 @@ impl Default for CardLayout {
             dot_grid: false,
             justify: true,
             hyphenate: false,
+            theme_header: ThemeHeader::default(),
+            link_numbers: true,
         }
     }
 }
@@ -450,13 +469,7 @@ pub fn render_preview(
     render_cards([(id, text, assets)], page, color, layout, Some(preview))
 }
 
-fn render_cards<'a>(
-    cards: impl IntoIterator<Item = (&'a str, &'a str, Option<AssetRoot>)>,
-    page: PageLayout,
-    color: bool,
-    layout: CardLayout,
-    preview: Option<PreviewOptions>,
-) -> Result<Vec<u8>, String> {
+fn typst_paths() -> (PathBuf, Option<PathBuf>) {
     let bundled = env::current_exe().ok().and_then(|executable| {
         let resources = executable.parent()?.parent()?.join("Resources/typst");
         (resources.join("typst").is_file() && resources.join("packages").is_dir())
@@ -470,8 +483,7 @@ fn render_cards<'a>(
         .or_else(|| {
             let path = native.join("packages");
             path.is_dir().then_some(path)
-        })
-        .ok_or("The Typst package directory is unavailable. Set NOTEBAUER_TYPST_PACKAGES.")?;
+        });
     let binary = env::var_os("NOTEBAUER_TYPST")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -482,8 +494,35 @@ fn render_cards<'a>(
                 "typst".into()
             }
         });
+    (binary, packages)
+}
+
+pub fn render_web_snapshot(snapshot: &impl serde::Serialize) -> Result<Vec<u8>, String> {
+    let (binary, packages) = typst_paths();
+    let job = Job::create_in(&env::temp_dir()).map_err(|error| error.to_string())?;
+    let source = serde_json::to_vec(snapshot).map_err(|error| error.to_string())?;
+    fs::write(job.0.join("snapshot.json"), source).map_err(|error| error.to_string())?;
+    fs::write(job.0.join("main.typ"), include_str!("web-snapshot.typ"))
+        .map_err(|error| error.to_string())?;
+    compile(&job.0, &binary, packages.as_deref().unwrap_or(&job.0), false)
+}
+
+fn render_cards<'a>(
+    cards: impl IntoIterator<Item = (&'a str, &'a str, Option<AssetRoot>)>,
+    page: PageLayout,
+    color: bool,
+    layout: CardLayout,
+    preview: Option<PreviewOptions>,
+) -> Result<Vec<u8>, String> {
+    let (binary, packages) = typst_paths();
+    let packages = packages
+        .ok_or("The Typst package directory is unavailable. Set NOTEBAUER_TYPST_PACKAGES.")?;
     let io = |error: std::io::Error| error.to_string();
     let job = Job::create_in(&env::temp_dir()).map_err(io)?;
+    let theme_header = match &page {
+        PageLayout::Card { .. } => layout.theme_header,
+        PageLayout::Document { .. } => ThemeHeader::Off,
+    };
     let (page, font_size, text_width, background) = match page {
         PageLayout::Card {
             portrait,
@@ -548,10 +587,23 @@ fn render_cards<'a>(
     let mut graphics = false;
     for (index, (id, text, assets)) in cards.into_iter().enumerate() {
         let mut images = 0;
+        let mut links = assets.as_ref().map_or(Ok(Vec::new()), |assets| assets.index_links(text))?;
+        if !layout.link_numbers {
+            for link in &mut links { link.number = None; }
+        }
+        let theme = if theme_header == ThemeHeader::Off {
+            None
+        } else {
+            let body = HEADER.find(text).map_or(0, |header| header.end());
+            let normalized = text[body..].replace("\r\n", "\n");
+            notebauer_vault::take_theme(&normalized)
+                .map(|(name, markdown)| (name.to_owned(), text[..body].to_owned() + &markdown))
+        };
         let (markdown, number) = prepare(
-            text,
+            theme.as_ref().map_or(text, |(_, markdown)| markdown),
             id,
             preview.is_some_and(|options| options.interactive),
+            &links,
             |location| {
                 let staged = crate::typeset_images::stage(
                     assets.as_ref()?,
@@ -585,7 +637,11 @@ fn render_cards<'a>(
         }
         graphics |= has_drawing;
         fs::write(job.0.join(format!("card-{index}.md")), markdown.as_bytes()).map_err(io)?;
-        ids.push(serde_json::json!({ "id": number }));
+        ids.push(serde_json::json!({
+            "id": number,
+            "theme": theme.as_ref().map(|(name, _)| name),
+            "themeRight": theme_header == ThemeHeader::Right,
+        }));
     }
     config.push_str(&graphics_options(&job.0, graphics, color)?);
     if ids.is_empty() {
@@ -733,6 +789,7 @@ mod tests {
             "---\ncard_id: '2/4'\n...\n# Heading\n[[Zettel/Note|Label]] and ==ink==\n`[[literal]]`",
             "Research/Note.md",
             false,
+            &[],
             |_| None,
         );
         assert_eq!(
@@ -743,11 +800,31 @@ mod tests {
     }
 
     #[test]
+    fn numbered_links_keep_the_heading_and_render_the_number_outside_the_link() {
+        let destination = "Zettel/02-12-26-0935-Source#Evidence";
+        let link = notebauer_vault::SubjectLink {
+            destination: destination.into(),
+            label: "02-12-26-0935-Source#Evidence".into(),
+            target: Some("Zettel/02-12-26-0935-Source.md".into()),
+            title: Some("Source".into()),
+            number: Some("02-12-26-0935".into()),
+        };
+        let markdown = format!("[[{destination}|Evidence]]");
+        let (source, id) = prepare(
+            &markdown, "Zettel/02-12-26-0945-Notebook.md", true,
+            &[notebauer_vault::SubjectLink { label: "Evidence".into(), ..link }], |_| None,
+        );
+        assert_eq!(id.as_deref(), Some("02-12-26-0945"));
+        assert_eq!(source, format!("[Evidence]({}) <kn>(02-12-26-0935)</kn>", preview_url("wiki", destination)));
+    }
+
+    #[test]
     fn stages_images_and_preserves_literal_examples() {
         let (source, _) = prepare(
             "![Local](<path space.png>) ![Missing](bad.png) `![Literal](code.png)`",
             "Card.md",
             false,
+            &[],
             |location| (location == "<path space.png>").then(|| "image-0-0.png".into()),
         );
         assert_eq!(
@@ -760,14 +837,14 @@ mod tests {
     fn encodes_preview_actions_without_adding_them_to_saved_or_printed_cards() {
         let text =
             "[[Quick/Café#Heading|Open card]] [PDF](<../Book Notes.pdf#page=2>) `[[example]]`";
-        let (preview, _) = prepare(text, "Quick/Index.md", true, |_| None);
+        let (preview, _) = prepare(text, "Quick/Index.md", true, &[], |_| None);
         let wiki = preview_url("wiki", "Quick/Café#Heading");
         let pdf = preview_url("url", "../Book Notes.pdf#page=2");
         assert_eq!(
             preview,
             format!("[Open card]({wiki}) [PDF]({pdf}) `[[example]]`")
         );
-        let (paper, _) = prepare(text, "Quick/Index.md", false, |_| None);
+        let (paper, _) = prepare(text, "Quick/Index.md", false, &[], |_| None);
         assert_eq!(
             paper,
             "Open card [PDF](<../Book Notes.pdf#page=2>) `[[example]]`"

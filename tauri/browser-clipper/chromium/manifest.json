@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Send to Notebauer",
+  "version": "0.1.0",
+  "description": "Send a passage or the current web page to your local Notebauer vault.",
+  "permissions": ["activeTab", "scripting", "contextMenus", "storage"],
+  "host_permissions": ["http://127.0.0.1:23120/*"],
+  "background": { "service_worker": "background.js" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "action": { "default_title": "Send to Notebauer" }
+}

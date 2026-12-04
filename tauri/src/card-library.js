@@ -8,6 +8,7 @@ export const SORTS = [
   ['modified', 'Date Modified'],
   ['id', 'Card ID'],
   ['title', 'Title'],
+  ['theme', 'Theme'],
 ];
 export const DEFAULT_SORT = 'modified';
 export const validSort = value => SORTS.some(([key]) => key === value) ? value : DEFAULT_SORT;
@@ -42,6 +43,16 @@ export function sortCards(entries, sort) {
       return list.sort((a, b) => compare(idKey(a), idKey(b)) || byPath(a, b));
     case 'title':
       return list.sort((a, b) => compare(a.title, b.title) || byPath(a, b));
+    case 'theme': {
+      const theme = card => (card.tags?.[0] ?? card.theme ?? '').normalize('NFC').toLowerCase();
+      const names = new Map(list.map(card => [card.id, theme(card)]));
+      return list.sort((a, b) => {
+        const first = names.get(a.id);
+        const second = names.get(b.id);
+        return Number(!first) - Number(!second) || standard.compare(first, second) ||
+          compare(a.title, b.title) || byPath(a, b);
+      });
+    }
   }
 }
 
@@ -70,9 +81,28 @@ export function rowMeta(entry, now = new Date(), locale = undefined) {
   return date ? `${id} · ${date}` : id;
 }
 
+/** Mirrors the direct-child counts in Swift's manuscript folder rows. */
+export function manuscriptFolderDetails(paths, folders, manuscripts) {
+  const totals = new Map(paths.map(path => [path, { manuscripts: 0, folders: 0 }]));
+  function count(path, kind) {
+    const separator = path.lastIndexOf('/');
+    if (separator < 0) return;
+    const parent = totals.get(path.slice(0, separator));
+    if (parent) parent[kind]++;
+  }
+  for (const folder of folders) count(folder, 'folders');
+  for (const { id } of manuscripts) count(id, 'manuscripts');
+  const label = (value, name) => `${value} ${name}${value === 1 ? '' : 's'}`;
+  return new Map([...totals].map(([path, { manuscripts, folders }]) => [path, [
+    manuscripts || !folders ? label(manuscripts, 'manuscript') : null,
+    folders ? label(folders, 'folder') : null,
+  ].filter(Boolean).join(' · ')]));
+}
+
 const TYPES = { research: 'research', zettel: 'zettel', quick: 'quick', bibliography: 'bibliography' };
 /** The card type from its top-level folder (Swift's cardType), or 'manuscript'. */
 export function cardKind(entry) {
+  if (entry.kind) return entry.kind;
   if (entry.manuscript) return 'manuscript';
   const slash = entry.id.indexOf('/');
   if (slash < 0) return null;
@@ -178,7 +208,8 @@ export const clampWidth = value => Math.min(460, Math.max(180, Number.isFinite(v
 // ---- Folder tree ----
 
 const folderOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const isExposition = path => /^Workspaces\/Exposition(?:\/|$)/i.test(path);
+export const isExposition = path => /^Workspaces\/Exposition(?:\/|$)/i.test(path);
+export const manuscriptName = id => id.split('/').at(-1).replace(/\.md$/i, '');
 
 /**
  * Children by parent path ('' is the vault root), sorted like Swift's sortedFolders.

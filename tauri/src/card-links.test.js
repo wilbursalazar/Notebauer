@@ -1,11 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
+import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
 
 const source = 'Quick/Source.md';
 const local = { id: 'Quick/Next Card.md' };
 const remote = { id: 'Research/Next Card.md' };
 const cards = [local, remote];
+
+test('dragged card links distinguish duplicated names including root notes', () => {
+  const top = { id: 'Next Card.md' };
+  const all = [...cards, top, { id: 'research/next card.md' }];
+  for (const [card, target] of [[local, 'Quick/Next Card'], [remote, 'Research/Next Card'], [top, '/Next Card']]) {
+    assert.equal(cardLink(card.id, all), `[[${target}]]`);
+    assert.equal(resolveCardLink(target, true, source, all).entry, card);
+  }
+  assert.equal(cardLink(remote.id, [remote]), '[[Next Card]]');
+});
+
+test('dragged card links encode filename punctuation that wiki links reserve', () => {
+  const entry = { id: 'Research/Claim [1] #draft (a).md' };
+  const link = cardLink(entry.id, [entry]);
+  const destination = '/Research/Claim%20%5B1%5D%20%23draft%20%28a%29.md';
+  assert.equal(link, `[Claim \\[1\\] #draft (a)](${destination})`);
+  assert.equal(resolveCardLink(destination, false, source, [entry]).entry, entry);
+});
 
 test('relative Markdown and explicit wiki links resolve in the source pane’s folder', () => {
   assert.deepEqual(resolveCardLink('Next%20Card.md#R%C3%A9sum%C3%A9', false, source, cards), {

@@ -1,5 +1,7 @@
 // Layout data for Swift's window chrome (CardSidebar.iconRail, NotebauerChrome, ContentView+CardTypes),
-// kept free of React for node:test. Not wired into main.jsx yet; see CARD-LIBRARY-HANDOFF.md.
+// kept free of React for node:test.
+import { accentColor, readThemePacks, resolveAppearance } from './appearance.js';
+export { accentColor };
 
 /** Swift's railNodes, in order. Media, Index and Bibliography appear only when available. */
 export function railItems({ counts = {}, media = true, index = false, bibliography = false } = {}) {
@@ -26,8 +28,43 @@ export const CARD_TYPES = [
   { key: 'quick', title: 'Quick', icon: 'quick', summary: 'a quick note to file later' },
 ];
 
+const addressOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+export function zettelTreeTarget(cards, entry, direction) {
+  const numbered = cards.filter(card => card.number && /^\d{1,6}(?:[/,]\d+)?(?:[a-z]+\d*)*(?:[/,][a-z\d]+)*$/i.test(card.number))
+    .sort((left, right) => addressOrder.compare(left.number, right.number));
+  const groups = new Map();
+  for (const card of numbered) {
+    const address = card.number.toLowerCase();
+    const group = groups.get(address) ?? [];
+    group.push(card);
+    groups.set(address, group);
+  }
+  const parent = card => {
+    const id = card.number.toLowerCase();
+    for (let end = id.length - 1; end > 0; end--) {
+      const candidates = groups.get(id.slice(0, end));
+      if (candidates?.length === 1 && (/[\/.,]/.test(id[end]) || /\d/.test(id[end - 1]) !== /\d/.test(id[end]))) return candidates[0];
+    }
+    return undefined;
+  };
+  const current = numbered.find(card => card.id === entry.id);
+  if (!current) return undefined;
+  const ancestor = parent(current);
+  if (direction === 'arrowup') return ancestor;
+  if (direction === 'arrowdown') return numbered.find(card => parent(card)?.id === current.id);
+  const siblings = numbered.filter(card => parent(card)?.id === ancestor?.id);
+  return siblings[siblings.indexOf(current) + (direction === 'arrowleft' ? -1 : 1)];
+}
+
 const CARD_ID = /^card_id:/m;
 const HEADER = /^(?:﻿)?---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+
+export function draftFields(text = '') {
+  const front = HEADER.exec(text)?.[0] ?? '';
+  const field = label => new RegExp(`^${label}:[ \\t]*["']?([^\\s"'#]+)`, 'm').exec(front)?.[1];
+  return { number: field('card_id'), color: field('color') };
+}
 
 /** Swift's NotebauerText.wordCount: words with a letter or digit; front matter skipped when the card has an ID. */
 export function wordCount(text = '') {
@@ -40,19 +77,14 @@ export function wordCount(text = '') {
 /** "1 word", "23 words", "— words" while unknown (Swift's WritingWordCount). */
 export const wordLabel = count => count == null ? '— words' : `${count} ${count === 1 ? 'word' : 'words'}`;
 
-// ---- Title bar (Swift: Cardify.cardWorkspace's top row and ContentView+Chrome.cycleSidebars) ----
-
-/** One button, three steps: Library and card list → card list only → just the writing → both again. */
-export function nextSidebars({ library, list }) {
-  if (library && list) return { library: false, list: true };
-  if (list) return { library: false, list: false };
-  return { library: true, list: true };
+export function displayCardTitle(title) {
+  const plain = title.replace(/(\*\*|__|~~|\x60)(\S(?:.*?\S)?)\1/g, '$2');
+  return plainTitle(plain) || title;
 }
 
-export function sidebarButton({ library, list }) {
-  if (library && list) return { icon: 'sidebarLeft', help: 'Hide the Library (keep the card list)' };
-  if (list) return { icon: 'sidebarSquares', help: 'Hide the card list too (just the writing)' };
-  return { icon: library ? 'sidebarLeft' : 'rectangle', help: 'Show the Library and the card list' };
+export function sidebarButton(visible) {
+  return visible ? { icon: 'hideLibrary', help: 'Hide Library' }
+    : { icon: 'showLibrary', help: 'Show Library' };
 }
 
 /** Swift's WorkspaceArrangement icons: the Preview's side is shaded. */
@@ -74,34 +106,52 @@ export function searchView({ media = false, writing = false, searching = false, 
 /** Leaving card search (for Media, Exposition, a folder or a list) ends it and clears the query. */
 export const LEAVE_SEARCH = Object.freeze({ searching: false, query: '' });
 
-// ---- Title-bar drag region (macOS native event monitor; see window_drag_macos.m) ----
-
-const round = value => Math.round(value * 100) / 100;
-const box = rect => ({ x: round(rect.left), y: round(rect.top), width: round(rect.right - rect.left), height: round(rect.bottom - rect.top) });
-
-/**
- * The region the native side drags from: the bar right of `inset` (the window's own buttons sit
- * in the inset), minus every control. Rects are DOMRect-like, in page coordinates.
- */
-export function titleDragRegion(bar, inset, controls = []) {
-  const left = Math.min(bar.right, bar.left + inset);
-  return {
-    bar: box({ left, top: bar.top, right: bar.right, bottom: bar.bottom }),
-    controls: controls.filter(rect => rect.right > left && rect.left < bar.right && rect.bottom > bar.top && rect.top < bar.bottom
-      && rect.right > rect.left && rect.bottom > rect.top).map(box),
-  };
-}
-
-/** The native hit test, mirrored for tests: inside the bar and outside every control. */
-export function inTitleDragRegion(region, x, y) {
-  const inside = rect => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
-  return inside(region.bar) && !region.controls.some(inside);
-}
-
 // ---- Settings (Swift's WorkflowSettings: the core options) ----
 
-export const APPEARANCES = [['system', 'System'], ['pencil', 'Pencil'], ['fog', 'Fog'], ['midnight', 'Midnight'], ['inkwell', 'Inkwell'], ['harbor', 'Harbor']];
 export const EDITOR_SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['extra-large', 'Extra Large']];
+export const INTERFACE_ZOOM = [0.85, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5];
+export const ZOOM_OPTIONS = INTERFACE_ZOOM.map(scale => [scale, `${Math.round(scale * 100)}%`]);
+export const EXPOSITION_FONTS = [['sans', 'Clean sans'], ['serif', 'Classic serif']];
+export const EXPOSITION_WIDTHS = [['narrow', 'Narrow'], ['medium', 'Medium'], ['wide', 'Wide']];
+export const EXPOSITION_SPACING = [['tight', 'Tight'], ['comfortable', 'Comfortable'], ['airy', 'Airy']];
+export const ZETTEL_ID_STYLES = [['luhmann', 'Luhmann'], ['date', 'DD-MM-YY'], ['minute', 'DD-MM-YY-HHmm']];
+export const COLOUR_MARKS = [['dot', 'Dot'], ['bar', 'Vertical bar']];
+
+export function zettelTimestamp(style, at = new Date()) {
+  if (style !== 'date' && style !== 'minute') return null;
+  const two = value => String(value).padStart(2, '0');
+  const date = [two(at.getDate()), two(at.getMonth() + 1), two(at.getFullYear() % 100)].join('-');
+  return style === 'date' ? date : `${date}-${two(at.getHours())}${two(at.getMinutes())}`;
+}
+
+export function stepZoom(scale, direction) {
+  const index = INTERFACE_ZOOM.indexOf(scale);
+  return INTERFACE_ZOOM[Math.min(INTERFACE_ZOOM.length - 1, Math.max(0, index + direction))];
+}
+
+export function changeStoredZoom(storage, key, shortcut) {
+  const preferences = interfacePreferences(storage);
+  const scale = key === 'interface-zoom' ? preferences.zoom : preferences.expositionTextSize;
+  storage.setItem(key, String(shortcut === '0' ? 1 : stepZoom(scale, shortcut === '-' ? -1 : 1)));
+  return interfacePreferences(storage);
+}
+
+export function interfacePreferences(storage) {
+  const scale = Number(storage.getItem('interface-zoom'));
+  const textScale = Number(storage.getItem('exposition-text-size'));
+  return {
+    zoom: INTERFACE_ZOOM.includes(scale) ? scale : 1,
+    accent: accentColor(storage.getItem('accent-color')),
+    typewriter: storage.getItem('typewriter-mode') === 'true',
+    researchColors: storage.getItem('research-colour-labels') !== 'false',
+    colourMark: valid(COLOUR_MARKS, storage.getItem('colour-mark'), 'dot'),
+    zettelIdStyle: valid(ZETTEL_ID_STYLES, storage.getItem('zettel-id-style'), 'luhmann'),
+    expositionFont: valid(EXPOSITION_FONTS, storage.getItem('exposition-font'), 'sans'),
+    expositionWidth: valid(EXPOSITION_WIDTHS, storage.getItem('exposition-width'), 'medium'),
+    expositionSpacing: valid(EXPOSITION_SPACING, storage.getItem('exposition-spacing'), 'comfortable'),
+    expositionTextSize: INTERFACE_ZOOM.includes(textScale) ? textScale : 1,
+  };
+}
 // Swift: "New card type (⌘N)": Last used, or a type. "Ask" keeps the type dialog.
 export const NEW_CARD_TYPES = [['last', 'Last used'], ['ask', 'Ask each time'], ['research', 'Research'], ['zettel', 'Zettel'], ['quick', 'Quick']];
 const valid = (options, value, fallback) => options.some(([key]) => key === value) ? value : fallback;
@@ -110,7 +160,7 @@ const valid = (options, value, fallback) => options.some(([key]) => key === valu
 export function readPreferences(storage) {
   const read = key => { try { return storage?.getItem(key) ?? null; } catch { return null; } };
   return {
-    appearance: valid(APPEARANCES, read('appearance'), 'system'),
+    appearance: resolveAppearance(read('appearance'), readThemePacks(storage)),
     editorSize: valid(EDITOR_SIZES, read('editorSize'), 'medium'),
     newCardType: valid(NEW_CARD_TYPES, read('new-card-type'), 'last'),
     // Swift's kasterLastMode starts as Zettel, so "Last used" never asks; "Ask each time" does.
@@ -134,7 +184,7 @@ export function plainTitle(raw) {
 }
 
 /**
- * The manuscript's #, ## and ### headings outside code and the metadata block, with their
+ * The manuscript's Markdown headings outside code and the metadata block, with their
  * 1-based line numbers. A repeated title gets " (2)", " (3)" in its key, as in Swift.
  */
 export function manuscriptOutline(text = '') {
@@ -147,6 +197,7 @@ export function manuscriptOutline(text = '') {
   }
   const sections = [];
   const seen = new Map();
+  const usedKeys = new Set();
   let fence = null;
   for (let index = start; index < lines.length; index++) {
     const line = lines[index].replace(/\r$/, '');
@@ -157,13 +208,16 @@ export function manuscriptOutline(text = '') {
       continue;
     }
     if (fence) continue;
-    const heading = /^(#{1,3})[ \t]+(.+?)[ \t#]*$/.exec(line);
+    const heading = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
     if (!heading) continue;
-    const title = plainTitle(heading[2].replace(/`[^`]*`/g, match => match));
+    const title = plainTitle(heading[2].replace(/[ \t]+#+[ \t]*$/, '').replace(/(?<!\\)\[\^[^\]\s]+\](?!:)/g, ''));
     if (!title) continue;
-    const count = (seen.get(title) ?? 0) + 1;
+    let count = (seen.get(title) ?? 0) + 1;
+    let key = count === 1 ? title : `${title} (${count})`;
+    while (usedKeys.has(key)) key = `${title} (${++count})`;
     seen.set(title, count);
-    sections.push({ title, level: heading[1].length, line: index + 1, index: sections.length, key: count === 1 ? title : `${title} (${count})` });
+    usedKeys.add(key);
+    sections.push({ title, level: heading[1].length, line: index + 1, index: sections.length, key });
   }
   return sections;
 }
