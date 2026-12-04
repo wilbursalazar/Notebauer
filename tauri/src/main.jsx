@@ -568,6 +568,20 @@ function Notebauer() {
     }
   }
 
+  // Swift's renameReadable: the PDF or EPUB moves and links, highlights and its citation follow.
+  async function renameAttachment(id, name) {
+    if (dirty && !(await saveCard())) return;
+    try {
+      const result = await invoke('rename_attachment', { id, name });
+      if (reading?.id === id) closeReader();
+      setMediaRevision(value => value + 1);
+      if (result.cards.length) void refreshNotes();
+      setStatus(`Renamed to ${result.id.split('/').at(-1)}${result.cards.length ? `; updated links in ${result.cards.length} card${result.cards.length === 1 ? '' : 's'}.` : '.'}`);
+    } catch (error) {
+      setStatus(`Couldn't rename the file: ${error}`);
+    }
+  }
+
   function closeReader() {
     readerSerial.current++;
     setReading(null);
@@ -3088,7 +3102,8 @@ function Notebauer() {
           expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
           choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
-          revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
+          revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy}
+          rename={renameAttachment} reveal={libraryActions.reveal} /> :
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : undefined}>
             {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
@@ -3113,7 +3128,8 @@ function Notebauer() {
               favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} fileActions={libraryActions} folders={folders}
               onPrint={printSupported && !manuscriptList ? printLibraryCards : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
-              folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy} />}
+              folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy}
+              rename={renameAttachment} reveal={libraryActions.reveal} />}
           </div>}
         </div>
       </aside>

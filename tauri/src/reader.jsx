@@ -5,6 +5,7 @@ import { Glyph } from './icons.jsx';
 import ReaderPages, { markRect, pdfRect } from './reader-pages.jsx';
 import ReaderHighlightMenu from './reader-highlight-menu.jsx';
 import { inFolder } from './board-folders.js';
+import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 
 const colors = [['Yellow', '#ffd400'], ['Red', '#ff6666'], ['Green', '#5fb236'], ['Blue', '#2ea8e5'], ['Purple', '#a28ae5']];
 const cardModes = [['quick', 'Quick Card'], ['research', 'Research Card'], ['zettel', 'Numbered Zettel'], ['ask', 'Ask Each Time']];
@@ -13,8 +14,10 @@ const pathOrder = new Intl.Collator(undefined, { numeric: true });
 const filename = path => path.split('/').at(-1);
 const bookTitle = path => filename(path).replace(/\.pdf$/i, '');
 
-export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeading, active, open, busy }) {
+export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeading, active, open, busy, rename, reveal }) {
   const [files, setFiles] = useState([]);
+  const [menu, setMenu] = useState(null);
+  const [naming, setNaming] = useState(null);
   const [status, setStatus] = useState('');
   const [adding, setAdding] = useState(false);
   const [imported, setImported] = useState(0);
@@ -48,10 +51,25 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeadi
     {showHeading && visible.length > 0 && <h3 className="folder-media-heading">Media</h3>}
     {visible.length > 0 && <ul id={folder ? undefined : 'cards'} className={`media-list${folder ? ' folder-media' : ''}`}>{visible.map(file =>
       <li key={file.path}><button aria-current={active === file.path ? 'true' : undefined}
-        title={file.path} disabled={busy} onClick={() => open({ id: file.path })}>
+        title={file.path} disabled={busy} onClick={() => open({ id: file.path })}
+        onContextMenu={event => {
+          event.preventDefault();
+          const items = [];
+          if (rename) items.push({ label: 'Rename…', disabled: busy, run: () => setNaming({ path: file.path, title: `Rename “${file.path.split('/').at(-1)}”`,
+            initial: file.path.split('/').at(-1).replace(/\.[^.]+$/, ''), confirm: 'Rename', placeholder: 'Name',
+            message: 'Links to it in your cards, and its highlights, follow the new name.' }) });
+          if (reveal) items.push({ label: REVEAL_LABEL, run: () => reveal(file.path) });
+          if (items.length) setMenu({ x: event.clientX, y: event.clientY, items });
+        }}>
         <span>{bookTitle(file.path)}{file.highlights > 0 && <span className="media-count">{file.highlights}</span>}</span>
         <small>{file.path}</small>
       </button></li>)}</ul>}
+    {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} close={() => setMenu(null)} />}
+    <NameDialog request={naming} done={name => {
+      const path = naming?.path;
+      setNaming(null);
+      if (name && path) void rename(path, name).then(() => setImported(previous => previous + 1));
+    }} />
     {status ? <p className="media-status" role="status">{status}</p> : !visible.length &&
       (folder ? !showHeading && <p className="media-status">No cards or PDFs in this folder.</p> :
         <p className="media-status">{query ? 'No PDFs match this search.' : 'PDFs in this vault appear here.'}</p>)}

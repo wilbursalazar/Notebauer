@@ -1467,6 +1467,7 @@ pub fn run() {
             library::save_manual_order,
             library::import_dropped,
             library::repair_duplicate_uids,
+            library::rename_attachment,
             boards::read_boards,
             boards::write_boards,
             reader::reader_media,

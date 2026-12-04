@@ -483,3 +483,22 @@ pub async fn repair_duplicate_uids(state: State<'_, OpenVault>, skip: Vec<String
     .await
     .map_err(|error| error.to_string())?
 }
+
+#[derive(Serialize)]
+pub struct AttachmentRenamed {
+    id: String,
+    cards: Vec<String>,
+}
+
+/// Swift's AttachmentRename: renames a PDF or EPUB and moves every link to it, its highlight
+/// links and its Reader record with it; a failure undoes every step.
+#[tauri::command]
+pub async fn rename_attachment(state: State<'_, OpenVault>, id: String, name: String) -> Result<AttachmentRenamed, String> {
+    let vault = open_vault(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (id, cards) = vault.rename_attachment(&id, &name).map_err(|error| error.to_string())?;
+        Ok(AttachmentRenamed { id, cards })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}

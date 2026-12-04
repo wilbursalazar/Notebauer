@@ -20,6 +20,8 @@ pub use relocate::{Moved, Relocated, Relocation};
 mod links;
 mod save_as;
 mod uid_repair;
+mod attachment_rename;
+pub use attachment_rename::retarget_attachment_links;
 pub use uid_repair::{looks_like_copy, uid_repair_message, UidFix};
 mod search;
 pub use drafts::{card_number_edit, clean_title, color_edit, orientation_edit, remove_tag_edit, theme_edit, CardTemplate, DraftKind, MetadataEdit, ZettelDraft};
