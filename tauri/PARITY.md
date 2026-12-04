@@ -239,3 +239,19 @@ The working checkout includes the Universal branch through `fa746c0` and retains
 ## Finder drops (Claude, Dec 4)
 
 Files dropped from Finder move into the vault as in Swift's VaultImport (vault-core `import.rs`, `import_dropped`): notes into the folder under the drop (a folder row, the Folders heading, the editor card's folder, or the folder shown), PDFs, EPUBs and images into `Attachments`. On the editor they are also linked at the drop point. Tauri's own drop handler stays off (`dragDropEnabled: false`) because on macOS it accepts every drop and would swallow the in-window HTML5 drags that cards, stacks and Research use. Instead `file_drop_macos.m` wraps the web view's `performDragOperation:`: a drag from another app carrying file URLs is taken there and its paths go to the page as `notebauer-file-drop`; every other drag goes on to WebKit unchanged. Installed in `/Applications/Notebauer Universal.app` on Dec 4; vault tests cover the import rules. A physical Finder drag on the folder rows and the editor still needs checking, as do Windows and Linux (no shim yet).
+
+## Swift feature gaps (audit, Dec 4)
+
+The goal is a 1-to-1 match with the Swift app. These Swift features have no Tauri counterpart yet, checked against the Swift sources at `~/Developer/Kaster` (bca6b31) by behaviour, not label. Work top-down; strike an item when it lands with its commit.
+
+1. **Native menu bar.** Swift has full File, Edit (Find), Format, Card and Boards menus with 37 shortcuts (`NotebauerCommands.swift`); Tauri's menu has only Settings. Most commands exist in the page already and need menu items that call them.
+2. **Vault hygiene.** Duplicate-uid repair on refresh (`UIDRepair`: the oldest card keeps the uid, copies get new ones). Renaming a PDF or EPUB moves its links, highlight links and Reader records together (`AttachmentRename`).
+3. **New Linked Idea from Current…** (Card menu): a new card linked from the open one.
+4. **Artifacts menu:** To-Do (`TodoList`), Habit tracker (`HabitTracker`) and Outline (`Outline`, `OutlineEditor`) cards with their editors.
+5. **Insert or Edit Diagram…** (`CardDiagram`, `DiagramEditor`).
+6. **Vault snapshots:** Take Snapshot Now and Restore… in Settings (`VaultSnapshots`).
+7. **Organize Vault into Notebauer Folders** with Back Up & Organize (`NotebauerOrganize`).
+8. **Notebauer Library** in Settings: browse `catalog.json`, install themes and add-ons, Install from File, Export Current Theme, Make a Theme (`CommunityLibrary`, `LibrarySettings`). Card template add-ons already load from files.
+9. **Card Scanner:** Scan Cards with iPhone, handwriting recognition, Undo Last Scan, scan codes on printed cards (`CardScan`, `CardScannerWindow`).
+10. **Register** migration (`KeywordRegister`, `RegisterService`).
+11. **Debate** cards, argument map and hierarchy (last, as agreed).
