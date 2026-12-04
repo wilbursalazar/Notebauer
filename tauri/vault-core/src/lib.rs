@@ -19,6 +19,8 @@ mod manuscript_order;
 pub use relocate::{Moved, Relocated, Relocation};
 mod links;
 mod save_as;
+mod uid_repair;
+pub use uid_repair::{looks_like_copy, uid_repair_message, UidFix};
 mod search;
 pub use drafts::{card_number_edit, clean_title, color_edit, orientation_edit, remove_tag_edit, theme_edit, CardTemplate, DraftKind, MetadataEdit, ZettelDraft};
 pub use search::take_theme;

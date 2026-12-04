@@ -459,3 +459,27 @@ pub async fn import_dropped(state: State<'_, OpenVault>, paths: Vec<String>, fol
     .await
     .map_err(|error| error.to_string())?
 }
+
+#[derive(Serialize)]
+pub struct UidRepair {
+    fixed: Vec<String>,
+    message: String,
+}
+
+/// Swift's repairDuplicateUIDs: copies made outside Notebauer carry their original's permanent
+/// uid; each gets its own (the oldest card keeps it). Cards in `skip` (open with unsaved edits)
+/// wait until they are saved, and a card that changed since planning is left alone.
+#[tauri::command]
+pub async fn repair_duplicate_uids(state: State<'_, OpenVault>, skip: Vec<String>) -> Result<UidRepair, String> {
+    let vault = open_vault(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let fixes = vault.duplicate_uid_fixes().map_err(|error| error.to_string())?;
+        let ready: Vec<_> = fixes.into_iter()
+            .filter(|fix| !skip.contains(&fix.id))
+            .filter(|fix| vault.save(&fix.id, &fix.original, &fix.text).is_ok())
+            .collect();
+        Ok(UidRepair { fixed: ready.iter().map(|fix| fix.id.clone()).collect(), message: notebauer_vault::uid_repair_message(&ready) })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}

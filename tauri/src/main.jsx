@@ -2146,6 +2146,21 @@ function Notebauer() {
     window.addEventListener('notebauer-menu-action', act);
     return () => window.removeEventListener('notebauer-menu-action', act);
   });
+  // Swift's repairDuplicateUIDs: when the library changes and two cards share a permanent uid (a
+  // copy made in Finder or Obsidian), the copy gets its own. Open cards with unsaved edits, beside
+  // panes and detached editors wait.
+  const repairingUids = useRef(false);
+  useEffect(() => {
+    if (!vault || busy || repairingUids.current) return;
+    const seen = new Set();
+    if (!vault.cards.some(entry => entry.uid && (seen.has(entry.uid) || !seen.add(entry.uid)))) return;
+    const skip = [...sideEditors.current.keys(), ...detachedEditors.current.keys(), ...(dirty && card?.id ? [card.id] : [])];
+    repairingUids.current = true;
+    invoke('repair_duplicate_uids', { skip })
+      .then(result => { if (result.fixed.length) { setStatus(result.message); void refreshNotes(); } })
+      .catch(error => setStatus(`Could not give copied cards their own ID: ${error}`))
+      .finally(() => { repairingUids.current = false; });
+  }, [vault?.cards]); // eslint-disable-line react-hooks/exhaustive-deps
   const pendingImport = useRef(null);
   useEffect(() => {
     const entry = pendingImport.current && cardsById.get(pendingImport.current);

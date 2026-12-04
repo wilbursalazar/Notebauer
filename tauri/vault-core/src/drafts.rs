@@ -38,7 +38,7 @@ static ORIENTATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?mi)^orientation:[^\r\n]*").unwrap());
 static COLOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^color:[^\r\n]*").unwrap());
-static UID: LazyLock<Regex> =
+pub(super) static UID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^uid:[^\r\n]*").unwrap());
 
 #[derive(Clone, Copy)]
@@ -225,7 +225,7 @@ fn frontmatter_change(text: &str, field: &Regex, line: Option<String>) -> io::Re
     Ok(Some(edit))
 }
 
-fn set_field(text: &mut String, field: &Regex, line: String) -> io::Result<()> {
+pub(super) fn set_field(text: &mut String, field: &Regex, line: String) -> io::Result<()> {
     if let Some((range, insert)) = frontmatter_change(text, field, Some(line))? {
         text.replace_range(range, &insert);
     }

@@ -1466,6 +1466,7 @@ pub fn run() {
             library::trash_card,
             library::save_manual_order,
             library::import_dropped,
+            library::repair_duplicate_uids,
             boards::read_boards,
             boards::write_boards,
             reader::reader_media,
