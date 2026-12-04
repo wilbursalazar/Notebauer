@@ -9,6 +9,7 @@ fn main() {
         println!("cargo:rerun-if-changed=src/titlebar_macos.m");
         println!("cargo:rerun-if-changed=src/manuscript_scroll_macos.m");
         println!("cargo:rerun-if-changed=src/capture_macos.m");
+        println!("cargo:rerun-if-changed=src/file_drop_macos.m");
         cc::Build::new()
             .file("src/print_macos.m")
             .file("src/images_macos.m")
@@ -17,9 +18,11 @@ fn main() {
             .file("src/titlebar_macos.m")
             .file("src/manuscript_scroll_macos.m")
             .file("src/capture_macos.m")
+            .file("src/file_drop_macos.m")
             .flag("-fobjc-arc")
             .compile("notebauer_print_macos");
         println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=WebKit");
         println!("cargo:rustc-link-lib=framework=PDFKit");
         println!("cargo:rustc-link-lib=framework=ImageIO");
         println!("cargo:rustc-link-lib=framework=CoreGraphics");

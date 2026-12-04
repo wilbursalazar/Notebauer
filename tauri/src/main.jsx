@@ -2109,13 +2109,12 @@ function Notebauer() {
       if (saved) onSaved?.();
     });
   }
-  // Layout: files dropped in from Finder (Swift's importDroppedFiles). Tauri delivers OS file drops
-  // with paths and a position; the element under it picks the folder (a folder row, the Folders
-  // heading, the editor's card folder, or the folder shown). On the editor they are also linked.
-  chrome.current.dropFiles = async (paths, position) => {
+  // Layout: files dropped in from Finder (Swift's importDroppedFiles). The native shim
+  // (file_drop_macos.m) sends the paths and the drop point in CSS pixels; the element under it picks
+  // the folder (a folder row, the Folders heading, the editor's card folder, or the folder shown).
+  // On the editor they are also linked.
+  chrome.current.dropFiles = async (paths, x, y) => {
     if (!vault || busy || !paths.length) return;
-    const scale = window.devicePixelRatio || 1;
-    const x = (position?.x ?? 0) / scale, y = (position?.y ?? 0) / scale;
     const element = document.elementFromPoint(x, y);
     const row = element?.closest?.('.library-folders [data-path]');
     const inEditor = Boolean(element?.closest?.('#live-editor')) && card && !card.external;
@@ -2139,10 +2138,11 @@ function Notebauer() {
   useEffect(() => {
     if (!vault) return undefined;
     let live = true, stop = null;
-    const window = getCurrentWebviewWindow();
-    Promise.resolve(window.onDragDropEvent?.(event => {
-      if (event.payload?.type === 'drop') void chrome.current.dropFiles?.(event.payload.paths ?? [], event.payload.position);
-    })).then(unlisten => { if (live) stop = unlisten; else unlisten?.(); }, () => {});
+    getCurrentWebviewWindow().listen('notebauer-file-drop', ({ payload }) => {
+      const scale = payload?.width ? window.innerWidth / payload.width : 1;
+      void chrome.current.dropFiles?.(payload?.paths ?? [], (payload?.x ?? 0) * scale, (payload?.y ?? 0) * scale);
+    }).then(unlisten => { if (live) stop = unlisten; else unlisten(); }, () => {});
+    void invoke('enable_file_drops').catch(() => {});
     return () => { live = false; stop?.(); };
   }, [vault?.session]);
   // Layout: the outline's current section follows the cursor in the manuscript (Swift), which also

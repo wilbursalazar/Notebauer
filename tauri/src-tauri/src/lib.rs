@@ -8,6 +8,7 @@ mod boards;
 mod editor_windows;
 mod library;
 mod manuscript_scroll;
+mod file_drop;
 mod external_links;
 mod paper;
 mod reader;
@@ -1299,6 +1300,7 @@ pub fn run() {
             open_markdown_file,
             titlebar::set_title_drag_regions,
             manuscript_scroll::set_manuscript_scroll_region,
+            file_drop::enable_file_drops,
             choose_vault,
             reopen_vault,
             refresh_vault,
