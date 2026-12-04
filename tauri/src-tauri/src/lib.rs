@@ -1150,6 +1150,7 @@ fn swift_menus(app: &tauri::AppHandle, menu: &tauri::menu::Menu<tauri::Wry>) -> 
         Line,
         Item("key:cmd+alt+r", "Read from Zotero…", Some("CmdOrCtrl+Alt+R")),
         Item("action:link-card", "Link to Card…", None),
+        Item("action:linked-idea", "New Linked Idea from Current…", None),
     ])? {
         card.append(item.as_ref())?;
     }

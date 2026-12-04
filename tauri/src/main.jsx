@@ -1293,6 +1293,25 @@ function Notebauer() {
     });
   }
 
+  // Swift's New Linked Idea from Current…: a new card in the same folder and type whose Related
+  // cards section links back to the saved current card.
+  function newLinkedIdea() {
+    if (busy) return;
+    return perform(async () => {
+      const entry = activeCard.current;
+      if (!entry?.id || entry.external || entry.manuscript) {
+        setStatus('Save this card before creating an idea; the new idea links to the saved card.');
+        return false;
+      }
+      if (!(await canSwitch())) return false;
+      const kind = ['research', 'zettel', 'quick', 'bibliography'].includes(entry.kind) ? entry.kind : 'quick';
+      const body = `# Idea\n\n\n\n## Related cards\n\n- ${cardLink(entry.id, allCards)} — develops this card.\n`;
+      const opened = await loadDraft(kind, null, parentOf(entry.id), { key: 'linked-idea', markdown: body });
+      if (opened) setStatus('New idea created. Save it when ready.');
+      return opened;
+    });
+  }
+
   function closeTab(tab) {
     if (activeCard.current?.id !== tab.id) {
       setOpenTabs(previous => previous.filter(open => open.id !== tab.id));
@@ -2156,6 +2175,7 @@ function Notebauer() {
   useEffect(() => {
     const act = event => {
       if (event.detail === 'action:link-card' && outputEntry) findEditor()?.startLink?.();
+      if (event.detail === 'action:linked-idea') void newLinkedIdea();
     };
     window.addEventListener('notebauer-menu-action', act);
     return () => window.removeEventListener('notebauer-menu-action', act);
@@ -3036,6 +3056,7 @@ function Notebauer() {
         { label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') },
         '-',
         { label: source ? 'Show Live Editor' : 'Show Markdown Source', disabled: !outputEntry || busy, run: toggleEditorSource },
+        { label: 'New Linked Idea from Current…', disabled: !outputEntry?.id || outputEntry.external || outputEntry.manuscript || Boolean(focusedSide) || busy, run: () => void newLinkedIdea() },
         { label: 'Quick Add…', disabled: busy, run: () => setCapture({ clip: {} }) },
         { label: 'Open Markdown File…', disabled: !vault || busy, run: openMarkdownFile },
         { label: 'Save', disabled: !outputEntry || busy, run: () => focusedSide ? sideEditors.current.get(focusedSide.id)?.save(true) : saveCard() },

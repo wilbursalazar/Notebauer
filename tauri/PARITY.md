@@ -246,7 +246,7 @@ The goal is a 1-to-1 match with the Swift app. These Swift features have no Taur
 
 1. ~~**Native menu bar.**~~ Done Dec 4: File, Edit (Find), Format, Card and View carry Swift's items and shortcuts. A click replays the shortcut in the focused window (`menu-keys.js`); Link to Card… inserts `[[` and opens the card completion. Still to add as their features land: Insert or Edit Diagram…, Open PDF or EPUB in Reader…, Scan Cards with iPhone…, Undo Last Scan. Menu clicks not yet exercised by hand.
 2. **Vault hygiene.** ~~Duplicate-uid repair~~ done Dec 4 (`uid_repair.rs`, `repair_duplicate_uids`): when the library changes, a copy sharing its original's uid gets a fresh one; the oldest card keeps it, a file named like a copy is always the copy, and open unsaved, beside and detached cards wait. ~~Renaming a PDF or EPUB~~ done Dec 4 (`attachment_rename.rs`, `rename_attachment`, Rename… on a media row's context menu): the file moves, Markdown, highlight and wiki links follow in their own style, the Reader record moves, and a failure undoes every step. The menu itself not yet exercised by hand.
-3. **New Linked Idea from Current…** (Card menu): a new card linked from the open one.
+3. ~~**New Linked Idea from Current…**~~ Done Dec 4: card actions and Card menu; a draft of the same type in the card's folder, titled Idea, with a Related cards link back. Not yet exercised by hand.
 4. **Artifacts menu:** To-Do (`TodoList`), Habit tracker (`HabitTracker`) and Outline (`Outline`, `OutlineEditor`) cards with their editors.
 5. **Insert or Edit Diagram…** (`CardDiagram`, `DiagramEditor`).
 6. **Vault snapshots:** Take Snapshot Now and Restore… in Settings (`VaultSnapshots`).
