@@ -10,6 +10,7 @@
     "build": "npm run build -w @notebauer/ui",
     "start": "npm start -w @notebauer/desktop",
     "smoke": "npm run smoke -w @notebauer/desktop",
-    "sync:mobile": "npm run sync -w @notebauer/mobile"
+    "sync:mobile": "npm run sync -w @notebauer/mobile",
+    "ios:device": "npm run ios:device -w @notebauer/mobile"
   }
 }

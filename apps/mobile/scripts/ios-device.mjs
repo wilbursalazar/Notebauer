@@ -1,0 +1,26 @@
+// Builds the iOS app, signs it with the Xcode team, and installs and opens it on the first
+// connected iPhone or iPad. Run: npm run ios:device -w @notebauer/mobile  (team: NOTEBAUER_TEAM)
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const team = process.env.NOTEBAUER_TEAM ?? 'JYWCN7XCS7';
+const run = (command, args, options = {}) => execFileSync(command, args, { stdio: 'inherit', ...options });
+const scratch = mkdtempSync(path.join(tmpdir(), 'notebauer-ios-'));
+try {
+  run('xcrun', ['devicectl', 'list', 'devices', '--json-output', path.join(scratch, 'devices.json')], { stdio: 'ignore' });
+  const devices = JSON.parse(readFileSync(path.join(scratch, 'devices.json'), 'utf8')).result.devices
+    .filter(device => device.connectionProperties?.tunnelState === 'connected' || device.connectionProperties?.transportType === 'wired');
+  if (!devices.length) throw new Error('Connect and unlock an iPhone or iPad, and tap Trust if asked.');
+  const device = devices[0];
+  console.log(`Installing on ${device.deviceProperties?.name ?? device.identifier}`);
+  const derived = path.join(scratch, 'build');
+  run('xcodebuild', ['-project', 'ios/App/App.xcodeproj', '-scheme', 'App', '-configuration', 'Debug', '-destination', 'generic/platform=iOS',
+    '-derivedDataPath', derived, '-allowProvisioningUpdates', `DEVELOPMENT_TEAM=${team}`, '-quiet', 'build']);
+  const app = path.join(derived, 'Build', 'Products', 'Debug-iphoneos', 'App.app');
+  run('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.identifier, app]);
+  run('xcrun', ['devicectl', 'device', 'process', 'launch', '--device', device.identifier, 'com.notebauer.universal.preview']);
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+}

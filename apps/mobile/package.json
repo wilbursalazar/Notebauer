@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "sync": "npm run build:mobile -w @notebauer/ui && cap sync"
+    "sync": "npm run build:mobile -w @notebauer/ui && cap sync",
+    "ios:device": "npm run sync && node scripts/ios-device.mjs"
   },
   "dependencies": {
     "@capacitor/android": "9.1.0",

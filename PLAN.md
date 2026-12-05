@@ -77,6 +77,7 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Move, rename, change type, folder moves, Trash, manual and manuscript order, with links and boards following and rollback: `core/relocate.ts` and `core/relink.ts` (ports of `relocate.rs`, `relink.rs`, `order.rs` and `manuscript_order.rs`, with their tests).
   - Boards: `core/boards.ts` (port of `boards.rs`, with its test) reads and writes `.kaster-boards.json` with the same SHA-256 revision check, so a stale edit is refused.
   - Save Card As inside the vault: `core/save-as.ts` (port of `save_as.rs`) with the native save dialog in the main process.
+  - iPhone and iPad run the Notebauer interface on the shared core. The `NotebauerVault` plugin (`apps/mobile/ios/App/App/VaultPlugin.swift`) opens a folder chosen in Files, keeps access with a security-scoped bookmark, asks iCloud to download placeholders, and coordinates every file operation. `npm run ios:device` builds, signs and installs on a connected device.
   - Close check: the main process asks the page before closing, so unsaved writing can keep the window open. Vault watching: outside changes reach the library through `Session.changes()` as `vault-changed`.
   - `npm run smoke` covers recovery, listing, opening, saving, preview, creating a Zettel, backlinks, renaming from the library menu, a card written by another app, boards following a rename and opening, Save As, and closing.
 - **Interim gaps:**
@@ -86,9 +87,10 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Separate editor windows are not ported, so `editor_windows_open` always answers false.
   - Board windows are not ported; boards open inside the main window.
   - Save As outside the vault reports an error until external cards are ported.
+  - Mobile: verified so far by compiling, signing and launching on the iPhone. Opening a vault and editing on a device are untested. The desktop layout is used on both iPhone and iPad until the native mobile interface exists; long-press context menus, the compact iPhone layout, Save As and Android's vault plugin are missing. Outside changes are picked up when the app returns to the front.
   - The smoke test covers closing with nothing unsaved, not the prompt that keeps the window open.
 - **Next:**
   - External cards (open a Markdown file outside the vault, Save As outside it), then images in the preview and grayscale drawings.
   - Separate editor and board windows.
   - Reader, capture, Zotero and printing.
-  - Native mobile interface and the Capacitor vault plugin.
+  - Native mobile interface: compact iPhone layout, iPad layout like Swift's, touch menus, then Android's vault plugin.

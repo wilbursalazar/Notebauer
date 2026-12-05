@@ -13,6 +13,7 @@ public struct CapacitorView: UIViewControllerRepresentable {
 private class NotebauerBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(NotebauerPrintPlugin())
+        bridge?.registerPluginInstance(NotebauerVaultPlugin())
     }
 }
 
