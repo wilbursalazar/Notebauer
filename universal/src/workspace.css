@@ -22,8 +22,19 @@
 .exposition-panel h2 { margin: 4px 0 10px; font-size: 13px; }
 .exposition-panel h3 { margin: 0 0 8px; font-size: 13px; overflow-wrap: anywhere; }
 .exposition-panel p { color: var(--muted); }
-.exposition-outline button, .exposition-research > button { display: block; width: 100%; text-align: start;
+.exposition-outline .outline-heading, .exposition-research > button { display: block; width: 100%; text-align: start;
   border: 0; background: transparent; overflow-wrap: anywhere; }
+.outline-row { display: flex; align-items: stretch; }
+.outline-row .outline-heading { flex: 1; min-width: 0; }
+.outline-moves { display: flex; visibility: hidden; }
+.outline-row:hover .outline-moves, .outline-row:focus-within .outline-moves { visibility: visible; }
+.outline-moves button { min-width: 26px; padding-inline: 4px; color: var(--accent); border: 0; background: transparent; }
+.outline-row[data-drop-before], .outline-end[data-drop-before] { box-shadow: inset 0 2px var(--accent); }
+.outline-end { min-height: 24px; }
+@media (pointer: coarse), (max-width: 800px) {
+  .outline-moves { visibility: visible; }
+  .outline-moves button { min-width: 44px; }
+}
 .exposition-research label { display: grid; gap: 4px; margin-top: 8px; }
 .exposition-research select { width: 100%; min-height: 34px; }
 .exposition-research article { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 9px; }

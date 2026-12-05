@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from '../../electron/live-editor.mjs';
 import type { Library, Note, OpenNote, Vault } from './vault';
-import { activeManuscriptSection, attachResearch, manuscriptSections } from './exposition';
+import { activeManuscriptSection, attachResearch, manuscriptSections, moveSectionResearch, planSectionMove } from './exposition';
 import type { Board, Section } from './exposition';
 import { dragResearch, ExpositionOutline, ExpositionResearch } from './exposition-panes';
 
@@ -9,6 +9,7 @@ interface Editor {
   load(text: string): void;
   text(): string;
   setDisabled(value: boolean): void;
+  changeMetadata(change: { from: number; to: number; insert: string }): void;
   revealLine(line: number): void;
   destroy(): void;
 }
@@ -206,6 +207,59 @@ export default function Workspace({ vault }: { vault: Vault }) {
     });
   }
 
+  function moveSection(key: string, before: string | null) {
+    const view = editor.current;
+    if (!manuscript || !view || boardLoading) return;
+    void change(async () => {
+      const previous = base.current;
+      if (!previous || previous.id !== manuscript.id) return;
+      const original = view.text();
+      const plan = planSectionMove(original, key, before);
+      if (!plan) return;
+      const { line, mapped } = plan;
+      const manuscriptId = manuscript.id;
+      const snapshot = await vault.readBoards();
+      const boards = moveSectionResearch(snapshot.boards, manuscriptId, plan);
+      if (plan.text === original) {
+        if (boards === snapshot.boards) return;
+        if ((await vault.read(manuscriptId)).revision !== previous.revision) {
+          throw new Error('The manuscript changed on disk. Reopen it before moving sections.');
+        }
+      }
+      const saved = plan.text === original ? previous : await vault.save(manuscriptId, plan.text, previous.revision);
+
+      const showSaved = () => {
+        base.current = saved;
+        if (saved !== previous) view.changeMetadata({ from: 0, to: original.length, insert: normalized(saved.text) });
+        clearTimer();
+        setDirty(false);
+        setSectionKey(mapped.get(key)?.key);
+        if (!window.matchMedia(compactWorkspace).matches || pane === 'writing') view.revealLine(line);
+      };
+
+      if (boards !== snapshot.boards) {
+        try {
+          const updated = await vault.saveBoards(boards, snapshot.revision);
+          setBoard(updated.boards.find(item => item.manuscript === manuscriptId));
+          setBoardError('');
+        } catch (error) {
+          if (saved === previous) throw error;
+          // Restore the text only if the revision we just saved is still current.
+          const restored = await vault.save(manuscriptId, original, saved.revision).catch(() => undefined);
+          if (restored) {
+            base.current = restored;
+            throw error;
+          }
+          showSaved();
+          throw new Error(`The section moved, but its research stacks were not updated. ${errorText(error)}`);
+        }
+      }
+
+      showSaved();
+      setStatus('Section moved');
+    });
+  }
+
   function togglePane(target: 'outline' | 'research') {
     if (window.matchMedia(compactWorkspace).matches) {
       setShowLibrary(false);
@@ -265,7 +319,7 @@ export default function Workspace({ vault }: { vault: Vault }) {
           setPane('writing');
           const view = editor.current;
           requestAnimationFrame(() => { if (editor.current === view) view?.revealLine(item.line); });
-        }} add={(card, item) => void addResearch(card, item)} />
+        }} add={(card, item) => void addResearch(card, item)} move={moveSection} busy={busy || boardLoading} />
       </div>}
       {opened ? <div className="shared-markdown" ref={parent} /> : <p>Select a manuscript or card.</p>}
       {manuscript && library && <div id="exposition-research" className="exposition-panel">

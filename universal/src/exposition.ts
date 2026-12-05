@@ -120,6 +120,51 @@ export function activeManuscriptSection(sections: Section[], line: number) {
   return sections[start - 1];
 }
 
+// The editor supplies LF text. The vault adapter restores the file's line endings on save.
+export function planSectionMove(text: string, key: string, beforeKey: string | null) {
+  const original = manuscriptSections(text);
+  const moved = original.find(section => section.key === key);
+  const target = beforeKey === null ? null : original.find(section => section.key === beforeKey);
+  if (!moved || target === undefined) return null;
+
+  const lines = text.split('\n');
+  const last = text.endsWith('\n') ? lines.length - 1 : lines.length;
+  const start = moved.line - 1;
+  const next = original.find(section => section.line > moved.line && section.level <= moved.level);
+  const end = next ? next.line - 1 : last;
+  const destination = target ? target.line - 1 : last;
+  if (destination >= start && destination <= end) return null;
+
+  const length = end - start;
+  const at = destination < start ? destination : destination - length;
+  const remainder = lines.slice(0, start).concat(lines.slice(end));
+  const result = remainder.slice(0, at).concat(lines.slice(start, end), remainder.slice(at)).join('\n');
+  const byLine = new Map(manuscriptSections(result).map(section => [section.line, section]));
+  if (byLine.size !== original.length) return null;
+  const mapped = new Map<string, Section>();
+  for (const section of original) {
+    const index = section.line - 1;
+    const outside = index < start ? index : index - length;
+    const offset = index >= start && index < end ? at + index - start : outside < at ? outside : outside + length;
+    const relocated = byLine.get(offset + 1);
+    if (!relocated || relocated.title !== section.title || relocated.level !== section.level) return null;
+    mapped.set(section.key, relocated);
+  }
+  return { text: result, line: at + 1, original, mapped };
+}
+
+export function siblingSectionMoves(sections: Section[], index: number) {
+  const { level } = sections[index];
+  let previous = index - 1;
+  let next = index + 1;
+  while (previous >= 0 && sections[previous].level > level) previous--;
+  while (next < sections.length && sections[next].level > level) next++;
+  const earlier = sections[previous]?.level === level ? sections[previous].key : undefined;
+  if (sections[next]?.level !== level) return { earlier, later: undefined };
+  do { next++; } while (next < sections.length && sections[next].level > level);
+  return { earlier, later: sections[next]?.key ?? null };
+}
+
 function uniqueBy<T>(items: T[], identity: (item: T) => string | undefined) {
   const unique = new Map<string, T | null>();
   for (const item of items) {
@@ -153,6 +198,23 @@ export function sectionPiles(sections: Section[], piles: Pile[]) {
   }
   matchBody(false);
   return matches;
+}
+
+export function moveSectionResearch(boards: Board[], manuscriptId: string, plan: NonNullable<ReturnType<typeof planSectionMove>>) {
+  const board = boards.find(item => item.manuscript === manuscriptId);
+  if (!board?.piles?.length) return boards;
+  const moved = new Map<string, Section>();
+  for (const [key, pile] of sectionPiles(plan.original, board.piles)) {
+    const section = plan.mapped.get(key);
+    if (section) moved.set(pile.id, section);
+  }
+  if (!moved.size) return boards;
+  const piles = [...board.piles].sort((a, b) => (moved.get(a.id)?.line ?? Infinity) - (moved.get(b.id)?.line ?? Infinity));
+  for (const [index, pile] of piles.entries()) {
+    const section = moved.get(pile.id);
+    if (section) piles[index] = { ...pile, title: section.key, sectionTitle: section.title, sectionAnchor: section.anchor };
+  }
+  return boards.map(item => item === board ? { ...board, piles } : item);
 }
 
 export const cardPath = (path: string) => path.replace(/\.md$/i, '').normalize('NFC');

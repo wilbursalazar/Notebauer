@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { cardBody, cardPath, cardUID, sectionPiles } from './exposition';
+import { cardBody, cardPath, cardUID, sectionPiles, siblingSectionMoves } from './exposition';
 import type { Board, Section } from './exposition';
 import type { Note, OpenNote, Vault } from './vault';
 
 const researchDrag = 'application/x-notebauer-research-card';
+const sectionDrag = 'application/x-notebauer-section';
 
 export function dragResearch(event: DragEvent, card: Note) {
   event.dataTransfer.effectAllowed = 'copy';
@@ -27,18 +28,66 @@ function researchTarget(add: (id: string) => void) {
   };
 }
 
-export function ExpositionOutline({ sections, current, jump, add }: {
+export function ExpositionOutline({ sections, current, jump, add, move, busy }: {
   sections: Section[];
   current?: string;
   jump(section: Section): void;
   add(card: string, section: Section): void;
+  move(key: string, before: string | null): void;
+  busy: boolean;
 }) {
+  const [dropBefore, setDropBefore] = useState<string | null>();
+
+  function outlineTarget(section?: Section) {
+    const before = section?.key ?? null;
+    const research = section && researchTarget(id => add(id, section));
+    return {
+      onDragOver(event: DragEvent) {
+        if (busy) return;
+        if (!event.dataTransfer.types.includes(sectionDrag)) {
+          research?.onDragOver(event);
+          return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        setDropBefore(before);
+      },
+      onDragLeave() { setDropBefore(value => value === before ? undefined : value); },
+      onDrop(event: DragEvent) {
+        setDropBefore(undefined);
+        if (busy) return;
+        if (!event.dataTransfer.types.includes(sectionDrag)) {
+          research?.onDrop(event);
+          return;
+        }
+        event.preventDefault();
+        const key = event.dataTransfer.getData(sectionDrag);
+        if (key) move(key, before);
+      },
+    };
+  }
+
   return <nav className="exposition-outline" aria-label="Manuscript outline">
     <h2>Outline</h2>
     {sections.length === 0 && <p>Add a heading to start the outline.</p>}
-    {sections.map(section => <button key={section.key} type="button" aria-current={section.key === current ? 'location' : undefined}
-      style={{ paddingInlineStart: 8 + 11 * (section.level - 1) }} onClick={() => jump(section)}
-      {...researchTarget(card => add(card, section))}>{section.title}</button>)}
+    {sections.map((section, index) => {
+      const { earlier, later } = siblingSectionMoves(sections, index);
+      return <div key={section.key} className="outline-row" data-drop-before={dropBefore === section.key || undefined}>
+        <button className="outline-heading" type="button" aria-current={section.key === current ? 'location' : undefined}
+          style={{ paddingInlineStart: 8 + 11 * (section.level - 1) }} onClick={() => jump(section)}
+          draggable={!busy && sections.length > 1} onDragStart={event => {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData(sectionDrag, section.key);
+          }} onDragEnd={() => setDropBefore(undefined)} {...outlineTarget(section)}>{section.title}</button>
+        {(earlier !== undefined || later !== undefined) && <div className="outline-moves">
+          {earlier !== undefined && <button type="button" aria-label={`Move ${section.key} earlier`} disabled={busy}
+            onClick={() => move(section.key, earlier)}>↑</button>}
+          {later !== undefined && <button type="button" aria-label={`Move ${section.key} later`} disabled={busy}
+            onClick={() => move(section.key, later)}>↓</button>}
+        </div>}
+      </div>;
+    })}
+    {sections.length > 1 && <div className="outline-end" aria-hidden="true" data-drop-before={dropBefore === null || undefined} {...outlineTarget()} />}
   </nav>;
 }
 
