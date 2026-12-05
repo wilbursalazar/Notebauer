@@ -232,3 +232,9 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
 .library-folder-row-meta { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .library-folder-row-chevron { width: 12px; height: 12px; color: var(--muted); opacity: .7; }
 .library-folder-rows:not(:empty) { padding-bottom: 6px; margin-bottom: 2px; border-bottom: 1px solid var(--hairline); }
+
+/* ---- Tab-bar actions: square, quiet buttons; the Preview toggle shows its state (accent and a wash when shown) ---- */
+.editor-tab-actions { gap: 2px; }
+.editor-tab-actions button { width: 26px; height: 24px; min-height: 24px; border-radius: 6px; }
+.editor-tab-actions .editor-preview-toggle[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.editor-tab-actions .editor-preview-toggle[aria-pressed="true"]:hover:enabled { background: color-mix(in srgb, var(--accent) 18%, transparent); }
