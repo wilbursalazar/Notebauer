@@ -309,6 +309,21 @@ export function planSectionMove(text, key, beforeKey) {
 
 export const moveSection = (text, key, beforeKey) => planSectionMove(text, key, beforeKey)?.text ?? null;
 
+export function siblingSectionMoves(sections, section) {
+  const index = sections.findIndex(item => item.key === section.key);
+  if (index < 0) return [];
+  const previous = sections.slice(0, index).findLast(item => item.level <= section.level);
+  const after = sections.slice(index + 1);
+  const next = after.findIndex(item => item.level <= section.level);
+  const moves = [];
+  if (previous?.level === section.level) moves.push({ label: 'Move Earlier', before: previous.key });
+  if (next >= 0 && after[next].level === section.level) {
+    const following = after.slice(next + 1).find(item => item.level <= section.level);
+    moves.push({ label: 'Move Later', before: following?.key ?? null });
+  }
+  return moves;
+}
+
 /**
  * Swift's place(_:before:in:): puts cards just before `beforeId` in the pile (null = at the end),
  * adding any that are not in it yet. The stack's order is the pins' order on the board.

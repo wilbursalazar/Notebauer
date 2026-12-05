@@ -5,6 +5,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import { cardLink, headingLine } from './card-links.js';
 import { savedCardLayout } from './card-formatting.jsx';
+import { exportManuscript, ManuscriptOutputDialog, useManuscriptPaper } from './manuscript-output.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
 import { DETACHED_TAB_TYPE } from './editor-tabs.jsx';
@@ -39,6 +40,8 @@ export default function EditorWindow() {
   });
   const [layout, setLayout] = useState(savedCardLayout);
   const [documentOutput, setDocumentOutput] = useState(() => localStorage.getItem('card-output-mode') === 'document');
+  const [manuscriptOutput, setManuscriptOutput] = useState(null);
+  const [manuscriptPaper, setManuscriptPaper] = useManuscriptPaper();
   const [manuscriptText, setManuscriptText] = useState(null);
   const [manuscriptLine, setManuscriptLine] = useState(1);
   const [showOutline, setShowOutline] = useState(true);
@@ -143,12 +146,24 @@ export default function EditorWindow() {
       const text = document.text();
       const completed = await invoke(command, {
         id: card.id, text, portrait, fontSize, color, layout, document: documentOutputSelected,
+        manuscriptPaper: card.manuscript ? manuscriptPaper : undefined,
       });
       if (completed) {
         if (command === 'print_card' && !card.manuscript) await invoke('editor_window_printed');
         setStatus(command === 'print_card' ? 'Print job completed' : 'PDF exported');
       }
       return completed;
+    });
+  }
+
+  function submitManuscriptOutput(format, paper) {
+    const mode = manuscriptOutput;
+    setManuscriptOutput(null);
+    if (mode === 'page' || ['pdf', 'html', 'rtf', 'docx'].includes(format)) setManuscriptPaper(paper);
+    if (mode === 'page') return;
+    return run(async document => {
+      const output = { id: card.id, text: document.text(), portrait, fontSize, color, layout };
+      if (await exportManuscript({ entry: card, output, format, paper })) setStatus('Manuscript exported.');
     });
   }
 
@@ -434,7 +449,9 @@ export default function EditorWindow() {
         <button type="button" className="chrome-icon-button" disabled={!card} aria-pressed={inspector}
           aria-label={inspector ? 'Hide Inspector' : 'Show Inspector'} title={inspector ? 'Hide Inspector' : 'Show Inspector'}
           onClick={() => setInspector(value => !value)}><ChromeIcon name="inspector" size={15} /></button>
-        <button disabled={!card || busy} onClick={() => output('export_pdf')}>Export PDF</button>
+        {manuscript ? <><button disabled={busy} onClick={() => setManuscriptOutput('page')}>Page Setup…</button>
+          <button disabled={busy} onClick={() => setManuscriptOutput('export')}>Export…</button></>
+          : <button disabled={!card || busy} onClick={() => output('export_pdf')}>Export PDF</button>}
         {printSupported && <button disabled={!card || busy} onClick={() => output('print_card')}>Print</button>}
         <button className="detached-return" aria-label="Move to Main Window" title="Move to Main Window"
           disabled={!card || busy} onClick={returnToMain}>
@@ -476,6 +493,7 @@ export default function EditorWindow() {
         }}
         busy={busy} onError={setStatus} /> :
       <CardPreview key={card?.id} card={card} getText={getText} schedule={previewSchedule} enabled={inspector}
+        manuscriptPaper={card?.manuscript ? manuscriptPaper : undefined}
         portrait={portrait} setPortrait={changePortrait} fontSize={fontSize} setFontSize={value => {
           setFontSize(value);
           localStorage.setItem('card-font-size', String(value));
@@ -489,6 +507,8 @@ export default function EditorWindow() {
         openCard={({ id }) => actions.current.followLink('/' + id.replace(/\.md$/i, ''), true)}
         followLink={actions.current.followLink} />}
     </WorkspaceSplit>
+    {manuscriptOutput && <ManuscriptOutputDialog mode={manuscriptOutput} paper={manuscriptPaper}
+      close={() => setManuscriptOutput(null)} submit={submitManuscriptOutput} />}
     {zoteroTarget && <ZoteroPicker style={zoteroStyle} close={() => setZoteroTarget(null)}
       choose={async (source, locator, pdfPage) => {
         await writeResearchCitation(zoteroTarget.view, zoteroTarget.expected, { text: formatZoteroCitation(source, locator, pdfPage) });

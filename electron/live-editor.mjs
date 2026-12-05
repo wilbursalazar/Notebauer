@@ -1,5 +1,5 @@
-import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
-import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
+import { defaultKeymap, history, historyKeymap, isolateHistory, undo } from '@codemirror/commands';
+import { autocompletion, pickedCompletion, startCompletion } from '@codemirror/autocomplete';
 import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
@@ -579,6 +579,18 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     selectedText() {
       const { from, to } = view.state.selection.main;
       return view.state.sliceDoc(from, to);
+    },
+    format(title) {
+      if (view.state.readOnly || view.composing) return;
+      const command = title === 'Undo' ? undo : allFormats.find(item => item.title === title)?.run;
+      if (!command) return;
+      command(view);
+      view.focus();
+      if (title === 'Wiki Link') {
+        const range = view.state.selection.main;
+        if (!range.empty) view.dispatch({ selection: { anchor: range.to } });
+        startCompletion(view);
+      }
     },
     replaceSelection(insert) {
       const { from, to } = view.state.selection.main;

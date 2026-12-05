@@ -6,6 +6,7 @@ import { accentColor, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSI
 import { appearanceOptions, parseThemePack } from './appearance.js';
 import { parseCardAddon, readTemplateEdits, TEMPLATE_EDITS_KEY, templateBody } from './card-addons.js';
 import { zoteroStyles } from './zotero-dialog.jsx';
+import { useWorkspaceSwipe } from './touch-workspace.jsx';
 import { readSelectionToolbar, SELECTION_TOOLBAR_KEY } from '../../electron/selection-toolbar.mjs';
 
 const tabs = [['General', 'settings'], ['Cards', 'cards'], ['Workspaces', 'workspaces'], ['Folders', 'folder'], ['Themes', 'tag'], ['Add-ons', 'plus']];
@@ -145,10 +146,15 @@ function ImportList({ items, add, remove, parse, label }) {
   </>;
 }
 
-export default function SettingsDialog({ open, close, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel,
+export default function SettingsDialog({ open, close, mobile, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel,
   themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper }) {
   const dialog = useRef(null);
   const [tab, setTab] = useState(0);
+  useWorkspaceSwipe(dialog, mobile && open, direction => {
+    if (direction !== 'down') return false;
+    close();
+    return true;
+  }, 'vertical');
   useEffect(() => {
     const node = dialog.current;
     if (open && !node.open) node.showModal();
@@ -166,7 +172,10 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
   </label>;
 
   return <dialog ref={dialog} className="chrome-settings" aria-label="Settings" onClose={close} onCancel={close}
-    style={{ zoom: 1 / values.zoom }}>
+    data-touch-settings={mobile || undefined} style={mobile ? undefined : { zoom: 1 / values.zoom }}>
+    {mobile && <header className="touch-settings-header" data-swipe-handle>
+      <h2>Settings</h2><button type="button" aria-label="Close Settings" onClick={close}><ChromeIcon name="close" size={23} /></button>
+    </header>}
     <div className="chrome-settings-tabs" role="tablist" aria-label="Settings categories" onKeyDown={event => {
       const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
@@ -244,6 +253,6 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         <ImportList items={addons} add={importAddon} remove={removeAddon} parse={parseCardAddon} label="Import Card Add-on…" />
       </section>}
     </div>
-    <footer><button className="primary" type="button" onClick={close}>Done</button></footer>
+    {!mobile && <footer><button className="primary" type="button" onClick={close}>Done</button></footer>}
   </dialog>;
 }

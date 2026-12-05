@@ -1,8 +1,7 @@
-use crate::{Card, OpenVault};
+use crate::{OpenVault, VaultChanges as Changes};
 use notebauer_vault::Vault;
 use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{mpsc, Mutex};
@@ -16,45 +15,13 @@ pub struct Session {
     pub watcher: Option<RecommendedWatcher>,
 }
 
-#[derive(Clone, Serialize)]
-struct Changes {
-    session: u64,
-    full: Option<Vec<Card>>,
-    folders: Option<Vec<String>>,
-    updated: Vec<Card>,
-    removed: Vec<String>,
-    boards_changed: bool,
-    media_changed: bool,
-    manuscript_order_changed: bool,
-    error: Option<String>,
-}
-
-impl Changes {
-    fn rescan(&mut self, vault: &Vault) -> std::io::Result<()> {
-        let (cards, folders) = vault.list_with_folders()?;
-        self.full = Some(cards.into_iter().map(Card::from).collect());
-        self.folders = Some(folders);
-        Ok(())
-    }
-}
-
 pub fn refresh(
     app: &AppHandle,
     vault: &Vault,
     state: &OpenVault,
     session: &mut Session,
 ) -> Result<Option<String>, String> {
-    let mut change = Changes {
-        session: session.id,
-        full: None,
-        folders: None,
-        updated: Vec::new(),
-        removed: Vec::new(),
-        boards_changed: true,
-        media_changed: true,
-        manuscript_order_changed: true,
-        error: None,
-    };
+    let mut change = Changes::refresh(session.id);
     let mut warning = None;
     if session.watcher.is_none() {
         match start(app.clone(), vault.clone(), state, session.id) {

@@ -17,4 +17,10 @@ Install Node.js, the Rust toolchain, and the [Tauri platform prerequisites](http
 
 Use the same Markdown vault on either edition. Clone or transfer the vault separately from the app source, including its hidden `.kaster-*` files if you want to keep boards, research stacks, and settings stored in the vault. See [PARITY.md](PARITY.md) for the features and platforms tested so far.
 
+The 1024 × 1024 Universal app icon is `app-icon.png`. Run `npm run tauri -- icon --ios-color '#24063f'` from this directory to regenerate the platform icons. For iPhone and iPad builds, run it after `npm run tauri -- ios init` to update the generated Xcode project's asset catalog.
+
+### iPhone and iPad development
+
+From `tauri`, install the Node dependencies with `npm ci`, then prepare the bundled Typst packages with `bash scripts/ios-typst-packages.sh`. Set `NOTEBAUER_TYPST_PACKAGES` if the package directory is in a custom location. Initialize the Xcode project with `npm run tauri -- ios init`, regenerate the icons, and run `npm run tauri -- ios dev`. The iOS target uses the same Markdown vault and manuscript format as desktop. Choose the vault folder in Files on first launch.
+
 The Universal interface embeds UXWing icons adapted to follow the app’s theme colors. [UXWing license](https://uxwing.com/license/).

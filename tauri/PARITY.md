@@ -235,3 +235,59 @@ Run `npm install` and `npm run tauri dev` from this directory. Run the standalon
 Completion still requires matching the Swift app's feature set and appearance, including boards, the reader, typesetting, printing, indexing, and editing workflows. Windows runtime verification and full macOS and Linux workflow coverage remain open. The iOS folder-picker bridge uses Files and security-scoped bookmarks, with iCloud download requests for placeholders. Device vault access, mobile layout, typesetting, and printing still need testing.
 
 The working checkout includes the Universal branch through `fa746c0` and retains local end-of-list and empty-folder chapter drops, with vault regressions for destination collisions and stale conversion baselines. The current tree passed 92 JavaScript tests, 50 vault tests, and 25 Tauri tests including the opt-in Typst tests. The macOS fixture checked a single selected tab while switching cards. Cross-window tab gestures and remaining native menu matching still need verification or implementation.
+
+## December 4 status check
+
+GitHub `main` at `9be1372` changed only the license after the Swift checkpoint shared with `universal`. The installed Notebauer Swift 1.14.2 bundle passed signature and plist validation and contains Intel and Apple silicon executables. GitHub's stable `v1.14.2` release still includes `Notebauer-Mac.zip`.
+
+GitHub `universal` is at `fa746c0` from December 2, with the Research menu for moving a card between manuscript sections. The December 4 Tauri beta is on `claude/card-library`, which is at `fcdf81b`. The published `v2.0.0-beta.1` tag points to `f87e3bd` and has an Apple silicon Mac ZIP, the Chrome clipper, and checksums. The beta adds resizable panes, pinning Research and Outline in writing focus mode, Finder-style folder navigation, a smaller Preview header with a remembered visibility toggle, native menus, and Finder import. The running macOS app identified itself as the Tauri build and displayed the revised library and Preview controls. The beta checkout passed 83 Tauri frontend tests and 55 vault tests. The active `812a993` checkout separately passed 96 Tauri and Electron JavaScript tests, 50 vault tests, and a production frontend build.
+
+The newer beta still needs real pointer testing of manuscript, Research, and Finder drag and drop, a visual comparison with Swift, and broader platform verification. The release lists macOS for Apple silicon. Windows and Linux installers and iPhone and iPad device verification remain open.
+
+Universal now uses the approved purple wizard artwork. The source PNG regenerates the macOS, Windows, and Linux icon assets. The signed Mac preview app and ZIP contained the configured ICNS. The generated Xcode asset catalog compiled for iPhone and iPad. Windows and Linux installer appearance and iPhone and iPad device appearance remain unverified.
+
+## iPhone and iPad workspace
+
+The iPhone and iPad port uses the Universal editor, vault, research stacks, and manuscript format. Compact touch windows show one pane at a time and leave open editors mounted when switching between Library, Write, Outline, Research, Preview, and reference cards. Wider iPad windows use the resizable split workspace. Touch layouts account for safe areas and the onscreen keyboard. Outline and Research menus provide touch controls for reordering sections and cards, and research cards can be added, inserted, cited, or opened without dragging.
+
+A macOS WKWebView fixture exercised the compact library, manuscript opening, outline reordering, undo across pane changes, adding a research card, and inserting its passage. At tablet width the same fixture showed the library, outline, writing, and Research at once. The fixture supplied sample vault data and simulated touch capability. Native touch gestures, hardware keyboard and trackpad behavior, Split View, and VoiceOver on iPhone and iPad remain open.
+
+The iOS build target uses the Files folder picker and security-scoped bookmarks. The app checkpoints draft recovery on backgrounding and refreshes the existing vault on foregrounding through the shared vault-change event. Embedded Typst uses bundled packages for PDF preview, Files export, and printing. AirPrint requests paper that matches the rendered page. Device verification still needs to cover Files providers and iCloud placeholders, draft recovery after suspension, offline output, monochrome drawings, PDF export, and physical 3 × 5 printing.
+
+The arm64 iOS device and simulator targets passed `cargo check`. The production frontend build, 97 JavaScript tests, 50 vault tests, and 22 regular native tests passed. The macOS reference PDF measured 216 × 360 points, and the web snapshot test passed. The opt-in macOS drawing preview test timed out on its first render and on a separate retry.
+
+Xcode installed and launched development version 2.0.0 (build 2.0.1) on a connected iPhone 15 Pro on December 4. The app bundle included the purple wizard icon and all 310 bundled Typst package files. iPhone workflow testing and iPad device verification remain open.
+
+Build 2.0.2 gives compact screens a library locations menu, a writing header with a PDF preview button, larger reading and touch controls, and a keyboard dismissal control. Exposition keeps Research available while a native PDFKit sheet presents the current manuscript or card with continuous scrolling and pinch zoom. The UIKit presenter also handles legacy generated projects without a scene manifest. The PDF sheet uses the same Typst output as the Universal preview.
+
+The production build and 81 Tauri frontend tests passed. A macOS WKWebView fixture at 390 and 1024 points verified card and manuscript preview requests. At 390 points it also verified returning to Research and displaying a preview failure. The fixture mocked native PDF presentation. Xcode installed and launched build 2.0.2 on the iPhone 15 Pro. Rendering a real vault’s PDF in the device sheet, touch scrolling and zoom, and physical iPad testing remain open.
+
+Build 2.0.3 gives compact screens a full-width card list with a large title, search and compose controls, and a sheet for folders and library destinations. The writing pane puts the ribbon and open tabs in Note Tools. The focused editor provides undo, headings, emphasis, list formatting and wiki links with autocomplete. The search sheet opens with the field focused, lists recent cards, and searches cards and manuscripts together.
+
+In compact layouts, a left swipe opens the library from a card or Research from Exposition. A right swipe returns to the same editor. Exposition Focus Writing hides the workspace tabs, keeps a Research button visible, and stays active after a trip to Research. At iPad split-pane widths, a right swipe in Exposition enters Focus Writing and a left swipe can restore the Research pane. The gesture recognizer leaves vertical scrolling, screen-edge gestures, text selection, and PDF gestures available.
+
+A macOS WKWebView fixture at 390 and 1024 points verified search, Focus Writing, simulated swipe routing, wiki link insertion from an autocomplete suggestion, bold and undo, and the PDF preview command. The compact fixture also opened Note Tools, switched folders, and created a draft. The fixture mocked vault IPC and native PDF presentation. The frontend and selection toolbar suites passed 82 tests. Physical touch gestures, keyboard behavior, and PDF presentation from a real vault still need device testing.
+
+Xcode installed and launched build 2.0.3 on the iPhone 15 Pro on December 4. The signed app bundle contained the frontend used by the WebKit fixture.
+
+## Exposition manuscript output
+
+Page Setup uses portrait US Letter by default with 12-point serif body text, one-inch margins, and page numbers. A4 is available and the paper choice is remembered per installation. The same manuscript layout is used by the desktop preview, iOS PDFKit preview, PDF export, and print. Paper settings live outside the authored Markdown.
+
+Export Manuscript offers PDF, Word, HTML, Markdown, plain text, and rich text from the current editor. The desktop uses its save dialog, and iOS uses the Files picker. Markdown writes the editor text as-is. HTML embeds supported local raster images of up to 8 MiB each. Word and rich text represent images by their descriptions and footnotes as endnotes.
+
+The 390-point mobile and 1024-point desktop WKWebView fixtures exercised Page Setup and all six choices with mocked platform dialogs. Native Typst output confirmed 612 × 792 pt Letter pages and 595.276 × 841.89 pt A4 pages for both preview and export, with the example footnote and page number present. The sample Word and rich text exports opened with Unicode text and notes in the macOS document reader. The frontend suites passed 82 tests, and the native suite passed 24 regular tests plus the manuscript PDF fixture. Xcode installed and launched build 2.0.4 on the iPhone 15 Pro. Export through the physical iPhone Files picker and Windows and Linux runtime verification remain open.
+
+## Text imports
+
+Import Text File accepts `.txt` and `.md` on desktop and iOS. It creates a new Markdown note in the selected library folder, Quick, or Exposition. It copies the decoded source text without inserting a title or template into the body. The vault uses a numbered filename on collisions and indexes the new note for search. The importer handles UTF-8, UTF-16 with a byte-order mark, and Windows-1252 text.
+
+The import regressions verify exact text preservation for Unicode, Windows line endings, wiki links and fenced Typst, collision-safe filenames, and an indexed Exposition manuscript. The frontend and vault suites passed 84 and 51 tests respectively. The production frontend and iOS device library built successfully. The desktop and mobile file picker walkthrough remains open.
+
+## iPhone navigation and sharing
+
+From a card, swiping left opens All Cards and swiping left again opens Library. Swiping right steps back through those views to the open card. Exposition keeps its left swipe to Research and right swipe back to writing. Settings and Note Tools close with a downward swipe from their headers. The compact tab bar uses a plus button for a new card and fills the home indicator area with the tab bar background.
+
+Cards and manuscripts can open the iOS share sheet with plain text, a Markdown file, or a PDF. Sharing uses the open editor text, including unsaved edits. Manuscript PDFs use the selected page setup. iPads with wider windows present the native share options in a popover.
+
+The frontend, vault, and native suites passed 84, 51, and 24 tests. Simulated touch sequences exercised card and Library navigation, the reverse swipe, text selection, vertical scrolling, Exposition Research, and downward dismissal. The production frontend, macOS preview, and arm64 iOS library built successfully. Physical iPhone installation, the home indicator layout, and live AirDrop and Messages remain to be verified.

@@ -6,7 +6,7 @@ import { readResearchDrag, researchDragEffect } from './library-file-ops.js';
 import { researchCardText } from './manuscript-insertion.js';
 import { syncLinkedFolders, unlinkFolder } from './board-folders.js';
 import { changeStackMembership, detachCard, manuscriptSectionReference, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById,
-  researchBoardFromGroups, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
+  researchBoardFromGroups, siblingSectionMoves, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import ResearchPicker from './research-picker.jsx';
 
 export async function saveResearchBoard(vaultKey, manuscript, groups) {
@@ -57,7 +57,7 @@ const uniqueCards = groups => {
 const outlineDefaultWidth = 210;
 const constrainOutlineWidth = width => Math.max(150, Math.min(420, width));
 
-export function ManuscriptEditorRow({ hidden, outline, children }) {
+export function ManuscriptEditorRow({ hidden, outline, standaloneOutline = false, children }) {
   const [width, setWidth] = useState(() => constrainOutlineWidth(Number(localStorage.getItem('exposition-outline-width')) || outlineDefaultWidth));
   const [pinned, setPinned] = useState(() => localStorage.getItem('exposition-outline-hover') !== 'true');
   const [peek, setPeek] = useState(false);
@@ -67,22 +67,22 @@ export function ManuscriptEditorRow({ hidden, outline, children }) {
     setWidth(width);
     localStorage.setItem('exposition-outline-width', String(width));
   }
-  return <div className="exposition-editor-row" hidden={hidden} data-outline={outline ? (pinned ? 'pinned' : 'hover') : undefined}
+  return <div className="exposition-editor-row" hidden={hidden} data-outline={outline ? (standaloneOutline ? 'standalone' : pinned ? 'pinned' : 'hover') : undefined}
     data-outline-peek={outline && peek || undefined} style={{ '--outline-width': width + 'px' }}
     onBlur={event => {
       if (peek && !event.relatedTarget?.closest?.('.manuscript-outline, .manuscript-outline-edge')) setPeek(false);
     }}>
     {outline && <>
-      {!pinned && <button type="button" className="manuscript-outline-edge" aria-label="Show outline on the left"
+      {!pinned && !standaloneOutline && <button type="button" className="manuscript-outline-edge" aria-label="Show outline on the left"
         onPointerEnter={() => setPeek(true)} onFocus={() => setPeek(true)} onClick={() => setPeek(true)} />}
-      <ManuscriptOutlinePane {...outline} pinned={pinned} togglePinned={() => {
+      <ManuscriptOutlinePane {...outline} standalone={standaloneOutline} pinned={pinned} togglePinned={standaloneOutline ? null : () => {
         localStorage.setItem('exposition-outline-hover', String(pinned));
         setPinned(!pinned);
         setPeek(false);
       }} endPeek={event => {
         if (!pinned && !event.currentTarget.contains(document.activeElement)) setPeek(false);
       }} />
-      {pinned && <div className="manuscript-outline-divider" role="separator" tabIndex={0} aria-label="Resize outline"
+      {pinned && !standaloneOutline && <div className="manuscript-outline-divider" role="separator" tabIndex={0} aria-label="Resize outline"
         aria-orientation="vertical" aria-valuenow={width} aria-valuemin={150} aria-valuemax={420}
         onDoubleClick={() => resize(outlineDefaultWidth)}
         onKeyDown={event => {
@@ -101,7 +101,7 @@ export function ManuscriptEditorRow({ hidden, outline, children }) {
   </div>;
 }
 
-function ManuscriptOutlinePane({ sections, current, select, moveSection, place, pinned, togglePinned, endPeek }) {
+function ManuscriptOutlinePane({ sections, current, select, moveSection, place, touch, standalone, pinned, togglePinned, endPeek }) {
   const [target, setTarget] = useState(null);
   const dropTarget = (section, key) => ({
     'data-drop-target': target === key || undefined,
@@ -129,16 +129,24 @@ function ManuscriptOutlinePane({ sections, current, select, moveSection, place, 
     },
   });
   return <nav className="manuscript-outline" aria-label="Outline" onPointerLeave={endPeek}>
-    <header><h2>Outline</h2><button type="button" aria-label={pinned ? 'Show the outline on hover' : 'Keep the outline visible'}
-      aria-pressed={pinned} onClick={togglePinned}><ChromeIcon name="sidebarLeft" size={12} /></button></header>
+    <header><h2>Outline</h2>{togglePinned && <button type="button" aria-label={pinned ? 'Show the outline on hover' : 'Keep the outline visible'}
+      aria-pressed={pinned} onClick={togglePinned}><ChromeIcon name="sidebarLeft" size={12} /></button>}</header>
     {!sections.length && <p>Add a heading to start the outline.</p>}
-    {sections.map(section => <button type="button" className="manuscript-outline-section" key={section.key}
+    {sections.map(section => {
+      const moves = touch && moveSection ? siblingSectionMoves(sections, section) : [];
+      const row = <button type="button" className="manuscript-outline-section" key={section.key}
       aria-current={section.key === current?.key ? 'location' : undefined} style={{ '--section-depth': section.level - 1 }}
-      draggable={Boolean(moveSection)} onClick={() => select(section)}
-      onDragStart={moveSection ? event => {
+      draggable={Boolean(moveSection && !standalone)} onClick={() => select(section)}
+      onDragStart={moveSection && !standalone ? event => {
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData(SECTION_TYPE, section.key);
-      } : undefined} onDragEnd={() => setTarget(null)} {...dropTarget(section, section.key)}>{section.title}</button>)}
+      } : undefined} onDragEnd={() => setTarget(null)} {...dropTarget(section, section.key)}>{section.title}</button>;
+      return moves.length ? <div key={section.key} className="touch-outline-row">{row}
+        <ChromeMenu label={`Move ${section.title}`} icon="more" bare items={moves.map(({ label, before }) => ({
+          label, run: () => moveSection(section.key, before),
+        }))} />
+      </div> : row;
+    })}
     {moveSection && sections.length > 1 && <div className="manuscript-outline-end" aria-hidden="true" {...dropTarget(null, '')} />}
   </nav>;
 }
@@ -259,8 +267,8 @@ export function DetachedManuscriptResearch({ manuscript, text, sections, current
   </>;
 }
 
-export function ManuscriptResearch({ sections, active, allCards, cardsFor, foldersFor, groupsFor, folded, setFolded, reveal, showColors, vaultKey, vaultSession, manuscriptPath,
-  select, open, insert, cite, add, addGroup, remove, unlink, unlinkGroup, makeSection, context, place, moveSection,
+export function ManuscriptResearch({ sections, active, allCards, cardsFor, foldersFor, groupsFor, folded, setFolded, reveal, showColors, vaultKey, vaultSession, manuscriptPath, touch,
+  select, open, insert, insertLink, cite, add, addGroup, remove, unlink, unlinkGroup, makeSection, context, place, moveSection,
   printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave }) {
   const list = useRef(null);
   const [appendTarget, setAppendTarget] = useState(false);
@@ -368,7 +376,7 @@ export function ManuscriptResearch({ sections, active, allCards, cardsFor, folde
         place(active, payload, undefined, effect === 'move');
       }}>
       {!sections.length && <p className="research-empty">Add a heading to start a section and collect its research.</p>}
-      {research.map(({ section, cards }) => <SectionStack key={section.key} section={section} cards={cards} showColors={showColors}
+      {research.map(({ section, cards }) => <SectionStack key={section.key} section={section} cards={cards} showColors={showColors} touch={touch}
         textFor={textFor}
         folders={foldersFor(section.key)} unlink={unlink && (folder => unlink(section.key, folder))}
         groups={groupsFor(section.key)} unlinkGroup={unlinkGroup && (group => unlinkGroup(section.key, group))}
@@ -386,7 +394,7 @@ export function ManuscriptResearch({ sections, active, allCards, cardsFor, folde
           if (!next.delete(section.key)) next.add(section.key);
           return next;
         })}
-        jump={() => select(section)} open={open} insert={insert} cite={cite} add={add && (() => add(section.key))}
+        jump={() => select(section)} open={open} insert={insert} insertLink={insertLink} cite={cite} add={add && (() => add(section.key))}
         remove={remove && (entry => remove(section.key, entry))} moveSection={moveSection}
         place={place && ((payload, before, move) => place(section.key, payload, before, move))} />)}
       {moveSection && sections.length > 1 && <div className={appendTarget ? 'research-drop-end drop-active' : 'research-drop-end'}

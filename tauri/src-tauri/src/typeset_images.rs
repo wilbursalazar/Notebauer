@@ -34,6 +34,23 @@ impl AssetRoot {
         })
     }
 
+    pub fn export_image(&self, location: &str) -> Option<String> {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use std::io::Read;
+        const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+        let path = self.locate(location)?;
+        let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "png" => "image/png",
+            "jpg" | "jpeg" => "image/jpeg",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            _ => return None,
+        };
+        let mut data = Vec::new();
+        fs::File::open(path).ok()?.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut data).ok()?;
+        (data.len() as u64 <= MAX_IMAGE_BYTES).then(|| format!("data:{mime};base64,{}", STANDARD.encode(data)))
+    }
+
     fn locate(&self, location: &str) -> Option<PathBuf> {
         let raw = location
             .strip_prefix('<')

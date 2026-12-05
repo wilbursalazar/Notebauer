@@ -16,6 +16,8 @@
     "@codemirror/state": "6.5.2",
     "@codemirror/view": "6.38.6",
     "@tauri-apps/api": "^2.0.0",
+    "markdown-it": "15.0.3",
+    "markdown-it-footnote": "4.0.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

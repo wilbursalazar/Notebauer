@@ -29,7 +29,8 @@ const inspectorTabs = ['preview', 'backlinks', 'info'];
 const clampZoom = zoom => Math.min(4, Math.max(0.5, zoom));
 
 export default function CardPreview({ card, getText, schedule, enabled = true, portrait, setPortrait, fontSize, setFontSize, color, busy,
-  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision, compact }) {
+  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision, compact,
+  nativePreview, previewPending, manuscriptPaper }) {
   const [pdf, setPdf] = useState(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
@@ -132,7 +133,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   }, [enabled, tab, card, getText, schedule]);
 
   useEffect(() => {
-    if (!card || !enabled || tab !== 'preview') { setPdf(null); return; }
+    if (!card || !enabled || tab !== 'preview' || nativePreview) { setPdf(null); return; }
     let timer;
     let inFlight = false;
     let pending = false;
@@ -145,7 +146,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       let next;
       try {
         const [data, { getDocument, worker }] = await Promise.all([
-          invoke('preview_pdf', { id: card.id ?? '', text: getText(), portrait, fontSize, color, layout, document: isDocument, interactive: true }),
+          invoke('preview_pdf', { id: card.id ?? (manuscriptPaper ? `${card.draftFolder ?? 'Workspaces/Exposition'}/Draft.md` : ''),
+            text: getText(), portrait, fontSize, color, layout, document: isDocument, interactive: true, manuscriptPaper }),
           loadPdfLibrary(),
         ]);
         if (disposed || pending) return;
@@ -180,7 +182,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       clearTimeout(timer);
       void current?.destroy().catch(() => {});
     };
-  }, [card?.id, portrait, fontSize, color, layout, isDocument, getText, schedule, enabled, tab]);
+  }, [card?.id, card?.draftFolder, portrait, fontSize, color, layout, isDocument, getText, schedule, enabled, tab, manuscriptPaper, Boolean(nativePreview)]);
 
   useEffect(() => {
     if (!pdf || tab !== 'preview') return;
@@ -263,7 +265,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     ['File', parts.at(-1) ?? 'Unsaved draft'], ['Folder', parts.slice(0, -1).join('/') || 'Vault'],
     ['Created', created == null ? '—' : dates.format(created)],
     ['Modified', metadata?.modified_at == null ? '—' : dates.format(metadata.modified_at)],
-    [isDocument ? 'Paper' : 'Card size', isDocument ? 'Default document paper' : `${portrait ? '3 × 5 in' : '5 × 3 in'} · ${layout.margin}/8 in inset`],
+    [isDocument ? 'Paper' : 'Card size', manuscriptPaper ? (manuscriptPaper === 'a4' ? 'A4' : 'US Letter')
+      : isDocument ? 'Default document paper' : `${portrait ? '3 × 5 in' : '5 × 3 in'} · ${layout.margin}/8 in inset`],
     ['Printing', 'Print at 100% scale'],
     ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
   ];
@@ -289,9 +292,14 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       {compact && pdf && <span className="preview-page-count">{pdf.numPages} {isDocument ? pdf.numPages === 1 ? 'page' : 'pages' : pdf.numPages === 1 ? 'card' : 'cards'}</span>}
     </div>
     {!compact && <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />}
-    <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
+    {nativePreview ? <div className="native-preview-launcher">
+      <button type="button" onClick={nativePreview} disabled={previewPending || busy}>
+        {previewPending ? <span className="touch-progress" aria-hidden="true" /> : <Glyph name="preview" size={21} />}
+        {previewPending ? 'Preparing PDF…' : 'Open PDF Preview'}
+      </button>
+    </div> : <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
       {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
-    </div>
+    </div>}
     {pdf && <div className="preview-controls" role="group" aria-label="Preview navigation and zoom">
       <button type="button" aria-label="Zoom out preview" disabled={zoom <= 0.5} onClick={() => zoomTo(zoom / 1.2)}>−</button>
       <button type="button" aria-label="Fit preview" title="Fit preview" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
@@ -302,7 +310,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         <button aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><Glyph name="forward" size={12} /></button>
       </>}
     </div>}
-    <p id="preview-status" role="status">{card ? status : ''}</p>
+    {!nativePreview && <p id="preview-status" role="status">{card ? status : ''}</p>}
     </> : tab === 'backlinks' ? <div className="card-backlinks">
       {linkError ? <p role="status">{linkError}</p> : !card?.id || card.external ? <p>Save the card in the vault to see its links.</p> : links && <>
         <h3>Linked from</h3>

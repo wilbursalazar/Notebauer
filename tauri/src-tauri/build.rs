@@ -1,5 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-changed=capabilities/desktop-window.json");
+    println!("cargo:rerun-if-changed=capabilities/mobile-window.json");
     let platform = std::env::var("CARGO_CFG_TARGET_OS");
     if platform.as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/print_macos.m");
@@ -46,11 +47,15 @@ fn main() {
     }
     if platform.as_deref() == Ok("ios") {
         println!("cargo:rerun-if-changed=src/vault_access_ios.m");
+        println!("cargo:rerun-if-changed=src/pdf_output_ios.m");
         cc::Build::new()
             .file("src/vault_access_ios.m")
+            .file("src/pdf_output_ios.m")
             .flag("-fobjc-arc")
             .compile("notebauer_vault_access_ios");
         println!("cargo:rustc-link-lib=framework=UIKit");
+        println!("cargo:rustc-link-lib=framework=PDFKit");
+        println!("cargo:rustc-link-lib=framework=CoreGraphics");
         println!("cargo:rustc-link-lib=framework=UniformTypeIdentifiers");
     }
     tauri_build::build();

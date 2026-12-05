@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, moveSection, pileCards, pileCardsById, planSectionMove,
-  researchBoardFromGroups, researchSources, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
+  researchBoardFromGroups, researchSources, resolveManuscriptSection, siblingSectionMoves, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { manuscriptOutline } from './app-layout.js';
 
 const ids = (() => { let n = 0; return () => `ID${++n}`; })();
+
+test('touch outline moves a section among its siblings without adopting the next chapter', () => {
+  const text = '# Chapter One\n\n## Alpha\n\n### Alpha note\n\n## Beta\n\n### Beta note\n\n# Chapter Two\n\n## Gamma\n';
+  const sections = manuscriptOutline(text);
+  const alpha = sections.find(section => section.title === 'Alpha');
+  const beta = sections.find(section => section.title === 'Beta');
+  const nextChapter = sections.find(section => section.title === 'Chapter Two');
+  assert.deepEqual(siblingSectionMoves(sections, alpha), [{ label: 'Move Later', before: nextChapter.key }]);
+  assert.deepEqual(siblingSectionMoves(sections, beta), [{ label: 'Move Earlier', before: alpha.key }]);
+  assert.deepEqual(siblingSectionMoves(sections, sections.at(-1)), []);
+  const moved = moveSection(text, alpha.key, nextChapter.key);
+  assert.deepEqual(manuscriptOutline(moved).map(section => section.title),
+    ['Chapter One', 'Beta', 'Beta note', 'Alpha', 'Alpha note', 'Chapter Two', 'Gamma']);
+});
 
 test('indexing every pile preserves card resolution and pin order within each stack', () => {
   const first = { id: 'Research/Café.md', uid: 'FIRST' };

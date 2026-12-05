@@ -162,6 +162,14 @@
 .quick-open [role="option"][aria-selected="true"] { background: var(--selection); }
 .quick-open small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-open p { margin: 0; color: var(--muted); }
+.manuscript-output-dialog { box-sizing: border-box; width: min(430px, calc(100vw - 32px)); max-height: 90dvh; border-radius: 16px; }
+.manuscript-output-dialog form { display: grid; gap: 14px; }
+.manuscript-output-dialog h2, .manuscript-output-dialog p { margin: 0; }
+.manuscript-output-dialog p { color: var(--muted); }
+.manuscript-output-dialog label { display: grid; gap: 5px; font-weight: 600; }
+.manuscript-output-dialog select { min-width: 0; min-height: 34px; font-weight: 400; }
+.manuscript-output-dialog .actions { justify-content: end; }
+:root[data-touch-workspace] .manuscript-output-dialog :is(select, button) { min-height: 44px; font-size: 16px; }
 .zotero-dialog { width: min(500px, 92vw); }
 .zotero-dialog .zotero-form { grid-template-rows: none; height: auto; display: grid; gap: 8px; min-width: 0; }
 .zotero-form label:not(.zotero-full-text) { display: grid; gap: 6px; min-width: 0; }

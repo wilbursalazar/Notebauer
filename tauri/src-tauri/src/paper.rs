@@ -1,11 +1,36 @@
 const US_LETTER: (f64, f64) = (612.0, 792.0);
 
-pub async fn for_output(app: &tauri::AppHandle, document: Option<bool>) -> Option<(f64, f64)> {
-    if document.unwrap_or_default() {
-        Some(default_size(app).await)
-    } else {
-        None
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ManuscriptPaper {
+    #[default]
+    Letter,
+    A4,
+}
+
+impl ManuscriptPaper {
+    pub fn size(self) -> (f64, f64) {
+        match self {
+            Self::Letter => US_LETTER,
+            Self::A4 => (210.0 * 72.0 / 25.4, 297.0 * 72.0 / 25.4),
+        }
     }
+}
+
+pub enum DocumentPaper {
+    Printer((f64, f64)),
+    Manuscript(ManuscriptPaper),
+}
+
+pub fn manuscript_for(id: &str, requested: Option<ManuscriptPaper>) -> Option<ManuscriptPaper> {
+    requested.or_else(|| notebauer_vault::is_manuscript_folder(id).then(ManuscriptPaper::default))
+}
+
+pub async fn for_output(app: &tauri::AppHandle, document: Option<bool>, id: &str, requested: Option<ManuscriptPaper>) -> Option<DocumentPaper> {
+    if let Some(paper) = manuscript_for(id, requested) {
+        return Some(DocumentPaper::Manuscript(paper));
+    }
+    if document.unwrap_or_default() { Some(DocumentPaper::Printer(default_size(app).await)) } else { None }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]

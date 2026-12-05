@@ -5,15 +5,16 @@ edition = "2021"
 
 [lib]
 name = "notebauer_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 cc = "1"
 pkg-config = "0.3"
 
 [dependencies]
 base64 = "0.23"
-tauri = "2"
+tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -24,6 +25,7 @@ tiny_http = "0.12"
 percent-encoding = "2"
 url = "2"
 tokio = { version = "1", features = ["sync", "time"] }
+zip = { version = "8", default-features = false }
 notebauer-vault = { path = "../vault-core" }
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -32,6 +34,15 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 notify = "8"
 tauri-plugin-dialog = "2"
+
+# iOS can't launch the typst program, so Typst is built in there (as in the Swift iPad app).
+[target.'cfg(target_os = "ios")'.dependencies]
+typst = "=0.15.1"
+typst-pdf = "=0.15.1"
+typst-kit = { version = "=0.15.1", default-features = false, features = ["embedded-fonts"] }
+typst-layout = "=0.15.1"
+comemo = "0.5.1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
