@@ -81,3 +81,7 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Save As outside the vault reports an error until external cards are ported.
   - The smoke test covers closing with nothing unsaved, not the prompt that keeps the window open.
 - **Next:**
+  - External cards (open a Markdown file outside the vault, Save As outside it), then images in the preview and grayscale drawings.
+  - Separate editor and board windows.
+  - Reader, capture, Zotero and printing.
+  - Native mobile interface and the Capacitor vault plugin.
