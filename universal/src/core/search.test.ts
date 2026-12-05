@@ -1,0 +1,75 @@
+// Ported from tauri/vault-core search.rs tests.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { nodeFileSystem } from '../platform/node-fs.ts';
+import { Session } from './session.ts';
+
+async function withSession(files: Record<string, string>, run: (session: Session, root: string) => Promise<void>) {
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-ts-search-'));
+  try {
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await writeFile(path.join(root, file), text);
+    }
+    const session = new Session(await nodeFileSystem(root));
+    await session.library();
+    await run(session, root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+async function save(session: Session, id: string, expected: string, text: string) {
+  session.remember(id, await session.vault.save(id, expected, text));
+}
+
+test('wiki backlinks are unambiguous and follow saved index changes', () => {
+  const id = 'Quick/Source.md';
+  const text = '# Source\n\n[[Book]]\n\nRead [[../Research/Book.md#Heading|the book]].\n[[Research/Book]]\n\n`[[Quick/Book]]`\n![[Quick/Book]]\n\\[[Quick/Book]]\n~~~\n[[Quick/Book]]\n~~~~\n';
+  return withSession({ 'Research/Book.md': '# Research Book', 'Quick/Book.md': '# Quick Book', [id]: text }, async (session, root) => {
+    assert.deepEqual(session.index.linksFor(id).outgoing, ['Research/Book.md']);
+    assert.deepEqual(session.index.linksFor('Research/Book.md').incoming, [[id, 'Read [[../Research/Book.md#Heading|the book]].']]);
+    assert.deepEqual(session.index.linksFor('Quick/Book.md').incoming, []);
+    await save(session, id, text, '# Source\n\n[[Quick/Book]]\n');
+    assert.deepEqual(session.index.linksFor('Research/Book.md').incoming, []);
+    assert.deepEqual(session.index.linksFor(id).outgoing, ['Quick/Book.md']);
+    await writeFile(path.join(root, 'Book.md'), '# Root Book');
+    await session.library();
+    await save(session, id, '# Source\n\n[[Quick/Book]]\n', '# Source\n\n[[/Book]]\n');
+    assert.deepEqual(session.index.linksFor(id).outgoing, ['Book.md']);
+  });
+});
+
+test('indexes native queries and updates only the saved card', () => {
+  const first = '23-Primary.md';
+  const initial = '---\ncard_id: "235/7a"\n---\n# Reading notes\nRésumé archive #Guides/Study #Quote\n`#Syntax`\n~~~typst\n#Ignored\n~~~\n';
+  return withSession({
+    [first]: initial,
+    'Another.md': '# Another\n#Guides/StudyExtra #Quote #Syntax',
+    'Workspaces/Exposition/Chapter.md': '# Chapter\nRésumé archive #Quote',
+  }, async session => {
+    assert.deepEqual(session.search('#GUIDES/Study résumé archive #quote', false), [first]);
+    assert.deepEqual(session.search('235/7A', false), [first]);
+    assert.deepEqual(session.search('#syntax', false), ['Another.md']);
+    assert.deepEqual(session.search('#ignored', false), []);
+    assert.deepEqual(session.search('résumé archive', true), ['Workspaces/Exposition/Chapter.md']);
+    await save(session, first, initial, '# Revised\nNew text #new');
+    assert.deepEqual(session.search('#Guides/Study', false), []);
+    assert.deepEqual(session.search('new text #new', false), [first]);
+    assert.deepEqual(session.search('#syntax', false), ['Another.md']);
+  });
+});
+
+test('index subjects resolve link titles and numbers for printing', () => withSession({
+  'Zettel/21-Memory.md': '---\ncard_id: "21"\n---\n# Memory',
+  'Quick/Topics.md': '---\ncardify_index: true\n---\n# Topics\n\n- [[21-Memory]]',
+}, async session => {
+  assert.equal(session.index.findIndexSubject('TOPICS'), 'Quick/Topics.md');
+  const [subject] = session.index.indexSubjects('memory');
+  assert.equal(subject.id, 'Quick/Topics.md');
+  assert.deepEqual(subject.links[0], { destination: '21-Memory', label: '21-Memory', target: 'Zettel/21-Memory.md', title: 'Memory', number: '21' });
+  assert.equal(session.index.indexReference('Zettel/21-Memory.md'), '21-Memory');
+}));

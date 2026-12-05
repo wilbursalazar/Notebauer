@@ -1,0 +1,213 @@
+// The in-memory index of the open vault: search, wiki links and backlinks, and index subjects.
+// Kept current card by card as the vault is listed and saved. Port of search.rs and links.rs.
+import { folded, HEADER, tags } from './text.ts';
+import { validNumber } from './text.ts';
+import type { Card } from './vault.ts';
+import type { SubjectLink } from './typeset.ts';
+
+export interface WikiLink {
+  destination: string;
+  label: string;
+  anchored: boolean;
+  /** Folded path without .md. */
+  target: string;
+  snippet: string;
+}
+
+export interface CardLinks {
+  incoming: Array<[string, string]>;
+  outgoing: string[];
+}
+
+export interface Subject { id: string; links: Array<SubjectLink & { target: string | null }> }
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const INLINE = /\\.|(`+)|(!?)\[\[([^\]\n]+)\]\]/g;
+
+export function wikiLinks(text: string): WikiLink[] {
+  if (!text.includes('[[')) return [];
+  const body = text.slice(HEADER.exec(text)?.[0].length ?? 0);
+  const links: WikiLink[] = [];
+  let fence: string | null = null;
+  for (const line of body.split(/\r?\n/)) {
+    const marker = FENCE.exec(line);
+    if (marker) {
+      const run = marker[1];
+      if (fence !== null) {
+        if (run.startsWith(fence) && !line.slice(marker[0].length).trim()) fence = null;
+      } else fence = run;
+      continue;
+    }
+    if (fence !== null || line.startsWith('    ') || line.startsWith('\t') || !line.includes('[[')) continue;
+    const tokens = [...line.matchAll(INLINE)];
+    for (let index = 0; index < tokens.length;) {
+      const matched = tokens[index++];
+      if (matched[1] !== undefined) {
+        const close = tokens.slice(index).findIndex(token => token[1]?.length === matched[1].length);
+        if (close >= 0) index += close + 1;
+      } else if (matched[3] !== undefined && !matched[2]) {
+        const raw = matched[3];
+        const destination = raw.split('|')[0].trim();
+        const rawPath = destination.split('#')[0].trim();
+        const anchored = rawPath.startsWith('/');
+        const path = rawPath.replace(/^\/+/, '');
+        let target = folded(path);
+        if (target.endsWith('.md')) target = target.slice(0, -3);
+        if (!target) continue;
+        const pipe = raw.indexOf('|');
+        const label = pipe >= 0 ? raw.slice(pipe + 1).trim() : (path.split('/').pop() ?? path).replace(/(\.md)+$/, '');
+        links.push({ destination, label, anchored, target, snippet: [...line.trim()].slice(0, 180).join('') });
+      }
+    }
+  }
+  return links;
+}
+
+/** Resolves link targets to card IDs: by bare name, by vault path, or relative to the source. Ambiguous names resolve to nothing. */
+export class LinkIndex {
+  private paths = new Map<string, string | null>();
+  private names = new Map<string, string | null>();
+
+  constructor(cards: Iterable<[string, string]>) {
+    for (const [id, path] of cards) {
+      const name = path.split('/').pop() ?? path;
+      this.paths.set(path, this.paths.has(path) ? null : id);
+      this.names.set(name, this.names.has(name) ? null : id);
+    }
+  }
+
+  resolve(source: string, link: WikiLink): string | null {
+    const { target } = link;
+    if (!link.anchored && !target.includes('/')) return this.names.get(target) ?? null;
+    if (this.paths.has(target)) return this.paths.get(target) ?? null;
+    if (link.anchored || !(target.startsWith('./') || target.startsWith('../'))) return null;
+    const path = source.split('/');
+    path.pop();
+    for (const part of target.split('/')) {
+      if (part === '..') { if (!path.length) return null; path.pop(); }
+      else if (part === '.') continue;
+      else if (part === '') return null;
+      else path.push(part);
+    }
+    return this.paths.get(path.join('/')) ?? null;
+  }
+}
+
+interface Entry {
+  path: string;
+  title: string;
+  displayTitle: string;
+  cardId: string | null;
+  number: string | null;
+  body: string;
+  tags: Set<string>;
+  manuscript: boolean;
+  indexSubject: boolean;
+  links: WikiLink[];
+}
+
+const pathOf = (id: string) => (id.endsWith('.md') ? id.slice(0, -3) : id);
+
+export class SearchIndex {
+  private entries = new Map<string, Entry>();
+  private linkIndex: LinkIndex | null = null;
+
+  clear() { this.entries.clear(); this.linkIndex = null; }
+
+  remove(id: string) {
+    if (this.entries.delete(id)) this.linkIndex = null;
+  }
+
+  update(card: Card, text: string) {
+    const isNew = !this.entries.has(card.id);
+    this.entries.set(card.id, {
+      path: folded(pathOf(card.id)),
+      title: folded(card.title),
+      displayTitle: card.title,
+      cardId: card.number ? folded(card.number) : null,
+      number: card.number && validNumber(card.number) ? card.number : null,
+      body: folded(text),
+      tags: new Set(tags(text).map(folded)),
+      manuscript: card.manuscript,
+      indexSubject: card.index_subject,
+      links: wikiLinks(text),
+    });
+    if (isNew) this.linkIndex = null;
+  }
+
+  private links(): LinkIndex {
+    return this.linkIndex ??= new LinkIndex([...this.entries].map(([id, entry]) => [id, entry.path]));
+  }
+
+  /** Cards matching every #tag and containing the remaining words as a phrase, sorted by ID. */
+  find(query: string, manuscripts: boolean): string[] {
+    const wanted: string[] = [];
+    const words: string[] = [];
+    for (const word of query.split(/\s+/).filter(Boolean)) {
+      if (word.startsWith('#') && word.length > 1) wanted.push(folded(word.slice(1)));
+      else words.push(word);
+    }
+    const phrase = folded(words.join(' '));
+    const found: string[] = [];
+    for (const [id, entry] of this.entries) {
+      if (entry.manuscript !== manuscripts || !wanted.every(tag => entry.tags.has(tag))) continue;
+      if (!phrase || entry.path.includes(phrase) || entry.title.includes(phrase) || entry.cardId?.includes(phrase) || entry.body.includes(phrase)) found.push(id);
+    }
+    return found.sort();
+  }
+
+  linksFor(id: string): CardLinks {
+    const card = this.entries.get(id);
+    if (!card) return { incoming: [], outgoing: [] };
+    const index = this.links();
+    const outgoing = [...new Set(card.links.map(link => index.resolve(card.path, link)).filter((target): target is string => target !== null))];
+    const incoming: Array<[string, string]> = [];
+    for (const [source, entry] of this.entries) {
+      const link = entry.links.find(item => index.resolve(entry.path, item) === id);
+      if (link) incoming.push([source, link.snippet]);
+    }
+    incoming.sort((a, b) => a[0].localeCompare(b[0]));
+    return { incoming, outgoing };
+  }
+
+  title(id: string): string | null {
+    return this.entries.get(id)?.displayTitle ?? null;
+  }
+
+  findIndexSubject(title: string): string | null {
+    const wanted = folded(title);
+    const ids = [...this.entries].filter(([, entry]) => entry.indexSubject && entry.title === wanted).map(([id]) => id).sort();
+    return ids[0] ?? null;
+  }
+
+  private resolveSubjectLinks(path: string, links: WikiLink[]) {
+    const index = this.links();
+    return links.map(link => {
+      const target = index.resolve(path, link);
+      const card = target ? this.entries.get(target) : undefined;
+      return { destination: link.destination, label: link.label, target, title: card?.displayTitle ?? null, number: card?.number ?? null };
+    });
+  }
+
+  indexSubjects(query: string): Subject[] {
+    const wanted = folded(query.trim());
+    return [...this.entries].filter(([, entry]) => entry.indexSubject && (entry.title.includes(wanted) || entry.body.includes(wanted)))
+      .map(([id, entry]) => ({ id, links: this.resolveSubjectLinks(entry.path, entry.links) }));
+  }
+
+  /** Subject links of a card's text, with titles and Zettel IDs, for typesetting. */
+  indexLinks(id: string, text: string): SubjectLink[] {
+    const links = wikiLinks(text);
+    return links.length ? this.resolveSubjectLinks(folded(pathOf(id)), links) : [];
+  }
+
+  /** How an index subject refers to the card: its bare name when unique, else its path. */
+  indexReference(id: string): string {
+    const card = this.entries.get(id);
+    if (!card) throw new Error('Refresh Notes before adding this card.');
+    const shortened = pathOf(id);
+    const leaf = card.path.split('/').pop();
+    const unique = [...this.entries.values()].filter(entry => entry.path.split('/').pop() === leaf).length === 1;
+    return unique ? (shortened.split('/').pop() ?? shortened) : shortened;
+  }
+}

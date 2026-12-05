@@ -41,8 +41,9 @@ const commands = {
   },
   preview_pdf({ id, text, portrait, fontSize, color, layout, document, interactive }) {
     const page = document ? { kind: 'document' } : { kind: 'card', portrait: Boolean(portrait), fontSize };
-    // Interim: subject link numbers and images join when the link index is ported.
-    const job = buildJob([{ id, text }], page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive) });
+    // Interim: images join with the asset port.
+    const links = session ? session.index.indexLinks(id, text) : [];
+    const job = buildJob([{ id, text, links }], page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive) });
     return wasmTypesetter.compile(job);
   },
   begin_draft({ kind, portrait, parent, continuation, template, timestamp }) {
@@ -95,7 +96,18 @@ const commands = {
   create_manuscript_folder: ({ parent, name }) => active().drafts.createManuscriptFolder(parent ?? '', name),
   checkpoint_draft: ({ key, draft }) => electronRecovery(bridge()).write(key, draft ?? null),
   search_cards: ({ query, manuscripts }) => active().search(query, Boolean(manuscripts)),
-  card_links: ({ vaultKey }) => { active(vaultKey); return { incoming: [], outgoing: [] }; },
+  card_links({ vaultKey, id, includeTitles }) {
+    const { index } = active(vaultKey);
+    const links = index.linksFor(id);
+    if (!includeTitles) return links;
+    const titles = {};
+    for (const target of [...links.incoming.map(([source]) => source), ...links.outgoing]) {
+      const title = index.title(target);
+      if (title !== null) titles[target] = title;
+    }
+    return { ...links, titles };
+  },
+  find_index_subject: ({ vaultKey, title }) => active(vaultKey).index.findIndexSubject(title),
   async card_created_at({ vaultKey, id }) {
     return (await active(vaultKey).vault.fs.stat(id))?.createdAt ?? null;
   },

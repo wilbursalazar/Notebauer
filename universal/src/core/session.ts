@@ -2,7 +2,7 @@
 import type { FileSystem } from './fs.ts';
 import { Drafts } from './drafts.ts';
 import { vaultKey, type Draft, type RecoveryStore } from './recovery.ts';
-import { folded } from './text.ts';
+import { SearchIndex } from './search.ts';
 import { describe, Vault, type Card } from './vault.ts';
 
 export interface Library {
@@ -22,9 +22,8 @@ export class Session {
   readonly vault: Vault;
   readonly drafts: Drafts;
   readonly id: number;
-  /** Lowercased, NFC text per card for search, kept current on save. */
-  private texts = new Map<string, string>();
-  private cards = new Map<string, Card>();
+  /** Search, links and index subjects, kept current on save. */
+  readonly index = new SearchIndex();
 
   readonly recovery: RecoveryStore | null;
   /** Hash of the vault location; set by library(). Tags recovery data and events. */
@@ -39,8 +38,8 @@ export class Session {
 
   async library(): Promise<Library> {
     const { cards, folders, texts } = await this.vault.listWithFolders();
-    this.texts = new Map([...texts].map(([id, text]) => [id, folded(text)]));
-    this.cards = new Map(cards.map(card => [card.id, card]));
+    this.index.clear();
+    for (const card of cards) this.index.update(card, texts.get(card.id) ?? '');
     this.key = await vaultKey(this.vault.fs.location);
     let recovery: Draft | null = null;
     let recoveryError: string | null = this.recovery ? null : 'Vault recovery data is unavailable.';
@@ -56,23 +55,14 @@ export class Session {
   }
 
   remember(id: string, text: string) {
-    this.texts.set(id, folded(text));
-    this.cards.set(id, describe(id, text, Date.now()));
+    this.index.update(describe(id, text, Date.now()), text);
   }
 
-  /** Cards whose title, ID or text contain every word of the query. Manuscripts or cards only.
-   * Interim: the Rust index (search.rs) with ranking is ported next. */
+  forget(id: string) {
+    this.index.remove(id);
+  }
+
   search(query: string, manuscripts: boolean): string[] {
-    const words = folded(query).split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    const matches: Array<[number, string]> = [];
-    for (const [id, card] of this.cards) {
-      if (card.manuscript !== manuscripts) continue;
-      const title = folded(`${card.title} ${card.number ?? ''}`);
-      const text = this.texts.get(id) ?? '';
-      if (!words.every(word => title.includes(word) || text.includes(word))) continue;
-      matches.push([words.every(word => title.includes(word)) ? 0 : 1, id]);
-    }
-    return matches.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1])).map(([, id]) => id);
+    return this.index.find(query, manuscripts);
   }
 }

@@ -62,17 +62,17 @@ The Tauri code in `tauri/` is reference only, with no new work.
 ## Progress
 
 - **Done:**
-  - The desktop UI runs in Electron on the shared core: open or restore the vault, list, read, save, and interim search.
+  - The desktop UI runs in Electron on the shared core: open or restore the vault, list, read and save.
+  - Search index, wiki links, backlinks and index subjects: `core/search.ts` (port of `search.rs` and `links.rs`, with its tests).
   - Live preview through `core/typeset.ts`, compiled by the Typst WASM worker. The Rust typesetter tests are ported.
   - Draft recovery: `core/recovery.ts`, stored in app data by the platform, using the same SHA-256 vault key.
   - New cards: `core/drafts.ts` (port of `drafts.rs` and `folders.rs`, with its tests) covers templates, Zettel ID proposals, create, metadata edits, linked quick cards, manuscript copies and folders.
-  - `npm --prefix electron run test:universal` covers recovery, listing, opening, saving, preview and creating a Zettel.
+  - `npm --prefix electron run test:universal` covers recovery, listing, opening, saving, preview creating a Zettel, and backlinks.
 - **Interim gaps:**
-  - The preview leaves out subject-link numbers and images until the link index is ported.
+  - The preview leaves out images until attachments are ported.
   - Black-and-white drawings are not converted to grayscale yet.
   - Recovered drafts from external cards are not handled yet.
 - **Next:**
   - Save Card As (needs a native save dialog in the platform layer).
-  - The search index (`search.rs`) and links (`links.rs`, `card_links`).
   - Relocate, trash and order.
   - Close check and vault watching.

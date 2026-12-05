@@ -30,6 +30,8 @@ if (!process.versions.electron) {
   mkdirSync(path.join(vault, 'Workspaces', 'Exposition'), { recursive: true });
   writeFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), "---\ncard_id: '21'\ncolor: blue\n---\n# Memory palaces\n\n#memory Loci turn places into an index.\n");
   writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n');
+  mkdirSync(path.join(vault, 'Quick'));
+  writeFileSync(path.join(vault, 'Quick', 'Places.md'), '# Places\n\nSee [[21 Memory palaces]] for the method.\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n');
   writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
   // A draft left unsaved in the Research card by the previous session.
@@ -62,8 +64,9 @@ if (!process.versions.electron) {
       assert.ok(text.includes('Smoke Vault'), 'vault name shown');
       // Leaving the recovered draft asks before discarding it; answer yes so the test can go on.
       await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
-      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.includes('Memory palaces')).click()`);
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
+      await waitFor('document.body.innerText.includes("Backlinks (1)")', 'the backlink from Places');
       await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
       await page.insertText(' Added in the smoke test.');
       const file = path.join(vault, 'Zettel', '21 Memory palaces.md');
@@ -104,7 +107,7 @@ if (!process.versions.electron) {
       await wait(300);
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
       const ok = savedOK && recovered && !previewProblem && createdOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, errors }, null, 1));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
