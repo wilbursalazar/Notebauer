@@ -308,7 +308,7 @@ export function PopupMenu({ x, y, items, close }) {
 }
 
 export const CardList = memo(function CardList({ entries, allCards = entries, draft, selected, primary, busy, actions, emptyMessage, manuscriptFolder, showColors = true, showTheme = false,
-  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null, fileActions = null, folders = [] }) {
+  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null, fileActions = null, folders = [], here = '' }) {
   const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const rowRefs = useRef({});
   const list = useRef(null);
@@ -367,6 +367,12 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       if (actions.current.openInNewPane) {
         items.push({ label: 'Open in New Pane', run: () => actions.current.openInNewPane?.(entry), disabled: busy });
       }
+    }
+    if (fileActions?.createFolder && !entry.external) {
+      const inFolder = parentOf(entry.id);
+      items.push('-');
+      if (fileActions.newCardIn && !entry.manuscript) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(inFolder) });
+      items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(inFolder) });
     }
     if (printable(entry)) {
       items.push('-');
@@ -495,6 +501,21 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     },
   }, [fileActions, choosing, picked, chosen, entries, allCards, busy, manuscriptFolder]);
 
+  function askNewFolder(parent) {
+    setNamePrompt({ kind: 'createFolder', parent, title: parent ? `New Folder in ${parent.split('/').at(-1)}` : 'New Folder',
+      placeholder: 'Folder name', confirm: 'Create' });
+  }
+
+  // Right-click the list's empty space (Swift): new card or folder in the folder shown.
+  function onListMenu(event) {
+    if (event.target.closest?.('.library-card, .library-popup-menus') || !fileActions?.createFolder) return;
+    event.preventDefault();
+    const items = [];
+    if (fileActions.newCardIn && !manuscriptFolder) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(here) });
+    items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(here) });
+    setMenu({ x: event.clientX, y: event.clientY, items, index: -1 });
+  }
+
   function onRowMenu(event, entry, index) {
     event.preventDefault();
     openMenu(entry, index, event.clientX, event.clientY);
@@ -536,7 +557,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
 
   const endLabel = !entries.length && !draft ? emptyMessage : null;
   return <>
-    <ul id="cards" className={`library-cards${choosing ? ' library-choosing' : ''}`} ref={list} onKeyDown={onKeyDown} aria-label="Cards"
+    <ul id="cards" className={`library-cards${choosing ? ' library-choosing' : ''}`} ref={list} onKeyDown={onKeyDown} onContextMenu={onListMenu} aria-label="Cards"
       aria-multiselectable={onPrint || fileActions?.convertCards ? 'true' : undefined}>
       {draft && <li className="library-card-row library-draft-row">
         <div className="library-card" aria-current="true">
@@ -573,6 +594,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       setNamePrompt(null);
       if (!answer || !request) return;
       if (request.kind === 'rename') fileActions.renameCard(request.ids[0], answer);
+      else if (request.kind === 'createFolder') fileActions.createFolder(request.parent, answer);
       else Promise.resolve(fileActions.createFolder('', answer)).then(folder => { if (folder) fileActions.moveCards(request.ids, folder); });
     }} />
     <ConfirmDialog request={confirmPrompt} done={yes => {

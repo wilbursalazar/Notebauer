@@ -175,7 +175,8 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
           !isExposition(row.path) && !expositionRoot.startsWith(row.path + '/')) {
         items.push({ label: 'Convert Folder to Exposition', disabled: busy, run: () => actions.convertFolder(row.path) });
       }
-    } else if (!row) {
+    } else {
+      // Empty space or a smart row (All Cards, Favorites…): a new top-level folder, as in Swift.
       items.push({ label: 'New Folder…', disabled: busy, run: () => newFolder('') });
       if (selected) items.push({ label: `New Folder Inside ${selected.split('/').at(-1)}…`, disabled: busy, run: () => newFolder(selected) });
       if (actions.reveal) items.push('-', { label: REVEAL_LABEL, run: () => actions.reveal(selected ?? '') });

@@ -1,0 +1,59 @@
+/* A last layer of finish, loaded after every other stylesheet: the details that make Swift's
+   window feel native (light hairlines, menu material, quiet scrollbars, crisp text). */
+
+:root {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  /* Swift's separators are a faint ink, not a grey rule. */
+  --line: color-mix(in srgb, var(--ink) 13%, var(--paper));
+  --hairline: color-mix(in srgb, var(--ink) 9%, transparent);
+  --menu-material: color-mix(in srgb, var(--surface) 80%, transparent);
+  --menu-edge: color-mix(in srgb, var(--ink) 12%, transparent);
+  --menu-shadow: 0 0 0 .5px color-mix(in srgb, black 6%, transparent), 0 4px 10px color-mix(in srgb, black 8%, transparent),
+    0 14px 36px color-mix(in srgb, black 14%, transparent);
+}
+:root:is([data-appearance="midnight"], [data-appearance="inkwell"], [data-appearance="harbor"], [data-pack-tone="dark"]) {
+  --menu-material: color-mix(in srgb, var(--surface) 84%, transparent);
+  --menu-edge: color-mix(in srgb, white 14%, transparent);
+  --menu-shadow: 0 0 0 .5px black, 0 14px 36px color-mix(in srgb, black 45%, transparent);
+}
+
+/* ---- Menus: one look for every popup (right-click, sort, chrome), like an NSMenu ---- */
+:is(.library-menu, .chrome-menu-list, .library-sort-menu) {
+  padding: 5px; border: .5px solid var(--menu-edge); border-radius: 10px;
+  background: var(--menu-material); -webkit-backdrop-filter: blur(28px) saturate(1.8); backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: var(--menu-shadow); animation: nb-menu-in 90ms ease-out;
+}
+@keyframes nb-menu-in { from { opacity: 0; transform: scale(.98); } }
+@media (prefers-reduced-motion: reduce) { :is(.library-menu, .chrome-menu-list, .library-sort-menu) { animation: none; } }
+:is(.library-menu, .chrome-menu-list, .library-sort-menu) button,
+.library-heading .library-sort-menu button, .chrome-list-header .library-sort-menu button {
+  min-height: 22px; border-radius: 5px; font-size: 13px; letter-spacing: -.003em;
+}
+:is(.library-menu, .chrome-menu-list, .library-sort-menu) button:disabled { opacity: 1; color: color-mix(in srgb, var(--ink) 35%, transparent); }
+:is(.library-menu-separator, .chrome-menu-separator) { height: 1px; margin: 5px 10px; background: var(--hairline); }
+.library-sort-heading { padding-top: 4px; font-size: 11px; letter-spacing: .01em; }
+
+/* ---- Dialogs and sheets ---- */
+dialog, .library-name-dialog {
+  border: .5px solid var(--menu-edge); border-radius: 12px;
+  box-shadow: 0 0 0 .5px color-mix(in srgb, black 8%, transparent), 0 22px 60px color-mix(in srgb, black 24%, transparent);
+}
+dialog::backdrop { background: color-mix(in srgb, black 14%, transparent); }
+
+/* ---- Controls ---- */
+button, input, select { border-color: var(--line); }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 38%, transparent); outline-offset: 0;
+}
+input:focus, select:focus, textarea:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+
+/* ---- Scrollbars: thin and quiet until used, like overlay scrollers ---- */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: color-mix(in srgb, var(--ink) 20%, transparent) padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 34%, transparent); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ---- Selection highlight in text ---- */
+::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }

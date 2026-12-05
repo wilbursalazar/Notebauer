@@ -279,3 +279,11 @@ Fixed: **1f200b6** — ⌘N / New Card with a Research, Zettel or Quick folder s
 | Manuscript folders, rename/move manuscripts | needs hands-on | |
 | Native menu bar (File/Edit/Format/Card/View) | code-checked | Every Swift core item is present with the same shortcut, and each replayed keystroke has a handler (main.jsx shortcut handler or the live-editor keymap). Diagram and Reader items omitted as ancillary. |
 | Finder drop onto a folder row / editor | needs hands-on | Native shim (`file_drop_macos.m`); not judgeable from code. |
+
+## Polish pass (Dec 4)
+
+- Colour label: a 3-pt bar along the top of the card, inset with the text, 85% opacity, in the Mac's system colours (Swift `NoteRowCell`). This is now the default style; Dot is still in Settings. The old "Vertical bar" option became this bar.
+- Right-click New Folder: card rows offer New Card Here / New Folder Here…; the card list's empty space offers the same for the folder shown; the sidebar's empty space and smart rows offer New Folder… (Swift `menuEntries`, `CardSidebar` folder section).
+- Icons: one redrawn family (`icons.jsx`): 20-pt grid, 1.5-pt rounded stroke, fewer lines.
+- `polish.css` loads last: lighter hairlines, menus with blur material, 10-pt corners and 22-pt rows, softer dialogs, focus rings, thin scrollbars, antialiased text. Themes already matched Swift's ThemeCatalog values.
+- Needs hands-on: look at menus and card bars in every theme, light and dark.

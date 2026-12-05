@@ -45,6 +45,7 @@ import { accentColor, changeStoredZoom, draftFields, interfacePreferences, LEAVE
 import { dropLinks, manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, readTemplateEdits, replaceDraftBody } from './card-addons.js';
+import './polish.css';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const SKIP_EXPOSITION_CONVERSION_WARNING = 'kasterSkipExpositionConversionWarning';
@@ -3147,6 +3148,7 @@ function Notebauer() {
                   : vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? 'No Markdown cards here yet.' : null}
               scope={`${vault?.session}|${manuscriptList}|${shownManuscriptFolder ?? shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
               favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} fileActions={libraryActions} folders={folders}
+              here={shownManuscriptFolder ?? shownFolder ?? ''}
               onPrint={printSupported && !manuscriptList ? printLibraryCards : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy}

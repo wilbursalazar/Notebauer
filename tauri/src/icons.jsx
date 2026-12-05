@@ -1,66 +1,66 @@
 import React from 'react';
 
-// Each glyph uses the same 20-point grid and rounded stroke.
-const frame = 'M4.5 3.5h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z';
-const folder = 'M2.5 7V5.5A1.5 1.5 0 0 1 4 4h4l2 2h6a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 16 16H4a1.5 1.5 0 0 1-1.5-1.5Z';
-const star = 'm10 2.5 2.2 4.7 5.2.7-3.8 3.6.9 5.2-4.5-2.5-4.5 2.5.9-5.2-3.8-3.6 5.2-.7Z';
-const printer = 'M5.5 7V3.5h9V7m-9 7H4a1.5 1.5 0 0 1-1.5-1.5v-4A1.5 1.5 0 0 1 4 7h12a1.5 1.5 0 0 1 1.5 1.5v4A1.5 1.5 0 0 1 16 14h-1.5m-9-2h9v5h-9Zm8.75-2.5h.6';
-const left = frame + 'M7 3.5v13';
-const right = frame + 'M13 3.5v13';
-const close = 'm5.5 5.5 9 9m0-9-9 9';
-const forward = 'm8 5.5 4.5 4.5L8 14.5';
-const books = 'M3.5 4h3.3v12h-3.3Zm3.3 0h3.3v12H6.8Zm4.8 1.2 3.2-.9 3.1 11.1-3.2.9Z';
+// One family: a 20-point grid, glyphs drawn inside 3–17, a 1.5-point rounded stroke, as few lines as say the thing.
+const frame = 'M5.5 4h9A2.5 2.5 0 0 1 17 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 13.5v-7A2.5 2.5 0 0 1 5.5 4Z';
+const folder = 'M3 6.5a2 2 0 0 1 2-2h2.6a1.5 1.5 0 0 1 1.06.44L10 6.3h5a2 2 0 0 1 2 2v5.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z';
+const star = 'M10 3.4l1.96 3.97 4.38.64-3.17 3.09.75 4.36L10 13.4l-3.92 2.06.75-4.36-3.17-3.09 4.38-.64Z';
+const printer = 'M6 8V4.75A.75.75 0 0 1 6.75 4h6.5a.75.75 0 0 1 .75.75V8M6 13.5H5a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1.5a2 2 0 0 1-2 2h-1M6.5 11.5h7V16h-7Z';
+const left = frame + 'M8 4v12';
+const right = frame + 'M12 4v12';
+const close = 'M6 6l8 8m0-8-8 8';
+const forward = 'M8.5 5.5 13 10l-4.5 4.5';
+const books = 'M4.5 4H7v12H4.5Zm2.5 0h3v12H7Zm4.4 1.1 2.4-.65 3.1 11.1-2.4.65Z';
 const paths = {
-  cards: 'M4.5 6.5h10a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-10A1.5 1.5 0 0 1 3 15V8a1.5 1.5 0 0 1 1.5-1.5ZM6 3.5h10a1.5 1.5 0 0 1 1.5 1.5v8M6 10h7m-7 3h5',
-  clock: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-7-4v4l2.5 1.8',
+  cards: 'M4.5 7h9A1.5 1.5 0 0 1 15 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 14.5v-6A1.5 1.5 0 0 1 4.5 7ZM6 4h9.5A1.5 1.5 0 0 1 17 5.5V12',
+  clock: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM10 6.5V10l2.5 1.5',
   star, starFill: star, printer, printerFill: printer,
-  media: frame + 'M3 13.5l4-4 4 3 2.5-2.5 4 4m-4.5-7h.01',
-  search: 'M13.5 8.5a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-1.2 3.5 4.2 4.3',
-  boards: 'M3.5 3.5h5v5h-5Zm8 0h5v5h-5Zm-8 8h5v5h-5Zm8 0h5v5h-5Z',
-  index: 'M4 4h12v12H4Zm3 3h.01M9 7h4M7 10h.01M9 10h4M7 13h.01M9 13h4',
-  bibliography: 'M10 6c-2-2-4.5-2-7-1v10c2.5-1 5-.8 7 1 2-1.8 4.5-2 7-1V5c-2.5-1-5-1-7 1Zm0 0v10',
-  refresh: 'M16.8 8A7 7 0 0 0 4.2 5.7L3 8m0-4.5V8h4.5M3.2 12a7 7 0 0 0 12.6 2.3L17 12m0 4.5V12h-4.5',
-  settings: 'M3 5h6m0 0h8M3 10h14M3 15h14M9 3.5v3m4 2v3m-6 2v3',
-  split: frame + 'M10 3.5v13',
+  media: frame + 'm-2.5 9 3.8-3.8a1 1 0 0 1 1.4 0L13 14.5m-1.5-1.5 1.3-1.3a1 1 0 0 1 1.4 0L17 14M13.5 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+  search: 'M14 9a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-1.46 3.54L16.5 16.5',
+  boards: 'M4 5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Zm7 0a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1Zm-7 7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Zm7 0a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1Z',
+  index: 'M5.5 3.5h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1ZM8 7.5h4.5M8 10.5h4.5',
+  bibliography: 'M10 5.5C8.5 4.3 6.3 4 3.5 4.5v10c2.8-.5 5 0 6.5 1 1.5-1 3.7-1.5 6.5-1v-10c-2.8-.5-5-.2-6.5 1Zm0 0v10',
+  refresh: 'M16 10a6 6 0 1 1-1.2-3.6M15.5 3.5V7H12',
+  settings: 'M3.5 6.5h3m4 0h6M3.5 13.5h6m4 0h3M10.5 6.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm3 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  split: frame + 'M10 4v12',
   inspector: right, sidebarLeft: left, previewRight: right, previewLeft: left,
-  outline: 'M3.5 5.5h2m3 0h8M5 10h2m3 0h6.5M5 14.5h2m3 0h6.5',
-  focus: 'M7 3.5H3.5V7m9.5-3.5h3.5V7m0 6v3.5H13m-6 0H3.5V13m6.5-4.7a1.7 1.7 0 1 1 0 3.4 1.7 1.7 0 0 1 0-3.4Z',
-  fullscreen: 'M3.5 8V3.5H8m4 0h4.5V8m0 4v4.5H12m-4 0H3.5V12',
-  plus: 'M10 4.5v11m-5.5-5.5h11', close, clear: close,
-  sort: 'M5 15V5M2.7 7.3 5 5l2.3 2.3M15 5v10m-2.3-2.3L15 15l2.3-2.3',
+  outline: 'M4 6h.01M7 6h9M6.5 10h.01M9.5 10h6.5M6.5 14h.01M9.5 14h6.5',
+  focus: 'M4 7.5V5a1 1 0 0 1 1-1h2.5m5 0H15a1 1 0 0 1 1 1v2.5m0 5V15a1 1 0 0 1-1 1h-2.5m-5 0H5a1 1 0 0 1-1-1v-2.5M11.5 10a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
+  fullscreen: 'M11.5 4H16v4.5M8.5 16H4v-4.5M16 4l-4.5 4.5M4 16l4.5-4.5',
+  plus: 'M10 4.5v11M4.5 10h11', close, clear: close,
+  sort: 'M6.5 15.5v-11M4 7l2.5-2.5L9 7m4.5-2.5v11M11 13l2.5 2.5L16 13',
   folder, folderFill: folder, research: books, zotero: books,
-  zettel: 'M8 3.5 6 16.5m8-13-2 13M4 8h12M3 12h12',
-  quick: 'm10.8 2.5-6.3 8.6H9L8 17.5l7.5-9.1h-4.7Z',
-  exposition: 'M5 2.5h6l4 4v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1Zm6 0v4h4m-8 4h5m-5 3h5',
-  draft: 'M9 4H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-4m-9 3 .8-3.6 7-7a1.6 1.6 0 0 1 2.2 2.2l-7 7Z',
-  promote: 'M11 4h5v5m0-5-7 7m7 0v3.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 4 14.5v-9A1.5 1.5 0 0 1 5.5 4H9',
-  branch: 'M6 3v14m0-5c0-4 2-5 6-5h3m-2.5-2.5L15 7l-2.5 2.5',
-  continue: 'M10 3.5v12m-4-4 4 4 4-4',
-  quote: 'M7 7H4v4h3c0 1.7-1 2.8-3 3m11-7h-3v4h3c0 1.7-1 2.8-3 3',
-  tag: 'M3.5 4h6l7 7-5.5 5.5-7.5-7.5Zm3 3h.01',
-  workspaces: frame + 'M2.5 7h15M10 7v9.5',
-  chevron: 'm5.5 8 4.5 4.5L14.5 8',
-  disclosure: forward, forward, back: 'M12 5.5 7.5 10l4.5 4.5',
-  check: 'm4.5 10 3.5 3.5 7.5-7.5',
-  rectangle: frame, previewBelow: frame + 'M2.5 12.5h15',
+  zettel: 'M8.5 4 7 16m6-12-1.5 12M4.5 7.5h11m-12 5h11',
+  quick: 'M11 3 5 11h4.5L9 17l6-8h-4.5Z',
+  exposition: 'M11 3.5H6.5A1.5 1.5 0 0 0 5 5v10a1.5 1.5 0 0 0 1.5 1.5h7A1.5 1.5 0 0 0 15 15V7.5ZM11 3.5v4h4M7.5 11h5M7.5 13.5h3',
+  draft: 'M9.5 4.5H6a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2h7.5a2 2 0 0 0 2-2v-3.5M8 12l.6-2.6 6.2-6.2a1.4 1.4 0 0 1 2 2l-6.2 6.2Z',
+  promote: 'M11.5 4H16v4.5M16 4l-6.5 6.5M14 11.5V14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.5',
+  branch: 'M6.5 4v12m0-4c0-3.5 2-5 5.5-5h2.5M12.5 4.5 15 7l-2.5 2.5',
+  continue: 'M10 4v11.5M5.5 11l4.5 4.5 4.5-4.5',
+  quote: 'M5 5v10M8.5 7.5h7M8.5 10h7M8.5 12.5h4.5',
+  tag: 'M4 4.5v4.6a1 1 0 0 0 .3.7l6.5 6.5a1 1 0 0 0 1.4 0l4.1-4.1a1 1 0 0 0 0-1.4L9.8 4.3a1 1 0 0 0-.7-.3H4.5a.5.5 0 0 0-.5.5ZM8 7.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+  workspaces: frame + 'M3 7.5h14',
+  chevron: 'M6 8.5l4 4 4-4',
+  disclosure: forward, forward, back: 'M11.5 5.5 7 10l4.5 4.5',
+  check: 'M4.5 10.5 8 14l7.5-8',
+  rectangle: frame, previewBelow: frame + 'M3 11.5h14',
   more: 'M5 10h.01M10 10h.01M15 10h.01',
-  moreCircle: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-11 0h.01m4 0h.01m4 0h.01',
-  stack: 'm3 7 7-3.5L17 7l-7 3.5Zm0 3.5 7 3.5 7-3.5M3 14l7 3.5 7-3.5',
+  moreCircle: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM7 10h.01m3 0h.01m3 0h.01',
+  stack: 'M10 3.5 17 7l-7 3.5L3 7ZM3 10.5l7 3.5 7-3.5M3 14l7 3.5 7-3.5',
   minus: 'M4.5 10h11', grip: 'M8 5h.01M12 5h.01M8 10h.01M12 10h.01M8 15h.01M12 15h.01',
-  openBeside: frame + 'M9 3.5v13m4.3-8.5v4m-2-2h4',
-  hideLibrary: left + 'm13.5 7.5-2.5 2.5 2.5 2.5',
-  showLibrary: left + 'm11 7.5 2.5 2.5-2.5 2.5',
-  mark: 'm5 10 6-6 4 4-6 6Zm1 1-2 2v2h2l2-2m-4 4h12',
-  bullet: 'M4 5.5h.01M4 10h.01M4 14.5h.01m3-9h9m-9 4.5h9m-9 4.5h9',
-  numbered: 'M3 5h1v3m-1 4a1 1 0 1 1 2 0c0 1-2 2-2 3h2m3-8h8m-8 7h8',
-  task: 'M3.5 6h5v5h-5Zm1-1 1.7 2 3.3-4m2 4h5m-5 4h5m-13 4h13',
-  link: 'm8.2 7 2.5-2.5a3.3 3.3 0 0 1 4.7 4.7l-2.5 2.5m-1.1 1.3-2.5 2.5a3.3 3.3 0 0 1-4.7-4.7l2.5-2.5m.5 4.1 4.8-4.8',
-  web: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-7-7c-4 4-4 10 0 14m0-14c4 4 4 10 0 14m-7-7h14',
-  copy: 'M8 7h7a1.5 1.5 0 0 1 1.5 1.5V15a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 15V8.5A1.5 1.5 0 0 1 8 7ZM4 13A1.5 1.5 0 0 1 2.5 11.5V5A1.5 1.5 0 0 1 4 3.5h7A1.5 1.5 0 0 1 12.5 5',
+  openBeside: frame + 'M10 4v12M13.5 8v4M11.5 10h4',
+  hideLibrary: left + 'M13.5 8l-2 2 2 2',
+  showLibrary: left + 'M11.5 8l2 2-2 2',
+  mark: 'M6.5 13.5l7.3-7.3a1.5 1.5 0 0 0-2.1-2.1L4.5 11.5 4 14Zm-2.5 3h12',
+  bullet: 'M4.5 6h.01M4.5 10h.01M4.5 14h.01M8 6h8M8 10h8M8 14h8',
+  numbered: 'M4 4.5h1v3.5M4 8h2M4 12.2a1 1 0 0 1 2 .3c0 .9-2 1.5-2 2.5h2M9 6h7M9 10h7M9 14h7',
+  task: 'M4 5.5h3.5V9H4Zm0 6h3.5V15H4Zm6-4.25h6m-6 6h6',
+  link: 'M8.6 11.4a3 3 0 0 0 4.25 0l2.3-2.3a3 3 0 0 0-4.25-4.25l-.9.9m-.6 4.65a3 3 0 0 0-4.25 0l-2.3 2.3a3 3 0 0 0 4.25 4.25l.9-.9',
+  web: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-7-7c-3.7 4-3.7 10 0 14m0-14c3.7 4 3.7 10 0 14M3 10h14',
+  copy: 'M8 7h6.5A1.5 1.5 0 0 1 16 8.5V15a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 15V8.5A1.5 1.5 0 0 1 8 7ZM4 13V5a1.5 1.5 0 0 1 1.5-1.5H12',
 };
 
 const fill = name => name === 'starFill' || name === 'folderFill' ? 'currentColor' : 'none';
-const width = name => ['more', 'grip'].includes(name) ? '2' : '1.45';
+const width = name => ['more', 'grip'].includes(name) ? '2.2' : '1.5';
 
 export function Glyph({ name, size = 18, className, title }) {
   if (!Object.hasOwn(paths, name)) return null;

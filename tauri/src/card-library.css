@@ -50,7 +50,7 @@
 .library-folder-resize[hidden] { display: none; }
 
 /* ---- Card list ---- */
-#cards.library-cards { padding: 4px 0 8px; outline: none; }
+#cards.library-cards { box-sizing: border-box; min-height: 100%; padding: 4px 0 8px; outline: none; }
 #cards.library-cards li + li { margin-top: 0; }
 #cards.library-cards .library-card-row { position: relative; display: block; }
 #cards.library-cards .library-card { position: relative; display: grid; grid-template-rows: auto auto 1fr; align-content: start; gap: 2px;

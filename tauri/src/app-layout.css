@@ -35,15 +35,20 @@
 .chrome-color-dot { width: 14px; height: 14px; min-height: 0; padding: 0; border-radius: 50%; border: 0; cursor: default;
   background: var(--label-color, var(--muted)); }
 .chrome-color-dot.none { background: transparent; border: 1.5px dashed var(--muted); }
-[data-color="red"] { --label-color: #e5484d; }
-[data-color="orange"] { --label-color: #f2994a; }
-[data-color="yellow"] { --label-color: #e8c33a; }
-[data-color="green"] { --label-color: #46a758; }
-[data-color="blue"] { --label-color: #3e7bd8; }
-[data-color="purple"] { --label-color: #9b5de5; }
+/* The Mac's system colours, as Swift's CardLabel uses them. */
+[data-color="red"] { --label-color: light-dark(#ff3b30, #ff453a); }
+[data-color="orange"] { --label-color: light-dark(#ff9500, #ff9f0a); }
+[data-color="yellow"] { --label-color: light-dark(#ffcc00, #ffd60a); }
+[data-color="green"] { --label-color: light-dark(#34c759, #30d158); }
+[data-color="blue"] { --label-color: light-dark(#007aff, #0a84ff); }
+[data-color="purple"] { --label-color: light-dark(#af52de, #bf5af2); }
 .card-label-mark { flex: 0 0 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--label-color); }
-[data-colour-mark="bar"] .card-label-mark { width: 3px; height: 14px; flex-basis: 3px; border-radius: 2px; }
-[data-colour-mark="bar"] .chrome-color-dot:not(.none) { width: 4px; border-radius: 2px; }
+/* Swift's colour label: a 3-pt bar along the top of the card, inset like the text (NoteRowCell). */
+[data-colour-mark="bar"] .card-label-mark { position: absolute; top: 4px; left: 10px; right: 10px; width: auto; height: 3px;
+  border-radius: 1.5px; opacity: .85; pointer-events: none; }
+[data-colour-mark="bar"] .chrome-stack-card { position: relative; }
+[data-colour-mark="bar"] .chrome-stack-card > .card-label-mark { top: 3px; left: 9px; right: 9px; margin: 0; }
+[data-colour-mark="bar"] .chrome-stack-card:has(> .card-label-mark) { padding-top: 11px; }
 .chrome-menu-swatch { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--label-color, transparent); }
 
 .chrome-tag-box { width: 110px; min-height: 0; height: 24px; padding: 2px 8px; font-size: 12px; border-radius: 6px; }
@@ -386,3 +391,5 @@
 .chrome-list-column[hidden] { display: none; }
 .editor-find { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 5px; padding: 5px 10px; }
 .editor-find input { width: min(150px, 100%); }
+/* The card picker's rows are one line, so the colour stays a dot there. */
+.research-picker .card-label-mark { position: static; width: 7px; height: 7px; border-radius: 50%; opacity: 1; flex: 0 0 7px; }

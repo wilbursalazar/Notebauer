@@ -115,7 +115,7 @@ export const EXPOSITION_FONTS = [['sans', 'Clean sans'], ['serif', 'Classic seri
 export const EXPOSITION_WIDTHS = [['narrow', 'Narrow'], ['medium', 'Medium'], ['wide', 'Wide']];
 export const EXPOSITION_SPACING = [['tight', 'Tight'], ['comfortable', 'Comfortable'], ['airy', 'Airy']];
 export const ZETTEL_ID_STYLES = [['luhmann', 'Luhmann'], ['date', 'DD-MM-YY'], ['minute', 'DD-MM-YY-HHmm']];
-export const COLOUR_MARKS = [['dot', 'Dot'], ['bar', 'Vertical bar']];
+export const COLOUR_MARKS = [['bar', 'Bar along the top'], ['dot', 'Dot']];
 
 export function zettelTimestamp(style, at = new Date()) {
   if (style !== 'date' && style !== 'minute') return null;
@@ -144,7 +144,7 @@ export function interfacePreferences(storage) {
     accent: accentColor(storage.getItem('accent-color')),
     typewriter: storage.getItem('typewriter-mode') === 'true',
     researchColors: storage.getItem('research-colour-labels') !== 'false',
-    colourMark: valid(COLOUR_MARKS, storage.getItem('colour-mark'), 'dot'),
+    colourMark: valid(COLOUR_MARKS, storage.getItem('colour-mark'), 'bar'),
     zettelIdStyle: valid(ZETTEL_ID_STYLES, storage.getItem('zettel-id-style'), 'luhmann'),
     expositionFont: valid(EXPOSITION_FONTS, storage.getItem('exposition-font'), 'sans'),
     expositionWidth: valid(EXPOSITION_WIDTHS, storage.getItem('exposition-width'), 'medium'),
