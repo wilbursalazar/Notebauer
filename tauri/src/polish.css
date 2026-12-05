@@ -57,3 +57,11 @@ input:focus, select:focus, textarea:focus { border-color: color-mix(in srgb, var
 
 /* ---- Selection highlight in text ---- */
 ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+
+/* ---- Radios and checkboxes stay native size (the base input rule is for text fields) ---- */
+input:is([type="radio"], [type="checkbox"]) {
+  flex: none; width: auto; min-height: 0; margin: 0; padding: 0; border: 0; background: none;
+  accent-color: var(--accent); vertical-align: middle;
+}
+label:has(> input:is([type="radio"], [type="checkbox"])) { align-items: center; }
+.print-dialog fieldset label { line-height: 1.35; }
