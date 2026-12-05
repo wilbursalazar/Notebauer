@@ -1,11 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from '../../electron/live-editor.mjs';
 import type { Library, Note, OpenNote, Vault } from './vault';
+import { activeManuscriptSection, attachResearch, manuscriptSections } from './exposition';
+import type { Board, Section } from './exposition';
+import { dragResearch, ExpositionOutline, ExpositionResearch } from './exposition-panes';
 
 interface Editor {
   load(text: string): void;
   text(): string;
   setDisabled(value: boolean): void;
+  revealLine(line: number): void;
   destroy(): void;
 }
 
@@ -14,10 +18,12 @@ const createEditor = create as unknown as (parent: HTMLElement, options: {
   changed(): void;
   follow(target: string, wiki: boolean): void;
   candidates(): { label: string; search: string }[];
+  onSelectionLine(line: number, text: { toString(): string }): void;
 }) => Editor;
 
 const normalized = (text: string) => text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+const compactWorkspace = '(max-width: 800px)';
 
 export default function Workspace({ vault }: { vault: Vault }) {
   const [library, setLibrary] = useState<Library | null>(null);
@@ -26,6 +32,14 @@ export default function Workspace({ vault }: { vault: Vault }) {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showLibrary, setShowLibrary] = useState(true);
+  const [showOutline, setShowOutline] = useState(true);
+  const [showResearch, setShowResearch] = useState(true);
+  const [pane, setPane] = useState<'writing' | 'outline' | 'research'>('writing');
+  const [sections, setSections] = useState<Section[]>([]);
+  const [sectionKey, setSectionKey] = useState<string>();
+  const [board, setBoard] = useState<Board>();
+  const [boardError, setBoardError] = useState('');
+  const [boardLoading, setBoardLoading] = useState(false);
   const parent = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   const base = useRef<OpenNote | null>(null);
@@ -33,6 +47,8 @@ export default function Workspace({ vault }: { vault: Vault }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const changing = useRef(false);
   const notes = useRef<Note[]>([]);
+  const manuscript = opened && library?.manuscripts.some(note => note.id === opened.id) ? opened : null;
+  const section = sections.find(item => item.key === sectionKey);
 
   function clearTimer() {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -71,15 +87,18 @@ export default function Workspace({ vault }: { vault: Vault }) {
   }
 
   async function change(action: () => Promise<void>) {
-    if (changing.current) return;
+    if (changing.current) return false;
     changing.current = true;
     setBusy(true);
     editor.current?.setDisabled(true);
     try {
       await pending.current;
-      if (await save()) await action();
+      if (!await save()) return false;
+      await action();
+      return true;
     } catch (error) {
       setStatus(errorText(error));
+      return false;
     } finally {
       changing.current = false;
       editor.current?.setDisabled(false);
@@ -93,14 +112,19 @@ export default function Workspace({ vault }: { vault: Vault }) {
   }
 
   function open(note: Note) {
-    const compact = window.matchMedia('(max-width: 660px)').matches;
-    if (base.current?.id === note.id) { if (compact) setShowLibrary(false); return; }
+    const compact = window.matchMedia(compactWorkspace).matches;
+    if (base.current?.id === note.id) {
+      if (compact) setShowLibrary(false);
+      setPane('writing');
+      return;
+    }
     void change(async () => {
       const next = await vault.read(note.id);
       base.current = next;
       setOpened(next);
       setDirty(false);
       setStatus('');
+      setPane('writing');
       if (compact) setShowLibrary(false);
     });
   }
@@ -115,6 +139,8 @@ export default function Workspace({ vault }: { vault: Vault }) {
 
   useLayoutEffect(() => {
     if (!opened || !parent.current) return;
+    let lastDocument: { toString(): string } | null = null;
+    let headings: Section[] = [];
     const view = createEditor(parent.current, {
       nonce: '',
       changed() {
@@ -127,6 +153,15 @@ export default function Workspace({ vault }: { vault: Vault }) {
         const label = note.id.slice(0, -3);
         return { label, search: label.toLowerCase() };
       }),
+      onSelectionLine(line, document) {
+        if (!manuscript) return;
+        if (lastDocument !== document) {
+          lastDocument = document;
+          headings = manuscriptSections(document.toString());
+          setSections(headings);
+        }
+        setSectionKey(activeManuscriptSection(headings, line)?.key);
+      },
       follow(target, wiki) {
         if (!wiki) return;
         const path = target.replace(/^\//, '').split(/[|#]/, 1)[0].replace(/\.md$/i, '');
@@ -141,15 +176,55 @@ export default function Workspace({ vault }: { vault: Vault }) {
   }, [opened]);
 
   useEffect(() => {
+    setBoard(undefined);
+    setBoardError('');
+    if (!manuscript) return;
+    let active = true;
+    setBoardLoading(true);
+    vault.readBoards().then(snapshot => {
+      if (active) setBoard(snapshot.boards.find(item => item.manuscript === manuscript.id));
+    }, error => {
+      if (active) setBoardError(errorText(error));
+    }).finally(() => {
+      if (active) setBoardLoading(false);
+    });
+    return () => { active = false; };
+  }, [vault, manuscript]);
+
+  async function addResearch(cardId: string, target: Section) {
+    if (!manuscript || boardLoading || !library?.cards.some(card => card.id === cardId)) return false;
+    return change(async () => {
+      const [snapshot, current, card] = await Promise.all([vault.readBoards(), vault.read(manuscript.id), vault.read(cardId)]);
+      if (current.revision !== base.current?.revision) throw new Error('The manuscript changed on disk. Reopen it before adding research.');
+      const currentSections = manuscriptSections(normalized(current.text));
+      const destination = currentSections.find(item => item.key === target.key && item.line === target.line);
+      if (!destination) throw new Error('The manuscript sections changed. Select the heading again.');
+      const boards = attachResearch(snapshot.boards, manuscript, currentSections, destination, card);
+      const saved = boards === snapshot.boards ? snapshot : await vault.saveBoards(boards, snapshot.revision);
+      setBoard(saved.boards.find(item => item.manuscript === manuscript.id));
+      setBoardError('');
+    });
+  }
+
+  function togglePane(target: 'outline' | 'research') {
+    if (window.matchMedia(compactWorkspace).matches) {
+      setShowLibrary(false);
+      setPane(pane === target ? 'writing' : target);
+    } else if (target === 'outline') setShowOutline(!showOutline);
+    else setShowResearch(!showResearch);
+  }
+
+  useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = false; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  const group = (label: string, entries: Note[]) => entries.length > 0 && <section>
+  const group = (label: string, entries: Note[], research = false) => entries.length > 0 && <section>
     <h2>{label}</h2>
     {entries.map(note => <button key={note.id} type="button" disabled={busy} onClick={() => open(note)}
+      draggable={research && Boolean(manuscript)} onDragStart={research ? event => dragResearch(event, note) : undefined}
       aria-current={note.id === opened?.id ? 'page' : undefined}>{note.title}</button>)}
   </section>;
 
@@ -160,8 +235,12 @@ export default function Workspace({ vault }: { vault: Vault }) {
     }
   }}>
     <header>
-      <button type="button" disabled={!library} aria-expanded={showLibrary} onClick={() => setShowLibrary(!showLibrary)}>Library</button>
+      <button type="button" disabled={!library} aria-expanded={showLibrary} onClick={() => { setPane('writing'); setShowLibrary(!showLibrary); }}>Library</button>
       <h1>{opened?.title ?? 'Notebauer'}</h1>
+      {manuscript && <>
+        <button type="button" aria-controls="exposition-outline" onClick={() => togglePane('outline')}>Outline</button>
+        <button type="button" aria-controls="exposition-research" onClick={() => togglePane('research')}>Research</button>
+      </>}
       <button type="button" disabled={!dirty || busy} onClick={() => void save()}>Save</button>
     </header>
     <nav aria-label="Vault library">
@@ -177,11 +256,22 @@ export default function Workspace({ vault }: { vault: Vault }) {
       {library && <>
         <p>{library.name}</p>
         {group('Exposition', library.manuscripts)}
-        {group('Cards', library.cards)}
+        {group('Cards', library.cards, true)}
       </>}
     </nav>
-    <main aria-label="Writing">
+    <main aria-label="Writing" data-pane={pane} data-outline={Boolean(manuscript && showOutline)} data-research={Boolean(manuscript && showResearch)}>
+      {manuscript && <div id="exposition-outline" className="exposition-panel">
+        <ExpositionOutline sections={sections} current={sectionKey} jump={item => {
+          setPane('writing');
+          const view = editor.current;
+          requestAnimationFrame(() => { if (editor.current === view) view?.revealLine(item.line); });
+        }} add={(card, item) => void addResearch(card, item)} />
+      </div>}
       {opened ? <div className="shared-markdown" ref={parent} /> : <p>Select a manuscript or card.</p>}
+      {manuscript && library && <div id="exposition-research" className="exposition-panel">
+        <ExpositionResearch key={manuscript.id} board={board} boardError={boardError} sections={sections} section={section}
+          cards={library.cards} vault={vault} busy={busy || boardLoading} add={addResearch} />
+      </div>}
     </main>
     <footer role="status">{status}</footer>
   </div>;

@@ -1,6 +1,9 @@
+import type { Board, BoardSnapshot } from './exposition';
+
 export interface Note {
   id: string;
   title: string;
+  text?: string;
 }
 
 export interface OpenNote extends Note {
@@ -19,4 +22,6 @@ export interface Vault {
   choose?(): Promise<Library | null>;
   read(id: string): Promise<OpenNote>;
   save(id: string, text: string, revision: string): Promise<OpenNote>;
+  readBoards(): Promise<BoardSnapshot>;
+  saveBoards(boards: Board[], revision: string | null): Promise<BoardSnapshot>;
 }

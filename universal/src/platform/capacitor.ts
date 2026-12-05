@@ -1,9 +1,11 @@
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import type { Library, Note, OpenNote, Vault } from '../vault';
+import type { BoardSnapshot } from '../exposition';
 
 const directory = Directory.Data;
 const root = 'Notebauer';
 const firstManuscript = 'Workspaces/Exposition/First Manuscript.md';
+const boardsPath = `${root}/.kaster-boards.json`;
 
 function filePath(id: string) {
   if (!/\.md$/i.test(id) || id.split('/').some(part => !part || part.startsWith('.') || /[\\:\0]/.test(part))) {
@@ -51,9 +53,29 @@ async function restore(): Promise<Library> {
 
 const manuscriptPath = (id: string) => id.toLowerCase().startsWith('workspaces/exposition/');
 
+async function readBoards(): Promise<BoardSnapshot> {
+  try {
+    const { data } = await Filesystem.readFile({ path: boardsPath, directory, encoding: Encoding.UTF8 });
+    if (typeof data !== 'string') throw new Error('Could not read the research stacks.');
+    const boards = JSON.parse(data);
+    if (!Array.isArray(boards)) throw new Error('The research stack file is invalid.');
+    return { boards, revision: data };
+  } catch (error) {
+    if (!missing(error)) throw error;
+    return { boards: [], revision: null };
+  }
+}
+
 export const capacitorVault: Vault = {
   restore,
   read,
+  readBoards,
+  async saveBoards(boards, revision) {
+    if ((await readBoards()).revision !== revision) throw new Error('Research stacks changed on disk. Try adding the card again.');
+    const data = JSON.stringify(boards);
+    await Filesystem.writeFile({ path: boardsPath, directory, encoding: Encoding.UTF8, data });
+    return { boards, revision: data };
+  },
   async save(id, text, revision) {
     const { text: original } = await read(id);
     if (original !== revision) throw new Error('This file changed. Your draft is still open.');

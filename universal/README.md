@@ -6,7 +6,7 @@ The shared TypeScript and React workspace runs inside Electron on desktop and Ca
 
 Install dependencies with `npm ci` in `electron` and `universal`, then run `npm --prefix electron run start:shared` from the repository root. The shared preview has its own recent vault list. Use a copy of a vault for testing since edits save to whichever folder you open.
 
-Run `npm --prefix electron run test:shared` to check the real Electron window with a temporary vault. The test checks manuscript discovery, saves that preserve BOM and CRLF, and protection against outside edits.
+Run `npm --prefix electron run test:shared` to check the real Electron window with a temporary vault. The test covers outline navigation, existing research stacks, drag and drop, the compact layout, saves that preserve BOM and CRLF, and protection against outside edits.
 
 ## Mobile preview
 
@@ -16,8 +16,8 @@ The iPhone and iPad target compiled unsigned and bundled the shared web assets a
 
 ## Parity status
 
-The first workspace slice lists vault cards and Exposition manuscripts, opens them in the existing Markdown editor, and saves edits with revision checks. The desktop preview uses the existing Electron vault implementation. The mobile adapter starts with a private sample manuscript.
+The workspace lists vault cards and Exposition manuscripts, opens them in the existing Markdown editor, and saves edits with revision checks. The outline follows the writing cursor. The research pane reads the vault's existing section stacks and lets you preview cards alongside the manuscript. Drop a library card onto an outline heading or add it with the research pane's card picker. The compact layout presents each pane separately. The mobile adapter starts with a private sample manuscript.
 
 The installed references on December 5, 2026 were Notebauer Swift 1.14.2 (build 21) and the Tauri beta 2.0.0 (build 2.0.5). The `claude/card-library` branch includes later Card Library changes and an unverified iOS print checkpoint (`d8e147c`). The `claude/exposition-wip` branch contains the research pane draft (`5675668`). Read these as behavior references while porting, with Swift as the primary baseline.
 
-The next core work is the Exposition outline, research pane, card stacks and drag and drop, followed by library management and native-quality touch editing on iPhone and iPad. Print and PDF output need comparison with Swift, and launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.
+The next core work is moving and reordering sections and their stacks, inserting research into the manuscript, and matching the Swift pane layout. Mobile vault import, library management, and touch editing need device testing. Print and PDF output need comparison with Swift, and launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.
