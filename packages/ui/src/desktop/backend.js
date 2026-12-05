@@ -72,7 +72,10 @@ function report(current, paths, full) {
   changeQueue = changeQueue.then(async () => {
     if (current !== session) return;
     const change = await current.changes(paths, full);
-    if (change && current === session) emit('vault-changed', change);
+    if (change && current === session) {
+      emit('vault-changed', change);
+      if (bridge().emitTo) void bridge().emitTo('*', 'vault-changed', change).catch(() => {});
+    }
   }).catch(error => console.error(error));
   return changeQueue;
 }
@@ -248,10 +251,6 @@ const commands = {
     return null;
   },
   can_print: () => typeof bridge().print === 'function',
-  // Separate editor windows are not ported yet, so none can hold unsaved writing.
-  editor_windows_open: () => false,
-  // Board windows are not ported yet; false makes the interface show boards in the main window.
-  board_window_open: () => false,
   // Finder drops: the preload reports them; the interface hears 'notebauer-file-drop'.
   enable_file_drops() {
     if (typeof bridge().onDrop !== 'function') return false;
@@ -313,19 +312,29 @@ const commands = {
     for (const fix of fixed) current.remember(fix.id, fix.text);
     return { fixed: fixed.map(fix => fix.id), message };
   },
+  ...windowCommands(),
   open_external_card_link: ({ value }) => bridge().openExternal(externalUrl(value)),
   reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
 };
 
 const warned = new Set();
 
-export async function invoke(command, args = {}) {
-  const run = commands[command];
-  if (!run) {
+function run(command, args, label) {
+  const action = commands[command];
+  if (!action) {
     if (!warned.has(command)) { warned.add(command); console.warn(`Not ported yet: ${command}`); }
     throw new Error(`${command.replaceAll('_', ' ')} isn't available in this build yet.`);
   }
-  return run(args);
+  return action(args ?? {}, { label });
+}
+
+// Commands that belong to the window they run in; everything else in a card, board or reader
+// window is answered by the main page's shared core.
+const LOCAL = new Set(['enable_file_drops', 'set_title_drag_regions', 'set_manuscript_scroll_region']);
+
+export async function invoke(command, args = {}) {
+  if (windowLabel !== 'main' && !LOCAL.has(command)) return bridge().relay(command, args);
+  return run(command, args, windowLabel);
 }
 
 // ---- events ----
@@ -344,14 +353,198 @@ export async function listen(event, handler) {
 
 // ---- windows ----
 
+const windowLabel = window.notebauer?.universal?.windowLabel ?? 'main';
+if (window.notebauer?.universal?.onRelay) {
+  if (windowLabel === 'main') {
+    bridge().onRelay((command, args, label) => run(command, args, label));
+    bridge().onWindowClosed(label => windowClosed(label));
+  } else bridge().onWindowEvent((name, payload) => emit(name, payload));
+}
+const sendTo = (label, name, payload) => bridge().emitTo(label, name, payload ?? null);
+
+// Detached card windows (editor_windows.rs) and the Boards window (board_window.rs), kept by the
+// main page as Tauri kept them in Rust state.
+const editors = new Map(); // label -> { vaultKey, id }
+const fileSaves = new Map(); // label -> { request, resolve }
+let nextEditor = 1;
+let boardSelection = null; // { vaultKey, session, target }
+const boardRequests = new Map(); // number -> { resolve, reject }
+let nextBoardRequest = 1;
+
+function windowClosed(label) {
+  if (editors.delete(label)) emit('editor-window-closed', label);
+  fileSaves.get(label)?.resolve(null);
+  fileSaves.delete(label);
+  if (label === 'boards') {
+    boardSelection = null;
+    for (const [number, request] of boardRequests) { boardRequests.delete(number); request.reject(new Error('The board request was canceled.')); }
+  }
+}
+
+function requireWindow(context, label, message) {
+  if (context.label !== label) throw new Error(message);
+}
+const requireMain = context => requireWindow(context, 'main', 'Use the main workspace to move a tab into a window.');
+function editorFor(context) {
+  const editor = editors.get(context.label);
+  if (!editor) throw new Error('This editor window has closed.');
+  return editor;
+}
+const timeout = (promise, ms, message) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(message)), ms))]);
+
+async function openBoardWindow(vaultKey, session, target) {
+  active(vaultKey);
+  const exists = await bridge().windowExists('boards');
+  if (!exists || target) boardSelection = { vaultKey, session, target: target ?? null };
+  if (exists) {
+    if (target) await sendTo('boards', 'board-window-select', target);
+    await bridge().focusWindow('boards');
+    return;
+  }
+  await bridge().openWindow('boards', { title: 'Notebauer Boards', width: 1120, height: 740, minWidth: 500, minHeight: 340, center: true });
+}
+
+function windowCommands() {
+  return {
+    editor_windows_open: () => editors.size > 0,
+    async editor_window_open({ vaultKey, id, position }, context) {
+      requireMain(context);
+      const current = active(vaultKey);
+      const { title } = await current.vault.describeFile(id, await current.vault.read(id));
+      for (const [label, editor] of editors) {
+        if (editor.id === id && editor.vaultKey === vaultKey) { await bridge().focusWindow(label); return label; }
+      }
+      const label = `editor-${nextEditor++}`;
+      editors.set(label, { vaultKey, id });
+      const [x, y] = Array.isArray(position) ? position : [];
+      try {
+        await bridge().openWindow(label, { title, width: 740, height: 640, minWidth: 420, minHeight: 360,
+          ...(Number.isFinite(x) && Number.isFinite(y) ? { x: x - 32, y: y - 18 } : {}) });
+      } catch (error) {
+        editors.delete(label);
+        throw error;
+      }
+      return label;
+    },
+    editor_window_focus({ label }, context) {
+      requireMain(context);
+      return typeof label === 'string' && label.startsWith('editor-') ? bridge().focusWindow(label) : false;
+    },
+    async editor_window_context(_args, context) {
+      const { vaultKey, id } = editorFor(context);
+      const current = active(vaultKey);
+      const text = await current.vault.read(id);
+      const card = await current.vault.describeFile(id, text);
+      const vaultCards = card.manuscript ? (await current.vault.listWithFolders()).cards : null;
+      return { card, text, vaultKey, vaultCards };
+    },
+    async editor_window_prepare_file({ label, request }, context) {
+      requireMain(context);
+      if (!editors.has(label)) throw new Error('The detached editor has closed.');
+      const answer = new Promise(resolve => fileSaves.set(label, { request, resolve }));
+      try {
+        await sendTo(label, 'editor-window-prepare-file', request);
+        return await timeout(answer, 5000, 'The detached editor did not respond.');
+      } finally {
+        if (fileSaves.get(label)?.request === request) fileSaves.delete(label);
+      }
+    },
+    editor_window_file_prepared({ request, expected }, context) {
+      const pending = fileSaves.get(context.label);
+      if (pending?.request === request) { fileSaves.delete(context.label); pending.resolve(expected ?? null); }
+      return null;
+    },
+    async editor_window_finish_file({ label, request, update, removed }, context) {
+      requireMain(context);
+      const editor = editors.get(label);
+      if (!editor) return null;
+      if (removed) { await bridge().destroyWindow(label); return null; }
+      if (update) {
+        if (typeof update.card?.id !== 'string') throw new Error('The new card path is missing.');
+        editor.id = update.card.id;
+        if (typeof update.card.title === 'string') await bridge().setWindowTitle(label, update.card.title);
+      }
+      await sendTo(label, 'editor-window-finish-file', { request, update: update ?? null });
+      return null;
+    },
+    async editor_window_link({ value, wiki }, context) {
+      const editor = editorFor(context);
+      await bridge().focusWindow('main');
+      emit('editor-window-link', { id: editor.id, vaultKey: editor.vaultKey, value, wiki });
+      return null;
+    },
+    editor_window_return(_args, context) {
+      const editor = editorFor(context);
+      emit('editor-window-return', { label: context.label, id: editor.id, vaultKey: editor.vaultKey });
+      return null;
+    },
+    async editor_window_request_return({ label }, context) {
+      requireMain(context);
+      if (!editors.has(label)) throw new Error('The detached editor has closed.');
+      await sendTo(label, 'editor-window-request-return');
+      return null;
+    },
+    editor_window_printed(_args, context) {
+      const { vaultKey, id } = editorFor(context);
+      emit('editor-window-printed', { vaultKey, id });
+      return null;
+    },
+    async editor_window_show_board({ boardId }, context) {
+      const editor = editorFor(context);
+      await openBoardWindow(editor.vaultKey, active(editor.vaultKey).id, { type: 'board', value: boardId });
+      return null;
+    },
+    async editor_window_returned({ label, opened }, context) {
+      requireMain(context);
+      if (typeof label !== 'string' || !label.startsWith('editor-')) throw new Error('This editor window does not exist.');
+      if (!editors.has(label)) return null;
+      if (opened) { await bridge().destroyWindow(label); await bridge().focusWindow('main'); }
+      else await sendTo(label, 'editor-window-return-blocked');
+      return null;
+    },
+    async board_window_open({ vaultKey, session, target }, context) {
+      requireWindow(context, 'main', 'This action belongs to a different workspace window.');
+      if (typeof bridge().openWindow !== 'function') return false;
+      await openBoardWindow(vaultKey, session, target ?? null);
+      return true;
+    },
+    async board_window_context(_args, context) {
+      requireWindow(context, 'boards', 'This action belongs to a different workspace window.');
+      if (!boardSelection) throw new Error('The Boards window has closed.');
+      const { cards } = await active(boardSelection.vaultKey).vault.listWithFolders();
+      return { ...boardSelection, cards };
+    },
+    async board_window_action({ action }, context) {
+      requireWindow(context, 'boards', 'This action belongs to a different workspace window.');
+      if (!boardSelection) throw new Error('The Boards window has closed.');
+      const number = nextBoardRequest++;
+      const reply = new Promise((resolve, reject) => boardRequests.set(number, { resolve, reject }));
+      emit('board-window-action', { number, vaultKey: boardSelection.vaultKey, session: boardSelection.session, action });
+      try {
+        const notice = await timeout(reply, 15000, 'The main window did not respond.');
+        if (action?.type === 'open') await bridge().focusWindow('main');
+        return notice;
+      } finally {
+        boardRequests.delete(number);
+      }
+    },
+    board_window_answer({ number, notice, error }, context) {
+      requireWindow(context, 'main', 'This action belongs to a different workspace window.');
+      const request = boardRequests.get(number);
+      if (request) { boardRequests.delete(number); if (error != null) request.reject(new Error(error)); else request.resolve(notice ?? null); }
+      return null;
+    },
+  };
+}
+
 const closeHandlers = new Set();
 let closeRegistered = false;
 
 const mainWindow = {
-  label: 'main',
+  label: windowLabel,
   listen,
   setZoom: factor => bridge().zoom(factor),
-  destroy: () => bridge().closeConfirmed(),
+  destroy: () => (windowLabel === 'main' ? bridge().closeConfirmed() : bridge().destroyWindow(null)),
   isFullscreen: () => bridge().fullscreen(),
   setFullscreen: value => bridge().fullscreen(Boolean(value)),
   // The window asks before closing; any handler can keep it open with event.preventDefault().

@@ -1,0 +1,123 @@
+// Windows of the universal app. The main window's page hosts the shared core (one vault session,
+// as Tauri's single Rust state); card, board and reader windows run the same interface and relay
+// their commands to it through here, and the main page sends them events back.
+const { BrowserWindow, ipcMain, shell } = require('electron');
+const path = require('node:path');
+
+const windows = new Map(); // label -> BrowserWindow
+let attachWindow = () => {};
+let nextRelay = 1;
+const relays = new Map(); // id -> { resolve, reject, child }
+
+const LABEL = /^(main|boards|editor-\d+|reader-\d+)$/;
+
+function create(label, options = {}) {
+  const window = new BrowserWindow({
+    width: options.width ?? 1120, height: options.height ?? 760,
+    minWidth: options.minWidth ?? 610, minHeight: options.minHeight ?? 460,
+    ...(Number.isFinite(options.x) && Number.isFinite(options.y) ? { x: Math.round(options.x), y: Math.round(options.y) } : {}),
+    ...(options.title ? { title: options.title } : {}),
+    center: Boolean(options.center),
+    backgroundColor: '#f8f6f0',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
+      additionalArguments: [`--notebauer-window=${label}`],
+    },
+  });
+  const contents = window.webContents;
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', event => event.preventDefault());
+  // The page sets its own title from the card; a child keeps the one it was given.
+  if (label !== 'main') window.on('page-title-updated', event => event.preventDefault());
+  attachWindow(window, label);
+  windows.set(label, window);
+  window.on('closed', () => {
+    if (windows.get(label) === window) windows.delete(label);
+    for (const [id, relay] of relays) if (relay.child === label) { relays.delete(id); relay.reject(new Error('The window has closed.')); }
+    if (label === 'main') {
+      for (const [id, relay] of relays) { relays.delete(id); relay.reject(new Error('The main window has closed.')); }
+      for (const child of windows.values()) if (!child.isDestroyed()) child.destroy();
+    } else {
+      const main = windows.get('main');
+      if (main && !main.isDestroyed()) main.webContents.send('universal:window-closed', label);
+    }
+  });
+  window.loadURL('notebauer://app/index.html');
+  return window;
+}
+
+const labelOf = contents => [...windows].find(([, window]) => !window.isDestroyed() && window.webContents === contents)?.[0] ?? null;
+const isMain = event => labelOf(event.sender) === 'main';
+
+function focus(window) {
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+}
+
+/** Registers the window channels; `handle` is bridge.cjs's trusted handler. */
+function register(handle) {
+  handle('universal:window-open', async (event, label, options) => {
+    if (!isMain(event)) throw new Error('Use the main workspace to open a window.');
+    if (typeof label !== 'string' || !LABEL.test(label) || label === 'main') throw new Error('Unknown window.');
+    const existing = windows.get(label);
+    if (existing && !existing.isDestroyed()) { focus(existing); return false; }
+    create(label, options && typeof options === 'object' ? options : {});
+    return true;
+  });
+  handle('universal:window-focus', async (event, label) => {
+    const window = windows.get(label);
+    if (!window || window.isDestroyed()) return false;
+    focus(window);
+    return true;
+  });
+  handle('universal:window-destroy', async (event, label) => {
+    const target = label == null ? labelOf(event.sender) : label;
+    if (target !== labelOf(event.sender) && !isMain(event)) throw new Error('This window belongs to the main workspace.');
+    const window = windows.get(target);
+    if (window && !window.isDestroyed()) window.destroy();
+  });
+  handle('universal:window-title', async (event, label, title) => {
+    if (!isMain(event)) throw new Error('This window belongs to the main workspace.');
+    const window = windows.get(label);
+    if (window && !window.isDestroyed()) window.setTitle(String(title));
+  });
+  handle('universal:window-exists', async (_event, label) => Boolean(windows.get(label) && !windows.get(label).isDestroyed()));
+  // A child's command, answered by the main page's shared core.
+  handle('universal:relay', async (event, command, args) => {
+    const child = labelOf(event.sender);
+    if (!child || child === 'main') throw new Error('Unknown window.');
+    const main = windows.get('main');
+    if (!main || main.isDestroyed()) throw new Error('The main window has closed.');
+    const id = nextRelay++;
+    return new Promise((resolve, reject) => {
+      relays.set(id, { resolve, reject, child });
+      main.webContents.send('universal:relay-request', { id, label: child, command: String(command), args });
+    });
+  });
+  ipcMain.on('universal:relay-response', (event, { id, value, error }) => {
+    if (!isMain(event)) return;
+    const relay = relays.get(id);
+    if (!relay) return;
+    relays.delete(id);
+    if (error != null) relay.reject(new Error(String(error)));
+    else relay.resolve(value);
+  });
+  // An event from the main page to one window, or to every other window with '*'.
+  handle('universal:emit-to', async (event, label, name, payload) => {
+    if (!isMain(event)) throw new Error('Only the main workspace sends window events.');
+    for (const [target, window] of windows) {
+      if (target === 'main' || window.isDestroyed() || (label !== '*' && label !== target)) continue;
+      window.webContents.send('universal:event', { name: String(name), payload });
+    }
+  });
+}
+
+module.exports = {
+  create, register, windows, labelOf,
+  onAttach(callback) { attachWindow = callback; },
+  main: () => windows.get('main') ?? null,
+};

@@ -114,7 +114,7 @@ const closeHandlers = new Set(); // webContents ids whose page decides about clo
 const confirmed = new Set(); // window ids allowed to close
 
 /** Lets the page check for unsaved work before its window closes (Tauri's onCloseRequested). */
-function attach(window) {
+function attach(window, label = 'main') {
   const contentsId = window.webContents.id;
   window.on('close', event => {
     if (confirmed.has(window.id) || !closeHandlers.has(contentsId) || window.webContents.isDestroyed()) return;
@@ -124,7 +124,10 @@ function attach(window) {
   window.on('closed', () => {
     confirmed.delete(window.id);
     closeHandlers.delete(contentsId);
-    stopWatching();
+    drops.delete(contentsId);
+    const external = externals.get(contentsId);
+    if (external) { vaults.delete(external); externals.delete(contentsId); }
+    if (label === 'main') stopWatching();
   });
   // A reloaded or crashed page has to ask again; until then the window closes normally.
   window.webContents.on('did-navigate', () => closeHandlers.delete(contentsId));
@@ -136,6 +139,7 @@ function register(isTrusted) {
     if (!isTrusted(event)) return { error: 'Unknown vault request.' };
     try { return { value: await action(event, ...args) }; } catch (error) { return { error: error.message, code: error.code }; }
   });
+  require('./windows.cjs').register(handle);
   handle('universal:choose', async event => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showOpenDialog(owner, { title: 'Open Notebauer Vault', properties: ['openDirectory', 'createDirectory'] });

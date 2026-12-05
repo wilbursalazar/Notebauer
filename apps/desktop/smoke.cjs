@@ -216,10 +216,41 @@ if (!process.versions.electron) {
         && require('node:fs').existsSync(outsideCopy) && readFileSync(outsideCopy, 'utf8').includes('kaster_filename: explicit')
         && !require('node:fs').existsSync(path.join(vault, 'Outside note.md'));
       if (!externalCard) console.log('external:', { note: readFileSync(outsideNote, 'utf8'), externalImage, copy: require('node:fs').existsSync(outsideCopy), body: await run('document.body.innerText.slice(-300)') });
-      // Boards open in the main window (Option-B) and show the board from the vault.
+      // Move to New Window: the card opens in its own window, which edits through the main page's
+      // shared core; closing it saves, and the main page hears that it closed.
+      const appWindows = require('./windows.cjs').windows;
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Mind palaces')).click(); 0`);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'Mind palaces to open');
+      await run(`(() => { const tab = document.querySelector('.editor-tab[data-current] .editor-tab-title'); const box = tab.getBoundingClientRect();
+        tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.x + 10, clientY: box.y + 10 })); })(); 0`);
+      await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Move to New Window")', 'the tab menu');
+      await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Move to New Window").click(); 0');
+      let detached = null;
+      for (let i = 0; i < 100 && !(detached = [...appWindows].find(([label]) => label.startsWith('editor-'))?.[1]); i++) await wait(100);
+      assert.ok(detached, 'the detached card window');
+      const child = detached.webContents;
+      const childRun = code => child.executeJavaScript(code);
+      for (let i = 0; i < 100 && !(await childRun('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")').catch(() => false)); i++) await wait(100);
+      await childRun(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
+      await child.insertText(' Written in its own window.');
+      const mindFile = path.join(vault, 'Zettel', '21-Mind palaces.md');
+      for (let i = 0; i < 60 && !readFileSync(mindFile, 'utf8').includes('Written in its own window.'); i++) await wait(100);
+      const childTitle = detached.getTitle();
+      const childClosed = new Promise(resolve => detached.once('closed', () => resolve(true)));
+      detached.close();
+      const cardWindow = readFileSync(mindFile, 'utf8').includes('Written in its own window.') && childTitle === 'Mind palaces'
+        && await Promise.race([childClosed, wait(5000).then(() => false)]);
+      if (!cardWindow) console.log('card window:', { file: readFileSync(mindFile, 'utf8'), childTitle });
+      // Boards open in their own window (Option-B) and show the board from the vault.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
-      await waitFor('document.body.innerText.includes("Smoke board")', 'the board to show');
-      const boardsShown = true;
+      let boardsWindow = null;
+      for (let i = 0; i < 100 && !(boardsWindow = appWindows.get('boards')); i++) await wait(100);
+      let boardsShown = false;
+      for (let i = 0; boardsWindow && i < 100 && !boardsShown; i++) {
+        boardsShown = await boardsWindow.webContents.executeJavaScript('document.body.innerText.includes("Smoke board")').catch(() => false);
+        if (!boardsShown) await wait(100);
+      }
+      boardsWindow?.destroy();
       // A card written by another app appears in the library without a refresh.
       writeFileSync(path.join(vault, 'Quick', 'Outside.md'), '# Written outside\n\nFrom another app.\n');
       await waitFor('document.body.innerText.includes("Written outside")', 'the outside card to appear');
@@ -234,8 +265,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && uidRepaired && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && cardWindow && uidRepaired && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, cardWindow, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

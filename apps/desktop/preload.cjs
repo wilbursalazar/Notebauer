@@ -24,8 +24,27 @@ async function request(channel, ...args) {
   return value;
 }
 
+const windowLabel = process.argv.find(arg => arg.startsWith('--notebauer-window='))?.slice('--notebauer-window='.length) ?? 'main';
+
 contextBridge.exposeInMainWorld('notebauer', {
   universal: {
+    windowLabel,
+    // Windows: the main page hosts the shared core; other windows relay commands to it.
+    openWindow: (label, options) => request('universal:window-open', label, options),
+    focusWindow: label => request('universal:window-focus', label),
+    destroyWindow: label => request('universal:window-destroy', label),
+    setWindowTitle: (label, title) => request('universal:window-title', label, title),
+    windowExists: label => request('universal:window-exists', label),
+    relay: (command, args) => request('universal:relay', command, args),
+    emitTo: (label, name, payload) => request('universal:emit-to', label, name, payload),
+    onRelay(handler) {
+      ipcRenderer.on('universal:relay-request', async (_event, { id, label, command, args }) => {
+        try { ipcRenderer.send('universal:relay-response', { id, value: await handler(command, args, label) }); }
+        catch (error) { ipcRenderer.send('universal:relay-response', { id, error: String(error?.message ?? error) }); }
+      });
+    },
+    onWindowEvent(handler) { ipcRenderer.on('universal:event', (_event, { name, payload }) => handler(name, payload)); },
+    onWindowClosed(handler) { ipcRenderer.on('universal:window-closed', (_event, label) => handler(label)); },
     choose: () => request('universal:choose'),
     restore: () => request('universal:restore'),
     fs: (token, op, ...args) => request('universal:fs', token, op, ...args),

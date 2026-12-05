@@ -1,4 +1,4 @@
-// The Electron shell: one window serving the shared interface from packages/ui/dist, with vault
+// The Electron shell: windows (windows.cjs) serving the shared interface from packages/ui/dist, with vault
 // access, recovery, watching and dialogs in bridge.cjs. Shared logic never runs here.
 const { app, BrowserWindow, net, protocol, shell } = require('electron');
 const path = require('node:path');
@@ -21,29 +21,20 @@ function serveApp(request) {
   return net.fetch(pathToFileURL(path.join(dist, resource)).href);
 }
 
-let window;
+const windows = require('./windows.cjs');
+windows.onAttach((window, label) => bridge.attach(window, label));
 
 function createWindow() {
-  window = new BrowserWindow({
-    width: 1120, height: 760, minWidth: 610, minHeight: 460,
-    backgroundColor: '#f8f6f0',
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false },
-  });
-  const contents = window.webContents;
-  contents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  contents.on('will-navigate', event => event.preventDefault());
-  bridge.attach(window);
-  window.on('closed', () => { window = null; });
-  window.loadURL('notebauer://app/index.html');
+  return windows.create('main', { width: 1120, height: 760, minWidth: 610, minHeight: 460 });
 }
 
 app.whenReady().then(() => {
   protocol.handle('notebauer', serveApp);
-  bridge.register(event => Boolean(window) && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
+  bridge.register(event => {
+    const label = windows.labelOf(event.sender);
+    return Boolean(label) && event.senderFrame === event.sender.mainFrame;
+  });
   createWindow();
 });
-app.on('activate', () => { if (!window) createWindow(); });
+app.on('activate', () => { if (!windows.main()) createWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
