@@ -14,7 +14,12 @@ export interface UniversalBridge {
   openExternal(url: string): Promise<void>;
   /** Opens the system print dialog for page images (sizes in inches); false when cancelled. Absent where printing isn't available. */
   print?(pages: Array<{ data: Uint8Array; width: number; height: number }>): Promise<boolean>;
-  saveAs(token: number, folder: string, suggestion: string): Promise<{ path: string } | { outside: string } | null>;
+  /** `from` is the external card's token when saving it under a new name. */
+  saveAs(token: number, folder: string, suggestion: string, from?: number): Promise<{ path: string } | { outside: ExternalFile } | null>;
+  /** The Open Markdown File dialog: a vault path, or the file's folder opened as an external card. */
+  openMarkdown?(token: number): Promise<{ path: string } | { outside: ExternalFile } | null>;
+  /** Reopens the external card last chosen in a dialog (for a recovered draft); null otherwise. */
+  reopenExternal?(file: string): Promise<ExternalFile | null>;
   readRecovery(key: string): Promise<string | null>;
   writeRecovery(key: string, text: string | null): Promise<void>;
   onClose(handler: () => void): Promise<void>;
@@ -36,6 +41,9 @@ export function electronRecovery(bridge: UniversalBridge): RecoveryStore {
     write: (key, draft) => bridge.writeRecovery(checkKey(key), draft ? JSON.stringify(draft) : null),
   };
 }
+
+/** A Markdown file outside the vault: its folder opened as its own token, `entry` the file in it. */
+export interface ExternalFile extends OpenedVault { file: string; entry: string }
 
 export interface OpenedVault {
   token: number;

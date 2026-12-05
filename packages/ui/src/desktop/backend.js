@@ -11,7 +11,8 @@ import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.
 import { pageImages } from './print-pages.js';
 import { stageImages } from '@notebauer/core/assets.ts';
 import { canvasGrayscaler } from '../platform/gray-image.ts';
-import { saveAs } from '@notebauer/core/save-as.ts';
+import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
+import { Vault } from '@notebauer/core/vault.ts';
 import { renameAttachment } from '@notebauer/core/attachments.ts';
 import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
@@ -26,6 +27,18 @@ const bridge = () => {
 
 let session = null;
 
+// The external card: a Markdown file outside the vault, opened from a dialog (Swift's and Tauri's
+// ExternalCard). Its id is the absolute path; its folder is reached through its own platform token.
+let external = null; // { id, name, vault }
+const outside = id => (external && id === external.id ? external : null);
+function adoptExternal(opened) {
+  external = { id: opened.file, name: opened.entry, vault: new Vault(electronFileSystem(bridge(), opened)) };
+  return external;
+}
+async function externalCard(card, text) {
+  return { ...(await card.vault.describeFile(card.name, text)), id: card.id, external: true };
+}
+
 function active(vaultKey) {
   if (!session) throw new Error('Open a vault first.');
   if (vaultKey !== undefined && vaultKey !== session.key) throw new Error('The active vault has changed.');
@@ -39,7 +52,9 @@ const LETTER = [612, 792];
 async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper }) {
   const page = document ? { kind: 'document', ...(paper ? { paper: LETTER } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
   const jobCards = cards.map(({ id, text }) => ({ id, text, links: session ? session.index.indexLinks(id, text) : [] }));
-  const images = session ? await stageImages(session.vault.fs, cards, Boolean(color), canvasGrayscaler) : undefined;
+  const lone = cards.length === 1 ? outside(cards[0].id) : null;
+  const images = lone ? await stageImages(lone.vault.fs, [{ id: lone.name, text: cards[0].text }], Boolean(color), canvasGrayscaler)
+    : session ? await stageImages(session.vault.fs, cards, Boolean(color), canvasGrayscaler) : undefined;
   const job = buildJob(jobCards, page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive), images });
   return wasmTypesetter.compile(job);
 }
@@ -71,6 +86,12 @@ async function openVault(opened) {
     if (token === opened.token) void report(current, paths, full);
   });
   const library = await current.library();
+  external = null;
+  const draft = library.recovery;
+  if (draft?.external && draft.id && /^(\/|[A-Za-z]:\\)/.test(draft.id)) {
+    const reopened = await bridge().reopenExternal?.(draft.id).catch(() => null);
+    if (reopened?.file === draft.id) adoptExternal(reopened);
+  }
   if (opened.watchError && !library.recovery_error) library.recovery_error = opened.watchError;
   return library;
 }
@@ -78,8 +99,29 @@ async function openVault(opened) {
 const commands = {
   choose_vault: async () => openVault(await bridge().choose()),
   reopen_vault: async () => openVault(await bridge().restore()),
-  read_card: ({ id }) => active().vault.read(id),
+  read_card({ id }) {
+    const card = outside(id);
+    return card ? card.vault.read(card.name) : active().vault.read(id);
+  },
+  async open_markdown_file() {
+    const current = active();
+    const chosen = await bridge().openMarkdown(current.vault.fs.token);
+    if (!chosen) return null;
+    if ('outside' in chosen) {
+      const card = adoptExternal(chosen.outside);
+      const text = await card.vault.read(card.name);
+      return { card: await externalCard(card, text), text };
+    }
+    const text = await current.vault.read(chosen.path);
+    current.remember(chosen.path, text);
+    return { card: await current.vault.describeFile(chosen.path, text), text };
+  },
   async save_card({ id, expected, text }) {
+    const card = outside(id);
+    if (card) {
+      const written = await card.vault.save(card.name, expected, text);
+      return { card: await externalCard(card, written), text: written };
+    }
     const current = active();
     const written = await current.vault.save(id, expected, text);
     current.remember(id, written);
@@ -111,10 +153,11 @@ const commands = {
     return { printed, skipped, cancelled: false };
   },
   async save_pdf_beside({ id, text, portrait, fontSize, color, layout, document }) {
-    const { vault } = active();
+    const card = outside(id);
+    const vault = card ? card.vault : active().vault;
     if (!/\.md$/i.test(id ?? '')) throw new Error('Save the card before exporting a PDF beside it.');
     const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });
-    const target = id.replace(/\.md$/i, '.pdf');
+    const target = (card ? card.name : id).replace(/\.md$/i, '.pdf');
     await vault.fs.writeBytes(target, pdf);
     return target.split('/').pop();
   },
@@ -236,15 +279,21 @@ const commands = {
   async save_card_as({ id, expected, text }) {
     const current = active();
     const { vault } = current;
-    const slash = id ? id.lastIndexOf('/') : -1;
-    const suggestion = id ? id.slice(slash + 1) : suggestedCardName(text);
-    const chosen = await bridge().saveAs(vault.fs.token, slash >= 0 ? id.slice(0, slash) : '', suggestion);
+    const source = outside(id);
+    const slash = id && !source ? id.lastIndexOf('/') : -1;
+    const suggestion = source ? source.name : id ? id.slice(slash + 1) : suggestedCardName(text);
+    const chosen = await bridge().saveAs(vault.fs.token, slash >= 0 ? id.slice(0, slash) : '', suggestion, source?.vault.fs.token);
     if (!chosen) return null;
-    if ('outside' in chosen) throw new Error('Saving outside the vault is not available yet. Choose a folder in the vault.');
-    let same = Boolean(id) && chosen.path === id;
-    if (id && !same) {
-      const [source, target] = await Promise.all([vault.fs.stat(id), vault.fs.stat(chosen.path)]);
-      same = Boolean(source?.identity && source.identity === target?.identity);
+    if ('outside' in chosen) {
+      const same = Boolean(source) && chosen.outside.file === source.id;
+      const card = adoptExternal(chosen.outside);
+      const output = await saveAsOutside(vault, card.vault, card.name, same ? expected : null, text);
+      return { card: await externalCard(card, output), text: output };
+    }
+    let same = Boolean(id) && !source && chosen.path === id;
+    if (id && !source && !same) {
+      const [before, target] = await Promise.all([vault.fs.stat(id), vault.fs.stat(chosen.path)]);
+      same = Boolean(before?.identity && before.identity === target?.identity);
     }
     const target = same ? id : chosen.path;
     const output = await saveAs(vault, target, same ? expected : null, text);

@@ -35,7 +35,9 @@ contextBridge.exposeInMainWorld('notebauer', {
     reveal: (token, relative) => request('universal:reveal', token, relative),
     print: pages => request('universal:print', pages),
     openExternal: url => request('universal:open-external', url),
-    saveAs: (token, folder, suggestion) => request('universal:save-as', token, folder, suggestion),
+    saveAs: (token, folder, suggestion, from) => request('universal:save-as', token, folder, suggestion, from),
+    openMarkdown: token => request('universal:open-markdown', token),
+    reopenExternal: file => request('universal:reopen-external', file),
     readRecovery: key => request('universal:recovery-read', key),
     writeRecovery: (key, text) => request('universal:recovery-write', key, text),
     onClose(handler) {

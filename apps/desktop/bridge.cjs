@@ -33,6 +33,34 @@ async function persistPrivate(file, text) {
 }
 
 const lastVaultFile = () => path.join(app.getPath('userData'), 'universal-last-vault.json');
+const externalFile = () => path.join(app.getPath('userData'), 'universal-external.json');
+
+// External cards (Markdown files outside the vault, as in Swift and Tauri): the file's folder opens
+// as its own token, one per window. Only a file the person chose in a dialog is opened; it is
+// remembered so a recovered draft of it can reopen after a restart.
+const externals = new Map(); // webContents id -> token
+async function openExternal(sender, file) {
+  const folder = await realpath(path.dirname(file));
+  const name = path.basename(file);
+  if (!/\.md$/i.test(name)) throw new Error('Choose a Markdown file.');
+  const fs = await nodeFileSystem(folder, absolute => shell.trashItem(absolute));
+  const previous = externals.get(sender.id);
+  if (previous) vaults.delete(previous);
+  const token = nextToken++;
+  vaults.set(token, fs);
+  externals.set(sender.id, token);
+  const absolute = path.join(folder, name);
+  await mkdir(path.dirname(externalFile()), { recursive: true });
+  await writeFile(externalFile(), JSON.stringify({ path: absolute }));
+  return { token, name: fs.name, location: fs.location, file: absolute, entry: name };
+}
+// Inside the vault: its vault path; otherwise the file opened as an external card.
+async function placeFile(sender, fs, chosen) {
+  const parent = await realpath(path.dirname(chosen));
+  const relative = path.relative(fs.location, parent);
+  if (relative.startsWith('..') || path.isAbsolute(relative)) return { outside: await openExternal(sender, path.join(parent, path.basename(chosen))) };
+  return { path: [...relative.split(path.sep).filter(Boolean), path.basename(chosen)].join('/') };
+}
 
 let watching = null; // { token, watcher, timer }
 
@@ -148,12 +176,14 @@ function register(isTrusted) {
     if (typeof value === 'boolean') owner?.setFullScreen(value);
     return owner?.isFullScreen() ?? false;
   });
-  // Save As: the native dialog, starting in the card's folder. Answers with the chosen vault path,
-  // or `outside` when the file would leave the vault (external cards are not ported yet).
-  handle('universal:save-as', async (event, token, folder, suggestion) => {
+  // Save As: the native dialog, starting in the card's folder (or the external card's). Answers with
+  // the chosen vault path, or `outside` with the chosen file's folder opened as an external card.
+  handle('universal:save-as', async (event, token, folder, suggestion, from) => {
     const fs = vaults.get(token);
     if (!fs) throw new Error('The vault is no longer open.');
-    const start = path.join(fs.location, ...String(folder || '').split('/').filter(Boolean));
+    const source = from != null ? vaults.get(from) : null;
+    if (from != null && (!source || externals.get(event.sender.id) !== from)) throw new Error('The card is no longer open.');
+    const start = source ? source.location : path.join(fs.location, ...String(folder || '').split('/').filter(Boolean));
     const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
       title: 'Save As', defaultPath: path.join(start, String(suggestion || 'Untitled.md')),
       filters: [{ name: 'Markdown', extensions: ['md'] }], properties: ['createDirectory', 'showOverwriteConfirmation'],
@@ -161,10 +191,23 @@ function register(isTrusted) {
     if (result.canceled || !result.filePath) return null;
     let chosen = result.filePath;
     if (!path.extname(chosen)) chosen += '.md';
-    const parent = await realpath(path.dirname(chosen));
-    const relative = path.relative(fs.location, parent);
-    if (relative.startsWith('..') || path.isAbsolute(relative)) return { outside: path.join(parent, path.basename(chosen)) };
-    return { path: [...relative.split(path.sep).filter(Boolean), path.basename(chosen)].join('/') };
+    return placeFile(event.sender, fs, chosen);
+  });
+  handle('universal:open-markdown', async (event, token) => {
+    const fs = vaults.get(token);
+    if (!fs) throw new Error('The vault is no longer open.');
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Open Markdown File', defaultPath: fs.location, properties: ['openFile'], filters: [{ name: 'Markdown', extensions: ['md'] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return placeFile(event.sender, fs, result.filePaths[0]);
+  });
+  // A recovered draft of an external card: only the file last chosen in a dialog reopens.
+  handle('universal:reopen-external', async (event, file) => {
+    let saved;
+    try { saved = JSON.parse(await readFile(externalFile(), 'utf8')); } catch { return null; }
+    if (typeof file !== 'string' || saved?.path !== file) return null;
+    try { return await openExternal(event.sender, file); } catch { return null; }
   });
   // Printing: page images at their paper size in a hidden window, sent to the system print dialog.
   // NOTEBAUER_PRINT_TO_PDF (tests only) writes the job to that file instead of asking.

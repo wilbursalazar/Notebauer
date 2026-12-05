@@ -76,7 +76,8 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - New cards: `core/drafts.ts` (port of `drafts.rs` and `folders.rs`, with its tests) covers templates, Zettel ID proposals, create, metadata edits, linked quick cards, manuscript copies and folders.
   - Move, rename, change type, folder moves, Trash, manual and manuscript order, with links and boards following and rollback: `core/relocate.ts` and `core/relink.ts` (ports of `relocate.rs`, `relink.rs`, `order.rs` and `manuscript_order.rs`, with their tests).
   - Boards: `core/boards.ts` (port of `boards.rs`, with its test) reads and writes `.kaster-boards.json` with the same SHA-256 revision check, so a stale edit is refused.
-  - Save Card As inside the vault: `core/save-as.ts` (port of `save_as.rs`) with the native save dialog in the main process.
+  - Save Card As: `core/save-as.ts` (port of `save_as.rs`, with both tests) with the native save dialog in the main process; saving outside the vault checks card IDs in the vault and in that folder.
+  - External cards: Open Markdown File (Shift-Cmd-O) and Save As outside the vault open the file's folder as its own platform token, one per window, as Tauri does. Reading, saving, preview images, Save PDF beside and recovery of an external draft follow the file; only a file chosen in a dialog can reopen after a restart.
   - Printing: the current card, folders and changed cards go to the system print dialog (pages rasterized by pdf.js at 600 dpi for cards, 300 for documents, since the WASM typesetter makes PDFs only). Save PDF beside the card.
   - Opening web and Zotero links (`core/external-links.ts`), filing cards in Index subjects (`core/subjects.ts`), and giving copied cards their own uid (`core/uid-repair.ts`, ported from `claude/card-library`), each with tests.
   - iPhone and iPad run the Notebauer interface on the shared core. The `NotebauerVault` plugin (`apps/mobile/ios/App/App/VaultPlugin.swift`) opens a folder chosen in Files, keeps access with a security-scoped bookmark, asks iCloud to download placeholders, and coordinates every file operation. `npm run ios:device` builds, signs and installs on a connected device.
@@ -84,22 +85,21 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Files dropped in from Finder: `core/import.ts` (port of `import.rs`, with its test) plans the move like Swift (notes into the folder, `.txt` becomes `.md`, PDFs, EPUBs and images into Attachments, folders whole, other files left in place) and `moveIntoVault` carries it out in the main process, refusing to overwrite or leave the vault. Only paths the preload saw in the window's last drop can move. Dropping on the open card links what moved in.
   - Renaming a PDF, EPUB or image: `core/attachments.ts` (port of `attachment_rename.rs`, with its tests) moves the file, rewrites links in their own style and moves its Reader record, undoing everything on failure.
   - Close check: the main process asks the page before closing, so unsaved writing can keep the window open. Vault watching: outside changes reach the library through `Session.changes()` as `vault-changed`.
-  - `npm run smoke` covers recovery, listing, opening, saving, preview, creating a Zettel, backlinks, renaming from the library menu, a card written by another app, boards following a rename and opening, Save As, printing, a Finder drop (real drag events) that moves a note and an image in and links them, the dropped image in the preview, duplicate uid repair, and closing.
+  - `npm run smoke` covers recovery, listing, opening, saving, preview, creating a Zettel, backlinks, renaming from the library menu, a card written by another app, boards following a rename and opening, Save As, printing, an external card (open, edit, image preview, Save As outside), a Finder drop (real drag events) that moves a note and an image in and links them, the dropped image in the preview, duplicate uid repair, and closing.
 - **Interim gaps:**
   - Renaming an attachment is tested in core only; the smoke test doesn't drive it through the interface yet (it lives in the Reader and media lists, which aren't ported).
   - Folder drops across disks are refused, as in Tauri; Swift copies them. Drops onto the folder list aren't covered by the smoke test (the list is hidden in the default layout).
   - Black-and-white drawings are not converted to grayscale yet.
-  - Recovered drafts from external cards are not handled yet.
+  - Recovery of an external card's draft after a restart is implemented but not covered by the smoke test.
   - Separate editor windows are not ported, so `editor_windows_open` always answers false.
   - Board windows are not ported; boards open inside the main window.
-  - Save As outside the vault reports an error until external cards are ported.
   - Document printing uses US Letter; Swift asks the printer for its default paper.
   - Printing is raster (600 dpi) rather than vector until the typesetter can produce SVG or a native print path is justified.
   - A new draft sometimes opens without the cursor in its title (seen in the smoke test about one run in three); the person has to click the title.
   - Mobile: verified so far by compiling, signing and launching on the iPhone. Opening a vault and editing on a device are untested. The desktop layout is used on both iPhone and iPad until the native mobile interface exists; long-press context menus, the compact iPhone layout, Save As and Android's vault plugin are missing. Outside changes are picked up when the app returns to the front.
   - The smoke test covers closing with nothing unsaved, not the prompt that keeps the window open.
 - **Next:**
-  - External cards (open a Markdown file outside the vault, Save As outside it), then grayscale drawings.
+  - Grayscale drawings.
   - Separate editor and board windows.
   - Reader, capture, Zotero and printing.
   - Native mobile interface: compact iPhone layout, iPad layout like Swift's, touch menus, then Android's vault plugin.

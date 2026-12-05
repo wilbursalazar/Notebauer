@@ -193,6 +193,29 @@ if (!process.versions.electron) {
         let dark = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] < 60) dark++; return dark / (data.length / 4); })()`;
       let imageShown = false;
       for (let i = 0; i < 80 && !imageShown; i++) { imageShown = (await run(darkness)) > 0.15; if (!imageShown) await wait(100); }
+      // External card (Open Markdown File, Shift-Cmd-O): a file outside the vault opens, its edit
+      // saves to that file, its image shows in the preview, and Save As keeps it outside.
+      const elsewhere = path.join(profile, 'Elsewhere');
+      mkdirSync(elsewhere);
+      const outsideNote = path.join(elsewhere, 'Outside note.md');
+      writeFileSync(outsideNote, '# Outside note\n\nKept outside the vault.\n\n![](figure.png)\n');
+      writeFileSync(path.join(elsewhere, 'figure.png'), readFileSync(path.join(vault, 'Attachments', 'figure.png')));
+      require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [outsideNote] });
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', code: 'KeyO', metaKey: true, shiftKey: true, bubbles: true })); 0`);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Kept outside the vault")', 'the external card to open');
+      await run(`(() => { const line = [...document.querySelectorAll('.cm-content .cm-line')].find(e => e.textContent.includes('Kept outside')); const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(line); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
+      await page.insertText(' Edited here.');
+      for (let i = 0; i < 60 && !readFileSync(outsideNote, 'utf8').includes('Edited here.'); i++) await wait(100);
+      let externalImage = false;
+      for (let i = 0; i < 80 && !externalImage; i++) { externalImage = (await run(darkness)) > 0.15; if (!externalImage) await wait(100); }
+      const outsideCopy = path.join(elsewhere, 'Outside copy.md');
+      require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: outsideCopy });
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', metaKey: true, shiftKey: true, bubbles: true })); 0`);
+      for (let i = 0; i < 60 && !require('node:fs').existsSync(outsideCopy); i++) await wait(100);
+      const externalCard = readFileSync(outsideNote, 'utf8').includes('Edited here.') && externalImage
+        && require('node:fs').existsSync(outsideCopy) && readFileSync(outsideCopy, 'utf8').includes('kaster_filename: explicit')
+        && !require('node:fs').existsSync(path.join(vault, 'Outside note.md'));
+      if (!externalCard) console.log('external:', { note: readFileSync(outsideNote, 'utf8'), externalImage, copy: require('node:fs').existsSync(outsideCopy), body: await run('document.body.innerText.slice(-300)') });
       // Boards open in the main window (Option-B) and show the board from the vault.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
       await waitFor('document.body.innerText.includes("Smoke board")', 'the board to show');
@@ -211,8 +234,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && uidRepaired && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && uidRepaired && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
