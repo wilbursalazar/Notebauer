@@ -2,10 +2,10 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 're
 import { create } from '../../electron/live-editor.mjs';
 import type { Library, Note, OpenNote, Vault } from './vault';
 import { activeManuscriptSection, attachResearch, manuscriptSections, moveSectionResearch, planSectionMove } from './exposition';
-import type { Board, ResearchCard, Section } from './exposition';
-import { dragResearch, ExpositionOutline, ExpositionResearch } from './exposition-panes';
-import { insertResearch } from './manuscript-insertion';
-import type { ManuscriptEdit, ResearchInsertion } from './manuscript-insertion';
+import type { Board, BoardSnapshot, ResearchCard, Section } from './exposition';
+import { dragResearch, ExpositionOutline, ExpositionResearch, ResearchSectionActions } from './exposition-panes';
+import { insertResearch, planResearchSection } from './manuscript-insertion';
+import type { ManuscriptEdit, ResearchInsertion, ResearchSectionLevel } from './manuscript-insertion';
 import type { PrintDocument, Printing } from './printing';
 
 const PrintDialog = lazy(() => import('./print-dialog'));
@@ -44,6 +44,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
   const [showResearch, setShowResearch] = useState(true);
   const [pane, setPane] = useState<'writing' | 'outline' | 'research'>('writing');
   const [sections, setSections] = useState<Section[]>([]);
+  const [libraryActions, setLibraryActions] = useState<string>();
   const [sectionKey, setSectionKey] = useState<string>();
   const [board, setBoard] = useState<Board>();
   const [boardError, setBoardError] = useState('');
@@ -55,6 +56,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
   const pending = useRef<Promise<boolean> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const changing = useRef(false);
+  const cursorLine = useRef(1);
   const notes = useRef<Note[]>([]);
   const manuscript = opened && library?.manuscripts.some(note => note.id === opened.id) ? opened : null;
   const section = sections.find(item => item.key === sectionKey);
@@ -187,6 +189,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
       }),
       onSelectionLine(line, document) {
         if (!manuscript) return;
+        cursorLine.current = line;
         if (lastDocument !== document) {
           lastDocument = document;
           headings = manuscriptSections(document.toString());
@@ -251,6 +254,64 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
     return true;
   }
 
+  async function saveSectionChange(previous: OpenNote, text: string, snapshot: BoardSnapshot, boards: Board[],
+                                   showSaved: (saved: OpenNote) => void, failure: string) {
+    const original = normalized(previous.text);
+    if (text === original) {
+      if (boards === snapshot.boards) return false;
+      if ((await vault.read(previous.id)).revision !== previous.revision) {
+        throw new Error('The manuscript changed on disk. Reopen it before editing its sections.');
+      }
+    }
+    const saved = text === original ? previous : await vault.save(previous.id, text, previous.revision);
+    if (boards !== snapshot.boards) {
+      try {
+        const updated = await vault.saveBoards(boards, snapshot.revision);
+        setBoard(updated.boards.find(item => item.manuscript === previous.id));
+        setBoardError('');
+      } catch (error) {
+        if (saved === previous) throw error;
+        // Restore the text only if the revision we just saved is still current.
+        const restored = await vault.save(previous.id, original, saved.revision).catch(() => undefined);
+        if (restored) {
+          base.current = restored;
+          throw error;
+        }
+        showSaved(saved);
+        throw new Error(`${failure} ${errorText(error)}`);
+      }
+    }
+    showSaved(saved);
+    return true;
+  }
+
+  function makeSection(cardId: string, level: ResearchSectionLevel) {
+    const view = editor.current;
+    if (!manuscript || !view || boardLoading) return Promise.resolve(false);
+    const line = cursorLine.current;
+    return change(async () => {
+      const previous = base.current;
+      if (!previous || previous.id !== manuscript.id) return;
+      const original = view.text();
+      const [card, snapshot] = await Promise.all([vault.read(cardId), vault.readBoards()]);
+      const plan = planResearchSection(card, original, line, level);
+      if (!plan) throw new Error('Could not add a heading here. Check for an unfinished code block.');
+      const reordered = moveSectionResearch(snapshot.boards, manuscript.id, plan);
+      const boards = attachResearch(reordered, manuscript, plan.sections, plan.added, card);
+      await saveSectionChange(previous, plan.text, snapshot, boards, saved => {
+        base.current = saved;
+        view.changeMetadata({ from: plan.from, to: original.length, insert: normalized(saved.text).slice(plan.from) });
+        clearTimer();
+        setDirty(false);
+        setSectionKey(plan.added.key);
+        if (window.matchMedia(compactWorkspace).matches) setShowLibrary(false);
+        setPane('writing');
+        requestAnimationFrame(() => { if (editor.current === view) view.revealLine(plan.added.line); });
+      }, 'The section was created, but its research card could not be attached.');
+      setStatus(`Created “${plan.added.title}”.`);
+    });
+  }
+
   function moveSection(key: string, before: string | null) {
     const view = editor.current;
     if (!manuscript || !view || boardLoading) return;
@@ -264,43 +325,15 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
       const manuscriptId = manuscript.id;
       const snapshot = await vault.readBoards();
       const boards = moveSectionResearch(snapshot.boards, manuscriptId, plan);
-      if (plan.text === original) {
-        if (boards === snapshot.boards) return;
-        if ((await vault.read(manuscriptId)).revision !== previous.revision) {
-          throw new Error('The manuscript changed on disk. Reopen it before moving sections.');
-        }
-      }
-      const saved = plan.text === original ? previous : await vault.save(manuscriptId, plan.text, previous.revision);
-
-      const showSaved = () => {
+      const saved = await saveSectionChange(previous, plan.text, snapshot, boards, saved => {
         base.current = saved;
         if (saved !== previous) view.changeMetadata({ from: 0, to: original.length, insert: normalized(saved.text) });
         clearTimer();
         setDirty(false);
         setSectionKey(mapped.get(key)?.key);
         if (!window.matchMedia(compactWorkspace).matches || pane === 'writing') view.revealLine(line);
-      };
-
-      if (boards !== snapshot.boards) {
-        try {
-          const updated = await vault.saveBoards(boards, snapshot.revision);
-          setBoard(updated.boards.find(item => item.manuscript === manuscriptId));
-          setBoardError('');
-        } catch (error) {
-          if (saved === previous) throw error;
-          // Restore the text only if the revision we just saved is still current.
-          const restored = await vault.save(manuscriptId, original, saved.revision).catch(() => undefined);
-          if (restored) {
-            base.current = restored;
-            throw error;
-          }
-          showSaved();
-          throw new Error(`The section moved, but its research stacks were not updated. ${errorText(error)}`);
-        }
-      }
-
-      showSaved();
-      setStatus('Section moved');
+      }, 'The section moved, but its research stacks were not updated.');
+      if (saved) setStatus('Section moved');
     });
   }
 
@@ -321,9 +354,24 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
 
   const group = (label: string, entries: Note[], research = false) => entries.length > 0 && <section>
     <h2>{label}</h2>
-    {entries.map(note => <button key={note.id} type="button" disabled={busy} onClick={() => open(note)}
-      draggable={research && Boolean(manuscript)} onDragStart={research ? event => dragResearch(event, note) : undefined}
-      aria-current={note.id === opened?.id ? 'page' : undefined}>{note.title}</button>)}
+    {entries.map(note => {
+      const canMakeSection = research && Boolean(manuscript);
+      const shown = libraryActions === note.id;
+      const toggle = () => setLibraryActions(shown ? undefined : note.id);
+      return <div key={note.id} className={canMakeSection ? 'research-row' : undefined}>
+        <button type="button" disabled={busy} onClick={() => { setLibraryActions(undefined); open(note); }}
+          draggable={canMakeSection} onDragStart={research ? event => dragResearch(event, note) : undefined}
+          onContextMenu={canMakeSection && !busy && !boardLoading ? event => { event.preventDefault(); toggle(); } : undefined}
+          aria-current={note.id === opened?.id ? 'page' : undefined}>{note.title}</button>
+        {canMakeSection && <button className="research-actions" type="button" aria-label={`Actions for ${note.title}`} aria-expanded={shown}
+          disabled={busy || boardLoading} onClick={toggle}>⋯</button>}
+        {canMakeSection && shown && <div className="research-arrange">
+          <ResearchSectionActions busy={busy || boardLoading} makeSection={level => {
+            void makeSection(note.id, level).then(saved => { if (saved) setLibraryActions(undefined); });
+          }} />
+        </div>}
+      </div>;
+    })}
   </section>;
 
   return <div className="shared-workspace" data-library={showLibrary ? 'visible' : 'hidden'} onKeyDown={event => {
@@ -374,7 +422,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
       {opened ? <div className="shared-markdown" ref={parent} /> : <p>Select a manuscript or card.</p>}
       {manuscript && library && <div id="exposition-research" className="exposition-panel">
         <ExpositionResearch key={manuscript.id} manuscriptId={manuscript.id} board={board} boardError={boardError} sections={sections} section={section}
-          cards={library.cards} vault={vault} busy={busy || boardLoading} place={placeResearch} insert={useResearch} />
+          cards={library.cards} vault={vault} busy={busy || boardLoading} place={placeResearch} insert={useResearch} makeSection={makeSection} />
       </div>}
     </main>
     <footer role="status">{status}</footer>

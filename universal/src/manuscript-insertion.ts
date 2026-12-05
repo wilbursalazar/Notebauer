@@ -1,6 +1,8 @@
-import { cardBody, cardPath } from './exposition.ts';
+import { cardBody, cardPath, manuscriptSections } from './exposition.ts';
+import type { Note } from './vault';
 
 export type ResearchInsertion = 'passage' | 'link' | { citation: string };
+export type ResearchSectionLevel = 1 | 2 | 3;
 
 export interface ManuscriptEdit {
   changes: { from: number; insert: string }[];
@@ -205,4 +207,39 @@ export function insertResearch(raw: string, id: string, text: string, at: number
   const changes = [{ from: at, insert: at === text.length ? inserted + appendix : inserted }];
   if (appendix && at !== text.length) changes.push({ from: text.length, insert: appendix });
   return { changes, caret };
+}
+
+export function planResearchSection(card: Note & { text: string }, text: string, line: number, level: ResearchSectionLevel) {
+  const original = manuscriptSections(text);
+  const current = [...original].reverse().find(section => section.line <= line && section.level <= level);
+  const next = original.find(section => section.line > (current?.line ?? line) && section.level <= level);
+  const lines = markdownLines(text);
+  let notesStart = lines.length;
+  for (let index = lines.length - 1; index >= 0; index--) {
+    const { line, code } = lines[index];
+    if (!line.trim() || continuation.test(line)) continue;
+    if (code || !definition.test(line)) break;
+    notesStart = index;
+  }
+  const before = Math.min(next ? next.line - 1 : lines.length, notesStart);
+  const from = before === lines.length ? text.length : lines.slice(0, before).reduce((offset, item) => offset + item.line.length + 1, 0);
+  const prefix = text.slice(0, from);
+  const gap = prefix.trim() ? '\n'.repeat(Math.max(0, 2 - (/\n*$/.exec(prefix)![0].length))) : '';
+  const title = manuscriptSections(`# ${card.title.replace(/\s+/g, ' ').trim()}`)[0]?.title || 'Untitled';
+  const header = `${'#'.repeat(level)} ${title}`;
+  const headingLine = (prefix + gap).split('\n').length;
+  const seed = `${prefix}${gap}${header}\n\nFrom ${researchLink(card.id)}\n\n${text.slice(from)}`;
+  let updated = seed;
+  const edit = insertResearch(card.text, card.id, seed, from + gap.length + header.length, 'passage');
+  for (const change of [...(edit?.changes ?? [])].reverse()) {
+    updated = updated.slice(0, change.from) + change.insert + updated.slice(change.from);
+  }
+
+  const sections = manuscriptSections(updated);
+  const added = sections.find(section => section.line === headingLine);
+  const previous = sections.filter(section => section !== added);
+  if (!added || previous.length !== original.length ||
+      previous.some((section, index) => section.title !== original[index].title || section.level !== original[index].level)) return null;
+  const mapped = new Map(original.map((section, index) => [section.key, previous[index]]));
+  return { text: updated, from, added, sections, original, mapped };
 }

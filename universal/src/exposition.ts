@@ -212,7 +212,8 @@ export function sectionPiles(sections: Section[], piles: Pile[]) {
   return matches;
 }
 
-export function moveSectionResearch(boards: Board[], manuscriptId: string, plan: NonNullable<ReturnType<typeof planSectionMove>>) {
+export function moveSectionResearch(boards: Board[], manuscriptId: string,
+  plan: Pick<NonNullable<ReturnType<typeof planSectionMove>>, 'original' | 'mapped'>) {
   const board = boards.find(item => item.manuscript === manuscriptId);
   if (!board?.piles?.length) return boards;
   const moved = new Map<string, Section>();

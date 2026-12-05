@@ -4,7 +4,7 @@ import { cardBody, researchCardLookup, sectionPiles, siblingSectionMoves } from 
 import type { Board, ResearchCard, ResearchSource, Section } from './exposition';
 import type { Note, OpenNote, Vault } from './vault';
 import { researchLink, savedCitationSources } from './manuscript-insertion';
-import type { ResearchInsertion } from './manuscript-insertion';
+import type { ResearchInsertion, ResearchSectionLevel } from './manuscript-insertion';
 
 const researchDrag = 'application/x-notebauer-research-card';
 const researchPinDrag = 'application/x-notebauer-research-pin';
@@ -113,7 +113,12 @@ export function ExpositionOutline({ sections, current, jump, place, move, busy }
   </nav>;
 }
 
-export function ExpositionResearch({ manuscriptId, board, boardError, sections, section, cards, vault, busy, place, insert }: {
+export function ResearchSectionActions({ busy, makeSection }: { busy: boolean; makeSection(level: ResearchSectionLevel): void }) {
+  return ([['Chapter', 1], ['Section', 2], ['Subsection', 3]] as const).map(([label, level]) =>
+    <button key={level} type="button" disabled={busy} onClick={() => makeSection(level)}>Make {label} from Card</button>);
+}
+
+export function ExpositionResearch({ manuscriptId, board, boardError, sections, section, cards, vault, busy, place, insert, makeSection }: {
   manuscriptId: string;
   board?: Board;
   boardError: string;
@@ -124,6 +129,7 @@ export function ExpositionResearch({ manuscriptId, board, boardError, sections, 
   busy: boolean;
   place(card: ResearchCard, section: Section, before?: string | null): Promise<boolean>;
   insert(card: OpenNote, action: ResearchInsertion): boolean;
+  makeSection(cardId: string, level: ResearchSectionLevel): Promise<boolean>;
 }) {
   const [adding, setAdding] = useState(false);
   const [arranging, setArranging] = useState<string>();
@@ -171,12 +177,14 @@ export function ExpositionResearch({ manuscriptId, board, boardError, sections, 
         const move = (destination: Section, before?: string | null) => {
           void place(entry, destination, before).then(saved => { if (saved) setArranging(undefined); });
         };
+        const toggle = () => setArranging(arranging === pinId ? undefined : pinId);
         return <div className="research-row" key={pinId}>
           <button className="research-card" type="button" draggable={!busy} onDragStart={event => dragResearch(event, card, source)}
+            onContextMenu={!busy ? event => { event.preventDefault(); toggle(); } : undefined}
             onClick={() => void openCard(card)} {...(!busy && researchTarget(dragged => void place(dragged, section, pinId)))}>{card.title}</button>
-          {(attached.length > 1 || sections.length > 1) && <button className="research-actions" type="button"
+          <button className="research-actions" type="button"
             aria-label={`Arrange ${card.title}`} aria-expanded={arranging === pinId} disabled={busy}
-            onClick={() => setArranging(arranging === pinId ? undefined : pinId)}>⋯</button>}
+            onClick={toggle}>⋯</button>
           {arranging === pinId && <div className="research-arrange">
             {index > 0 && <button type="button" disabled={busy} onClick={() => move(section, attached[index - 1].pinId)}>Move Earlier</button>}
             {index + 1 < attached.length && <button type="button" disabled={busy} onClick={() => move(section, attached[index + 2]?.pinId ?? null)}>Move Later</button>}
@@ -187,6 +195,9 @@ export function ExpositionResearch({ manuscriptId, board, boardError, sections, 
               <option value="">Choose a section</option>
               {sections.filter(item => item.key !== section.key).map(item => <option key={item.key} value={item.key}>{item.key}</option>)}
             </select></label>}
+            <ResearchSectionActions busy={busy} makeSection={level => {
+              void makeSection(card.id, level).then(saved => { if (saved) setArranging(undefined); });
+            }} />
           </div>}
         </div>;
       })}

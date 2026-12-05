@@ -35,6 +35,7 @@
 .outline-end { min-height: 24px; }
 .research-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .research-actions { min-width: 30px; padding-inline: 4px; color: var(--accent); border: 0; background: transparent; }
+.shared-workspace nav section .research-actions { text-align: center; }
 .research-arrange { display: grid; grid-column: 1 / -1; gap: 4px; padding: 4px 0 8px; }
 @media (pointer: coarse), (max-width: 800px) {
   .outline-moves { visibility: visible; }

@@ -185,13 +185,64 @@ if (!process.versions.electron) {
     assert.match(readFileSync(manuscript, 'utf8'), /^\uFEFF[\s\S]*Saved edit /);
     assert.doesNotMatch(readFileSync(manuscript, 'utf8'), /(?<!\r)\n/);
 
+    const selectBackground = async () => {
+      await run('document.querySelector("[aria-controls=exposition-outline]").click()');
+      await run('[...document.querySelectorAll(".outline-heading")].find(button => button.textContent === "Background").click()');
+      await waitFor('document.querySelector(".exposition-outline [aria-current=location]")?.textContent === "Background"');
+    };
+    const selectSectionCommand = panel => run(`[...document.querySelectorAll('${panel} .research-arrange button')]
+      .find(button => button.textContent === 'Make Section from Card').click()`);
+    const sectionCreated = 'document.querySelector("[role=status]")?.textContent === "Created “Reference”."';
+    await selectBackground();
+    await run('document.querySelector(".shared-workspace > header > button").click()');
+    await run('document.querySelector(\'[aria-label="Actions for Reference"]\').click()');
+    await waitFor('document.querySelector(".research-arrange button")?.getBoundingClientRect().height >= 44');
+    await selectSectionCommand('nav[aria-label="Vault library"]');
+    await waitFor(sectionCreated);
+    const created = readFileSync(manuscript, 'utf8');
+    assert.match(created, /^\uFEFF[\s\S]+### Sources[\s\S]+## Reference\r\n\r\nRead alongside the manuscript\[\^2\]\.\r\n\r\nFrom \[\[Reference\]\]\r\n\r\n## Evidence/);
+    assert.ok(created.endsWith(`[^1]: ${annotation}\r\n[^2]: ${annotation}\r\n`));
+    const [createdBoard] = JSON.parse(readFileSync(boardsPath, 'utf8'));
+    const originalReference = createdBoard.piles.find(pile => pile.title === 'Reference');
+    const originalReferencePin = createdBoard.pins.find(pin => pin.pileID === originalReference.id);
+    assert.equal(originalReferencePin.uid, 'reference');
+    assert.equal(await run('document.querySelector(".shared-markdown").getBoundingClientRect().width > 0'), true);
+
+    await selectBackground();
+    await run('document.querySelector("[aria-controls=exposition-research]").click()');
+    await run('document.querySelector(\'[aria-label="Arrange Reference"]\').click()');
+    externalBoard = undefined;
+    fs.rename = async (from, to) => {
+      await rename(from, to);
+      if (to !== canonicalManuscript || externalBoard) return;
+      externalBoard = readFileSync(boardsPath, 'utf8') + '\n';
+      writeFileSync(boardsPath, externalBoard);
+    };
+    try {
+      await selectSectionCommand('#exposition-research');
+      await waitFor('document.querySelector("[role=status]")?.textContent.includes("Boards changed on disk")');
+    } finally {
+      fs.rename = rename;
+    }
+    assert.equal(readFileSync(manuscript, 'utf8'), created);
+    assert.equal(readFileSync(boardsPath, 'utf8'), externalBoard);
+    await selectSectionCommand('#exposition-research');
+    await waitFor(sectionCreated);
+    const [reopenedBoard] = JSON.parse(readFileSync(boardsPath, 'utf8'));
+    assert.equal(reopenedBoard.piles.find(pile => pile.title === 'Reference (2)').id, originalReference.id);
+    assert.equal(reopenedBoard.pins.find(pin => pin.id === originalReferencePin.id).pileID, originalReference.id);
+    const newReference = reopenedBoard.piles.find(pile => pile.title === 'Reference');
+    assert.notEqual(newReference.id, originalReference.id);
+    assert.equal(reopenedBoard.pins.find(pin => pin.pileID === newReference.id).uid, 'reference');
+    assert.equal(reopenedBoard.pins.find(pin => pin.uid === 'reference' && pin.pileID === background).pileID, background);
+
     writeFileSync(manuscript, '# Edited outside Notebauer\n');
     await run('document.querySelector(".cm-content").focus()');
     page.insertText('Conflicting edit ');
     await waitFor('document.querySelector("[role=status]")?.textContent.includes("changed on disk")');
     assert.match(await run('document.querySelector(".cm-content").textContent'), /Conflicting edit /);
     assert.equal(readFileSync(manuscript, 'utf8'), '# Edited outside Notebauer\n');
-    console.log('Shared Electron workspace verified reordering, stack transfers, research insertion and undo, compact controls, saves, and outside edits');
+    console.log('Shared Electron workspace verified research section creation and rollback, reordering, stack transfers, insertion and undo, compact controls, saves, and outside edits');
   }
 
   app.whenReady().then(verify).then(() => app.exit(0), error => {
