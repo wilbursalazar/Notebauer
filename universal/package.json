@@ -1,0 +1,25 @@
+{
+  "name": "notebauer-universal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "sync:mobile": "npm run build && cap sync"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.1.0",
+    "@capacitor/core": "9.1.0",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/ios": "9.1.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.0",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

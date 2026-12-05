@@ -11,6 +11,8 @@
     "build:editor": "esbuild live-editor.mjs --bundle --minify --format=iife --global-name=NotebauerEditor --outfile=.build/live-editor.js",
     "prestart": "npm run build:editor",
     "start": "electron .",
+    "start:shared": "npm --prefix ../universal run build && electron . --shared-workspace",
+    "test:shared": "npm --prefix ../universal run build && node shared-smoke.cjs",
     "test": "node --test",
     "pretest:desktop": "npm run build:editor",
     "test:desktop": "node desktop-smoke.cjs",

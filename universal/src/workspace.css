@@ -1,0 +1,27 @@
+#app { min-height: 0; height: 100dvh; }
+.shared-workspace { height: 100%; display: grid; grid-template: auto minmax(0, 1fr) auto / 240px minmax(0, 1fr); }
+.shared-workspace > header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px;
+  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  background: var(--sidebar); border-bottom: 1px solid var(--line); }
+.shared-workspace h1 { flex: 1; min-width: 0; margin: 0; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shared-workspace nav { overflow: auto; background: var(--sidebar); border-inline-end: 1px solid var(--line);
+  padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.shared-workspace nav h2 { margin: 16px 0 6px; color: var(--muted); font-size: 12px; }
+.shared-workspace nav section button { display: block; width: 100%; text-align: start; border: 0; background: transparent; }
+.shared-workspace nav [aria-current="page"] { background: var(--selection); }
+.shared-workspace main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.shared-workspace main > p, .welcome { padding: 12px 24px; }
+.shared-workspace footer { grid-column: 1 / -1; min-height: 28px; border-top: 1px solid var(--line); color: var(--muted);
+  padding: 5px 14px max(5px, env(safe-area-inset-bottom)); }
+.shared-markdown { flex: 1; min-height: 0; }
+.shared-markdown .cm-editor { height: 100%; }
+.shared-markdown .cm-content { padding: 24px max(20px, calc((100% - 680px) / 2)); font-size: 16px; line-height: 1.55; }
+@media (min-width: 661px) {
+  .shared-workspace[data-library="hidden"] { grid-template-columns: minmax(0, 1fr); }
+  .shared-workspace[data-library="hidden"] nav { display: none; }
+}
+@media (max-width: 660px) {
+  .shared-workspace { grid-template-columns: minmax(0, 1fr); }
+  .shared-workspace[data-library="hidden"] nav, .shared-workspace[data-library="visible"] main { display: none; }
+  .shared-workspace button { min-height: 44px; }
+}

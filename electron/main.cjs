@@ -11,6 +11,10 @@ const reader = require('./pdf-reader.cjs');
 const { addPDFs, attachmentPath, moveDropped } = require('./vault-import.cjs');
 const { orientation, printLinkLookup, printLinkMetadata } = require('./card-format');
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const useSharedWorkspace = process.argv.includes('--shared-workspace');
+if (useSharedWorkspace && !process.argv.some(arg => arg.startsWith('--user-data-dir='))) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'Notebauer Workspace Preview'));
+}
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'notebauer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 const files = new Set(['index.html', 'styles.css', 'card-format.js', 'artifacts.js', 'board-view.js', 'renderer.js', 'pdf-view.mjs', 'pdf-preview.mjs', '.build/live-editor.js',
@@ -22,8 +26,12 @@ const files = new Set(['index.html', 'styles.css', 'card-format.js', 'artifacts.
 async function serveApp(request) {
   const url = new URL(request.url);
   const resource = url.pathname.slice(1);
+  if (url.hostname !== 'app') return new Response('Not found', { status: 404 });
+  if (useSharedWorkspace && /^workspace\/(?:index\.html|assets\/[\w-]+\.(?:js|css))$/.test(resource)) {
+    return net.fetch(pathToFileURL(path.join(__dirname, '..', 'universal', 'dist', resource.slice('workspace/'.length))).href);
+  }
   const pdfAsset = /^node_modules\/pdfjs-dist\/(?:cmaps|standard_fonts|wasm)\/[\w.-]+\.(?:bcmap|pfb|ttf|wasm|js)$/.test(resource);
-  if (url.hostname !== 'app' || (!files.has(resource) && !pdfAsset)) return new Response('Not found', { status: 404 });
+  if (!files.has(resource) && !pdfAsset) return new Response('Not found', { status: 404 });
   if (resource === 'index.html') {
     const nonce = randomBytes(18).toString('base64');
     const html = await readFile(path.join(__dirname, resource), 'utf8');
@@ -290,7 +298,7 @@ function createWindow() {
     if (choice === 1) event.preventDefault();
   });
   window.on('closed', () => { watcher?.close(); watcher = null; window = null; root = null; });
-  window.loadURL('notebauer://app/index.html');
+  window.loadURL(useSharedWorkspace ? 'notebauer://app/workspace/index.html' : 'notebauer://app/index.html');
 }
 
 app.whenReady().then(() => {

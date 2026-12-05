@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Notebauer Preview</string>
+    <string name="title_activity_main">Notebauer Preview</string>
+    <string name="package_name">com.notebauer.universal.preview</string>
+    <string name="custom_url_scheme">com.notebauer.universal.preview</string>
+</resources>
