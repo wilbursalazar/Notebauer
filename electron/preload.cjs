@@ -7,6 +7,15 @@ async function request(channel, ...args) {
 }
 
 contextBridge.exposeInMainWorld('notebauer', {
+  universal: {
+    choose: () => request('universal:choose'),
+    restore: () => request('universal:restore'),
+    fs: (token, op, ...args) => request('universal:fs', token, op, ...args),
+    zoom: factor => request('universal:zoom', factor),
+    quit: () => request('universal:quit'),
+    fullscreen: value => request('universal:fullscreen', value),
+    reveal: (token, relative) => request('universal:reveal', token, relative),
+  },
   restoreVault: () => request('vault:restore'),
   openVault: () => request('vault:open'),
   switchVault: id => request('vault:switch', id),

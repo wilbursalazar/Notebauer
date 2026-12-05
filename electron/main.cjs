@@ -10,6 +10,7 @@ const boards = require('./boards.cjs');
 const reader = require('./pdf-reader.cjs');
 const { addPDFs, attachmentPath, moveDropped } = require('./vault-import.cjs');
 const { orientation, printLinkLookup, printLinkMetadata } = require('./card-format');
+const universalBridge = require('./universal-bridge.cjs');
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const useSharedWorkspace = process.argv.includes('--shared-workspace');
 if (useSharedWorkspace && !process.argv.some(arg => arg.startsWith('--user-data-dir='))) {
@@ -27,7 +28,7 @@ async function serveApp(request) {
   const url = new URL(request.url);
   const resource = url.pathname.slice(1);
   if (url.hostname !== 'app') return new Response('Not found', { status: 404 });
-  if (useSharedWorkspace && /^workspace\/(?:index\.html|assets\/[\w-]+\.(?:js|css))$/.test(resource)) {
+  if (useSharedWorkspace && /^workspace\/(?:index\.html|assets\/[\w.-]+\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|wasm))$/.test(resource)) {
     return net.fetch(pathToFileURL(path.join(__dirname, '..', 'universal', 'dist', resource.slice('workspace/'.length))).href);
   }
   const pdfAsset = /^node_modules\/pdfjs-dist\/(?:cmaps|standard_fonts|wasm)\/[\w.-]+\.(?:bcmap|pfb|ttf|wasm|js)$/.test(resource);
@@ -307,6 +308,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   protocol.handle('notebauer', serveApp);
+  universalBridge.register(event => Boolean(window) && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
   createWindow();
 });
 app.on('activate', () => { if (!window) createWindow(); });

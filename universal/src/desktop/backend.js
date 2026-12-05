@@ -1,0 +1,95 @@
+// The desktop interface's backend: the calls it made to Tauri (`invoke`, `listen` and window
+// methods), answered by the shared core and the platform layer. Commands not ported yet reject
+// with a clear message instead of failing silently.
+import { Session } from '../core/session.ts';
+import { electronFileSystem } from '../platform/electron-fs.ts';
+
+const bridge = () => {
+  const universal = window.notebauer?.universal;
+  if (!universal) throw new Error('This build needs the Notebauer desktop shell.');
+  return universal;
+};
+
+let session = null;
+
+function active(vaultKey) {
+  if (!session) throw new Error('Open a vault first.');
+  if (vaultKey !== undefined && vaultKey !== session.key) throw new Error('The active vault has changed.');
+  return session;
+}
+
+async function openVault(opened) {
+  if (!opened) return null;
+  session = new Session(electronFileSystem(bridge(), opened));
+  return session.library();
+}
+
+const commands = {
+  choose_vault: async () => openVault(await bridge().choose()),
+  reopen_vault: async () => openVault(await bridge().restore()),
+  read_card: ({ id }) => active().vault.read(id),
+  async save_card({ id, expected, text }) {
+    const current = active();
+    const written = await current.vault.save(id, expected, text);
+    current.remember(id, written);
+    return { card: await current.vault.describeFile(id, written), text: written };
+  },
+  search_cards: ({ query, manuscripts }) => active().search(query, Boolean(manuscripts)),
+  card_links: ({ vaultKey }) => { active(vaultKey); return { incoming: [], outgoing: [] }; },
+  async card_created_at({ vaultKey, id }) {
+    return (await active(vaultKey).vault.fs.stat(id))?.createdAt ?? null;
+  },
+  read_boards: ({ vaultKey }) => {
+    active(vaultKey);
+    return { boards: [], revision: null, folders: [], existing_pins: [] };
+  },
+  refresh_vault: () => null,
+  can_print: () => false,
+  enable_file_drops: () => false,
+  set_title_drag_regions: () => null,
+  set_manuscript_scroll_region: () => null,
+  request_quit: () => bridge().quit(),
+  reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
+};
+
+const warned = new Set();
+
+export async function invoke(command, args = {}) {
+  const run = commands[command];
+  if (!run) {
+    if (!warned.has(command)) { warned.add(command); console.warn(`Not ported yet: ${command}`); }
+    throw new Error(`${command.replaceAll('_', ' ')} isn't available in this build yet.`);
+  }
+  return run(args);
+}
+
+// ---- events ----
+
+const listeners = new Map();
+
+export function emit(event, payload) {
+  for (const handler of listeners.get(event) ?? []) handler({ event, payload });
+}
+
+export async function listen(event, handler) {
+  if (!listeners.has(event)) listeners.set(event, new Set());
+  listeners.get(event).add(handler);
+  return () => listeners.get(event)?.delete(handler);
+}
+
+// ---- windows ----
+
+const mainWindow = {
+  label: 'main',
+  listen,
+  setZoom: factor => bridge().zoom(factor),
+  destroy: () => bridge().quit(),
+  isFullscreen: () => bridge().fullscreen(),
+  setFullscreen: value => bridge().fullscreen(Boolean(value)),
+  // Interim: closing relies on autosave; the unsaved-changes check moves to the main process next.
+  async onCloseRequested() { return () => {}; },
+
+};
+
+export const getCurrentWindow = () => mainWindow;
+export const getCurrentWebviewWindow = () => mainWindow;

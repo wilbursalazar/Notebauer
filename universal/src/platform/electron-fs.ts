@@ -1,0 +1,45 @@
+// FileSystem for the renderer in Electron: every call goes to the main process, which confines it
+// to the vault folder the user chose (electron/universal-bridge.cjs).
+import { ConflictError, type FileSystem } from '../core/fs.ts';
+
+export interface UniversalBridge {
+  choose(): Promise<OpenedVault | null>;
+  restore(): Promise<OpenedVault | null>;
+  fs(token: number, op: string, ...args: unknown[]): Promise<unknown>;
+  zoom(factor: number): Promise<void>;
+  quit(): Promise<void>;
+  fullscreen(value?: boolean): Promise<boolean>;
+  reveal(token: number, relative?: string): Promise<void>;
+}
+
+export interface OpenedVault {
+  token: number;
+  name: string;
+  location: string;
+}
+
+export function electronFileSystem(bridge: UniversalBridge, vault: OpenedVault): FileSystem & { token: number } {
+  const call = async <T>(op: string, ...args: unknown[]) => {
+    try {
+      return await bridge.fs(vault.token, op, ...args) as T;
+    } catch (error) {
+      if (error instanceof Error && /changed on disk/i.test(error.message)) throw new ConflictError(error.message);
+      throw error;
+    }
+  };
+  return {
+    token: vault.token,
+    name: vault.name,
+    location: vault.location,
+    list: path => call('list', path),
+    stat: path => call('stat', path),
+    readText: path => call('readText', path),
+    readBytes: path => call('readBytes', path),
+    writeText: (path, text, options) => call('writeText', path, text, options),
+    writeBytes: (path, data, options) => call('writeBytes', path, data, options),
+    mkdir: path => call('mkdir', path),
+    rename: (from, to) => call('rename', from, to),
+    remove: path => call('remove', path),
+    trash: path => call('trash', path),
+  };
+}

@@ -1,0 +1,88 @@
+import React from 'react';
+
+// One family: a 20-point grid, glyphs drawn inside 3–17, a 1.5-point rounded stroke, as few lines as say the thing.
+const frame = 'M5.5 4h9A2.5 2.5 0 0 1 17 6.5v7a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 3 13.5v-7A2.5 2.5 0 0 1 5.5 4Z';
+const folder = 'M3 6.5a2 2 0 0 1 2-2h2.6a1.5 1.5 0 0 1 1.06.44L10 6.3h5a2 2 0 0 1 2 2v5.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z';
+const star = 'M10 3.4l1.96 3.97 4.38.64-3.17 3.09.75 4.36L10 13.4l-3.92 2.06.75-4.36-3.17-3.09 4.38-.64Z';
+const printer = 'M6 8V4.75A.75.75 0 0 1 6.75 4h6.5a.75.75 0 0 1 .75.75V8M6 13.5H5a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1.5a2 2 0 0 1-2 2h-1M6.5 11.5h7V16h-7Z';
+const left = frame + 'M8 4v12';
+const right = frame + 'M12 4v12';
+const close = 'M6 6l8 8m0-8-8 8';
+const forward = 'M8.5 5.5 13 10l-4.5 4.5';
+const books = 'M4.5 4H7v12H4.5Zm2.5 0h3v12H7Zm4.4 1.1 2.4-.65 3.1 11.1-2.4.65Z';
+const paths = {
+  cards: 'M4.5 7h9A1.5 1.5 0 0 1 15 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 14.5v-6A1.5 1.5 0 0 1 4.5 7ZM6 4h9.5A1.5 1.5 0 0 1 17 5.5V12',
+  clock: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM10 6.5V10l2.5 1.5',
+  star, starFill: star, printer, printerFill: printer,
+  media: frame + 'm-2.5 9 3.8-3.8a1 1 0 0 1 1.4 0L13 14.5m-1.5-1.5 1.3-1.3a1 1 0 0 1 1.4 0L17 14M13.5 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+  search: 'M14 9a5 5 0 1 1-10 0 5 5 0 0 1 10 0Zm-1.46 3.54L16.5 16.5',
+  boards: 'M4 5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Zm7 0a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1Zm-7 7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1Zm7 0a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1Z',
+  index: 'M5.5 3.5h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1ZM8 7.5h4.5M8 10.5h4.5',
+  bibliography: 'M10 5.5C8.5 4.3 6.3 4 3.5 4.5v10c2.8-.5 5 0 6.5 1 1.5-1 3.7-1.5 6.5-1v-10c-2.8-.5-5-.2-6.5 1Zm0 0v10',
+  refresh: 'M16 10a6 6 0 1 1-1.2-3.6M15.5 3.5V7H12',
+  settings: 'M3.5 6.5h3m4 0h6M3.5 13.5h6m4 0h3M10.5 6.5a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm3 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+  split: frame + 'M10 4v12',
+  inspector: right, sidebarLeft: left, previewRight: right, previewLeft: left,
+  outline: 'M4 6h.01M7 6h9M6.5 10h.01M9.5 10h6.5M6.5 14h.01M9.5 14h6.5',
+  focus: 'M4 7.5V5a1 1 0 0 1 1-1h2.5m5 0H15a1 1 0 0 1 1 1v2.5m0 5V15a1 1 0 0 1-1 1h-2.5m-5 0H5a1 1 0 0 1-1-1v-2.5M11.5 10a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
+  fullscreen: 'M11.5 4H16v4.5M8.5 16H4v-4.5M16 4l-4.5 4.5M4 16l4.5-4.5',
+  plus: 'M10 4.5v11M4.5 10h11', close, clear: close,
+  sort: 'M6.5 15.5v-11M4 7l2.5-2.5L9 7m4.5-2.5v11M11 13l2.5 2.5L16 13',
+  folder, folderFill: folder, research: books, zotero: books,
+  zettel: 'M8.5 4 7 16m6-12-1.5 12M4.5 7.5h11m-12 5h11',
+  quick: 'M11 3 5 11h4.5L9 17l6-8h-4.5Z',
+  exposition: 'M11 3.5H6.5A1.5 1.5 0 0 0 5 5v10a1.5 1.5 0 0 0 1.5 1.5h7A1.5 1.5 0 0 0 15 15V7.5ZM11 3.5v4h4M7.5 11h5M7.5 13.5h3',
+  draft: 'M9.5 4.5H6a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2h7.5a2 2 0 0 0 2-2v-3.5M8 12l.6-2.6 6.2-6.2a1.4 1.4 0 0 1 2 2l-6.2 6.2Z',
+  promote: 'M11.5 4H16v4.5M16 4l-6.5 6.5M14 11.5V14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2.5',
+  branch: 'M6.5 4v12m0-4c0-3.5 2-5 5.5-5h2.5M12.5 4.5 15 7l-2.5 2.5',
+  continue: 'M10 4v11.5M5.5 11l4.5 4.5 4.5-4.5',
+  quote: 'M5 5v10M8.5 7.5h7M8.5 10h7M8.5 12.5h4.5',
+  tag: 'M4 4.5v4.6a1 1 0 0 0 .3.7l6.5 6.5a1 1 0 0 0 1.4 0l4.1-4.1a1 1 0 0 0 0-1.4L9.8 4.3a1 1 0 0 0-.7-.3H4.5a.5.5 0 0 0-.5.5ZM8 7.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+  workspaces: frame + 'M3 7.5h14',
+  chevron: 'M6 8.5l4 4 4-4',
+  disclosure: forward, forward, back: 'M11.5 5.5 7 10l4.5 4.5',
+  check: 'M4.5 10.5 8 14l7.5-8',
+  rectangle: frame, previewBelow: frame + 'M3 11.5h14',
+  more: 'M5 10h.01M10 10h.01M15 10h.01',
+  moreCircle: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM7 10h.01m3 0h.01m3 0h.01',
+  stack: 'M10 3.5 17 7l-7 3.5L3 7ZM3 10.5l7 3.5 7-3.5M3 14l7 3.5 7-3.5',
+  pin: 'M7.5 3.5h5m-4 0v4L6 10.5v1h8v-1l-2.5-3v-4M10 11.5V17',
+  minus: 'M4.5 10h11', grip: 'M8 5h.01M12 5h.01M8 10h.01M12 10h.01M8 15h.01M12 15h.01',
+  openBeside: frame + 'M10 4v12M13.5 8.25v3.5M11.75 10h3.5',
+  previewPane: frame + 'M11.5 4v12M13.75 7.5h1.25M13.75 10h1.25M13.75 12.5h1.25',
+  hideLibrary: left + 'M13.5 8l-2 2 2 2',
+  showLibrary: left + 'M11.5 8l2 2-2 2',
+  mark: 'M6.5 13.5l7.3-7.3a1.5 1.5 0 0 0-2.1-2.1L4.5 11.5 4 14Zm-2.5 3h12',
+  bullet: 'M4.5 6h.01M4.5 10h.01M4.5 14h.01M8 6h8M8 10h8M8 14h8',
+  numbered: 'M4 4.5h1v3.5M4 8h2M4 12.2a1 1 0 0 1 2 .3c0 .9-2 1.5-2 2.5h2M9 6h7M9 10h7M9 14h7',
+  task: 'M4 5.5h3.5V9H4Zm0 6h3.5V15H4Zm6-4.25h6m-6 6h6',
+  link: 'M8.6 11.4a3 3 0 0 0 4.25 0l2.3-2.3a3 3 0 0 0-4.25-4.25l-.9.9m-.6 4.65a3 3 0 0 0-4.25 0l-2.3 2.3a3 3 0 0 0 4.25 4.25l.9-.9',
+  web: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-7-7c-3.7 4-3.7 10 0 14m0-14c3.7 4 3.7 10 0 14M3 10h14',
+  copy: 'M8 7h6.5A1.5 1.5 0 0 1 16 8.5V15a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 15V8.5A1.5 1.5 0 0 1 8 7ZM4 13V5a1.5 1.5 0 0 1 1.5-1.5H12',
+};
+
+const fill = name => name === 'starFill' || name === 'folderFill' ? 'currentColor' : 'none';
+const width = name => ['more', 'grip'].includes(name) ? '2.2' : '1.5';
+
+export function Glyph({ name, size = 18, className, title }) {
+  if (!Object.hasOwn(paths, name)) return null;
+  return <svg className={className} width={size} height={size} viewBox="0 0 20 20" fill={fill(name)}
+    stroke="currentColor" strokeWidth={width(name)} strokeLinecap="round" strokeLinejoin="round"
+    aria-hidden={title ? undefined : true} role={title ? 'img' : undefined} aria-label={title}>
+    {title && <title>{title}</title>}
+    <path d={paths[name]} />
+  </svg>;
+}
+
+export function selectionGlyph(name) {
+  if (!Object.hasOwn(paths, name)) return null;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  for (const [key, value] of Object.entries({ width: '15', height: '15', viewBox: '0 0 20 20',
+    fill: fill(name), stroke: 'currentColor', 'stroke-width': width(name), 'stroke-linecap': 'round',
+    'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(key, value);
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', paths[name]);
+  svg.append(path);
+  return svg;
+}
