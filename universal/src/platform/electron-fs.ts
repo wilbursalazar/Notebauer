@@ -11,6 +11,7 @@ export interface UniversalBridge {
   quit(): Promise<void>;
   fullscreen(value?: boolean): Promise<boolean>;
   reveal(token: number, relative?: string): Promise<void>;
+  saveAs(token: number, folder: string, suggestion: string): Promise<{ path: string } | { outside: string } | null>;
   readRecovery(key: string): Promise<string | null>;
   writeRecovery(key: string, text: string | null): Promise<void>;
   onClose(handler: () => void): Promise<void>;

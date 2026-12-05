@@ -33,6 +33,8 @@ if (!process.versions.electron) {
   mkdirSync(path.join(vault, 'Quick'));
   writeFileSync(path.join(vault, 'Quick', 'Places.md'), '# Places\n\nSee [[21 Memory palaces]] for the method.\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n');
+  writeFileSync(path.join(vault, '.kaster-boards.json'), JSON.stringify([{ id: '980E3071-AF1F-43B4-80F9-4CB063FD2DB6', name: 'Smoke board',
+    pins: [{ path: 'Zettel/21 Memory palaces', position: [40, 40] }], freeform: true, snap: false, sourceFolder: 'Zettel', groups: [], piles: [] }]));
   writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
   // A draft left unsaved in the Research card by the previous session.
   const eco = '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n';
@@ -127,6 +129,21 @@ if (!process.versions.electron) {
       const renamed = require('node:fs').existsSync(renamedFile) && readFileSync(renamedFile, 'utf8').includes('# Mind palaces')
         && readFileSync(places, 'utf8').includes('[[21-Mind palaces]]') && !require('node:fs').existsSync(file);
       const boardsProblem = await run('document.body.innerText.includes("boards could not follow")');
+      const boardsFile = path.join(vault, '.kaster-boards.json');
+      const pinFollowed = readFileSync(boardsFile, 'utf8').includes('"Zettel/21-Mind palaces"');
+      // Save As from Places: the native dialog is answered with a new name in the same folder.
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Places')).click(); 0`);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("for the method")', 'Places to open');
+      const copy = path.join(vault, 'Quick', 'Places copy.md');
+      require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: copy });
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', metaKey: true, shiftKey: true, bubbles: true })); 0`);
+      for (let i = 0; i < 60 && !require('node:fs').existsSync(copy); i++) await wait(100);
+      const savedAs = require('node:fs').existsSync(copy) && readFileSync(copy, 'utf8').includes('kaster_filename: explicit')
+        && readFileSync(copy, 'utf8').includes('for the method');
+      // Boards open in the main window (Option-B) and show the board from the vault.
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
+      await waitFor('document.body.innerText.includes("Smoke board")', 'the board to show');
+      const boardsShown = true;
       // A card written by another app appears in the library without a refresh.
       writeFileSync(path.join(vault, 'Quick', 'Outside.md'), '# Written outside\n\nFrom another app.\n');
       await waitFor('document.body.innerText.includes("Written outside")', 'the outside card to appear');
@@ -138,8 +155,8 @@ if (!process.versions.electron) {
       const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
       window.close();
       const closedOK = await Promise.race([closed, wait(5000).then(() => false)]) && closeAttempts === 2;
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

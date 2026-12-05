@@ -149,6 +149,13 @@ export function cardId(text: string): string | null {
   return id || null;
 }
 
+/** IDs a filename stem claims, as Swift checks them for clashes: a date or debate ID, and a
+ * leading number only when the card has no card_id of its own. */
+export function filenameIds(stem: string, hasCardId: boolean): string[] {
+  const found = [DATE_ID.exec(stem)?.[1] ?? (hasCardId ? undefined : FILE_ID.exec(stem)?.[1]), DEBATE_ID.exec(stem)?.[1]];
+  return found.filter((id): id is string => Boolean(id));
+}
+
 export function legacyFilenameId(name: string): string | null {
   for (const pattern of [DATE_ID, FILE_ID, DEBATE_ID]) {
     const match = pattern.exec(name);

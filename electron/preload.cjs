@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     quit: () => request('universal:quit'),
     fullscreen: value => request('universal:fullscreen', value),
     reveal: (token, relative) => request('universal:reveal', token, relative),
+    saveAs: (token, folder, suggestion) => request('universal:save-as', token, folder, suggestion),
     readRecovery: key => request('universal:recovery-read', key),
     writeRecovery: (key, text) => request('universal:recovery-write', key, text),
     onClose(handler) {

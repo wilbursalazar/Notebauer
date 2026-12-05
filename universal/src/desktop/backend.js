@@ -2,9 +2,11 @@
 // methods), answered by the shared core and the platform layer. Commands not ported yet reject
 // with a clear message instead of failing silently.
 import { Session } from '../core/session.ts';
+import { Boards } from '../core/boards.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
 import { buildJob, DEFAULT_LAYOUT } from '../core/typeset.ts';
-import { cardNumberEdit, cardTemplate, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '../core/drafts.ts';
+import { saveAs } from '../core/save-as.ts';
+import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '../core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
 import typstLayout from '../../../electron/typst-layout.typ?raw';
 import darkPlot from '../core/dark-plot.typ?raw';
@@ -144,10 +146,8 @@ const commands = {
   async card_created_at({ vaultKey, id }) {
     return (await active(vaultKey).vault.fs.stat(id))?.createdAt ?? null;
   },
-  read_boards: ({ vaultKey }) => {
-    active(vaultKey);
-    return { boards: [], revision: null, folders: [], existing_pins: [] };
-  },
+  read_boards: ({ vaultKey }) => new Boards(active(vaultKey).vault.fs).library(),
+  write_boards: ({ vaultKey, revision, boards }) => new Boards(active(vaultKey).vault.fs).write(revision ?? null, boards),
   async refresh_vault({ session: id }) {
     const current = active();
     if (id !== undefined && id !== current.id) throw new Error('The active vault has changed.');
@@ -157,10 +157,30 @@ const commands = {
   can_print: () => false,
   // Separate editor windows are not ported yet, so none can hold unsaved writing.
   editor_windows_open: () => false,
+  // Board windows are not ported yet; false makes the interface show boards in the main window.
+  board_window_open: () => false,
   enable_file_drops: () => false,
   set_title_drag_regions: () => null,
   set_manuscript_scroll_region: () => null,
   request_quit: () => bridge().quit(),
+  async save_card_as({ id, expected, text }) {
+    const current = active();
+    const { vault } = current;
+    const slash = id ? id.lastIndexOf('/') : -1;
+    const suggestion = id ? id.slice(slash + 1) : suggestedCardName(text);
+    const chosen = await bridge().saveAs(vault.fs.token, slash >= 0 ? id.slice(0, slash) : '', suggestion);
+    if (!chosen) return null;
+    if ('outside' in chosen) throw new Error('Saving outside the vault is not available yet. Choose a folder in the vault.');
+    let same = Boolean(id) && chosen.path === id;
+    if (id && !same) {
+      const [source, target] = await Promise.all([vault.fs.stat(id), vault.fs.stat(chosen.path)]);
+      same = Boolean(source?.identity && source.identity === target?.identity);
+    }
+    const target = same ? id : chosen.path;
+    const output = await saveAs(vault, target, same ? expected : null, text);
+    current.remember(target, output);
+    return { card: await vault.describeFile(target, output), text: output };
+  },
   reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
 };
 

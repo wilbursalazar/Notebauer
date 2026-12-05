@@ -2,7 +2,7 @@
 // reaches the vault only through these file primitives, confined to a folder the user chose.
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { watch } = require('node:fs');
-const { readFile, writeFile, mkdir, open: openFile, rename, rm } = require('node:fs/promises');
+const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath } = require('node:fs/promises');
 const path = require('node:path');
 const { nodeFileSystem } = require('./.build/node-fs.cjs');
 
@@ -145,6 +145,24 @@ function register(isTrusted) {
     const owner = BrowserWindow.fromWebContents(event.sender);
     if (typeof value === 'boolean') owner?.setFullScreen(value);
     return owner?.isFullScreen() ?? false;
+  });
+  // Save As: the native dialog, starting in the card's folder. Answers with the chosen vault path,
+  // or `outside` when the file would leave the vault (external cards are not ported yet).
+  handle('universal:save-as', async (event, token, folder, suggestion) => {
+    const fs = vaults.get(token);
+    if (!fs) throw new Error('The vault is no longer open.');
+    const start = path.join(fs.location, ...String(folder || '').split('/').filter(Boolean));
+    const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Save As', defaultPath: path.join(start, String(suggestion || 'Untitled.md')),
+      filters: [{ name: 'Markdown', extensions: ['md'] }], properties: ['createDirectory', 'showOverwriteConfirmation'],
+    });
+    if (result.canceled || !result.filePath) return null;
+    let chosen = result.filePath;
+    if (!path.extname(chosen)) chosen += '.md';
+    const parent = await realpath(path.dirname(chosen));
+    const relative = path.relative(fs.location, parent);
+    if (relative.startsWith('..') || path.isAbsolute(relative)) return { outside: path.join(parent, path.basename(chosen)) };
+    return { path: [...relative.split(path.sep).filter(Boolean), path.basename(chosen)].join('/') };
   });
   handle('universal:reveal', async (_event, token, relative) => {
     const fs = vaults.get(token);
