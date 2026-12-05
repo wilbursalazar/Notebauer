@@ -28,6 +28,7 @@ if (!process.versions.electron) {
   const background = '8D135889-24D9-4DAE-B3CF-BC6E07D4137C';
   mkdirSync(exposition, { recursive: true });
   writeFileSync(manuscript, '\uFEFF# Draft\r\n\r\nManuscript content\r\n\r\n## Background\r\n\r\n### Sources\r\n\r\n~~~md\r\n# Sample code\r\n~~~\r\n\r\n## Evidence\r\n');
+  writeFileSync(path.join(exposition, 'Layout.md'), '# Chapter One\n\nFirst introduction.\n\n## Earlier\n\nA subsection.\n\n# Chapter Two\n\nSecond introduction.\n\n## Later\n\nA later subsection.\n');
   const annotation = '[Fieldwork](zotero://select/library/items/BOOK), [41](zotero://open-pdf/library/items/PDF?page=41&annotation=MARK).';
   const secondSource = '[Second study](zotero://select/library/items/SECOND), 19.';
   writeFileSync(path.join(vault, 'Reference.md'), `---\nuid: reference\n---\n# Reference\n\nRead alongside the manuscript[^notes].\n\n[^notes]: ${annotation}\n[^other]: ${secondSource}\n`);
@@ -43,7 +44,10 @@ if (!process.versions.electron) {
   async function verify() {
     const window = BrowserWindow.getAllWindows()[0];
     const page = window.webContents;
-    const run = code => page.executeJavaScript(code);
+    const run = async code => {
+      try { return await page.executeJavaScript(code); }
+      catch (error) { throw new Error(`Renderer check failed: ${code}`, { cause: error }); }
+    };
     const stackOrder = '[...document.querySelectorAll(".research-card")].map(button => button.textContent).join()';
     const drop = (from, card, to, target) => run(`(([from, card, to, target]) => {
       const transfer = new DataTransfer();
@@ -63,7 +67,53 @@ if (!process.versions.electron) {
     await waitFor('document.querySelector("nav")?.textContent.includes("Draft")');
     assert.match(page.getURL(), /\/workspace\/index\.html$/);
     assert.equal(await run('typeof require'), 'undefined');
-    assert.match(await run('document.querySelector("nav").textContent'), /ExpositionDraftCardsField NoteReference/);
+    assert.match(await run('document.querySelector("nav").textContent'), /ExpositionDraftChapter OneCardsField NoteReference/);
+    const openLayout = '[...document.querySelectorAll("nav[aria-label=\'Vault library\'] button")].find(button => button.textContent === "Chapter One").click()';
+    const selectChapter = title => run(`[...document.querySelectorAll(".exposition-chapters button")].find(button => button.textContent === ${JSON.stringify(title)}).click()`);
+    const currentChapter = 'document.querySelector(".exposition-chapters [aria-current=location]")?.textContent';
+    const activeStack = 'document.querySelector(".exposition-research h3")?.textContent';
+    const paneWidth = selector => `document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect().width`;
+    const outlineWidth = paneWidth('#exposition-outline');
+    const researchWidth = paneWidth('#exposition-research');
+    const writerWidth = paneWidth('.exposition-writing');
+    window.setContentSize(1200, 740);
+    await run(openLayout);
+    await waitFor(`${outlineWidth} === 210 && ${researchWidth} === 300`);
+    await selectChapter('Chapter One');
+    await waitFor(`${currentChapter} === 'Chapter One' && ${activeStack} === 'Chapter One'`);
+    await selectChapter('Chapter Two');
+    await waitFor(`${currentChapter} === 'Chapter Two' && ${activeStack} === 'Chapter Two'`);
+    assert.equal(await run('document.activeElement.classList.contains("cm-content")'), true);
+
+    const outlineHandle = '[aria-label="Resize Outline"]';
+    const researchHandle = '[aria-label="Resize Research"]';
+    const handle = await run(`(() => {
+      const box = document.querySelector(${JSON.stringify(outlineHandle)}).getBoundingClientRect();
+      return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
+    })()`);
+    page.sendInputEvent({ type: 'mouseMove', ...handle });
+    page.sendInputEvent({ type: 'mouseDown', ...handle, button: 'left', clickCount: 1 });
+    page.sendInputEvent({ type: 'mouseMove', x: handle.x + 35, y: handle.y, modifiers: ['leftButtonDown'] });
+    page.sendInputEvent({ type: 'mouseUp', x: handle.x + 35, y: handle.y, button: 'left', clickCount: 1 });
+    await waitFor(`${outlineWidth} === 245 && ${researchWidth} === 300`);
+    await run(`document.querySelector(${JSON.stringify(researchHandle)}).focus()`);
+    page.sendInputEvent({ type: 'keyDown', keyCode: 'Left' });
+    page.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
+    await waitFor(`${researchWidth} === 316`);
+    window.setContentSize(820, 740);
+    await waitFor(`innerWidth <= 820 && ${writerWidth} >= 320 && ${outlineWidth} < 245`);
+    window.setContentSize(1200, 740);
+    await waitFor(`${outlineWidth} === 245 && ${researchWidth} === 316`);
+
+    page.reload();
+    await waitFor('document.querySelector("nav")?.textContent.includes("Chapter One")');
+    await run(openLayout);
+    await waitFor(`${outlineWidth} === 245 && ${researchWidth} === 316`);
+    await run(`document.querySelector(${JSON.stringify(outlineHandle)}).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await run(`document.querySelector(${JSON.stringify(researchHandle)}).focus()`);
+    page.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
+    page.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+    await waitFor(`${outlineWidth} === 210 && ${researchWidth} === 300`);
     await run('[...document.querySelectorAll("nav button")].find(button => button.textContent === "Draft").click()');
     await waitFor('document.querySelector(".cm-content")?.textContent.includes("Manuscript content")');
     assert.deepEqual(await run('[...document.querySelectorAll(".outline-heading")].map(button => button.textContent)'), ['Draft', 'Background', 'Sources', 'Evidence']);
@@ -106,6 +156,7 @@ if (!process.versions.electron) {
 
     window.setContentSize(700, 720);
     await waitFor('innerWidth <= 800');
+    assert.equal(await run('[...document.querySelectorAll(".exposition-divider")].every(handle => !handle.getBoundingClientRect().width)'), true);
     await run('document.querySelector("[aria-controls=exposition-outline]").click()');
     await waitFor(`document.querySelector('[aria-label="Move Background earlier"]')?.getBoundingClientRect().width >= 44`);
     await run(`document.querySelector('[aria-label="Move Background earlier"]').click()`);
@@ -242,7 +293,7 @@ if (!process.versions.electron) {
     await waitFor('document.querySelector("[role=status]")?.textContent.includes("changed on disk")');
     assert.match(await run('document.querySelector(".cm-content").textContent'), /Conflicting edit /);
     assert.equal(readFileSync(manuscript, 'utf8'), '# Edited outside Notebauer\n');
-    console.log('Shared Electron workspace verified research section creation and rollback, reordering, stack transfers, insertion and undo, compact controls, saves, and outside edits');
+    console.log('Shared Electron workspace verified pane sizing and chapter navigation, research section creation and rollback, reordering, stack transfers, insertion and undo, and compact controls');
   }
 
   app.whenReady().then(verify).then(() => app.exit(0), error => {

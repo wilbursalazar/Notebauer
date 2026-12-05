@@ -3,7 +3,8 @@ import { create } from '../../electron/live-editor.mjs';
 import type { Library, Note, OpenNote, Vault } from './vault';
 import { activeManuscriptSection, attachResearch, manuscriptSections, moveSectionResearch, planSectionMove } from './exposition';
 import type { Board, BoardSnapshot, ResearchCard, Section } from './exposition';
-import { dragResearch, ExpositionOutline, ExpositionResearch, ResearchSectionActions } from './exposition-panes';
+import ExpositionLayout from './exposition-layout';
+import { dragResearch, ExpositionChapters, ExpositionOutline, ExpositionResearch, ResearchSectionActions } from './exposition-panes';
 import { insertResearch, planResearchSection } from './manuscript-insertion';
 import type { ManuscriptEdit, ResearchInsertion, ResearchSectionLevel } from './manuscript-insertion';
 import type { PrintDocument, Printing } from './printing';
@@ -345,6 +346,12 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
     else setShowResearch(!showResearch);
   }
 
+  function jumpToSection(item: Section) {
+    setPane('writing');
+    const view = editor.current;
+    requestAnimationFrame(() => { if (editor.current === view) view?.revealLine(item.line); });
+  }
+
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = false; };
@@ -411,20 +418,20 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
         {group('Cards', library.cards, true)}
       </>}
     </nav>
-    <main aria-label="Writing" data-pane={pane} data-outline={Boolean(manuscript && showOutline)} data-research={Boolean(manuscript && showResearch)}>
-      {manuscript && <div id="exposition-outline" className="exposition-panel">
-        <ExpositionOutline sections={sections} current={sectionKey} jump={item => {
-          setPane('writing');
-          const view = editor.current;
-          requestAnimationFrame(() => { if (editor.current === view) view?.revealLine(item.line); });
-        }} place={(card, item, before) => void placeResearch(card, item, before)} move={moveSection} busy={busy || boardLoading} />
+    <ExpositionLayout pane={pane} showOutline={Boolean(manuscript && showOutline)} showResearch={Boolean(manuscript && showResearch)}
+      outline={manuscript && <div id="exposition-outline" className="exposition-panel">
+        <ExpositionOutline sections={sections} current={sectionKey} jump={jumpToSection}
+          place={(card, item, before) => void placeResearch(card, item, before)} move={moveSection} busy={busy || boardLoading} />
       </div>}
-      {opened ? <div className="shared-markdown" ref={parent} /> : <p>Select a manuscript or card.</p>}
-      {manuscript && library && <div id="exposition-research" className="exposition-panel">
+      research={manuscript && library && <div id="exposition-research" className="exposition-panel">
         <ExpositionResearch key={manuscript.id} manuscriptId={manuscript.id} board={board} boardError={boardError} sections={sections} section={section}
           cards={library.cards} vault={vault} busy={busy || boardLoading} place={placeResearch} insert={useResearch} makeSection={makeSection} />
-      </div>}
-    </main>
+      </div>}>
+      {opened ? <div className="exposition-writing">
+        {manuscript && <ExpositionChapters sections={sections} line={section?.line} jump={jumpToSection} />}
+        <div className="shared-markdown" ref={parent} />
+      </div> : <p>Select a manuscript or card.</p>}
+    </ExpositionLayout>
     <footer role="status">{status}</footer>
     {printing && printRequest && <Suspense fallback={null}>
       <PrintDialog {...printRequest} printing={printing} onClose={() => setPrintRequest(undefined)}

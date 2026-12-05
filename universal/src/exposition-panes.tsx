@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { cardBody, researchCardLookup, sectionPiles, siblingSectionMoves } from './exposition';
+import { activeManuscriptSection, cardBody, researchCardLookup, sectionPiles, siblingSectionMoves } from './exposition';
 import type { Board, ResearchCard, ResearchSource, Section } from './exposition';
 import type { Note, OpenNote, Vault } from './vault';
 import { researchLink, savedCitationSources } from './manuscript-insertion';
@@ -110,6 +110,27 @@ export function ExpositionOutline({ sections, current, jump, place, move, busy }
       </div>;
     })}
     {sections.length > 1 && <div className="outline-end" aria-hidden="true" data-drop-before={dropBefore === null || undefined} {...outlineTarget()} />}
+  </nav>;
+}
+
+export function ExpositionChapters({ sections, line, jump }: { sections: Section[]; line?: number; jump(chapter: Section): void }) {
+  const chapters = useMemo(() => sections.filter(section => section.level === 1), [sections]);
+  const selected = (activeManuscriptSection(chapters, line ?? 1) ?? chapters[0])?.key;
+  const bar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const container = bar.current;
+    const active = container?.querySelector('[aria-current="location"]');
+    if (!container || !active) return;
+    const box = active.getBoundingClientRect();
+    const viewport = container.getBoundingClientRect();
+    if (box.left < viewport.left) container.scrollLeft += box.left - viewport.left;
+    else if (box.right > viewport.right) container.scrollLeft += box.right - viewport.right;
+  }, [selected, chapters.length]);
+  if (chapters.length < 2) return null;
+
+  return <nav className="exposition-chapters" aria-label="Chapters" ref={bar}>
+    {chapters.map(chapter => <button key={chapter.key} type="button"
+      aria-current={chapter.key === selected ? 'location' : undefined} onClick={() => jump(chapter)}>{chapter.title}</button>)}
   </nav>;
 }
 

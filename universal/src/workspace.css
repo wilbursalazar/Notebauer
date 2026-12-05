@@ -9,13 +9,20 @@
 .shared-workspace nav h2 { margin: 16px 0 6px; color: var(--muted); font-size: 12px; }
 .shared-workspace nav section button { display: block; width: 100%; text-align: start; border: 0; background: transparent; }
 .shared-workspace nav [aria-current="page"] { background: var(--selection); }
-.shared-workspace main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
+.shared-workspace main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
 .shared-workspace main > p, .welcome { padding: 12px 24px; }
 .shared-workspace > footer { grid-column: 1 / -1; min-height: 28px; border-top: 1px solid var(--line); color: var(--muted);
   padding: 5px 14px max(5px, env(safe-area-inset-bottom)); }
 .shared-markdown { min-width: 0; min-height: 0; }
 .shared-markdown .cm-editor { height: 100%; }
 .shared-markdown .cm-content { padding: 24px max(20px, calc((100% - 680px) / 2)); font-size: 16px; line-height: 1.55; }
+.exposition-writing { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.exposition-writing .shared-markdown { flex: 1; }
+.exposition-chapters { display: flex; gap: 4px; padding: 6px 12px; overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--line); background: var(--paper); }
+.exposition-chapters button { flex: 0 0 auto; padding: 4px 10px; border: 0; border-radius: 999px;
+  background: transparent; color: var(--muted); font-size: 12px; }
+.exposition-chapters [aria-current="location"] { background: var(--selection); color: var(--ink); font-weight: 600; }
 .exposition-panel { min-width: 0; min-height: 0; overflow: auto; padding: 10px; }
 #exposition-outline { border-inline-end: 1px solid var(--line); background: var(--sidebar); }
 #exposition-research { border-inline-start: 1px solid var(--line); background: var(--surface); }
@@ -72,13 +79,21 @@
   .shared-print-layout .preview-stage { height: 330px; }
 }
 .exposition-research pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.55; }
+.exposition-divider { --handle-width: 14px; display: none; position: absolute; z-index: 1; inset-block: 0;
+  width: var(--handle-width); touch-action: none; cursor: col-resize; }
+.exposition-divider[data-side="outline"] { inset-inline-start: calc(var(--outline-width) - var(--handle-width) / 2); }
+.exposition-divider[data-side="research"] { inset-inline-end: calc(var(--research-width) - var(--handle-width) / 2); }
+.exposition-divider:is(:hover, :active, :focus-visible)::after { content: ""; position: absolute; inset-block: 0;
+  inset-inline-start: calc(50% - 1px); width: 2px; background: var(--accent); }
+@media (pointer: coarse) { .exposition-divider { --handle-width: 24px; } }
 @media (min-width: 801px) {
+  .exposition-divider { display: block; }
   .shared-workspace[data-library="hidden"] { grid-template-columns: minmax(0, 1fr); }
   .shared-workspace[data-library="hidden"] > nav { display: none; }
-  .shared-workspace main[data-outline="true"] { grid-template-columns: clamp(120px, 15vw, 180px) minmax(0, 1fr); }
-  .shared-workspace main[data-research="true"] { grid-template-columns: minmax(0, 1fr) clamp(190px, 23vw, 288px); }
+  .shared-workspace main[data-outline="true"] { grid-template-columns: var(--outline-width) minmax(0, 1fr); }
+  .shared-workspace main[data-research="true"] { grid-template-columns: minmax(0, 1fr) var(--research-width); }
   .shared-workspace main[data-outline="true"][data-research="true"] {
-    grid-template-columns: clamp(120px, 15vw, 180px) minmax(0, 1fr) clamp(190px, 23vw, 288px);
+    grid-template-columns: var(--outline-width) minmax(0, 1fr) var(--research-width);
   }
   .shared-workspace main[data-outline="false"] #exposition-outline,
   .shared-workspace main[data-research="false"] #exposition-research { display: none; }
@@ -90,6 +105,6 @@
   .shared-workspace[data-library="hidden"] > nav, .shared-workspace[data-library="visible"] main { display: none; }
   .shared-workspace main:not([data-pane="outline"]) #exposition-outline,
   .shared-workspace main:not([data-pane="research"]) #exposition-research,
-  .shared-workspace main:not([data-pane="writing"]) .shared-markdown { display: none; }
+  .shared-workspace main:not([data-pane="writing"]) .exposition-writing { display: none; }
   .shared-workspace button { min-height: 44px; }
 }
