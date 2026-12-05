@@ -67,12 +67,12 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Live preview through `core/typeset.ts`, compiled by the Typst WASM worker. The Rust typesetter tests are ported.
   - Draft recovery: `core/recovery.ts`, stored in app data by the platform, using the same SHA-256 vault key.
   - New cards: `core/drafts.ts` (port of `drafts.rs` and `folders.rs`, with its tests) covers templates, Zettel ID proposals, create, metadata edits, linked quick cards, manuscript copies and folders.
-  - `npm --prefix electron run test:universal` covers recovery, listing, opening, saving, preview creating a Zettel, and backlinks.
+  - Move, rename, change type, folder moves, Trash, manual and manuscript order, with links and boards following and rollback: `core/relocate.ts` and `core/relink.ts` (ports of `relocate.rs`, `relink.rs`, `order.rs` and `manuscript_order.rs`, with their tests).
+  - `npm --prefix electron run test:universal` covers recovery, listing, opening, saving, preview creating a Zettel, backlinks, and renaming from the library menu.
 - **Interim gaps:**
   - The preview leaves out images until attachments are ported.
   - Black-and-white drawings are not converted to grayscale yet.
   - Recovered drafts from external cards are not handled yet.
 - **Next:**
   - Save Card As (needs a native save dialog in the platform layer).
-  - Relocate, trash and order.
   - Close check and vault watching.

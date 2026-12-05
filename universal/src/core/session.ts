@@ -1,6 +1,7 @@
 // The open vault and the library the desktop and mobile interfaces receive when it opens.
 import type { FileSystem } from './fs.ts';
 import { Drafts } from './drafts.ts';
+import { Relocator } from './relocate.ts';
 import { vaultKey, type Draft, type RecoveryStore } from './recovery.ts';
 import { SearchIndex } from './search.ts';
 import { describe, Vault, type Card } from './vault.ts';
@@ -21,6 +22,7 @@ let nextSession = 1;
 export class Session {
   readonly vault: Vault;
   readonly drafts: Drafts;
+  readonly relocator: Relocator;
   readonly id: number;
   /** Search, links and index subjects, kept current on save. */
   readonly index = new SearchIndex();
@@ -32,6 +34,7 @@ export class Session {
   constructor(fs: FileSystem, recovery: RecoveryStore | null = null) {
     this.vault = new Vault(fs);
     this.drafts = new Drafts(this.vault);
+    this.relocator = new Relocator(this.vault, { forget: id => this.forget(id), remember: (id, text) => this.remember(id, text) });
     this.id = nextSession++;
     this.recovery = recovery;
   }

@@ -81,7 +81,7 @@ if (!process.versions.electron) {
       // New Zettel card: Cmd+N, choose Zettel, title it, and autosave creates the file with an ID.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', metaKey: true, bubbles: true })); 0`);
       // With a card folder selected the app skips the type dialog; otherwise choose Zettel in it.
-      await waitFor('document.querySelector("dialog[open] #card-type") || document.body.innerText.includes("Unsaved draft")', 'a new draft or the New Card dialog');
+      await waitFor('Boolean(document.querySelector("dialog[open] #card-type")) || document.body.innerText.includes("Unsaved draft")', 'a new draft or the New Card dialog');
       if (await run('Boolean(document.querySelector("dialog[open] #card-type"))')) {
         await run(`(() => {
           const select = document.querySelector('#card-type');
@@ -104,10 +104,32 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !findNew(); i++) await wait(100);
       const created = findNew();
       const createdOK = Boolean(created) && /card_id: "[^"]+"/.test(readFileSync(path.join(zettelFolder, created), 'utf8'));
+      // Rename Memory palaces from the library menu: heading, filename and the link in Places follow.
+      await run(`(() => {
+        const row = [...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces'));
+        const box = row.getBoundingClientRect();
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.x + 10, clientY: box.y + 10 }));
+      })(); 0`);
+      await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Rename File…")', 'the card menu');
+      await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Rename File…").click(); 0');
+      await waitFor('Boolean(document.querySelector("dialog.library-name-dialog[open] input"))', 'the rename prompt');
+      await run(`(() => {
+        const input = document.querySelector('dialog.library-name-dialog[open] input');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Mind palaces');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })(); 0`);
+      await wait(100);
+      await run('document.querySelector("dialog.library-name-dialog[open] button[type=submit]").click(); 0');
+      const renamedFile = path.join(vault, 'Zettel', '21-Mind palaces.md');
+      const places = path.join(vault, 'Quick', 'Places.md');
+      for (let i = 0; i < 60 && !(require('node:fs').existsSync(renamedFile) && readFileSync(places, 'utf8').includes('[[21-Mind palaces]]')); i++) await wait(100);
+      const renamed = require('node:fs').existsSync(renamedFile) && readFileSync(renamedFile, 'utf8').includes('# Mind palaces')
+        && readFileSync(places, 'utf8').includes('[[21-Mind palaces]]') && !require('node:fs').existsSync(file);
+      const boardsProblem = await run('document.body.innerText.includes("boards could not follow")');
       await wait(300);
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
-      const ok = savedOK && recovered && !previewProblem && createdOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

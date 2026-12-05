@@ -94,6 +94,19 @@ const commands = {
   },
   create_folder: ({ parent, name }) => active().drafts.createFolder(parent ?? '', name),
   create_manuscript_folder: ({ parent, name }) => active().drafts.createManuscriptFolder(parent ?? '', name),
+  relocate: ({ request, expected, dryRun, preparedIds }) =>
+    active().relocator.relocate(request, expected ?? {}, Boolean(dryRun), preparedIds ?? null),
+  trash_card: ({ id, expected }) => active().relocator.trash(id, expected ?? null),
+  save_manual_order: ({ ids, expected }) => active().relocator.saveManualOrder(ids, expected ?? {}),
+  read_manuscript_order: ({ vaultKey, folder }) => active(vaultKey).relocator.manuscriptOrder(folder),
+  save_manuscript_order: ({ vaultKey, folder, names, expected }) =>
+    active(vaultKey).relocator.saveManuscriptOrder(folder, names, expected ?? null),
+  async read_research_texts({ vaultKey, ids }) {
+    const { vault } = active(vaultKey);
+    const texts = {};
+    for (const id of ids) { try { texts[id] = await vault.read(id); } catch { /* skipped, as before */ } }
+    return texts;
+  },
   checkpoint_draft: ({ key, draft }) => electronRecovery(bridge()).write(key, draft ?? null),
   search_cards: ({ query, manuscripts }) => active().search(query, Boolean(manuscripts)),
   card_links({ vaultKey, id, includeTitles }) {

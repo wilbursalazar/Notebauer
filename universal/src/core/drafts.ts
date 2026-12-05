@@ -67,7 +67,7 @@ function validateNumber(number: string) {
 const dateBase = (number: string) => DATE_BASE.exec(number)?.[1] ?? null;
 
 /** The span of `field` in the frontmatter, or an empty span before the closing line; null without frontmatter. */
-function fieldRange(text: string, field: RegExp): [number, number] | null {
+export function fieldRange(text: string, field: RegExp): [number, number] | null {
   const opening = OPENING.exec(text);
   if (!opening) return null;
   const header = HEADER.exec(text);
@@ -97,7 +97,7 @@ function frontmatterChange(text: string, field: RegExp, line: string | null): [[
 const toEdit = (change: [[number, number], string] | null): MetadataEdit | null =>
   change && { from: change[0][0], to: change[0][1], insert: change[1] };
 
-function setField(text: string, field: RegExp, line: string): string {
+export function setField(text: string, field: RegExp, line: string): string {
   const change = frontmatterChange(text, field, line);
   return change ? text.slice(0, change[0][0]) + change[1] + text.slice(change[0][1]) : text;
 }

@@ -11,6 +11,8 @@ export interface Stat {
   size: number;
   modifiedAt: number | null;
   createdAt: number | null;
+  /** Identifies the file across names (device and inode), to tell a case-only rename from a clash. */
+  identity?: string;
 }
 
 export interface FileSystem {
@@ -42,8 +44,12 @@ export function visible(name: string): boolean {
   return name !== '' && !name.startsWith('.') && !/[\\:\0]/.test(name);
 }
 
-/** Validates a vault-relative path: visible parts only, no traversal. */
+/** Notebauer's own metadata files, the only hidden names a path may end in. */
+export const METADATA_FILES = new Set(['.kaster-order', '.kaster-boards.json']);
+
+/** Validates a vault-relative path: visible parts only (or a final metadata file), no traversal. */
 export function checkPath(id: string, message: string): string {
-  if (!id || id.split('/').some(part => !visible(part))) throw new Error(message);
+  const parts = id.split('/');
+  if (!id || parts.some((part, index) => !visible(part) && !(index === parts.length - 1 && METADATA_FILES.has(part)))) throw new Error(message);
   return id;
 }

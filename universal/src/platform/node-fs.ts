@@ -75,7 +75,7 @@ export async function nodeFileSystem(folder: string, trash?: (absolute: string) 
     async stat(relative): Promise<Stat | null> {
       try {
         const info = await lstat(resolve(relative, true));
-        return { kind: kind(info), size: info.size, modifiedAt: info.mtimeMs, createdAt: info.birthtimeMs || null };
+        return { kind: kind(info), size: info.size, modifiedAt: info.mtimeMs, createdAt: info.birthtimeMs || null, identity: `${info.dev}:${info.ino}` };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw error;
