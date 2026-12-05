@@ -1,0 +1,38 @@
+{
+  "name": "@notebauer/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/stage-mobile-typst.mjs && tsc --noEmit && vite build",
+    "build:mobile": "node scripts/stage-mobile-typst.mjs && tsc --noEmit && vite build --mode mobile",
+    "test": "node --test exposition.test.mjs manuscript-insertion.test.mjs src/shared/*.test.cjs src/desktop/*.test.js",
+    "test:mobile-print": "node scripts/stage-mobile-typst.mjs && node --test scripts/mobile-print.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "9.1.0",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/share": "9.0.2",
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@myriaddreamin/typst-ts-web-compiler": "0.8.0-rc4",
+    "@myriaddreamin/typst.ts": "0.8.0-rc4",
+    "@notebauer/core": "*",
+    "markdown-it": "15.0.3",
+    "markdown-it-footnote": "4.0.0",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "tar": "7.5.24",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

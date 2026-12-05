@@ -1,0 +1,15 @@
+{
+  "name": "notebauer",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "npm test -w @notebauer/core && npm test -w @notebauer/ui",
+    "build": "npm run build -w @notebauer/ui",
+    "start": "npm start -w @notebauer/desktop",
+    "smoke": "npm run smoke -w @notebauer/desktop",
+    "sync:mobile": "npm run sync -w @notebauer/mobile"
+  }
+}

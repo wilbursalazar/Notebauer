@@ -1,0 +1,18 @@
+{
+  "name": "@notebauer/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "sync": "npm run build:mobile -w @notebauer/ui && cap sync"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.1.0",
+    "@capacitor/core": "9.1.0",
+    "@capacitor/filesystem": "9.0.0",
+    "@capacitor/ios": "9.1.0",
+    "@capacitor/share": "9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.1.0"
+  }
+}
