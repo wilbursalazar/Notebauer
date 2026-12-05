@@ -293,3 +293,7 @@ Fixed: **1f200b6** — ⌘N / New Card with a Research, Zettel or Quick folder s
 - **Send to Notebauer** (right-click → Services, in any app): the provider now also registers under the port name "Notebauer", so builds named otherwise (Notebauer Universal) answer; it is on by default (`NSRequiredContext`), takes links as well as text, and brings Notebauer forward with Quick Add filled in. Verified with `NSPerformService` on the installed app. Old test bundles were unregistered from LaunchServices (not deleted) so only one entry shows.
 - **New Manuscript Here** on Exposition's right-click: manuscript rows, the list's empty space, and the sidebar's Exposition row.
 - **Focus writing pin**: pins Research and the Outline beside the writing (remembered).
+
+## Finder-style folders (Dec 4, Wilbur's call; departs from Swift)
+
+The separate folder tree is gone from the sidebar. The open folder's path (back button, All Cards, crumbs) and its subfolders now sit at the top of the card list, in the same scroll; All Cards is the top and also lists Exposition. A folder row opens like a folder in Finder; ⌘↑ (Ctrl+↑) goes up. Cards still list recursively, as in Swift. Folder rows and crumbs take card and folder drops, folders drag onto other folders, and right-click gives the same folder menu the tree had (New Folder Inside, Rename, Colour Label, Print, Open as Board, Convert). ⇧⌘N still makes a folder in the folder shown. Swift keeps its tree (CardSidebar); this is a deliberate difference. Needs hands-on.

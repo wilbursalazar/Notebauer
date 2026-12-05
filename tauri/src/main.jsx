@@ -1907,6 +1907,15 @@ function Notebauer() {
     Boolean(manuscriptParent && libraryVisible && cardListVisible && !focusWriting && !readerExpanded && !busy),
     interfaceSettings.zoom, openParentManuscriptFolder);
 
+  // ⌘↑ (Ctrl+↑ elsewhere) in a library folder goes to the enclosing folder, then to All Cards, as in Finder.
+  function browseParentLibraryFolder(event) {
+    if (!shownFolder || busy || event.target.closest?.('dialog, [role="menu"], input, textarea, [contenteditable="true"]')) return;
+    const mac = /Mac/i.test(navigator.platform);
+    const modifier = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    if (event.key !== 'ArrowUp' || !modifier || event.shiftKey || event.altKey || event.repeat) return;
+    event.preventDefault();
+    chooseFolder(parentOf(shownFolder) || null);
+  }
   function browseParentManuscriptFolder(event) {
     if (event.target.closest?.('dialog, [role="menu"], input, textarea, [contenteditable="true"]')) return;
     if (manuscriptParentShortcut(event, shownManuscriptFolder, expositionFolder, /Mac/i.test(navigator.platform)) &&
@@ -3144,16 +3153,16 @@ function Notebauer() {
           {!media && <button type="button" className="chrome-icon-button chrome-search-end" title="End search" aria-label="End search"
             onClick={() => { setQuery(''); setSearching(false); }}><ChromeIcon name="close" size={13} /></button>}
         </div>}
-        {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} colours={folderLabels}
-          storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
-          onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.length} expositionCards={expositionCardsFolder}
-          expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
-          choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy}
           rename={renameAttachment} reveal={libraryActions.reveal} /> :
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
-            onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : undefined}>
+            onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : browseParentLibraryFolder}>
+            {vault && <FolderBrowser key={vault.session} layout="list" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
+              storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
+              onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.length} expositionCards={expositionCardsFolder}
+              expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
+              choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
             {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
               details={manuscriptFolderMeta} choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
               convertCards={libraryActions.convertCards} convertFolder={libraryActions.convertFolder}

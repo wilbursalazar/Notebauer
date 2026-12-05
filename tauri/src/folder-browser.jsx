@@ -2,7 +2,7 @@ import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { SMART_LISTS, ancestors, folderGroups, isExposition, stackCards, stacksByFolder, visibleFolders } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
-import { DRAG_TYPE, folderDrop, readCardDrag, writeStackDrag } from './library-file-ops.js';
+import { DRAG_TYPE, folderDrop, parentOf, readCardDrag, writeStackDrag } from './library-file-ops.js';
 import './card-library.css';
 import { startPaneDrag } from './pane-drag.js';
 
@@ -28,7 +28,7 @@ function writeStored(key, value) {
 
 export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '',
   smart = null, chooseSmart = null, counts = {}, actions = null, boards = null, lists = true, onExposition, manuscriptCount,
-  expositionCards = null, expositionRoot, expositionSelected = false, colours = {} }) {
+  expositionCards = null, expositionRoot, expositionSelected = false, colours = {}, layout = 'tree', searching = false }) {
   // lists={false}: the icon rail shows All Cards, Recent, Favorites and Unprinted (Swift), so the tree starts at Folders.
   const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
   const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
@@ -263,6 +263,80 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     const next = clampHeight(height + delta);
     setHeight(next);
     writeStored(HEIGHT_KEY, next);
+  }
+
+  // Finder-style (layout="list"): the open folder's path and its subfolders sit atop the card list, in the
+  // same scroll. All Cards is the top; a folder row opens like a folder in Finder, and the back button or ⌘↑ goes up.
+  if (layout === 'list') {
+    const location = searching || (smart && smart !== 'all') || isExposition(selected ?? '') ? null : selected ?? '';
+    const crumbs = location ? location.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/')) : [];
+    const children = location == null ? [] : [
+      ...(location === '' && onExposition ? [{ path: ':exposition', name: 'Exposition', smart: 'exposition', count: manuscriptCount }] : []),
+      ...(groups.get(location) ?? []).map(row => row.path === expositionCards ? { ...row, name: `${row.name} Cards`, collection: true } : row),
+    ];
+    const meta = row => {
+      if (row.smart) return `${row.count ?? 0} manuscript${row.count === 1 ? '' : 's'}`;
+      const count = actions?.countIn?.(row.path) ?? 0, inner = groups.get(row.path)?.length ?? 0;
+      return [`${count} card${count === 1 ? '' : 's'}`, inner ? `${inner} folder${inner === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
+    };
+    const mac = /Mac/i.test(navigator.platform);
+    return <>
+      {location != null && !hidden && <div className="library-folder-list" onContextMenu={event => {
+        if (!actions || event.target.closest?.('.library-folder-row')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        folderMenu(location ? { path: location, name: location.split('/').at(-1) } : null, event.clientX, event.clientY);
+      }}>
+        {location && <nav className="manuscript-crumbs library-crumbs" aria-label="Folder path">
+          <button type="button" aria-label="Enclosing folder" title={mac ? 'Enclosing folder (⌘↑)' : 'Enclosing folder (Ctrl+↑)'}
+            aria-keyshortcuts={mac ? 'Meta+ArrowUp' : 'Control+ArrowUp'} disabled={busy}
+            onClick={() => choose(parentOf(location) || null)} {...dropProps(parentOf(location))}><Icon name="back" /></button>
+          <button type="button" disabled={busy} onClick={() => choose(null)} {...dropProps('')}>All Cards</button>
+          {crumbs.map(path => <React.Fragment key={path}>
+            <Icon name="disclosure" className="library-crumb-separator" />
+            <button type="button" disabled={busy} aria-current={path === location ? 'location' : undefined}
+              onClick={() => choose(path)} {...dropProps(path)}>{path.split('/').at(-1)}</button>
+          </React.Fragment>)}
+        </nav>}
+        {children.length > 0 && <ul className="library-folder-rows" aria-label={location ? `Folders in ${location.split('/').at(-1)}` : 'Folders'}>
+          {children.map(row => {
+            const colour = !row.smart && Object.hasOwn(colours, row.path) ? colours[row.path] : null;
+            const movable = !row.smart && !row.collection && Boolean(actions?.moveFolder);
+            return <li key={row.path} data-path={row.path}>
+              <button type="button" className="library-folder-row" title={row.smart ? 'Exposition manuscripts' : row.path} disabled={busy}
+                data-color={colour || undefined}
+                onClick={() => row.smart ? onExposition() : choose(row.path)}
+                onContextMenu={event => {
+                  if (!actions) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  folderMenu(row, event.clientX, event.clientY);
+                }}
+                {...(row.smart && expositionCards ? dropProps(expositionCards, false, true) : row.smart ? {} : dropProps(row.path))}
+                draggable={!busy && movable} onDragStart={movable ? event => {
+                  draggedFolder.current = row.path;
+                  event.dataTransfer.effectAllowed = 'copyMove';
+                  event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ folder: row.path }));
+                } : undefined} onDragEnd={() => { draggedFolder.current = null; }}>
+                <Icon name={row.smart ? 'manuscript' : colour ? 'folderFill' : 'folder'} className="library-folder-icon"
+                  title={colour ? `Colour label: ${colour}` : undefined} />
+                <span className="library-folder-row-name">{row.name}</span>
+                <span className="library-folder-row-meta">{meta(row)}</span>
+                <Icon name="disclosure" className="library-folder-row-chevron" />
+              </button>
+            </li>;
+          })}
+        </ul>}
+      </div>}
+      {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} close={() => setMenu(null)} />}
+      <NameDialog request={nameRequest} done={name => {
+        const request = nameRequest;
+        setNameRequest(null);
+        if (!name || !request) return;
+        if (request.kind === 'rename') { actions.renameFolder(request.path, name); return; }
+        actions.createFolder(request.parent, name);
+      }} />
+    </>;
   }
 
   return <>
