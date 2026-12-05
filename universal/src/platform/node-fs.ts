@@ -1,0 +1,97 @@
+// FileSystem over Node, used by Electron's main process and by tests. Every path is confined to
+// the vault root: no traversal, no hidden parts, and symlinks that leave the root are refused.
+import { constants } from 'node:fs';
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
+import path from 'node:path';
+import { checkPath, ConflictError, type Entry, type FileSystem, type Stat } from '../core/fs.ts';
+
+let counter = 0;
+
+export async function nodeFileSystem(folder: string, trash?: (absolute: string) => Promise<void>): Promise<FileSystem> {
+  const root = await realpath(folder);
+  if (!(await stat(root)).isDirectory()) throw new Error('Choose a folder.');
+  const resolve = (relative: string, allowRoot = false) => {
+    if (allowRoot && relative === '') return root;
+    checkPath(relative, 'Invalid vault path.');
+    return path.join(root, ...relative.split('/'));
+  };
+  const inside = async (absolute: string) => {
+    const real = await realpath(absolute).catch(() => null);
+    if (real && real !== root && !real.startsWith(root + path.sep)) throw new Error('Invalid vault path.');
+  };
+  const kind = (entry: { isFile(): boolean; isDirectory(): boolean }): Entry['kind'] =>
+    entry.isFile() ? 'file' : entry.isDirectory() ? 'directory' : 'other';
+
+  async function atomicWrite(target: string, data: string | Uint8Array, expected?: string, createOnly = false) {
+    await inside(path.dirname(target));
+    if (createOnly) {
+      const handle = await open(target, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY);
+      try { await handle.writeFile(data); await handle.sync(); } finally { await handle.close(); }
+      return;
+    }
+    const temporary = path.join(path.dirname(target), `.notebauer-${process.pid}-${counter++}.tmp`);
+    const handle = await open(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY);
+    try {
+      try {
+        const existing = await stat(target);
+        await chmod(temporary, existing.mode & 0o7777);
+      } catch { /* new file */ }
+      await handle.writeFile(data);
+      await handle.sync();
+      await handle.close();
+      if (expected !== undefined && (await readFile(target, 'utf8')) !== expected) {
+        throw new ConflictError('This card changed on disk. Copy your edits before reopening it.');
+      }
+      await rename(temporary, target);
+    } catch (error) {
+      await handle.close().catch(() => {});
+      await unlink(temporary).catch(() => {});
+      throw error;
+    }
+  }
+
+  return {
+    name: path.basename(root),
+    location: root,
+    async list(relative) {
+      const absolute = resolve(relative, true);
+      await inside(absolute);
+      return (await readdir(absolute, { withFileTypes: true })).map(entry => ({ name: entry.name, kind: kind(entry) }));
+    },
+    async stat(relative): Promise<Stat | null> {
+      try {
+        const info = await lstat(resolve(relative, true));
+        return { kind: kind(info), size: info.size, modifiedAt: info.mtimeMs, createdAt: info.birthtimeMs || null };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      }
+    },
+    async readText(relative) {
+      const absolute = resolve(relative);
+      if (!(await lstat(absolute)).isFile()) throw new Error('Invalid vault path.');
+      await inside(absolute);
+      return readFile(absolute, 'utf8');
+    },
+    async readBytes(relative) {
+      const absolute = resolve(relative);
+      await inside(absolute);
+      return new Uint8Array(await readFile(absolute));
+    },
+    writeText: (relative, text, options) => atomicWrite(resolve(relative), text, options?.expected, options?.createOnly),
+    writeBytes: (relative, data, options) => atomicWrite(resolve(relative), data, undefined, options?.createOnly),
+    async mkdir(relative) { await mkdir(resolve(relative), { recursive: true }); },
+    async rename(from, to) {
+      const source = resolve(from), target = resolve(to);
+      await inside(source); await inside(path.dirname(target));
+      await rename(source, target);
+    },
+    async remove(relative) { await rm(resolve(relative), { recursive: true }); },
+    async trash(relative) {
+      const absolute = resolve(relative);
+      await inside(absolute);
+      if (!trash) throw new Error('Trash is not available.');
+      await trash(absolute);
+    },
+  };
+}

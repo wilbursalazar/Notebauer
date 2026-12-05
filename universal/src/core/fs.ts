@@ -1,0 +1,47 @@
+// The file access every platform provides to core. Paths are vault-relative, separated by "/".
+// Electron implements it over Node in the main process; Capacitor over a native folder plugin.
+
+export interface Entry {
+  name: string;
+  kind: 'file' | 'directory' | 'other';
+}
+
+export interface Stat {
+  kind: 'file' | 'directory' | 'other';
+  size: number;
+  modifiedAt: number | null;
+  createdAt: number | null;
+}
+
+export interface FileSystem {
+  /** Display name of the vault folder. */
+  readonly name: string;
+  /** Absolute location, shown to the user and used as the recovery key. */
+  readonly location: string;
+  list(path: string): Promise<Entry[]>;
+  /** null when the path does not exist. Does not follow a final symlink. */
+  stat(path: string): Promise<Stat | null>;
+  readText(path: string): Promise<string>;
+  readBytes(path: string): Promise<Uint8Array>;
+  /** Replaces the file through a temporary file and rename, keeping its permissions. With
+   * `expected`, fails without writing when the file's current text differs. */
+  writeText(path: string, text: string, options?: { expected?: string; createOnly?: boolean }): Promise<void>;
+  writeBytes(path: string, data: Uint8Array, options?: { createOnly?: boolean }): Promise<void>;
+  mkdir(path: string): Promise<void>;
+  rename(from: string, to: string): Promise<void>;
+  remove(path: string): Promise<void>;
+  /** Moves to the system Trash where there is one. */
+  trash(path: string): Promise<void>;
+}
+
+export class ConflictError extends Error {}
+
+export function visible(name: string): boolean {
+  return name !== '' && !name.startsWith('.') && !/[\\:\0]/.test(name);
+}
+
+/** Validates a vault-relative path: visible parts only, no traversal. */
+export function checkPath(id: string, message: string): string {
+  if (!id || id.split('/').some(part => !visible(part))) throw new Error(message);
+  return id;
+}
