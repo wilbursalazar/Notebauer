@@ -162,6 +162,12 @@ function Notebauer() {
   const lastRightMode = useRef('stack');
   const [focusWriting, setFocusWriting] = useState(false);
   const [researchPeek, setResearchPeek] = useState(false);
+  // Focus writing can keep the research and outline docked beside the text (pinned) instead of peeking on hover.
+  const [focusPinned, setFocusPinned] = useState(() => localStorage.getItem('focus-research-pinned') === 'true');
+  const toggleFocusPinned = () => setFocusPinned(previous => {
+    localStorage.setItem('focus-research-pinned', String(!previous));
+    return !previous;
+  });
   const peekTimer = useRef(null);
   useLayoutEffect(() => {
     applyAppearance(document.documentElement, preferences.appearance, interfaceSettings.accent, themePacks);
@@ -3157,20 +3163,24 @@ function Notebauer() {
         </div>
       </aside>
       <div className="chrome-editor-column">
-      {focusWriting && <><div className="exposition-hover-edge" aria-hidden="true"
-        onPointerEnter={() => peekResearch(true)} onPointerLeave={() => peekResearch(false)} />
+      {focusWriting && <>{!(focusPinned && researchVisible) && <div className="exposition-hover-edge" aria-hidden="true"
+        onPointerEnter={() => peekResearch(true)} onPointerLeave={() => peekResearch(false)} />}
       <div className="exposition-focus-controls">
         <button type="button" className="chrome-icon-button" aria-label="Full Screen" title="Toggle Full Screen"
           onClick={toggleFullscreen}><ChromeIcon name="fullscreen" /></button>
         <button type="button" className="chrome-icon-button" aria-label="Exit Focus Writing" title="Exit Focus Writing (Esc)"
           onClick={() => updateWritingFocus(false)}><ChromeIcon name="focus" /></button>
-        <button type="button" className="chrome-icon-button exposition-peek-button" aria-label="Show Research" aria-controls="exposition-research"
+        {manuscriptOpen && <button type="button" className="chrome-icon-button exposition-pin-button" aria-pressed={focusPinned}
+          aria-label={focusPinned ? 'Unpin Research and Outline' : 'Pin Research and Outline'}
+          title={focusPinned ? 'Unpin: research and outline show on hover' : 'Pin research and outline beside the writing'}
+          onClick={toggleFocusPinned}><ChromeIcon name="pin" /></button>}
+        {!(focusPinned && researchVisible) && <button type="button" className="chrome-icon-button exposition-peek-button" aria-label="Show Research" aria-controls="exposition-research"
           aria-expanded={researchPeek} title="Show research while you write" onPointerEnter={() => peekResearch(true)}
-          onPointerLeave={() => peekResearch(false)} onClick={() => peekResearch(true)}><ChromeIcon name="inspector" /></button>
+          onPointerLeave={() => peekResearch(false)} onClick={() => peekResearch(true)}><ChromeIcon name="inspector" /></button>}
       </div></>}
       {!expositionChrome && !readerExpanded && !focusWriting && cardRibbon}
       <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
-        overlay={focusWriting} peek={researchPeek}
+        overlay={focusWriting && !focusPinned} peek={researchPeek}
         reader={Boolean(reading)} expanded={readerExpanded} zoom={interfaceSettings.zoom}
         writingOnly={!reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length && !sidePreview))}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
@@ -3186,7 +3196,7 @@ function Notebauer() {
           <h1>{vault ? 'Select a card' : 'Open a vault'}</h1>
           {!vault && <button className="primary" onClick={chooseVault} disabled={busy}>Choose Folder</button>}
         </div>
-        <ManuscriptEditorRow hidden={!card} outline={manuscriptOpen && !focusWriting && showOutline ? {
+        <ManuscriptEditorRow hidden={!card} outline={manuscriptOpen && (!focusWriting || focusPinned) && showOutline ? {
           sections: outline, current: currentSection, select: selectSection, moveSection: !busy ? moveManuscriptSection : null,
           place: canEditStacks && !busy ? (key, payload) => placeResearchCards(key, payload, undefined, false, () => {
             revealStack(key);
@@ -3244,7 +3254,7 @@ function Notebauer() {
           moveCard={canEditStacks && !busy ? moveResearchCard : null}
           moveTargets={stacks ? outline.filter(section => Object.hasOwn(stacks.piles, section.key)) : []}
           moveSection={!busy ? moveManuscriptSection : null}
-          onPointerEnter={focusWriting ? () => peekResearch(true) : undefined} onPointerLeave={focusWriting ? () => peekResearch(false) : undefined}
+          onPointerEnter={focusWriting && !focusPinned ? () => peekResearch(true) : undefined} onPointerLeave={focusWriting && !focusPinned ? () => peekResearch(false) : undefined}
           cardsFor={cardsInStack}
           folded={foldedStacks} setFolded={setFoldedStacks} reveal={stackReveal}
           foldersFor={key => researchBoard?.piles.find(pile => pile.id === stacks.piles[key])?.folders ?? []}

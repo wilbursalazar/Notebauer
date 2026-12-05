@@ -46,6 +46,7 @@ const paths = {
   more: 'M5 10h.01M10 10h.01M15 10h.01',
   moreCircle: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM7 10h.01m3 0h.01m3 0h.01',
   stack: 'M10 3.5 17 7l-7 3.5L3 7ZM3 10.5l7 3.5 7-3.5M3 14l7 3.5 7-3.5',
+  pin: 'M7.5 3.5h5m-4 0v4L6 10.5v1h8v-1l-2.5-3v-4M10 11.5V17',
   minus: 'M4.5 10h11', grip: 'M8 5h.01M12 5h.01M8 10h.01M12 10h.01M8 15h.01M12 15h.01',
   openBeside: frame + 'M10 4v12M13.5 8v4M11.5 10h4',
   hideLibrary: left + 'M13.5 8l-2 2 2 2',

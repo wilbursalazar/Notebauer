@@ -78,3 +78,7 @@ label:has(> input:is([type="radio"], [type="checkbox"])) { align-items: center; 
 .print-preview .preview-controls select { min-width: 0; flex: 0 1 auto; }
 #preview-status:empty { display: none; }
 .preview-page-count + .preview-zoom { margin-left: 6px; }
+
+/* ---- Focus writing: the pin keeps research and outline docked; leave room for the floating controls ---- */
+.exposition-focus-controls .exposition-pin-button[aria-pressed="true"] { color: var(--accent); }
+.focus-writing .workspace-split:not([data-overlay]) #exposition-research { padding-top: 35px; }
