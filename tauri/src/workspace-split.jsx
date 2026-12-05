@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { shouldCollapse, startPaneDrag } from './pane-drag.js';
 
 export const arrangements = [
   ['editor-left', 'Writing left · Preview right'],
@@ -6,9 +7,8 @@ export const arrangements = [
   ['editor-above', 'Writing above · Preview below'],
 ];
 
-export default function WorkspaceSplit({ arrangement, reader, expanded, writingOnly, research, overlay, peek, children, zoom = 1 }) {
+export default function WorkspaceSplit({ arrangement, reader, expanded, writingOnly, research, overlay, peek, children, zoom = 1, onCollapse = null }) {
   const container = useRef(null);
-  const drag = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [horizontal, setHorizontal] = useState(0.55);
   const [vertical, setVertical] = useState(0.55);
@@ -41,16 +41,15 @@ export default function WorkspaceSplit({ arrangement, reader, expanded, writingO
     return () => observer.disconnect();
   }, []);
 
-  function adjust(value) {
+  function adjust(value, save = true) {
     if (available <= 0) return;
     const next = clamp(value * available);
     if (research) {
       setResearchWidth(available - next);
-      localStorage.setItem('exposition-research-width', String(available - next));
+      if (save) localStorage.setItem('exposition-research-width', String(available - next));
     } else setFraction(next / available);
   }
 
-  const coordinate = event => stacked ? event.clientY : event.clientX;
   return <div ref={container} className="workspace-split" data-arrangement={arrangement}
     data-reader={reader || undefined} data-expanded={expanded || undefined} data-writing-only={writingOnly || undefined}
     data-overlay={overlay || undefined} data-peek={peek || undefined}
@@ -69,16 +68,25 @@ export default function WorkspaceSplit({ arrangement, reader, expanded, writingO
       } : undefined}
       onPointerDown={event => {
         if (event.button !== 0 || !available) return;
-        event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { id: event.pointerId, start: coordinate(event), fraction: actual };
+        event.preventDefault();
+        const from = actual, pane = container.current?.lastElementChild;
+        let closing = false;
+        startPaneDrag(event, {
+          axis: stacked ? 'y' : 'x',
+          onMove: travel => {
+            const value = from + travel * (reversed ? -1 : 1) / available;
+            adjust(value, false);
+            // The pane's would-be size, before clamping: far below its minimum means close it.
+            closing = Boolean(onCollapse) && shouldCollapse(available - value * available, previewMinimum * minimumScale);
+            pane?.toggleAttribute('data-collapsing', closing);
+          },
+          onEnd: (travel, canceled) => {
+            pane?.removeAttribute('data-collapsing');
+            if (closing && !canceled) { adjust(from); onCollapse(); }
+            else adjust(from + travel * (reversed ? -1 : 1) / available);
+          },
+        });
       }}
-      onPointerMove={event => {
-        const start = drag.current;
-        if (start?.id !== event.pointerId || !available) return;
-        const delta = (coordinate(event) - start.start) * (reversed ? -1 : 1);
-        adjust(start.fraction + delta / available);
-      }}
-      onLostPointerCapture={() => { drag.current = null; }}
       onKeyDown={event => {
         const negative = stacked ? 'ArrowUp' : reversed ? 'ArrowRight' : 'ArrowLeft';
         const positive = stacked ? 'ArrowDown' : reversed ? 'ArrowLeft' : 'ArrowRight';

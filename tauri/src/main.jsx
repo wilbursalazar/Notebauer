@@ -3102,7 +3102,7 @@ function Notebauer() {
           }}
           onSettings={() => setSettingsOpen(true)} />
         <div className="chrome-list-column" hidden={!cardListVisible}>
-        <LibraryWidthHandle />
+        <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader
           icon={media ? 'media' : search.cardSearch ? 'search' : manuscriptList ? 'exposition' : shownFolder ? 'folder' : smartInfo?.icon === 'clock' || smartInfo?.icon === 'star' || smartInfo?.icon === 'printer' ? smartInfo.icon : 'cards'}
           title={media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'All Cards' : 'Card Library')}
@@ -3182,6 +3182,8 @@ function Notebauer() {
       {!expositionChrome && !readerExpanded && !focusWriting && cardRibbon}
       <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
         overlay={focusWriting && !focusPinned} peek={researchPeek}
+        onCollapse={reading ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))
+          : !manuscriptOpen && sideGroups.length && sidePreview ? () => setSidePreview(false) : null}
         reader={Boolean(reading)} expanded={readerExpanded} zoom={interfaceSettings.zoom}
         writingOnly={!reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length && !sidePreview))}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}

@@ -4,6 +4,7 @@ import { SORTS, cardKind, clampWidth, isExposition, manuscriptName, nextIndex, p
 import { Icon } from './library-icons.jsx';
 import { displayCardTitle } from './app-layout.js';
 import { cardLink } from './card-links.js';
+import { shouldCollapse, startPaneDrag } from './pane-drag.js';
 import { cardDrop, manuscriptDrop, MANUSCRIPT_DRAG_TYPE, parentOf, readCardDrag, reorderedIds, trashPrompt, writeCardDrag, writeManuscriptDrag } from './library-file-ops.js';
 import './card-library.css';
 
@@ -613,7 +614,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
 });
 
 /** Drag the sidebar's right edge (or use the arrow keys on it) to change its width, 180–460 pt as in Swift. */
-export function LibraryWidthHandle() {
+export function LibraryWidthHandle({ onCollapse = null }) {
   const handle = useRef(null);
   const [width, setWidth] = useState(() => {
     try { return clampWidth(Number(localStorage.getItem('library-width')) || 238); } catch { return 238; }
@@ -623,20 +624,26 @@ export function LibraryWidthHandle() {
   }, [width]);
   const save = value => { try { localStorage.setItem('library-width', String(value)); } catch { /* storage unavailable */ } };
   function onPointerDown(event) {
+    if (event.button !== 0) return;
     event.preventDefault();
-    const start = event.clientX, from = width, target = event.currentTarget;
-    target.setPointerCapture?.(event.pointerId);
-    let latest = from;
-    const move = next => { latest = clampWidth(from + next.clientX - start); setWidth(latest); };
-    const end = () => {
-      target.removeEventListener('pointermove', move);
-      target.removeEventListener('pointerup', end);
-      target.removeEventListener('pointercancel', end);
-      save(latest);
-    };
-    target.addEventListener('pointermove', move);
-    target.addEventListener('pointerup', end);
-    target.addEventListener('pointercancel', end);
+    const from = width;
+    const library = handle.current?.closest('#card-library');
+    let closing = false;
+    startPaneDrag(event, {
+      onMove: delta => {
+        setWidth(clampWidth(from + delta));
+        closing = Boolean(onCollapse) && shouldCollapse(from + delta, 180);
+        library?.toggleAttribute('data-collapsing', closing);
+      },
+      onEnd: (delta, canceled) => {
+        library?.removeAttribute('data-collapsing');
+        if (closing && !canceled) {
+          // Close the sidebar and keep the width it had, for when it comes back.
+          setWidth(from);
+          onCollapse();
+        } else save(clampWidth(from + delta));
+      },
+    });
   }
   function onKeyDown(event) {
     const step = event.shiftKey ? 40 : 10;
@@ -649,7 +656,8 @@ export function LibraryWidthHandle() {
   }
   return <div ref={handle} className="library-width-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar"
     aria-valuemin={180} aria-valuemax={460} aria-valuenow={Math.round(width)} tabIndex={0}
-    onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => { setWidth(238); save(238); }} />;
+    onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => { setWidth(238); save(238); }}
+    title={onCollapse ? 'Drag to resize · drag far left to hide the sidebar' : undefined} />;
 }
 
 /** The list header's sort menu: Swift's arrow.up.arrow.down menu with an inline picker. */

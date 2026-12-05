@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { invoke } from '@tauri-apps/api/core';
 import { ChromeIcon, ChromeMenu, SECTION_TYPE, SectionStack } from './app-layout.jsx';
 import { PopupMenu } from './card-library.jsx';
+import { shouldCollapse, startPaneDrag } from './pane-drag.js';
 import { readResearchDrag, researchDragEffect } from './library-file-ops.js';
 import { researchCardText } from './manuscript-insertion.js';
 import { syncLinkedFolders, unlinkFolder } from './board-folders.js';
@@ -61,11 +62,15 @@ export function ManuscriptEditorRow({ hidden, outline, children }) {
   const [width, setWidth] = useState(() => constrainOutlineWidth(Number(localStorage.getItem('exposition-outline-width')) || outlineDefaultWidth));
   const [pinned, setPinned] = useState(() => localStorage.getItem('exposition-outline-hover') !== 'true');
   const [peek, setPeek] = useState(false);
-  const drag = useRef(null);
-  function resize(next) {
+  function resize(next, save = true) {
     const width = constrainOutlineWidth(next);
     setWidth(width);
-    localStorage.setItem('exposition-outline-width', String(width));
+    if (save) localStorage.setItem('exposition-outline-width', String(width));
+  }
+  function tuckAway() {
+    localStorage.setItem('exposition-outline-hover', 'true');
+    setPinned(false);
+    setPeek(false);
   }
   return <div className="exposition-editor-row" hidden={hidden} data-outline={outline ? (pinned ? 'pinned' : 'hover') : undefined}
     data-outline-peek={outline && peek || undefined} style={{ '--outline-width': width + 'px' }}
@@ -89,13 +94,25 @@ export function ManuscriptEditorRow({ hidden, outline, children }) {
           if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
           event.preventDefault();
           resize(width + (event.key === 'ArrowRight' ? 10 : -10));
-        }} onPointerDown={event => {
+        }} title="Drag to resize · drag far left to tuck the outline away"
+        onPointerDown={event => {
           if (event.button !== 0) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          drag.current = { x: event.clientX, width };
-        }} onPointerMove={event => {
-          if (drag.current) resize(drag.current.width + event.clientX - drag.current.x);
-        }} onLostPointerCapture={() => { drag.current = null; }} />}
+          event.preventDefault();
+          const from = width, pane = event.currentTarget.previousElementSibling;
+          let closing = false;
+          startPaneDrag(event, {
+            onMove: delta => {
+              resize(from + delta, false);
+              closing = shouldCollapse(from + delta, 150, 60);
+              pane?.toggleAttribute('data-collapsing', closing);
+            },
+            onEnd: (delta, canceled) => {
+              pane?.removeAttribute('data-collapsing');
+              if (closing && !canceled) { resize(from); tuckAway(); }
+              else resize(from + delta);
+            },
+          });
+        }} />}
     </>}
     {children}
   </div>;

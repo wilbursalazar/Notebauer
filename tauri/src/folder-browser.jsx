@@ -4,6 +4,7 @@ import { Icon } from './library-icons.jsx';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 import { DRAG_TYPE, folderDrop, readCardDrag, writeStackDrag } from './library-file-ops.js';
 import './card-library.css';
+import { startPaneDrag } from './pane-drag.js';
 
 // The Library's folder tree, after Swift's NativeLibraryList: a "Folders" heading, rows that fold,
 // and keyboard movement like an AppKit outline (arrows select, Right/Left open and close).
@@ -244,21 +245,14 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   }
 
   function startResize(event) {
+    if (event.button !== 0) return;
     event.preventDefault();
-    const start = event.clientY, from = height;
-    const handle = event.currentTarget;
-    handle.setPointerCapture?.(event.pointerId);
-    let latest = from;
-    const move = moveEvent => { latest = clampHeight(from + moveEvent.clientY - start); setHeight(latest); };
-    const end = () => {
-      handle.removeEventListener('pointermove', move);
-      handle.removeEventListener('pointerup', end);
-      handle.removeEventListener('pointercancel', end);
-      writeStored(HEIGHT_KEY, latest);
-    };
-    handle.addEventListener('pointermove', move);
-    handle.addEventListener('pointerup', end);
-    handle.addEventListener('pointercancel', end);
+    const from = height;
+    startPaneDrag(event, {
+      axis: 'y',
+      onMove: delta => setHeight(clampHeight(from + delta)),
+      onEnd: delta => writeStored(HEIGHT_KEY, clampHeight(from + delta)),
+    });
   }
 
   function resizeWithKeys(event) {
