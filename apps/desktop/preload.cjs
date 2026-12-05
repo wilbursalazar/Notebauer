@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     saveAs: (token, folder, suggestion, from) => request('universal:save-as', token, folder, suggestion, from),
     openMarkdown: token => request('universal:open-markdown', token),
     importPdfs: token => request('universal:import-pdfs', token),
+    zotero: (path, params) => request('universal:zotero', path, params),
     reopenExternal: file => request('universal:reopen-external', file),
     readRecovery: key => request('universal:recovery-read', key),
     writeRecovery: (key, text) => request('universal:recovery-write', key, text),

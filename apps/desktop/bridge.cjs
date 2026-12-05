@@ -4,7 +4,37 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat } = require('node:fs/promises');
 const path = require('node:path');
-const { nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage } = require('./.build/node-fs.cjs');
+const { nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH } = require('./.build/node-fs.cjs');
+const http = require('node:http');
+
+// Zotero's local API (zotero.rs): GET only, to this computer, no proxy or redirects, 2 s to
+// connect, 10 s in all, 8 MB at most. NOTEBAUER_ZOTERO_PORT (tests only) points at a stand-in.
+function zoteroGet(apiPath, params) {
+  if (typeof apiPath !== 'string' || !ZOTERO_PATH.test(apiPath) || !Array.isArray(params)
+    || params.some(pair => !Array.isArray(pair) || pair.length !== 2 || pair.some(value => typeof value !== 'string'))) {
+    return Promise.reject(new Error('Invalid Zotero request.'));
+  }
+  const query = new URLSearchParams(params).toString();
+  const port = Number(process.env.NOTEBAUER_ZOTERO_PORT) || 23119;
+  return new Promise((resolve, reject) => {
+    const request = http.get({ host: '127.0.0.1', port, path: `/api/${apiPath}${query ? `?${query}` : ''}`,
+      headers: { 'Zotero-API-Version': '3', Accept: 'application/json' }, timeout: 2000 }, response => {
+      const chunks = [];
+      let size = 0;
+      response.on('data', chunk => {
+        size += chunk.length;
+        if (size > 8 * 1024 * 1024 + 1) { request.destroy(); resolve({ status: response.statusCode, text: 'x'.repeat(8 * 1024 * 1024 + 1) }); return; }
+        chunks.push(chunk);
+      });
+      response.on('end', () => resolve({ status: response.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      response.on('error', reject);
+    });
+    const overall = setTimeout(() => request.destroy(new Error('Zotero timed out.')), 10000);
+    request.on('close', () => clearTimeout(overall));
+    request.on('timeout', () => request.destroy(new Error('Zotero timed out.')));
+    request.on('error', reject);
+  });
+}
 
 const vaults = new Map(); // token -> FileSystem
 // Paths of the last Finder drop per window, recorded by the preload (the page cannot add to it).
@@ -289,6 +319,7 @@ function register(isTrusted) {
     if (result.canceled) return [];
     return copyPdfsIntoVault(fs.location, result.filePaths);
   });
+  handle('universal:zotero', async (_event, apiPath, params) => zoteroGet(apiPath, params));
   handle('universal:reveal', async (_event, token, relative) => {
     const fs = vaults.get(token);
     if (!fs) throw new Error('The vault is no longer open.');

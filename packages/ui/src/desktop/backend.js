@@ -14,6 +14,7 @@ import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
 import { renameAttachment } from '@notebauer/core/attachments.ts';
+import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource } from '@notebauer/core/zotero.ts';
 import { checkPdf, listMedia, makeReaderCard, readerCardLinks, readNotes, updateReader } from '@notebauer/core/reader.ts';
 import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
@@ -315,6 +316,7 @@ const commands = {
   },
   ...windowCommands(),
   ...readerCommands(),
+  ...zoteroCommands(),
   open_external_card_link: ({ value }) => bridge().openExternal(externalUrl(value)),
   reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
 };
@@ -492,6 +494,28 @@ function readerCommands() {
         if (action.open) await bridge().focusWindow('main');
       } else if (action.type === 'close') await bridge().destroyWindow(context.label);
       return null;
+    },
+  };
+}
+
+// Zotero (zotero.rs) on the shared core; the platform only carries the local GET request.
+function zoteroTransport() {
+  const zotero = bridge().zotero;
+  if (typeof zotero !== 'function') throw new Error('Zotero is available on desktop.');
+  return (path, params) => zotero(path, params);
+}
+function zoteroCommands() {
+  return {
+    zotero_libraries: () => zoteroLibraries(zoteroTransport()),
+    zotero_collections: ({ library }) => zoteroCollections(zoteroTransport(), library),
+    zotero_search: ({ library, collection, query, fullText, start }) =>
+      zoteroSearch(zoteroTransport(), library, collection ?? null, String(query ?? ''), Boolean(fullText), Number(start) || 0),
+    zotero_source: ({ library, key, style, attachmentOnly }) => zoteroSource(zoteroTransport(), library, key, style, Boolean(attachmentOnly)),
+    zotero_bibliography: ({ sources, style }) => zoteroBibliography(zoteroTransport(), sources ?? [], style),
+    async print_bibliography({ entries, portrait, fontSize, color, layout }) {
+      if (!entries?.length) return false;
+      const cards = bibliographyCards(entries).map(text => ({ id: 'Bibliography.md', text }));
+      return print(await typeset(cards, { portrait, fontSize, color, layout }), 600);
     },
   };
 }

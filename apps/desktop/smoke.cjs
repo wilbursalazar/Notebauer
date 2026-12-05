@@ -242,6 +242,41 @@ if (!process.versions.electron) {
       const cardWindow = readFileSync(mindFile, 'utf8').includes('Written in its own window.') && childTitle === 'Mind palaces'
         && await Promise.race([childClosed, wait(5000).then(() => false)]);
       if (!cardWindow) console.log('card window:', { file: readFileSync(mindFile, 'utf8'), childTitle });
+      // Zotero: a stand-in for Zotero's local API answers the citation picker on a Research card; the
+      // chosen source is inserted as a footnote citation and saved.
+      const zoteroServer = require('node:http').createServer((request, response) => {
+        const url = new URL(request.url, 'http://127.0.0.1');
+        const routes = {
+          '/api/users/0/groups': [], '/api/users/0/collections': [],
+          '/api/users/0/items/top': [{ key: 'ECO1', data: { title: 'How to Write a Thesis', date: '1977', itemType: 'book', creators: [{ lastName: 'Eco' }] } }],
+          '/api/users/0/items/ECO1': { key: 'ECO1', data: { title: 'How to Write a Thesis', date: '1977', itemType: 'book', creators: [{ lastName: 'Eco' }] },
+            citation: '<span>Umberto Eco, <i>How to Write a Thesis</i> (1977).</span>' },
+          '/api/users/0/items/ECO1/children': [],
+        };
+        const body = routes[url.pathname];
+        response.writeHead(body && request.headers['zotero-api-version'] === '3' ? 200 : 404, { 'Content-Type': 'application/json' });
+        response.end(body ? JSON.stringify(body) : '');
+      });
+      await new Promise(resolve => zoteroServer.listen(0, '127.0.0.1', resolve));
+      process.env.NOTEBAUER_ZOTERO_PORT = String(zoteroServer.address().port);
+      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('All')).click(); 0`);
+      await waitFor(`[...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith('Eco on reading cards'))`, 'the Eco card in the library');
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Eco on reading cards')).click(); 0`);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Read slowly")', 'the Research card to open');
+      await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
+      await wait(200);
+      await waitFor('[...document.querySelectorAll("button.chrome-menu-button")].some(e => e.textContent === "Cite Zotero…")', 'Cite Zotero');
+      await run('[...document.querySelectorAll("button.chrome-menu-button")].find(e => e.textContent === "Cite Zotero…").click(); 0');
+      await waitFor('[...document.querySelectorAll(".zotero-results button")].some(e => e.textContent.includes("How to Write a Thesis"))', 'the Zotero results');
+      await run('[...document.querySelectorAll(".zotero-results button")].find(e => e.textContent.includes("How to Write a Thesis")).click(); 0');
+      await wait(100);
+      await run('document.querySelector(".zotero-form").requestSubmit(); 0');
+      const ecoPath = path.join(vault, 'Research', 'Eco on reading cards.md');
+      for (let i = 0; i < 80 && !readFileSync(ecoPath, 'utf8').includes('How to Write a Thesis'); i++) await wait(100);
+      const ecoText = readFileSync(ecoPath, 'utf8');
+      const zotero = /\[\^1\]/.test(ecoText) && ecoText.includes('How to Write a Thesis') && ecoText.includes('zotero://select/library/items/ECO1');
+      if (!zotero) console.log('zotero:', JSON.stringify(ecoText), await run('document.querySelector(".zotero-form")?.innerText ?? document.body.innerText.slice(-200)'));
+      zoteroServer.close();
       // Reader: Add PDFs copies a PDF into Attachments and opens it; selecting a passage and Make Card
       // writes a Quick card citing the page and the highlight to .kaster-reader.json as Swift writes it.
       const sheet = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
@@ -298,8 +333,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && cardWindow && reader && uidRepaired && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, cardWindow, reader, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && uidRepaired && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
