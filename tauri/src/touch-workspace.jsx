@@ -164,7 +164,7 @@ export function TouchSheet({ title, close, side = false, children }) {
   const dialog = useRef(null);
   useLayoutEffect(() => { dialog.current.showModal(); }, []);
   useWorkspaceSwipe(dialog, true, direction => {
-    if (direction !== (side ? 'right' : 'down')) return false;
+    if (direction !== (side ? 'left' : 'down')) return false;
     close();
     return true;
   }, side ? 'horizontal' : 'vertical');

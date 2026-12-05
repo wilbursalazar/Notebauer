@@ -2308,8 +2308,8 @@ function Notebauer() {
   useWorkspaceSwipe(workspace, ios && Boolean(vault) && (compact || manuscriptOpen), direction => {
     if (busy || touchSheet || document.querySelector('dialog[open], [role="menu"]')) return false;
     if (!compact) {
-      if (direction === 'right' && !focusWriting) { updateWritingFocus(true); return true; }
-      if (direction === 'left' && (focusWriting || !researchVisible)) {
+      if (direction === 'left' && !focusWriting) { updateWritingFocus(true); return true; }
+      if (direction === 'right' && (focusWriting || !researchVisible)) {
         if (reading) closeReader();
         setFocusWriting(false);
         showManuscriptPane('stack');
@@ -2317,7 +2317,7 @@ function Notebauer() {
       }
       return false;
     }
-    if (direction === 'right') {
+    if (direction === 'left') {
       if (compactPane === 'write' || !card) return false;
       selectTouchPane('write');
       return true;
