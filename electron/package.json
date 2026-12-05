@@ -13,6 +13,7 @@
     "start": "electron .",
     "start:shared": "npm --prefix ../universal run build && electron . --shared-workspace",
     "test:shared": "npm --prefix ../universal run build && node shared-smoke.cjs",
+    "test:shared-print": "npm --prefix ../universal run build && node shared-print-smoke.cjs",
     "test": "node --test",
     "pretest:desktop": "npm run build:editor",
     "test:desktop": "node desktop-smoke.cjs",

@@ -4,6 +4,7 @@ export interface Note {
   id: string;
   title: string;
   text?: string;
+  cardID?: string | null;
 }
 
 export interface OpenNote extends Note {

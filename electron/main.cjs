@@ -17,7 +17,7 @@ if (useSharedWorkspace && !process.argv.some(arg => arg.startsWith('--user-data-
 }
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'notebauer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-const files = new Set(['index.html', 'styles.css', 'card-format.js', 'artifacts.js', 'board-view.js', 'renderer.js', 'pdf-view.mjs', 'pdf-preview.mjs', '.build/live-editor.js',
+const files = new Set(['index.html', 'styles.css', 'card-format.js', 'artifacts.js', 'board-view.js', 'renderer.js', 'pdf-view.mjs', 'pdf-preview.mjs', 'preview-links.mjs', '.build/live-editor.js',
   'node_modules/markdown-it/dist/browser/markdown-it.umd.min.js',
   'node_modules/markdown-it-footnote/dist/markdown-it-footnote.min.js',
   'node_modules/pdfjs-dist/build/pdf.min.mjs', 'node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
@@ -182,6 +182,10 @@ handle('attachment:open', withVault(async (rootPath, id) => {
 }));
 handle('pdf:highlight', withVault(reader.addHighlight));
 handle('pdf:card', withVault(reader.makeCard));
+handle('card:print-context', (id, text, cards, fallback) => ({
+  paper: /^Workspaces\/Exposition\//i.test(id) ? 'document' : orientation(text, fallback === 'portrait' ? 'portrait' : 'landscape'),
+  links: printLinkMetadata(text, printLinkLookup(cards)),
+}), false);
 handle('card:pdf', async (id, text, format, options) => {
   const filename = path.posix.basename(id).replace(/\.md$/i, '.pdf');
   const { canceled, filePath } = await dialog.showSaveDialog(window, {

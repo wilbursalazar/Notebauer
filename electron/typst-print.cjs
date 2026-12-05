@@ -7,11 +7,15 @@ const { body } = require('./card-format');
 const { cardID } = require('./card-identity.cjs');
 
 const exec = promisify(execFile);
-const nativeMac = '/Applications/Notebauer.app/Contents/Resources/typst';
+const nativeMac = [
+  '/Applications/Notebauer Swift.app/Contents/Resources/typst',
+  '/Applications/Notebauer.app/Contents/Resources/typst',
+];
 const sizes = { portrait: [3, 5], landscape: [5, 3], document: [8.5, 11] };
 
 async function findRuntime(options = {}) {
-  const locations = [options.resources, process.resourcesPath && path.join(process.resourcesPath, 'typst'), process.platform === 'darwin' && nativeMac].filter(Boolean);
+  const locations = [options.resources, process.resourcesPath && path.join(process.resourcesPath, 'typst'),
+    ...(process.platform === 'darwin' ? nativeMac : [])].filter(Boolean);
   const binary = process.platform === 'win32' ? 'typst.exe' : 'typst';
   const configured = process.env.NOTEBAUER_TYPST_PACKAGES;
   const candidates = [...(configured ? [[configured, null]] : []), ...locations.map(directory => [path.join(directory, 'packages'), directory])];

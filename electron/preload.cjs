@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('notebauer', {
   openAttachment: id => request('attachment:open', id),
   highlightPDF: (id, draft) => request('pdf:highlight', id, draft),
   makeHighlightCard: (id, highlight) => request('pdf:card', id, highlight),
+  printContext: (id, text, cards, fallback) => request('card:print-context', id, text, cards, fallback),
   exportPDF: (id, text, format, options) => request('card:pdf', id, text, format, options),
   savePDFBesideCard: (id, text, format, options) => request('card:save-pdf', id, text, format, options),
   previewPDF: (id, text, format, options) => request('card:preview', id, text, format, options),

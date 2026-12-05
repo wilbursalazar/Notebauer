@@ -8,6 +8,8 @@ Install dependencies with `npm ci` in `electron` and `universal`, then run `npm 
 
 Run `npm --prefix electron run test:shared` to check the real Electron window with a temporary vault. The test covers outline navigation, research reordering and transfers, passage and citation insertion, undo, compact controls, saves that preserve BOM and CRLF, and rollback when an outside edit changes the research file during a section move.
 
+Use Print to preview, export, save a PDF beside a note, or send the document to the system print dialog. Folder batches and changed-card batches print landscape and portrait jobs separately. The preview uses the existing Typst renderer when available and loads its PDF viewer on demand. Run `npm --prefix electron run test:shared-print` for preview links, Letter and card PDF dimensions, mixed-orientation batches, and the save-beside action. The test captures print jobs as PDFs.
+
 ## Mobile preview
 
 Run `npm --prefix universal run sync:mobile` to build the shared UI and copy it into both native projects. Open `universal/ios/App/App.xcodeproj` in Xcode or `universal/android` in Android Studio. Both projects use `com.notebauer.universal.preview` to keep preview storage separate from other Notebauer apps.
@@ -26,4 +28,4 @@ Drag an outline heading before another heading or to the end, or use the outline
 
 The installed references on December 5, 2026 were Notebauer Swift 1.14.2 (build 21) and the Tauri beta 2.0.0 (build 2.0.5). The `claude/card-library` branch includes later Card Library changes and an unverified iOS print checkpoint (`d8e147c`). The `claude/exposition-wip` branch contains the research pane draft (`5675668`). Read these as behavior references while porting, with Swift as the primary baseline.
 
-The next core work is creating outline sections from research cards, matching the Swift pane layout, and bringing over the remaining linked folder and board group workflows. Mobile vault import, library management, and touch editing need device testing. Print and PDF output need comparison with Swift, and launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.
+The next core work is creating outline sections from research cards, matching the Swift pane layout, and bringing over the remaining linked folder and board group workflows. Printing and vault import remain to be ported on mobile. Library management and touch editing need device testing. Broader print comparison against Swift, physical printers, packaged Typst resources, and Windows and Linux verification are pending. Launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.

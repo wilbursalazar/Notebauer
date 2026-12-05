@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from '../../electron/live-editor.mjs';
 import type { Library, Note, OpenNote, Vault } from './vault';
 import { activeManuscriptSection, attachResearch, manuscriptSections, moveSectionResearch, planSectionMove } from './exposition';
@@ -6,6 +6,9 @@ import type { Board, ResearchCard, Section } from './exposition';
 import { dragResearch, ExpositionOutline, ExpositionResearch } from './exposition-panes';
 import { insertResearch } from './manuscript-insertion';
 import type { ManuscriptEdit, ResearchInsertion } from './manuscript-insertion';
+import type { PrintDocument, Printing } from './printing';
+
+const PrintDialog = lazy(() => import('./print-dialog'));
 
 interface Editor {
   load(text: string): void;
@@ -30,7 +33,7 @@ const normalized = (text: string) => text.replace(/^\uFEFF/, '').replace(/\r\n?/
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const compactWorkspace = '(max-width: 800px)';
 
-export default function Workspace({ vault }: { vault: Vault }) {
+export default function Workspace({ vault, printing }: { vault: Vault; printing?: Printing }) {
   const [library, setLibrary] = useState<Library | null>(null);
   const [opened, setOpened] = useState<OpenNote | null>(null);
   const [status, setStatus] = useState('');
@@ -45,6 +48,7 @@ export default function Workspace({ vault }: { vault: Vault }) {
   const [board, setBoard] = useState<Board>();
   const [boardError, setBoardError] = useState('');
   const [boardLoading, setBoardLoading] = useState(false);
+  const [printRequest, setPrintRequest] = useState<{ document?: PrintDocument; cards: Note[]; dirtyId?: string }>();
   const parent = useRef<HTMLDivElement>(null);
   const editor = useRef<Editor | null>(null);
   const base = useRef<OpenNote | null>(null);
@@ -134,6 +138,29 @@ export default function Workspace({ vault }: { vault: Vault }) {
     });
   }
 
+  function followNote(target: string, wiki: boolean) {
+    if (!wiki) {
+      if (!target.startsWith('/') || target.startsWith('//')) return;
+      let id;
+      try { id = decodeURIComponent(target.slice(1).split(/[?#]/, 1)[0]); } catch { return; }
+      const note = notes.current.find(candidate => candidate.id === id);
+      if (note) open(note);
+      return;
+    }
+    const path = target.replace(/^\//, '').split(/[|#]/, 1)[0].replace(/\.md$/i, '');
+    const matching = notes.current.filter(note => note.id.slice(0, -3) === path);
+    const candidates = matching.length ? matching : notes.current.filter(note => note.id.split('/').at(-1)?.slice(0, -3) === path);
+    if (candidates.length === 1) open(candidates[0]);
+  }
+
+  const canOpenPrint = printing && library && (opened || library.cards.length) && !busy && !printRequest;
+  function openPrint() {
+    if (!canOpenPrint || !library) return;
+    const text = editor.current?.text();
+    const document = opened && text !== undefined ? { id: opened.id, title: opened.title, text } : undefined;
+    setPrintRequest({ document, cards: library.cards, dirtyId: dirty ? document?.id : undefined });
+  }
+
   useEffect(() => {
     let active = true;
     vault.restore().then(next => { if (active && next) loadLibrary(next); }, error => {
@@ -167,20 +194,7 @@ export default function Workspace({ vault }: { vault: Vault }) {
         }
         setSectionKey(activeManuscriptSection(headings, line)?.key);
       },
-      follow(target, wiki) {
-        if (!wiki) {
-          if (!target.startsWith('/') || target.startsWith('//')) return;
-          let id;
-          try { id = decodeURIComponent(target.slice(1).split(/[?#]/, 1)[0]); } catch { return; }
-          const note = notes.current.find(candidate => candidate.id === id);
-          if (note) open(note);
-          return;
-        }
-        const path = target.replace(/^\//, '').split(/[|#]/, 1)[0].replace(/\.md$/i, '');
-        const matching = notes.current.filter(note => note.id.slice(0, -3) === path);
-        const candidates = matching.length ? matching : notes.current.filter(note => note.id.split('/').at(-1)?.slice(0, -3) === path);
-        if (candidates.length === 1) open(candidates[0]);
-      },
+      follow: followNote,
     });
     view.load(normalized(opened.text));
     editor.current = view;
@@ -313,9 +327,14 @@ export default function Workspace({ vault }: { vault: Vault }) {
   </section>;
 
   return <div className="shared-workspace" data-library={showLibrary ? 'visible' : 'hidden'} onKeyDown={event => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+    if (!event.metaKey && !event.ctrlKey) return;
+    const key = event.key.toLowerCase();
+    if (key === 's') {
       event.preventDefault();
-      if (!busy) void save();
+      if (!busy && !printRequest) void save();
+    } else if (key === 'p' && printing) {
+      event.preventDefault();
+      openPrint();
     }
   }}>
     <header>
@@ -325,6 +344,7 @@ export default function Workspace({ vault }: { vault: Vault }) {
         <button type="button" aria-controls="exposition-outline" onClick={() => togglePane('outline')}>Outline</button>
         <button type="button" aria-controls="exposition-research" onClick={() => togglePane('research')}>Research</button>
       </>}
+      {printing && <button type="button" disabled={!canOpenPrint} onClick={openPrint}>Print…</button>}
       <button type="button" disabled={!dirty || busy} onClick={() => void save()}>Save</button>
     </header>
     <nav aria-label="Vault library">
@@ -358,5 +378,9 @@ export default function Workspace({ vault }: { vault: Vault }) {
       </div>}
     </main>
     <footer role="status">{status}</footer>
+    {printing && printRequest && <Suspense fallback={null}>
+      <PrintDialog {...printRequest} printing={printing} onClose={() => setPrintRequest(undefined)}
+        follow={followNote} flush={async () => { await pending.current; return save(); }} />
+    </Suspense>}
   </div>;
 }

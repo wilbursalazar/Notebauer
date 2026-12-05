@@ -11,7 +11,7 @@
 .shared-workspace nav [aria-current="page"] { background: var(--selection); }
 .shared-workspace main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: 0; }
 .shared-workspace main > p, .welcome { padding: 12px 24px; }
-.shared-workspace footer { grid-column: 1 / -1; min-height: 28px; border-top: 1px solid var(--line); color: var(--muted);
+.shared-workspace > footer { grid-column: 1 / -1; min-height: 28px; border-top: 1px solid var(--line); color: var(--muted);
   padding: 5px 14px max(5px, env(safe-area-inset-bottom)); }
 .shared-markdown { min-width: 0; min-height: 0; }
 .shared-markdown .cm-editor { height: 100%; }
@@ -48,6 +48,28 @@
 .research-insert-actions button { padding-inline: 8px; }
 .research-citations { display: grid; gap: 4px; margin-top: 8px; }
 .research-citations button { text-align: start; overflow-wrap: anywhere; }
+.shared-print-dialog { box-sizing: border-box; width: min(930px, calc(100vw - 32px)); max-width: none;
+  max-height: calc(100dvh - 32px); padding: 16px; }
+.shared-print-dialog:has(.shared-print-layout[data-preview="false"]) { width: min(440px, calc(100vw - 32px)); }
+.shared-print-dialog > header, .shared-print-dialog > footer, .shared-print-preview-controls { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.shared-print-dialog h2 { font-size: 16px; margin: 0; }
+.shared-print-dialog > footer { flex-wrap: wrap; margin-top: 12px; }
+.shared-print-dialog > footer p { flex: 1; min-width: 90px; margin: 0; color: var(--muted); }
+.shared-print-dialog .actions { flex-wrap: wrap; margin-inline-start: auto; }
+.shared-print-layout { display: grid; grid-template-columns: 260px; gap: 14px; margin-top: 12px; }
+.shared-print-layout[data-preview="true"] { grid-template-columns: 260px minmax(0, 1fr); }
+.shared-print-settings { display: grid; gap: 10px; align-content: start; }
+.shared-print-settings fieldset { display: grid; gap: 6px; margin: 0; padding: 8px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.shared-print-settings fieldset > label { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.shared-print-settings select { min-height: 28px; max-width: 100%; }
+.shared-print-preview { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 6px; min-width: 0; }
+.shared-print-preview-controls select { min-height: 29px; }
+.shared-print-preview > p { margin: 0; color: var(--muted); }
+.shared-print-layout .preview-stage { min-height: 240px; height: min(54dvh, 530px); }
+@media (max-width: 680px) {
+  .shared-print-layout[data-preview="true"] { grid-template-columns: minmax(0, 1fr); }
+  .shared-print-layout .preview-stage { height: 330px; }
+}
 .exposition-research pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.55; }
 @media (min-width: 801px) {
   .shared-workspace[data-library="hidden"] { grid-template-columns: minmax(0, 1fr); }
