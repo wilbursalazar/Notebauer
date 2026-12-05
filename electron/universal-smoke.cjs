@@ -75,9 +75,36 @@ if (!process.versions.electron) {
       const recovered = readFileSync(ecoFile, 'utf8') === eco && /unsaved/.test(await run('window.smokeAsked ?? ""'));
       await waitFor('[...document.querySelectorAll("canvas")].some(c => c.width > 100 && c.closest(".preview, [class*=preview]"))', 'the preview to render');
       const previewProblem = await run('/isn.t available|error/i.test(document.querySelector("[class*=preview]")?.innerText ?? "")');
+      // New Zettel card: Cmd+N, choose Zettel, title it, and autosave creates the file with an ID.
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', metaKey: true, bubbles: true })); 0`);
+      // With a card folder selected the app skips the type dialog; otherwise choose Zettel in it.
+      await waitFor('document.querySelector("dialog[open] #card-type") || document.body.innerText.includes("Unsaved draft")', 'a new draft or the New Card dialog');
+      if (await run('Boolean(document.querySelector("dialog[open] #card-type"))')) {
+        await run(`(() => {
+          const select = document.querySelector('#card-type');
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'zettel');
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        })(); 0`);
+        await wait(100);
+        await run(`(() => { const form = document.querySelector('dialog[open] form'); form.requestSubmit([...form.querySelectorAll('button')].find(b => b.value !== 'cancel')); })(); 0`);
+      }
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Related cards")', 'the Zettel draft');
+      await run(`(() => {
+        const line = [...document.querySelectorAll('.cm-line')].find(l => l.textContent.trim() === '#' || l.textContent === '# ');
+        const content = document.querySelector('.cm-content'); content.focus();
+        const range = document.createRange(); range.selectNodeContents(line); range.collapse(false);
+        const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      })(); 0`);
+      await page.insertText('Smoke idea');
+      const zettelFolder = path.join(vault, 'Zettel');
+      const findNew = () => require('node:fs').readdirSync(zettelFolder).find(name => name.endsWith('Smoke idea.md'));
+      for (let i = 0; i < 60 && !findNew(); i++) await wait(100);
+      const created = findNew();
+      const createdOK = Boolean(created) && /card_id: "[^"]+"/.test(readFileSync(path.join(zettelFolder, created), 'utf8'));
+      await wait(300);
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
-      const ok = savedOK && recovered && !previewProblem;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

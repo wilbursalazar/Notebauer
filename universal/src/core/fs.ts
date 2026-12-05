@@ -35,6 +35,8 @@ export interface FileSystem {
 }
 
 export class ConflictError extends Error {}
+/** A createOnly write found the file already there. */
+export class ExistsError extends Error {}
 
 export function visible(name: string): boolean {
   return name !== '' && !name.startsWith('.') && !/[\\:\0]/.test(name);

@@ -1,6 +1,6 @@
 // FileSystem for the renderer in Electron: every call goes to the main process, which confines it
 // to the vault folder the user chose (electron/universal-bridge.cjs).
-import { ConflictError, type FileSystem } from '../core/fs.ts';
+import { ConflictError, ExistsError, type FileSystem } from '../core/fs.ts';
 import { checkKey, parseDraft, type RecoveryStore } from '../core/recovery.ts';
 
 export interface UniversalBridge {
@@ -38,6 +38,7 @@ export function electronFileSystem(bridge: UniversalBridge, vault: OpenedVault):
       return await bridge.fs(vault.token, op, ...args) as T;
     } catch (error) {
       if (error instanceof Error && /changed on disk/i.test(error.message)) throw new ConflictError(error.message);
+      if (error instanceof Error && /already exists\.$/.test(error.message)) throw new ExistsError(error.message);
       throw error;
     }
   };

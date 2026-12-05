@@ -3,7 +3,7 @@
 import { constants } from 'node:fs';
 import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { checkPath, ConflictError, type Entry, type FileSystem, type Stat } from '../core/fs.ts';
+import { checkPath, ConflictError, ExistsError, type Entry, type FileSystem, type Stat } from '../core/fs.ts';
 
 let counter = 0;
 
@@ -25,8 +25,22 @@ export async function nodeFileSystem(folder: string, trash?: (absolute: string) 
   async function atomicWrite(target: string, data: string | Uint8Array, expected?: string, createOnly = false) {
     await inside(path.dirname(target));
     if (createOnly) {
-      const handle = await open(target, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY);
-      try { await handle.writeFile(data); await handle.sync(); } finally { await handle.close(); }
+      let handle;
+      try {
+        handle = await open(target, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new ExistsError(`${path.basename(target)} already exists.`);
+        throw error;
+      }
+      try {
+        await handle.writeFile(data);
+        await handle.sync();
+        await handle.close();
+      } catch (error) {
+        await handle.close().catch(() => {});
+        await unlink(target).catch(() => {});
+        throw error;
+      }
       return;
     }
     const temporary = path.join(path.dirname(target), `.notebauer-${process.pid}-${counter++}.tmp`);

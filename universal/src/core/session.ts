@@ -1,5 +1,6 @@
 // The open vault and the library the desktop and mobile interfaces receive when it opens.
 import type { FileSystem } from './fs.ts';
+import { Drafts } from './drafts.ts';
 import { vaultKey, type Draft, type RecoveryStore } from './recovery.ts';
 import { folded } from './text.ts';
 import { describe, Vault, type Card } from './vault.ts';
@@ -19,6 +20,7 @@ let nextSession = 1;
 
 export class Session {
   readonly vault: Vault;
+  readonly drafts: Drafts;
   readonly id: number;
   /** Lowercased, NFC text per card for search, kept current on save. */
   private texts = new Map<string, string>();
@@ -30,6 +32,7 @@ export class Session {
 
   constructor(fs: FileSystem, recovery: RecoveryStore | null = null) {
     this.vault = new Vault(fs);
+    this.drafts = new Drafts(this.vault);
     this.id = nextSession++;
     this.recovery = recovery;
   }

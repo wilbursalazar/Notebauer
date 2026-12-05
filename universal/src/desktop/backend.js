@@ -4,6 +4,7 @@
 import { Session } from '../core/session.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
 import { buildJob, DEFAULT_LAYOUT } from '../core/typeset.ts';
+import { cardNumberEdit, cardTemplate, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '../core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
 import typstLayout from '../../../electron/typst-layout.typ?raw';
 import darkPlot from '../core/dark-plot.typ?raw';
@@ -44,6 +45,54 @@ const commands = {
     const job = buildJob([{ id, text }], page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive) });
     return wasmTypesetter.compile(job);
   },
+  begin_draft({ kind, portrait, parent, continuation, template, timestamp }) {
+    const { drafts } = active();
+    if (template) return drafts.beginTemplate(cardTemplate(template), Boolean(portrait), timestamp ?? null);
+    return drafts.beginDraft(draftKind(kind), Boolean(portrait), parent ?? null, Boolean(continuation), timestamp ?? null);
+  },
+  change_draft_type: ({ kind, text, parent, timestamp }) =>
+    active().drafts.changeCardType(draftKind(kind), text, parent ?? null, timestamp ?? null),
+  async create_card({ kind, text, vaultKey, folder, parent, continuation, proposedNumber }) {
+    const current = active(vaultKey ?? undefined);
+    try {
+      const created = await current.drafts.createCard(draftKind(kind), text, folder ?? null,
+        { parent: parent ?? null, continuation: Boolean(continuation), proposed: proposedNumber ?? null });
+      current.remember(created.card.id, created.text);
+      return created;
+    } catch (error) {
+      if (error instanceof InputError) return null;
+      throw error;
+    }
+  },
+  async card_metadata_edit({ id, text, change }) {
+    const { field, value } = change;
+    if (field === 'color') return colorEdit(text, value ?? null);
+    if (field === 'theme') return themeEdit(text, value);
+    if (field === 'removeTag') return removeTagEdit(text, value);
+    if (field === 'autoNumber') return active().drafts.autoNumberEdit(text, value ?? null);
+    if (field === 'number') {
+      const edit = cardNumberEdit(text, value);
+      if (edit) await active().drafts.checkNumber(value.trim(), id ?? undefined);
+      return edit;
+    }
+    throw new Error('Unknown card metadata change.');
+  },
+  change_orientation: ({ text, portrait }) => orientationEdit(text, Boolean(portrait)),
+  card_template_defaults: () => templateDefaults(),
+  async save_manuscript_copy({ id, text }) {
+    const current = active();
+    const card = await current.drafts.saveManuscriptCopy(id ?? null, text);
+    current.remember(card.id, text);
+    return { card, text };
+  },
+  async open_or_create_linked_quick_card({ title }) {
+    const current = active();
+    const card = await current.drafts.openOrCreateLinkedQuickCard(title);
+    current.remember(card.id, await current.vault.read(card.id));
+    return card;
+  },
+  create_folder: ({ parent, name }) => active().drafts.createFolder(parent ?? '', name),
+  create_manuscript_folder: ({ parent, name }) => active().drafts.createManuscriptFolder(parent ?? '', name),
   checkpoint_draft: ({ key, draft }) => electronRecovery(bridge()).write(key, draft ?? null),
   search_cards: ({ query, manuscripts }) => active().search(query, Boolean(manuscripts)),
   card_links: ({ vaultKey }) => { active(vaultKey); return { incoming: [], outgoing: [] }; },
