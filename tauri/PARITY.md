@@ -255,3 +255,27 @@ The goal is a 1-to-1 match with the Swift app, **core functions first** (Wilbur,
 9. **Card Scanner:** Scan Cards with iPhone, handwriting recognition, Undo Last Scan, scan codes on printed cards (`CardScan`, `CardScannerWindow`).
 10. **Register** migration (`KeywordRegister`, `RegisterService`).
 11. **Debate** cards, argument map and hierarchy (last, as agreed).
+
+## Core audit (Dec 4)
+
+Computer use, AppleScript GUI scripting and screen capture were all unavailable in the audit session, so this is a **code-level** audit: Swift (`~/Developer/Kaster`) and Tauri logic were read side by side. Nothing below was run by hand. "code-checked" = behaviour matches Swift in the code; "needs hands-on" = could not be judged from code (native UI, WebKit drag/drop, print panels) or was only skimmed.
+
+Fixed: **1f200b6** — ⌘N / New Card with a Research, Zettel or Quick folder selected now makes a card of that folder's type saved in that folder (Swift's `newCardHere`); before, it used the New-card-type preference and filed the card in that type's folder.
+
+| Workflow | Result | Notes |
+|---|---|---|
+| New Card ⌘N, types, folder destination | code-checked (fixed) | See 1f200b6. "Ask each time" is a Tauri extra Swift lacks; kept. |
+| Zettel IDs: new top-level, Continue ⌥⌘↓ / Branch ⌥⌘→ | code-checked | `next_related_number` matches `CardIDs.continuation` / `LuhmannIDs.branch` (carry, letters, upper case, 21→21/1); "Related: [[…]] — continues/branches from this card." line matches. Zettel-only, as in Swift. |
+| Control-arrow tree navigation | code-checked | `zettelTreeTarget` matches `CardTree` + `isDescendant`. Minor: Swift only walks cards in Zettel/; Tauri also includes Luhmann-numbered cards elsewhere. |
+| Save filename (`21-1a-Title.md`), ⌘S / autosave | code-checked | Filename rule matches `NotebauerVault.filename`. Autosave timing needs hands-on. |
+| Colour label, tags, preview | needs hands-on | Only skimmed. |
+| Rename (heading + filename + `kaster_filename: explicit`, links follow), move, trash | code-checked | relocate.rs mirrors `CardMutations.rename` / `retitledFilename`; trash asks first. |
+| Folder tree, New Folder, drag onto folders, reorder, Back/Forward | needs hands-on | WebKit drag and drop. |
+| Following links, missing link → Quick card, manuscript links | code-checked | Opens beside (Swift `openLinkedTab`); missing link creates/reuses Quick card and opens it in the main editor, like Swift's `createCardFromLink`. |
+| [[ completion, Link to Card…, Go to Card ⌘O, Search ⌥⌘F, Find/Replace | code-checked (shortcuts) / needs hands-on (UI) | Key routing matches the Swift menu. ⌘K is Web Link inside the editor, Go to Card elsewhere. |
+| Print ⌘P, Save PDF ⇧⌘E | code-checked / needs hands-on | Save PDF writes `<card>.pdf` beside the card, like Swift. Minor: on an unsaved untitled draft Swift falls back to Export PDF…; Tauri disables Save PDF. Print panel needs hands-on. |
+| Convert to Exposition (+ drag warning) | code-checked | Menu conversion has no warning; drag into Exposition asks, with "Don't remind me again", like Swift. |
+| Exposition stacks: drop on section, folder link, reorder, move between sections, move sections | code-checked | `placeCards` / `moveCardsBetweenPiles` / `linkFolder` match `ResearchStacks.place` / `attachDropped`. Cursor-follows-section and scrolling need hands-on. |
+| Manuscript folders, rename/move manuscripts | needs hands-on | |
+| Native menu bar (File/Edit/Format/Card/View) | code-checked | Every Swift core item is present with the same shortcut, and each replayed keystroke has a handler (main.jsx shortcut handler or the live-editor keymap). Diagram and Reader items omitted as ancillary. |
+| Finder drop onto a folder row / editor | needs hands-on | Native shim (`file_drop_macos.m`); not judgeable from code. |
