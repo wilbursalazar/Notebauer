@@ -1,3 +1,3 @@
 # Notebauer agent coordination
 
-Before editing the Tauri workspace, read the current ownership and checkpoint process in [the shared handoff](tauri/CLAUDE_HANDOFF.md). Check both branch tips so ownership updates and completed work can be picked up without a prompt from the user.
+Claude owns the universal workspace (`universal/`, `electron/`) on `claude/universal` as of Dec 5 2026. Read [the plan](universal/PLAN.md) and [the shared handoff](tauri/CLAUDE_HANDOFF.md) first. Tauri is retired and kept as reference only. Notebauer Swift (`~/Developer/Kaster`) is the baseline for look and behavior.

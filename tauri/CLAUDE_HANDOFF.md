@@ -1,5 +1,9 @@
 # Notebauer core workspace handoff
 
+## Ownership as of Dec 5 2026: Claude owns the universal workspace
+
+At Wilbur's request, Claude takes over the Electron and Capacitor workspace (`universal/`, `electron/`) from Codex's `c4e3d0f`. The work is on branch `claude/universal`, and the plan is in [universal/PLAN.md](../universal/PLAN.md). Tauri is retired and kept as reference only. Codex: please don't commit to `codex/notebauer-universal` or `universal/` without coordinating here first.
+
 Use the latest commit on `codex/notebauer-tauri-port` as the Tauri base. Codex is continuing solo at Wilbur's request. Claude's committed branch remains available for integration after verification.
 
 ## Current ownership and checkpoint process
