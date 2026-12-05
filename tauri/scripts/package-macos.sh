@@ -12,7 +12,7 @@ if [[ $("$typst" --version | awk '{print $2}') != 0.15.1 ]]; then
 fi
 
 architecture=$(uname -m)
-app="$output/Notebauer Universal.app"
+app="$output/Notebauer.app"
 contents="$app/Contents"
 typst_resources="$contents/Resources/typst"
 bundle_id=com.notebauer.manuscriptlibraryreview
@@ -42,11 +42,11 @@ config = json.loads((source / "tauri.conf.json").read_text())
 with (source / "Info.plist").open("rb") as file:
     info = plistlib.load(file)
 info.update(
-    CFBundleDisplayName="Notebauer Universal",
+    CFBundleDisplayName="Notebauer",
     CFBundleExecutable="notebauer",
     CFBundleIconFile="AppIcon",
     CFBundleIdentifier=identifier,
-    CFBundleName="Notebauer Universal",
+    CFBundleName="Notebauer",
     CFBundlePackageType="APPL",
     CFBundleShortVersionString=config["version"],
     CFBundleVersion=config["version"],
