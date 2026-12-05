@@ -273,9 +273,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       <button aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>Preview</button>
       <button aria-pressed={tab === 'backlinks'} onClick={() => chooseTab('backlinks')}>Backlinks{compact || links ? ` (${links?.incoming.length ?? 0})` : ''}</button>
       <button aria-pressed={tab === 'info'} onClick={() => chooseTab('info')}>Info</button>
-    </div>
-    {tab === 'preview' ? <>
-    <div className="preview-controls">
+    {tab === 'preview' && <div className="preview-controls">
       {!compact && <OutputStyle document={isDocument} change={changeDocument} disabled={!card || documentOnly || busy} />}
       {!isDocument && <>
       <select aria-label="Card orientation" value={portrait ? 'portrait' : 'landscape'} disabled={!card || busy} onChange={event => setPortrait(event.target.value === 'portrait')}>
@@ -297,7 +295,9 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         <button type="button" className="preview-zoom-level" aria-label="Fit preview" title="Fit preview" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
         <button type="button" aria-label="Zoom in preview" title="Zoom in" disabled={zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}><Glyph name="plus" size={11} /></button>
       </span>}
+    </div>}
     </div>
+    {tab === 'preview' ? <>
     {!compact && <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />}
     <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
       {card && pdf && <div className="print-preview-sheet" ref={sheet} />}

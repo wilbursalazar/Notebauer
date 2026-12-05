@@ -183,3 +183,22 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
 .editor-tab-bar[data-quiet] .editor-tab:not([data-current]) > .editor-tab-title:hover::after { border-radius: 5px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .editor-tab-bar .editor-tab-close { align-self: center; width: 18px; height: 18px; min-height: 18px; flex: 0 0 18px; margin-inline-end: 3px; border-radius: 4px; }
 .editor-tab-bar .editor-tab-title:hover:enabled { background: transparent; }
+
+/* ======== Preview header: one slim row. Tabs on the left, the preview's own controls on the right;
+   the controls drop under the tabs only when the pane is too narrow for both. ======== */
+.print-preview .preview-header.inspector-tabs {
+  display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-height: 30px; margin: 0; padding: 3px 0;
+  border-bottom: 1px solid var(--hairline); overflow: visible;
+}
+.print-preview .preview-header > button { align-self: stretch; padding: 0; min-height: 0; font-size: 12px; white-space: nowrap; }
+.print-preview .preview-header > button[aria-pressed="true"] { font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
+.print-preview .preview-header > .preview-controls { display: flex; flex: 1 1 auto; flex-wrap: nowrap; justify-content: flex-end; align-items: center;
+  gap: 4px; min-width: 0; margin-left: auto; padding: 0; }
+.print-preview .preview-header .preview-controls select { width: auto; min-height: 20px; height: 20px; padding: 0 18px 0 6px; border: 0; border-radius: 5px;
+  background-color: color-mix(in srgb, var(--ink) 7%, transparent); font-size: 11px; color: var(--muted); }
+.print-preview .preview-header .preview-controls select:hover:enabled { color: var(--ink); background-color: color-mix(in srgb, var(--ink) 11%, transparent); }
+.print-preview .preview-header .preview-zoom button { padding: 0 3px; font-size: 10.5px; box-shadow: none; }
+.print-preview .preview-header .preview-page-count { margin-left: 4px; }
+.print-preview .preview-header .preview-page-count + .preview-zoom { margin-left: 2px; }
+.print-preview .preview-zoom { margin-left: 2px; }
+.compact-inspector.print-preview .preview-header.inspector-tabs { flex-basis: auto; margin-inline: 0; padding-inline: 0; }
