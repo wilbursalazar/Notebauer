@@ -201,6 +201,13 @@ export class SearchIndex {
     return links.length ? this.resolveSubjectLinks(folded(pathOf(id)), links) : [];
   }
 
+  /** The card IDs a text's wiki links resolve to (null where a link resolves to no card). */
+  linkTargets(id: string, text: string): Array<string | null> {
+    const index = this.links();
+    const path = folded(pathOf(id));
+    return wikiLinks(text).map(link => index.resolve(path, link));
+  }
+
   /** How an index subject refers to the card: its bare name when unique, else its path. */
   indexReference(id: string): string {
     const card = this.entries.get(id);

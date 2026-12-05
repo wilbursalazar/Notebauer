@@ -11,6 +11,9 @@ export interface UniversalBridge {
   quit(): Promise<void>;
   fullscreen(value?: boolean): Promise<boolean>;
   reveal(token: number, relative?: string): Promise<void>;
+  openExternal(url: string): Promise<void>;
+  /** Opens the system print dialog for page images (sizes in inches); false when cancelled. Absent where printing isn't available. */
+  print?(pages: Array<{ data: Uint8Array; width: number; height: number }>): Promise<boolean>;
   saveAs(token: number, folder: string, suggestion: string): Promise<{ path: string } | { outside: string } | null>;
   readRecovery(key: string): Promise<string | null>;
   writeRecovery(key: string, text: string | null): Promise<void>;

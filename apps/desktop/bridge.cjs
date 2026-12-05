@@ -2,7 +2,7 @@
 // reaches the vault only through these file primitives, confined to a folder the user chose.
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { watch } = require('node:fs');
-const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath } = require('node:fs/promises');
+const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp } = require('node:fs/promises');
 const path = require('node:path');
 const { nodeFileSystem } = require('./.build/node-fs.cjs');
 
@@ -163,6 +163,49 @@ function register(isTrusted) {
     const relative = path.relative(fs.location, parent);
     if (relative.startsWith('..') || path.isAbsolute(relative)) return { outside: path.join(parent, path.basename(chosen)) };
     return { path: [...relative.split(path.sep).filter(Boolean), path.basename(chosen)].join('/') };
+  });
+  // Printing: page images at their paper size in a hidden window, sent to the system print dialog.
+  // NOTEBAUER_PRINT_TO_PDF (tests only) writes the job to that file instead of asking.
+  handle('universal:print', async (event, pages) => {
+    if (!Array.isArray(pages) || !pages.length || pages.some(page => !(page?.data instanceof Uint8Array) || !(page.width > 0) || !(page.height > 0))) {
+      throw new Error('There is nothing to print.');
+    }
+    const [{ width, height }] = pages;
+    const staging = await mkdtemp(path.join(app.getPath('temp'), 'notebauer-print-'));
+    let sheet;
+    try {
+      const images = [];
+      for (const [index, page] of pages.entries()) {
+        await writeFile(path.join(staging, `page-${index}.png`), page.data);
+        images.push(`<img src="page-${index}.png" style="width:${page.width}in;height:${page.height}in">`);
+      }
+      await writeFile(path.join(staging, 'print.html'), `<!doctype html><meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file:; style-src 'unsafe-inline'">
+        <style>@page { size: ${width}in ${height}in; margin: 0 } html, body { margin: 0 } img { display: block; break-after: page }</style>
+        ${images.join('')}`);
+      sheet = new BrowserWindow({ show: false, parent: BrowserWindow.fromWebContents(event.sender) ?? undefined,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+      await sheet.loadFile(path.join(staging, 'print.html'));
+      const microns = inches => Math.round(inches * 25400);
+      const pageSize = { width: microns(Math.min(width, height)), height: microns(Math.max(width, height)) };
+      if (process.env.NOTEBAUER_PRINT_TO_PDF) {
+        await writeFile(process.env.NOTEBAUER_PRINT_TO_PDF, await sheet.webContents.printToPDF({ preferCSSPageSize: true, margins: { marginType: 'none' } }));
+        return true;
+      }
+      return await new Promise(resolve => sheet.webContents.print(
+        { silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize, landscape: width > height },
+        success => resolve(success)));
+    } finally {
+      if (sheet && !sheet.isDestroyed()) sheet.destroy();
+      await rm(staging, { recursive: true, force: true });
+    }
+  });
+  handle('universal:open-external', async (_event, value) => {
+    const url = new URL(String(value).trim());
+    const web = ['http:', 'https:'].includes(url.protocol) && url.hostname;
+    const zotero = url.protocol === 'zotero:' && ['select', 'open-pdf', 'open'].includes(url.hostname.toLowerCase());
+    if (!web && !zotero) throw new Error('This link type is not supported.');
+    await shell.openExternal(url.href);
   });
   handle('universal:reveal', async (_event, token, relative) => {
     const fs = vaults.get(token);

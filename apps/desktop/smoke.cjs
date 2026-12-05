@@ -32,6 +32,9 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n');
   mkdirSync(path.join(vault, 'Quick'));
   writeFileSync(path.join(vault, 'Quick', 'Places.md'), '# Places\n\nSee [[21 Memory palaces]] for the method.\n');
+  // A card copied in Finder carries its original's uid; the copy gets its own when the library loads.
+  writeFileSync(path.join(vault, 'Quick', 'Canon.md'), '---\nuid: abc123\n---\n# Canon\n');
+  writeFileSync(path.join(vault, 'Quick', 'Canon copy.md'), '---\nuid: abc123\n---\n# Canon\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n');
   writeFileSync(path.join(vault, '.kaster-boards.json'), JSON.stringify([{ id: '980E3071-AF1F-43B4-80F9-4CB063FD2DB6', name: 'Smoke board',
     pins: [{ path: 'Zettel/21 Memory palaces', position: [40, 40] }], freeform: true, snap: false, sourceFolder: 'Zettel', groups: [], piles: [] }]));
@@ -42,6 +45,8 @@ if (!process.versions.electron) {
   mkdirSync(path.join(profile, 'recovery'));
   writeFileSync(path.join(profile, 'recovery', `${key}.json`), JSON.stringify({
     id: 'Research/Eco on reading cards.md', kind: null, baseline: eco, text: eco + '\nRecovered sentence.\n' }));
+  const printFile = path.join(profile, 'printed.pdf');
+  process.env.NOTEBAUER_PRINT_TO_PDF = printFile;
   require('./main.cjs');
   app.on('window-all-closed', () => {}); // keep running so the test can report after the window closes
 
@@ -61,6 +66,8 @@ if (!process.versions.electron) {
     try {
       await waitFor('document.body.innerText.includes("Memory palaces")', 'the library to list cards');
       await waitFor('document.body.innerText.includes("Recovered unsaved writing")', 'the draft to be recovered');
+      for (let i = 0; i < 100 && readFileSync(path.join(vault, 'Quick', 'Canon copy.md'), 'utf8').includes('uid: abc123'); i++) await wait(100);
+      await wait(500);
       assert.ok(await run('document.querySelector(".cm-content").textContent.includes("Recovered sentence.")'), 'recovered text in the editor');
       const text = await run('document.body.innerText');
       assert.ok(text.includes('Eco on reading cards'), 'Research card listed');
@@ -96,7 +103,8 @@ if (!process.versions.electron) {
       }
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Related cards")', 'the Zettel draft');
       await run(`(() => {
-        const line = [...document.querySelectorAll('.cm-line')].find(l => l.textContent.trim() === '#' || l.textContent === '# ');
+        // The title line; the live editor hides its '# ' marker while the cursor is elsewhere.
+        const line = document.querySelector('.cm-line.nb-heading-1');
         const content = document.querySelector('.cm-content'); content.focus();
         const range = document.createRange(); range.selectNodeContents(line); range.collapse(false);
         const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range);
@@ -128,6 +136,8 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !(require('node:fs').existsSync(renamedFile) && readFileSync(places, 'utf8').includes('[[21-Mind palaces]]')); i++) await wait(100);
       const renamed = require('node:fs').existsSync(renamedFile) && readFileSync(renamedFile, 'utf8').includes('# Mind palaces')
         && readFileSync(places, 'utf8').includes('[[21-Mind palaces]]') && !require('node:fs').existsSync(file);
+      const uidRepaired = readFileSync(path.join(vault, 'Quick', 'Canon.md'), 'utf8').includes('uid: abc123')
+        && !readFileSync(path.join(vault, 'Quick', 'Canon copy.md'), 'utf8').includes('uid: abc123');
       const boardsProblem = await run('document.body.innerText.includes("boards could not follow")');
       const boardsFile = path.join(vault, '.kaster-boards.json');
       const pinFollowed = readFileSync(boardsFile, 'utf8').includes('"Zettel/21-Mind palaces"');
@@ -140,6 +150,15 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !require('node:fs').existsSync(copy); i++) await wait(100);
       const savedAs = require('node:fs').existsSync(copy) && readFileSync(copy, 'utf8').includes('kaster_filename: explicit')
         && readFileSync(copy, 'utf8').includes('for the method');
+      // Print the open card: the job goes to a PDF instead of the system print dialog.
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("dialog.print-dialog[open]"))', 'the print dialog');
+      await run(`(() => { const form = document.querySelector('dialog.print-dialog[open] form'); form.requestSubmit([...form.querySelectorAll('button')].find(b => b.classList.contains('primary') || (b.type === 'submit' && b.value !== 'cancel'))); })(); 0`);
+      await waitFor('document.body.innerText.includes("Print job completed")', 'the print job');
+      const printedPDF = readFileSync(printFile);
+      const box = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/.exec(printedPDF.toString('latin1'));
+      const printed = printedPDF.subarray(0, 5).toString() === '%PDF-' && Boolean(box) && printedPDF.length > 20000
+        && Math.abs(Math.min(+box[1], +box[2]) - 216) < 2 && Math.abs(Math.max(+box[1], +box[2]) - 360) < 2;
       // Boards open in the main window (Option-B) and show the board from the vault.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
       await waitFor('document.body.innerText.includes("Smoke board")', 'the board to show');
@@ -155,8 +174,8 @@ if (!process.versions.electron) {
       const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
       window.close();
       const closedOK = await Promise.race([closed, wait(5000).then(() => false)]) && closeAttempts === 2;
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && uidRepaired && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

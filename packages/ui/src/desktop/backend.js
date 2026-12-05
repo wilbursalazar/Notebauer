@@ -3,8 +3,12 @@
 // with a clear message instead of failing silently.
 import { Session } from '@notebauer/core/session.ts';
 import { Boards } from '@notebauer/core/boards.ts';
+import { externalUrl } from '@notebauer/core/external-links.ts';
+import { saveIndexSubject } from '@notebauer/core/subjects.ts';
+import { repairDuplicateUids } from '@notebauer/core/uid-repair.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
-import { buildJob, DEFAULT_LAYOUT } from '@notebauer/core/typeset.ts';
+import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.ts';
+import { pageImages } from './print-pages.js';
 import { saveAs } from '@notebauer/core/save-as.ts';
 import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
@@ -23,6 +27,23 @@ function active(vaultKey) {
   if (!session) throw new Error('Open a vault first.');
   if (vaultKey !== undefined && vaultKey !== session.key) throw new Error('The active vault has changed.');
   return session;
+}
+
+// US Letter in points, the paper Swift falls back to when the printer reports none.
+const LETTER = [612, 792];
+
+/** Typesets cards with the shared layout; index subjects resolve against the open vault. */
+function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper }) {
+  const page = document ? { kind: 'document', ...(paper ? { paper: LETTER } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
+  // Interim: images join with the asset port.
+  const jobCards = cards.map(({ id, text }) => ({ id, text, links: session ? session.index.indexLinks(id, text) : [] }));
+  const job = buildJob(jobCards, page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive) });
+  return wasmTypesetter.compile(job);
+}
+
+/** Opens the system print dialog for a PDF; false when the person cancels. */
+async function print(pdf, dpi) {
+  return bridge().print(await pageImages(pdf, dpi));
 }
 
 let stopChanges = null;
@@ -61,12 +82,38 @@ const commands = {
     current.remember(id, written);
     return { card: await current.vault.describeFile(id, written), text: written };
   },
-  preview_pdf({ id, text, portrait, fontSize, color, layout, document, interactive }) {
-    const page = document ? { kind: 'document' } : { kind: 'card', portrait: Boolean(portrait), fontSize };
-    // Interim: images join with the asset port.
-    const links = session ? session.index.indexLinks(id, text) : [];
-    const job = buildJob([{ id, text, links }], page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive) });
-    return wasmTypesetter.compile(job);
+  preview_pdf: ({ id, text, portrait, fontSize, color, layout, document, interactive }) =>
+    typeset([{ id, text }], { portrait, fontSize, color, layout, document, interactive }),
+  async print_card({ id, text, portrait, fontSize, color, layout, document }) {
+    const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });
+    return print(pdf, document ? 300 : 600);
+  },
+  async print_batch({ ids, fallbackPortrait, fontSize, color, layout }) {
+    const current = active();
+    const groups = [[], []];
+    let skipped = 0;
+    for (const id of ids) {
+      try {
+        const text = await current.vault.read(id);
+        groups[Number(portraitFrom(text, Boolean(fallbackPortrait)))].push({ id, text });
+      } catch { skipped++; }
+    }
+    let printed = 0;
+    for (const [index, cards] of groups.entries()) {
+      if (!cards.length) continue;
+      const pdf = await typeset(cards, { portrait: index === 1, fontSize, color, layout });
+      if (!(await print(pdf, 600))) return { printed, skipped, cancelled: true };
+      printed += cards.length;
+    }
+    return { printed, skipped, cancelled: false };
+  },
+  async save_pdf_beside({ id, text, portrait, fontSize, color, layout, document }) {
+    const { vault } = active();
+    if (!/\.md$/i.test(id ?? '')) throw new Error('Save the card before exporting a PDF beside it.');
+    const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });
+    const target = id.replace(/\.md$/i, '.pdf');
+    await vault.fs.writeBytes(target, pdf);
+    return target.split('/').pop();
   },
   begin_draft({ kind, portrait, parent, continuation, template, timestamp }) {
     const { drafts } = active();
@@ -154,7 +201,7 @@ const commands = {
     await report(current, [], true);
     return null;
   },
-  can_print: () => false,
+  can_print: () => typeof bridge().print === 'function',
   // Separate editor windows are not ported yet, so none can hold unsaved writing.
   editor_windows_open: () => false,
   // Board windows are not ported yet; false makes the interface show boards in the main window.
@@ -181,6 +228,20 @@ const commands = {
     current.remember(target, output);
     return { card: await vault.describeFile(target, output), text: output };
   },
+  async save_index_subject({ vaultKey, title, entry, subject, expected }) {
+    const current = active(vaultKey);
+    const saved = await saveIndexSubject(current.vault, current.drafts, current.index,
+      { title, entry: entry ?? null, subject: subject ?? null, expected: expected ?? null });
+    current.remember(saved.card.id, saved.text);
+    return saved;
+  },
+  async repair_duplicate_uids({ skip }) {
+    const current = active();
+    const { fixed, message } = await repairDuplicateUids(current.vault, skip ?? []);
+    for (const fix of fixed) current.remember(fix.id, fix.text);
+    return { fixed: fixed.map(fix => fix.id), message };
+  },
+  open_external_card_link: ({ value }) => bridge().openExternal(externalUrl(value)),
   reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
 };
 

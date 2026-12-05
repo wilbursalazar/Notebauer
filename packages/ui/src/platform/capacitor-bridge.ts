@@ -13,6 +13,7 @@ interface VaultPlugin {
 }
 
 const Vault = registerPlugin<VaultPlugin>('NotebauerVault');
+const Native = registerPlugin<{ openExternal(request: { url: string }): Promise<void> }>('NotebauerPrint');
 
 function toBase64(data: Uint8Array) {
   let binary = '';
@@ -45,6 +46,7 @@ export const capacitorBridge: UniversalBridge = {
   zoom: async () => {},
   quit: async () => {},
   fullscreen: async () => false,
+  openExternal: async url => { await Native.openExternal({ url }); },
   reveal: async () => { throw new Error('Open the Files app to find this card.'); },
   saveAs: async () => { throw new Error('Save As is not available on iPhone and iPad yet.'); },
   readRecovery: async key => (await Vault.readRecovery({ key })).text,
