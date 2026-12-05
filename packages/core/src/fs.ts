@@ -45,7 +45,7 @@ export function visible(name: string): boolean {
 }
 
 /** Notebauer's own metadata files, the only hidden names a path may end in. */
-export const METADATA_FILES = new Set(['.kaster-order', '.kaster-boards.json']);
+export const METADATA_FILES = new Set(['.kaster-order', '.kaster-boards.json', '.kaster-reader.json']);
 
 /** Validates a vault-relative path: visible parts only (or a final metadata file), no traversal. */
 export function checkPath(id: string, message: string): string {

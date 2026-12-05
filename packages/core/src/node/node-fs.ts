@@ -109,3 +109,31 @@ export async function nodeFileSystem(folder: string, trash?: (absolute: string) 
     },
   };
 }
+
+/**
+ * Moves files dropped from outside the vault to the vault paths `planImport` chose (VaultImport).
+ * Targets are confined to the vault and never replace anything; across disks a file is copied and
+ * then removed, and a folder is refused. Stops at the first failure; what moved stays moved.
+ */
+export async function moveIntoVault(folder: string, moves: { from: string; to: string }[]): Promise<void> {
+  const root = await realpath(folder);
+  for (const { from, to } of moves) {
+    checkPath(to, 'Invalid vault path.');
+    const target = path.join(root, ...to.split('/'));
+    const parent = path.dirname(target);
+    await mkdir(parent, { recursive: true });
+    const realParent = await realpath(parent);
+    if (realParent !== root && !realParent.startsWith(root + path.sep)) throw new Error('Invalid vault path.');
+    if (await lstat(target).then(() => true, () => false)) throw new ExistsError(`${path.basename(target)} already exists.`);
+    const source = await lstat(from);
+    try {
+      await rename(from, target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+      if (!source.isFile()) throw new Error('Folders can only be moved in from the same disk. Copy it into your notes folder first.');
+      const { copyFile } = await import('node:fs/promises');
+      await copyFile(from, target, constants.COPYFILE_EXCL);
+      await unlink(from);
+    }
+  }
+}

@@ -6,7 +6,7 @@
     "apps/*"
   ],
   "scripts": {
-    "test": "npm test -w @notebauer/core && npm test -w @notebauer/ui",
+    "test": "npm test -w @notebauer/core && npm test -w @notebauer/ui && npm run test:typeset -w @notebauer/ui",
     "build": "npm run build -w @notebauer/ui",
     "start": "npm start -w @notebauer/desktop",
     "smoke": "npm run smoke -w @notebauer/desktop",

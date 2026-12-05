@@ -18,7 +18,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     ]
 
     private static let bookmarkKey = "notebauerVaultBookmark"
-    private static let metadataFiles: Set<String> = [".kaster-order", ".kaster-boards.json"]
+    private static let metadataFiles: Set<String> = [".kaster-order", ".kaster-boards.json", ".kaster-reader.json"]
     private let queue = DispatchQueue(label: "com.notebauer.vault", qos: .userInitiated)
     private var root: URL?
     private var scoped = false

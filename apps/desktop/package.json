@@ -8,7 +8,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build:bridge": "esbuild ../../packages/core/src/node/node-fs.ts --bundle --platform=node --format=cjs --outfile=.build/node-fs.cjs",
+    "build:bridge": "esbuild ../../packages/core/src/node/index.ts --bundle --platform=node --format=cjs --outfile=.build/node-fs.cjs",
     "start": "npm run build:bridge && npm run build -w @notebauer/ui && electron .",
     "smoke": "npm run build:bridge && npm run build -w @notebauer/ui && node smoke.cjs"
   },

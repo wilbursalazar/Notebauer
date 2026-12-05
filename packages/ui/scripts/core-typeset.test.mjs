@@ -1,0 +1,54 @@
+// The shared core's Typst jobs compiled by the same WASM build the apps use: images staged from
+// the vault reach the PDF.
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { crc32, deflateSync } from 'node:zlib';
+import { stageImages } from '@notebauer/core/assets.ts';
+import { nodeFileSystem } from '@notebauer/core/node/node-fs.ts';
+import { buildJob, DEFAULT_LAYOUT } from '@notebauer/core/typeset.ts';
+import { createPDFCompiler } from '../src/mobile/typst-compiler.mjs';
+
+// A 2 x 2 red PNG.
+function chunk(type, data) {
+  const length = Buffer.alloc(4); length.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+const header = Buffer.alloc(13); header.writeUInt32BE(2, 0); header.writeUInt32BE(2, 4); header[8] = 8; header[9] = 2;
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header),
+  chunk('IDAT', deflateSync(Buffer.from([0, 255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 255, 0, 0]))), chunk('IEND', Buffer.alloc(0))]);
+
+test('images in a card are typeset into the PDF', async () => {
+  const assets = new URL('../.mobile-assets/typst-mobile/', import.meta.url);
+  const read = file => readFile(new URL(file, assets));
+  const manifest = JSON.parse(await read('manifest.json'));
+  const render = await createPDFCompiler({
+    module: await readFile(new URL(import.meta.resolve('@myriaddreamin/typst-ts-web-compiler/wasm'))),
+    fonts: await Promise.all(manifest.fonts.map(file => read(`fonts/${file}`))),
+    packages: new Map(await Promise.all(manifest.packages.map(async id => [id, await read(`packages/${id}.tar.gz`)]))),
+  });
+  const layout = await readFile(new URL('../../core/src/typst-layout.typ', import.meta.url), 'utf8');
+  const darkPlot = await readFile(new URL('../../core/src/dark-plot.typ', import.meta.url), 'utf8');
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-typeset-images-'));
+  try {
+    await mkdir(path.join(root, 'Zettel', 'Images'), { recursive: true });
+    await writeFile(path.join(root, 'Zettel', 'Images', 'Red dot.png'), PNG);
+    const fs = await nodeFileSystem(root);
+    const card = { id: 'Zettel/21 Dots.md', text: '# Dots\n\n![A red dot](Images/Red%20dot.png)\n' };
+    const images = await stageImages(fs, [card], true);
+    assert.deepEqual(Object.keys(images.binary), ['image-0-0.png']);
+    const job = buildJob([card], { kind: 'card', portrait: false, fontSize: 11 }, true, DEFAULT_LAYOUT, layout, darkPlot, { images });
+    const { ['main.typ']: main, ...sources } = job.files;
+    const pdf = Buffer.from(await render(main, sources, job.binary)).toString('latin1');
+    assert.match(pdf, /\/Subtype\s*\/Image/);
+    const without = buildJob([card], { kind: 'card', portrait: false, fontSize: 11 }, true, DEFAULT_LAYOUT, layout, darkPlot);
+    const { ['main.typ']: main2, ...sources2 } = without.files;
+    assert.doesNotMatch(Buffer.from(await render(main2, sources2, without.binary)).toString('latin1'), /\/Subtype\s*\/Image/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

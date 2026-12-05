@@ -20,6 +20,10 @@ export interface UniversalBridge {
   onClose(handler: () => void): Promise<void>;
   closeConfirmed(): Promise<void>;
   onChanged(handler: (change: { token: number; paths: string[]; full: boolean }) => void): () => void;
+  /** Moves the files of the window's last Finder drop into `folder` (absent where there are no drops). */
+  importDropped?(token: number, folder: string): Promise<{ imported: Array<{ from: string; to: string; kind: string }>; skipped: string[]; inside: string[]; message: string }>;
+  /** Hears Finder drops: their paths and the drop point in CSS pixels. */
+  onDrop?(handler: (drop: { paths: string[]; x: number; y: number }) => void): void;
 }
 
 /** Drafts kept in the app's profile folder by the main process. */

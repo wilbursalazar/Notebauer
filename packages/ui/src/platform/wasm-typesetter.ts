@@ -5,5 +5,5 @@ import { typeset } from '../mobile/mobile-typeset.ts';
 
 export const wasmTypesetter: Typesetter = {
   // Interim: black-and-white drawings are not converted to grayscale yet (job.gray).
-  compile: job => typeset(job.files),
+  compile: job => typeset(job.files, job.binary),
 };

@@ -39,6 +39,8 @@ export interface JobCard {
 export interface TypstJob {
   /** Source files by job-relative path; main.typ is the layout. */
   files: Record<string, string>;
+  /** Binary files (staged images) by job-relative path. */
+  binary?: Record<string, Uint8Array>;
   /** Drawings in black-and-white output still need a grayscale pass. */
   gray: boolean;
 }
@@ -193,7 +195,7 @@ const marginPoints = (margin: number) => (margin === 2 ? 18 : margin === 4 ? 36 
 
 /** Builds the job for one or more cards. `darkPlot` is dark-plot.typ, used for black-and-white plots. */
 export function buildJob(cards: JobCard[], page: Page, color: boolean, layout: CardLayout, layoutSource: string,
-  darkPlot: string, options: { interactive?: boolean } = {}): TypstJob {
+  darkPlot: string, options: { interactive?: boolean; images?: { names: Array<Map<string, string>>; binary: Record<string, Uint8Array> } } = {}): TypstJob {
   if (!cards.length) throw new Error('There are no cards to print.');
   const themeHeader = page.kind === 'card' ? layout.themeHeader : 'off';
   let pageSpec: string, fontSize: number, background = 'none';
@@ -232,7 +234,8 @@ export function buildJob(cards: JobCard[], page: Page, color: boolean, layout: C
       const taken = takeTheme(card.text.slice(end).replaceAll('\r\n', '\n'));
       if (taken) theme = [taken[0], card.text.slice(0, end) + taken[1]];
     }
-    const [prepared, number] = prepare(theme?.[1] ?? card.text, card.id, Boolean(options.interactive), links, card.image);
+    const [prepared, number] = prepare(theme?.[1] ?? card.text, card.id, Boolean(options.interactive), links,
+      card.image ?? (location => options.images?.names[index]?.get(location) ?? null));
     const [markdown, drawing] = drawings(prepared);
     graphics ||= drawing;
     files[`card-${index}.md`] = markdown;
@@ -245,5 +248,5 @@ export function buildJob(cards: JobCard[], page: Page, color: boolean, layout: C
   files['main.typ'] = layoutSource;
   files['layout-options.typ'] = config;
   files['ids.json'] = JSON.stringify(ids);
-  return { files, gray: graphics && !color };
+  return { files, binary: options.images?.binary ?? {}, gray: graphics && !color };
 }

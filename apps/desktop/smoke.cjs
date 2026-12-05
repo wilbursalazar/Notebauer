@@ -159,6 +159,40 @@ if (!process.versions.electron) {
       const box = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/.exec(printedPDF.toString('latin1'));
       const printed = printedPDF.subarray(0, 5).toString() === '%PDF-' && Boolean(box) && printedPDF.length > 20000
         && Math.abs(Math.min(+box[1], +box[2]) - 216) < 2 && Math.abs(Math.max(+box[1], +box[2]) - 360) < 2;
+      // Files dragged in from Finder onto the open card (the Places copy, in Quick), a real drag through Chromium's
+      // input layer: the note and the image move in and are linked, the program stays; then the image
+      // shows in the preview.
+      const outside = path.join(profile, 'Desktop drop');
+      mkdirSync(outside);
+      const { deflateSync, crc32 } = require('node:zlib');
+      const chunk = (type, body) => { const head = Buffer.alloc(8); head.writeUInt32BE(body.length); head.write(type, 4);
+        const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type), body]))); return Buffer.concat([head, body, crc]); };
+      const header = Buffer.alloc(13); header.writeUInt32BE(240, 0); header.writeUInt32BE(120, 4); header[8] = 8; header[9] = 0;
+      writeFileSync(path.join(outside, 'figure.png'), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
+        chunk('IDAT', deflateSync(Buffer.alloc(120 * 241, 0))), chunk('IEND', Buffer.alloc(0))]));
+      writeFileSync(path.join(outside, 'Dropped note.txt'), 'Plain text from the Desktop.\n');
+      writeFileSync(path.join(outside, 'tool.exe'), 'x');
+      const spot = await run(`(() => { const line = [...document.querySelectorAll('#live-editor .cm-line')].at(-1); if (!line) return null;
+        const box = line.getBoundingClientRect(); return { x: Math.round(box.x + box.width - 4), y: Math.round(box.y + box.height / 2) }; })()`);
+      assert.ok(spot, 'the open card in the editor');
+      page.debugger.attach('1.3');
+      const dragData = { items: [], files: ['figure.png', 'Dropped note.txt', 'tool.exe'].map(name => path.join(outside, name)), dragOperationsMask: 1 };
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await page.debugger.sendCommand('Input.dispatchDragEvent', { type, ...spot, data: dragData });
+      page.debugger.detach();
+      await waitFor('document.body.innerText.includes("Moved 1 note, 1 attachment into Notebauer.")', 'the drop to move in');
+      const dropped = require('node:fs').existsSync(path.join(vault, 'Attachments', 'figure.png'))
+        && readFileSync(path.join(vault, 'Quick', 'Dropped note.md'), 'utf8').includes('Plain text')
+        && !require('node:fs').existsSync(path.join(outside, 'figure.png')) && require('node:fs').existsSync(path.join(outside, 'tool.exe'))
+        && await run('document.body.innerText.includes("Left in place (only notes, folders, PDFs and images can be dropped in): tool.exe.")');
+      // The preview of a card showing the dropped (black) image is mostly dark; text alone is not.
+      writeFileSync(path.join(vault, 'Quick', 'Figure.md'), '# Figure\n\n![](../Attachments/figure.png)\n');
+      await waitFor(`[...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith('Figure'))`, 'the figure card');
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Figure')).click(); 0`);
+      const darkness = `(() => { const canvas = [...document.querySelectorAll('canvas')].find(c => c.width > 100 && c.closest('.preview, [class*=preview]'));
+        if (!canvas) return 0; const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+        let dark = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] < 60) dark++; return dark / (data.length / 4); })()`;
+      let imageShown = false;
+      for (let i = 0; i < 80 && !imageShown; i++) { imageShown = (await run(darkness)) > 0.15; if (!imageShown) await wait(100); }
       // Boards open in the main window (Option-B) and show the board from the vault.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
       await waitFor('document.body.innerText.includes("Smoke board")', 'the board to show');
@@ -174,8 +208,11 @@ if (!process.versions.electron) {
       const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
       window.close();
       const closedOK = await Promise.race([closed, wait(5000).then(() => false)]) && closeAttempts === 2;
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && uidRepaired && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
+      const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
+      if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && uidRepaired && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

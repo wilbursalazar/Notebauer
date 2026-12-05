@@ -22,15 +22,15 @@ async function startCompiler() {
 
 let compiler: ReturnType<typeof startCompiler> | undefined;
 let queue = Promise.resolve();
-self.onmessage = ({ data }: MessageEvent<{ id: number; files: Record<string, string> }>) => {
-  const { id, files } = data;
+self.onmessage = ({ data }: MessageEvent<{ id: number; files: Record<string, string>; binary?: Record<string, Uint8Array> }>) => {
+  const { id, files, binary } = data;
   queue = queue.then(async () => {
     try {
       compiler ??= startCompiler().catch(error => { compiler = undefined; throw error; });
       const render = await compiler;
       // A job from the shared core carries its own layout as main.typ.
       const { ['main.typ']: main, ...sources } = files;
-      const pdf = await render(main ?? layout, sources);
+      const pdf = await render(main ?? layout, sources, binary);
       self.postMessage({ id, pdf }, { transfer: [pdf.buffer] });
     } catch (error) {
       self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });

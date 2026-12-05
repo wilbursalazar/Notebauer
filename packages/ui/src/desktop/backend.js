@@ -9,7 +9,10 @@ import { repairDuplicateUids } from '@notebauer/core/uid-repair.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
 import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.ts';
 import { pageImages } from './print-pages.js';
+import { stageImages } from '@notebauer/core/assets.ts';
+import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs } from '@notebauer/core/save-as.ts';
+import { renameAttachment } from '@notebauer/core/attachments.ts';
 import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
 import typstLayout from '@notebauer/core/typst-layout.typ?raw';
@@ -33,11 +36,11 @@ function active(vaultKey) {
 const LETTER = [612, 792];
 
 /** Typesets cards with the shared layout; index subjects resolve against the open vault. */
-function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper }) {
+async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper }) {
   const page = document ? { kind: 'document', ...(paper ? { paper: LETTER } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
-  // Interim: images join with the asset port.
   const jobCards = cards.map(({ id, text }) => ({ id, text, links: session ? session.index.indexLinks(id, text) : [] }));
-  const job = buildJob(jobCards, page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive) });
+  const images = session ? await stageImages(session.vault.fs, cards, Boolean(color), canvasGrayscaler) : undefined;
+  const job = buildJob(jobCards, page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive), images });
   return wasmTypesetter.compile(job);
 }
 
@@ -206,7 +209,27 @@ const commands = {
   editor_windows_open: () => false,
   // Board windows are not ported yet; false makes the interface show boards in the main window.
   board_window_open: () => false,
-  enable_file_drops: () => false,
+  // Finder drops: the preload reports them; the interface hears 'notebauer-file-drop'.
+  enable_file_drops() {
+    if (typeof bridge().onDrop !== 'function') return false;
+    bridge().onDrop(payload => emit('notebauer-file-drop', payload));
+    return true;
+  },
+  // The paths are the ones the preload recorded for this drop; the page's copy is not trusted.
+  async import_dropped({ folder }) {
+    const current = active();
+    const result = await bridge().importDropped(current.vault.fs.token, folder ?? '');
+    if (result.imported.length) await report(current, result.imported.map(item => item.to), result.imported.some(item => item.kind === 'folder'));
+    return result;
+  },
+  // Swift's renameReadable: the file moves, links in cards and its Reader record follow.
+  async rename_attachment({ id, name }) {
+    const current = active();
+    const renamed = await renameAttachment(current.vault, id, name);
+    for (const card of renamed.cards) current.remember(card.id, card.text);
+    await report(current, [id, renamed.id, ...renamed.cards.map(card => card.id)], false);
+    return { id: renamed.id, cards: renamed.cards.map(card => card.id) };
+  },
   set_title_drag_regions: () => null,
   set_manuscript_scroll_region: () => null,
   request_quit: () => bridge().quit(),

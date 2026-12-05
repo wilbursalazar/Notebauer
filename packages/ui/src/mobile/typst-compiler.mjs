@@ -28,10 +28,11 @@ export async function createPDFCompiler({ module, fonts, packages }) {
   });
 
   // The worker processes one document at a time and clears its virtual files between jobs.
-  return async function render(layout, files) {
+  return async function render(layout, files, binary = {}) {
     try {
       compiler.addSource('/main.typ', layout);
       for (const [filename, content] of Object.entries(files)) compiler.addSource(`/${filename}`, content);
+      for (const [filename, content] of Object.entries(binary)) compiler.mapShadow(`/${filename}`, content);
       const { result, diagnostics } = await compiler.compile({ mainFilePath: '/main.typ', format: 1, diagnostics: 'unix' });
       if (!result) throw new Error(diagnostics?.join('\n') || 'Could not typeset this document.');
       return result;

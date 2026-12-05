@@ -22,11 +22,11 @@ function startWorker() {
   return next;
 }
 
-export function typeset(files: Record<string, string>): Promise<Uint8Array> {
+export function typeset(files: Record<string, string>, binary: Record<string, Uint8Array> = {}): Promise<Uint8Array> {
   worker ??= startWorker();
   const id = ++nextID;
   return new Promise((resolve, reject) => {
     requests.set(id, { resolve, reject });
-    worker!.postMessage({ id, files });
+    worker!.postMessage({ id, files, binary });
   });
 }

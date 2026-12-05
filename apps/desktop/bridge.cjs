@@ -2,11 +2,13 @@
 // reaches the vault only through these file primitives, confined to a folder the user chose.
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { watch } = require('node:fs');
-const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp } = require('node:fs/promises');
+const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat } = require('node:fs/promises');
 const path = require('node:path');
-const { nodeFileSystem } = require('./.build/node-fs.cjs');
+const { nodeFileSystem, moveIntoVault, planImport, importMessage } = require('./.build/node-fs.cjs');
 
 const vaults = new Map(); // token -> FileSystem
+// Paths of the last Finder drop per window, recorded by the preload (the page cannot add to it).
+const drops = new Map(); // webContents id -> string[]
 let nextToken = 1;
 
 const OPS = new Set(['list', 'stat', 'readText', 'readBytes', 'writeText', 'writeBytes', 'mkdir', 'rename', 'remove', 'trash']);
@@ -206,6 +208,29 @@ function register(isTrusted) {
     const zotero = url.protocol === 'zotero:' && ['select', 'open-pdf', 'open'].includes(url.hostname.toLowerCase());
     if (!web && !zotero) throw new Error('This link type is not supported.');
     await shell.openExternal(url.href);
+  });
+  handle('universal:dropped', async (event, paths) => {
+    if (!Array.isArray(paths) || paths.some(value => typeof value !== 'string' || !path.isAbsolute(value))) throw new Error('Invalid drop.');
+    drops.set(event.sender.id, paths);
+  });
+  // Finder drops (Swift's importDroppedFiles): only the paths of the window's last drop can move in.
+  handle('universal:import-dropped', async (event, token, folder) => {
+    const fs = vaults.get(token);
+    if (!fs) throw new Error('The vault is no longer open.');
+    const paths = drops.get(event.sender.id) ?? [];
+    drops.delete(event.sender.id);
+    const dropped = [];
+    for (const source of paths) {
+      const info = await lstat(source).catch(() => null);
+      if (!info) continue;
+      const real = await realpath(source).catch(() => source);
+      const relative = path.relative(fs.location, real);
+      const inside = relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : null;
+      dropped.push({ path: source, directory: info.isDirectory(), inside });
+    }
+    const plan = await planImport(fs, dropped, String(folder ?? ''));
+    await moveIntoVault(fs.location, plan.imported);
+    return { ...plan, message: importMessage(plan.imported, plan.skipped) };
   });
   handle('universal:reveal', async (_event, token, relative) => {
     const fs = vaults.get(token);

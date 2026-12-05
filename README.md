@@ -16,7 +16,7 @@ Run `npm install` at the repository root. Use a copy of a vault for testing, sin
 
 `npm run sync:mobile` builds the interface and copies it into both native projects. The first build downloads checksum-pinned Typst fonts and packages for the offline renderer. Open `apps/mobile/ios/App/App.xcodeproj` in Xcode or `apps/mobile/android` in Android Studio. Both use `com.notebauer.universal.preview`, so preview storage stays separate from other Notebauer apps.
 
-The mobile app currently runs Codex's mobile workspace on a private sample vault in app storage. It lists cards and Exposition manuscripts, edits and saves them, and previews, prints and shares PDFs through the shared Typst renderer. `npm run test:mobile-print -w @notebauer/ui` checks offline rendering and page sizes.
+The mobile app currently runs Codex's mobile workspace on a private sample vault in app storage. It lists cards and Exposition manuscripts, edits and saves them, and previews, prints and shares PDFs through the shared Typst renderer. `npm run test:typeset -w @notebauer/ui` checks offline rendering and page sizes.
 
 ## Mobile workspace status
 
