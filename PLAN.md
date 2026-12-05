@@ -85,15 +85,17 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Files dropped in from Finder: `core/import.ts` (port of `import.rs`, with its test) plans the move like Swift (notes into the folder, `.txt` becomes `.md`, PDFs, EPUBs and images into Attachments, folders whole, other files left in place) and `moveIntoVault` carries it out in the main process, refusing to overwrite or leave the vault. Only paths the preload saw in the window's last drop can move. Dropping on the open card links what moved in.
   - Renaming a PDF, EPUB or image: `core/attachments.ts` (port of `attachment_rename.rs`, with its tests) moves the file, rewrites links in their own style and moves its Reader record, undoing everything on failure.
   - Separate windows: the main window's page hosts the shared core (one vault session, as Tauri kept one Rust state), and card and board windows run the same interface, relaying their commands to it through the main process (`apps/desktop/windows.cjs`). Move to New Window, the file hand-offs while a detached card is renamed or moved, returning a card to the main editor, links and prints reported back, and the Boards window with its open and send actions follow `editor_windows.rs` and `board_window.rs`. Vault changes reach every window.
+  - The Reader: `core/reader.ts` (port of `reader.rs`, with its tests) lists PDFs, keeps citations and highlights in `.kaster-reader.json` written byte for byte as Swift's JSONEncoder writes it (`core/swift-json.ts`, checked against Swift's own output), makes cards from highlights and figures, and finds a highlight's card after it moves. Add PDFs copies into Attachments in the main process. Reader windows follow `reader_windows.rs` on the window relay.
   - Close check: the main process asks the page before closing, so unsaved writing can keep the window open. Vault watching: outside changes reach the library through `Session.changes()` as `vault-changed`.
-  - `npm run smoke` covers recovery, listing, opening, saving, preview, creating a Zettel, backlinks, renaming from the library menu, a card written by another app, boards following a rename and opening, Save As, printing, a card in its own window, the Boards window, an external card (open, edit, image preview, Save As outside), a Finder drop (real drag events) that moves a note and an image in and links them, the dropped image in the preview, duplicate uid repair, and closing.
+  - `npm run smoke` covers recovery, listing, opening, saving, preview, creating a Zettel, backlinks, renaming from the library menu, a card written by another app, boards following a rename and opening, Save As, printing, a card in its own window, the Boards window, the Reader (Add PDFs, citation, a passage made into a card), an external card (open, edit, image preview, Save As outside), a Finder drop (real drag events) that moves a note and an image in and links them, the dropped image in the preview, duplicate uid repair, and closing.
 - **Interim gaps:**
   - Renaming an attachment is tested in core only; the smoke test doesn't drive it through the interface yet (it lives in the Reader and media lists, which aren't ported).
   - Folder drops across disks are refused, as in Tauri; Swift copies them. Drops onto the folder list aren't covered by the smoke test (the list is hidden in the default layout).
   - Black-and-white drawings are not converted to grayscale yet.
   - Recovery of an external card's draft after a restart is implemented but not covered by the smoke test.
   - Window tests cover opening a card in its own window, editing and saving there, its title, and closing it, plus the Boards window showing the vault's board. Returning a card to the main editor, file hand-offs during a rename, and the Boards window's open and send actions are implemented but not covered by the smoke test.
-  - Reader windows (`reader_window_*`) come with the Reader.
+  - Reader windows, figure highlights and Zettel cards from highlights are implemented and tested in core, but not covered by the smoke test.
+  - Swift and Tauri differ on a card from a PDF with no citation: Tauri refused, Swift cites the PDF's title. The port follows Swift.
   - Document printing uses US Letter; Swift asks the printer for its default paper.
   - Printing is raster (600 dpi) rather than vector until the typesetter can produce SVG or a native print path is justified.
   - A new draft sometimes opens without the cursor in its title (seen in the smoke test about one run in three); the person has to click the title.
@@ -101,5 +103,5 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - The smoke test covers closing with nothing unsaved, not the prompt that keeps the window open.
 - **Next:**
   - Grayscale drawings.
-  - Reader, capture, Zotero and printing.
+  - Zotero, web capture and vector printing.
   - Native mobile interface: compact iPhone layout, iPad layout like Swift's, touch menus, then Android's vault plugin.

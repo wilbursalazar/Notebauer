@@ -9,7 +9,7 @@ let attachWindow = () => {};
 let nextRelay = 1;
 const relays = new Map(); // id -> { resolve, reject, child }
 
-const LABEL = /^(main|boards|editor-\d+|reader-\d+)$/;
+const LABEL = /^(main|boards|editor-\d+|reader-[\w-]{1,64})$/;
 
 function create(label, options = {}) {
   const window = new BrowserWindow({

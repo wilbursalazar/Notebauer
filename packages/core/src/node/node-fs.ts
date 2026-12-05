@@ -137,3 +137,48 @@ export async function moveIntoVault(folder: string, moves: { from: string; to: s
     }
   }
 }
+
+/**
+ * Copies PDFs chosen in Add PDFs into Attachments ("name 2.pdf"… when taken), as reader.rs's
+ * copy_selected does. PDFs already in the vault are not copied; their vault paths come last.
+ * A failure removes the copies made so far.
+ */
+export async function copyPdfsIntoVault(folder: string, paths: string[]): Promise<string[]> {
+  const root = await realpath(folder);
+  const attachments = path.join(root, 'Attachments');
+  const { copyFile } = await import('node:fs/promises');
+  const added: string[] = [];
+  const existing: string[] = [];
+  try {
+    for (const chosen of paths) {
+      const source = await realpath(chosen);
+      const name = path.basename(source);
+      if (!name || name.startsWith('.') || /[\\:]/.test(name) || !name.toLowerCase().endsWith('.pdf')) continue;
+      if (source.startsWith(root + path.sep)) {
+        const id = path.relative(root, source).split(path.sep).join('/');
+        checkPath(id, 'Invalid vault PDF path.');
+        if (!(await stat(source)).isFile()) throw new Error('Invalid vault PDF path.');
+        existing.push(id);
+        continue;
+      }
+      await mkdir(attachments, { recursive: true });
+      if ((await realpath(attachments)) !== attachments) throw new Error('Attachments must be a folder inside the vault.');
+      if (!(await stat(source)).isFile()) throw new Error('Choose a regular PDF file.');
+      const dot = name.lastIndexOf('.');
+      for (let number = 1; ; number++) {
+        const target = number === 1 ? name : `${name.slice(0, dot)} ${number}${name.slice(dot)}`;
+        try {
+          await copyFile(source, path.join(attachments, target), constants.COPYFILE_EXCL);
+          added.push(`Attachments/${target}`);
+          break;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        }
+      }
+    }
+  } catch (error) {
+    for (const id of added) await unlink(path.join(root, ...id.split('/'))).catch(() => {});
+    throw error;
+  }
+  return [...added, ...existing];
+}

@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat } = require('node:fs/promises');
 const path = require('node:path');
-const { nodeFileSystem, moveIntoVault, planImport, importMessage } = require('./.build/node-fs.cjs');
+const { nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage } = require('./.build/node-fs.cjs');
 
 const vaults = new Map(); // token -> FileSystem
 // Paths of the last Finder drop per window, recorded by the preload (the page cannot add to it).
@@ -278,6 +278,16 @@ function register(isTrusted) {
     const plan = await planImport(fs, dropped, String(folder ?? ''));
     await moveIntoVault(fs.location, plan.imported);
     return { ...plan, message: importMessage(plan.imported, plan.skipped) };
+  });
+  // Add PDFs (reader.rs reader_import): copies into Attachments; PDFs already inside are linked.
+  handle('universal:import-pdfs', async (event, token) => {
+    const fs = vaults.get(token);
+    if (!fs) throw new Error('The vault is no longer open.');
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Add PDFs', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (result.canceled) return [];
+    return copyPdfsIntoVault(fs.location, result.filePaths);
   });
   handle('universal:reveal', async (_event, token, relative) => {
     const fs = vaults.get(token);

@@ -14,6 +14,7 @@ import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
 import { renameAttachment } from '@notebauer/core/attachments.ts';
+import { checkPdf, listMedia, makeReaderCard, readerCardLinks, readNotes, updateReader } from '@notebauer/core/reader.ts';
 import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
 import typstLayout from '@notebauer/core/typst-layout.typ?raw';
@@ -313,6 +314,7 @@ const commands = {
     return { fixed: fixed.map(fix => fix.id), message };
   },
   ...windowCommands(),
+  ...readerCommands(),
   open_external_card_link: ({ value }) => bridge().openExternal(externalUrl(value)),
   reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
 };
@@ -372,6 +374,7 @@ const boardRequests = new Map(); // number -> { resolve, reject }
 let nextBoardRequest = 1;
 
 function windowClosed(label) {
+  readers.delete(label);
   if (editors.delete(label)) emit('editor-window-closed', label);
   fileSaves.get(label)?.resolve(null);
   fileSaves.delete(label);
@@ -402,6 +405,102 @@ async function openBoardWindow(vaultKey, session, target) {
     return;
   }
   await bridge().openWindow('boards', { title: 'Notebauer Boards', width: 1120, height: 740, minWidth: 500, minHeight: 340, center: true });
+}
+
+// The Reader (reader.rs) on the shared core; Add PDFs copies files in through the platform.
+const readerDeps = current => ({ vault: current.vault, drafts: current.drafts, search: query => current.search(query, false) });
+function readerCommands() {
+  return {
+    reader_media: ({ vaultKey }) => listMedia(active(vaultKey).vault.fs),
+    async reader_entry({ vaultKey, id }) {
+      const { fs } = active(vaultKey).vault;
+      await checkPdf(fs, id);
+      return (await readNotes(fs)).settings.pdfs[id] ?? null;
+    },
+    reader_card_links: ({ vaultKey, id }) => readerCardLinks(readerDeps(active(vaultKey)), id),
+    async reader_pdf({ vaultKey, id }) {
+      const { fs } = active(vaultKey).vault;
+      await checkPdf(fs, id);
+      return fs.readBytes(id);
+    },
+    async reader_update({ vaultKey, id, change }) {
+      const { fs } = active(vaultKey).vault;
+      await checkPdf(fs, id);
+      return updateReader(fs, id, change);
+    },
+    async reader_make_card({ vaultKey, id, highlight, kind, parent, figurePng }) {
+      const current = active(vaultKey);
+      const made = await makeReaderCard(readerDeps(current), id, highlight, kind ? draftKind(kind) : null, parent ?? null, figurePng ?? null);
+      current.remember(made.card.id, await current.vault.read(made.card.id));
+      return made;
+    },
+    async reader_import({ vaultKey }) {
+      const current = active(vaultKey);
+      if (typeof bridge().importPdfs !== 'function') throw new Error('Adding PDFs is available on desktop.');
+      return bridge().importPdfs(current.vault.fs.token);
+    },
+    async reader_window_open({ vaultKey, target, launch }, context) {
+      requireMain(context);
+      const label = await readerLabel(vaultKey, target.id);
+      if (readers.has(label) && await bridge().windowExists(label)) {
+        if (target.page != null || target.highlight != null) {
+          readers.get(label).source = target;
+          await sendTo(label, 'reader-window-reveal', target);
+        }
+        await bridge().focusWindow(label);
+        return true;
+      }
+      if (!launch) return false;
+      await checkPdf(active(vaultKey).vault.fs, target.id);
+      readers.set(label, { vaultKey, source: target, parentCard: launch.parentCard ?? null });
+      const [x, y] = Array.isArray(launch.position) ? launch.position : [];
+      try {
+        await bridge().openWindow(label, { title: launch.title, width: 840, height: 680, minWidth: 480, minHeight: 390,
+          ...(Number.isFinite(x) && Number.isFinite(y) ? { x, y } : {}) });
+      } catch (error) {
+        readers.delete(label);
+        throw error;
+      }
+      return true;
+    },
+    reader_window_context(_args, context) {
+      const reader = readers.get(context.label);
+      if (!reader) throw new Error('This reader window has closed.');
+      return reader;
+    },
+    async reader_window_action({ action }, context) {
+      const reader = readers.get(context.label);
+      if (!reader) throw new Error('This reader window has closed.');
+      const snapshot = () => ({ ...reader, source: { ...reader.source } });
+      if (action.type === 'page') {
+        reader.source = { ...reader.source, page: action.page };
+        emit('reader-window-page', snapshot());
+      } else if (action.type === 'return') {
+        reader.source = { ...reader.source, page: action.page, highlight: action.highlight ?? null };
+        emit('reader-window-return', snapshot());
+        await bridge().destroyWindow(context.label);
+        await bridge().focusWindow('main');
+      } else if (action.type === 'card') {
+        const current = active(reader.vaultKey);
+        let card;
+        try {
+          const text = await current.vault.read(action.id);
+          card = await current.vault.describeFile(action.id, text);
+          current.remember(action.id, text);
+        } catch { throw new Error('This card could not be found.'); }
+        emit('reader-window-card', { vaultKey: reader.vaultKey, card, open: Boolean(action.open) });
+        if (action.open) await bridge().focusWindow('main');
+      } else if (action.type === 'close') await bridge().destroyWindow(context.label);
+      return null;
+    },
+  };
+}
+
+const readers = new Map(); // label -> { vaultKey, source, parentCard }
+/** reader-<base64url(sha256(vault key, PDF))>, as reader_windows.rs names them. */
+async function readerLabel(vaultKey, id) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${vaultKey}\n${id}`)));
+  return `reader-${btoa(String.fromCharCode(...digest)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
 }
 
 function windowCommands() {

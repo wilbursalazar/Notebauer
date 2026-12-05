@@ -2,6 +2,7 @@
 // link to it at the new name (Markdown links, highlight page links and [[wiki]] links), and moves the
 // Reader's record of its citation and highlights. A failure undoes every step. Port of attachment_rename.rs.
 import type { Vault } from './vault.ts';
+import { swiftJSON } from './swift-json.ts';
 
 const MARKDOWN = /\]\((<[^>\n]+>|[^)\s]+)((?:\s+"[^"\n]*")?)\)/g;
 const WIKI = /\[\[([^\]|#\n]+)((?:[#|][^\]\n]*)?)\]\]/g;
@@ -115,7 +116,7 @@ export async function renameAttachment(vault: Vault, id: string, name: string): 
     if (pdfs && typeof pdfs === 'object' && Object.hasOwn(pdfs, old)) {
       pdfs[next] = pdfs[old];
       delete pdfs[old];
-      readerChange = [before, JSON.stringify(settings, null, 2)];
+      readerChange = [before, swiftJSON(settings)];
     }
   }
 

@@ -61,6 +61,7 @@ if (!process.versions.electron) {
     const waitFor = async (code, label) => {
       progress(label);
       for (let i = 0; i < 100; i++) { if (await run(code).catch(() => false)) return; await wait(100); }
+      if (process.env.SMOKE_DEBUG) writeFileSync(process.env.SMOKE_DEBUG, (await page.capturePage()).toPNG());
       throw new Error(`Timed out waiting for ${label}`);
     };
     try {
@@ -241,6 +242,38 @@ if (!process.versions.electron) {
       const cardWindow = readFileSync(mindFile, 'utf8').includes('Written in its own window.') && childTitle === 'Mind palaces'
         && await Promise.race([childClosed, wait(5000).then(() => false)]);
       if (!cardWindow) console.log('card window:', { file: readFileSync(mindFile, 'utf8'), childTitle });
+      // Reader: Add PDFs copies a PDF into Attachments and opens it; selecting a passage and Make Card
+      // writes a Quick card citing the page and the highlight to .kaster-reader.json as Swift writes it.
+      const sheet = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
+      await sheet.loadURL('data:text/html,' + encodeURIComponent('<p style="font: 18px serif">Smoke passage for the reader.</p>'));
+      const readerSource = path.join(profile, 'Reading list.pdf');
+      writeFileSync(readerSource, await sheet.webContents.printToPDF({}));
+      sheet.destroy();
+      require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [readerSource] });
+      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Media')).click(); 0`);
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Add PDFs…" && !e.disabled)', 'the Add PDFs button');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Add PDFs…").click(); 0');
+      await waitFor('Boolean(document.querySelector("form.reader-citation input"))', 'the citation form');
+      await run(`(() => { const [author, , year] = document.querySelectorAll('form.reader-citation input');
+        const set = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); };
+        set(author, 'Smoke Author'); set(year, '2026'); })(); 0`);
+      await wait(100);
+      await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
+      await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the PDF text in the reader');
+      await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Smoke passage'));
+        const range = document.createRange(); range.selectNodeContents(span); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })(); 0`);
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card to be offered');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      const readerFile = path.join(vault, '.kaster-reader.json');
+      for (let i = 0; i < 80 && !(require('node:fs').existsSync(readerFile) && readFileSync(readerFile, 'utf8').includes('"cards" : {')); i++) await wait(100);
+      const readerNotes = require('node:fs').existsSync(readerFile) ? readFileSync(readerFile, 'utf8') : '';
+      const quickCards = require('node:fs').readdirSync(path.join(vault, 'Quick')).filter(name => name.startsWith('Smoke passage'));
+      const readerCard = quickCards.length ? readFileSync(path.join(vault, 'Quick', quickCards[0]), 'utf8') : '';
+      const reader = require('node:fs').existsSync(path.join(vault, 'Attachments', 'Reading list.pdf'))
+        && readerNotes.startsWith('{\n  "pdfs" : {\n    "Attachments\\/Reading list.pdf" : {')
+        && /"created" : "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"/.test(readerNotes)
+        && readerCard.includes('> Smoke passage for the reader.[^1]') && readerCard.includes('[^1]: Smoke Author, *Reading list* (2026), [1](') && /\[1\]\(\/Attachments\/Reading%20list\.pdf#page=1&highlight=[0-9A-F-]{36}\)/.test(readerCard);
+      if (!reader) console.log('reader:', { readerNotes: readerNotes.slice(0, 300), quickCards, readerCard });
       // Boards open in their own window (Option-B) and show the board from the vault.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
       let boardsWindow = null;
@@ -265,8 +298,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && cardWindow && uidRepaired && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, cardWindow, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && cardWindow && reader && uidRepaired && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, cardWindow, reader, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
