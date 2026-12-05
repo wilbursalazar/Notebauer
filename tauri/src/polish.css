@@ -82,3 +82,73 @@ label:has(> input:is([type="radio"], [type="checkbox"])) { align-items: center; 
 /* ---- Focus writing: the pin keeps research and outline docked; leave room for the floating controls ---- */
 .exposition-focus-controls .exposition-pin-button[aria-pressed="true"] { color: var(--accent); }
 .focus-writing .workspace-split:not([data-overlay]) #exposition-research { padding-top: 35px; }
+
+/* ======== Motion: Swift's NotebauerMotion timings (hover .12s ease-out, panes .16s quick-start/soft-settle,
+   folds a short spring), so the app responds rather than snaps. Reduce Motion turns all of it off. ======== */
+:root {
+  --ease-pane: cubic-bezier(0, .55, .45, 1);
+  --ease-spring: cubic-bezier(.2, .9, .25, 1);
+  --t-hover: 120ms;
+  --t-pane: 160ms;
+}
+
+/* Hover and selection fade in instead of flicking. */
+button, input, select, textarea, [role="treeitem"], .library-folder, .chrome-stack li, .editor-tab, .manuscript-outline-section {
+  transition: background-color var(--t-hover) ease-out, color var(--t-hover) ease-out, border-color var(--t-hover) ease-out,
+    box-shadow var(--t-hover) ease-out, opacity var(--t-hover) ease-out;
+}
+/* Menus highlight instantly, as an NSMenu does: a fading highlight feels laggy under the pointer. */
+:is(.library-menu, .chrome-menu-list, .library-sort-menu) button { transition: none; }
+
+/* Icon buttons give a small press. */
+:is(.chrome-icon-button, .chrome-rail-button, .icon-button, .preview-zoom button, .library-sort-button) {
+  transition: background-color var(--t-hover) ease-out, color var(--t-hover) ease-out, transform 90ms ease-out;
+}
+:is(.chrome-icon-button, .chrome-rail-button, .icon-button, .preview-zoom button, .library-sort-button):active:enabled { transform: scale(.94); }
+
+/* Focus writing's Research slides in from the right edge and back out. */
+.workspace-split[data-overlay] > .exposition-research {
+  transition: transform var(--t-pane) var(--ease-pane), opacity var(--t-pane) ease-out, visibility 0s linear 0s;
+}
+.workspace-split[data-overlay]:not([data-peek]) > .exposition-research {
+  transform: translateX(18px); opacity: 0;
+  transition: transform var(--t-pane) var(--ease-pane), opacity 120ms ease-in, visibility 0s linear var(--t-pane);
+}
+/* The tucked-away Outline slides in from the left edge. */
+[data-outline="hover"] > .manuscript-outline {
+  transition: transform var(--t-pane) var(--ease-pane), opacity var(--t-pane) ease-out, visibility 0s linear var(--t-pane);
+  transform: translateX(-18px); opacity: 0;
+}
+[data-outline="hover"][data-outline-peek] > .manuscript-outline {
+  transform: none; opacity: 1; transition: transform var(--t-pane) var(--ease-pane), opacity var(--t-pane) ease-out, visibility 0s linear 0s;
+}
+
+/* Sheets and dialogs rise in softly; the dimming fades. */
+dialog[open] { animation: nb-sheet-in 200ms var(--ease-spring); }
+dialog[open]::backdrop { animation: nb-fade-in 200ms ease-out; }
+@keyframes nb-sheet-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes nb-fade-in { from { opacity: 0; } }
+
+/* Folders opening in the tree: the new rows settle in under their parent. */
+.library-folders [role="treeitem"] { transition: background-color var(--t-hover) ease-out, opacity 180ms ease-out, transform 220ms var(--ease-spring); }
+@starting-style { .library-folders [role="treeitem"] { opacity: 0; transform: translateY(-3px); } }
+.library-disclosure .library-icon { transition: transform 220ms var(--ease-spring); }
+
+/* Panes and sidebars that appear (library, card list, inspector, docked research) fade in rather than pop. */
+:is(.chrome-library, .print-preview, .exposition-research, .manuscript-outline, .side-editor) {
+  transition: opacity var(--t-pane) ease-out;
+}
+@starting-style { :is(.chrome-library, .print-preview, .exposition-research, .side-editor) { opacity: 0; } }
+
+/* Scrolling to a heading or a stack glides. Lists stay instant so held arrow keys keep up. */
+#exposition-research, .manuscript-outline, .card-backlinks, .card-info { scroll-behavior: smooth; }
+
+/* ---- Cleaner controls: native-sized buttons in dialogs and sheets ---- */
+dialog .actions button, .library-name-dialog button { min-height: 28px; padding: 4px 14px; border-radius: 7px; font-size: 13px; }
+dialog .segments button { min-height: 26px; padding-block: 3px; font-size: 12px; }
+dialog h2 { letter-spacing: -.01em; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::backdrop { animation-duration: 1ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
+}
