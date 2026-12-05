@@ -13,6 +13,9 @@ export interface UniversalBridge {
   reveal(token: number, relative?: string): Promise<void>;
   readRecovery(key: string): Promise<string | null>;
   writeRecovery(key: string, text: string | null): Promise<void>;
+  onClose(handler: () => void): Promise<void>;
+  closeConfirmed(): Promise<void>;
+  onChanged(handler: (change: { token: number; paths: string[]; full: boolean }) => void): () => void;
 }
 
 /** Drafts kept in the app's profile folder by the main process. */
@@ -30,6 +33,7 @@ export interface OpenedVault {
   token: number;
   name: string;
   location: string;
+  watchError?: string | null;
 }
 
 export function electronFileSystem(bridge: UniversalBridge, vault: OpenedVault): FileSystem & { token: number } {

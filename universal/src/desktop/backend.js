@@ -23,10 +23,30 @@ function active(vaultKey) {
   return session;
 }
 
+let stopChanges = null;
+let changeQueue = Promise.resolve();
+
+// Changes reported by the platform are read in order and sent to the interface as vault-changed.
+function report(current, paths, full) {
+  changeQueue = changeQueue.then(async () => {
+    if (current !== session) return;
+    const change = await current.changes(paths, full);
+    if (change && current === session) emit('vault-changed', change);
+  }).catch(error => console.error(error));
+  return changeQueue;
+}
+
 async function openVault(opened) {
   if (!opened) return null;
-  session = new Session(electronFileSystem(bridge(), opened), electronRecovery(bridge()));
-  return session.library();
+  const current = new Session(electronFileSystem(bridge(), opened), electronRecovery(bridge()));
+  session = current;
+  stopChanges?.();
+  stopChanges = bridge().onChanged(({ token, paths, full }) => {
+    if (token === opened.token) void report(current, paths, full);
+  });
+  const library = await current.library();
+  if (opened.watchError && !library.recovery_error) library.recovery_error = opened.watchError;
+  return library;
 }
 
 const commands = {
@@ -128,8 +148,15 @@ const commands = {
     active(vaultKey);
     return { boards: [], revision: null, folders: [], existing_pins: [] };
   },
-  refresh_vault: () => null,
+  async refresh_vault({ session: id }) {
+    const current = active();
+    if (id !== undefined && id !== current.id) throw new Error('The active vault has changed.');
+    await report(current, [], true);
+    return null;
+  },
   can_print: () => false,
+  // Separate editor windows are not ported yet, so none can hold unsaved writing.
+  editor_windows_open: () => false,
   enable_file_drops: () => false,
   set_title_drag_regions: () => null,
   set_manuscript_scroll_region: () => null,
@@ -164,15 +191,30 @@ export async function listen(event, handler) {
 
 // ---- windows ----
 
+const closeHandlers = new Set();
+let closeRegistered = false;
+
 const mainWindow = {
   label: 'main',
   listen,
   setZoom: factor => bridge().zoom(factor),
-  destroy: () => bridge().quit(),
+  destroy: () => bridge().closeConfirmed(),
   isFullscreen: () => bridge().fullscreen(),
   setFullscreen: value => bridge().fullscreen(Boolean(value)),
-  // Interim: closing relies on autosave; the unsaved-changes check moves to the main process next.
-  async onCloseRequested() { return () => {}; },
+  // The window asks before closing; any handler can keep it open with event.preventDefault().
+  async onCloseRequested(handler) {
+    closeHandlers.add(handler);
+    if (!closeRegistered) {
+      closeRegistered = true;
+      await bridge().onClose(async () => {
+        let prevented = false;
+        const event = { preventDefault() { prevented = true; } };
+        for (const run of [...closeHandlers]) await run(event);
+        if (!prevented) await bridge().closeConfirmed();
+      });
+    }
+    return () => closeHandlers.delete(handler);
+  },
 
 };
 

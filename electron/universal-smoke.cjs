@@ -41,6 +41,7 @@ if (!process.versions.electron) {
   writeFileSync(path.join(profile, 'recovery', `${key}.json`), JSON.stringify({
     id: 'Research/Eco on reading cards.md', kind: null, baseline: eco, text: eco + '\nRecovered sentence.\n' }));
   require('./main.cjs');
+  app.on('window-all-closed', () => {}); // keep running so the test can report after the window closes
 
   (async () => {
     let window;
@@ -126,10 +127,19 @@ if (!process.versions.electron) {
       const renamed = require('node:fs').existsSync(renamedFile) && readFileSync(renamedFile, 'utf8').includes('# Mind palaces')
         && readFileSync(places, 'utf8').includes('[[21-Mind palaces]]') && !require('node:fs').existsSync(file);
       const boardsProblem = await run('document.body.innerText.includes("boards could not follow")');
+      // A card written by another app appears in the library without a refresh.
+      writeFileSync(path.join(vault, 'Quick', 'Outside.md'), '# Written outside\n\nFrom another app.\n');
+      await waitFor('document.body.innerText.includes("Written outside")', 'the outside card to appear');
       await wait(300);
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem, errors }, null, 1));
+      // Closing asks the page first; with nothing unsaved it confirms and the window closes.
+      let closeAttempts = 0;
+      window.on('close', () => { closeAttempts++; });
+      const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
+      window.close();
+      const closedOK = await Promise.race([closed, wait(5000).then(() => false)]) && closeAttempts === 2;
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

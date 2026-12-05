@@ -4,7 +4,8 @@ import { Drafts } from './drafts.ts';
 import { Relocator } from './relocate.ts';
 import { vaultKey, type Draft, type RecoveryStore } from './recovery.ts';
 import { SearchIndex } from './search.ts';
-import { describe, Vault, type Card } from './vault.ts';
+import { describe, isManuscriptFolder, isMissing, Vault, type Card } from './vault.ts';
+import { visible } from './fs.ts';
 
 export interface Library {
   name: string;
@@ -15,6 +16,19 @@ export interface Library {
   recovery_key: string;
   recovery: Draft | null;
   recovery_error: string | null;
+}
+
+/** What changed in the vault, in the shape the interfaces apply (Tauri's vault-changed event). */
+export interface VaultChanges {
+  session: number;
+  full: Card[] | null;
+  folders: string[] | null;
+  updated: Card[];
+  removed: string[];
+  boards_changed: boolean;
+  media_changed: boolean;
+  manuscript_order_changed: boolean;
+  error: string | null;
 }
 
 let nextSession = 1;
@@ -63,6 +77,49 @@ export class Session {
 
   forget(id: string) {
     this.index.remove(id);
+  }
+
+  /** Reads what changed at the reported vault-relative paths; `full` rescans everything. */
+  async changes(paths: string[], full = false): Promise<VaultChanges | null> {
+    const change: VaultChanges = {
+      session: this.id, full: null, folders: null, updated: [], removed: [],
+      boards_changed: full, media_changed: full, manuscript_order_changed: full, error: null,
+    };
+    const files = new Set<string>();
+    for (const id of paths) {
+      if (id === '.kaster-boards.json') { change.boards_changed = true; continue; }
+      if (id === '.kaster-reader.json') { change.media_changed = true; continue; }
+      if (id.endsWith('/.kaster-order') && isManuscriptFolder(id.slice(0, -'/.kaster-order'.length))) { change.manuscript_order_changed = true; continue; }
+      if (!id || id.split('/').some(part => !visible(part))) continue;
+      const lower = id.toLowerCase();
+      if (lower.endsWith('.md')) files.add(id);
+      else if (lower.endsWith('.pdf')) change.media_changed = true;
+      else if (!/\.[^/]*$/.test(id.split('/').pop()!)) full = true; // a folder came or went
+    }
+    if (!full && !files.size && !change.boards_changed && !change.media_changed && !change.manuscript_order_changed) return null;
+    try {
+      if (full) {
+        const library = await this.library();
+        change.full = library.cards;
+        change.folders = library.folders;
+        return change;
+      }
+      for (const id of [...files].sort()) {
+        try {
+          const text = await this.vault.read(id);
+          const card = await this.vault.describeFile(id, text);
+          this.index.update(card, text);
+          change.updated.push(card);
+        } catch (error) {
+          if (!isMissing(error) && (await this.vault.fs.stat(id))?.kind === 'file') throw error;
+          this.forget(id);
+          change.removed.push(id);
+        }
+      }
+    } catch (error) {
+      change.error = error instanceof Error ? error.message : String(error);
+    }
+    return change;
   }
 
   search(query: string, manuscripts: boolean): string[] {

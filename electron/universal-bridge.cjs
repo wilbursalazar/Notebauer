@@ -1,6 +1,7 @@
 // Main-process side of the universal app's platform layer. The renderer runs the shared core and
 // reaches the vault only through these file primitives, confined to a folder the user chose.
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
 const { nodeFileSystem } = require('./.build/node-fs.cjs');
@@ -31,15 +32,73 @@ async function persistPrivate(file, text) {
 
 const lastVaultFile = () => path.join(app.getPath('userData'), 'universal-last-vault.json');
 
-async function open(folder, remember) {
+let watching = null; // { token, watcher, timer }
+
+// Reports changed vault paths to the window in 250 ms batches; the shared core reads what changed.
+function startWatching(token, location, sender) {
+  stopWatching();
+  const pending = new Set();
+  let full = false;
+  const current = { token, watcher: null, timer: null };
+  const flush = () => {
+    current.timer = null;
+    if (sender.isDestroyed()) return stopWatching();
+    sender.send('universal:changed', { token, paths: [...pending], full });
+    pending.clear();
+    full = false;
+  };
+  try {
+    current.watcher = watch(location, { recursive: true }, (_event, name) => {
+      if (name == null) full = true;
+      else pending.add(String(name).split(path.sep).join('/'));
+      current.timer ??= setTimeout(flush, 250);
+    });
+    current.watcher.on('error', () => { full = true; current.timer ??= setTimeout(flush, 250); });
+  } catch (error) {
+    return `Could not watch vault changes: ${error.message}`;
+  }
+  watching = current;
+  return null;
+}
+
+function stopWatching() {
+  if (!watching) return;
+  clearTimeout(watching.timer);
+  watching.watcher?.close();
+  watching = null;
+}
+
+async function open(folder, remember, sender) {
   const fs = await nodeFileSystem(folder, absolute => shell.trashItem(absolute));
   const token = nextToken++;
   vaults.set(token, fs);
+  const watchError = startWatching(token, fs.location, sender);
   if (remember) {
     await mkdir(path.dirname(lastVaultFile()), { recursive: true });
     await writeFile(lastVaultFile(), JSON.stringify({ path: fs.location }));
   }
-  return { token, name: fs.name, location: fs.location };
+  return { token, name: fs.name, location: fs.location, watchError };
+}
+
+const closeHandlers = new Set(); // webContents ids whose page decides about closing
+const confirmed = new Set(); // window ids allowed to close
+
+/** Lets the page check for unsaved work before its window closes (Tauri's onCloseRequested). */
+function attach(window) {
+  const contentsId = window.webContents.id;
+  window.on('close', event => {
+    if (confirmed.has(window.id) || !closeHandlers.has(contentsId) || window.webContents.isDestroyed()) return;
+    event.preventDefault();
+    window.webContents.send('universal:close-requested');
+  });
+  window.on('closed', () => {
+    confirmed.delete(window.id);
+    closeHandlers.delete(contentsId);
+    stopWatching();
+  });
+  // A reloaded or crashed page has to ask again; until then the window closes normally.
+  window.webContents.on('did-navigate', () => closeHandlers.delete(contentsId));
+  window.webContents.on('render-process-gone', () => closeHandlers.delete(contentsId));
 }
 
 function register(isTrusted) {
@@ -51,13 +110,13 @@ function register(isTrusted) {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showOpenDialog(owner, { title: 'Open Notebauer Vault', properties: ['openDirectory', 'createDirectory'] });
     if (result.canceled || !result.filePaths[0]) return null;
-    return open(result.filePaths[0], true);
+    return open(result.filePaths[0], true, event.sender);
   });
-  handle('universal:restore', async () => {
+  handle('universal:restore', async event => {
     let saved;
     try { saved = JSON.parse(await readFile(lastVaultFile(), 'utf8')); } catch { return null; }
     if (!saved?.path) return null;
-    return open(saved.path, false);
+    return open(saved.path, false, event.sender);
   });
   handle('universal:fs', async (_event, token, op, ...args) => {
     const fs = vaults.get(token);
@@ -73,6 +132,13 @@ function register(isTrusted) {
     if (typeof text !== 'string') throw new Error('Invalid draft.');
     return persistPrivate(recoveryFile(key), text);
   });
+  handle('universal:close-handled', async event => { closeHandlers.add(event.sender.id); });
+  handle('universal:close-confirmed', async event => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (!owner) return;
+    confirmed.add(owner.id);
+    owner.close();
+  });
   handle('universal:zoom', async (event, factor) => { event.sender.setZoomFactor(Number(factor) || 1); });
   handle('universal:quit', async event => { BrowserWindow.fromWebContents(event.sender)?.close(); });
   handle('universal:fullscreen', async (event, value) => {
@@ -87,4 +153,4 @@ function register(isTrusted) {
   });
 }
 
-module.exports = { register };
+module.exports = { register, attach };

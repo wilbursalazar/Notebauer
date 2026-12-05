@@ -302,6 +302,7 @@ function createWindow() {
     });
     if (choice === 1) event.preventDefault();
   });
+  universalBridge.attach(window);
   window.on('closed', () => { watcher?.close(); watcher = null; window = null; root = null; });
   window.loadURL(useSharedWorkspace ? 'notebauer://app/workspace/index.html' : 'notebauer://app/index.html');
 }

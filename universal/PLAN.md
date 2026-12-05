@@ -68,11 +68,13 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Draft recovery: `core/recovery.ts`, stored in app data by the platform, using the same SHA-256 vault key.
   - New cards: `core/drafts.ts` (port of `drafts.rs` and `folders.rs`, with its tests) covers templates, Zettel ID proposals, create, metadata edits, linked quick cards, manuscript copies and folders.
   - Move, rename, change type, folder moves, Trash, manual and manuscript order, with links and boards following and rollback: `core/relocate.ts` and `core/relink.ts` (ports of `relocate.rs`, `relink.rs`, `order.rs` and `manuscript_order.rs`, with their tests).
-  - `npm --prefix electron run test:universal` covers recovery, listing, opening, saving, preview creating a Zettel, backlinks, and renaming from the library menu.
+  - Close check: the main process asks the page before closing, so unsaved writing can keep the window open. Vault watching: outside changes reach the library through `Session.changes()` as `vault-changed`.
+  - `npm --prefix electron run test:universal` covers recovery, listing, opening, saving, preview, creating a Zettel, backlinks, renaming from the library menu, a card written by another app, and closing.
 - **Interim gaps:**
   - The preview leaves out images until attachments are ported.
   - Black-and-white drawings are not converted to grayscale yet.
   - Recovered drafts from external cards are not handled yet.
+  - Separate editor windows are not ported, so `editor_windows_open` always answers false.
+  - The smoke test covers closing with nothing unsaved, not the prompt that keeps the window open.
 - **Next:**
   - Save Card As (needs a native save dialog in the platform layer).
-  - Close check and vault watching.

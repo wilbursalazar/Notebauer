@@ -17,6 +17,16 @@ contextBridge.exposeInMainWorld('notebauer', {
     reveal: (token, relative) => request('universal:reveal', token, relative),
     readRecovery: key => request('universal:recovery-read', key),
     writeRecovery: (key, text) => request('universal:recovery-write', key, text),
+    onClose(handler) {
+      ipcRenderer.on('universal:close-requested', () => handler());
+      return request('universal:close-handled');
+    },
+    closeConfirmed: () => request('universal:close-confirmed'),
+    onChanged(handler) {
+      const listener = (_event, change) => handler(change);
+      ipcRenderer.on('universal:changed', listener);
+      return () => ipcRenderer.removeListener('universal:changed', listener);
+    },
   },
   restoreVault: () => request('vault:restore'),
   openVault: () => request('vault:open'),
