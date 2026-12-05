@@ -180,3 +180,8 @@ html.nb-resizing :is(iframe, canvas, .preview-stage, .cm-content) { pointer-even
 .workspace-splitter { position: relative; z-index: 2; }
 .workspace-splitter::after { content: ""; position: absolute; inset: 0 -4px; }
 .workspace-split[data-arrangement="editor-above"] .workspace-splitter::after { inset: -4px 0; }
+
+/* ---- Editor tabs: hovering the close button highlights only the button, not the tab around it ---- */
+.editor-tab:not([data-current]):hover:has(.editor-tab-close:hover),
+.editor-tab-bar[data-quiet] .editor-tab:not([data-current]):hover:has(.editor-tab-close:hover) { background: transparent; }
+.editor-tab-bar .editor-tab-close { align-self: center; width: 18px; height: 18px; min-height: 18px; flex: 0 0 18px; margin-inline-end: 3px; border-radius: 4px; }
