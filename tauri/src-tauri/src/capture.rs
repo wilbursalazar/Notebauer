@@ -459,6 +459,25 @@ extern "C" fn notebauer_open_capture(text: *const std::ffi::c_char) {
     }
 }
 
+/// Finder's "Add to Notebauer" service: newline-separated paths, handled like a drop with no
+/// point, so they move into the folder shown.
+#[cfg(target_os = "macos")]
+#[no_mangle]
+extern "C" fn notebauer_import_files(paths: *const std::ffi::c_char) {
+    if paths.is_null() {
+        return;
+    }
+    let paths = unsafe { std::ffi::CStr::from_ptr(paths) }.to_string_lossy();
+    let paths: Vec<&str> = paths.split('\n').filter(|path| !path.is_empty()).collect();
+    if let Some(app) = MAC_APP.get() {
+        let _ = app.emit_to(
+            "main",
+            "notebauer-file-drop",
+            serde_json::json!({ "paths": paths, "x": -1, "y": -1, "width": 0 }),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

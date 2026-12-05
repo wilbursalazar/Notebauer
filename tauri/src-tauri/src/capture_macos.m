@@ -2,6 +2,7 @@
 #import <Carbon/Carbon.h>
 
 extern void notebauer_open_capture(const char *text);
+extern void notebauer_import_files(const char *paths);
 
 // Match the Quick card glyph in the workspace.
 static NSString *const quickAddIcon =
@@ -27,6 +28,20 @@ static NSString *const quickAddIcon =
         [NSApp activateIgnoringOtherApps:YES];
         notebauer_open_capture(text.UTF8String);
     } else if (error) *error = @"Select text or a link to send to Notebauer.";
+}
+
+// Finder: the selected files move into the folder shown, as if dropped on the library.
+- (void)addFilesToNotebauer:(NSPasteboard *)pasteboard userData:(NSString *)userData error:(NSString **)error {
+    NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[NSURL.class]
+                                                       options:@{ NSPasteboardURLReadingFileURLsOnlyKey: @YES }];
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    for (NSURL *url in urls) if (url.path.length) [paths addObject:url.path];
+    if (!paths.count) {
+        if (error) *error = @"Select files to add to Notebauer.";
+        return;
+    }
+    [NSApp activateIgnoringOtherApps:YES];
+    notebauer_import_files([paths componentsJoinedByString:@"\n"].UTF8String);
 }
 @end
 
@@ -54,7 +69,7 @@ void notebauer_install_capture(void) {
     button.target = capture;
     button.action = @selector(quickAdd:);
     NSApp.servicesProvider = capture;
-    // The Services entry names its port "Notebauer" whatever this build is called (Notebauer Universal…),
+    // The Services entry names its port "Notebauer" whatever the bundle is called,
     // so register under that name too, or the right-click item can't reach a running app.
     NSRegisterServicesProvider(capture, @"Notebauer");
     NSUpdateDynamicServices();

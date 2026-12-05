@@ -12,7 +12,7 @@ if [[ $("$typst" --version | awk '{print $2}') != 0.15.1 ]]; then
 fi
 
 architecture=$(uname -m)
-app="$output/Notebauer Universal.app"
+app="$output/Notebauer.app"
 contents="$app/Contents"
 typst_resources="$contents/Resources/typst"
 bundle_id=com.notebauer.manuscriptlibraryreview
@@ -20,10 +20,10 @@ export TAURI_CONFIG="{\"identifier\":\"$bundle_id\"}"
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$root/tauri/src-tauri/target"}
 
 npm --prefix "$root/tauri" run build
-cargo build --locked --manifest-path "$root/tauri/src-tauri/Cargo.toml" --features tauri/custom-protocol
+cargo build --release --locked --manifest-path "$root/tauri/src-tauri/Cargo.toml" --features tauri/custom-protocol
 
 mkdir -p "$contents/MacOS" "$typst_resources"
-cp "$CARGO_TARGET_DIR/debug/notebauer" "$contents/MacOS/notebauer"
+cp "$CARGO_TARGET_DIR/release/notebauer" "$contents/MacOS/notebauer"
 cp "$root/Resources/AppIcon.icns" "$contents/Resources/AppIcon.icns"
 cp -RL "$root/Resources/Typst/packages" "$typst_resources/"
 cp "$root/Resources/Typst/NOTICE.md" "$root/Downloads/Notebauer-CeTZ-source.tar.gz" "$typst_resources/"
@@ -42,11 +42,11 @@ config = json.loads((source / "tauri.conf.json").read_text())
 with (source / "Info.plist").open("rb") as file:
     info = plistlib.load(file)
 info.update(
-    CFBundleDisplayName="Notebauer Universal",
+    CFBundleDisplayName="Notebauer",
     CFBundleExecutable="notebauer",
     CFBundleIconFile="AppIcon",
     CFBundleIdentifier=identifier,
-    CFBundleName="Notebauer Universal",
+    CFBundleName="Notebauer",
     CFBundlePackageType="APPL",
     CFBundleShortVersionString=config["version"],
     CFBundleVersion=config["version"],
@@ -59,7 +59,7 @@ PY
 
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
-archive="Notebauer-Universal-macOS-$architecture.zip"
+archive="Notebauer-beta-macOS-$architecture.zip"
 cd "$output"
 ditto -c -k --keepParent "$(basename "$app")" "$archive"
 shasum -a 256 "$archive" > SHA256SUMS.txt

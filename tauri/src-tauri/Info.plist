@@ -22,6 +22,23 @@
             <key>NSRequiredContext</key>
             <dict/>
         </dict>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key>
+                <string>Add to Notebauer</string>
+            </dict>
+            <key>NSMessage</key>
+            <string>addFilesToNotebauer</string>
+            <key>NSPortName</key>
+            <string>Notebauer</string>
+            <key>NSSendFileTypes</key>
+            <array>
+                <string>public.item</string>
+            </array>
+            <key>NSRequiredContext</key>
+            <dict/>
+        </dict>
     </array>
 </dict>
 </plist>
