@@ -1167,7 +1167,7 @@ function Notebauer() {
   function newCard(manuscript = writing || isExposition(folder), destination = folder) {
     if (manuscript) return beginDraft('manuscript', isExposition(destination) ? destination : null);
     // Settings ▸ Cards ▸ New card type (Swift): Last used, a fixed type, or ask with the dialog.
-    const kind = newCardKind(readPreferences(localStorage));
+    const kind = newCardKind(readPreferences(localStorage), destination);
     if (kind) return beginDraft(kind, destination);
     newCardDialog.current.dataset.folder = destination ?? '';
     newCardDialog.current.showModal();

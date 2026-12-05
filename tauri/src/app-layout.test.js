@@ -64,6 +64,11 @@ test('settings default like Swift and decide what New Card makes', async () => {
   assert.equal(newCardKind({ newCardType: 'last', lastCardType: null }), null, 'nothing used yet: ask');
   assert.equal(newCardKind({ newCardType: 'ask', lastCardType: 'quick' }), null);
   assert.equal(newCardKind({ newCardType: 'research', lastCardType: 'quick' }), 'research');
+  // Swift's newCardHere: a card-type folder decides the type; other folders use the preference.
+  assert.equal(newCardKind({ newCardType: 'zettel', lastCardType: 'zettel' }, 'Research/Sources'), 'research');
+  assert.equal(newCardKind({ newCardType: 'ask', lastCardType: 'zettel' }, 'quick'), 'quick');
+  assert.equal(newCardKind({ newCardType: 'quick', lastCardType: 'zettel' }, 'Inbox'), 'quick');
+  assert.equal(newCardKind({ newCardType: 'quick', lastCardType: 'zettel' }, 'Bibliography'), 'quick');
 });
 
 test('interface zoom and Exposition text zoom use the Swift stops independently', async () => {
