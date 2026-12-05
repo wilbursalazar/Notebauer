@@ -287,21 +287,21 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       </select>
       </>}
       {compact && pdf && <span className="preview-page-count">{pdf.numPages} {isDocument ? pdf.numPages === 1 ? 'page' : 'pages' : pdf.numPages === 1 ? 'card' : 'cards'}</span>}
+      {pdf && <span className="preview-zoom" role="group" aria-label="Preview navigation and zoom">
+        {pdf.numPages > 1 && <>
+          <button type="button" aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}><Glyph name="back" size={11} /></button>
+          <span className="preview-page">{page}/{pdf.numPages}</span>
+          <button type="button" aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><Glyph name="forward" size={11} /></button>
+        </>}
+        <button type="button" aria-label="Zoom out preview" title="Zoom out" disabled={zoom <= 0.5} onClick={() => zoomTo(zoom / 1.2)}><Glyph name="minus" size={11} /></button>
+        <button type="button" className="preview-zoom-level" aria-label="Fit preview" title="Fit preview" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
+        <button type="button" aria-label="Zoom in preview" title="Zoom in" disabled={zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}><Glyph name="plus" size={11} /></button>
+      </span>}
     </div>
     {!compact && <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />}
     <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
       {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
     </div>
-    {pdf && <div className="preview-controls" role="group" aria-label="Preview navigation and zoom">
-      <button type="button" aria-label="Zoom out preview" disabled={zoom <= 0.5} onClick={() => zoomTo(zoom / 1.2)}>−</button>
-      <button type="button" aria-label="Fit preview" title="Fit preview" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
-      <button type="button" aria-label="Zoom in preview" disabled={zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}>+</button>
-      {pdf.numPages > 1 && <>
-        <button aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}><Glyph name="back" size={12} /></button>
-        <span>{page} / {pdf.numPages}</span>
-        <button aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><Glyph name="forward" size={12} /></button>
-      </>}
-    </div>}
     <p id="preview-status" role="status">{card ? status : ''}</p>
     </> : tab === 'backlinks' ? <div className="card-backlinks">
       {linkError ? <p role="status">{linkError}</p> : !card?.id || card.external ? <p>Save the card in the vault to see its links.</p> : links && <>

@@ -65,3 +65,16 @@ input:is([type="radio"], [type="checkbox"]) {
 }
 label:has(> input:is([type="radio"], [type="checkbox"])) { align-items: center; }
 .print-dialog fieldset label { line-height: 1.35; }
+
+/* ---- Preview: zoom and page controls sit small in the top row, so the page gets the height ---- */
+.preview-zoom { display: inline-flex; align-items: center; gap: 1px; margin-left: auto; flex: none; color: var(--muted); }
+.preview-zoom button { display: inline-grid; place-items: center; min-width: 18px; min-height: 18px; height: 18px; padding: 0 3px;
+  border: 0; border-radius: 4px; background: transparent; color: inherit; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.preview-zoom button:hover:enabled { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.preview-zoom button:disabled { opacity: .35; }
+.preview-zoom .preview-zoom-level { min-width: 34px; }
+.preview-zoom .preview-page { padding: 0 2px; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.print-preview .preview-controls:has(.preview-zoom) { flex-wrap: nowrap; }
+.print-preview .preview-controls select { min-width: 0; flex: 0 1 auto; }
+#preview-status:empty { display: none; }
+.preview-page-count + .preview-zoom { margin-left: 6px; }
