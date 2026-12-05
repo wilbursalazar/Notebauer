@@ -109,6 +109,12 @@ function Notebauer() {
   const [sideGroups, setSideGroups] = useState([]);
   const [focusedPane, setFocusedPane] = useState('primary');
   const [sidePreview, setSidePreview] = useState(false);
+  // The preview beside a lone card can be hidden like the sidebars (button or drag); remembered.
+  const [previewHidden, setPreviewHidden] = useState(() => localStorage.getItem('preview-hidden') === 'true');
+  const hideMainPreview = hidden => {
+    localStorage.setItem('preview-hidden', String(hidden));
+    setPreviewHidden(hidden);
+  };
   const [besideMenu, setBesideMenu] = useState(null);
   const [quickOpen, setQuickOpen] = useState(null);
   const [manuscriptLibrary, setManuscriptLibrary] = useState(null);
@@ -3000,7 +3006,8 @@ function Notebauer() {
             }
           }}
           onBeside={card?.id && !card.external && !card.manuscript ? () => openBeside(card, null, null, 'mirror') : null}
-          onInspector={!manuscriptOpen && sideGroups.length ? () => setSidePreview(value => !value) : null} inspectorVisible={sidePreview}
+          onInspector={!manuscriptOpen ? (sideGroups.length ? () => setSidePreview(value => !value) : () => hideMainPreview(!previewHidden)) : null}
+          inspectorVisible={sideGroups.length ? sidePreview : !previewHidden}
           onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptTabs)}
           onMenu={(tab, event) => showWorkspaceMenu(event, [
             ...(tab.id && tab.manuscript && !tab.external ? [
@@ -3195,9 +3202,9 @@ function Notebauer() {
       <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
         overlay={focusWriting && !focusPinned} peek={researchPeek}
         onCollapse={reading ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))
-          : !manuscriptOpen && sideGroups.length && sidePreview ? () => setSidePreview(false) : null}
+          : !manuscriptOpen ? (sideGroups.length ? (sidePreview ? () => setSidePreview(false) : null) : () => hideMainPreview(true)) : null}
         reader={Boolean(reading)} expanded={readerExpanded} zoom={interfaceSettings.zoom}
-        writingOnly={!reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length && !sidePreview))}>
+        writingOnly={!reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
         hideBeside={manuscriptOpen && (focusWriting || expositionPane !== 'cards')}
         panes={[{ id: 'primary', title: card?.title ?? 'Writing', content:

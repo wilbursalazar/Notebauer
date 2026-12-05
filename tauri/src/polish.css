@@ -202,3 +202,14 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
 .print-preview .preview-header .preview-page-count + .preview-zoom { margin-left: 2px; }
 .print-preview .preview-zoom { margin-left: 2px; }
 .compact-inspector.print-preview .preview-header.inspector-tabs { flex-basis: auto; margin-inline: 0; padding-inline: 0; }
+
+/* ======== Scrollbars: hairline-thin and faint, darker only under the pointer. The standard properties keep
+   WebKit's own (composited) scrollbars; the -webkit- styling is only a fallback for engines without them. ======== */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 16%, transparent) transparent; }
+@supports not (scrollbar-color: red blue) {
+  ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 8px; background: color-mix(in srgb, var(--ink) 16%, transparent) padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 30%, transparent); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+}
