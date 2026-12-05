@@ -452,7 +452,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
           setFigureMode(value => !value);
         }}>Figure Tool</button>
       {returnToEditor ? <button disabled={busy || !documentPdf} onClick={() => returnToEditor(location)}>Move to Main Window</button> :
-        <button onClick={toggleExpanded}>{expanded ? 'Read Beside Card' : 'Expand Reader'}</button>}
+        toggleExpanded && <button onClick={toggleExpanded}>{expanded ? 'Read Beside Card' : 'Expand Reader'}</button>}
       <button onClick={close}>Close Reader</button>
     </header>
     {record && !record.citation ? <CitationForm id={id} save={save} close={close} busy={busy} /> :

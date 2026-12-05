@@ -692,6 +692,17 @@ mod tests {
         assert_eq!(vault.read(destination).unwrap(), text);
         assert_eq!(vault.read("Quick/Link.md").unwrap(), "[[Workspaces/Exposition/Book/New#Chapter]]");
         assert!(vault.read(source).is_err());
+
+        let empty = vault.create_manuscript_folder("Workspaces/Exposition", "Empty").unwrap();
+        let placement = Relocation::MoveManuscripts {
+            ids: vec![destination.into()],
+            folder: empty.clone(),
+            entries: vec!["New.md".into()],
+            expected_order: None,
+        };
+        let result = vault.relocate(&placement, &none(), false, None).unwrap();
+        assert_eq!(vault.read(&result.moved[0].to).unwrap(), text);
+        assert_eq!(vault.manuscript_order(&empty).unwrap().as_deref(), Some("New.md\n"));
     }
 
     #[test]
@@ -727,6 +738,42 @@ mod tests {
         assert_eq!(vault.read(source).unwrap(), "# Chapter");
         assert_eq!(vault.read("Quick/Link.md").unwrap(), "[[Workspaces/Exposition/Source/Chapter]]");
         assert!(vault.read(destination).is_err());
+
+        fs::write(fixture.0.join(destination), "# Existing chapter").unwrap();
+        assert!(vault.relocate(&existing_order, &none(), false, None).is_err());
+        assert_eq!(vault.read(destination).unwrap(), "# Existing chapter");
+        assert_eq!(vault.read(source).unwrap(), "# Chapter");
+        assert_eq!(vault.manuscript_order(folder).unwrap().as_deref(), Some("Final.md\n"));
+    }
+
+    #[test]
+    fn manuscript_conversion_rejects_a_stale_saved_editor_baseline() {
+        let source = "Research/Draft.md";
+        let folder = "Workspaces/Exposition";
+        let destination = "Workspaces/Exposition/Draft.md";
+        let link = "Quick/Link.md";
+        let original = "# Draft\n";
+        let edited = "# Draft\n\nA new citation.[^1]\n\n[^1]: Source.\n";
+        let external = "# Draft\n\nAn external revision.\n";
+        let fixture = vault("convert-editor-conflict", &[(source, original), (link, "[[Research/Draft]]")]);
+        let vault = &fixture.1;
+        let request = Relocation::MoveCards { ids: vec![source.into()], folder: folder.into() };
+        let plan = vault.relocate(&request, &none(), true, None).unwrap();
+        let baseline = vault.save(source, original, edited).unwrap();
+        fs::write(fixture.0.join(source), external).unwrap();
+
+        assert!(vault.save(source, &baseline, edited).unwrap_err().to_string().contains("changed on disk"));
+        let expected = HashMap::from([(source.into(), baseline.clone())]);
+        let error = vault.relocate(&request, &expected, false, Some(&plan.affected)).err().unwrap();
+        assert!(error.to_string().contains("Research/Draft.md changed on disk"));
+        assert_eq!(vault.read(source).unwrap(), external);
+        assert_eq!(vault.read(link).unwrap(), "[[Research/Draft]]");
+        assert!(!fixture.0.join(folder).exists());
+
+        fs::write(fixture.0.join(source), baseline).unwrap();
+        vault.relocate(&request, &expected, false, Some(&plan.affected)).unwrap();
+        assert_eq!(vault.read(destination).unwrap(), edited);
+        assert_eq!(vault.read(link).unwrap(), "[[Workspaces/Exposition/Draft]]");
     }
 
     #[test]

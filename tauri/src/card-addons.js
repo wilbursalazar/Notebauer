@@ -1,4 +1,5 @@
 export const CARD_ADDONS_KEY = 'notebauer-card-addons';
+export const TEMPLATE_EDITS_KEY = 'notebauer-card-template-edits';
 
 const id = value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,47}$/.test(value);
 const label = value => typeof value === 'string' ? value.trim().slice(0, 80) : '';
@@ -47,4 +48,21 @@ export function replaceDraftBody(draft, body) {
   const end = draft.indexOf('\n---\n', 4);
   if (!draft.startsWith('---\n') || end < 0) throw new Error('The draft has no card metadata.');
   return draft.slice(0, end + 5) + body;
+}
+
+export function templateBody(markdown) {
+  const body = markdown.replace(/\r\n?/g, '\n').trimStart();
+  if (/^---[ \t]*(?:\n|$)/.test(body)) throw new Error('Enter the Markdown body without frontmatter.');
+  if (!body) return '# ';
+  return /^#(?:[ \t]|\n|$)/.test(body) ? body : '# \n\n' + body;
+}
+
+export function readTemplateEdits(storage) {
+  try {
+    const stored = JSON.parse(storage.getItem(TEMPLATE_EDITS_KEY) ?? '{}');
+    return Object.fromEntries(Object.entries(stored).flatMap(([key, value]) => {
+      try { return typeof value === 'string' ? [[key, templateBody(value)]] : []; }
+      catch { return []; }
+    }));
+  } catch { return {}; }
 }

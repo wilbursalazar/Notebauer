@@ -156,6 +156,15 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
   const [destination, setDestination] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [picking, setPicking] = useState(Boolean(initial.picker));
+  const [query, setQuery] = useState('');
+  const terms = query.normalize('NFC').toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches = picking ? manuscripts.filter(({ id }) => {
+    const path = id.slice(root.length + 1).normalize('NFC').toLocaleLowerCase();
+    return terms.every(word => path.includes(word));
+  }).sort((a, b) => Number(b.id === initial.id) - Number(a.id === initial.id)
+    || titleOrder.compare(manuscriptName(a.id), manuscriptName(b.id))
+    || titleOrder.compare(a.id, b.id)) : [];
   const options = [root, ...folders.filter(path => path.startsWith(root + '/')).sort(titleOrder.compare)];
   const selectedFolder = options.includes(folder) ? folder : root;
   const snapshot = useManuscriptOrder(vaultKey, selectedFolder, orderRevision);
@@ -203,15 +212,41 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
     void action();
   }
 
-  return <dialog ref={dialog} className="manuscript-library" aria-label="Organize Manuscripts" onClose={close}
+  return <dialog ref={dialog} className="manuscript-library" aria-label={picking ? 'Open Manuscript' : 'Organize Manuscripts'} onClose={close}
     onCancel={event => {
       event.preventDefault();
       if (pending) return;
       if (edit) { setEdit(null); setError(''); }
       else close();
     }}>
-    <h2>{editTitle ?? 'Manuscripts'}</h2>
-    {edit ? <form key={edit.mode} onSubmit={submit}>
+    <h2>{picking ? 'Open Manuscript' : editTitle ?? 'Manuscripts'}</h2>
+    {picking ? <>
+      <input type="search" aria-label="Search manuscripts" placeholder="Search by title or folder" autoFocus value={query}
+        onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+          if (event.nativeEvent.isComposing || !matches.length) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            finish(() => open(matches[0]));
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            dialog.current.querySelector('.manuscript-picker-item')?.focus();
+          }
+        }} />
+      <ul className="manuscript-library-list">
+        {matches.map(entry => <li key={entry.id}>
+          <button type="button" className="manuscript-library-item manuscript-picker-item" onClick={() => finish(() => open(entry))}>
+            <Glyph name="exposition" size={16} />
+            <span><strong>{manuscriptName(entry.id)}</strong><small>{folderLabel(parentOf(entry.id), root)}</small></span>
+            {entry.id === initial.id && <Glyph name="check" size={12} />}
+          </button>
+        </li>)}
+        {!matches.length && <li className="manuscript-library-empty">{terms.length ? 'No manuscripts match.' : 'No manuscripts yet.'}</li>}
+      </ul>
+      <footer>
+        <button type="button" onClick={() => setPicking(false)}>Browse Folders</button>
+        <button type="button" className="primary" onClick={() => finish(() => create(selectedFolder))}>New Manuscript</button>
+      </footer>
+    </> : edit ? <form key={edit.mode} onSubmit={submit}>
       {edit.mode === 'move' ? <label>Destination for {manuscriptName(edit.id)}
         <select aria-label="Destination folder" autoFocus value={destination} disabled={pending} required
           onChange={event => setDestination(event.target.value)}>

@@ -1,6 +1,14 @@
 import { manuscriptOutline, plainTitle, sectionAtLine } from './app-layout.js';
 import { cardMarkdown, researchCitations } from './zotero-citations.js';
 
+// Swift shows the passage in Research without its headings, footnotes, or Markdown marks.
+export function researchCardText(raw) {
+  const { lines, definitionLines } = cardMarkdown(raw.replace(/^\uFEFF/, ''));
+  return lines.filter((line, index) => !definitionLines.has(index) && !/^#{1,6}[ \t]/.test(line.trimStart()))
+    .map(line => line.replace(/^> ?|\[\^[^\]]+\]|[*_=~`]|\[\[|\]\]/g, '').trim())
+    .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function insertCitation(text, at, citation) {
   return manuscriptInsertion('', text, at, citation);
 }

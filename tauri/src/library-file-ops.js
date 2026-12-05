@@ -15,9 +15,9 @@ export function manuscriptParentShortcut(event, folder, root, mac) {
   return parentOf(folder);
 }
 
-export function writeCardDrag(transfer, ids, cards, section) {
+export function writeCardDrag(transfer, ids, cards, section, manuscript) {
   transfer.effectAllowed = 'copyMove';
-  transfer.setData(DRAG_TYPE, JSON.stringify({ cards: ids, section }));
+  transfer.setData(DRAG_TYPE, JSON.stringify({ cards: ids, section, manuscript }));
   transfer.setData('text/plain', ids.map(id => cardLink(id, cards)).join(' '));
 }
 
@@ -48,6 +48,7 @@ export function readCardDrag(transfer, type = DRAG_TYPE) {
       ids: Array.isArray(payload?.cards) ? payload.cards.filter(id => typeof id === 'string' && id) : [],
       section: typeof payload?.section === 'string' ? payload.section : null,
       folder: typeof payload?.folder === 'string' ? payload.folder : null,
+      ...(typeof payload?.manuscript === 'string' && { manuscript: payload.manuscript }),
     };
   } catch {
     return { ids: [], section: null, folder: null };
@@ -66,13 +67,12 @@ export function reorderedIds(ids, dragged, target) {
 }
 
 /** Keeps the displayed chapter order while inserting chapters from this folder or another. */
-export function manuscriptDrop(listIds, draggedIds, target, after) {
+export function manuscriptDrop(listIds, draggedIds, target, after, folder = parentOf(target ?? '')) {
   const index = listIds.indexOf(target);
   const dragged = [...new Set(draggedIds)];
-  if (index < 0 || !dragged.length || dragged.includes(target)) return null;
-  const folder = parentOf(target);
+  if (!folder || (target != null && index < 0) || !dragged.length || dragged.includes(target)) return null;
   const moved = dragged.filter(id => parentOf(id) !== folder);
-  const before = after ? listIds.slice(index + 1).find(id => !dragged.includes(id)) : target;
+  const before = target != null && after ? listIds.slice(index + 1).find(id => !dragged.includes(id)) : target;
   const order = reorderedIds([...listIds, ...moved], dragged, before);
   return { folder, moved, order };
 }

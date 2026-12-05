@@ -24,7 +24,7 @@ cargo build --locked --manifest-path "$root/tauri/src-tauri/Cargo.toml" --featur
 
 mkdir -p "$contents/MacOS" "$typst_resources"
 cp "$CARGO_TARGET_DIR/debug/notebauer" "$contents/MacOS/notebauer"
-cp "$root/Resources/AppIcon.icns" "$contents/Resources/AppIcon.icns"
+cp "$root/tauri/src-tauri/icons/icon.icns" "$contents/Resources/AppIcon.icns"
 cp -RL "$root/Resources/Typst/packages" "$typst_resources/"
 cp "$root/Resources/Typst/NOTICE.md" "$root/Downloads/Notebauer-CeTZ-source.tar.gz" "$typst_resources/"
 cp -L "$typst" "$typst_resources/typst"

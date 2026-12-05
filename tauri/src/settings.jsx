@@ -1,13 +1,99 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { ChromeIcon } from './app-layout.jsx';
 import { themePositions } from './card-formatting.jsx';
 import { accentColor, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
 import { appearanceOptions, parseThemePack } from './appearance.js';
-import { parseCardAddon } from './card-addons.js';
+import { parseCardAddon, readTemplateEdits, TEMPLATE_EDITS_KEY, templateBody } from './card-addons.js';
 import { zoteroStyles } from './zotero-dialog.jsx';
+import { useWorkspaceSwipe } from './touch-workspace.jsx';
+import { readSelectionToolbar, SELECTION_TOOLBAR_KEY } from '../../electron/selection-toolbar.mjs';
 
 const tabs = [['General', 'settings'], ['Cards', 'cards'], ['Workspaces', 'workspaces'], ['Folders', 'folder'], ['Themes', 'tag'], ['Add-ons', 'plus']];
 const margins = [[2, '2/8 in'], [3, '3/8 in'], [4, '4/8 in']];
+
+const cardTypeTemplates = [
+  { key: 'quick', title: 'New Quick card' },
+  { key: 'research', title: 'New Research card' },
+  { key: 'zettel', title: 'New Zettel' },
+];
+
+function TemplateEditor({ templates }) {
+  const [defaults, setDefaults] = useState(null);
+  const [overrides, setOverrides] = useState(() => readTemplateEdits(localStorage));
+  const [key, setKey] = useState('quick');
+  const [draft, setDraft] = useState(null);
+  const [notice, setNotice] = useState('');
+  const choices = [...cardTypeTemplates, ...templates];
+  const original = choices.find(template => template.key === key)?.markdown ?? defaults?.[key];
+  const current = overrides[key] ?? original;
+
+  useEffect(() => {
+    let active = true;
+    invoke('card_template_defaults').then(result => { if (active) setDefaults(result); })
+      .catch(error => { if (active) setNotice(String(error)); });
+    return () => { active = false; };
+  }, []);
+
+  function save(reset = false) {
+    try {
+      const next = { ...overrides };
+      if (reset) delete next[key];
+      else next[key] = templateBody(draft);
+      localStorage.setItem(TEMPLATE_EDITS_KEY, JSON.stringify(next));
+      setOverrides(next);
+      setDraft(null);
+      setNotice(reset ? 'Default template restored.' : 'Template saved.');
+    } catch (error) { setNotice(error.message); }
+  }
+
+  return <section>
+    <h3>Card templates</h3>
+    <label className="chrome-setting"><span>Template</span>
+      <select value={key} onChange={event => { setKey(event.target.value); setDraft(null); setNotice(''); }}>
+        {choices.map(template => <option key={template.key} value={template.key}>{template.title}</option>)}
+      </select>
+    </label>
+    <textarea aria-label="Template Markdown" className="chrome-template-body" spellCheck={false}
+      disabled={current == null} value={draft ?? current ?? ''} onChange={event => { setDraft(event.target.value); setNotice(''); }} />
+    <div className="chrome-setting-actions">
+      <button type="button" disabled={draft == null && !Object.hasOwn(overrides, key)} onClick={() => save(true)}>Restore Template</button>
+      <button type="button" className="primary" disabled={draft == null || draft === current} onClick={() => save()}>Save Template</button>
+    </div>
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}
+
+function SelectionToolbarSettings() {
+  const [options, setOptions] = useState(() => readSelectionToolbar(localStorage));
+  function update(next) {
+    if (next) localStorage.setItem(SELECTION_TOOLBAR_KEY, JSON.stringify(next));
+    else localStorage.removeItem(SELECTION_TOOLBAR_KEY);
+    setOptions(next ?? readSelectionToolbar(localStorage));
+    window.dispatchEvent(new Event(SELECTION_TOOLBAR_KEY));
+  }
+  function move(index, offset) {
+    const next = [...options];
+    const target = index + offset;
+    [next[index], next[target]] = [next[target], next[index]];
+    update(next);
+  }
+  return <section>
+    <h3>Selection toolbar</h3>
+    <ol className="selection-toolbar-settings">
+      {options.map(({ title, visible }, index) => <li key={title}>
+        <label><input type="checkbox" checked={visible}
+          onChange={event => update(options.map(item => item.title === title ? { title, visible: event.target.checked } : item))} />
+          <span>{title}</span></label>
+        <button type="button" aria-label={`Move ${title} up`} disabled={index === 0} onClick={() => move(index, -1)}>↑</button>
+        <button type="button" aria-label={`Move ${title} down`} disabled={index === options.length - 1} onClick={() => move(index, 1)}>↓</button>
+      </li>)}
+    </ol>
+    <div className="chrome-setting-actions">
+      <button type="button" onClick={() => update(null)}>Restore Toolbar Defaults</button>
+    </div>
+  </section>;
+}
 
 function AccentSetting({ value, change }) {
   const [entry, setEntry] = useState(value);
@@ -60,10 +146,15 @@ function ImportList({ items, add, remove, parse, label }) {
   </>;
 }
 
-export default function SettingsDialog({ open, close, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel,
-  themePacks, importPack, removePack, addons, importAddon, removeAddon, clipperCode, changeClipper }) {
+export default function SettingsDialog({ open, close, mobile, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel,
+  themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper }) {
   const dialog = useRef(null);
   const [tab, setTab] = useState(0);
+  useWorkspaceSwipe(dialog, mobile && open, direction => {
+    if (direction !== 'down') return false;
+    close();
+    return true;
+  }, 'vertical');
   useEffect(() => {
     const node = dialog.current;
     if (open && !node.open) node.showModal();
@@ -81,7 +172,10 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
   </label>;
 
   return <dialog ref={dialog} className="chrome-settings" aria-label="Settings" onClose={close} onCancel={close}
-    style={{ zoom: 1 / values.zoom }}>
+    data-touch-settings={mobile || undefined} style={mobile ? undefined : { zoom: 1 / values.zoom }}>
+    {mobile && <header className="touch-settings-header" data-swipe-handle>
+      <h2>Settings</h2><button type="button" aria-label="Close Settings" onClick={close}><ChromeIcon name="close" size={23} /></button>
+    </header>}
     <div className="chrome-settings-tabs" role="tablist" aria-label="Settings categories" onKeyDown={event => {
       const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
       if (!step) return;
@@ -132,6 +226,8 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
           {toggle('typewriter', 'Typewriter mode: keep the line you’re typing centred')}
           {select('arrangement', 'Window layout', arrangements)}
         </section>
+        {open && <TemplateEditor templates={templates} />}
+        {open && <SelectionToolbarSettings />}
         <section><h3>Reader</h3>{select('highlightCard', 'Cards from highlights', [['quick', 'Quick card'], ['research', 'Research card'], ['zettel', 'Numbered card']])}</section>
         <section><h3>Links</h3>{toggle('linkNumbers', 'Print card numbers after links')}</section>
       </>}
@@ -157,6 +253,6 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         <ImportList items={addons} add={importAddon} remove={removeAddon} parse={parseCardAddon} label="Import Card Add-on…" />
       </section>}
     </div>
-    <footer><button className="primary" type="button" onClick={close}>Done</button></footer>
+    {!mobile && <footer><button className="primary" type="button" onClick={close}>Done</button></footer>}
   </dialog>;
 }

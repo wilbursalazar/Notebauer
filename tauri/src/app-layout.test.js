@@ -28,10 +28,10 @@ test('date-based Zettel IDs use local day, month, and minute in filename-safe fo
   assert.equal(zettelTimestamp('minute', time), '02-12-26-0905');
 });
 
-test('the sidebar button hides or shows the library and card list together', async () => {
+test('the Library button describes the next action', async () => {
   const { sidebarButton } = await import('./app-layout.js');
-  assert.equal(sidebarButton(true).help, 'Hide Library and cards');
-  assert.equal(sidebarButton(false).help, 'Show Library and cards');
+  assert.equal(sidebarButton(true).help, 'Hide Library');
+  assert.equal(sidebarButton(false).help, 'Show Library');
 });
 
 test('search on demand: a leftover query never makes Media or Exposition a card search', async () => {

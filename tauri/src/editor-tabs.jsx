@@ -150,7 +150,7 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
       {!overflow && add}
     </div>
     {(onBeside || onInspector || overflow) && <div className="editor-tab-actions">
-      {onBeside && <button type="button" disabled={busy} aria-label="Open Beside" title="Open Beside" onClick={onBeside}><ChromeIcon name="split" size={15} /></button>}
+      {onBeside && <button type="button" disabled={busy} aria-label="Open Beside" title="Open Beside" onClick={onBeside}><ChromeIcon name="openBeside" size={16} /></button>}
       {onInspector && <button type="button" disabled={busy} aria-label="Show or hide Preview" aria-pressed={inspectorVisible} title="Show or hide Preview"
         onClick={onInspector}><ChromeIcon name="inspector" size={15} /></button>}
       {overflow && add}

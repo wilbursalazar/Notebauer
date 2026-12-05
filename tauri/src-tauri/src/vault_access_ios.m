@@ -50,17 +50,26 @@ static NotebauerFolderPicker *folderPicker;
 }
 @end
 
-static UIViewController *presenter(void) {
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+UIViewController *notebauer_ios_presenter(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    UIWindow *keyWindow = nil;
+    for (UIScene *scene in app.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class] || scene.activationState == UISceneActivationStateBackground) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            if (!window.isKeyWindow) continue;
-            UIViewController *controller = window.rootViewController;
-            while (controller.presentedViewController) controller = controller.presentedViewController;
-            if (controller) return controller;
+            if (window.isKeyWindow) { keyWindow = window; break; }
         }
+        if (keyWindow) break;
     }
-    return nil;
+    // Older Tauri iOS projects use the application delegate without a scene manifest.
+    if (!keyWindow && app.connectedScenes.count == 0) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        keyWindow = app.keyWindow;
+#pragma clang diagnostic pop
+    }
+    UIViewController *controller = keyWindow.rootViewController;
+    while (controller.presentedViewController) controller = controller.presentedViewController;
+    return controller;
 }
 
 void notebauer_ios_request_vault(BOOL choose, uintptr_t token, VaultReply reply) {
@@ -83,7 +92,7 @@ void notebauer_ios_request_vault(BOOL choose, uintptr_t token, VaultReply reply)
             else reply(token, NULL, "Choose your vault folder again in Files.");
             return;
         }
-        UIViewController *controller = presenter();
+        UIViewController *controller = notebauer_ios_presenter();
         if (!controller) {
             reply(token, NULL, "Notebauer's window is unavailable.");
             return;

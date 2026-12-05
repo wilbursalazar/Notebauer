@@ -3,12 +3,11 @@
 
 extern void notebauer_open_capture(const char *text);
 
-// UXWing Thunder, rendered as a monochrome menu-bar template. https://uxwing.com/thunder-icon/
+// Match the Quick card glyph in the workspace.
 static NSString *const quickAddIcon =
-    @"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 82.1 122.88\" width=\"13\" height=\"15\">"
-    @"<path fill-rule=\"evenodd\" d=\"M19.62,0h50.2l-17.5,33.88L82.1,34.4L9.53,122.88l13.96-58.21"
-    @"L0,64.67L19.62,0z M13.92,53.48l14.65-41.7h22.75L39.49,43.53l17.85,0.3L27.31,88.79"
-    @"l8.95-35.31L13.92,53.48z\"/></svg>";
+    @"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"1 1 18 18\" width=\"16\" height=\"16\">"
+    @"<path fill=\"none\" stroke=\"black\" stroke-width=\"1.45\" stroke-linejoin=\"round\" "
+    @"d=\"m10.8 2.5-6.3 8.6H9L8 17.5l7.5-9.1h-4.7Z\"/></svg>";
 
 @interface NotebauerCapture : NSObject
 @property(strong) NSStatusItem *statusItem;

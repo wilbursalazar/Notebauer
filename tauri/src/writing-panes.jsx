@@ -1,12 +1,13 @@
 import React, { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { paneGap, paneLayout, resizePanes } from './pane-layout.js';
 
-export default function WritingPanes({ panes, focused, focus, hidden, hideBeside = false }) {
+export default function WritingPanes({ panes, focused, focus, hidden, hideBeside = false, single = null }) {
   const row = useRef(null);
   const drag = useRef(null);
   const [width, setWidth] = useState(0);
   const [weights, setWeights] = useState({});
-  const ids = (hideBeside ? panes.slice(0, 1) : panes).map(pane => pane.id);
+  const ids = single ? [panes.some(pane => pane.id === single) ? single : panes[0].id]
+    : (hideBeside ? panes.slice(0, 1) : panes).map(pane => pane.id);
   const slots = paneLayout(ids, width, focused, weights);
   const split = ids.length > 1;
 
@@ -22,10 +23,10 @@ export default function WritingPanes({ panes, focused, focus, hidden, hideBeside
   return <div className="writing-panes" ref={row} hidden={hidden} data-split={split || undefined}
     style={split ? { gridTemplateColumns: slots.map(slot => `${slot.width}px`).join(` ${paneGap}px `) } : undefined}>
     {panes.map(({ id, title, content }, index) => {
-      const { folded } = slots[index] ?? {};
+      const { folded } = slots[ids.indexOf(id)] ?? {};
       const canResize = !folded && !slots[index + 1]?.folded;
       return <Fragment key={id}>
-        <div className="writing-pane-slot" hidden={index >= ids.length}
+        <div className="writing-pane-slot" hidden={!ids.includes(id)}
           data-focused={split && focused === id || undefined} data-folded={folded || undefined}
           onFocusCapture={() => { if (!folded) focus(id); }} onPointerDownCapture={() => { if (!folded) focus(id); }}>
           {content}

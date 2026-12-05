@@ -51,6 +51,7 @@ pub fn close_all(app: &AppHandle) {
 }
 
 fn bring_forward(window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(desktop)]
     if window.is_minimized()? {
         window.unminimize()?;
     }

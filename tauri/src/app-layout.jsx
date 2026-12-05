@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { ARRANGEMENT_ICONS, CARD_TYPES, railHelp, sidebarButton, wordCount, wordLabel } from './app-layout.js';
 import { readResearchDrag, researchDragEffect, writeCardDrag } from './library-file-ops.js';
@@ -40,9 +40,9 @@ export function IconRail({ items, current, onSelect, onRefresh, onSettings, refr
 }
 
 /** Swift's list header: the list's icon and title, then New, Print and the Sort menu. */
-export function LibraryHeader({ icon = 'cards', title, newLabel = 'New Card', onNew, onPrint, onAllCards, printDisabled = false, sort = null, tagPicker }) {
+export function LibraryHeader({ icon = 'cards', title, newLabel = 'New Card', onNew, onPrint, onAllCards, printDisabled = false, sort = null, tagPicker, navigation }) {
   return <div className="chrome-list-header">
-    <span className="chrome-list-icon"><ChromeIcon name={icon} /></span>
+    {navigation ?? <span className="chrome-list-icon"><ChromeIcon name={icon} /></span>}
     <h2 className="chrome-list-title" title={title}>{title}</h2>
     {onNew && <button type="button" className="chrome-icon-button" title={newLabel} aria-label={newLabel} onClick={onNew}><ChromeIcon name="plus" /></button>}
     {onAllCards && <button type="button" className="chrome-icon-button" title="Show All Cards" aria-label="Show All Cards" onClick={onAllCards}><ChromeIcon name="cards" size={16} /></button>}
@@ -125,33 +125,54 @@ export function TagBox({ tags = [], cardTags = [], onTag, onFind, onRemove, disa
   </div>;
 }
 
-export function ZettelControls({ number, busy, onNumber, onAutoNumber, onBranch, onContinue }) {
+export function ZettelControls({ number, busy, onNumber, onAutoNumber, onBranch, onContinue, children }) {
   const [entry, setEntry] = useState(number ?? '');
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  const trigger = useRef(null);
+  const panel = useId();
   useEffect(() => setEntry(number ?? ''), [number]);
-  return <div className="chrome-zettel">
-    <form onSubmit={event => {
-      event.preventDefault();
-      if (entry.trim() && entry.trim() !== number) void onNumber(entry.trim());
-    }}>
-      <input className="chrome-tag-box chrome-zettel-id" aria-label="Zettel ID"
-        title={number ? `${number} · Edit and press Return to save` : 'Edit the ID and press Return to save'}
-        data-long={entry.length > 9 || undefined}
-        placeholder="Zettel ID" disabled={busy} value={entry} maxLength={100} onChange={event => setEntry(event.target.value)}
-        onKeyDown={event => { if (event.key === 'Escape') setEntry(number ?? ''); }} />
-      {entry.trim() && entry.trim() !== number && <button type="submit" className="chrome-icon-button" aria-label="Save Zettel ID" disabled={busy}>
-        <ChromeIcon name="check" size={14} /></button>}
-    </form>
-    {!number && <button type="button" className="chrome-icon-button" aria-label="Assign next Zettel ID" title="Assign next Zettel ID"
-      disabled={busy} onClick={onAutoNumber}><ChromeIcon name="plus" size={14} /></button>}
-    <button type="button" className="chrome-icon-button" disabled={busy} onClick={onContinue}
-      aria-label="Continue Zettel" title="Continue at the same level"><ChromeIcon name="continue" size={16} /></button>
-    <button type="button" className="chrome-icon-button" disabled={busy} onClick={onBranch}
-      aria-label="Branch Zettel" title="Create a child Zettel"><ChromeIcon name="branch" size={16} /></button>
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = event => { if (!root.current?.contains(event.target)) setOpen(false); };
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [open]);
+  return <div className="chrome-zettel-tools" ref={root} onKeyDown={event => {
+    if (!open || event.defaultPrevented || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    setOpen(false);
+    setEntry(number ?? '');
+    trigger.current?.focus();
+  }}>
+    <button type="button" className="chrome-menu-button" ref={trigger} aria-expanded={open} aria-controls={panel}
+      aria-label={number ? `Zettel tools for ${number}` : 'Zettel tools'} onClick={() => setOpen(value => !value)}>
+      <span>{number || 'Zettel tools'}</span><ChromeIcon name="chevron" size={11} />
+    </button>
+    {open && <div className="chrome-zettel-panel" id={panel} role="group" aria-label="Zettel tools">
+      <form onSubmit={event => {
+        event.preventDefault();
+        if (entry.trim() && entry.trim() !== number) void onNumber(entry.trim());
+      }}>
+        <input className="chrome-tag-box chrome-zettel-id" aria-label="Zettel ID" title="Edit and press Return to save"
+          placeholder="Zettel ID" disabled={busy} value={entry} maxLength={100} onChange={event => setEntry(event.target.value)} />
+        {entry.trim() && entry.trim() !== number && <button type="submit" className="chrome-icon-button" aria-label="Save Zettel ID" disabled={busy}>
+          <ChromeIcon name="check" size={14} /></button>}
+        {!number && <button type="button" className="chrome-icon-button" aria-label="Assign next Zettel ID" title="Assign next Zettel ID"
+          disabled={busy} onClick={onAutoNumber}><ChromeIcon name="plus" size={14} /></button>}
+      </form>
+      <button type="button" className="chrome-zettel-action" disabled={busy} onClick={() => { setOpen(false); onContinue(); }}
+        aria-label="Continue Zettel" title="Continue at the same level"><ChromeIcon name="continue" size={14} />Continue</button>
+      <button type="button" className="chrome-zettel-action" disabled={busy} onClick={() => { setOpen(false); onBranch(); }}
+        aria-label="Branch Zettel" title="Create a child Zettel"><ChromeIcon name="branch" size={14} />Branch</button>
+      {children && <div className="chrome-zettel-details">{children}</div>}
+    </div>}
   </div>;
 }
 
 /** Swift's card-type ribbon: Research, Zettel, Quick | Exposition, then the current card's controls. */
-export function CardTypeBar({ current, exposition = false, editingReference = false, onType, onExposition, labels = true, children = null, trailing = null }) {
+export function CardTypeBar({ current, exposition = false, editingReference = false, onType, onExposition, labels = true, children = null, trailing = null, titleRow = false }) {
   return <div className="chrome-ribbon">
     <div className="chrome-types" role="group" aria-label="Card type">
       {CARD_TYPES.map(type => {
@@ -162,11 +183,11 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
         </button>;
       })}
       <button type="button" className="chrome-type chrome-exposition-switch" aria-pressed={exposition} aria-label="Exposition" title={exposition ? 'Return to cards' : 'Open Exposition'} onClick={onExposition}>
-        <ChromeIcon name="exposition" size={15} />{labels && <span>Expo</span>}
+        <ChromeIcon name="exposition" size={15} />{labels && <span>Exposition</span>}
       </button>
     </div>
     {children}
-    <span className="chrome-ribbon-spacer" />
+    <span className="chrome-ribbon-spacer" data-window-drag={titleRow || undefined} />
     {trailing}
   </div>;
 }
@@ -176,12 +197,16 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
  * `text`, or from `getText()` re-read when `version` changes (so typing does not re-render the app).
  * `liveStatus` keeps the app's existing #status live region (its exact text) for assistive tech and tests.
  */
-export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null }) {
+export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null, messageOnly = false }) {
   const [words, setWords] = useState(null);
   useEffect(() => {
+    if (messageOnly) return;
     const timer = setTimeout(() => setWords(wordCount(text ?? getText?.() ?? '')), words == null ? 0 : 300);
     return () => clearTimeout(timer);
-  }, [text, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [text, version, messageOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (messageOnly) return <div className="touch-workspace-status" data-message={status ? true : undefined}>
+    <span className={status ? undefined : 'chrome-visually-hidden'} id="status" role="status">{status || liveStatus}</span>
+  </div>;
   return <footer className="chrome-status">
     {locationItems.length ? <ChromeMenu label={location} icon="folder" items={locationItems} /> :
       <span className="chrome-status-location"><ChromeIcon name="folder" size={11} />{location}</span>}
@@ -199,11 +224,11 @@ export function StatusBar({ location, locationItems = [], status = '', text = nu
  * Swift's title row: sidebar button, "Notebauer", back and forward; then Go to Card, the Preview
  * layout menu, card actions and Print. On macOS the window buttons share the same row.
  */
-export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleLibrary, canBack = false, canForward = false, onBack, onForward,
-  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, zoom = 1 }) {
+export function TitleBar({ title = 'Notebauer', touch = false, libraryVisible = true, onToggleLibrary, canBack = false, canForward = false, onBack, onForward,
+  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, zoom = 1, workspace, trailing }) {
   const toggle = sidebarButton(libraryVisible);
   const bar = useRef(null);
-  const mac = /Mac/i.test(navigator.platform);
+  const mac = !touch && /Mac/i.test(navigator.platform);
   useEffect(() => {
     if (!mac) return;
     const node = bar.current;
@@ -223,18 +248,19 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
     for (const region of node.querySelectorAll('[data-window-drag]')) observer.observe(region);
     report();
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [mac, zoom, Boolean(onSearch), Boolean(onArrangement), Boolean(onPrint)]);
-  return <header ref={bar} className="chrome-titlebar" style={mac ? { paddingLeft: 84 / zoom, '--title-leading-button': `${20 / zoom}px`, '--title-gap': `${12 / zoom}px` } : undefined}>
+  }, [mac, zoom, Boolean(onSearch), Boolean(onArrangement), Boolean(onPrint), Boolean(workspace)]);
+  return <header ref={bar} className={`chrome-titlebar${workspace ? ' exposition-titlebar' : ''}`} style={mac ? { paddingLeft: 84 / zoom, '--title-leading-button': `${20 / zoom}px`, '--title-gap': `${12 / zoom}px` } : undefined}>
     {onToggleLibrary && <button type="button" className="chrome-title-button" title={`${toggle.help} (⌃⌘1)`} aria-label={toggle.help}
       aria-controls="card-library" aria-expanded={libraryVisible} onClick={onToggleLibrary}><ChromeIcon name={toggle.icon} /></button>}
-    <h1 className="chrome-title" data-window-drag>{title}</h1>
+    {workspace ?? <>
+    <h1 className="chrome-title" data-window-drag={touch ? undefined : true}>{title}</h1>
     <span className="chrome-history">
       <button type="button" className="chrome-title-button" title="Back to the previous card (⌘[)" aria-label="Back" disabled={!canBack} onClick={onBack}>
         <ChromeIcon name="back" /></button>
       <button type="button" className="chrome-title-button" title="Forward to the next visited card (⌘])" aria-label="Forward" disabled={!canForward} onClick={onForward}>
         <ChromeIcon name="forward" /></button>
     </span>
-    <span className="chrome-title-spacer" data-window-drag />
+    <span className="chrome-title-spacer" data-window-drag={touch ? undefined : true} />
     {onSearch && <button type="button" className="chrome-title-button" title="Go to a card (⌘O)" aria-label="Go to a card" onClick={onSearch}>
       <ChromeIcon name="search" /></button>}
     {onArrangement && <ChromeMenu label="Layout: move the Preview" icon={ARRANGEMENT_ICONS[arrangement] ?? 'previewRight'} bare iconSize={16}
@@ -242,6 +268,8 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
     {cardActions.length > 0 && <ChromeMenu label="Card actions" icon="more" bare iconSize={16} items={cardActions} />}
     {onPrint && <button type="button" className="chrome-print" title="Print or save a PDF (⌘P)" disabled={printDisabled} onClick={onPrint}>
       <ChromeIcon name="printerFill" size={15} /><span>Print</span></button>}
+    </>}
+    {trailing}
   </header>;
 }
 
@@ -252,9 +280,9 @@ export const SECTION_TYPE = 'application/x-notebauer-section';
  * remove. Drop cards (from the stack or the card list) on a card to put them before it, or on the
  * end zone to put them last (Swift's place).
  */
-export function SectionStack({ section, cards, allCards, folders, groups, showColors, current, collapsed, toggle,
-  jump, open, insert, cite, remove, unlink, add, addGroup, unlinkGroup, makeSection, context, moveSection, place = null,
-  chooseCard, isChosen, printSelection, moveTargets, moveCard }) {
+export function SectionStack({ section, cards, allCards, manuscriptPath, folders, groups, showColors, current, collapsed, toggle, touch,
+  jump, open, insert, insertLink, cite, remove, unlink, add, addGroup, unlinkGroup, makeSection, context, moveSection, place = null,
+  chooseCard, isChosen, printSelection, moveTargets, moveCard, textFor }) {
   const [target, setTarget] = useState(null);
   const over = (event, key) => {
     const effect = place && researchDragEffect(event.dataTransfer, event.altKey);
@@ -269,9 +297,13 @@ export function SectionStack({ section, cards, allCards, folders, groups, showCo
     const cards = readResearchDrag(event.dataTransfer);
     if (cards.ids.length || cards.folder) place?.(cards, beforeId, researchDragEffect(event.dataTransfer, event.altKey) === 'move');
   };
-  function cardMenu(event, card) {
+  function cardMenu(event, card, index) {
+    const reorder = before => place({ ids: [card.id], section: section.key, manuscript: manuscriptPath }, before, true);
     context(event, [
       ['Open Beside', () => open(card)], ['Insert Passage', () => insert(card)], ['Cite Card', () => cite(card)],
+      ...(touch && insertLink ? [['Insert Link', () => insertLink(card)]] : []),
+      ...(touch && place && index > 0 ? [['Move Earlier', () => reorder(cards[index - 1].id)]] : []),
+      ...(touch && place && index < cards.length - 1 ? [['Move Later', () => reorder(cards[index + 2]?.id)]] : []),
       ...(printSelection ? [printSelection(card)] : []),
       ...(moveTargets.length ? [{ label: 'Move to Section', children: moveTargets.map(target => ({
         label: target.key, depth: target.level - 1, run: () => moveCard(card, target),
@@ -322,45 +354,51 @@ export function SectionStack({ section, cards, allCards, folders, groups, showCo
     {!collapsed && (folders.length > 0 || groups.length > 0) && <ul className="chrome-stack-folders">
       {folders.map(folder => <li key={folder}>
         <ChromeIcon name="folder" size={12} /><span title={folder}>{folder.split('/').at(-1)}</span>
-        <button type="button" className="chrome-stack-tool" onClick={() => unlink(folder)}
-          aria-label={`Unlink ${folder}`} title="Unlink folder"><ChromeIcon name="close" size={13} /></button>
+        {unlink && <button type="button" className="chrome-stack-tool" onClick={() => unlink(folder)}
+          aria-label={`Unlink ${folder}`} title="Unlink folder"><ChromeIcon name="close" size={13} /></button>}
       </li>)}
       {groups.map(group => <li key={`${group.board}:${group.id}`}>
         <ChromeIcon name="boards" size={13} /><span title={group.title}>{group.title}</span>
-        <button type="button" className="chrome-stack-tool" onClick={() => unlinkGroup(group)}
-          aria-label={`Unlink group ${group.title}`} title="Unlink board group"><ChromeIcon name="close" size={13} /></button>
+        {unlinkGroup && <button type="button" className="chrome-stack-tool" onClick={() => unlinkGroup(group)}
+          aria-label={`Unlink group ${group.title}`} title="Unlink board group"><ChromeIcon name="close" size={13} /></button>}
       </li>)}
     </ul>}
     {!collapsed && (cards.length ? <ul>
-      {cards.map(card => <li key={card.id} className={target === card.id ? 'drop-before' : undefined}
-        onDragOver={event => over(event, card.id)} onDrop={event => drop(event, card.id)}>
-        <button type="button" className="chrome-stack-card" title={card.id} draggable="true" aria-pressed={isChosen(card)}
-          aria-description="Double-click or press Enter to open beside the manuscript"
-          onClick={event => chooseCard(event, card)} onDoubleClick={() => open(card)}
-          onKeyDown={event => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              open(card);
-            } else if (context && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) cardMenu(event, card);
-          }}
-          onContextMenu={context ? event => cardMenu(event, card) : undefined}
-          onDragStart={event => writeCardDrag(event.dataTransfer, [card.id], allCards, section.key)}>
-          {showColors && card.color && <span className="card-label-mark" data-color={card.color} role="img" aria-label={`Colour label: ${card.color}`} />}
-          <span className="chrome-stack-card-content">
-            <span className="chrome-stack-card-title">{card.title}</span>
-            {card.preview && <span className="chrome-stack-card-excerpt">{card.preview}</span>}
-          </span>
-        </button>
-        <button type="button" className="chrome-stack-tool" aria-label={`Insert ${card.title}`} title="Insert card text"
-          onClick={() => insert(card)}><ChromeIcon name="exposition" size={14} /></button>
-        <button type="button" className="chrome-stack-tool" aria-label={`Cite ${card.title}`} title="Cite card"
-          onClick={() => cite(card)}><ChromeIcon name="quote" size={14} /></button>
-        <button type="button" className="chrome-stack-tool" aria-label={`Remove ${card.title} from this stack`} title="Remove from this stack"
-          onClick={() => remove(card)}><ChromeIcon name="close" size={13} /></button>
-      </li>)}
+      {cards.map((card, index) => {
+        const passage = textFor?.(card.id) ?? card.preview;
+        return <li key={card.id} className={target === card.id ? 'drop-before' : undefined}
+          onDragOver={event => over(event, card.id)} onDrop={event => drop(event, card.id)}>
+          <button type="button" className="chrome-stack-card" title={card.id} draggable="true" aria-pressed={isChosen(card)}
+            aria-description={touch ? 'Open the card' : 'Double-click or press Enter to open the card'}
+            onClick={event => touch && !event.metaKey && !event.ctrlKey && !event.shiftKey ? open(card) : chooseCard(event, card)}
+            onDoubleClick={touch ? undefined : () => open(card)}
+            onKeyDown={event => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                open(card);
+              } else if (context && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) cardMenu(event, card, index);
+            }}
+            onContextMenu={context ? event => cardMenu(event, card, index) : undefined}
+            onDragStart={event => writeCardDrag(event.dataTransfer, [card.id], allCards, section.key, manuscriptPath)}>
+            {showColors && card.color && <span className="card-label-mark" data-color={card.color} role="img" aria-label={`Colour label: ${card.color}`} />}
+            <span className="chrome-stack-card-content">
+              <span className="chrome-stack-card-title">{card.title}</span>
+              {passage && <span className="chrome-stack-card-excerpt">{passage}</span>}
+            </span>
+          </button>
+          <button type="button" className="chrome-stack-tool" aria-label={`Insert ${card.title}`} title="Insert card text"
+            onClick={() => insert(card)}><ChromeIcon name="exposition" size={14} /></button>
+          <button type="button" className="chrome-stack-tool" aria-label={`Cite ${card.title}`} title="Cite card"
+            onClick={() => cite(card)}><ChromeIcon name="quote" size={14} /></button>
+          {touch && context && <button type="button" className="chrome-stack-tool touch-research-actions" aria-label={`Actions for ${card.title}`}
+            onClick={event => cardMenu(event, card, index)}><ChromeIcon name="more" size={16} /></button>}
+          {!touch && remove && <button type="button" className="chrome-stack-tool" aria-label={`Remove ${card.title} from this stack`} title="Remove from this stack"
+            onClick={() => remove(card)}><ChromeIcon name="close" size={13} /></button>}
+        </li>;
+      })}
       {place && <li className={`chrome-stack-end${target === 'end' ? ' drop-before' : ''}`} aria-hidden="true"
         onDragOver={event => over(event, 'end')} onDrop={event => drop(event, null)} />}
     </ul> : <p className={target === 'end' ? 'drop-before' : undefined}
-      onDragOver={event => over(event, 'end')} onDrop={event => drop(event, null)}>Drop cards here</p>)}
+      onDragOver={event => over(event, 'end')} onDrop={event => drop(event, null)}>{touch ? 'No cards in this section.' : 'Drop cards here'}</p>)}
   </section>;
 }

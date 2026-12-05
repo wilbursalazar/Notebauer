@@ -27,6 +27,13 @@ pub async fn read_manuscript_order(state: State<'_, OpenVault>, vault_key: Strin
 }
 
 #[tauri::command]
+pub async fn read_research_texts(state: State<'_, OpenVault>, vault_key: String, ids: Vec<String>) -> Result<HashMap<String, String>, String> {
+    with_active_vault(state, vault_key, move |vault| {
+        Ok(ids.into_iter().filter_map(|id| vault.read(&id).ok().map(|text| (id, text))).collect())
+    }).await
+}
+
+#[tauri::command]
 pub async fn save_manuscript_order(state: State<'_, OpenVault>, vault_key: String, folder: String, names: Vec<String>, expected: Option<String>) -> Result<String, String> {
     with_active_vault(state, vault_key, move |vault| vault.save_manuscript_order(&folder, &names, expected.as_deref())).await
 }

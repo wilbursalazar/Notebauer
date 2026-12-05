@@ -1,4 +1,5 @@
 pub use crate::typeset_images::AssetRoot;
+use crate::paper::{DocumentPaper, ManuscriptPaper};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use regex::{Captures, Regex};
 use sha2::{Digest, Sha256};
@@ -290,7 +291,13 @@ fn gray_pdf(job: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|error| error.to_string())
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "ios")]
+fn gray_pdf(job: &Path) -> Result<Vec<u8>, String> {
+    // No Ghostscript on iOS: the drawing keeps its colours.
+    fs::read(job.join("card.pdf")).map_err(|error| error.to_string())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 fn gray_pdf(job: &Path) -> Result<Vec<u8>, String> {
     let executable = env::var_os("NOTEBAUER_GS").unwrap_or_else(|| {
         if cfg!(windows) {
@@ -347,10 +354,10 @@ impl Drop for Job {
     }
 }
 
-pub fn save_pdf(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = path.parent().ok_or("Choose a folder for the PDF.")?;
+pub fn save_output(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path.parent().ok_or("Choose a folder for the export.")?;
     let job = Job::create_in(parent).map_err(|error| error.to_string())?;
-    let temporary = job.0.join("card.pdf");
+    let temporary = job.0.join("export");
     fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
     fs::rename(temporary, path).map_err(|error| error.to_string())
 }
@@ -401,12 +408,14 @@ impl CardLayout {
 enum PageLayout {
     Card { portrait: bool, font_size: u8 },
     Document { paper: Option<(f64, f64)> },
+    Manuscript(ManuscriptPaper),
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct PreviewOptions {
     pub document: bool,
     pub interactive: bool,
+    pub manuscript_paper: Option<ManuscriptPaper>,
 }
 
 pub fn render(
@@ -417,14 +426,17 @@ pub fn render(
     color: bool,
     assets: Option<AssetRoot>,
     layout: CardLayout,
-    paper: Option<(f64, f64)>,
+    paper: Option<DocumentPaper>,
 ) -> Result<Vec<u8>, String> {
     let page = paper.map_or(
         PageLayout::Card {
             portrait,
             font_size,
         },
-        |paper| PageLayout::Document { paper: Some(paper) },
+        |paper| match paper {
+            DocumentPaper::Printer(size) => PageLayout::Document { paper: Some(size) },
+            DocumentPaper::Manuscript(size) => PageLayout::Manuscript(size),
+        },
     );
     render_cards([(id, text, assets)], page, color, layout, None)
 }
@@ -458,7 +470,9 @@ pub fn render_preview(
     layout: CardLayout,
     preview: PreviewOptions,
 ) -> Result<Vec<u8>, String> {
-    let page = if preview.document {
+    let page = if let Some(paper) = preview.manuscript_paper {
+        PageLayout::Manuscript(paper)
+    } else if preview.document {
         PageLayout::Document { paper: None }
     } else {
         PageLayout::Card {
@@ -469,6 +483,17 @@ pub fn render_preview(
     render_cards([(id, text, assets)], page, color, layout, Some(preview))
 }
 
+#[cfg(target_os = "ios")]
+fn typst_paths() -> (PathBuf, Option<PathBuf>) {
+    // Tauri puts iOS resources in the app bundle's assets folder.
+    let bundle = env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let packages = bundle.and_then(|bundle| {
+        ["assets/typst/packages", "typst/packages"].iter().map(|part| bundle.join(part)).find(|path| path.is_dir())
+    });
+    (PathBuf::new(), packages)
+}
+
+#[cfg(not(target_os = "ios"))]
 fn typst_paths() -> (PathBuf, Option<PathBuf>) {
     let bundled = env::current_exe().ok().and_then(|executable| {
         let resources = executable.parent()?.parent()?.join("Resources/typst");
@@ -521,8 +546,9 @@ fn render_cards<'a>(
     let job = Job::create_in(&env::temp_dir()).map_err(io)?;
     let theme_header = match &page {
         PageLayout::Card { .. } => layout.theme_header,
-        PageLayout::Document { .. } => ThemeHeader::Off,
+        PageLayout::Document { .. } | PageLayout::Manuscript(_) => ThemeHeader::Off,
     };
+    let manuscript = matches!(page, PageLayout::Manuscript(_));
     let (page, font_size, text_width, background) = match page {
         PageLayout::Card {
             portrait,
@@ -555,13 +581,19 @@ fn render_cards<'a>(
                 "none".into(),
             )
         }
+        PageLayout::Manuscript(paper) => {
+            let (width, height) = paper.size();
+            (format!(r#"width: {width}pt, height: {height}pt, margin: 1in, numbering: "1""#), 12, width - 144.0, "none".into())
+        }
     };
-    let flow = if layout.justify {
+    let flow = if manuscript {
+        "justify: false, leading: 0.8em, spacing: 1em,"
+    } else if layout.justify {
         "justify: true, justification-limits: (spacing: (min: 80%, max: 150%), tracking: (min: -0.012em, max: 0.025em))"
     } else {
         "justify: false,"
     };
-    let hyphenate = layout.hyphenate;
+    let hyphenate = !manuscript && layout.hyphenate;
     let accent = if color {
         r##"rgb("#6b40c2")"##
     } else {
@@ -638,7 +670,7 @@ fn render_cards<'a>(
         graphics |= has_drawing;
         fs::write(job.0.join(format!("card-{index}.md")), markdown.as_bytes()).map_err(io)?;
         ids.push(serde_json::json!({
-            "id": number,
+            "id": if manuscript { None } else { number },
             "theme": theme.as_ref().map(|(name, _)| name),
             "themeRight": theme_header == ThemeHeader::Right,
         }));
@@ -657,6 +689,17 @@ fn render_cards<'a>(
     compile(&job.0, &binary, &packages, graphics && !color)
 }
 
+#[cfg(target_os = "ios")]
+fn compile(job: &Path, _binary: &Path, packages: &Path, gray: bool) -> Result<Vec<u8>, String> {
+    let pdf = crate::typst_embedded::compile(job, "main.typ", packages)?;
+    if gray {
+        fs::write(job.join("card.pdf"), &pdf).map_err(|error| error.to_string())?;
+        return gray_pdf(job);
+    }
+    Ok(pdf)
+}
+
+#[cfg(not(target_os = "ios"))]
 fn compile(job: &Path, binary: &Path, packages: &Path, gray: bool) -> Result<Vec<u8>, String> {
     let diagnostics = job.join("diagnostics.txt");
     let mut command = Command::new(binary);
@@ -869,6 +912,22 @@ mod tests {
         )
         .unwrap();
         fs::write(destination, pdf).unwrap();
+    }
+
+    #[test]
+    #[ignore = "requires native Typst resources and an output folder"]
+    fn render_manuscript_fixtures() {
+        let destination = PathBuf::from(env::var_os("NOTEBAUER_TEST_MANUSCRIPTS").unwrap());
+        let text = "# Manuscript sample\n\nA cited passage.[^1]\n\n[^1]: A source reference.\n";
+        let id = "Workspaces/Exposition/Example.md";
+        for (name, paper) in [("letter", ManuscriptPaper::Letter), ("a4", ManuscriptPaper::A4)] {
+            let layout = CardLayout::default();
+            let preview = PreviewOptions { document: true, manuscript_paper: Some(paper), ..Default::default() };
+            let bytes = render_preview(text, id, false, 8, false, None, layout, preview).unwrap();
+            fs::write(destination.join(format!("{name}-preview.pdf")), bytes).unwrap();
+            let bytes = render(text, id, false, 8, false, None, layout, Some(DocumentPaper::Manuscript(paper))).unwrap();
+            fs::write(destination.join(format!("{name}-export.pdf")), bytes).unwrap();
+        }
     }
 
     #[test]

@@ -278,6 +278,7 @@ fn enqueue(app: &AppHandle, clip: Clip) -> Result<(), &'static str> {
     drop(queue);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
+        #[cfg(desktop)]
         let _ = window.unminimize();
         let _ = window.set_focus();
     }

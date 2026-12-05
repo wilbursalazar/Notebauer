@@ -6,6 +6,7 @@ use tauri::{Manager, State};
 mod board_window;
 mod boards;
 mod editor_windows;
+mod exports;
 mod library;
 mod manuscript_scroll;
 mod external_links;
@@ -15,7 +16,11 @@ mod reader_windows;
 mod recovery;
 mod titlebar;
 mod typeset;
+#[cfg(target_os = "ios")]
+mod typst_embedded;
 mod typeset_images;
+#[cfg(target_os = "ios")]
+mod pdf_output_ios;
 mod zotero;
 mod capture;
 #[cfg(target_os = "ios")]
@@ -154,6 +159,35 @@ struct Library {
     recovery_key: String,
     recovery: Option<recovery::Draft>,
     recovery_error: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct VaultChanges {
+    session: u64,
+    full: Option<Vec<Card>>,
+    folders: Option<Vec<String>>,
+    updated: Vec<Card>,
+    removed: Vec<String>,
+    boards_changed: bool,
+    media_changed: bool,
+    manuscript_order_changed: bool,
+    error: Option<String>,
+}
+
+impl VaultChanges {
+    fn refresh(session: u64) -> Self {
+        Self {
+            session, full: None, folders: None, updated: Vec::new(), removed: Vec::new(),
+            boards_changed: true, media_changed: true, manuscript_order_changed: true, error: None,
+        }
+    }
+
+    fn rescan(&mut self, vault: &Vault) -> std::io::Result<()> {
+        let (cards, folders) = vault.list_with_folders()?;
+        self.full = Some(cards.into_iter().map(Card::from).collect());
+        self.folders = Some(folders);
+        Ok(())
+    }
 }
 
 fn load_vault(
@@ -356,9 +390,11 @@ async fn refresh_vault(
     app: tauri::AppHandle,
     state: State<'_, OpenVault>,
     session: u64,
+    vault_key: Option<String>,
 ) -> Result<Option<String>, String> {
     #[cfg(desktop)]
     {
+        let _ = vault_key;
         let state = Arc::clone(state.inner());
         tauri::async_runtime::spawn_blocking(move || {
             let active = state.lock().map_err(|error| error.to_string())?;
@@ -374,8 +410,15 @@ async fn refresh_vault(
     }
     #[cfg(mobile)]
     {
-        let _ = (app, state, session);
-        Err("Vault refresh is currently available on desktop.".into())
+        use tauri::Emitter;
+        let key = vault_key.ok_or("Open a vault first.")?;
+        let change = with_active_vault(state, key, move |vault| {
+            let mut change = VaultChanges::refresh(session);
+            change.rescan(vault)?;
+            Ok(change)
+        }).await?;
+        app.emit("vault-changed", change).map_err(|error| error.to_string())?;
+        Ok(None)
     }
 }
 
@@ -399,6 +442,19 @@ async fn save_manuscript_copy(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn card_template_defaults() -> std::collections::BTreeMap<&'static str, &'static str> {
+    use notebauer_vault::CardTemplate;
+    [
+        ("quick", DraftKind::Quick.template()),
+        ("research", DraftKind::Research.template()),
+        ("zettel", DraftKind::Zettel.template()),
+        ("idea", CardTemplate::Idea.markdown()),
+        ("reading", CardTemplate::Reading.markdown()),
+        ("index", CardTemplate::Index.markdown()),
+    ].into()
 }
 
 #[tauri::command]
@@ -642,6 +698,15 @@ async fn search_cards(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn import_text_file(
+    state: State<'_, OpenVault>, vault_key: String, filename: String, text: String, folder: Option<String>,
+) -> Result<Card, String> {
+    with_active_vault(state, vault_key, move |vault| {
+        Ok(vault.import_text(&filename, &text, folder.as_deref())?.into())
+    }).await
 }
 
 #[tauri::command]
@@ -891,17 +956,29 @@ async fn preview_pdf(
     layout: Option<typeset::CardLayout>,
     document: Option<bool>,
     interactive: Option<bool>,
+    native_title: Option<String>,
+    manuscript_paper: Option<paper::ManuscriptPaper>,
 ) -> Result<tauri::ipc::Response, String> {
     let assets = asset_root(&state, &external, &id)?;
+    let manuscript_paper = paper::manuscript_for(&id, manuscript_paper);
     let data = tauri::async_runtime::spawn_blocking(move || {
         typeset::render_preview(
             &text, &id, portrait, font_size, color, assets, layout.unwrap_or_default(), typeset::PreviewOptions {
-                document: document.unwrap_or_default(), interactive: interactive.unwrap_or_default(),
+                document: document.unwrap_or_default(), interactive: interactive.unwrap_or_default(), manuscript_paper,
             },
         )
     })
     .await
     .map_err(|error| error.to_string())??;
+    if let Some(title) = native_title {
+        #[cfg(target_os = "ios")]
+        {
+            pdf_output_ios::preview(&data, &title).await?;
+            return Ok(tauri::ipc::Response::new(Vec::new()));
+        }
+        #[cfg(not(target_os = "ios"))]
+        let _ = title;
+    }
     Ok(tauri::ipc::Response::new(data))
 }
 
@@ -917,42 +994,59 @@ async fn export_pdf(
     color: bool,
     layout: Option<typeset::CardLayout>,
     document: Option<bool>,
+    manuscript_paper: Option<paper::ManuscriptPaper>,
+    title: Option<String>,
+    share: Option<bool>,
 ) -> Result<bool, String> {
-    #[cfg(desktop)]
-    {
-        use tauri_plugin_dialog::DialogExt;
-        let paper = paper::for_output(&app, document).await;
-        let assets = asset_root(&state, &external, &id)?;
-        let leaf = id.rsplit(['/', '\\']).next().unwrap_or(&id);
-        let name = format!(
-            "{}.pdf",
-            leaf.get(..leaf.len().saturating_sub(3)).unwrap_or("Card")
-        );
-        let picker = app
-            .dialog()
-            .file()
-            .set_title("Export PDF")
-            .set_file_name(name)
-            .add_filter("PDF", &["pdf"]);
-        tauri::async_runtime::spawn_blocking(move || {
-            let Some(path) = picker.blocking_save_file() else {
-                return Ok(false);
-            };
-            let path = path.into_path().map_err(|error| error.to_string())?;
-            let bytes = typeset::render(
-                &text, &id, portrait, font_size, color, assets, layout.unwrap_or_default(), paper,
-            )?;
-            typeset::save_pdf(&path, &bytes)?;
-            Ok(true)
-        })
-        .await
-        .map_err(|error| error.to_string())?
+    let paper = paper::for_output(&app, document, &id, manuscript_paper).await;
+    let assets = asset_root(&state, &external, &id)?;
+    let name = title.unwrap_or_else(|| exports::title_from_id(&id).to_owned());
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        typeset::render(&text, &id, portrait, font_size, color, assets, layout.unwrap_or_default(), paper)
+    }).await.map_err(|error| error.to_string())??;
+    if share.unwrap_or_default() {
+        #[cfg(target_os = "ios")]
+        return pdf_output_ios::share(&bytes, Some(&exports::filename(&name, exports::PDF.1))).await;
+        #[cfg(not(target_os = "ios"))]
+        return Err("The native share sheet is available on iPhone and iPad.".into());
     }
-    #[cfg(mobile)]
+    exports::save(&app, &name, exports::PDF, bytes).await
+}
+
+#[tauri::command]
+async fn share_note(text: String, markdown_title: Option<String>) -> Result<bool, String> {
+    #[cfg(target_os = "ios")]
     {
-        let _ = (app, state, external, id, text, portrait, font_size, color, layout, document);
-        Err("PDF export is currently available on desktop.".into())
+        if text.trim().is_empty() {
+            return Err("Add some writing before sharing this note.".into());
+        }
+        let name = markdown_title.map(|title| exports::filename(&title, "md"));
+        pdf_output_ios::share(text.as_bytes(), name.as_deref()).await
     }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (text, markdown_title);
+        Err("The native share sheet is available on iPhone and iPad.".into())
+    }
+}
+
+#[tauri::command]
+async fn export_manuscript_file(app: tauri::AppHandle, title: String, file: exports::ExpositionFile) -> Result<bool, String> {
+    let (format, bytes) = tauri::async_runtime::spawn_blocking(move || file.encode())
+        .await.map_err(|error| error.to_string())??;
+    exports::save(&app, &title, format, bytes).await
+}
+
+#[tauri::command]
+async fn manuscript_export_image(
+    state: State<'_, OpenVault>,
+    external: State<'_, ExternalCard>,
+    id: String,
+    location: String,
+) -> Result<Option<String>, String> {
+    let assets = asset_root(&state, &external, &id)?;
+    tauri::async_runtime::spawn_blocking(move || assets.and_then(|root| root.export_image(&location)))
+        .await.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -967,8 +1061,9 @@ async fn save_pdf_beside(
     color: bool,
     layout: Option<typeset::CardLayout>,
     document: Option<bool>,
+    manuscript_paper: Option<paper::ManuscriptPaper>,
 ) -> Result<String, String> {
-    let paper = paper::for_output(&app, document).await;
+    let paper = paper::for_output(&app, document, &id, manuscript_paper).await;
     let assets = asset_root(&state, &external, &id)?;
     let vault = state
         .lock()
@@ -985,7 +1080,7 @@ async fn save_pdf_beside(
         let pdf = typeset::render(
             &text, &id, portrait, font_size, color, assets, layout.unwrap_or_default(), paper,
         )?;
-        typeset::save_pdf(&path, &pdf)?;
+        typeset::save_output(&path, &pdf)?;
         Ok(path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -998,7 +1093,7 @@ async fn save_pdf_beside(
 
 #[tauri::command]
 fn can_print() -> bool {
-    cfg!(any(target_os = "macos", target_os = "linux"))
+    cfg!(any(target_os = "macos", target_os = "linux", target_os = "ios"))
 }
 
 #[tauri::command]
@@ -1045,10 +1140,11 @@ async fn print_card(
     color: bool,
     layout: Option<typeset::CardLayout>,
     document: Option<bool>,
+    manuscript_paper: Option<paper::ManuscriptPaper>,
 ) -> Result<bool, String> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "ios"))]
     {
-        let paper = paper::for_output(window.app_handle(), document).await;
+        let paper = paper::for_output(window.app_handle(), document, &id, manuscript_paper).await;
         let assets = asset_root(&state, &external, &id)?;
         let pdf = tauri::async_runtime::spawn_blocking(move || {
             typeset::render(
@@ -1057,19 +1153,19 @@ async fn print_card(
         })
         .await
         .map_err(|error| error.to_string())??;
-        send_to_printer(&window, pdf).await
+        send_to_printer(&window, pdf, color).await
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "ios")))]
     {
         let _ = (
-            window, state, external, id, text, portrait, font_size, color, layout, document,
+            window, state, external, id, text, portrait, font_size, color, layout, document, manuscript_paper,
         );
-        Err("Direct card printing is currently available on macOS and Linux.".into())
+        Err("Direct card printing is unavailable on this platform.".into())
     }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-async fn send_to_printer(window: &tauri::Window, pdf: Vec<u8>) -> Result<bool, String> {
+async fn send_to_printer(window: &tauri::Window, pdf: Vec<u8>, _color: bool) -> Result<bool, String> {
     let (send, receive) = tokio::sync::oneshot::channel();
     let parent = window.clone();
     window
@@ -1083,6 +1179,11 @@ async fn send_to_printer(window: &tauri::Window, pdf: Vec<u8>) -> Result<bool, S
         0 => Ok(false),
         _ => Err("Could not prepare the print job.".into()),
     }
+}
+
+#[cfg(target_os = "ios")]
+async fn send_to_printer(_window: &tauri::Window, pdf: Vec<u8>, color: bool) -> Result<bool, String> {
+    pdf_output_ios::print(&pdf, color).await
 }
 
 #[derive(Serialize)]
@@ -1102,7 +1203,7 @@ async fn print_batch(
     color: bool,
     layout: Option<typeset::CardLayout>,
 ) -> Result<BatchPrint, String> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "ios"))]
     {
         let vault = state
             .lock()
@@ -1152,7 +1253,7 @@ async fn print_batch(
             cancelled: false,
         };
         for (count, pdf) in jobs {
-            if !send_to_printer(&window, pdf).await? {
+            if !send_to_printer(&window, pdf, color).await? {
                 outcome.cancelled = true;
                 break;
             }
@@ -1160,10 +1261,10 @@ async fn print_batch(
         }
         Ok(outcome)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "ios")))]
     {
         let _ = (window, state, ids, fallback_portrait, font_size, color, layout);
-        Err("Direct card printing is currently available on macOS and Linux.".into())
+        Err("Direct card printing is unavailable on this platform.".into())
     }
 }
 
@@ -1176,7 +1277,7 @@ async fn print_bibliography(
     color: bool,
     layout: typeset::CardLayout,
 ) -> Result<bool, String> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "ios"))]
     {
         if entries.is_empty() { return Ok(false); }
         let pdf = tauri::async_runtime::spawn_blocking(move || {
@@ -1192,12 +1293,12 @@ async fn print_bibliography(
             }).collect();
             typeset::render_group(cards.iter().map(|text| ("Bibliography.md", text.as_str(), None)), portrait, font_size, color, layout)
         }).await.map_err(|error| error.to_string())??;
-        send_to_printer(&window, pdf).await
+        send_to_printer(&window, pdf, color).await
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "ios")))]
     {
         let _ = (window, entries, portrait, font_size, color, layout);
-        Err("Direct card printing is currently available on macOS and Linux.".into())
+        Err("Direct card printing is unavailable on this platform.".into())
     }
 }
 
@@ -1248,13 +1349,13 @@ pub fn run() {
             let _ = app.emit_to("main", "notebauer-settings", ());
         }
     });
+    #[cfg(target_os = "macos")]
+    let builder = builder.setup(|app| {
+        capture::install_mac_status_item(app.handle());
+        Ok(())
+    });
     builder
         .manage(capture::Captures::default())
-        .setup(|app| {
-            #[cfg(target_os = "macos")]
-            capture::install_mac_status_item(app.handle());
-            Ok(())
-        })
         .manage(OpenVault::default())
         .manage(ExternalCard::default())
         .manage(reader_windows::Windows::default())
@@ -1284,12 +1385,14 @@ pub fn run() {
             zotero::zotero_source,
             zotero::zotero_bibliography,
             open_markdown_file,
+            import_text_file,
             titlebar::set_title_drag_regions,
             manuscript_scroll::set_manuscript_scroll_region,
             choose_vault,
             reopen_vault,
             refresh_vault,
             checkpoint_draft,
+            card_template_defaults,
             begin_draft,
             change_draft_type,
             index_subjects,
@@ -1308,6 +1411,7 @@ pub fn run() {
             library::create_folder,
             library::create_manuscript_folder,
             library::read_manuscript_order,
+            library::read_research_texts,
             library::save_manuscript_order,
             library::reveal_in_folder,
             library::relocate,
@@ -1334,6 +1438,8 @@ pub fn run() {
             editor_windows::editor_window_context,
             editor_windows::editor_window_link,
             editor_windows::editor_window_printed,
+            #[cfg(desktop)]
+            editor_windows::editor_window_show_board,
             editor_windows::editor_window_return,
             editor_windows::editor_window_request_return,
             editor_windows::editor_window_returned,
@@ -1342,6 +1448,9 @@ pub fn run() {
             save_manuscript_copy,
             preview_pdf,
             export_pdf,
+            export_manuscript_file,
+            share_note,
+            manuscript_export_image,
             save_pdf_beside,
             can_print,
             print_card,

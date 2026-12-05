@@ -24,6 +24,7 @@ pub struct Context {
     card: Card,
     text: String,
     vault_key: String,
+    vault_cards: Option<Vec<Card>>,
 }
 
 fn require_main(window: &WebviewWindow) -> Result<(), String> {
@@ -251,6 +252,7 @@ pub fn editor_window_focus(window: WebviewWindow, label: String) -> Result<bool,
     let Some(editor) = window.app_handle().get_webview_window(&label) else {
         return Ok(false);
     };
+    #[cfg(desktop)]
     if editor.is_minimized().map_err(|error| error.to_string())? {
         editor.unminimize().map_err(|error| error.to_string())?;
     }
@@ -267,10 +269,17 @@ pub async fn editor_window_context(
     let key = vault_key.clone();
     with_active_vault(vault, vault_key, move |vault| {
         let text = vault.read(&id)?;
+        let card: Card = vault.describe(&id, &text).into();
+        let vault_cards = if card.manuscript {
+            Some(vault.list()?.into_iter().map(Into::into).collect())
+        } else {
+            None
+        };
         Ok(Context {
-            card: vault.describe(&id, &text).into(),
+            card,
             text,
             vault_key: key,
+            vault_cards,
         })
     })
     .await
@@ -283,6 +292,7 @@ pub fn editor_window_link(window: WebviewWindow, value: String, wiki: bool) -> R
     let main = app
         .get_webview_window("main")
         .ok_or("The main window has closed.")?;
+    #[cfg(desktop)]
     if main.is_minimized().map_err(|error| error.to_string())? {
         main.unminimize().map_err(|error| error.to_string())?;
     }
@@ -320,6 +330,30 @@ pub fn editor_window_printed(window: WebviewWindow) -> Result<(), String> {
             editor,
         )
         .map_err(|error| error.to_string())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn editor_window_show_board(window: WebviewWindow, board_id: String) -> Result<(), String> {
+    let editor = context(&window)?;
+    let app = window.app_handle();
+    let main = app
+        .get_webview_window("main")
+        .ok_or("The main window has closed.")?;
+    let session = app
+        .state::<crate::watch::Active>()
+        .lock()
+        .map_err(|error| error.to_string())?
+        .as_ref()
+        .ok_or("Open a vault first.")?
+        .id;
+    crate::board_window::desktop::open(
+        main,
+        editor.vault_key,
+        session,
+        Some(crate::board_window::Target::Board(board_id)),
+    )
+    .await
 }
 
 #[tauri::command]

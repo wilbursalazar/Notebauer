@@ -7,6 +7,7 @@ import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../../electron/live-editor.mjs';
+import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import Boards from './boards.jsx';
 import BoardWindow from './board-window.jsx';
@@ -20,32 +21,36 @@ import FolderBrowser from './folder-browser.jsx';
 import EditorTabs from './editor-tabs.jsx';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
+import { TouchFormattingBar, TouchLibraryHeader, TouchSheet, TouchWorkspaceHeader, TouchWorkspaceNavigation, useTouchWorkspace, useWorkspaceSwipe } from './touch-workspace.jsx';
 import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
 import CaptureDialog from './capture.jsx';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
-import { inFolder, linkFolder, syncLinkedFolders, unlinkFolder } from './board-folders.js';
+import { exportManuscript, ManuscriptOutputDialog, useManuscriptPaper } from './manuscript-output.jsx';
+import { decodeTextImport } from './text-import.js';
+import { inFolder, linkFolder, unlinkFolder } from './board-folders.js';
 import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
 import { bibliographyEdit, formatZoteroCitation, researchCitations } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
 import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
-import { cardKind, isExposition, manuscriptFolderDetails, smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
+import { cardKind, isExposition, manuscriptFolderDetails, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
-import { ManuscriptEditorRow, ManuscriptResearch } from './exposition-panes.jsx';
+import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptResearch, saveResearchBoard, updateManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, placeCards, planSectionMove, researchBoardFromGroups, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
-import { accentColor, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, stepZoom, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
+import { accentColor, changeStoredZoom, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
 import { manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
-import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, replaceDraftBody } from './card-addons.js';
+import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, readTemplateEdits, replaceDraftBody } from './card-addons.js';
 
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const SKIP_EXPOSITION_CONVERSION_WARNING = 'kasterSkipExpositionConversionWarning';
+const lastManuscriptKey = vaultKey => `last-manuscript:${vaultKey}`;
 const builtInTemplates = [
   { key: 'idea', kind: 'zettel', title: 'Idea' },
   { key: 'reading', kind: 'research', title: 'Reading' },
@@ -60,6 +65,15 @@ function readFolderLabels(key) {
 }
 
 function Notebauer() {
+  const { touch, compact, ios } = useTouchWorkspace();
+  const mobileCompact = ios && compact;
+  const [touchPane, setTouchPane] = useState('library');
+  const [touchSheet, setTouchSheet] = useState(null);
+  const mobileSearch = useRef(null);
+  const [previewPending, setPreviewPending] = useState(false);
+  const previewInFlight = useRef(false);
+  const touchReference = useRef(null);
+  const workspace = useRef(null);
   const editorParent = useRef(null);
   const manuscriptResults = useRef(null);
   const searchField = useRef(null);
@@ -69,6 +83,10 @@ function Notebauer() {
   const groupDialog = useRef(null);
   const labelDialog = useRef(null);
   const printDialog = useRef(null);
+  const textFilePicker = useRef(null);
+  const textImportTarget = useRef(null);
+  const [manuscriptOutput, setManuscriptOutput] = useState(null);
+  const [manuscriptPaper, setManuscriptPaper] = useManuscriptPaper();
   const draftSerial = useRef(0);
   const paneSerial = useRef(0);
   const editor = useRef(null);
@@ -149,13 +167,15 @@ function Notebauer() {
   const [showMetadata, setShowMetadata] = useState(() => localStorage.getItem('show-card-metadata') === 'true');
   const [manuscriptRevision, setManuscriptRevision] = useState(0);
   const [outlineCurrent, setOutlineCurrent] = useState(null);
+  const [showOutline, setShowOutline] = useState(() => localStorage.getItem('exposition-outline-visible') !== 'false');
   const cursorSection = useRef(null);
   const [manuscriptStacks, setManuscriptStacks] = useState(null);
   const [foldedStacks, setFoldedStacks] = useState(() => new Set());
   const [stackReveal, setStackReveal] = useState(null);
   const [rightMode, setRightMode] = useState('stack');
   const lastRightMode = useRef('stack');
-  const [focusWriting, setFocusWriting] = useState(false);
+  const [writingFocus, setFocusWriting] = useState(false);
+  const focusWriting = writingFocus && !compact;
   const [researchPeek, setResearchPeek] = useState(false);
   const peekTimer = useRef(null);
   useLayoutEffect(() => {
@@ -164,6 +184,15 @@ function Notebauer() {
   useEffect(() => {
     void getCurrentWebviewWindow().setZoom(interfaceSettings.zoom).catch(error => setStatus(String(error)));
   }, [interfaceSettings.zoom]);
+  useEffect(() => {
+    const update = event => {
+      if (event.storageArea === localStorage && event.key === 'exposition-text-size') {
+        setInterfaceSettings(interfacePreferences(localStorage));
+      }
+    };
+    window.addEventListener('storage', update);
+    return () => window.removeEventListener('storage', update);
+  }, []);
   const [visited, setVisited] = useState({ ids: [], index: -1 });
   const visiting = useRef(null);
   const chrome = useRef({});
@@ -218,7 +247,12 @@ function Notebauer() {
       },
       follow: (...args) => links.current.follow(...args),
       candidates: () => links.current.candidates(),
-      selectionActions: selection => actions.current.passageActions?.(selection) ?? [],
+      customizeSelectionToolbar: true,
+      selectionIcon: selectionGlyph,
+      selectionActions: selection => [
+        ...(actions.current.passageActions?.(selection) ?? []),
+        { title: 'Zotero source', run: () => actions.current.selectionZotero() },
+      ],
       selectionContext: (event, selection, trigger) => actions.current.passageContext?.(event, selection, trigger),
     });
   }, []);
@@ -532,6 +566,7 @@ function Notebauer() {
       if (await invoke('reader_window_open', { vaultKey, target })) return;
       if (vaultKey !== recovery.current.key || key !== readerSerial.current) return;
       setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ?? 1, key });
+      if (compact) setTouchPane('companion');
     } catch (error) {
       if (key === readerSerial.current) setStatus(String(error));
     }
@@ -599,6 +634,9 @@ function Notebauer() {
   function showCard(next, trackVisit = true) {
     setHasMetadata(Boolean(next && editor.current.hasMetadata()));
     const oldId = activeCard.current?.id;
+    if (next?.id && next.manuscript && !next.external && oldId !== next.id && recovery.current.key) {
+      localStorage.setItem(lastManuscriptKey(recovery.current.key), next.id);
+    }
     if (!next?.manuscript && next?.draftKind !== 'manuscript') setFocusWriting(false);
     if (oldId !== next?.id || activeCard.current?.draftKey !== next?.draftKey) {
       setOutlineCurrent(null);
@@ -732,7 +770,7 @@ function Notebauer() {
     const { session } = vault;
     setRefreshing(true);
     try {
-      const warning = await invoke('refresh_vault', { session });
+      const warning = await invoke('refresh_vault', { session, vaultKey: recovery.current.key });
       if (warning && watching.current.session === session) setStatus(warning);
     } catch (error) {
       if (watching.current.session === session) setStatus(`Could not refresh the vault: ${error}`);
@@ -840,6 +878,7 @@ function Notebauer() {
     readerPages.current.clear();
     saved.current = null;
     if (!sameVault) await restoreDraft(next.recovery, next.cards);
+    if (compact) selectTouchPane(activeCard.current ? 'write' : 'library');
     const queued = watch.queued;
     watch.queued = queued.filter(change => change.session > next.session);
     queued.filter(change => change.session === next.session).forEach(applyVaultChanges);
@@ -877,13 +916,18 @@ function Notebauer() {
 
   function openCard(entry, heading, keepFocus = false) {
     if (detachedEditors.current.has(entry.id)) return focusDetachedEditor(entry.id);
-    if (!entry.id || activeCard.current?.id === entry.id) return false;
+    if (!entry.id) return false;
+    if (activeCard.current?.id === entry.id) {
+      if (compact) selectTouchPane('write');
+      return false;
+    }
     return perform(async () => {
       if (!(await canSwitch()) || !(await loadCard(entry, heading))) return false;
       setFocusWriting(false);
       setWriting(false);
       setMedia(false);
-      if (!keepFocus && !heading) focusPrimary();
+      if (compact) selectTouchPane('write');
+      else if (!keepFocus && !heading) focusPrimary();
       return true;
     });
   }
@@ -900,6 +944,38 @@ function Notebauer() {
       setMedia(false);
       setFocusWriting(false);
       focusPrimary();
+      return true;
+    });
+  }
+
+  function chooseTextImport(destination) {
+    if (!vault || busy) return;
+    textImportTarget.current = { vaultKey: recovery.current.key, folder: destination };
+    textFilePicker.current.click();
+  }
+
+  function importTextFile(event) {
+    const file = event.currentTarget.files?.[0];
+    const target = textImportTarget.current;
+    event.currentTarget.value = '';
+    textImportTarget.current = null;
+    if (!file || !target) return;
+    return perform(async () => {
+      const text = decodeTextImport(new Uint8Array(await file.arrayBuffer()));
+      if (!(await canSwitch())) return false;
+      const entry = await invoke('import_text_file', { ...target, filename: file.name, text });
+      const destination = parentOf(entry.id);
+      const parents = destination.split('/').filter(Boolean).map((_, index, parts) => parts.slice(0, index + 1).join('/'));
+      setVault(previous => previous && ({ ...previous,
+        cards: [...previous.cards.filter(card => card.id !== entry.id), entry],
+        folders: [...new Set([...previous.folders, ...parents])].sort(),
+      }));
+      chooseFolder(destination || null);
+      if (!(await loadCard(entry))) return false;
+      if (reading) closeReader();
+      setFocusWriting(false);
+      if (compact) selectTouchPane('write');
+      setStatus(`Imported “${entry.title}”.`);
       return true;
     });
   }
@@ -953,8 +1029,11 @@ function Notebauer() {
     setSideGroups(groups => groups.some(group => group.id === groupId && group.selected !== id)
       ? groups.map(group => group.id === groupId ? { ...group, selected: id } : group) : groups);
     setFocusedPane(groupId);
-    if (activeCard.current?.manuscript || activeCard.current?.draftKind === 'manuscript') setRightMode('cards');
-    if (!keepFocus) requestAnimationFrame(() => {
+    if (compact) {
+      touchReference.current = groupId;
+      setTouchPane('reference');
+    } else if (activeCard.current?.manuscript || activeCard.current?.draftKind === 'manuscript') setRightMode('cards');
+    if (!keepFocus && (!compact || line)) requestAnimationFrame(() => {
       const target = sideEditors.current.get(id)?.view(groupId);
       if (line) target?.revealLine(line);
       else target?.focus();
@@ -1143,10 +1222,14 @@ function Notebauer() {
     const parent = related?.number ?? null;
     const continuation = related?.continuation ?? false;
     const timestamp = kind === 'zettel' && !parent ? zettelTimestamp(interfaceSettings.zettelIdStyle) : null;
-    let raw = await invoke('begin_draft', { kind, portrait: paper, parent, continuation, timestamp, template: template?.markdown ? null : template?.key });
-    if (template?.markdown) raw = replaceDraftBody(raw, template.markdown);
+    let raw = await invoke('begin_draft', { kind, portrait: paper, parent, continuation, timestamp,
+      template: template?.markdown == null ? template?.key : null });
+    const edits = readTemplateEdits(localStorage);
+    const body = Object.hasOwn(edits, template?.key ?? kind) ? edits[template?.key ?? kind] : template?.markdown;
+    if (body != null) raw = replaceDraftBody(raw, body);
     if (related) {
       const link = cardLink(related.id, allCards);
+      if (!raw.endsWith('\n')) raw += '\n';
       raw += `Related: ${link} — ${continuation ? 'continues' : 'branches from'} this card.\n`;
     }
     const selectedFolder = folders?.includes(destination) && !media ? destination : null;
@@ -1163,6 +1246,7 @@ function Notebauer() {
     setPortrait(paper);
     setDirty(false);
     setQuery('');
+    if (compact) selectTouchPane('write');
     if (kind === 'manuscript') {
       focusPrimary();
     } else {
@@ -1208,7 +1292,12 @@ function Notebauer() {
         // Prepare the source first so the confirmation uses the title and links just saved.
         if (!(await saveFileActionDrafts([current.id]))) return false;
         return relocateFile({ kind: 'changeCardType', id: current.id, cardType: kind, parent, timestamp }, destination =>
-          window.confirm(`Make this a ${label} card?\n\nIt moves to ${destination}. Links to it are updated.`));
+          new Promise(resolve => setConversionPrompt({
+            title: `Make this a ${label} card?`,
+            message: `The card moves to ${destination}. Links to the card are updated.`,
+            confirm: 'Move',
+            resolve,
+          })));
       }
       const text = editor.current.text();
       const untouched = !needsSave();
@@ -1404,6 +1493,10 @@ function Notebauer() {
     if (moves.size || removed.size) {
       remapLibraryLists(moves, removed);
       if (moves.size) setVisited(previous => ({ ...previous, ids: previous.ids.map(retarget) }));
+      const key = lastManuscriptKey(recovery.current.key);
+      const remembered = localStorage.getItem(key);
+      if (removed.has(remembered) || (moves.has(remembered) && !isExposition(retarget(remembered)))) localStorage.removeItem(key);
+      else if (moves.has(remembered)) localStorage.setItem(key, retarget(remembered));
     }
     if (movedFolder) {
       setFolder(folderPath);
@@ -1479,17 +1572,66 @@ function Notebauer() {
     });
   }
 
+  function outputSnapshot() {
+    return {
+      id: outputEntry.id ?? (documentOnly ? `${outputEntry.draftFolder ?? expositionFolder}/Draft.md` : ''),
+      text: getOutputText(), portrait: outputPortrait, fontSize, color, layout: cardLayout, document: outputDocument,
+      manuscriptPaper: documentOnly ? manuscriptPaper : undefined,
+    };
+  }
+
+  function submitManuscriptOutput(format, paper) {
+    const mode = manuscriptOutput;
+    setManuscriptOutput(null);
+    if (mode === 'page' || ['pdf', 'html', 'rtf', 'docx'].includes(format)) setManuscriptPaper(paper);
+    if (mode === 'page' || !outputEntry || busy) return;
+    return perform(async () => {
+      if (await exportManuscript({ entry: outputEntry, output: outputSnapshot(), format, paper })) setStatus('Manuscript exported.');
+    });
+  }
+
   function outputCard(command) {
     if (!outputEntry || busy) return;
     return perform(async () => {
-      const completed = await invoke(command, {
-        id: outputEntry.id ?? 'Draft.md', text: getOutputText(), portrait: outputPortrait, fontSize, color, layout: cardLayout, document: outputDocument,
-      });
+      const completed = await invoke(command, { ...outputSnapshot(), title: outputEntry.id ? undefined : outputEntry.title });
       if (completed) {
         if (command === 'print_card') rememberPrint();
         setStatus(command === 'print_card' ? 'Print job completed' : 'PDF exported');
       }
     });
+  }
+
+  async function openNativePreview() {
+    if (!outputEntry || busy || previewInFlight.current) return;
+    previewInFlight.current = true;
+    setPreviewPending(true);
+    setStatus('');
+    try {
+      window.document.activeElement?.blur();
+      await invoke('preview_pdf', {
+        ...outputSnapshot(), nativeTitle: outputEntry.title || 'PDF Preview',
+      });
+    } catch (error) {
+      setStatus(`Couldn’t open PDF preview. ${error}`);
+    } finally {
+      previewInFlight.current = false;
+      setPreviewPending(false);
+    }
+  }
+
+  function shareNote(format) {
+    if (!ios || !outputEntry || busy) return;
+    const output = outputSnapshot();
+    const entry = outputEntry;
+    window.document.activeElement?.blur();
+    setStatus('');
+    return perform(async () => {
+      const { manuscriptTitle, formatManuscript } = await import('./manuscript-export.js');
+      const title = documentOnly ? manuscriptTitle(output.text, entry) : entry.title || 'Untitled Card';
+      if (format === 'pdf') return invoke('export_pdf', { ...output, title, share: true });
+      const text = format === 'markdown' ? output.text : await formatManuscript({ format: 'text', text: output.text });
+      return invoke('share_note', { text, markdownTitle: format === 'markdown' ? title : null });
+    }, error => setStatus(`Couldn’t share the note. ${error}`));
   }
 
   function rememberPrint(batch = false) {
@@ -1513,7 +1655,7 @@ function Notebauer() {
         return;
       }
       const name = await invoke('save_pdf_beside', {
-        id: current.id, text: getOutputText(), portrait: outputPortrait, fontSize, color, layout: cardLayout, document: outputDocument,
+        ...outputSnapshot(), id: current.id,
       });
       setStatus(`Saved ${name}.`);
     });
@@ -1717,6 +1859,8 @@ function Notebauer() {
   actions.current = {
     primaryChanged,
     changeCardMetadata,
+    refreshNotes,
+    checkpoint,
     savePrimaryFromMirror: async manual => {
       if (autosave.current.pending && !(await autosave.current.pending)) return false;
       if (autosave.current.copying) return false;
@@ -1741,6 +1885,13 @@ function Notebauer() {
     linkCandidates: () => links.current.candidates(),
     followLink: (...args) => links.current.follow(...args),
     passageActions,
+    selectionZotero(id, groupId) {
+      if (busy) return;
+      const group = sideGroups.find(group => group.id === groupId);
+      const entry = id ? group?.tabs.find(tab => tab.id === id) : activeCard.current;
+      if (!entry || entry.external) return;
+      setCitationRequest(citationTarget(id ? entry : null, group));
+    },
     passageContext(event, selection, trigger, clipboard) {
       const items = passageActions(selection);
       if (!items.length || busy) return false;
@@ -1770,6 +1921,16 @@ function Notebauer() {
     }),
   };
 
+  useEffect(() => {
+    if (!touch) return;
+    function handleVisibility() {
+      if (document.visibilityState === 'hidden') void actions.current.checkpoint();
+      else void actions.current.refreshNotes();
+    }
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [touch]);
+
   const manuscriptTabs = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
   const cardsById = useMemo(() => new Map(vault?.cards.map(entry => [entry.id, entry])), [vault?.cards]);
   const allCards = vault?.cards ?? [];
@@ -1777,7 +1938,8 @@ function Notebauer() {
   const researchCards = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript), [vault?.cards]);
   const editorTabs = openTabs
     .filter(tab => tab.external || card?.id === tab.id || cardsById.has(tab.id))
-    .map(tab => tab.id === card?.id ? tab : cardsById.get(tab.id) ?? tab);
+    .map(tab => tab.id === card?.id ? tab : cardsById.get(tab.id) ?? tab)
+    .filter(tab => Boolean(tab.manuscript) === manuscriptTabs);
   if (card && !card.id) editorTabs.push(card);
 
   const folders = vault?.folders;
@@ -1798,13 +1960,13 @@ function Notebauer() {
   const manuscriptParent = shownManuscriptFolder && shownManuscriptFolder !== expositionFolder
     ? parentOf(shownManuscriptFolder) : null;
   const openParentManuscriptFolder = useCallback(() => {
-    if (!manuscriptParent || busy || document.querySelector('dialog[open]')) return false;
+    if (!manuscriptParent || busy || document.querySelector('dialog[open], [role="menu"]')) return false;
     manuscriptResults.current?.focus({ preventScroll: true });
     chooseFolder(manuscriptParent);
     return true;
   }, [busy, manuscriptParent, chooseFolder]);
   useManuscriptSwipe(manuscriptResults,
-    Boolean(manuscriptParent && libraryVisible && cardListVisible && !focusWriting && !readerExpanded && !busy),
+    Boolean(!touch && manuscriptParent && libraryVisible && cardListVisible && !focusWriting && !readerExpanded && !busy),
     interfaceSettings.zoom, openParentManuscriptFolder);
 
   function browseParentManuscriptFolder(event) {
@@ -1839,11 +2001,11 @@ function Notebauer() {
     },
     toggleWritingFocus() {
       if (!manuscriptTabs) return false;
-      updateWritingFocus(!focusWriting);
+      updateWritingFocus(!writingFocus);
       return true;
     },
     exitWritingFocus() {
-      if (!focusWriting) return false;
+      if (!writingFocus) return false;
       updateWritingFocus(false);
       return true;
     },
@@ -1858,8 +2020,10 @@ function Notebauer() {
       }
     },
     toggleLibrary() {
-      localStorage.setItem('library-visible', String(!libraryVisible));
-      setLibraryVisible(!libraryVisible);
+      const show = !libraryVisible;
+      localStorage.setItem('library-visible', String(show));
+      setLibraryVisible(show);
+      setCardListVisible(show);
     },
     // Leaving card search (Media, Exposition): end it and clear the query, so it can't carry over.
     leaveSearch() {
@@ -1872,8 +2036,12 @@ function Notebauer() {
       setWriting(false);
       setReaderExpanded(false);
       setSearching(true);
-      if (searchField.current && !readerExpanded && libraryVisible) searchField.current.focus();
+      if (compact) {
+        selectTouchPane('library');
+        requestAnimationFrame(() => searchField.current?.focus());
+      } else if (searchField.current && !readerExpanded && libraryVisible) searchField.current.focus();
       else focusSearchOnMount.current = true;
+      if (compact) return;
       if (!cardListVisible) setCardListVisible(true);
       if (!libraryVisible) {
         localStorage.setItem('library-visible', 'true');
@@ -1936,29 +2104,9 @@ function Notebauer() {
   const vaultSession = vault?.session;
 
   async function updateSavedManuscript(manuscript, isCurrent, change, { createEmpty = false } = {}) {
-    const vaultKey = recovery.current.key;
-    const sections = manuscriptSections(manuscript.raw);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const snapshot = await invoke('read_boards', { vaultKey });
-        if (!isCurrent()) return null;
-        if (!change && !createEmpty && !sections.length && !snapshot.boards.some(board => board.manuscript === manuscript.id)) return null;
-        const synced = syncManuscriptBoard(snapshot.boards, manuscript.id, manuscript.title, sections);
-        syncLinkedFolders(synced.boards.find(board => board.id === synced.boardId), researchCards);
-        const boards = change ? change(synced) : synced.boards;
-        syncResearchGroups(boards, boards.find(board => board.id === synced.boardId), researchCards);
-        if (JSON.stringify(boards) !== JSON.stringify(snapshot.boards)) {
-          await invoke('write_boards', { vaultKey, boards, revision: snapshot.revision });
-          window.dispatchEvent(new Event('notebauer-boards-changed'));
-        }
-        if (!isCurrent()) return null;
-        return { session: vaultSession, path: manuscript.id, boards, boardId: synced.boardId, piles: synced.piles };
-      } catch (error) {
-        if (!isCurrent()) return null;
-        if (attempt) throw error;
-      }
-    }
-    return null;
+    const updated = await updateManuscriptResearch({ vaultKey: recovery.current.key, manuscript, cards: researchCards,
+      isCurrent, change, createEmpty });
+    return updated && { ...updated, session: vaultSession, path: manuscript.id };
   }
 
   async function syncSavedManuscript(manuscript, change) {
@@ -2004,19 +2152,9 @@ function Notebauer() {
     const manuscript = activeCard.current;
     if (!vault || !manuscript?.manuscript) return;
     return perform(async () => {
-      const title = manuscript.id?.split('/').at(-1).replace(/\.md$/i, '') ?? manuscript.title;
-      const board = researchBoardFromGroups(title, groups);
-      if (!board.pins.length) return;
       const vaultKey = recovery.current.key;
-      for (let attempt = 0; ; attempt++) {
-        const snapshot = await invoke('read_boards', { vaultKey });
-        try {
-          await invoke('write_boards', { vaultKey, boards: [...snapshot.boards, board], revision: snapshot.revision });
-          break;
-        } catch (error) {
-          if (attempt || !String(error).includes('Boards changed on disk')) throw error;
-        }
-      }
+      const board = await saveResearchBoard(vaultKey, manuscript, groups);
+      if (!board) return;
       window.dispatchEvent(new Event('notebauer-boards-changed'));
       setStatus(`Made “${board.name}” with ${board.pins.length} ${board.pins.length === 1 ? 'card' : 'cards'}.`);
       await presentBoardWindow(vaultKey, { type: 'board', value: board.id });
@@ -2131,12 +2269,71 @@ function Notebauer() {
     };
   }, [manuscriptOpen, outline]);
   const stacks = manuscriptStacks?.path === manuscriptPath && manuscriptStacks.session === vaultSession ? manuscriptStacks : null;
-  const cardsInStack = key => stacks && Object.hasOwn(stacks.piles, key)
-    ? pileCards(stacks.boards, stacks.boardId, stacks.piles[key], researchCards) : [];
+  const researchBoard = stacks?.boards.find(board => board.id === stacks.boardId);
+  const researchByPile = useMemo(() => pileCardsById(researchBoard, researchCards), [researchBoard, researchCards]);
+  const cardsInStack = useCallback(key => researchByPile.get(stacks?.piles[key]) ?? [], [researchByPile, stacks]);
   const currentSection = outline.find(section => section.key === outlineCurrent) ?? outline[0];
   const expositionPane = rightMode === 'cards' && !sideGroups.length ? 'stack' : rightMode;
-  const researchVisible = manuscriptOpen && !reading && (focusWriting || expositionPane === 'stack');
-  const researchBoard = stacks?.boards.find(board => board.id === stacks.boardId);
+  const referenceGroup = sideGroups.find(group => group.id === focusedPane) ??
+    sideGroups.find(group => group.id === touchReference.current) ?? sideGroups[0];
+  const companionLabel = reading ? 'PDF' : manuscriptOpen && (ios && compact || expositionPane !== 'preview')
+    ? 'Research' : card ? ios ? 'Details' : 'Preview' : null;
+  const compactPane = (touchPane === 'outline' && !manuscriptOpen) || (touchPane === 'reference' && !referenceGroup) ||
+    (touchPane === 'companion' && !companionLabel) || (touchPane === 'write' && !card && vault) ? 'library' : !vault ? 'write' : touchPane;
+  const researchVisible = manuscriptOpen && !reading && (compact ? ios || expositionPane !== 'preview' : focusWriting || expositionPane === 'stack');
+  const touchFocus = mobileCompact && manuscriptOpen && writingFocus && compactPane === 'write';
+
+  function selectTouchPane(pane) {
+    if (pane !== touchPane) window.document.activeElement?.blur();
+    setTouchSheet(null);
+    setTouchPane(pane);
+    if (pane === 'reference' && referenceGroup) setFocusedPane(referenceGroup.id);
+    if (pane === 'write') setFocusedPane('primary');
+    if (pane === 'companion' && researchVisible && currentSection) revealStack(currentSection.key);
+  }
+
+  function showTouchResearch() {
+    if (reading) {
+      closeReader();
+      if (currentSection) revealStack(currentSection.key);
+    }
+    selectTouchPane('companion');
+  }
+
+  function showTouchCards() {
+    chooseFolder(null);
+    selectTouchPane('library');
+  }
+
+  useWorkspaceSwipe(workspace, ios && Boolean(vault) && (compact || manuscriptOpen), direction => {
+    if (busy || touchSheet || document.querySelector('dialog[open], [role="menu"]')) return false;
+    if (!compact) {
+      if (direction === 'right' && !focusWriting) { updateWritingFocus(true); return true; }
+      if (direction === 'left' && (focusWriting || !researchVisible)) {
+        if (reading) closeReader();
+        setFocusWriting(false);
+        showManuscriptPane('stack');
+        return true;
+      }
+      return false;
+    }
+    if (direction === 'right') {
+      if (compactPane === 'write' || !card) return false;
+      selectTouchPane('write');
+      return true;
+    }
+    if (compactPane === 'library') {
+      setTouchSheet('library');
+      return true;
+    }
+    if (manuscriptOpen) {
+      if (compactPane === 'companion' && !reading) return false;
+      showTouchResearch();
+    } else {
+      showTouchCards();
+    }
+    return true;
+  });
 
   function openResearchPicker(key) {
     const snapshot = editor.current.snapshot();
@@ -2193,8 +2390,14 @@ function Notebauer() {
     cursorSection.current = section.key;
     setOutlineCurrent(section.key);
     revealStack(section.key);
-    showManuscriptPane('stack');
-    editor.current.revealLine(section.line, true);
+    if (compact) {
+      setRightMode('stack');
+      selectTouchPane('write');
+      requestAnimationFrame(() => editor.current.revealLine(section.line, true));
+    } else {
+      showManuscriptPane('stack');
+      editor.current.revealLine(section.line, true);
+    }
   }
 
   function moveManuscriptSection(key, before) {
@@ -2204,7 +2407,11 @@ function Notebauer() {
     if (!next) return;
     editor.current.changeMetadata({ from: 0, to: raw.length, insert: next.text });
     const section = manuscriptOutline(next.text).find(section => section.line === next.line);
-    if (section) selectSection(section);
+    if (section && compact && compactPane !== 'write') {
+      cursorSection.current = section.key;
+      setOutlineCurrent(section.key);
+      revealStack(section.key);
+    } else if (section) selectSection(section);
     setStatus(before ? `Moved “${key}” before “${before}”.` : `Moved “${key}” to the end.`);
   }
 
@@ -2212,6 +2419,7 @@ function Notebauer() {
     if (mode !== 'cards') setFocusedPane('primary');
     if (mode === 'hidden') lastRightMode.current = expositionPane;
     setRightMode(mode);
+    if (compact && (mode === 'stack' || mode === 'preview')) selectTouchPane('companion');
   }
 
   function updateWritingFocus(value) {
@@ -2219,7 +2427,8 @@ function Notebauer() {
     setResearchPeek(false);
     setFocusWriting(value);
     if (value && reading) closeReader();
-    focusPrimary();
+    if (compact) selectTouchPane('write');
+    else focusPrimary();
   }
 
   function peekResearch(visible) {
@@ -2235,7 +2444,7 @@ function Notebauer() {
     } catch (error) { setStatus(String(error)); }
   }
 
-  function placeResearchCards(key, { ids, section, folder }, beforeId, move) {
+  function placeResearchCards(key, { ids, section, folder, manuscript: source }, beforeId, move, onSaved) {
     const entries = ids.map(id => cardsById.get(id)).filter(entry => entry && !entry.manuscript);
     const linkedFolder = folder && !isExposition(folder) && folders?.includes(folder) ? folder : null;
     if (!entries.length && !linkedFolder) return;
@@ -2246,10 +2455,10 @@ function Notebauer() {
         return boards;
       }
       const before = cardsById.get(beforeId);
-      return move && section !== key && Object.hasOwn(piles, section)
+      return move && source === manuscriptPath && section !== key && Object.hasOwn(piles, section)
         ? moveCardsBetweenPiles(boards, boardId, piles[section], pile, entries, before)
         : placeCards(boards, boardId, pile, entries, before);
-    });
+    }, onSaved);
   }
 
   async function moveResearchCard(entry, from, to) {
@@ -2296,7 +2505,10 @@ function Notebauer() {
     if (working.current || !entries.length) return;
     setFocusedPane('primary');
     editor.current.insertText(entries.map(entry => cardLink(entry.id, allCards)).join(' '), position);
-    editor.current.focus();
+    if (compact) {
+      selectTouchPane('write');
+      focusPrimary();
+    } else editor.current.focus();
   }
 
   function useResearchCard(entry, cite = false) {
@@ -2313,6 +2525,7 @@ function Notebauer() {
         return writeCitation(request, citation);
       }
       if (!editor.current.editAtCursor((text, at) => manuscriptInsertion(raw, text, at))) return false;
+      if (compact) selectTouchPane('write');
       focusPrimary();
       setStatus(`Inserted “${entry.title}”.`);
       return true;
@@ -2340,7 +2553,10 @@ function Notebauer() {
     setCitationRequest(null);
     current.editAtCursor((raw, at) => insertCitation(raw, at, text));
     if (request.side) requestAnimationFrame(() => current.focus());
-    else focusPrimary();
+    else {
+      if (compact) selectTouchPane('write');
+      focusPrimary();
+    }
     setStatus('Inserted citation.');
     return true;
   }
@@ -2617,7 +2833,8 @@ function Notebauer() {
     if (!libraryVisible) chrome.current.toggleLibrary();
     if (manuscriptOpen) { void leaveExposition(); return; }
     if (!isExposition(folder) && (!folder || !inFolder(folder, expositionCardsFolder))) chooseFolder(null);
-    const entry = [...openTabs].reverse().map(tab => cardsById.get(tab.id)).find(tab => tab?.manuscript) ?? manuscripts[0];
+    const remembered = localStorage.getItem(lastManuscriptKey(recovery.current.key));
+    const entry = manuscripts.find(manuscript => manuscript.id === remembered) ?? manuscripts[0];
     if (entry) void openCard(entry);
     else void newCard(true);
   }
@@ -2637,7 +2854,7 @@ function Notebauer() {
   function finishExpositionConversion(confirmed, remember) {
     if (!conversionPrompt) return;
     setConversionPrompt(null);
-    if (confirmed && remember) {
+    if (confirmed && remember && conversionPrompt.suppression) {
       try { localStorage.setItem(SKIP_EXPOSITION_CONVERSION_WARNING, 'true'); } catch { /* storage unavailable */ }
     }
     conversionPrompt.resolve(confirmed);
@@ -2712,9 +2929,7 @@ function Notebauer() {
   }
 
   function changeZoom(key, shortcut) {
-    const value = interfacePreferences(localStorage)[key === 'interface-zoom' ? 'zoom' : 'expositionTextSize'];
-    localStorage.setItem(key, String(shortcut === '0' ? 1 : stepZoom(value, shortcut === '-' ? -1 : 1)));
-    setInterfaceSettings(interfacePreferences(localStorage));
+    setInterfaceSettings(changeStoredZoom(localStorage, key, shortcut));
   }
 
   function changeSetting(key, value) {
@@ -2824,30 +3039,205 @@ function Notebauer() {
     </section> };
   }
 
-  return <>
-    {!focusWriting && <TitleBar libraryVisible={libraryVisible} onToggleLibrary={() => chrome.current.toggleLibrary()}
-      zoom={interfaceSettings.zoom}
-      canBack={Boolean(historyTarget(-1))} canForward={Boolean(historyTarget(1))}
-      onBack={() => chrome.current.navigate(-1)} onForward={() => chrome.current.navigate(1)}
-      onSearch={vault ? () => setQuickOpen({ pane: focusedPane, append: false }) : null}
-      arrangement={arrangement} arrangements={arrangements} onArrangement={readerExpanded ? null : value => {
-        setArrangement(value);
-        localStorage.setItem('workspace-arrangement', value);
-        if (manuscriptOpen && !reading) showManuscriptPane('preview');
+  const ribbonColor = ribbonEntry &&
+    <ColorDot color={ribbonEntry.color ?? ribbonDraftFields.color} disabled={busy} onChange={async value => {
+      if (await actions.current.changeCardMetadata('color', value)) {
+        setStatus(value ? `Colour label: ${value}.` : 'Colour label removed.');
+      }
+    }} />;
+  const ribbonDetails = ribbonEntry && <TagBox key={`tags:${ribbonKey}`} tags={vaultThemes} cardTags={ribbonTags} disabled={busy}
+      onTag={async tag => {
+        const changed = await actions.current.changeCardMetadata('theme', tag);
+        if (changed) setStatus(`Tagged #${tag}.`);
+        return changed;
       }}
-      cardActions={[
+      onFind={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
+      onRemove={tag => actions.current.changeCardMetadata('removeTag', tag)} />;
+
+  const expositionChrome = manuscriptOpen && !reading && !media && !focusWriting && !compact;
+  const manuscriptOutputItems = [
+    { label: 'Page Setup…', disabled: busy, run: () => setManuscriptOutput('page') },
+    { label: 'Export Manuscript…', disabled: busy, run: () => setManuscriptOutput('export') },
+  ];
+  const importTextItem = destination => ({ label: 'Import Text File…', disabled: !vault || busy, run: () => chooseTextImport(destination) });
+  const importManuscriptFolder = shownManuscriptFolder ?? (manuscriptPath ? parentOf(manuscriptPath) : expositionFolder);
+  const libraryImport = importTextItem(manuscriptList ? shownManuscriptFolder ?? expositionFolder : shownFolder);
+  const manuscriptActions = <ChromeMenu label="Manuscript actions" icon="moreCircle" bare iconSize={16} items={[
+    { label: 'Save Manuscript', disabled: busy, run: () => perform(() => persistCard(true)) },
+    { label: 'Save a Copy', disabled: busy || !vault, run: saveManuscriptCopy },
+    importTextItem(importManuscriptFolder),
+    '-',
+    { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
+    { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
+    { label: 'Update Zotero Bibliography…', disabled: busy, run: updateZoteroBibliography },
+    { label: 'Open Card Beside…', disabled: busy || !vault, run: () => setQuickOpen({ beside: true }) },
+    { label: "Show the Manuscript's Board", disabled: busy || !vault, run: () => void openBoards() },
+    '-',
+    ios ? { label: 'Preview PDF', disabled: previewPending, run: openNativePreview }
+      : { label: expositionPane === 'preview' ? 'Show Research' : 'Show Preview', run: () => showManuscriptPane(expositionPane === 'preview' ? 'stack' : 'preview') },
+    { label: source ? 'Show Live Editor' : 'Show Markdown Source', disabled: busy, run: toggleEditorSource },
+    ...manuscriptOutputItems,
+    ...(printSupported ? [{ label: 'Print or Save PDF…', disabled: busy, run: showPrintDialog }] : []),
+  ]} />;
+  const primaryTabs = <EditorTabs tabs={editorTabs} active={card?.id} busy={busy} manuscript={manuscriptTabs}
+          quiet={manuscriptTabs && !expositionChrome} label="Open tabs"
+          focused={focusedPane === 'primary'} onTearOff={touch ? undefined : detachEditor}
+          onManuscriptDrag={(transfer, tab) => writeManuscriptDrag(transfer, [tab.id], allCards)}
+          onReturnTab={label => {
+            if ([...detachedEditors.current.values()].includes(label)) {
+              void invoke('editor_window_request_return', { label }).catch(error => setStatus(String(error)));
+            }
+          }}
+          onBeside={card?.id && !card.external && !card.manuscript ? () => openBeside(card, null, null, 'mirror') : null}
+          onInspector={!manuscriptOpen && sideGroups.length ? () => setSidePreview(value => !value) : null} inspectorVisible={sidePreview}
+          onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptTabs)}
+          onMenu={(tab, event) => showWorkspaceMenu(event, [
+            ...(tab.id && tab.manuscript && !tab.external ? [
+              ['Rename Manuscript…', () => setManuscriptLibrary({ mode: 'rename', id: tab.id })],
+              ['Move Manuscript…', () => setManuscriptLibrary({ mode: 'move', id: tab.id })],
+            ] : []),
+            ...(tab.id && !tab.manuscript && !tab.external ? [['Open Beside', () => openBeside(tab, null, null, tab.id === card?.id ? 'mirror' : undefined)]] : []),
+            ...(tab.id && !tab.external && !touch ? [['Move to New Window', () => detachEditor(tab)]] : []),
+            ['Close Tab', () => closeTab(tab)],
+          ])} />;
+  const cardRibbon = <CardTypeBar current={ribbonType} exposition={manuscriptOpen} editingReference={Boolean(focusedSide)} titleRow={expositionChrome}
+        onType={changeRibbonType}
+        onExposition={showExposition} labels={!compact || mobileCompact} trailing={manuscriptOpen && <div className="exposition-controls">
+          {expositionChrome && <button type="button" className="chrome-icon-button" aria-label="Go to a card" title="Go to a card (⌘O)"
+            onClick={() => setQuickOpen({ pane: focusedPane, append: false })}><ChromeIcon name="search" /></button>}
+          {!compact && <><button type="button" className="chrome-icon-button" aria-label="Manuscript outline" aria-pressed={showOutline}
+            title={showOutline ? 'Hide outline' : 'Show outline'} onClick={() => {
+              localStorage.setItem('exposition-outline-visible', String(!showOutline));
+              setShowOutline(!showOutline);
+            }}><ChromeIcon name="sidebarLeft" /></button>
+          {sideGroups.length > 0 && <div className="exposition-pane-tabs" role="group" aria-label="Research pane">
+            <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
+            <button type="button" aria-pressed={rightMode === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>
+          </div>}
+          <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={rightMode !== 'hidden'}
+            title={rightMode === 'hidden' ? 'Show research pane' : 'Hide research pane'}
+            onClick={() => showManuscriptPane(rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
+          <button type="button" className="chrome-icon-button" aria-label="Focus Writing" title="Focus Writing (⇧⌘↩)"
+            onClick={() => updateWritingFocus(true)}><ChromeIcon name="focus" /></button></>}
+          {manuscriptActions}
+        </div>}>
+        {manuscriptOpen &&
+          <button type="button" className="chrome-menu-button manuscript-chooser" disabled={busy || !vault}
+            aria-label="Choose a manuscript" aria-haspopup="dialog" title="Choose a manuscript"
+            onClick={() => setManuscriptLibrary({ picker: true, id: card.id, folder: card.draftFolder })}>
+            <ChromeIcon name="exposition" /><span>{card.id ? manuscriptName(card.id) : 'Untitled Manuscript'}</span>
+            <ChromeIcon name="chevron" size={10} />
+          </button>}
+        {outputEntry && !manuscriptOpen && ribbonType === 'research' && !outputEntry.external &&
+          <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}>Cite Zotero…</button>}
+        {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
+          title="New Research card from this or the most recent Zotero source" onClick={sameBook}>Same Book…</button>}
+        {ribbonColor}
+        {ribbonType === 'zettel' ? <ZettelControls key={`zettel:${ribbonKey}`} number={ribbonDraftFields.number ?? ribbonEntry.number}
+          busy={busy} onBranch={() => createRelatedZettel(false)} onContinue={() => createRelatedZettel(true)}
+          onNumber={value => changeCardMetadata('number', value)}
+          onAutoNumber={() => changeCardMetadata('autoNumber', zettelTimestamp(interfaceSettings.zettelIdStyle))}>
+          {ribbonDetails}
+        </ZettelControls> : ribbonDetails}
+        {!writing && ribbonType === 'quick' && <ChromeMenu label="Promote" icon="promote" items={[
+          { label: 'Promote to Zettel (new top-level)', disabled: busy, run: () => changeRibbonType('zettel') },
+          ...(promotionParents.length ? [{ label: 'Promote to Zettel, Branching From…', disabled: busy,
+            run: () => promoteDialog.current.showModal() }] : []),
+          { label: 'Promote to Research', disabled: busy, run: () => changeRibbonType('research') },
+        ]} />}
+        {vault && !manuscriptOpen && !media && <ChromeMenu label="Templates" icon="draft" disabled={busy}
+          items={cardTemplates.map(template => ({ label: template.title, run: () => beginDraft(template.kind, folder, template) }))} />}
+      </CardTypeBar>;
+
+  const cardActions = [
         { label: 'Save PDF', disabled: !outputEntry?.id || busy, run: () => void savePdfBeside() },
-        { label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') },
+        ...(documentOnly ? manuscriptOutputItems : [{ label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') }]),
         '-',
         { label: source ? 'Show Live Editor' : 'Show Markdown Source', disabled: !outputEntry || busy, run: toggleEditorSource },
         { label: 'Quick Add…', disabled: busy, run: () => setCapture({ clip: {} }) },
-        { label: 'Open Markdown File…', disabled: !vault || busy, run: openMarkdownFile },
+        documentOnly ? importTextItem(importManuscriptFolder) : libraryImport,
+        ...(!ios ? [{ label: 'Open Markdown File…', disabled: !vault || busy, run: openMarkdownFile }] : []),
         { label: 'Save', disabled: !outputEntry || busy, run: () => focusedSide ? sideEditors.current.get(focusedSide.id)?.save(true) : saveCard() },
         ...(card && !focusedSide && !documentOnly ? [{ label: 'Save As…', disabled: busy, run: saveCardAs }] : []),
         ...(outputEntry?.id && !outputEntry?.external && !documentOnly ? [
           { label: 'Add This Card to Index…', disabled: busy, run: () => libraryActions.addToIndex(outputEntry) },
         ] : []),
-      ]}
+  ];
+  const libraryItems = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault) });
+  const librarySelection = media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null);
+  const libraryTitle = media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Exposition'
+    : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'All Cards' : 'Card Library');
+  const newNote = !media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null;
+  const newNoteLabel = manuscriptList ? 'New Manuscript' : 'New Card';
+  const closeTouchSheet = () => setTouchSheet(null);
+  const openMobileSearch = () => mobileSearch.current?.show();
+  function chooseTouchFolder(path) { chooseFolder(path); closeTouchSheet(); }
+  const libraryFolders = vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} colours={folderLabels}
+    storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
+    onExposition={() => (mobileCompact ? chooseTouchFolder : chooseFolder)(expositionFolder)} manuscriptCount={manuscripts.length} expositionCards={expositionCardsFolder}
+    expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
+    choose={mobileCompact ? chooseTouchFolder : chooseFolder} busy={busy} hidden={!mobileCompact && ((!compact && readerExpanded) || media || writing || search.cardSearch)} />;
+  function selectLibrary(key, trigger) {
+    if (!vault || busy) return;
+    if (key === 'all') chooseFolder(null);
+    else if (key === 'media') { chrome.current.leaveSearch(); setMedia(true); }
+    else if (key === 'search') chrome.current.search();
+    else if (key === 'boards') {
+      trigger?.focus({ preventScroll: true });
+      void openBoards();
+    }
+    else if (key === 'index' || key === 'bibliography') void openReference(key);
+    else chooseSmart(key);
+  }
+  const previewAction = ios && outputEntry ? openNativePreview : null;
+  const shareMenu = ios && outputEntry ? <ChromeMenu label="Share" bare icon="share" iconSize={23} disabled={busy || previewPending} items={[
+    { label: 'Share Text…', run: () => shareNote('text') },
+    { label: 'Share Markdown File…', run: () => shareNote('markdown') },
+    { label: 'Share PDF…', run: () => shareNote('pdf') },
+  ]} /> : null;
+
+  return <>
+    <input ref={textFilePicker} type="file" accept=".txt,.md,text/plain,text/markdown" aria-label="Import text file" hidden onChange={importTextFile} />
+    {compact && compactPane !== 'library' && <TouchWorkspaceHeader
+      title={compactPane === 'outline' ? 'Outline' : compactPane === 'companion' ? companionLabel
+        : (compactPane === 'reference' ? outputEntry?.title : card?.title) || 'Notebauer'}
+      onBack={vault && !touchFocus ? compactPane === 'write'
+        ? (mobileCompact && !manuscriptOpen ? showTouchCards : () => selectTouchPane('library'))
+        : () => selectTouchPane('write') : null}
+      backLabel={compactPane === 'write' ? (mobileCompact && !manuscriptOpen ? 'Cards' : 'Library') : 'Editor'}
+      onResearch={touchFocus ? showTouchResearch : null} onExitFocus={touchFocus ? () => updateWritingFocus(false) : null}
+      onPreview={!touchFocus && (compactPane === 'write' || compactPane === 'reference') ? previewAction : null} preparing={previewPending} busy={busy}
+      actions={vault && !touchFocus ? <>
+        {(compactPane === 'write' || compactPane === 'reference') && shareMenu}
+        <ChromeMenu label="Card actions" bare icon="more" iconSize={20} items={[
+        ...(mobileCompact ? [
+          ...(manuscriptOpen && !focusedSide ? [{ label: 'Focus Writing', disabled: busy, run: () => updateWritingFocus(true) }] : []),
+          ...(outputEntry ? [{ label: 'Note Tools…', disabled: busy, run: () => setTouchSheet('note') }] : []),
+          { label: 'Search Cards and Manuscripts…', disabled: busy, run: openMobileSearch },
+          ...(outputEntry && !focusedSide && compactPane === 'write' ? [{ label: 'Find in Note…', disabled: busy, run: () => {
+            setFindMode('find');
+            requestAnimationFrame(() => findInput.current?.focus());
+          } }] : []),
+          '-',
+        ] : []),
+        ...cardActions,
+        ...(printSupported ? [{ label: 'Print…', disabled: !outputEntry || busy, run: showPrintDialog }] : []),
+        { label: 'Settings', run: () => setSettingsOpen(true) },
+      ]} /></> : null} />}
+    {!compact && !focusWriting && <TitleBar touch={touch} libraryVisible={libraryVisible} onToggleLibrary={() => chrome.current.toggleLibrary()}
+      zoom={interfaceSettings.zoom} workspace={expositionChrome ? cardRibbon : null}
+      canBack={Boolean(historyTarget(-1))} canForward={Boolean(historyTarget(1))}
+      onBack={() => chrome.current.navigate(-1)} onForward={() => chrome.current.navigate(1)}
+      onSearch={vault ? (ios ? openMobileSearch : () => setQuickOpen({ pane: focusedPane, append: false })) : null}
+      arrangement={arrangement} arrangements={arrangements} onArrangement={readerExpanded ? null : value => {
+        setArrangement(value);
+        localStorage.setItem('workspace-arrangement', value);
+        if (manuscriptOpen && !reading) showManuscriptPane('preview');
+      }}
+      cardActions={cardActions} trailing={<>{shareMenu}{previewAction && <button type="button" className="chrome-title-button touch-preview-button"
+        aria-label="Preview PDF" title="Preview PDF" disabled={previewPending || busy} onClick={previewAction}>
+        {previewPending ? <span className="touch-progress" aria-hidden="true" /> : <ChromeIcon name="preview" size={22} />}
+      </button>}</>}
       onPrint={printSupported ? showPrintDialog : null} printDisabled={!vault || busy} />}
       <Boards key={vault?.session ?? 0} vaultKey={vault && recovery.current.key}
         cards={vault?.cards ?? []} boardChanges={boardChanges} busy={busy}
@@ -2857,32 +3247,41 @@ function Notebauer() {
           ...previous, cards: [...previous.cards.filter(card => card.id !== entry.id), entry],
         }))}
         openCard={entry => openResearchCard(entry, false, null)} color={color} fontSize={fontSize} portrait={portrait} layout={cardLayout} />
-    <main data-colour-mark={interfaceSettings.colourMark} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
-      <aside id="card-library" className="library chrome-library" aria-label="Card library" hidden={readerExpanded || !libraryVisible || focusWriting}>
-        <IconRail items={railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault) })}
-          current={media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null)}
+    {expositionChrome && vault && primaryTabs}
+    <main ref={workspace} data-ios-workspace={ios || undefined} data-touch-pane={compact ? compactPane : undefined}
+      data-touch-focus={touchFocus || undefined} data-colour-mark={interfaceSettings.colourMark} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${!compact && (!libraryVisible || focusWriting) ? ' sidebars-hidden' : ''}${focusWriting ? ' focus-writing' : ''}${!compact && !cardListVisible ? ' card-list-hidden' : ''}`}>
+      <aside id="card-library" className="library chrome-library" aria-label="Card library"
+        hidden={compact ? compactPane !== 'library' : readerExpanded || !libraryVisible || focusWriting}>
+        {!compact && <IconRail items={libraryItems}
+          current={librarySelection}
           onRefresh={refreshNotes} refreshDisabled={!vault || busy || refreshing} navigationDisabled={!vault || busy}
-          onSelect={(key, trigger) => {
-            if (!vault || busy) return;
-            if (key === 'all') chooseFolder(null);
-            else if (key === 'media') { chrome.current.leaveSearch(); setMedia(true); }
-            else if (key === 'search') chrome.current.search();
-            else if (key === 'boards') {
-              trigger.focus({ preventScroll: true });
-              void openBoards();
-            }
-            else if (key === 'index' || key === 'bibliography') void openReference(key);
-            else chooseSmart(key);
-          }}
-          onSettings={() => setSettingsOpen(true)} />
-        <div className="chrome-list-column" hidden={!cardListVisible}>
+          onSelect={selectLibrary} onSettings={() => setSettingsOpen(true)} />}
+        <div className="chrome-list-column" hidden={!compact && !cardListVisible}>
         <LibraryWidthHandle />
-        <LibraryHeader
+        {mobileCompact ? <TouchLibraryHeader title={libraryTitle} onLocations={() => setTouchSheet('library')}
+          onSearch={media || search.field ? null : openMobileSearch} onNew={manuscriptList ? newNote : null} newLabel={newNoteLabel}
+          onResume={card && !busy ? () => selectTouchPane('write') : null}
+          actions={<>{!media && !manuscriptList && <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
+            setLibrarySort(value);
+            localStorage.setItem('library-sort', value);
+          }} />}<ChromeMenu label="Library actions" bare icon="more" iconSize={20} items={[
+            libraryImport,
+            ...(printSupported && !manuscriptList && !media ? [{ label: 'Print Cards…', disabled: busy || !listed.length, run: () => printBatch(listed) }] : []),
+            { label: 'Refresh Notes', disabled: busy || refreshing, run: refreshNotes },
+            { label: 'Settings', run: () => setSettingsOpen(true) },
+          ]} /></>} /> : <LibraryHeader
+          navigation={compact ? <ChromeMenu label="Library locations" icon="sidebarLeft" bare iconSize={21} items={[
+            ...libraryItems.map(({ key, title }) => ({ label: title, checked: key === librarySelection, disabled: busy, run: () => selectLibrary(key) })),
+            { label: 'Exposition', checked: Boolean(shownManuscriptFolder), disabled: busy, run: () => chooseFolder(expositionFolder) },
+            '-', { label: 'Refresh Notes', disabled: busy || refreshing, run: refreshNotes },
+            { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
+            { label: 'Settings', run: () => setSettingsOpen(true) },
+          ]} /> : null}
           icon={media ? 'media' : search.cardSearch ? 'search' : manuscriptList ? 'exposition' : shownFolder ? 'folder' : smartInfo?.icon === 'clock' || smartInfo?.icon === 'star' || smartInfo?.icon === 'printer' ? smartInfo.icon : 'cards'}
-          title={media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'All Cards' : 'Card Library')}
-          newLabel={manuscriptList ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null}
+          title={libraryTitle} newLabel={newNoteLabel} onNew={newNote}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
-          tagPicker={!media && !manuscriptList && vaultThemes.length > 0 ? <ChromeMenu label="Filter by tag" icon="tag" bare disabled={busy}
+          tagPicker={compact ? <button type="button" className="chrome-icon-button" aria-label="Search library" onClick={() => chrome.current.search()}>
+            <ChromeIcon name="search" size={20} /></button> : !media && !manuscriptList && vaultThemes.length > 0 ? <ChromeMenu label="Filter by tag" icon="tag" bare disabled={busy}
             items={vaultThemes.map(tag => ({ label: `#${tag}`, checked: searchQuery === `#${tag}`, run: () => {
               chrome.current.search();
               setQuery(`#${tag}`);
@@ -2891,7 +3290,7 @@ function Notebauer() {
           sort={!manuscriptList && !media ? <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
             setLibrarySort(value);
             localStorage.setItem('library-sort', value);
-          }} /> : null} />
+          }} /> : null} />}
         {search.field && <div className="chrome-search-row">
           <input id="search" className="chrome-search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
@@ -2899,11 +3298,7 @@ function Notebauer() {
           {!media && <button type="button" className="chrome-icon-button chrome-search-end" title="End search" aria-label="End search"
             onClick={() => { setQuery(''); setSearching(false); }}><ChromeIcon name="close" size={13} /></button>}
         </div>}
-        {vault && <FolderBrowser key={vault.session} folders={folders} cards={vault.cards} colours={folderLabels}
-          storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
-          onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.length} expositionCards={expositionCardsFolder}
-          expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
-          choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
+        {!mobileCompact && libraryFolders}
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy} /> :
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
@@ -2920,6 +3315,7 @@ function Notebauer() {
                 [REVEAL_LABEL, () => revealLibraryItem(path)],
               ])} />}
             <CardList entries={search.waiting ? [] : listed} allCards={allCards} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
+              manuscriptFolder={shownManuscriptFolder}
               showColors={!/^Research(?:\/|$)/i.test(shownFolder ?? '') || interfaceSettings.researchColors}
               showTheme={!manuscriptList}
               emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching cards.' : 'Type to search every card.')
@@ -2937,106 +3333,46 @@ function Notebauer() {
       {focusWriting && <><div className="exposition-hover-edge" aria-hidden="true"
         onPointerEnter={() => peekResearch(true)} onPointerLeave={() => peekResearch(false)} />
       <div className="exposition-focus-controls">
-        <button type="button" className="chrome-icon-button" aria-label="Full Screen" title="Toggle Full Screen"
-          onClick={toggleFullscreen}><ChromeIcon name="fullscreen" /></button>
+        {!touch && <button type="button" className="chrome-icon-button" aria-label="Full Screen" title="Toggle Full Screen"
+          onClick={toggleFullscreen}><ChromeIcon name="fullscreen" /></button>}
         <button type="button" className="chrome-icon-button" aria-label="Exit Focus Writing" title="Exit Focus Writing (Esc)"
           onClick={() => updateWritingFocus(false)}><ChromeIcon name="focus" /></button>
         <button type="button" className="chrome-icon-button exposition-peek-button" aria-label="Show Research" aria-controls="exposition-research"
           aria-expanded={researchPeek} title="Show research while you write" onPointerEnter={() => peekResearch(true)}
           onPointerLeave={() => peekResearch(false)} onClick={() => peekResearch(true)}><ChromeIcon name="inspector" /></button>
       </div></>}
-      {!readerExpanded && !focusWriting && <CardTypeBar current={ribbonType} exposition={manuscriptOpen} editingReference={Boolean(focusedSide)}
-        onType={changeRibbonType}
-        onExposition={showExposition} trailing={manuscriptOpen && <div className="exposition-controls">
-          {sideGroups.length > 0 && <div className="exposition-pane-tabs" role="group" aria-label="Research pane">
-            <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
-            <button type="button" aria-pressed={rightMode === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>
-          </div>}
-          <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={rightMode !== 'hidden'}
-            title={rightMode === 'hidden' ? 'Show research pane' : 'Hide research pane'}
-            onClick={() => showManuscriptPane(rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
-          <button type="button" className="chrome-icon-button" aria-label="Focus Writing" title="Focus Writing (⇧⌘↩)"
-            onClick={() => updateWritingFocus(true)}><ChromeIcon name="focus" /></button>
-        </div>}>
-        {manuscriptOpen && <ChromeMenu label="Manuscripts" icon="exposition" items={[
-          { label: 'New Manuscript', disabled: busy, run: () => newCard(true) },
-          { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
-          { label: "Show the Manuscript's Board", disabled: busy || !vault, run: () => void openBoards() },
-          { label: 'Update Zotero Bibliography…', disabled: busy, run: updateZoteroBibliography },
-          ...manuscripts.map(entry => ({ label: entry.id.slice(expositionFolder.length + 1).replace(/\.md$/i, '').replaceAll('/', ' › '),
-            checked: entry.id === card?.id, disabled: busy, run: () => openCard(entry) })),
-        ]} />}
-        {outputEntry && (manuscriptOpen || ribbonType === 'research') && !outputEntry.external &&
-          <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}>Cite Zotero…</button>}
-        {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
-          title="New Research card from this or the most recent Zotero source" onClick={sameBook}>Same Book…</button>}
-        {ribbonEntry && <ColorDot color={ribbonEntry.color ?? ribbonDraftFields.color} disabled={busy} onChange={async value => {
-          if (await actions.current.changeCardMetadata('color', value)) {
-            setStatus(value ? `Colour label: ${value}.` : 'Colour label removed.');
-          }
-        }} />}
-        {ribbonType === 'zettel' && <ZettelControls key={`zettel:${ribbonKey}`} number={ribbonDraftFields.number ?? ribbonEntry.number}
-          busy={busy} onBranch={() => createRelatedZettel(false)} onContinue={() => createRelatedZettel(true)}
-          onNumber={value => changeCardMetadata('number', value)}
-          onAutoNumber={() => changeCardMetadata('autoNumber', zettelTimestamp(interfaceSettings.zettelIdStyle))} />}
-        {ribbonEntry && <TagBox key={`tags:${ribbonKey}`} tags={vaultThemes} cardTags={ribbonTags} disabled={busy}
-          onTag={async tag => {
-            const changed = await actions.current.changeCardMetadata('theme', tag);
-            if (changed) setStatus(`Tagged #${tag}.`);
-            return changed;
-          }}
-          onFind={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
-          onRemove={tag => actions.current.changeCardMetadata('removeTag', tag)} />}
-        {!writing && ribbonType === 'quick' && <ChromeMenu label="Promote" icon="promote" items={[
-          { label: 'Promote to Zettel (new top-level)', disabled: busy, run: () => changeRibbonType('zettel') },
-          ...(promotionParents.length ? [{ label: 'Promote to Zettel, Branching From…', disabled: busy,
-            run: () => promoteDialog.current.showModal() }] : []),
-          { label: 'Promote to Research', disabled: busy, run: () => changeRibbonType('research') },
-        ]} />}
-        {vault && !manuscriptOpen && !media && <ChromeMenu label="Templates" icon="draft" disabled={busy}
-          items={cardTemplates.map(template => ({ label: template.title, run: () => beginDraft(template.kind, folder, template) }))} />}
-      </CardTypeBar>}
+      {!mobileCompact && !expositionChrome && (!readerExpanded || compact) && !focusWriting && (!compact || compactPane === 'write' || compactPane === 'reference') && cardRibbon}
       <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
         overlay={focusWriting} peek={researchPeek}
         reader={Boolean(reading)} expanded={readerExpanded} zoom={interfaceSettings.zoom}
         writingOnly={!reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length && !sidePreview))}>
-      <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
+      <WritingPanes hidden={!compact && readerExpanded} focused={focusedPane} focus={setFocusedPane}
+        single={compact ? compactPane === 'reference' ? referenceGroup?.id : 'primary' : null}
         hideBeside={manuscriptOpen && (focusWriting || expositionPane !== 'cards')}
         panes={[{ id: 'primary', title: card?.title ?? 'Writing', content:
-      <section id="writing-pane" className="work-area" aria-label="Card workspace" hidden={readerExpanded}
+      <section id="writing-pane" className="work-area" aria-label="Card workspace" hidden={!compact && readerExpanded}
         data-manuscript={manuscriptOpen || undefined} data-exposition-font={interfaceSettings.expositionFont}
         data-exposition-width={interfaceSettings.expositionWidth} data-exposition-spacing={interfaceSettings.expositionSpacing}
         style={{ '--exposition-text-scale': interfaceSettings.expositionTextSize }}>
-        {vault && <EditorTabs tabs={editorTabs} active={card?.id} busy={busy} manuscript={manuscriptTabs} label="Open tabs"
-          focused={focusedPane === 'primary'} onTearOff={detachEditor}
-          onManuscriptDrag={(transfer, tab) => writeManuscriptDrag(transfer, [tab.id], allCards)}
-          onReturnTab={label => {
-            if ([...detachedEditors.current.values()].includes(label)) {
-              void invoke('editor_window_request_return', { label }).catch(error => setStatus(String(error)));
-            }
-          }}
-          onBeside={card?.id && !card.external && !card.manuscript ? () => openBeside(card, null, null, 'mirror') : null}
-          onInspector={!manuscriptOpen && sideGroups.length ? () => setSidePreview(value => !value) : null} inspectorVisible={sidePreview}
-          onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptTabs)}
-          onMenu={(tab, event) => showWorkspaceMenu(event, [
-            ...(tab.id && tab.manuscript && !tab.external ? [
-              ['Rename Manuscript…', () => setManuscriptLibrary({ mode: 'rename', id: tab.id })],
-              ['Move Manuscript…', () => setManuscriptLibrary({ mode: 'move', id: tab.id })],
-            ] : []),
-            ...(tab.id && !tab.manuscript && !tab.external ? [['Open Beside', () => openBeside(tab, null, null, tab.id === card?.id ? 'mirror' : undefined)]] : []),
-            ...(tab.id && !tab.external ? [['Move to New Window', () => detachEditor(tab)]] : []),
-            ['Close Tab', () => closeTab(tab)],
-          ])} />}
+        {vault && !mobileCompact && !expositionChrome && primaryTabs}
         <div className="empty" hidden={!!card}>
           <div className="blank-card" aria-hidden="true"><span /><span /><span /></div>
           <h1>{vault ? 'Select a card' : 'Open a vault'}</h1>
           {!vault && <button className="primary" onClick={chooseVault} disabled={busy}>Choose Folder</button>}
         </div>
-        <ManuscriptEditorRow hidden={!card}>
+        <ManuscriptEditorRow hidden={!card} standaloneOutline={compact && compactPane === 'outline'}
+          outline={manuscriptOpen && (compact ? compactPane === 'outline' : !focusWriting && showOutline) ? {
+          sections: outline, current: currentSection, select: selectSection, touch, moveSection: !busy ? moveManuscriptSection : null,
+          place: canEditStacks && !busy ? (key, payload) => placeResearchCards(key, payload, undefined, false, () => {
+            revealStack(key);
+            showManuscriptPane('stack');
+          }) : null,
+        } : null}>
         <div className="editor">
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
-          {((hasMetadata && !source) || (dirty && saveProblem)) && <div className="editor-metadata-bar">
-            {hasMetadata && !source && <button type="button" disabled={busy} onClick={() => {
+          {!mobileCompact && <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />}
+          {((!mobileCompact && hasMetadata && !source) || (dirty && saveProblem)) && <div className="editor-metadata-bar">
+            {!mobileCompact && hasMetadata && !source && <button type="button" disabled={busy} onClick={() => {
               const next = !showMetadata;
               localStorage.setItem('show-card-metadata', String(next));
               setShowMetadata(next);
@@ -3069,15 +3405,17 @@ function Notebauer() {
             const entries = readResearchDrag(event.dataTransfer).ids.map(id => cardsById.get(id)).filter(Boolean);
             insertResearchLinks(entries, editor.current.positionAt(event.clientX, event.clientY) ?? undefined);
           } : undefined} />
+          {ios && <TouchFormattingBar format={name => editor.current.format(name)} disabled={busy} />}
         </div>
         </ManuscriptEditorRow>
       </section> }, ...sideGroups.map(renderBesideGroup)]} />
-      {reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}
-        toggleExpanded={() => setReaderExpanded(value => !value)} close={closeReader} rememberPage={rememberReaderPage}
-        detach={detachReader} libraryCards={vault?.cards}
+      {reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={!compact && readerExpanded}
+        toggleExpanded={compact ? undefined : () => setReaderExpanded(value => !value)} close={closeReader} rememberPage={rememberReaderPage}
+        detach={touch ? undefined : detachReader} libraryCards={vault?.cards}
         preferredCardMode={highlightCard} changePreferredCardMode={value => changeSetting('highlightCard', value)}
         parentCard={card?.number} showReaderCard={showReaderCard} /> : researchVisible ?
-        <ManuscriptResearch key={card?.id ?? card?.draftKey} sections={outline} active={currentSection?.key} allCards={allCards} showColors
+        <ManuscriptResearch key={card?.id ?? card?.draftKey} sections={outline} active={currentSection?.key} allCards={allCards} showColors touch={touch}
+          vaultKey={vaultKey} vaultSession={vaultSession} manuscriptPath={manuscriptPath}
           busy={busy} printCards={printSupported ? printBatch : null} makeBoard={canEditStacks ? makeResearchBoard : null}
           moveCard={canEditStacks && !busy ? moveResearchCard : null}
           moveTargets={stacks ? outline.filter(section => Object.hasOwn(stacks.piles, section.key)) : []}
@@ -3096,7 +3434,8 @@ function Notebauer() {
             if (focusWriting) updateWritingFocus(false);
             void openBeside(entry);
           }}
-          insert={entry => void useResearchCard(entry)} cite={entry => void useResearchCard(entry, true)}
+          insert={entry => void useResearchCard(entry)} insertLink={entry => insertResearchLinks([entry])}
+          cite={entry => void useResearchCard(entry, true)}
           add={canEditStacks && !busy ? openResearchPicker : null}
           remove={(key, entry) => void updateManuscriptStack(key, ({ boards, boardId }, pile) => detachCard(boards, boardId, pile, entry))}
           unlink={(key, folder) => void updateManuscriptStack(key, ({ boards, boardId }, pile) => {
@@ -3108,26 +3447,58 @@ function Notebauer() {
           place={canEditStacks && !busy ? placeResearchCards : null} /> :
         <CardPreview key={outputEntry?.id ?? outputEntry?.draftKey ?? ''} card={outputEntry} getText={getOutputText}
           compact
-          enabled={!sideGroups.length || sidePreview} schedule={previewSchedule} portrait={outputPortrait} setPortrait={changePortrait}
+          nativePreview={previewAction} previewPending={previewPending}
+          enabled={compact ? compactPane === 'companion' : !sideGroups.length || sidePreview}
+          schedule={previewSchedule} portrait={outputPortrait} setPortrait={changePortrait}
           fontSize={fontSize} setFontSize={changeFontSize} color={color} busy={busy} vaultKey={vault && recovery.current.key}
           layout={cardLayout} changeLayout={changeCardLayout} document={outputDocument} documentOnly={documentOnly}
+          manuscriptPaper={documentOnly ? manuscriptPaper : undefined}
           changeDocument={changeDocumentOutput} cards={cardsById} openCard={actions.current.openFromLibrary}
           followLink={(value, wiki) => links.current.follow(value, wiki, focusedSide?.id, focusedGroup?.id)} />}
       </WorkspaceSplit>
       </div>
     </main>
-    {!focusWriting && <StatusBar location={shownFolder?.replaceAll('/', ' › ') || vault?.name || 'No vault'} locationItems={[
+    {compact && !touchFocus && <TouchWorkspaceNavigation pane={compactPane} select={pane => {
+      if (mobileCompact && pane === 'library' && compactPane === 'library') setTouchSheet('library');
+      else selectTouchPane(pane);
+    }} manuscript={manuscriptOpen}
+      companion={companionLabel} reference={referenceGroup} hasVault={Boolean(vault)} onNew={!busy ? () => newCard(false, shownFolder) : null} />}
+    {mobileCompact && touchSheet === 'library' && <TouchSheet title="Library" close={closeTouchSheet} side>
+      <div className="touch-library-locations">
+        {libraryItems.filter(item => item.key !== 'search').map(({ key, title, icon }) => <button key={key} type="button"
+          disabled={busy} aria-current={key === librarySelection ? 'page' : undefined} onClick={() => { closeTouchSheet(); selectLibrary(key); }}>
+          <ChromeIcon name={icon} size={22} /><span>{title}</span>
+        </button>)}
+      </div>
+      {libraryFolders}
+      <div className="touch-library-locations">
+        <button type="button" disabled={busy} onClick={() => { closeTouchSheet(); chooseVault(); }}><ChromeIcon name="folder" size={21} />Choose Another Folder…</button>
+      </div>
+    </TouchSheet>}
+    {mobileCompact && touchSheet === 'note' && <TouchSheet title={manuscriptOpen ? 'Manuscript Tools' : 'Note Tools'} close={closeTouchSheet}>
+      {cardRibbon}
+      <h3>Open Notes</h3>
+      {primaryTabs}
+      {hasMetadata && !source && <button type="button" className="touch-metadata-action" onClick={() => {
+        localStorage.setItem('show-card-metadata', String(!showMetadata));
+        setShowMetadata(!showMetadata);
+        closeTouchSheet();
+      }}>{showMetadata ? 'Hide Markdown Metadata' : 'Show Markdown Metadata'}</button>}
+    </TouchSheet>}
+    {ios && vault && <QuickOpen ref={mobileSearch} cards={cardsById} label="Search Cards and Manuscripts" mobileSearch recentIds={recents}
+      choose={entry => void openCard(entry)} />}
+    {!focusWriting && <StatusBar messageOnly={compact} location={expositionChrome ? 'Exposition' : shownFolder?.replaceAll('/', ' › ') || vault?.name || 'No vault'} locationItems={[
       { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
       ...(vault ? [{ label: REVEAL_LABEL, run: () => libraryActions.reveal('') }] : []),
     ]} status={status === 'Autosaved' || status === 'Saved' || status === 'Draft' ? '' : status}
       liveStatus={dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}
       getText={() => outputEntry ? getOutputText() : ''} version={`${outputEntry?.id ?? outputEntry?.draftKey ?? ''}|${dirty}|${status}`}
       saved={!dirty} />}
-    <SettingsDialog open={settingsOpen} close={() => setSettingsOpen(false)} arrangements={arrangements} themePacks={themePacks}
+    <SettingsDialog open={settingsOpen} close={() => setSettingsOpen(false)} mobile={mobileCompact} arrangements={arrangements} themePacks={themePacks}
       importPack={pack => updateThemePacks([...themePacks.filter(item => item.id !== pack.id), pack], importedThemeId(pack, pack.themes[0]))}
       removePack={id => updateThemePacks(themePacks.filter(pack => pack.id !== id),
         preferences.appearance.startsWith(`pack:${id}:`) ? 'system' : preferences.appearance)}
-      addons={cardAddons} importAddon={addon => updateCardAddons([...cardAddons.filter(item => item.id !== addon.id), addon])}
+      addons={cardAddons} templates={cardTemplates} importAddon={addon => updateCardAddons([...cardAddons.filter(item => item.id !== addon.id), addon])}
       removeAddon={id => updateCardAddons(cardAddons.filter(addon => addon.id !== id))}
       values={{ ...preferences, ...interfaceSettings, ...cardLayout, highlightCard, zoteroStyle, output: documentOutput ? 'document' : 'card', arrangement }}
       change={changeSetting} vaultPath={vault?.path}
@@ -3166,7 +3537,7 @@ function Notebauer() {
       close={() => setReference(null)} newSubject={() => { setReference(null); setStatus(''); setIndexRequest({}); }}
       openCard={id => { setReference(null); const entry = cardsById.get(id); if (entry) void openCard(entry); }}
       print={printSupported ? entries => { setReference(null); void (reference === 'index' ? printBatch(entries) : printBibliography(entries)); } : null} />}
-    {indexRequest && <IndexSubjectSheet entry={indexRequest.entry} error={status} close={() => setIndexRequest(null)}
+    {indexRequest && <IndexSubjectSheet entry={indexRequest.entry} cards={cardsById} error={status} close={() => setIndexRequest(null)}
       save={saveIndexSubject} zoom={interfaceSettings.zoom} />}
     {besideMenu && <PopupMenu x={besideMenu.x} y={besideMenu.y} items={besideMenu.items} close={focus => {
       setBesideMenu(null);
@@ -3185,10 +3556,12 @@ function Notebauer() {
       members={cardsInStack(quickOpen.section.key)} colourMark={interfaceSettings.colourMark}
       save={(add, remove) => saveResearchPicker(quickOpen, add, remove)}
       close={() => setQuickOpen(null)} />}
-    {quickOpen && !quickOpen.section && <QuickOpen cards={cardsById} cardsOnly={quickOpen.pane !== 'primary'} close={() => setQuickOpen(null)} choose={entry => {
+    {quickOpen && !quickOpen.section && <QuickOpen cards={cardsById} label={quickOpen.beside ? 'Open Card Beside' : undefined}
+      cardsOnly={quickOpen.beside || quickOpen.pane !== 'primary'} close={() => setQuickOpen(null)} choose={entry => {
       const group = sideGroups.find(item => item.id === quickOpen.pane);
       setQuickOpen(null);
-      void openResearchCard(entry, false, group ?? null, quickOpen.append ? 'choose' : 'replace');
+      if (quickOpen.beside) void openBeside(entry);
+      else void openResearchCard(entry, false, group ?? null, quickOpen.append ? 'choose' : 'replace');
     }} />}
     {groupAssignment && <dialog ref={groupDialog} aria-label="Link Board Group" onClose={() => setGroupAssignment(null)}>
       <form method="dialog" onSubmit={event => {
@@ -3277,6 +3650,8 @@ function Notebauer() {
         <div className="actions"><button value="cancel">Cancel</button><button className="primary">Promote</button></div>
       </form>
     </dialog>
+    {manuscriptOutput && <ManuscriptOutputDialog mode={manuscriptOutput} paper={manuscriptPaper}
+      close={() => setManuscriptOutput(null)} submit={submitManuscriptOutput} />}
     <dialog ref={printDialog} className="print-dialog" aria-labelledby="print-heading">
       <form method="dialog" onSubmit={submitPrint}>
         <h2 id="print-heading">Print</h2>
@@ -3301,7 +3676,11 @@ function Notebauer() {
             <button type="button" aria-pressed={color} onClick={() => { setColor(true); localStorage.setItem('print-ink', 'color'); }}>Color</button>
           </div>
         </fieldset>
-      {printScope === 'current' && <label className="print-folder">Output
+      {printScope === 'current' && documentOnly ? <label className="print-folder">Paper size
+        <select value={manuscriptPaper} onChange={event => setManuscriptPaper(event.target.value)}>
+          <option value="letter">US Letter</option><option value="a4">A4</option>
+        </select>
+      </label> : printScope === 'current' && <label className="print-folder">Output
         <OutputStyle document={outputDocument} change={changeDocumentOutput} disabled={!outputEntry || documentOnly || busy} />
       </label>}
       <CardFormatting layout={cardLayout} change={changeCardLayout} disabled={busy} document={printScope === 'current' && outputDocument} />

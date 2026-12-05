@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cardDrop, folderDrop, manuscriptDrop, manuscriptParentShortcut, readCardDrag, readResearchDrag, relocateWithDrafts,
-  reorderedIds, researchDragEffect, trashPrompt, writeStackDrag } from './library-file-ops.js';
+  reorderedIds, researchDragEffect, trashPrompt, writeCardDrag, writeStackDrag } from './library-file-ops.js';
 
 test('dragging a library stack copies its cards in order and cannot relocate them', () => {
   const data = new Map();
@@ -12,6 +12,16 @@ test('dragging a library stack copies its cards in order and cannot relocate the
   assert.equal(researchDragEffect(transfer, true), 'copy');
   assert.deepEqual(readResearchDrag(transfer).ids, ids);
   assert.deepEqual(readCardDrag(transfer).ids, []);
+});
+
+test('a Research drag identifies its manuscript even when another manuscript has the same section title', () => {
+  const data = new Map();
+  const transfer = { get types() { return [...data.keys()]; }, setData: (type, value) => data.set(type, value),
+    getData: type => data.get(type) ?? '' };
+  const id = 'Research/Source.md';
+  const manuscript = 'Workspaces/Exposition/Book.md';
+  writeCardDrag(transfer, [id], [{ id }], 'Evidence', manuscript);
+  assert.deepEqual(readResearchDrag(transfer), { ids: [id], section: 'Evidence', folder: null, manuscript });
 });
 
 test('the Exposition parent shortcut is scoped to nested folders and the primary modifier', () => {
@@ -56,6 +66,12 @@ test('dropping manuscripts between rows retains the position for both moved and 
   });
   assert.equal(manuscriptDrop(chapters, [first], first, false), null);
   assert.equal(manuscriptDrop(chapters, [first], elsewhere, false), null);
+  assert.deepEqual(manuscriptDrop(chapters, [elsewhere], null, false, folder), {
+    folder, moved: [elsewhere], order: [...chapters, elsewhere],
+  });
+  assert.deepEqual(manuscriptDrop([], [elsewhere], null, false, folder), {
+    folder, moved: [elsewhere], order: [elsewhere],
+  });
 });
 
 test('dropping on a folder moves cards or folders, never a folder into itself', () => {

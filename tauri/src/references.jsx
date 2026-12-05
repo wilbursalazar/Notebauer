@@ -1,6 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { displayCardTitle } from './app-layout.js';
+
+const subjectOrder = new Intl.Collator(undefined, { numeric: true });
+const compareSubjects = (a, b) => subjectOrder.compare(a.title, b.title);
 
 export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubject, print, zoom }) {
   const dialog = useRef(null);
@@ -24,7 +27,9 @@ export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubj
     if (index || !search) return rows;
     return rows?.filter(row => row.text.toLowerCase().includes(search) || row.cards.some(id => cards.get(id)?.title.toLowerCase().includes(search)));
   }, [query, index, rows, cards]);
-  const subjects = index ? [...cards.values()].filter(card => card.index_subject).sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true })) : [];
+  const subjects = index ? [...cards.values()].filter(card => card.index_subject).sort(compareSubjects) : [];
+  const rowsById = index && visible ? new Map(visible.map(row => [row.id, row])) : null;
+  const orderedRows = rowsById ? subjects.map(card => rowsById.get(card.id)).filter(Boolean) : visible;
   const cardName = (id, fallback) => displayCardTitle(cards.get(id)?.title ?? fallback ?? id);
 
   return <dialog ref={dialog} className="reference-sheet" aria-label={title} onCancel={close} style={{ zoom: 1 / zoom }}>
@@ -36,9 +41,9 @@ export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubj
     <input type="search" aria-label={index ? 'Filter subjects' : 'Search sources and cards'}
       placeholder={index ? 'Filter subjects' : 'Search sources and cards'} value={query} onChange={event => setQuery(event.target.value)} />
     <div className="reference-rows" aria-live="polite">
-      {error ? <p role="alert">{error}</p> : !visible ? <p>Loading…</p> : !visible.length ? <p>
+      {error ? <p role="alert">{error}</p> : !orderedRows ? <p>Loading…</p> : !orderedRows.length ? <p>
         {query ? 'No matches.' : index ? 'No subjects yet. Choose New Subject… or add a card to the Index.' : 'No sources cited on cards yet.'}
-      </p> : index ? visible.map(subject => <section key={subject.id}>
+      </p> : index ? orderedRows.map(subject => <section key={subject.id}>
         <div className="reference-subject">
           <button type="button" onClick={() => openCard(subject.id)}>{cardName(subject.id)}</button><span>{subject.links.length}</span>
         </div>
@@ -55,8 +60,9 @@ export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubj
   </dialog>;
 }
 
-export function IndexSubjectSheet({ entry, error, save, close, zoom }) {
+export function IndexSubjectSheet({ entry, cards, error, save, close, zoom }) {
   const dialog = useRef(null);
+  const suggestions = useId();
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { dialog.current.showModal(); }, []);
@@ -69,7 +75,9 @@ export function IndexSubjectSheet({ entry, error, save, close, zoom }) {
     }}>
       <h2>{entry ? 'Add to Index' : 'New Subject'}</h2>
       {entry && <p>{displayCardTitle(entry.title)}</p>}
-      <label>Subject <input autoFocus value={title} onChange={event => setTitle(event.target.value)} required /></label>
+      <label>Subject <input autoFocus list={suggestions} value={title} onChange={event => setTitle(event.target.value)} required /></label>
+      <datalist id={suggestions}>{[...new Set([...cards.values()].filter(card => card.index_subject)
+        .sort(compareSubjects).map(card => card.title))].map(name => <option key={name} value={name} />)}</datalist>
       {error && <p role="alert">{error}</p>}
       <footer><button type="button" onClick={close}>Cancel</button>
         <button type="submit" className="primary" disabled={!title.trim() || busy}>{entry ? 'Add Card' : 'Create Subject'}</button>

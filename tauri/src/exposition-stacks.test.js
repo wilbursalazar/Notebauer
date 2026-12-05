@@ -1,10 +1,41 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, moveSection, pileCards, planSectionMove,
-  researchBoardFromGroups, researchSources, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
+import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, moveSection, pileCards, pileCardsById, planSectionMove,
+  researchBoardFromGroups, researchSources, resolveManuscriptSection, siblingSectionMoves, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { manuscriptOutline } from './app-layout.js';
 
 const ids = (() => { let n = 0; return () => `ID${++n}`; })();
+
+test('touch outline moves a section among its siblings without adopting the next chapter', () => {
+  const text = '# Chapter One\n\n## Alpha\n\n### Alpha note\n\n## Beta\n\n### Beta note\n\n# Chapter Two\n\n## Gamma\n';
+  const sections = manuscriptOutline(text);
+  const alpha = sections.find(section => section.title === 'Alpha');
+  const beta = sections.find(section => section.title === 'Beta');
+  const nextChapter = sections.find(section => section.title === 'Chapter Two');
+  assert.deepEqual(siblingSectionMoves(sections, alpha), [{ label: 'Move Later', before: nextChapter.key }]);
+  assert.deepEqual(siblingSectionMoves(sections, beta), [{ label: 'Move Earlier', before: alpha.key }]);
+  assert.deepEqual(siblingSectionMoves(sections, sections.at(-1)), []);
+  const moved = moveSection(text, alpha.key, nextChapter.key);
+  assert.deepEqual(manuscriptOutline(moved).map(section => section.title),
+    ['Chapter One', 'Beta', 'Beta note', 'Alpha', 'Alpha note', 'Chapter Two', 'Gamma']);
+});
+
+test('indexing every pile preserves card resolution and pin order within each stack', () => {
+  const first = { id: 'Research/Café.md', uid: 'FIRST' };
+  const second = { id: 'Research/Other.md', uid: 'SECOND' };
+  const cards = [first, second, { id: 'Notes/Résumé.md' }, { id: 'Notes/Résumé.md' }];
+  const board = { id: 'book', pins: [
+    { pileID: 'one', path: 'Research/Other' },
+    { pileID: 'two', path: 'Research/Café' },
+    { pileID: 'one', path: 'Research/Other', uid: 'FIRST' },
+    { pileID: 'one', path: 'Research/Café' },
+    { pileID: 'one', path: 'Notes/Résumé' },
+    { pileID: 'two', path: 'Research/Missing' },
+    { path: 'Research/Other' },
+  ] };
+  assert.deepEqual(pileCardsById(board, cards), new Map([['one', [second, first]], ['two', [first]]]));
+  assert.deepEqual(pileCardsById(null, cards), new Map());
+});
 
 test('moving a linked research card retains the existing destination pin and excludes it at the source', () => {
   const card = { id: 'Research/Linked/Passage.md', uid: 'PASSAGE' };

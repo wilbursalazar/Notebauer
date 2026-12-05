@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Text } from '@codemirror/state';
 import { invoke } from '@tauri-apps/api/core';
 import { create as createEditor } from '../../electron/live-editor.mjs';
+import { selectionGlyph } from './icons.jsx';
 
 const normalized = text => Text.of(text.replace(/^\uFEFF/, '').split(/\r\n?|\n/));
 
@@ -162,7 +163,7 @@ export function sideDocument(id, initial, actions) {
   };
 }
 
-export default function SideEditor({ tab, group, active, busy, source, typewriter = false, document, actions, saveLabel = 'Save beside card' }) {
+export default function SideEditor({ tab, group, active, busy, source, typewriter = false, document, actions, saveLabel = 'Save beside card', onSelectionLine }) {
   const parent = useRef(null);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
@@ -173,13 +174,17 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
       changed: (changes, snapshot) => document.change(group, changes, snapshot),
       follow: (value, wiki) => actions.current.followLink(value, wiki, tab.id, group),
       candidates: () => actions.current.linkCandidates(),
+      customizeSelectionToolbar: true,
+      selectionIcon: selectionGlyph,
+      selectionActions: () => [{ title: 'Zotero source', run: () => actions.current.selectionZotero?.(tab.id, group) }],
+      onSelectionLine,
     });
     const detach = document.attach(group, editor, (modified, message) => {
       setDirty(modified);
       setStatus(message);
     });
     return () => { detach(); editor.destroy(); };
-  }, [tab.id, group, document, actions]);
+  }, [tab.id, group, document, actions, onSelectionLine]);
 
   useLayoutEffect(() => { document.view(group)?.setDisabled(busy); }, [busy, document, group]);
   useLayoutEffect(() => { document.view(group)?.setSource(source); }, [source, document, group]);

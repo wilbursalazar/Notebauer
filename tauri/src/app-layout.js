@@ -83,8 +83,8 @@ export function displayCardTitle(title) {
 }
 
 export function sidebarButton(visible) {
-  return visible ? { icon: 'sidebarLeft', help: 'Hide Library and cards' }
-    : { icon: 'rectangle', help: 'Show Library and cards' };
+  return visible ? { icon: 'hideLibrary', help: 'Hide Library' }
+    : { icon: 'showLibrary', help: 'Show Library' };
 }
 
 /** Swift's WorkspaceArrangement icons: the Preview's side is shaded. */
@@ -127,6 +127,13 @@ export function zettelTimestamp(style, at = new Date()) {
 export function stepZoom(scale, direction) {
   const index = INTERFACE_ZOOM.indexOf(scale);
   return INTERFACE_ZOOM[Math.min(INTERFACE_ZOOM.length - 1, Math.max(0, index + direction))];
+}
+
+export function changeStoredZoom(storage, key, shortcut) {
+  const preferences = interfacePreferences(storage);
+  const scale = key === 'interface-zoom' ? preferences.zoom : preferences.expositionTextSize;
+  storage.setItem(key, String(shortcut === '0' ? 1 : stepZoom(scale, shortcut === '-' ? -1 : 1)));
+  return interfacePreferences(storage);
 }
 
 export function interfacePreferences(storage) {

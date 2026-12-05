@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
+import { insertCitation, manuscriptInsertion, researchCardText, researchSectionInsertion } from './manuscript-insertion.js';
 import { bibliographyEdit, formatZoteroCitation, researchCitations } from './zotero-citations.js';
 
 function apply(text, changes) {
   return changes.toReversed().reduce((result, change) =>
     result.slice(0, change.from) + change.insert + result.slice(change.to ?? change.from), text);
 }
+
+test('Research shows the complete plain passage and keeps its paragraph breaks', () => {
+  const raw = '\uFEFF---\r\nuid: note\r\n...\r\n# Card title\r\n\r\n' +
+    '> **First line**[^a].\r\n\r\n\r\n## Detail\r\nMiddle with [[Link]].\r\n\r\n' +
+    ('A long paragraph. '.repeat(20)) + '\r\n\r\nFinal line.\r\n\r\n[^a]: A reference.\r\n    Continued.\r\n';
+  assert.equal(researchCardText(raw),
+    'First line.\n\nMiddle with Link.\n\n' + 'A long paragraph. '.repeat(20).trim() + '\n\nFinal line.');
+  assert.equal(researchCardText('# Only a heading\n'), '');
+});
 
 test('inserting a research passage preserves its notes without adding outline headings', () => {
   const text = '# Chapter\n\nExisting claim[^2].\n\n[^2]: A source\n';

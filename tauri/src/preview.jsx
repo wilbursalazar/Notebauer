@@ -26,11 +26,14 @@ export function initialPortrait(card, fallback = false) {
 const byTitle = new Intl.Collator(undefined, { numeric: true });
 const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const inspectorTabs = ['preview', 'backlinks', 'info'];
+const clampZoom = zoom => Math.min(4, Math.max(0.5, zoom));
 
 export default function CardPreview({ card, getText, schedule, enabled = true, portrait, setPortrait, fontSize, setFontSize, color, busy,
-  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision, compact }) {
+  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision, compact,
+  nativePreview, previewPending, manuscriptPaper }) {
   const [pdf, setPdf] = useState(null);
   const [page, setPage] = useState(1);
+  const [zoom, setZoom] = useState(1);
   const [status, setStatus] = useState('');
   const [tab, setTab] = useState(() => {
     const stored = localStorage.getItem('card-inspector-tab');
@@ -42,8 +45,62 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   const [created, setCreated] = useState(null);
   const stage = useRef(null);
   const sheet = useRef(null);
+  const zoomLevel = useRef(1);
+  const zoomAnchor = useRef(null);
   const follow = useRef(followLink);
   follow.current = followLink;
+
+  function zoomTo(value, event) {
+    const next = clampZoom(value);
+    if (!Number.isFinite(next) || next === zoomLevel.current) return;
+    const canvas = sheet.current?.querySelector('canvas');
+    if (canvas && event && !zoomAnchor.current) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (event.clientX - rect.left) / rect.width;
+      const y = (event.clientY - rect.top) / rect.height;
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) zoomAnchor.current = { x, y, left: event.clientX, top: event.clientY };
+    }
+    zoomLevel.current = next;
+    setZoom(next);
+  }
+
+  useEffect(() => {
+    if (!enabled || tab !== 'preview' || !pdf) return;
+    const node = stage.current;
+    let pinchStart = null;
+    function wheel(event) {
+      if (!event.metaKey && !event.ctrlKey) return;
+      if (!event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      if (pinchStart != null) return;
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? node.clientHeight : 1);
+      zoomTo(zoomLevel.current * Math.exp(-Math.max(-85, Math.min(85, delta)) * 0.009), event);
+    }
+    function beginPinch(event) {
+      event.preventDefault();
+      pinchStart = zoomLevel.current;
+    }
+    function pinch(event) {
+      if (pinchStart == null) return;
+      event.preventDefault();
+      zoomTo(pinchStart * event.scale, event);
+    }
+    function endPinch(event) {
+      event.preventDefault();
+      pinchStart = null;
+    }
+    node.addEventListener('wheel', wheel, { passive: false });
+    node.addEventListener('gesturestart', beginPinch, { passive: false });
+    node.addEventListener('gesturechange', pinch, { passive: false });
+    node.addEventListener('gestureend', endPinch, { passive: false });
+    return () => {
+      node.removeEventListener('wheel', wheel);
+      node.removeEventListener('gesturestart', beginPinch);
+      node.removeEventListener('gesturechange', pinch);
+      node.removeEventListener('gestureend', endPinch);
+      zoomAnchor.current = null;
+    };
+  }, [enabled, tab, Boolean(pdf)]);
 
   useEffect(() => {
     if (!enabled || !vaultKey || !card?.id || card.external) return;
@@ -76,7 +133,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   }, [enabled, tab, card, getText, schedule]);
 
   useEffect(() => {
-    if (!card || !enabled || tab !== 'preview') { setPdf(null); return; }
+    if (!card || !enabled || tab !== 'preview' || nativePreview) { setPdf(null); return; }
     let timer;
     let inFlight = false;
     let pending = false;
@@ -89,7 +146,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       let next;
       try {
         const [data, { getDocument, worker }] = await Promise.all([
-          invoke('preview_pdf', { id: card.id ?? '', text: getText(), portrait, fontSize, color, layout, document: isDocument, interactive: true }),
+          invoke('preview_pdf', { id: card.id ?? (manuscriptPaper ? `${card.draftFolder ?? 'Workspaces/Exposition'}/Draft.md` : ''),
+            text: getText(), portrait, fontSize, color, layout, document: isDocument, interactive: true, manuscriptPaper }),
           loadPdfLibrary(),
         ]);
         if (disposed || pending) return;
@@ -124,7 +182,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       clearTimeout(timer);
       void current?.destroy().catch(() => {});
     };
-  }, [card?.id, portrait, fontSize, color, layout, isDocument, getText, schedule, enabled, tab]);
+  }, [card?.id, card?.draftFolder, portrait, fontSize, color, layout, isDocument, getText, schedule, enabled, tab, manuscriptPaper, Boolean(nativePreview)]);
 
   useEffect(() => {
     if (!pdf || tab !== 'preview') return;
@@ -143,12 +201,13 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         const unit = sheetPage.getViewport({ scale: 1 });
         const inset = compact ? 14 : 26;
         const fitWidth = (stage.current.clientWidth - inset) / unit.width;
-        const scale = isDocument ? fitWidth : Math.min(fitWidth, (stage.current.clientHeight - inset) / unit.height);
+        const fit = isDocument ? fitWidth : Math.min(fitWidth, (stage.current.clientHeight - inset) / unit.height);
+        const scale = fit * zoom;
         if (scale <= 0) return;
         const viewport = sheetPage.getViewport({ scale });
         const displayRatio = window.devicePixelRatio || 1;
-        const ratio = isDocument ? Math.min(displayRatio, 8192 / Math.max(viewport.width, viewport.height),
-          Math.sqrt(16_000_000 / (viewport.width * viewport.height))) : displayRatio;
+        const ratio = Math.min(displayRatio, 8192 / Math.max(viewport.width, viewport.height),
+          Math.sqrt(16_000_000 / (viewport.width * viewport.height)));
         const canvas = document.createElement('canvas');
         canvas.width = Math.ceil(viewport.width * ratio);
         canvas.height = Math.ceil(viewport.height * ratio);
@@ -159,6 +218,14 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         if (!stale && revision === requested) {
           const buttons = previewLinkButtons(annotations, viewport, (...args) => follow.current(...args));
           sheet.current.replaceChildren(canvas, ...buttons);
+          const anchor = zoomAnchor.current;
+          if (anchor) {
+            const rect = canvas.getBoundingClientRect();
+            const cssScale = rect.width / viewport.width;
+            stage.current.scrollLeft += (rect.left + anchor.x * rect.width - anchor.left) / cssScale;
+            stage.current.scrollTop += (rect.top + anchor.y * rect.height - anchor.top) / cssScale;
+            zoomAnchor.current = null;
+          }
         }
       } catch (error) {
         if (!stale && revision === requested && error.name !== 'RenderingCancelledException') setStatus(error.message);
@@ -171,7 +238,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       observer.disconnect();
       running?.cancel();
     };
-  }, [pdf, page, tab, isDocument, compact]);
+  }, [pdf, page, tab, isDocument, compact, zoom]);
 
   function chooseTab(next) {
     setTab(next);
@@ -198,7 +265,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     ['File', parts.at(-1) ?? 'Unsaved draft'], ['Folder', parts.slice(0, -1).join('/') || 'Vault'],
     ['Created', created == null ? '—' : dates.format(created)],
     ['Modified', metadata?.modified_at == null ? '—' : dates.format(metadata.modified_at)],
-    [isDocument ? 'Paper' : 'Card size', isDocument ? 'Default document paper' : `${portrait ? '3 × 5 in' : '5 × 3 in'} · ${layout.margin}/8 in inset`],
+    [isDocument ? 'Paper' : 'Card size', manuscriptPaper ? (manuscriptPaper === 'a4' ? 'A4' : 'US Letter')
+      : isDocument ? 'Default document paper' : `${portrait ? '3 × 5 in' : '5 × 3 in'} · ${layout.margin}/8 in inset`],
     ['Printing', 'Print at 100% scale'],
     ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
   ];
@@ -224,15 +292,25 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       {compact && pdf && <span className="preview-page-count">{pdf.numPages} {isDocument ? pdf.numPages === 1 ? 'page' : 'pages' : pdf.numPages === 1 ? 'card' : 'cards'}</span>}
     </div>
     {!compact && <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />}
-    <div className="preview-stage" ref={stage} data-document={isDocument || undefined}>
+    {nativePreview ? <div className="native-preview-launcher">
+      <button type="button" onClick={nativePreview} disabled={previewPending || busy}>
+        {previewPending ? <span className="touch-progress" aria-hidden="true" /> : <Glyph name="preview" size={21} />}
+        {previewPending ? 'Preparing PDF…' : 'Open PDF Preview'}
+      </button>
+    </div> : <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
       {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
-    </div>
-    {pdf?.numPages > 1 && <div className="preview-controls">
+    </div>}
+    {pdf && <div className="preview-controls" role="group" aria-label="Preview navigation and zoom">
+      <button type="button" aria-label="Zoom out preview" disabled={zoom <= 0.5} onClick={() => zoomTo(zoom / 1.2)}>−</button>
+      <button type="button" aria-label="Fit preview" title="Fit preview" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
+      <button type="button" aria-label="Zoom in preview" disabled={zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}>+</button>
+      {pdf.numPages > 1 && <>
         <button aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}><Glyph name="back" size={12} /></button>
         <span>{page} / {pdf.numPages}</span>
         <button aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><Glyph name="forward" size={12} /></button>
+      </>}
     </div>}
-    <p id="preview-status" role="status">{card ? status : ''}</p>
+    {!nativePreview && <p id="preview-status" role="status">{card ? status : ''}</p>}
     </> : tab === 'backlinks' ? <div className="card-backlinks">
       {linkError ? <p role="status">{linkError}</p> : !card?.id || card.external ? <p>Save the card in the vault to see its links.</p> : links && <>
         <h3>Linked from</h3>

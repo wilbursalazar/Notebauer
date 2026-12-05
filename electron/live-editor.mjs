@@ -1,9 +1,10 @@
-import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
-import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
+import { defaultKeymap, history, historyKeymap, isolateHistory, undo } from '@codemirror/commands';
+import { autocompletion, pickedCompletion, startCompletion } from '@codemirror/autocomplete';
 import { markdown } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin } from '@codemirror/view';
+import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
 const inlineSyntax = {
   defineNodes: ['WikiLink', 'FootnoteRef', 'MarkedText', 'StruckText', 'MathText', 'UnderlineText', 'SmallCapsText', 'SupText', 'SubText', 'VaultMark'],
@@ -343,6 +344,32 @@ const moreInlineFormats = [
   { title: 'Inline Math', run: wrap('$') },
   { title: 'Display Math', run: wrap('\n$$\n', '\n$$\n') },
 ];
+const extraFormats = [
+  { title: 'Checkbox list', run: prefixLines(/^[-+*] \[[ xX]\] /, () => '- [ ] ') },
+  { title: 'Web link', run(view) {
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to);
+    const address = /^https?:\/\//.test(text) ? text : 'https://';
+    const label = text.replace(/[\[\]]/g, '\\$&');
+    const offset = from + label.length + 3;
+    view.dispatch({ changes: { from, to, insert: `[${label}](${address})` },
+      selection: { anchor: offset, head: offset + address.length }, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+  } },
+  { title: 'Footnote', run(view) {
+    const { doc, selection } = view.state;
+    const text = doc.toString();
+    let number = 0;
+    for (const [, id] of text.matchAll(/\[\^(\d+)\]/g)) {
+      if (Number.isSafeInteger(Number(id))) number = Math.max(number, Number(id));
+    }
+    const ref = `[^${number + 1}]`;
+    const definition = (text.endsWith('\n') ? '\n' : '\n\n') + ref + ': ';
+    view.dispatch({ changes: [{ from: selection.main.to, insert: ref }, { from: doc.length, insert: definition }],
+      selection: { anchor: doc.length + ref.length + definition.length }, scrollIntoView: true,
+      annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+  } },
+];
+const allFormats = [...inlineFormats, ...blockFormats, ...moreInlineFormats, ...extraFormats];
 const dismissFormat = StateEffect.define();
 const formatDismissed = StateField.define({
   create: () => false,
@@ -351,16 +378,23 @@ const formatDismissed = StateField.define({
     return !transaction.docChanged && transaction.startState.selection.eq(transaction.newSelection) && value;
   },
 });
-const selectionTools = extraActions => showTooltip.compute(['selection', 'doc', EditorState.readOnly, formatDismissed], state => {
+const selectionTools = (extraActions, options, icon) => showTooltip.compute(['selection', 'doc', EditorState.readOnly, formatDismissed], state => {
   const { from, to, empty } = state.selection.main;
   if (state.readOnly || empty || state.field(formatDismissed) || from < (state.field(frontmatterField, false)?.to ?? 0)) return null;
   const doc = state.doc;
+  const text = doc.sliceString(from, to);
+  const line = doc.lineAt(from);
   const wikiAllowed = doc.lineAt(from).number === doc.lineAt(to).number && !/[\[\]]/.test(doc.sliceString(from, to));
+  const extras = extraActions?.({ text, line: line.number }) ?? [];
+  const available = options && new Map([...allFormats, ...extras].map(item => [item.title, item]));
+  const ordered = options?.filter(({ title, visible }) => visible && available.has(title)).map(({ title }) => available.get(title));
+  if (ordered && !ordered.length) return null;
   return {
     pos: from, above: true,
     create(view) {
       const dom = document.createElement('div');
-      dom.className = 'nb-format-tooltip';
+      dom.className = ordered ? 'nb-format-tooltip nb-format-custom' : 'nb-format-tooltip';
+      if (ordered) dom.style.maxWidth = Math.max(58, Math.min(430, view.dom.clientWidth - 16)) + 'px';
       dom.setAttribute('role', 'toolbar');
       dom.setAttribute('aria-label', 'Selection formatting');
       dom.addEventListener('mousedown', event => event.preventDefault());
@@ -372,18 +406,26 @@ const selectionTools = extraActions => showTooltip.compute(['selection', 'doc', 
         const button = document.createElement('button');
         button.type = 'button';
         button.title = item.title;
-        button.textContent = item.label ?? item.title;
+        const face = ordered && selectionToolbarItems.get(item.title)?.face;
+        const artwork = face && icon?.(face);
+        if (artwork) button.append(artwork);
+        else button.textContent = face || item.label || item.title;
         button.setAttribute('aria-label', item.title);
         if (item.style) button.classList.add(`nb-${item.style}`);
-        button.disabled = item.title === 'Wiki Link' && !wikiAllowed;
+        button.disabled = item.title === 'Wiki Link' && !wikiAllowed
+          || item.title === 'Web link' && text.includes('\n')
+          || /^Heading \d$/.test(item.title) && /^\s*(?:[-+*]|\d+[.)])\s/.test(line.text);
         button.addEventListener('click', () => {
           view.focus();
           apply(item);
         });
         return button;
       };
+      if (ordered) {
+        dom.append(...ordered.map(actionButton));
+        return { dom };
+      }
       dom.append(...inlineFormats.map(actionButton));
-      const extras = extraActions?.({ text: doc.sliceString(from, to), line: doc.lineAt(from).number }) ?? [];
       if (extras.length) dom.append(actionButton(extras[0]));
       const more = document.createElement('button');
       more.type = 'button';
@@ -424,24 +466,28 @@ const formatKeys = [
   } },
 ];
 
-export function create(parent, { nonce, changed, follow, candidates, initialSource = false, selectionActions, selectionContext }) {
+export function create(parent, { nonce, changed, follow, candidates, initialSource = false, selectionActions, selectionContext, onSelectionLine,
+  customizeSelectionToolbar = false, selectionIcon }) {
   const mode = new Compartment();
   const editable = new Compartment();
   const metadata = new Compartment();
   const writingScroll = new Compartment();
+  const selectionToolbar = new Compartment();
   let source = initialSource;
   let disabled = false;
   let synchronizing = false;
   let showMetadata = false;
   let typewriter = false;
   let scrollFrame;
+  const toolbarExtension = () => selectionTools(selectionActions,
+    customizeSelectionToolbar ? readSelectionToolbar(window.localStorage) : null, selectionIcon);
   const extensions = () => [
     mode.of(source ? sourceMode : live), editable.of([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
     metadata.of(metadataVisible.of(showMetadata)),
     writingScroll.of(typewriter ? scrollPastEnd() : []),
     EditorView.cspNonce.of(nonce), EditorView.lineWrapping, history(),
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
-    formatDismissed, selectionTools(selectionActions),
+    formatDismissed, selectionToolbar.of(toolbarExtension()),
     EditorView.domEventHandlers({
       contextmenu(event, view) {
         const { from, to, empty } = view.state.selection.main;
@@ -475,6 +521,9 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     autocompletion({ override: [linkCompletion(candidates)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 12 }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);
+      if (onSelectionLine && (update.docChanged || update.selectionSet)) {
+        onSelectionLine(update.state.doc.lineAt(update.state.selection.main.head).number, update.state.doc);
+      }
       if (typewriter && update.view.hasFocus && update.transactions.some(transaction => transaction.isUserEvent('input') || transaction.isUserEvent('delete'))) {
         cancelAnimationFrame(scrollFrame);
         scrollFrame = requestAnimationFrame(() => {
@@ -484,6 +533,14 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     }),
   ];
   const view = new EditorView({ parent, state: EditorState.create({ extensions: extensions() }) });
+  function updateToolbar(event) {
+    if (event.type === 'storage' && event.key !== SELECTION_TOOLBAR_KEY && event.key != null) return;
+    view.dispatch({ effects: selectionToolbar.reconfigure(toolbarExtension()) });
+  }
+  if (customizeSelectionToolbar) {
+    window.addEventListener(SELECTION_TOOLBAR_KEY, updateToolbar);
+    window.addEventListener('storage', updateToolbar);
+  }
   view.dom.addEventListener('mousedown', event => {
     const target = linkAt(event);
     if (!target) return;
@@ -495,6 +552,7 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     load(doc) {
       const normalized = doc.replace(/\r\n?/g, '\n');
       view.setState(EditorState.create({ doc: normalized, extensions: extensions(), selection: { anchor: normalized.length } }));
+      onSelectionLine?.(view.state.doc.lines, view.state.doc);
       return view.state.doc;
     },
     syncChanges(changes) {
@@ -521,6 +579,18 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     selectedText() {
       const { from, to } = view.state.selection.main;
       return view.state.sliceDoc(from, to);
+    },
+    format(title) {
+      if (view.state.readOnly || view.composing) return;
+      const command = title === 'Undo' ? undo : allFormats.find(item => item.title === title)?.run;
+      if (!command) return;
+      command(view);
+      view.focus();
+      if (title === 'Wiki Link') {
+        const range = view.state.selection.main;
+        if (!range.empty) view.dispatch({ selection: { anchor: range.to } });
+        startCompletion(view);
+      }
     },
     replaceSelection(insert) {
       const { from, to } = view.state.selection.main;
@@ -586,6 +656,11 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
       view.dispatch({ effects: editable.reconfigure([EditorState.readOnly.of(value), EditorView.editable.of(!value)]) });
     },
     focus() { view.focus(); },
-    destroy() { cancelAnimationFrame(scrollFrame); view.destroy(); },
+    destroy() {
+      window.removeEventListener(SELECTION_TOOLBAR_KEY, updateToolbar);
+      window.removeEventListener('storage', updateToolbar);
+      cancelAnimationFrame(scrollFrame);
+      view.destroy();
+    },
   };
 }

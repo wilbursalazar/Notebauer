@@ -70,7 +70,7 @@ impl CardTemplate {
         }
     }
 
-    fn markdown(self) -> &'static str {
+    pub fn markdown(self) -> &'static str {
         match self {
             Self::Idea => "# Idea\n\n\n\n## Related cards\n\n",
             Self::Reading => "# Reading note\n\n## Quotation or summary\n\n\n\n## My response\n\n\n\nSource: \n\n## Related cards\n\n",
@@ -147,7 +147,7 @@ impl DraftKind {
         }
     }
 
-    fn template(self) -> &'static str {
+    pub fn template(self) -> &'static str {
         match self {
             Self::Research => "# \n\n## Quotation\n\n> \n\n## Response\n\n",
             Self::Zettel => "# \n\n\n\n## Related cards\n\n",
@@ -665,6 +665,25 @@ impl Vault {
         self.create_card_with_parent(kind, text, folder, None)
     }
 
+    pub fn import_text(&self, filename: &str, text: &str, folder: Option<&str>) -> io::Result<Card> {
+        self.check_root()?;
+        let Some((stem, extension)) = filename.rsplit_once('.') else {
+            return Err(io::Error::other("Choose a .txt or .md file."));
+        };
+        if filename.contains(['/', '\\']) || !(extension.eq_ignore_ascii_case("txt") || extension.eq_ignore_ascii_case("md")) {
+            return Err(io::Error::other("Choose a .txt or .md file."));
+        }
+        if text.contains('\0') {
+            return Err(io::Error::other("The file contains binary data."));
+        }
+        let stem = clean_title(stem);
+        let stem = if visible(&stem) { stem.as_str() } else { "Imported note" };
+        let directory = folder.unwrap_or_else(|| DraftKind::Quick.folder());
+        let create_folders = directory.eq_ignore_ascii_case(DraftKind::Quick.folder()) ||
+            directory.eq_ignore_ascii_case(DraftKind::Manuscript.folder());
+        self.publish_card(directory, stem, text, create_folders, false)
+    }
+
     pub fn create_card_with_parent(
         &self,
         kind: DraftKind,
@@ -941,6 +960,32 @@ mod tests {
             .create_card_in(DraftKind::Quick, "# Quote", Some("../Outside"))
             .is_err());
         assert!(!root.join("Notes/Missing").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn text_import_copies_markdown_verbatim_and_indexes_the_selected_destination() {
+        let root = std::env::temp_dir().join(format!("notebauer-text-import-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let vault = Vault::open(&root).unwrap();
+        let source = "# Café notes\r\n\r\n[[Source]] follows.\r\n\r\n```typst\r\n#example\r\n```\r\n";
+        fs::write(root.join("Notes.TXT"), source).unwrap();
+        let card = vault.import_text("Notes.TXT", source, None).unwrap();
+        assert_eq!(card.id, "Quick/Notes.md");
+        assert_eq!(vault.read(&card.id).unwrap(), source);
+        let second = vault.import_text("Notes.txt", "Another note", None).unwrap();
+        assert_eq!(second.id, "Quick/Notes 2.md");
+        assert_eq!(vault.read(&card.id).unwrap(), source);
+
+        let manuscript = vault.import_text("Outline.txt", source, Some("Workspaces/Exposition")).unwrap();
+        assert_eq!(manuscript.id, "Workspaces/Exposition/Outline.md");
+        assert!(manuscript.manuscript);
+        assert_eq!(vault.read(&manuscript.id).unwrap(), source);
+        assert_eq!(vault.search("Café", true).unwrap(), [manuscript.id]);
+        assert_eq!(fs::read_to_string(root.join("Notes.TXT")).unwrap(), source);
+        assert!(vault.import_text("Notes.pdf", source, None).is_err());
+        assert!(vault.import_text("Notes.txt", "bin\0ary", None).is_err());
+        assert!(vault.import_text("Notes.txt", source, Some("../Outside")).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

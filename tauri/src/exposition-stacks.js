@@ -45,6 +45,12 @@ export function resolveManuscriptSection(sections, selected) {
   return contents.find(section => section.key === selected.key && section.line === selected.line);
 }
 
+export function manuscriptSectionReference(sections, key) {
+  const section = sections.find(item => item.key === key);
+  if (!section) return null;
+  return { ...section, repeated: sections.some(item => item !== section && item.level === section.level && item.title === section.title) };
+}
+
 function uniqueBy(items, keyOf) {
   const index = new Map();
   for (const item of items) {
@@ -217,6 +223,18 @@ export function pileCards(boards, boardId, pileId, cards) {
   return pinCardResolver(cards)(board.pins.filter(pin => pin.pileID === pileId));
 }
 
+export function pileCardsById(board, cards) {
+  const pinsByPile = new Map();
+  if (!board?.pins.length) return pinsByPile;
+  for (const pin of board.pins) {
+    if (!pin.pileID) continue;
+    if (!pinsByPile.has(pin.pileID)) pinsByPile.set(pin.pileID, []);
+    pinsByPile.get(pin.pileID).push(pin);
+  }
+  const resolve = pinCardResolver(cards);
+  return new Map([...pinsByPile].map(([id, pins]) => [id, resolve(pins)]));
+}
+
 function pinCardResolver(cards) {
   const byUid = new Map(cards.filter(card => card.uid).map(card => [card.uid, card]));
   const byPath = new PinPaths(cards.map(card => [cardPath(card.id), card]));
@@ -290,6 +308,21 @@ export function planSectionMove(text, key, beforeKey) {
 }
 
 export const moveSection = (text, key, beforeKey) => planSectionMove(text, key, beforeKey)?.text ?? null;
+
+export function siblingSectionMoves(sections, section) {
+  const index = sections.findIndex(item => item.key === section.key);
+  if (index < 0) return [];
+  const previous = sections.slice(0, index).findLast(item => item.level <= section.level);
+  const after = sections.slice(index + 1);
+  const next = after.findIndex(item => item.level <= section.level);
+  const moves = [];
+  if (previous?.level === section.level) moves.push({ label: 'Move Earlier', before: previous.key });
+  if (next >= 0 && after[next].level === section.level) {
+    const following = after.slice(next + 1).find(item => item.level <= section.level);
+    moves.push({ label: 'Move Later', before: following?.key ?? null });
+  }
+  return moves;
+}
 
 /**
  * Swift's place(_:before:in:): puts cards just before `beforeId` in the pile (null = at the end),
