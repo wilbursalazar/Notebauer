@@ -7,7 +7,14 @@ import '../../electron/styles.css';
 import './workspace.css';
 
 const vault = window.notebauer ? electronVault(window.notebauer) : Capacitor.isNativePlatform() ? capacitorVault : null;
-const printing = window.notebauer && electronPrinting(window.notebauer);
-createRoot(document.getElementById('app')!).render(vault
-  ? <Workspace vault={vault} printing={printing} />
-  : <main className="welcome"><h1>Notebauer</h1><p>Open this workspace in Electron or the mobile app.</p></main>);
+const root = createRoot(document.getElementById('app')!);
+if (vault) {
+  root.render(<Workspace vault={vault} printing={window.notebauer && electronPrinting(window.notebauer)} />);
+  if (import.meta.env.MODE === 'mobile' && Capacitor.isNativePlatform()) {
+    void import('./platform/capacitor-printing').then(({ capacitorPrinting }) => {
+      root.render(<Workspace vault={vault} printing={capacitorPrinting} />);
+    });
+  }
+} else {
+  root.render(<main className="welcome"><h1>Notebauer</h1><p>Open this workspace in Electron or the mobile app.</p></main>);
+}

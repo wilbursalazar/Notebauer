@@ -47,12 +47,12 @@ export interface PrintBatch {
 
 export interface Printing {
   context(document: PrintDocument, cards: Note[], fallback: Paper): Promise<{ paper: Paper; links: PrintOptions['links'] }>;
-  scopes(dirtyId?: string): Promise<PrintScopes>;
+  scopes?(dirtyId?: string): Promise<PrintScopes>;
   preview(document: PrintDocument, paper: Paper, options: PrintOptions): Promise<PrintPDF>;
   preparePreview(data: Uint8Array, stage: HTMLElement, options: PrintPreviewOptions): Promise<PrintPreview>;
   exportPDF(document: PrintDocument, paper: Paper, options: PrintOptions): Promise<PrintPDF['engine'] | false>;
   saveBeside(document: PrintDocument, paper: Paper, options: PrintOptions): Promise<{ name: string; engine: PrintPDF['engine'] }>;
   print(document: PrintDocument, paper: Paper, options: PrintOptions): Promise<boolean>;
-  batch(scope: Exclude<PrintScope, 'current'>, folder: string, fallback: Exclude<Paper, 'document'>, options: PrintOptions): Promise<PrintBatch>;
+  batch?(scope: Exclude<PrintScope, 'current'>, folder: string, fallback: Exclude<Paper, 'document'>, options: PrintOptions): Promise<PrintBatch>;
   openExternal(url: string): Promise<void>;
 }

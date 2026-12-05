@@ -12,9 +12,11 @@ Use Print to preview, export, save a PDF beside a note, or send the document to 
 
 ## Mobile preview
 
-Run `npm --prefix universal run sync:mobile` to build the shared UI and copy it into both native projects. Open `universal/ios/App/App.xcodeproj` in Xcode or `universal/android` in Android Studio. Both projects use `com.notebauer.universal.preview` to keep preview storage separate from other Notebauer apps.
+Install dependencies with `npm ci` in `electron` and `universal`, then run `npm --prefix universal run sync:mobile` to build and copy the shared UI into both native projects. The first build downloads checksum-pinned Typst fonts and packages for the offline renderer. Open `universal/ios/App/App.xcodeproj` in Xcode or `universal/android` in Android Studio. Both projects use `com.notebauer.universal.preview` to keep preview storage separate from other Notebauer apps.
 
-The iPhone and iPad target compiled unsigned and bundled the shared web assets and filesystem privacy manifest. Android generated and synced with the filesystem plugin. Android compilation and on-device tests for all mobile targets are pending.
+Open a note and use Print to preview Letter or 3 × 5 cards, share a PDF through the system share sheet, save it beside the note in the on-device vault, or open the system print dialog. The mobile compiler runs in a worker and shares the desktop Typst template, packages, and fonts. Run `npm --prefix universal run test:mobile-print` to check offline rendering and page sizes. A fixture with math, footnotes, wiki links, and a table matched the desktop renderer pixel for pixel at 144 dpi in all three sizes. A macOS WebKit check using the Capacitor asset scheme verified the in-app canvas and clickable preview link.
+
+The unsigned iPhone and iPad build compiled. The Android shell synced the web assets and Capacitor plugins. Android compilation, device checks for both mobile shells, and physical printer checks remain pending.
 
 ## Parity status
 
@@ -28,4 +30,4 @@ Drag an outline heading before another heading or to the end, or use the outline
 
 The installed references on December 5, 2026 were Notebauer Swift 1.14.2 (build 21) and the Tauri beta 2.0.0 (build 2.0.5). The `claude/card-library` branch includes later Card Library changes and an unverified iOS print checkpoint (`d8e147c`). The `claude/exposition-wip` branch contains the research pane draft (`5675668`). Read these as behavior references while porting, with Swift as the primary baseline.
 
-The next core work is creating outline sections from research cards, matching the Swift pane layout, and bringing over the remaining linked folder and board group workflows. Printing and vault import remain to be ported on mobile. Library management and touch editing need device testing. Broader print comparison against Swift, physical printers, packaged Typst resources, and Windows and Linux verification are pending. Launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.
+The next core work is creating outline sections from research cards, matching the Swift pane layout, and bringing over the remaining linked folder and board group workflows. Folder and changed-card print batches and vault import remain to be ported on mobile. Library management and touch editing need device testing. Broader print comparison against Swift, physical printers, packaged desktop Typst resources, and Windows and Linux verification are pending. Launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.

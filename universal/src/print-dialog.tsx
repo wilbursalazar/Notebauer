@@ -98,7 +98,7 @@ export default function PrintDialog({ document, cards, dirtyId, printing, onClos
       setOptions(current => ({ ...current, fontSize: paper === 'document' ? 11 : 9, links }));
       setReady(true);
     }, error => { if (active) setStatus(message(error)); });
-    void printing.scopes(dirtyId).then(result => {
+    void printing.scopes?.(dirtyId).then(result => {
       if (!active) return;
       setScopes(result);
       setFolder(result.folders[0] ?? '');
@@ -135,13 +135,13 @@ export default function PrintDialog({ document, cards, dirtyId, printing, onClos
         setStatus('Resolve the save conflict before continuing.');
         return;
       }
-      if (scope !== 'current') {
+      if (scope !== 'current' && printing.batch) {
         const result = await printing.batch(scope, folder, fallback, options);
         const summary = result.count
           ? `Sent ${result.count} ${result.count === 1 ? 'card' : 'cards'} in ${result.printedJobs} ${result.printedJobs === 1 ? 'job' : 'jobs'}.`
           : result.canceled ? 'Print canceled.' : 'No cards to print.';
         setStatus([summary, result.error ?? (result.count && result.canceled ? 'The remaining job was canceled.' : '')].filter(Boolean).join(' '));
-        if (result.count) void printing.scopes().then(setScopes).catch(() => {});
+        if (result.count) void printing.scopes?.().then(setScopes).catch(() => {});
       } else if (document && action === 'export') {
         const engine = await printing.exportPDF(document, paper, options);
         setStatus(engine === 'typst' ? 'PDF exported.' : engine === 'basic' ? 'PDF exported with basic layout.' : 'Export canceled.');
@@ -151,7 +151,7 @@ export default function PrintDialog({ document, cards, dirtyId, printing, onClos
       } else if (document) {
         const printed = await printing.print(document, paper, options);
         setStatus(printed ? 'Sent to printer.' : 'Print canceled.');
-        if (printed) void printing.scopes().then(setScopes).catch(() => {});
+        if (printed) void printing.scopes?.().then(setScopes).catch(() => {});
       }
     } catch (error) { setStatus(message(error)); }
     finally { setBusy(false); }
@@ -174,7 +174,7 @@ export default function PrintDialog({ document, cards, dirtyId, printing, onClos
     <header><h2>Print or Export PDF</h2><button type="button" disabled={busy} onClick={onClose}>Close</button></header>
     <div className="shared-print-layout" data-preview={scope === 'current' && Boolean(document)}>
       <div className="shared-print-settings">
-        <fieldset disabled={busy}>
+        {printing.batch && <fieldset disabled={busy}>
           <legend>What to print</legend>
           <label><input type="radio" name="shared-print-scope" checked={scope === 'current'} disabled={!document} onChange={() => setScope('current')} /> {document?.title ?? 'Open note'}</label>
           <label><input type="radio" name="shared-print-scope" checked={scope === 'changed'} disabled={!scopes?.changed} onChange={() => setScope('changed')} /> Cards changed since last print{scopes ? ` (${scopes.changed})` : ''}</label>
@@ -182,7 +182,7 @@ export default function PrintDialog({ document, cards, dirtyId, printing, onClos
           {scope === 'folder' && <label>Folder <select value={folder} onChange={event => setFolder(event.target.value)}>
             {scopes?.folders.map(item => <option key={item}>{item}</option>)}
           </select></label>}
-        </fieldset>
+        </fieldset>}
         <fieldset disabled={busy || !ready && scope === 'current'}>
           <legend>Layout</legend>
           {scope === 'current' && <label>Page size <select value={paper} onChange={event => {

@@ -22,6 +22,12 @@ function title(id: string) {
   return id.split('/').at(-1)!.slice(0, -3);
 }
 
+export async function savePDFBesideNote(id: string, data: string) {
+  const path = filePath(id).replace(/\.md$/i, '.pdf');
+  await Filesystem.writeFile({ path, directory, data });
+  return path.split('/').at(-1)!;
+}
+
 async function read(id: string): Promise<OpenNote> {
   const { data } = await Filesystem.readFile({ path: filePath(id), directory, encoding: Encoding.UTF8 });
   if (typeof data !== 'string') throw new Error('Could not read this Markdown file.');

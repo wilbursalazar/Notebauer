@@ -153,7 +153,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
     if (candidates.length === 1) open(candidates[0]);
   }
 
-  const canOpenPrint = printing && library && (opened || library.cards.length) && !busy && !printRequest;
+  const canOpenPrint = printing && library && (opened || printing.batch && library.cards.length) && !busy && !printRequest;
   function openPrint() {
     if (!canOpenPrint || !library) return;
     const text = editor.current?.text();

@@ -1,14 +1,27 @@
 import { getDocument, GlobalWorkerOptions, PDFWorker } from './node_modules/pdfjs-dist/build/pdf.min.mjs';
 import { previewLinkButtons } from './preview-links.mjs';
 
-const assets = new URL('./node_modules/pdfjs-dist/', import.meta.url);
-GlobalWorkerOptions.workerSrc = new URL('build/pdf.worker.min.mjs', assets).href;
 let worker;
 
-export async function preparePreview(data, stage, { fitWidth, zoom, anchor, onError, onFollow }) {
-  worker ??= new PDFWorker();
+async function startBundledWorker(url) {
+  // Use the app's local scheme directly. PDF.js otherwise wraps custom schemes in a blob URL.
+  const port = new Worker(url, { type: 'module' });
+  await new Promise((resolve, reject) => {
+    port.addEventListener('message', resolve, { once: true });
+    port.addEventListener('error', event => {
+      port.terminate();
+      reject(new Error(event.message || 'Could not start the PDF viewer.'));
+    }, { once: true });
+  });
+  return new PDFWorker({ port });
+}
+
+export async function preparePreview(data, stage, { fitWidth, zoom, anchor, onError, onFollow }, bundled) {
+  const assets = bundled?.assets ?? new URL(/* @vite-ignore */ './node_modules/pdfjs-dist/', import.meta.url);
+  GlobalWorkerOptions.workerSrc = new URL('build/pdf.worker.min.mjs', assets).href;
+  worker ??= bundled ? startBundledWorker(bundled.worker).catch(error => { worker = undefined; throw error; }) : Promise.resolve(new PDFWorker());
   const state = getDocument({
-    worker, data: new Uint8Array(data),
+    worker: await worker, data: new Uint8Array(data),
     cMapUrl: new URL('cmaps/', assets).href, cMapPacked: true,
     standardFontDataUrl: new URL('standard_fonts/', assets).href,
     wasmUrl: new URL('wasm/', assets).href,

@@ -10,12 +10,12 @@ interface DesktopBridge {
   readBoards(): Promise<BoardSnapshot>;
   writeBoards(boards: Board[], revision: string | null): Promise<BoardSnapshot>;
   printContext(id: string, text: string, cards: Note[], fallback: Paper): ReturnType<Printing['context']>;
-  printScopes(dirtyId?: string): ReturnType<Printing['scopes']>;
+  printScopes(dirtyId?: string): ReturnType<NonNullable<Printing['scopes']>>;
   previewPDF(id: string, text: string, paper: Paper, options: PrintOptions): ReturnType<Printing['preview']>;
   exportPDF(id: string, text: string, paper: Paper, options: PrintOptions): ReturnType<Printing['exportPDF']>;
   savePDFBesideCard(id: string, text: string, paper: Paper, options: PrintOptions): ReturnType<Printing['saveBeside']>;
   print(id: string, text: string, paper: Paper, options: PrintOptions): ReturnType<Printing['print']>;
-  printBatch(...args: Parameters<Printing['batch']>): ReturnType<Printing['batch']>;
+  printBatch(...args: Parameters<NonNullable<Printing['batch']>>): ReturnType<NonNullable<Printing['batch']>>;
   openExternal(url: string): ReturnType<Printing['openExternal']>;
 }
 
