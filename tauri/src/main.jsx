@@ -47,6 +47,18 @@ import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } fro
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, readTemplateEdits, replaceDraftBody } from './card-addons.js';
 import './polish.css';
 
+// While anything scrolls, hover effects pause (html.nb-scrolling): rows sliding under a still pointer
+// would otherwise restyle on every frame. Passive and capturing, so it never holds up the scroll itself.
+if (typeof document !== 'undefined') {
+  let scrollIdle = 0;
+  const root = document.documentElement;
+  document.addEventListener('scroll', () => {
+    if (!root.classList.contains('nb-scrolling')) root.classList.add('nb-scrolling');
+    clearTimeout(scrollIdle);
+    scrollIdle = setTimeout(() => root.classList.remove('nb-scrolling'), 140);
+  }, { capture: true, passive: true });
+}
+
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const SKIP_EXPOSITION_CONVERSION_WARNING = 'kasterSkipExpositionConversionWarning';
 const lastManuscriptKey = vaultKey => `last-manuscript:${vaultKey}`;

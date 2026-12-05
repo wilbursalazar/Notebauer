@@ -105,7 +105,7 @@
 .editor-tab[data-focused]::before { position: absolute; content: ""; inset: 0 9px auto; height: 2px; border-radius: 2px;
   background: var(--accent); pointer-events: none; }
 .editor-tab[data-pulling] { z-index: 2; opacity: .65; }
-.editor-tab:not([data-current], :last-child, :hover, :has(+ [data-current], + :hover))::after {
+.editor-tab:not([data-current], :last-child, :hover, :has(+ [data-current]))::after {
   position: absolute; content: ""; width: 1px; height: 16px; right: -1px; background: var(--line); pointer-events: none;
 }
 .editor-tab-bar button { padding: 0 6px; min-height: 24px; border-color: transparent; background: transparent; font-size: 12px; }

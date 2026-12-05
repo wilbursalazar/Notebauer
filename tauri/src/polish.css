@@ -48,12 +48,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 input:focus, select:focus, textarea:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
 
-/* ---- Scrollbars: thin and quiet until used, like overlay scrollers ---- */
-* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent; }
-::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
-::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: color-mix(in srgb, var(--ink) 20%, transparent) padding-box; }
-::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 34%, transparent); }
-::-webkit-scrollbar-corner { background: transparent; }
 
 /* ---- Selection highlight in text ---- */
 ::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
@@ -153,15 +147,6 @@ dialog h2 { letter-spacing: -.01em; }
     transition-duration: 1ms !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
 }
 
-/* ======== Scrolling: off-screen rows are skipped (layout and paint), so long lists glide like Obsidian's
-   virtualised explorer; scrolling stays inside its pane instead of chaining to the window. ======== */
-#cards.library-cards .library-card-row { content-visibility: auto; contain-intrinsic-size: auto 94px; }
-#cards.library-cards .library-draft-row { content-visibility: visible; }
-.library-folders [role="treeitem"] { content-visibility: auto; contain-intrinsic-size: auto 26px; }
-.chrome-stack li { content-visibility: auto; contain-intrinsic-size: auto 64px; }
-:is(.library-results, .library-folders, #exposition-research, .manuscript-outline, .preview-stage, .card-backlinks, .card-info, .media-library) {
-  overscroll-behavior: contain;
-}
 
 /* ======== Dividers: a wide grab area, an accent line under the pointer, nothing else moving while you drag;
    a pane dragged past its minimum dims to say it will close on release. ======== */
@@ -181,7 +166,20 @@ html.nb-resizing :is(iframe, canvas, .preview-stage, .cm-content) { pointer-even
 .workspace-splitter::after { content: ""; position: absolute; inset: 0 -4px; }
 .workspace-split[data-arrangement="editor-above"] .workspace-splitter::after { inset: -4px 0; }
 
-/* ---- Editor tabs: hovering the close button highlights only the button, not the tab around it ---- */
-.editor-tab:not([data-current]):hover:has(.editor-tab-close:hover),
-.editor-tab-bar[data-quiet] .editor-tab:not([data-current]):hover:has(.editor-tab-close:hover) { background: transparent; }
+
+/* ======== Scrolling: native overlay scrollbars (drawn by the compositor), scrolling kept inside its pane,
+   and no hover restyling while a scroll is moving (html.nb-scrolling, set by main.jsx). ======== */
+:is(.library-results, .library-folders, #exposition-research, .manuscript-outline, .preview-stage, .card-backlinks, .card-info, .media-library) {
+  overscroll-behavior: contain;
+}
+html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, .manuscript-outline, .cm-scroller, .preview-stage,
+  .card-backlinks, .card-info, .media-library, .chrome-stack, .quick-open) > * { pointer-events: none; }
+
+/* ---- Editor tabs: the tab's hover wash comes from its title, so hovering the close button lights only the button ---- */
+.editor-tab { z-index: 0; }
+.editor-tab:not([data-current]):hover, .editor-tab-bar[data-quiet] .editor-tab:not([data-current]):hover { background: transparent; }
+.editor-tab:not([data-current]) > .editor-tab-title:hover::after { content: ""; position: absolute; inset: 0; z-index: -1;
+  border-radius: 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); pointer-events: none; }
+.editor-tab-bar[data-quiet] .editor-tab:not([data-current]) > .editor-tab-title:hover::after { border-radius: 5px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .editor-tab-bar .editor-tab-close { align-self: center; width: 18px; height: 18px; min-height: 18px; flex: 0 0 18px; margin-inline-end: 3px; border-radius: 4px; }
+.editor-tab-bar .editor-tab-title:hover:enabled { background: transparent; }
