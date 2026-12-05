@@ -52,3 +52,23 @@ test('images in a card are typeset into the PDF', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('a web clip snapshot typesets as a searchable PDF (capture.rs, ignored there without Typst)', async () => {
+  const { snapshotJob, snapshotOf, validateClip } = await import('@notebauer/core/capture.ts');
+  const assets = new URL('../.mobile-assets/typst-mobile/', import.meta.url);
+  const render = await createPDFCompiler({
+    module: await readFile(new URL(import.meta.resolve('@myriaddreamin/typst-ts-web-compiler/wasm'))),
+    fonts: await snapshotFonts(assets),
+  });
+  const clip = validateClip({ title: 'Snapshot reference', text: 'An isolated excerpt.', selection: true, source: 'https://example.com/snapshot',
+    pageText: `Beginning of the article.\n${'One paragraph of captured text.\n'.repeat(130)}The last line is still available.` });
+  const { files: { 'main.typ': main, ...sources } } = snapshotJob(snapshotOf(clip), await readFile(new URL('../../core/src/web-snapshot.typ', import.meta.url), 'utf8'));
+  const pdf = Buffer.from(await render(main, sources, {}));
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.ok((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) ?? []).length >= 2, 'the long page runs onto more pages');
+});
+
+async function snapshotFonts(assets) {
+  const manifest = JSON.parse(await readFile(new URL('manifest.json', assets)));
+  return Promise.all(manifest.fonts.map(file => readFile(new URL(`fonts/${file}`, assets))));
+}

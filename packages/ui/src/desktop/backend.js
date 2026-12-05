@@ -15,6 +15,8 @@ import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
 import { renameAttachment } from '@notebauer/core/attachments.ts';
 import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource } from '@notebauer/core/zotero.ts';
+import { createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
+import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
 import { checkPdf, listMedia, makeReaderCard, readerCardLinks, readNotes, updateReader } from '@notebauer/core/reader.ts';
 import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
@@ -317,6 +319,17 @@ const commands = {
   ...windowCommands(),
   ...readerCommands(),
   ...zoteroCommands(),
+  // Web capture (capture.rs): the snapshot is typeset here; the platform runs the clipper endpoint.
+  browser_clipper_code: ({ enable } = {}) => (bridge().clipperCode ? bridge().clipperCode(enable ?? null) : null),
+  take_capture: () => (bridge().takeCapture ? bridge().takeCapture() : null),
+  async save_web_clip({ vaultKey, text, clip }) {
+    const current = active(vaultKey);
+    const valid = validateClip(clip ?? {});
+    const pdf = await wasmTypesetter.compile(snapshotJob(snapshotOf(valid), webSnapshot));
+    const created = await createSnapshotCard(current.drafts, valid, String(text ?? ''), pdf);
+    current.remember(created.card.id, created.text);
+    return created;
+  },
   open_external_card_link: ({ value }) => bridge().openExternal(externalUrl(value)),
   reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
 };
@@ -362,7 +375,8 @@ if (window.notebauer?.universal?.onRelay) {
   if (windowLabel === 'main') {
     bridge().onRelay((command, args, label) => run(command, args, label));
     bridge().onWindowClosed(label => windowClosed(label));
-  } else bridge().onWindowEvent((name, payload) => emit(name, payload));
+  }
+  bridge().onWindowEvent((name, payload) => emit(name, payload));
 }
 const sendTo = (label, name, payload) => bridge().emitTo(label, name, payload ?? null);
 

@@ -47,6 +47,9 @@ if (!process.versions.electron) {
     id: 'Research/Eco on reading cards.md', kind: null, baseline: eco, text: eco + '\nRecovered sentence.\n' }));
   const printFile = path.join(profile, 'printed.pdf');
   process.env.NOTEBAUER_PRINT_TO_PDF = printFile;
+  // A paired browser clipper, on a port of its own.
+  writeFileSync(path.join(profile, 'clipper-pairing'), 'smoke-pairing-code');
+  process.env.NOTEBAUER_CLIPPER_PORT = String(40000 + (process.pid % 20000));
   require('./main.cjs');
   app.on('window-all-closed', () => {}); // keep running so the test can report after the window closes
 
@@ -58,9 +61,9 @@ if (!process.versions.electron) {
     page.on('console-message', event => { if (event.level === 'error' || event.level === 'warning') errors.push(event.message); });
         const run = code => page.executeJavaScript(code);
     const progress = label => process.env.NOTEBAUER_SMOKE_PROGRESS && require('node:fs').appendFileSync(process.env.NOTEBAUER_SMOKE_PROGRESS, `${label}\n`);
-    const waitFor = async (code, label) => {
+    const waitFor = async (code, label, tries = 100) => {
       progress(label);
-      for (let i = 0; i < 100; i++) { if (await run(code).catch(() => false)) return; await wait(100); }
+      for (let i = 0; i < tries; i++) { if (await run(code).catch(() => false)) return; await wait(100); }
       if (process.env.SMOKE_DEBUG) writeFileSync(process.env.SMOKE_DEBUG, (await page.capturePage()).toPNG());
       throw new Error(`Timed out waiting for ${label}`);
     };
@@ -294,7 +297,7 @@ if (!process.versions.electron) {
         set(author, 'Smoke Author'); set(year, '2026'); })(); 0`);
       await wait(100);
       await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
-      await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the PDF text in the reader');
+      await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the PDF text in the reader', 250);
       await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Smoke passage'));
         const range = document.createRange(); range.selectNodeContents(span); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })(); 0`);
       await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card to be offered');
@@ -309,6 +312,29 @@ if (!process.versions.electron) {
         && /"created" : "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"/.test(readerNotes)
         && readerCard.includes('> Smoke passage for the reader.[^1]') && readerCard.includes('[^1]: Smoke Author, *Reading list* (2026), [1](') && /\[1\]\(\/Attachments\/Reading%20list\.pdf#page=1&highlight=[0-9A-F-]{36}\)/.test(readerCard);
       if (!reader) console.log('reader:', { readerNotes: readerNotes.slice(0, 300), quickCards, readerCard });
+      // Web capture: the paired extension posts a clip; the capture dialog saves a Research card
+      // with a PDF snapshot of the page in Attachments/Web Clips, cited in the Reader.
+      const clipBody = JSON.stringify({ title: 'Smoke article', text: 'A clipped sentence.', selection: true, source: 'https://example.com/smoke',
+        author: 'Clip Author', published: '2026-12-05', pageText: 'Smoke heading\nA clipped sentence.\nThe rest of the page.', headings: [{ text: 'Smoke heading', level: 2 }] });
+      const clipStatus = await new Promise((resolve, reject) => {
+        const request = require('node:http').request({ host: '127.0.0.1', port: Number(process.env.NOTEBAUER_CLIPPER_PORT), path: '/clip', method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(clipBody), Origin: 'chrome-extension://smoke', 'X-Notebauer-Clipper': 'smoke-pairing-code' } },
+          response => { response.resume(); resolve(response.statusCode); });
+        request.on('error', reject);
+        request.end(clipBody);
+      });
+      await waitFor('[...document.querySelectorAll("button.primary")].some(e => e.textContent === "Save Card" && !e.disabled)', 'the capture dialog');
+      await run('[...document.querySelectorAll("button.primary")].find(e => e.textContent === "Save Card").click(); 0');
+      const clipsFolder = path.join(vault, 'Attachments', 'Web Clips');
+      for (let i = 0; i < 100 && !(require('node:fs').existsSync(clipsFolder) && require('node:fs').readdirSync(clipsFolder).length); i++) await wait(100);
+      const snapshots = require('node:fs').existsSync(clipsFolder) ? require('node:fs').readdirSync(clipsFolder) : [];
+      const clipCards = require('node:fs').readdirSync(path.join(vault, 'Research')).filter(name => name !== 'Eco on reading cards.md');
+      const clipCard = clipCards.length ? readFileSync(path.join(vault, 'Research', clipCards[0]), 'utf8') : '';
+      const capture = clipStatus === 202 && snapshots[0] === 'Smoke article.pdf'
+        && readFileSync(path.join(clipsFolder, snapshots[0])).subarray(0, 5).toString() === '%PDF-'
+        && clipCard.includes('[Read web snapshot](/Attachments/Web%20Clips/Smoke%20article%2Epdf)')
+        && readFileSync(path.join(vault, '.kaster-reader.json'), 'utf8').includes('"url" : "https:\\/\\/example.com\\/smoke"');
+      if (!capture) console.log('capture:', { clipStatus, snapshots, clipCards, clipCard });
       // Boards open in their own window (Option-B) and show the board from the vault.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
       let boardsWindow = null;
@@ -333,8 +359,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && uidRepaired && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && capture && uidRepaired && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, capture, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

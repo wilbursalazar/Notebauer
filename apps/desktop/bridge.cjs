@@ -319,6 +319,19 @@ function register(isTrusted) {
     if (result.canceled) return [];
     return copyPdfsIntoVault(fs.location, result.filePaths);
   });
+  // Web capture (capture.rs): the clipper endpoint and its queue live here; the main page takes clips.
+  const clipper = require('./clipper.cjs');
+  const windows = require('./windows.cjs');
+  clipper.onReady(() => {
+    const main = windows.main();
+    if (!main || main.isDestroyed()) return;
+    if (main.isMinimized()) main.restore();
+    main.show();
+    main.focus();
+    main.webContents.send('universal:event', { name: 'notebauer-capture-ready', payload: null });
+  });
+  handle('universal:clipper-code', async (_event, enable) => clipper.clipperCode(typeof enable === 'boolean' ? enable : undefined));
+  handle('universal:take-capture', async () => clipper.takeCapture());
   handle('universal:zotero', async (_event, apiPath, params) => zoteroGet(apiPath, params));
   handle('universal:reveal', async (_event, token, relative) => {
     const fs = vaults.get(token);
