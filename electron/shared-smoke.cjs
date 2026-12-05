@@ -42,6 +42,15 @@ if (!process.versions.electron) {
     const window = BrowserWindow.getAllWindows()[0];
     const page = window.webContents;
     const run = code => page.executeJavaScript(code);
+    const stackOrder = '[...document.querySelectorAll(".research-card")].map(button => button.textContent).join()';
+    const drop = (from, card, to, target) => run(`(([from, card, to, target]) => {
+      const transfer = new DataTransfer();
+      const source = [...document.querySelectorAll(from)].find(button => button.textContent === card);
+      const destination = [...document.querySelectorAll(to)].find(button => button.textContent === target);
+      source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
+      destination.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+      destination.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+    })(${JSON.stringify([from, card, to, target])})`);
     const waitFor = async (code) => {
       for (let attempt = 0; attempt < 150; attempt++) {
         if (await run(code)) return;
@@ -58,22 +67,29 @@ if (!process.versions.electron) {
     assert.deepEqual(await run('[...document.querySelectorAll(".outline-heading")].map(button => button.textContent)'), ['Draft', 'Background', 'Sources', 'Evidence']);
     await run('[...document.querySelectorAll(".exposition-outline button")].find(button => button.textContent === "Background").click()');
     await waitFor('document.querySelector(".exposition-outline [aria-current=location]")?.textContent === "Background"');
-    await waitFor('document.querySelector(".exposition-research > button")?.textContent === "Reference"');
-    await run('document.querySelector(".exposition-research > button").click()');
+    await waitFor(`${stackOrder} === "Reference"`);
+    await run('document.querySelector(".research-card").click()');
     await waitFor('document.querySelector(".exposition-research article pre")?.textContent.includes("Read alongside the manuscript")');
     assert.match(await run('document.querySelector(".cm-content").textContent'), /Manuscript content/);
-    await run(`(() => {
-      const transfer = new DataTransfer();
-      const card = [...document.querySelectorAll('nav[aria-label="Vault library"] button')].find(button => button.textContent === 'Field Note');
-      const evidence = [...document.querySelectorAll('.exposition-outline button')].find(button => button.textContent === 'Evidence');
-      card.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }));
-      evidence.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
-    })()`);
+    await drop('nav[aria-label="Vault library"] button', 'Field Note', '.outline-heading', 'Evidence');
     await run('[...document.querySelectorAll(".exposition-outline button")].find(button => button.textContent === "Evidence").click()');
-    await waitFor('document.querySelector(".exposition-research > button")?.textContent === "Field Note"');
+    await waitFor(`${stackOrder} === "Field Note"`);
     const [board] = JSON.parse(readFileSync(boardsPath, 'utf8'));
     assert.equal(board.piles.find(pile => pile.id === background).retainedMetadata, true);
-    assert.equal(board.pins.find(pin => pin.path === 'Field Note').pileID, board.piles.find(pile => pile.title === 'Evidence').id);
+    const field = board.pins.find(pin => pin.path === 'Field Note');
+    assert.equal(field.pileID, board.piles.find(pile => pile.title === 'Evidence').id);
+    const originalCard = readFileSync(path.join(vault, 'Field Note.md'), 'utf8');
+    await drop('nav[aria-label="Vault library"] button', 'Reference', '.research-card', 'Field Note');
+    await waitFor(`${stackOrder} === "Reference,Field Note"`);
+    await drop('.research-card', 'Field Note', '.research-card', 'Reference');
+    await waitFor(`${stackOrder} === "Field Note,Reference"`);
+    const [ordered] = JSON.parse(readFileSync(boardsPath, 'utf8'));
+    assert.equal(ordered.pins.find(pin => pin.pileID === field.pileID).id, field.id);
+    await drop('.research-card', 'Field Note', '.outline-heading', 'Background');
+    await waitFor('document.querySelector(".exposition-research h3")?.textContent === "Background"');
+    const [transferred] = JSON.parse(readFileSync(boardsPath, 'utf8'));
+    assert.equal(transferred.pins.find(pin => pin.id === field.id).pileID, background);
+    assert.equal(transferred.pins.filter(pin => pin.path === 'Field Note').length, 1);
 
     await run(`(() => {
       const transfer = new DataTransfer();
@@ -97,8 +113,19 @@ if (!process.versions.electron) {
     await run('[...document.querySelectorAll(".shared-workspace > header button")].find(button => button.textContent === "Research").click()');
     await waitFor('document.querySelector("#exposition-research").getBoundingClientRect().width > 0 && document.querySelector(".shared-markdown").getBoundingClientRect().width === 0');
     await run('[...document.querySelectorAll(".exposition-research button")].find(button => button.textContent === "Add Card…").click()');
-    await run('const picker = document.querySelector(".exposition-research select"); picker.value = "Reference.md"; picker.dispatchEvent(new Event("change", { bubbles: true }));');
-    await waitFor('[...document.querySelectorAll(".exposition-research > button")].some(button => button.textContent === "Reference")');
+    await run('const picker = document.querySelector(".exposition-research select"); picker.value = "Field Note.md"; picker.dispatchEvent(new Event("change", { bubbles: true }));');
+    await waitFor(`${stackOrder} === "Reference,Field Note"`);
+    await run(`document.querySelector('[aria-label="Arrange Field Note"]').click()`);
+    await waitFor('document.querySelector(".research-arrange button")?.getBoundingClientRect().height >= 44');
+    await run('[...document.querySelectorAll(".research-arrange button")].find(button => button.textContent === "Move Earlier").click()');
+    await waitFor(`${stackOrder} === "Field Note,Reference"`);
+    await run(`document.querySelector('[aria-label="Arrange Field Note"]').click()`);
+    await run('const destination = document.querySelector(".research-arrange select"); destination.value = "Background"; destination.dispatchEvent(new Event("change", { bubbles: true }));');
+    await waitFor('document.querySelector(".exposition-research h3")?.textContent === "Background"');
+    const [merged] = JSON.parse(readFileSync(boardsPath, 'utf8'));
+    assert.equal(merged.pins.filter(pin => pin.path === 'Field Note').length, 1);
+    assert.equal(merged.pins.find(pin => pin.path === 'Field Note').id, field.id);
+    assert.equal(readFileSync(path.join(vault, 'Field Note.md'), 'utf8'), originalCard);
     await run('[...document.querySelectorAll(".shared-workspace > header button")].find(button => button.textContent === "Research").click()');
 
     const original = readFileSync(manuscript, 'utf8');
@@ -134,7 +161,7 @@ if (!process.versions.electron) {
     await waitFor('document.querySelector("[role=status]")?.textContent.includes("changed on disk")');
     assert.match(await run('document.querySelector(".cm-content").textContent'), /Conflicting edit /);
     assert.equal(readFileSync(manuscript, 'utf8'), '# Edited outside Notebauer\n');
-    console.log('Shared Electron workspace verified section reordering, research stacks, compact layout, manuscript saves, and outside edits');
+    console.log('Shared Electron workspace verified section and research reordering, stack transfers, compact controls, saves, and outside edits');
   }
 
   app.whenReady().then(verify).then(() => app.exit(0), error => {

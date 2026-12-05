@@ -1,38 +1,55 @@
 import { useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
-import { cardBody, cardPath, cardUID, sectionPiles, siblingSectionMoves } from './exposition';
-import type { Board, Section } from './exposition';
+import { cardBody, researchCardLookup, sectionPiles, siblingSectionMoves } from './exposition';
+import type { Board, ResearchCard, ResearchSource, Section } from './exposition';
 import type { Note, OpenNote, Vault } from './vault';
 
 const researchDrag = 'application/x-notebauer-research-card';
+const researchPinDrag = 'application/x-notebauer-research-pin';
 const sectionDrag = 'application/x-notebauer-section';
 
-export function dragResearch(event: DragEvent, card: Note) {
-  event.dataTransfer.effectAllowed = 'copy';
+export function dragResearch(event: DragEvent, card: Note, source?: ResearchSource) {
+  event.dataTransfer.effectAllowed = source ? 'move' : 'copy';
   event.dataTransfer.setData(researchDrag, card.id);
+  if (source) event.dataTransfer.setData(researchPinDrag, JSON.stringify(source));
 }
 
-function researchTarget(add: (id: string) => void) {
+function researchTarget(place: (card: ResearchCard) => void) {
   return {
     onDragOver(event: DragEvent) {
       if (!event.dataTransfer.types.includes(researchDrag)) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = event.dataTransfer.types.includes(researchPinDrag) ? 'move' : 'copy';
+      event.currentTarget.setAttribute('data-research-target', 'true');
+    },
+    onDragLeave(event: DragEvent) {
+      event.currentTarget.removeAttribute('data-research-target');
     },
     onDrop(event: DragEvent) {
       if (!event.dataTransfer.types.includes(researchDrag)) return;
       event.preventDefault();
       event.stopPropagation();
-      add(event.dataTransfer.getData(researchDrag));
+      event.currentTarget.removeAttribute('data-research-target');
+      const cardId = event.dataTransfer.getData(researchDrag);
+      if (!cardId) return;
+      const encoded = event.dataTransfer.getData(researchPinDrag);
+      if (!encoded) { place({ cardId }); return; }
+      try {
+        const source = JSON.parse(encoded);
+        if (source && [source.manuscriptId, source.pileId, source.pinId].every(value => typeof value === 'string' && value)) {
+          place({ cardId, source });
+        }
+      } catch { return; }
     },
   };
 }
 
-export function ExpositionOutline({ sections, current, jump, add, move, busy }: {
+export function ExpositionOutline({ sections, current, jump, place, move, busy }: {
   sections: Section[];
   current?: string;
   jump(section: Section): void;
-  add(card: string, section: Section): void;
+  place(card: ResearchCard, section: Section, before?: string | null): void;
   move(key: string, before: string | null): void;
   busy: boolean;
 }) {
@@ -40,7 +57,7 @@ export function ExpositionOutline({ sections, current, jump, add, move, busy }: 
 
   function outlineTarget(section?: Section) {
     const before = section?.key ?? null;
-    const research = section && researchTarget(id => add(id, section));
+    const research = section && researchTarget(card => place(card, section, card.source ? null : undefined));
     return {
       onDragOver(event: DragEvent) {
         if (busy) return;
@@ -52,7 +69,10 @@ export function ExpositionOutline({ sections, current, jump, add, move, busy }: 
         event.dataTransfer.dropEffect = 'move';
         setDropBefore(before);
       },
-      onDragLeave() { setDropBefore(value => value === before ? undefined : value); },
+      onDragLeave(event: DragEvent) {
+        research?.onDragLeave(event);
+        setDropBefore(value => value === before ? undefined : value);
+      },
       onDrop(event: DragEvent) {
         setDropBefore(undefined);
         if (busy) return;
@@ -91,7 +111,8 @@ export function ExpositionOutline({ sections, current, jump, add, move, busy }: 
   </nav>;
 }
 
-export function ExpositionResearch({ board, boardError, sections, section, cards, vault, busy, add }: {
+export function ExpositionResearch({ manuscriptId, board, boardError, sections, section, cards, vault, busy, place }: {
+  manuscriptId: string;
   board?: Board;
   boardError: string;
   sections: Section[];
@@ -99,32 +120,25 @@ export function ExpositionResearch({ board, boardError, sections, section, cards
   cards: Note[];
   vault: Vault;
   busy: boolean;
-  add(card: string, section: Section): Promise<boolean>;
+  place(card: ResearchCard, section: Section, before?: string | null): Promise<boolean>;
 }) {
   const [adding, setAdding] = useState(false);
+  const [arranging, setArranging] = useState<string>();
   const [preview, setPreview] = useState<OpenNote>();
   const [previewError, setPreviewError] = useState('');
-  const index = useMemo(() => {
-    const byPath = new Map(cards.map(card => [cardPath(card.id), card]));
-    const byUID = new Map<string, Note>();
-    for (const card of cards) {
-      const uid = cardUID(card.text);
-      if (uid) byUID.set(uid, card);
-    }
-    return { byPath, byUID };
-  }, [cards]);
+  const findCard = useMemo(() => researchCardLookup(cards), [cards]);
   const matches = useMemo(() => sectionPiles(sections, board?.piles ?? []), [sections, board]);
   const pile = section && matches.get(section.key);
   const attached = useMemo(() => {
     if (!pile) return [];
-    const found = new Map<string, Note>();
+    const found = new Map<string, { card: Note; pinId: string }>();
     for (const pin of board?.pins ?? []) {
       if (pin.pileID !== pile.id) continue;
-      const card = (pin.uid && index.byUID.get(pin.uid)) || index.byPath.get(cardPath(pin.path));
-      if (card) found.set(card.id, card);
+      const card = findCard(pin);
+      if (card && !found.has(card.id)) found.set(card.id, { card, pinId: pin.id });
     }
     return [...found.values()];
-  }, [board, index, pile]);
+  }, [board, findCard, pile]);
 
   const previewRequest = useRef(0);
   async function openCard(card: Note) {
@@ -140,16 +154,40 @@ export function ExpositionResearch({ board, boardError, sections, section, cards
     }
   }
 
-  return <aside className="exposition-research" aria-label="Section research" {...(section && researchTarget(card => void add(card, section)))}>
+  return <aside className="exposition-research" aria-label="Section research" {...(!busy && section && researchTarget(card => void place(card, section, card.source ? null : undefined)))}>
     <h2>Research</h2>
     {boardError && <p role="alert">{boardError}</p>}
     {section ? <>
       <h3>{section.title}</h3>
-      {attached.map(card => <button key={card.id} type="button" onClick={() => void openCard(card)}>{card.title}</button>)}
+      {pile && attached.map(({ card, pinId }, index) => {
+        const source = { manuscriptId, pileId: pile.id, pinId };
+        const entry = { cardId: card.id, source };
+        const move = (destination: Section, before?: string | null) => {
+          void place(entry, destination, before).then(saved => { if (saved) setArranging(undefined); });
+        };
+        return <div className="research-row" key={pinId}>
+          <button className="research-card" type="button" draggable={!busy} onDragStart={event => dragResearch(event, card, source)}
+            onClick={() => void openCard(card)} {...(!busy && researchTarget(dragged => void place(dragged, section, pinId)))}>{card.title}</button>
+          {(attached.length > 1 || sections.length > 1) && <button className="research-actions" type="button"
+            aria-label={`Arrange ${card.title}`} aria-expanded={arranging === pinId} disabled={busy}
+            onClick={() => setArranging(arranging === pinId ? undefined : pinId)}>⋯</button>}
+          {arranging === pinId && <div className="research-arrange">
+            {index > 0 && <button type="button" disabled={busy} onClick={() => move(section, attached[index - 1].pinId)}>Move Earlier</button>}
+            {index + 1 < attached.length && <button type="button" disabled={busy} onClick={() => move(section, attached[index + 2]?.pinId ?? null)}>Move Later</button>}
+            {sections.length > 1 && <label>Move to Section <select value="" disabled={busy} onChange={event => {
+              const destination = sections.find(item => item.key === event.target.value);
+              if (destination) move(destination);
+            }}>
+              <option value="">Choose a section</option>
+              {sections.filter(item => item.key !== section.key).map(item => <option key={item.key} value={item.key}>{item.key}</option>)}
+            </select></label>}
+          </div>}
+        </div>;
+      })}
       {attached.length === 0 && <p>No cards in this section.</p>}
       {cards.length > 0 && <button type="button" disabled={busy} aria-expanded={adding} onClick={() => setAdding(!adding)}>Add Card…</button>}
       {adding && <label>Library card <select value="" disabled={busy} onChange={event => {
-        void add(event.target.value, section).then(saved => { if (saved) setAdding(false); });
+        void place({ cardId: event.target.value }, section).then(saved => { if (saved) setAdding(false); });
       }}>
         <option value="">Choose a card</option>
         {cards.map(card => <option key={card.id} value={card.id}>{card.title}</option>)}

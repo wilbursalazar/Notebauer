@@ -57,3 +57,53 @@ test('renames legacy stack keys after reordering identical headings without losi
   ]);
   assert.deepEqual(boards[1].pins, saved[0].pins);
 });
+
+test('reorders and moves the same pin, including a pin from a linked folder', () => {
+  const manuscript = { id: 'Workspaces/Exposition/Book.md', title: 'Book' };
+  const sections = manuscriptSections('## Notes\n## Evidence\n');
+  const first = { id: 'Research/First.md', title: 'First' };
+  const second = { id: 'Second.md', title: 'Second' };
+  const third = { id: 'Third.md', title: 'Third' };
+  let boards = attachResearch([], manuscript, sections, sections[0], first);
+  boards = attachResearch(boards, manuscript, sections, sections[0], second);
+  boards = attachResearch(boards, manuscript, sections, sections[1], third);
+  const [board] = boards;
+  const [firstPin, secondPin, thirdPin] = board.pins;
+  const [notes, evidence] = board.piles;
+  notes.folders = ['Research'];
+  firstPin.fromFolder = true;
+  firstPin.customField = 'retained';
+  const source = { manuscriptId: manuscript.id, pileId: notes.id, pinId: firstPin.id };
+
+  const reordered = attachResearch(boards, manuscript, sections, sections[0], first, { source, before: null });
+  assert.deepEqual(reordered[0].pins.map(pin => pin.id), [secondPin.id, firstPin.id, thirdPin.id]);
+  assert.equal(reordered[0].pins[1].fromFolder, true);
+  assert.strictEqual(attachResearch(boards, manuscript, sections, sections[0], first, { source, before: firstPin.id }), boards);
+  assert.throws(() => attachResearch(boards, manuscript, sections, sections[0], first, { source, before: thirdPin.id }), /destination stack changed/);
+
+  const moved = attachResearch(reordered, manuscript, sections, sections[1], first, { source, before: thirdPin.id });
+  assert.deepEqual(moved[0].pins.map(pin => [pin.id, pin.pileID]), [[secondPin.id, notes.id], [firstPin.id, evidence.id], [thirdPin.id, evidence.id]]);
+  assert.equal(moved[0].pins[1].customField, 'retained');
+  assert.equal(moved[0].pins[1].fromFolder, undefined);
+  assert.deepEqual(moved[0].piles[0].excluded, ['Research/First']);
+  assert.throws(() => attachResearch(moved, manuscript, sections, sections[1], first, { source }), /source stack changed/);
+  assert.deepEqual(board.pins.map(pin => pin.id), [firstPin.id, secondPin.id, thirdPin.id]);
+});
+
+test('merges a move into an existing placement while preserving its incoming board links', () => {
+  const manuscript = { id: 'Workspaces/Exposition/Book.md', title: 'Book' };
+  const sections = manuscriptSections('## Notes\n## Evidence\n');
+  const card = { id: 'Card.md', title: 'Card' };
+  const sourceOnly = attachResearch([], manuscript, sections, sections[0], card);
+  const boards = attachResearch(sourceOnly, manuscript, sections, sections[1], card);
+  const [sourcePin, destinationPin] = boards[0].pins;
+  const source = { manuscriptId: manuscript.id, pileId: sourcePin.pileID, pinId: sourcePin.id };
+  boards[0].links = [
+    { id: 'incoming', from: 'other', to: sourcePin.id, label: 'Preserved' },
+    { id: 'same-card', from: sourcePin.id, to: destinationPin.id },
+  ];
+  const moved = attachResearch(boards, manuscript, sections, sections[1], card, { source, before: destinationPin.id });
+  assert.deepEqual(moved[0].pins, [destinationPin]);
+  assert.deepEqual(moved[0].links, [{ id: 'incoming', from: 'other', to: destinationPin.id, label: 'Preserved' }]);
+  assert.equal(boards[0].pins.length, 2);
+});

@@ -15,6 +15,8 @@ interface Pin {
   pileID?: string;
   position: [number, number];
   layer?: number;
+  fromFolder?: boolean;
+  fromGroup?: boolean;
 }
 
 interface Pile {
@@ -24,6 +26,16 @@ interface Pile {
   layer: number;
   sectionTitle?: string;
   sectionAnchor?: string;
+  folders?: string[];
+  excluded?: string[];
+  boardGroups?: unknown[];
+  excludedGroupCards?: string[];
+}
+
+interface BoardLink {
+  id: string;
+  from: string;
+  to: string;
 }
 
 export interface Board {
@@ -35,7 +47,7 @@ export interface Board {
   freeform?: boolean;
   snap?: boolean;
   groups?: unknown[];
-  links?: unknown[];
+  links?: BoardLink[];
 }
 
 export interface BoardSnapshot {
@@ -219,7 +231,25 @@ export function moveSectionResearch(boards: Board[], manuscriptId: string, plan:
 
 export const cardPath = (path: string) => path.replace(/\.md$/i, '').normalize('NFC');
 
-export function attachResearch(boards: Board[], manuscript: Note, sections: Section[], section: Section, card: Note) {
+export interface ResearchSource {
+  manuscriptId: string;
+  pileId: string;
+  pinId: string;
+}
+
+export interface ResearchCard {
+  cardId: string;
+  source?: ResearchSource;
+}
+
+export function researchCardLookup(cards: Note[]) {
+  const paths = uniqueBy(cards, card => cardPath(card.id));
+  const uids = uniqueBy(cards, card => cardUID(card.text));
+  return (pin: Pin) => (pin.uid && uids.get(pin.uid)) || paths.get(cardPath(pin.path));
+}
+
+export function attachResearch(boards: Board[], manuscript: Note, sections: Section[], section: Section, card: Note,
+  { source, before }: { source?: ResearchSource; before?: string | null } = {}) {
   const existing = boards.find(board => board.manuscript === manuscript.id);
   const board: Board = existing ? structuredClone(existing) : {
     id: crypto.randomUUID().toUpperCase(), name: `Exposition · ${manuscript.title}`, manuscript: manuscript.id,
@@ -231,7 +261,14 @@ export function attachResearch(boards: Board[], manuscript: Note, sections: Sect
   let pile = matches.get(section.key);
   const path = cardPath(card.id);
   const uid = cardUID(card.text);
-  if (pile && board.pins.some(pin => pin.pileID === pile?.id && ((uid && pin.uid === uid) || cardPath(pin.path) === path))) return boards;
+  const matchesCard = (pin: Pin) => uid && pin.uid ? pin.uid === uid : cardPath(pin.path) === path;
+  const sourcePile = source && [...matches.values()].find(item => item.id === source.pileId);
+  const moving = source && sourcePile && board.pins.find(pin => pin.id === source.pinId && pin.pileID === sourcePile.id && matchesCard(pin));
+  if (source && (source.manuscriptId !== manuscript.id || !moving)) throw new Error('The card’s source stack changed. Select it again.');
+  const target = before && pile && board.pins.find(pin => pin.id === before && pin.pileID === pile?.id);
+  if (before && !target) throw new Error('The destination stack changed. Select the position again.');
+  const existingPin = pile && board.pins.find(pin => pin.pileID === pile?.id && matchesCard(pin));
+  if ((!moving && existingPin && before === undefined) || (target && target === existingPin && (!moving || moving === existingPin))) return boards;
   for (const item of sections) {
     const match = matches.get(item.key);
     if (!match) continue;
@@ -245,7 +282,46 @@ export function attachResearch(boards: Board[], manuscript: Note, sections: Sect
       layer: 0, sectionTitle: section.title, sectionAnchor: section.anchor };
     board.piles.push(pile);
   }
-  const top = [...board.pins, ...board.piles].reduce((layer, item) => Math.max(layer, item.layer ?? 0), 0);
-  board.pins.push({ id: crypto.randomUUID().toUpperCase(), path, uid, position: [...pile.position], pileID: pile.id, layer: top + 1 });
+  let placed = existingPin ?? moving;
+  if (sourcePile && moving && sourcePile.id !== pile.id) {
+    if (sourcePile.folders?.some(folder => folder === '' || path.startsWith(`${folder.normalize('NFC')}/`))) {
+      sourcePile.excluded = [...new Set([...(sourcePile.excluded ?? []), path])];
+    }
+    if (sourcePile.boardGroups?.length) {
+      sourcePile.excludedGroupCards = [...new Set([...(sourcePile.excludedGroupCards ?? []), uid ? `uid:${uid}` : path])];
+    }
+    if (placed === moving) {
+      placed = { ...moving, path, uid, pileID: pile.id, position: [...pile.position] };
+      delete placed.fromFolder;
+      delete placed.fromGroup;
+    } else if (placed && board.links) {
+      const destination = placed.id;
+      board.links = board.links.flatMap(link => {
+        if (link.from !== moving.id && link.to !== moving.id) return [link];
+        const from = link.from === moving.id ? destination : link.from;
+        const to = link.to === moving.id ? destination : link.to;
+        return from === to ? [] : [{ ...link, from, to }];
+      });
+    }
+  }
+  if (target && target === placed) {
+    board.pins = board.pins.filter(pin => pin !== moving || pin === placed);
+  } else {
+    if (!placed) {
+      const top = [...board.pins, ...board.piles].reduce((layer, item) => Math.max(layer, item.layer ?? 0), 0);
+      placed = { id: crypto.randomUUID().toUpperCase(), path, uid, position: [...pile.position], pileID: pile.id, layer: top + 1 };
+    }
+    const pins = board.pins.filter(pin => pin !== moving && pin !== existingPin);
+    let index = target ? pins.indexOf(target) : pins.length;
+    if (!target && (moving || before !== undefined)) {
+      for (let last = pins.length - 1; last >= 0; last--) {
+        if (pins[last].pileID !== pile.id) continue;
+        index = last + 1;
+        break;
+      }
+    }
+    pins.splice(index, 0, placed);
+    board.pins = pins;
+  }
   return existing ? boards.map(item => item === existing ? board : item) : [...boards, board];
 }

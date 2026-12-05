@@ -6,7 +6,7 @@ The shared TypeScript and React workspace runs inside Electron on desktop and Ca
 
 Install dependencies with `npm ci` in `electron` and `universal`, then run `npm --prefix electron run start:shared` from the repository root. The shared preview has its own recent vault list. Use a copy of a vault for testing since edits save to whichever folder you open.
 
-Run `npm --prefix electron run test:shared` to check the real Electron window with a temporary vault. The test covers outline navigation, existing research stacks, drag and drop, compact reorder controls, saves that preserve BOM and CRLF, and rollback when an outside edit changes the research file during a move.
+Run `npm --prefix electron run test:shared` to check the real Electron window with a temporary vault. The test covers outline navigation, research reordering and transfers, compact controls, saves that preserve BOM and CRLF, and rollback when an outside edit changes the research file during a section move.
 
 ## Mobile preview
 
@@ -18,8 +18,10 @@ The iPhone and iPad target compiled unsigned and bundled the shared web assets a
 
 The workspace lists vault cards and Exposition manuscripts, opens them in the existing Markdown editor, and saves edits with revision checks. The outline follows the writing cursor. The research pane reads the vault's existing section stacks and lets you preview cards alongside the manuscript. Drop a library card onto an outline heading or add it with the research pane's card picker. The compact layout presents each pane separately. The mobile adapter starts with a private sample manuscript.
 
+Drag attached cards within a stack to reorder them, or onto an outline heading to move them to another section. The card’s arrange menu provides Move Earlier, Move Later, and Move to Section for touch and keyboard use. A card dropped from the Library can be attached to several sections. Moving into a stack that already contains the card keeps one placement there.
+
 Drag an outline heading before another heading or to the end, or use the outline's move controls. The section's text, child headings, and research stacks move with it. Editor undo and redo still need verification for moves that change the order of repeated heading keys in the board file.
 
 The installed references on December 5, 2026 were Notebauer Swift 1.14.2 (build 21) and the Tauri beta 2.0.0 (build 2.0.5). The `claude/card-library` branch includes later Card Library changes and an unverified iOS print checkpoint (`d8e147c`). The `claude/exposition-wip` branch contains the research pane draft (`5675668`). Read these as behavior references while porting, with Swift as the primary baseline.
 
-The next core work is reordering cards within stacks, moving cards between sections, inserting research into the manuscript, and matching the Swift pane layout. Mobile vault import, library management, and touch editing need device testing. Print and PDF output need comparison with Swift, and launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.
+The next core work is inserting research into the manuscript, matching the Swift pane layout, and bringing over the remaining linked folder and board group workflows. Mobile vault import, library management, and touch editing need device testing. Print and PDF output need comparison with Swift, and launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.

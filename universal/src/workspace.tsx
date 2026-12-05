@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { create } from '../../electron/live-editor.mjs';
 import type { Library, Note, OpenNote, Vault } from './vault';
 import { activeManuscriptSection, attachResearch, manuscriptSections, moveSectionResearch, planSectionMove } from './exposition';
-import type { Board, Section } from './exposition';
+import type { Board, ResearchCard, Section } from './exposition';
 import { dragResearch, ExpositionOutline, ExpositionResearch } from './exposition-panes';
 
 interface Editor {
@@ -192,18 +192,22 @@ export default function Workspace({ vault }: { vault: Vault }) {
     return () => { active = false; };
   }, [vault, manuscript]);
 
-  async function addResearch(cardId: string, target: Section) {
+  async function placeResearch({ cardId, source }: ResearchCard, target: Section, before?: string | null) {
     if (!manuscript || boardLoading || !library?.cards.some(card => card.id === cardId)) return false;
     return change(async () => {
       const [snapshot, current, card] = await Promise.all([vault.readBoards(), vault.read(manuscript.id), vault.read(cardId)]);
-      if (current.revision !== base.current?.revision) throw new Error('The manuscript changed on disk. Reopen it before adding research.');
+      if (current.revision !== base.current?.revision) throw new Error('The manuscript changed on disk. Reopen it before changing its research.');
       const currentSections = manuscriptSections(normalized(current.text));
       const destination = currentSections.find(item => item.key === target.key && item.line === target.line);
       if (!destination) throw new Error('The manuscript sections changed. Select the heading again.');
-      const boards = attachResearch(snapshot.boards, manuscript, currentSections, destination, card);
+      const boards = attachResearch(snapshot.boards, manuscript, currentSections, destination, card, { source, before });
       const saved = boards === snapshot.boards ? snapshot : await vault.saveBoards(boards, snapshot.revision);
       setBoard(saved.boards.find(item => item.manuscript === manuscript.id));
       setBoardError('');
+      if (source && destination.key !== sectionKey) {
+        setSectionKey(destination.key);
+        if (!window.matchMedia(compactWorkspace).matches || pane === 'writing') editor.current?.revealLine(destination.line);
+      }
     });
   }
 
@@ -319,12 +323,12 @@ export default function Workspace({ vault }: { vault: Vault }) {
           setPane('writing');
           const view = editor.current;
           requestAnimationFrame(() => { if (editor.current === view) view?.revealLine(item.line); });
-        }} add={(card, item) => void addResearch(card, item)} move={moveSection} busy={busy || boardLoading} />
+        }} place={(card, item, before) => void placeResearch(card, item, before)} move={moveSection} busy={busy || boardLoading} />
       </div>}
       {opened ? <div className="shared-markdown" ref={parent} /> : <p>Select a manuscript or card.</p>}
       {manuscript && library && <div id="exposition-research" className="exposition-panel">
-        <ExpositionResearch key={manuscript.id} board={board} boardError={boardError} sections={sections} section={section}
-          cards={library.cards} vault={vault} busy={busy || boardLoading} add={addResearch} />
+        <ExpositionResearch key={manuscript.id} manuscriptId={manuscript.id} board={board} boardError={boardError} sections={sections} section={section}
+          cards={library.cards} vault={vault} busy={busy || boardLoading} place={placeResearch} />
       </div>}
     </main>
     <footer role="status">{status}</footer>
