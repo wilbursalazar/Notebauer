@@ -3,6 +3,8 @@ import type { DragEvent } from 'react';
 import { cardBody, researchCardLookup, sectionPiles, siblingSectionMoves } from './exposition';
 import type { Board, ResearchCard, ResearchSource, Section } from './exposition';
 import type { Note, OpenNote, Vault } from './vault';
+import { researchLink, savedCitationSources } from './manuscript-insertion';
+import type { ResearchInsertion } from './manuscript-insertion';
 
 const researchDrag = 'application/x-notebauer-research-card';
 const researchPinDrag = 'application/x-notebauer-research-pin';
@@ -111,7 +113,7 @@ export function ExpositionOutline({ sections, current, jump, place, move, busy }
   </nav>;
 }
 
-export function ExpositionResearch({ manuscriptId, board, boardError, sections, section, cards, vault, busy, place }: {
+export function ExpositionResearch({ manuscriptId, board, boardError, sections, section, cards, vault, busy, place, insert }: {
   manuscriptId: string;
   board?: Board;
   boardError: string;
@@ -121,11 +123,14 @@ export function ExpositionResearch({ manuscriptId, board, boardError, sections, 
   vault: Vault;
   busy: boolean;
   place(card: ResearchCard, section: Section, before?: string | null): Promise<boolean>;
+  insert(card: OpenNote, action: ResearchInsertion): boolean;
 }) {
   const [adding, setAdding] = useState(false);
   const [arranging, setArranging] = useState<string>();
   const [preview, setPreview] = useState<OpenNote>();
   const [previewError, setPreviewError] = useState('');
+  const [choosingCitation, setChoosingCitation] = useState(false);
+  const citations = useMemo(() => preview ? savedCitationSources(preview.text) : [], [preview]);
   const findCard = useMemo(() => researchCardLookup(cards), [cards]);
   const matches = useMemo(() => sectionPiles(sections, board?.piles ?? []), [sections, board]);
   const pile = section && matches.get(section.key);
@@ -148,6 +153,7 @@ export function ExpositionResearch({ manuscriptId, board, boardError, sections, 
       if (request === previewRequest.current) {
         setPreview(current);
         setPreviewError('');
+        setChoosingCitation(false);
       }
     } catch (error) {
       if (request === previewRequest.current) setPreviewError(String(error instanceof Error ? error.message : error));
@@ -195,7 +201,20 @@ export function ExpositionResearch({ manuscriptId, board, boardError, sections, 
     </> : <p>Select a manuscript heading.</p>}
     {previewError && <p role="alert">{previewError}</p>}
     {preview && <article aria-label={preview.title}>
-      <button type="button" onClick={() => { previewRequest.current++; setPreview(undefined); setPreviewError(''); }}>Close Card</button>
+      <div className="research-insert-actions">
+        <button type="button" disabled={busy} onClick={() => insert(preview, 'passage')}>Insert Passage</button>
+        <button type="button" disabled={busy} onClick={() => insert(preview, 'link')}>Insert Link</button>
+        <button type="button" disabled={busy} aria-expanded={citations.length > 1 ? choosingCitation : undefined} onClick={() => {
+          if (citations.length > 1) setChoosingCitation(!choosingCitation);
+          else insert(preview, { citation: citations[0] ?? researchLink(preview.id) });
+        }}>{citations.length > 1 ? 'Cite…' : 'Cite'}</button>
+        <button type="button" onClick={() => { previewRequest.current++; setPreview(undefined); setPreviewError(''); }}>Close Card</button>
+      </div>
+      {choosingCitation && <div className="research-citations" aria-label="Saved citations">
+        {citations.map(citation => <button key={citation} type="button" disabled={busy} onClick={() => {
+          if (insert(preview, { citation })) setChoosingCitation(false);
+        }}>{citation.replace(/\[([^\]\n]+)\]\((?:<[^>\n]+>|[^)\n]+)\)/g, '$1').replace(/\s+/g, ' ').trim()}</button>)}
+      </div>}
       <pre>{cardBody(preview.text)}</pre>
     </article>}
   </aside>;

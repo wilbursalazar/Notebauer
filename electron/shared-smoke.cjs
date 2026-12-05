@@ -9,7 +9,7 @@ if (!process.versions.electron) {
   const profile = mkdtempSync(path.join(tmpdir(), 'notebauer-shared-smoke-'));
   try {
     const child = spawnSync(require('electron'), [__filename, '--shared-workspace', `--user-data-dir=${profile}`], {
-      stdio: 'inherit', timeout: 30000,
+      stdio: 'inherit', timeout: 45000,
     });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
@@ -28,7 +28,9 @@ if (!process.versions.electron) {
   const background = '8D135889-24D9-4DAE-B3CF-BC6E07D4137C';
   mkdirSync(exposition, { recursive: true });
   writeFileSync(manuscript, '\uFEFF# Draft\r\n\r\nManuscript content\r\n\r\n## Background\r\n\r\n### Sources\r\n\r\n~~~md\r\n# Sample code\r\n~~~\r\n\r\n## Evidence\r\n');
-  writeFileSync(path.join(vault, 'Reference.md'), '---\nuid: reference\n---\n# Reference\n\nRead alongside the manuscript.\n');
+  const annotation = '[Fieldwork](zotero://select/library/items/BOOK), [41](zotero://open-pdf/library/items/PDF?page=41&annotation=MARK).';
+  const secondSource = '[Second study](zotero://select/library/items/SECOND), 19.';
+  writeFileSync(path.join(vault, 'Reference.md'), `---\nuid: reference\n---\n# Reference\n\nRead alongside the manuscript[^notes].\n\n[^notes]: ${annotation}\n[^other]: ${secondSource}\n`);
   writeFileSync(path.join(vault, 'Field Note.md'), '# Field Note\n\nA card to attach.\n');
   writeFileSync(boardsPath, JSON.stringify([{
     id: '151EC020-8618-423C-BFAA-08CDD1CDCD48', name: 'Exposition · Draft', manuscript: 'Workspaces/Exposition/Draft.md',
@@ -148,7 +150,35 @@ if (!process.versions.electron) {
     }
     assert.equal(readFileSync(manuscript, 'utf8'), original);
     assert.equal(readFileSync(boardsPath, 'utf8'), externalBoard);
-    await run('document.querySelector("[aria-controls=exposition-outline]").click()');
+
+    await run('[...document.querySelectorAll(".outline-heading")].find(button => button.textContent === "Background").click()');
+    await run('document.querySelector("[aria-controls=exposition-research]").click()');
+    await run('[...document.querySelectorAll(".research-card")].find(button => button.textContent === "Reference").click()');
+    await waitFor('document.querySelector(".research-insert-actions")?.textContent.includes("Insert Passage")');
+    await run('[...document.querySelectorAll(".research-insert-actions button")].find(button => button.textContent === "Insert Passage").click()');
+    await waitFor('document.querySelector("[role=status]")?.textContent === "Saved"');
+    const passage = readFileSync(manuscript, 'utf8');
+    assert.match(passage, /## Background\r\n\r\nRead alongside the manuscript\[\^1\]\.\r\n\r\n### Sources/);
+    assert.ok(passage.endsWith(`[^1]: ${annotation}\r\n`));
+    assert.equal(await run('document.activeElement.classList.contains("cm-content")'), true);
+
+    await run('document.querySelector("[aria-controls=exposition-research]").click()');
+    await run('[...document.querySelectorAll(".research-insert-actions button")].find(button => button.textContent === "Cite…").click()');
+    await waitFor('document.querySelectorAll(".research-citations button").length === 2');
+    await run('[...document.querySelectorAll(".research-citations button")].find(button => button.textContent.startsWith("Second study")).click()');
+    await waitFor('document.querySelector("[role=status]")?.textContent === "Saved"');
+    assert.ok(readFileSync(manuscript, 'utf8').endsWith(`[^2]: ${secondSource}\r\n`));
+    const modifiers = [process.platform === 'darwin' ? 'meta' : 'control'];
+    page.sendInputEvent({ type: 'keyDown', keyCode: 'Z', modifiers });
+    page.sendInputEvent({ type: 'keyUp', keyCode: 'Z', modifiers });
+    await waitFor('["Unsaved changes", "Saving…"].includes(document.querySelector("[role=status]")?.textContent)');
+    await waitFor('document.querySelector("[role=status]")?.textContent === "Saved"');
+    assert.equal(readFileSync(manuscript, 'utf8'), passage);
+
+    await run('document.querySelector("[aria-controls=exposition-research]").click()');
+    await run('[...document.querySelectorAll(".research-insert-actions button")].find(button => button.textContent === "Insert Link").click()');
+    await waitFor('document.querySelector("[role=status]")?.textContent === "Saved"');
+    assert.match(readFileSync(manuscript, 'utf8'), /\[\[Reference\]\]/);
     await run('document.querySelector(".cm-content").focus()');
     page.insertText('Saved edit ');
     await waitFor('document.querySelector("[role=status]")?.textContent === "Saved"');
@@ -161,7 +191,7 @@ if (!process.versions.electron) {
     await waitFor('document.querySelector("[role=status]")?.textContent.includes("changed on disk")');
     assert.match(await run('document.querySelector(".cm-content").textContent'), /Conflicting edit /);
     assert.equal(readFileSync(manuscript, 'utf8'), '# Edited outside Notebauer\n');
-    console.log('Shared Electron workspace verified section and research reordering, stack transfers, compact controls, saves, and outside edits');
+    console.log('Shared Electron workspace verified reordering, stack transfers, research insertion and undo, compact controls, saves, and outside edits');
   }
 
   app.whenReady().then(verify).then(() => app.exit(0), error => {

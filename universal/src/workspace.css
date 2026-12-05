@@ -44,6 +44,10 @@
 .exposition-research label { display: grid; gap: 4px; margin-top: 8px; }
 .exposition-research select { width: 100%; min-height: 34px; }
 .exposition-research article { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 9px; }
+.research-insert-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.research-insert-actions button { padding-inline: 8px; }
+.research-citations { display: grid; gap: 4px; margin-top: 8px; }
+.research-citations button { text-align: start; overflow-wrap: anywhere; }
 .exposition-research pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.55; }
 @media (min-width: 801px) {
   .shared-workspace[data-library="hidden"] { grid-template-columns: minmax(0, 1fr); }

@@ -4,12 +4,16 @@ import type { Library, Note, OpenNote, Vault } from './vault';
 import { activeManuscriptSection, attachResearch, manuscriptSections, moveSectionResearch, planSectionMove } from './exposition';
 import type { Board, ResearchCard, Section } from './exposition';
 import { dragResearch, ExpositionOutline, ExpositionResearch } from './exposition-panes';
+import { insertResearch } from './manuscript-insertion';
+import type { ManuscriptEdit, ResearchInsertion } from './manuscript-insertion';
 
 interface Editor {
   load(text: string): void;
   text(): string;
   setDisabled(value: boolean): void;
   changeMetadata(change: { from: number; to: number; insert: string }): void;
+  editAtCursor(edit: (text: string, at: number) => ManuscriptEdit | null): boolean;
+  focus(): void;
   revealLine(line: number): void;
   destroy(): void;
 }
@@ -164,7 +168,14 @@ export default function Workspace({ vault }: { vault: Vault }) {
         setSectionKey(activeManuscriptSection(headings, line)?.key);
       },
       follow(target, wiki) {
-        if (!wiki) return;
+        if (!wiki) {
+          if (!target.startsWith('/') || target.startsWith('//')) return;
+          let id;
+          try { id = decodeURIComponent(target.slice(1).split(/[?#]/, 1)[0]); } catch { return; }
+          const note = notes.current.find(candidate => candidate.id === id);
+          if (note) open(note);
+          return;
+        }
         const path = target.replace(/^\//, '').split(/[|#]/, 1)[0].replace(/\.md$/i, '');
         const matching = notes.current.filter(note => note.id.slice(0, -3) === path);
         const candidates = matching.length ? matching : notes.current.filter(note => note.id.split('/').at(-1)?.slice(0, -3) === path);
@@ -209,6 +220,21 @@ export default function Workspace({ vault }: { vault: Vault }) {
         if (!window.matchMedia(compactWorkspace).matches || pane === 'writing') editor.current?.revealLine(destination.line);
       }
     });
+  }
+
+  function useResearch(card: OpenNote, action: ResearchInsertion) {
+    const view = editor.current;
+    if (!manuscript || !view || changing.current) return false;
+    if (!view.editAtCursor((text, at) => insertResearch(card.text, card.id, text, at, action))) {
+      setStatus('This card has no passage to insert.');
+      return false;
+    }
+    if (window.matchMedia(compactWorkspace).matches) {
+      setPane('writing');
+      requestAnimationFrame(() => { if (editor.current === view) view.focus(); });
+    }
+    setStatus(typeof action === 'object' ? 'Citation inserted' : action === 'link' ? 'Link inserted' : 'Passage inserted');
+    return true;
   }
 
   function moveSection(key: string, before: string | null) {
@@ -328,7 +354,7 @@ export default function Workspace({ vault }: { vault: Vault }) {
       {opened ? <div className="shared-markdown" ref={parent} /> : <p>Select a manuscript or card.</p>}
       {manuscript && library && <div id="exposition-research" className="exposition-panel">
         <ExpositionResearch key={manuscript.id} manuscriptId={manuscript.id} board={board} boardError={boardError} sections={sections} section={section}
-          cards={library.cards} vault={vault} busy={busy || boardLoading} place={placeResearch} />
+          cards={library.cards} vault={vault} busy={busy || boardLoading} place={placeResearch} insert={useResearch} />
       </div>}
     </main>
     <footer role="status">{status}</footer>
