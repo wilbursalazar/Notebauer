@@ -2623,6 +2623,7 @@ function Notebauer() {
     printFolder: printSupported ? path => printBatch(sortCards(printable.filter(entry => inFolder(entry.id, path)), librarySort)) : null,
     countIn: path => printable.filter(entry => inFolder(entry.id, path)).length,
     newCardIn: path => { chooseFolder(path); newCard(false, path); },
+    newManuscriptIn: path => { chooseFolder(path); newCard(true, path); },
     organizeManuscript: (mode, id) => setManuscriptLibrary({ mode, id }),
     reorderManuscripts: shownOrder ? ids => saveExpositionOrder(manuscriptSubfolders, ids) : null,
     moveManuscripts: shownOrder ? ({ folder, moved, order }) => {

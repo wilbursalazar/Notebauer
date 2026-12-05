@@ -372,6 +372,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       const inFolder = parentOf(entry.id);
       items.push('-');
       if (fileActions.newCardIn && !entry.manuscript) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(inFolder) });
+      if (fileActions.newManuscriptIn && entry.manuscript) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => fileActions.newManuscriptIn(inFolder) });
       items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(inFolder) });
     }
     if (printable(entry)) {
@@ -512,6 +513,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     event.preventDefault();
     const items = [];
     if (fileActions.newCardIn && !manuscriptFolder) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(here) });
+    if (fileActions.newManuscriptIn && manuscriptFolder) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => fileActions.newManuscriptIn(manuscriptFolder) });
     items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(here) });
     setMenu({ x: event.clientX, y: event.clientY, items, index: -1 });
   }

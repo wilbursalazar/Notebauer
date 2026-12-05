@@ -21,8 +21,12 @@ static NSString *const quickAddIcon =
 
 - (void)sendToNotebauer:(NSPasteboard *)pasteboard userData:(NSString *)userData error:(NSString **)error {
     NSString *text = [pasteboard stringForType:NSPasteboardTypeString];
-    if (text.length) notebauer_open_capture(text.UTF8String);
-    else if (error) *error = @"Select text to send to Notebauer.";
+    if (!text.length) text = [pasteboard stringForType:NSPasteboardTypeURL];
+    if (!text.length) text = [[NSURL URLFromPasteboard:pasteboard] absoluteString];
+    if (text.length) {
+        [NSApp activateIgnoringOtherApps:YES];
+        notebauer_open_capture(text.UTF8String);
+    } else if (error) *error = @"Select text or a link to send to Notebauer.";
 }
 @end
 
@@ -50,6 +54,9 @@ void notebauer_install_capture(void) {
     button.target = capture;
     button.action = @selector(quickAdd:);
     NSApp.servicesProvider = capture;
+    // The Services entry names its port "Notebauer" whatever this build is called (Notebauer Universal…),
+    // so register under that name too, or the right-click item can't reach a running app.
+    NSRegisterServicesProvider(capture, @"Notebauer");
     NSUpdateDynamicServices();
 
     EventTypeSpec pressed = { kEventClassKeyboard, kEventHotKeyPressed };

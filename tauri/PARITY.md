@@ -287,3 +287,9 @@ Fixed: **1f200b6** — ⌘N / New Card with a Research, Zettel or Quick folder s
 - Icons: one redrawn family (`icons.jsx`): 20-pt grid, 1.5-pt rounded stroke, fewer lines.
 - `polish.css` loads last: lighter hairlines, menus with blur material, 10-pt corners and 22-pt rows, softer dialogs, focus rings, thin scrollbars, antialiased text. Themes already matched Swift's ThemeCatalog values.
 - Needs hands-on: look at menus and card bars in every theme, light and dark.
+
+## Services and Exposition menus (Dec 4)
+
+- **Send to Notebauer** (right-click → Services, in any app): the provider now also registers under the port name "Notebauer", so builds named otherwise (Notebauer Universal) answer; it is on by default (`NSRequiredContext`), takes links as well as text, and brings Notebauer forward with Quick Add filled in. Verified with `NSPerformService` on the installed app. Old test bundles were unregistered from LaunchServices (not deleted) so only one entry shows.
+- **New Manuscript Here** on Exposition's right-click: manuscript rows, the list's empty space, and the sidebar's Exposition row.
+- **Focus writing pin**: pins Research and the Outline beside the writing (remembered).
