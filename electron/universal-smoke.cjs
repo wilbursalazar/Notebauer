@@ -1,8 +1,10 @@
 // Opens the desktop interface on the shared core in a real Electron window with a temporary vault:
-// the library lists the cards, a card opens, an edit saves to disk, and search finds it.
+// an unsaved draft from the last session is recovered, the library lists the cards, a card opens,
+// an edit saves to disk, and the preview typesets it.
 // Run: npm run test:universal  (screenshot written to $NOTEBAUER_SMOKE_SHOT when set)
 const assert = require('node:assert/strict');
-const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { createHash } = require('node:crypto');
+const { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
@@ -30,6 +32,12 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n');
   writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
+  // A draft left unsaved in the Research card by the previous session.
+  const eco = '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n';
+  const key = createHash('sha256').update(realpathSync(vault)).digest('hex');
+  mkdirSync(path.join(profile, 'recovery'));
+  writeFileSync(path.join(profile, 'recovery', `${key}.json`), JSON.stringify({
+    id: 'Research/Eco on reading cards.md', kind: null, baseline: eco, text: eco + '\nRecovered sentence.\n' }));
   require('./main.cjs');
 
   (async () => {
@@ -39,15 +47,21 @@ if (!process.versions.electron) {
     const page = window.webContents;
     page.on('console-message', event => { if (event.level === 'error' || event.level === 'warning') errors.push(event.message); });
         const run = code => page.executeJavaScript(code);
+    const progress = label => process.env.NOTEBAUER_SMOKE_PROGRESS && require('node:fs').appendFileSync(process.env.NOTEBAUER_SMOKE_PROGRESS, `${label}\n`);
     const waitFor = async (code, label) => {
+      progress(label);
       for (let i = 0; i < 100; i++) { if (await run(code).catch(() => false)) return; await wait(100); }
       throw new Error(`Timed out waiting for ${label}`);
     };
     try {
       await waitFor('document.body.innerText.includes("Memory palaces")', 'the library to list cards');
+      await waitFor('document.body.innerText.includes("Recovered unsaved writing")', 'the draft to be recovered');
+      assert.ok(await run('document.querySelector(".cm-content").textContent.includes("Recovered sentence.")'), 'recovered text in the editor');
       const text = await run('document.body.innerText');
       assert.ok(text.includes('Eco on reading cards'), 'Research card listed');
       assert.ok(text.includes('Smoke Vault'), 'vault name shown');
+      // Leaving the recovered draft asks before discarding it; answer yes so the test can go on.
+      await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.includes('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
       await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
@@ -56,9 +70,15 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !readFileSync(file, 'utf8').includes('Added in the smoke test.'); i++) await wait(100);
       const saved = readFileSync(file, 'utf8');
       const savedOK = saved.includes('Added in the smoke test.');
+      const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
+      // Recovered writing waits for the user to save it; the original stays untouched until then.
+      const recovered = readFileSync(ecoFile, 'utf8') === eco && /unsaved/.test(await run('window.smokeAsked ?? ""'));
+      await waitFor('[...document.querySelectorAll("canvas")].some(c => c.width > 100 && c.closest(".preview, [class*=preview]"))', 'the preview to render');
+      const previewProblem = await run('/isn.t available|error/i.test(document.querySelector("[class*=preview]")?.innerText ?? "")');
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
-      console.log(JSON.stringify({ listed: true, opened: true, saved: savedOK, errors }, null, 1));
-      app.exit(savedOK ? 0 : 1);
+      const ok = savedOK && recovered && !previewProblem;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, errors }, null, 1));
+      app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
       console.error(error.message, JSON.stringify({ errors, body: (await run('document.body.innerText').catch(() => '')).slice(0, 600) }));

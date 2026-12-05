@@ -6,7 +6,8 @@ const shared = (name: string) => fileURLToPath(new URL(`../electron/node_modules
 
 export default defineConfig(({ mode }) => ({
   base: './',
-  publicDir: mode === 'mobile' ? '.mobile-assets' : false,
+  // Fonts and Typst packages for the shared typesetter (scripts/stage-mobile-typst.mjs).
+  publicDir: '.mobile-assets',
   worker: { format: 'es' },
   resolve: {
     alias: [

@@ -2,7 +2,11 @@
 // methods), answered by the shared core and the platform layer. Commands not ported yet reject
 // with a clear message instead of failing silently.
 import { Session } from '../core/session.ts';
-import { electronFileSystem } from '../platform/electron-fs.ts';
+import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
+import { buildJob, DEFAULT_LAYOUT } from '../core/typeset.ts';
+import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
+import typstLayout from '../../../electron/typst-layout.typ?raw';
+import darkPlot from '../core/dark-plot.typ?raw';
 
 const bridge = () => {
   const universal = window.notebauer?.universal;
@@ -20,7 +24,7 @@ function active(vaultKey) {
 
 async function openVault(opened) {
   if (!opened) return null;
-  session = new Session(electronFileSystem(bridge(), opened));
+  session = new Session(electronFileSystem(bridge(), opened), electronRecovery(bridge()));
   return session.library();
 }
 
@@ -34,6 +38,13 @@ const commands = {
     current.remember(id, written);
     return { card: await current.vault.describeFile(id, written), text: written };
   },
+  preview_pdf({ id, text, portrait, fontSize, color, layout, document, interactive }) {
+    const page = document ? { kind: 'document' } : { kind: 'card', portrait: Boolean(portrait), fontSize };
+    // Interim: subject link numbers and images join when the link index is ported.
+    const job = buildJob([{ id, text }], page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive) });
+    return wasmTypesetter.compile(job);
+  },
+  checkpoint_draft: ({ key, draft }) => electronRecovery(bridge()).write(key, draft ?? null),
   search_cards: ({ query, manuscripts }) => active().search(query, Boolean(manuscripts)),
   card_links: ({ vaultKey }) => { active(vaultKey); return { incoming: [], outgoing: [] }; },
   async card_created_at({ vaultKey, id }) {

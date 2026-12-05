@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('notebauer', {
     quit: () => request('universal:quit'),
     fullscreen: value => request('universal:fullscreen', value),
     reveal: (token, relative) => request('universal:reveal', token, relative),
+    readRecovery: key => request('universal:recovery-read', key),
+    writeRecovery: (key, text) => request('universal:recovery-write', key, text),
   },
   restoreVault: () => request('vault:restore'),
   openVault: () => request('vault:open'),

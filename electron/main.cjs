@@ -28,7 +28,7 @@ async function serveApp(request) {
   const url = new URL(request.url);
   const resource = url.pathname.slice(1);
   if (url.hostname !== 'app') return new Response('Not found', { status: 404 });
-  if (useSharedWorkspace && /^workspace\/(?:index\.html|assets\/[\w.-]+\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|wasm))$/.test(resource)) {
+  if (useSharedWorkspace && /^workspace\/(?:index\.html|assets\/[\w.-]+\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|wasm)|typst-mobile\/(?:manifest\.json|fonts\/[\w.-]+\.(?:otf|ttf)|packages\/[\w.-]+\.tar\.gz))$/.test(resource)) {
     return net.fetch(pathToFileURL(path.join(__dirname, '..', 'universal', 'dist', resource.slice('workspace/'.length))).href);
   }
   const pdfAsset = /^node_modules\/pdfjs-dist\/(?:cmaps|standard_fonts|wasm)\/[\w.-]+\.(?:bcmap|pfb|ttf|wasm|js)$/.test(resource);

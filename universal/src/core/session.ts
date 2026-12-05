@@ -1,5 +1,6 @@
 // The open vault and the library the desktop and mobile interfaces receive when it opens.
 import type { FileSystem } from './fs.ts';
+import { vaultKey, type Draft, type RecoveryStore } from './recovery.ts';
 import { folded } from './text.ts';
 import { describe, Vault, type Card } from './vault.ts';
 
@@ -10,7 +11,7 @@ export interface Library {
   folders: string[];
   session: number;
   recovery_key: string;
-  recovery: null;
+  recovery: Draft | null;
   recovery_error: string | null;
 }
 
@@ -23,20 +24,31 @@ export class Session {
   private texts = new Map<string, string>();
   private cards = new Map<string, Card>();
 
-  constructor(fs: FileSystem) {
+  readonly recovery: RecoveryStore | null;
+  /** Hash of the vault location; set by library(). Tags recovery data and events. */
+  key = '';
+
+  constructor(fs: FileSystem, recovery: RecoveryStore | null = null) {
     this.vault = new Vault(fs);
     this.id = nextSession++;
+    this.recovery = recovery;
   }
-
-  get key() { return this.vault.fs.location; }
 
   async library(): Promise<Library> {
     const { cards, folders, texts } = await this.vault.listWithFolders();
     this.texts = new Map([...texts].map(([id, text]) => [id, folded(text)]));
     this.cards = new Map(cards.map(card => [card.id, card]));
+    this.key = await vaultKey(this.vault.fs.location);
+    let recovery: Draft | null = null;
+    let recoveryError: string | null = this.recovery ? null : 'Vault recovery data is unavailable.';
+    try {
+      recovery = await this.recovery?.read(this.key) ?? null;
+    } catch (error) {
+      recoveryError = `Could not read the recovered draft: ${error instanceof Error ? error.message : error}`;
+    }
     return {
       name: this.vault.name, path: this.vault.fs.location, cards, folders, session: this.id,
-      recovery_key: this.key, recovery: null, recovery_error: null,
+      recovery_key: this.key, recovery, recovery_error: recoveryError,
     };
   }
 

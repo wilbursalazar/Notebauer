@@ -28,7 +28,9 @@ self.onmessage = ({ data }: MessageEvent<{ id: number; files: Record<string, str
     try {
       compiler ??= startCompiler().catch(error => { compiler = undefined; throw error; });
       const render = await compiler;
-      const pdf = await render(layout, files);
+      // A job from the shared core carries its own layout as main.typ.
+      const { ['main.typ']: main, ...sources } = files;
+      const pdf = await render(main ?? layout, sources);
       self.postMessage({ id, pdf }, { transfer: [pdf.buffer] });
     } catch (error) {
       self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });

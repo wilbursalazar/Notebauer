@@ -1,6 +1,7 @@
 // FileSystem for the renderer in Electron: every call goes to the main process, which confines it
 // to the vault folder the user chose (electron/universal-bridge.cjs).
 import { ConflictError, type FileSystem } from '../core/fs.ts';
+import { checkKey, parseDraft, type RecoveryStore } from '../core/recovery.ts';
 
 export interface UniversalBridge {
   choose(): Promise<OpenedVault | null>;
@@ -10,6 +11,19 @@ export interface UniversalBridge {
   quit(): Promise<void>;
   fullscreen(value?: boolean): Promise<boolean>;
   reveal(token: number, relative?: string): Promise<void>;
+  readRecovery(key: string): Promise<string | null>;
+  writeRecovery(key: string, text: string | null): Promise<void>;
+}
+
+/** Drafts kept in the app's profile folder by the main process. */
+export function electronRecovery(bridge: UniversalBridge): RecoveryStore {
+  return {
+    async read(key) {
+      const text = await bridge.readRecovery(checkKey(key));
+      return text == null ? null : parseDraft(JSON.parse(text));
+    },
+    write: (key, draft) => bridge.writeRecovery(checkKey(key), draft ? JSON.stringify(draft) : null),
+  };
 }
 
 export interface OpenedVault {

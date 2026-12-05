@@ -1,0 +1,66 @@
+// Ported from the Rust typesetter tests (tauri/src-tauri/src/typeset.rs).
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildJob, DEFAULT_LAYOUT, drawings, portraitFrom, prepare, previewUrl, takeTheme } from './typeset.ts';
+
+test('converts only complete typst drawing fences', () => {
+  const [prepared, graphics] = drawings('# Card\n\n```typst\n#rect(fill: red)\n```\n\n~~~typst\n#circle(fill: blue)\n~~~');
+  assert.ok(graphics);
+  assert.ok(prepared.includes('<!--raw-typst\n#rect(fill: red)\n-->'));
+  assert.ok(prepared.includes('<!--raw-typst\n#circle(fill: blue)\n-->'));
+  const literal = '````md\n```typst\nsample\n```\n````\n\n```typst\nunclosed';
+  assert.deepEqual(drawings(literal), [literal, false]);
+});
+
+test('orientation uses the card override before the preference', () => {
+  assert.ok(portraitFrom("---\norientation: 'Portrait'\n---\n# Card", false));
+  assert.ok(!portraitFrom('---\norientation: landscape\n---\n# Card', true));
+  assert.ok(portraitFrom('# Card\nOrientation is not set.', true));
+  assert.ok(!portraitFrom('# Card\norientation: portrait', false));
+});
+
+test('prepares note ids and leaves literal wiki links in code', () => {
+  const [source, id] = prepare("---\ncard_id: '2/4'\n...\n# Heading\n[[Zettel/Note|Label]] and ==ink==\n`[[literal]]`", 'Research/Note.md', false);
+  assert.equal(source, '# Heading\nLabel and <mark>ink</mark>\n`[[literal]]`');
+  assert.equal(id, '2/4');
+});
+
+test('numbered links keep the heading and render the number outside the link', () => {
+  const destination = 'Zettel/02-12-26-0935-Source#Evidence';
+  const [source, id] = prepare(`[[${destination}|Evidence]]`, 'Zettel/02-12-26-0945-Notebook.md', true,
+    [{ destination, label: 'Evidence', title: 'Source', number: '02-12-26-0935' }]);
+  assert.equal(id, '02-12-26-0945');
+  assert.equal(source, `[Evidence](${previewUrl('wiki', destination)}) <kn>(02-12-26-0935)</kn>`);
+});
+
+test('stages images and preserves literal examples', () => {
+  const [source] = prepare('![Local](<path space.png>) ![Missing](bad.png) `![Literal](code.png)`', 'Card.md', false, [],
+    location => (location === '<path space.png>' ? 'image-0-0.png' : null));
+  assert.equal(source, '![Local](image-0-0.png) *[Missing]* `![Literal](code.png)`');
+});
+
+test('encodes preview actions without adding them to printed cards', () => {
+  const text = '[[Quick/Café#Heading|Open card]] [PDF](<../Book Notes.pdf#page=2>) `[[example]]`';
+  const [preview] = prepare(text, 'Quick/Index.md', true);
+  assert.equal(preview, `[Open card](${previewUrl('wiki', 'Quick/Café#Heading')}) [PDF](${previewUrl('url', '../Book Notes.pdf#page=2')}) \`[[example]]\``);
+  assert.equal(previewUrl('wiki', 'Quick/Café#Heading'), `cardify-preview://wiki/${Buffer.from('Quick/Café#Heading').toString('base64url')}`);
+  const [paper] = prepare(text, 'Quick/Index.md', false);
+  assert.equal(paper, 'Open card [PDF](<../Book Notes.pdf#page=2>) `[[example]]`');
+});
+
+test('typeset theme only removes the first body tag', () => {
+  assert.deepEqual(takeTheme('# Title\n\n`#code`\n\n#memory\n\nEvidence #memory #study'), ['memory', '# Title\n\n`#code`\n\nEvidence #memory #study']);
+  assert.deepEqual(takeTheme('Memory #study works'), ['study', 'Memory works']);
+  assert.equal(takeTheme('[[Paper#link]]\n`#code`'), null);
+});
+
+test('builds a card job with options, ids and the theme header', () => {
+  const job = buildJob([{ id: 'Zettel/21 Memory.md', text: "---\ncard_id: '21'\n---\n# Memory\n\n#memory Loci." }],
+    { kind: 'card', portrait: false, fontSize: 12 }, true, DEFAULT_LAYOUT, 'LAYOUT', 'PLOT');
+  assert.equal(job.files['main.typ'], 'LAYOUT');
+  assert.deepEqual(JSON.parse(job.files['ids.json']), [{ id: '21', theme: 'memory', themeRight: false }]);
+  assert.match(job.files['layout-options.typ'], /width: 5in, height: 3in, margin: 27pt/);
+  assert.match(job.files['layout-options.typ'], /#let graphics = \(:\)/);
+  assert.equal(job.files['card-0.md'], '# Memory\n\n Loci.');
+  assert.equal(job.gray, false);
+});
