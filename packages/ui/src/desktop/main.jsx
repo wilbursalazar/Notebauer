@@ -3,6 +3,7 @@ import DiagramEditor from './diagram-editor.jsx';
 import { diagramAt, diagramInsertion, newDiagram } from '@notebauer/core/diagram.ts';
 import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
 import { savedHeaderEdit } from './saved-header.js';
+import { applySnippets } from './snippet-styles.js';
 import { createRoot } from 'react-dom/client';
 import { invoke } from './backend.js';
 import { listen } from './backend.js';
@@ -934,6 +935,7 @@ function Notebauer() {
     watch.session = next.session;
     watch.reload = null;
     setVault({ name: next.name, path: next.path, cards: next.cards, folders: next.folders, session: next.session });
+    void invoke('snippet_styles').then(applySnippets, () => applySnippets([]));
     setVisited({ ids: [], index: -1 });
     setOpenTabs([]);
     for (const document of sideEditors.current.values()) document.dispose();

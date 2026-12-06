@@ -3,6 +3,7 @@
 // with a clear message instead of failing silently.
 import { checkedLibraryTheme, decodeCatalog, encodeThemeFile, installTheme, themeFileFor, themeFilename } from '@notebauer/core/themes.ts';
 import { localThemeStore, readInstalledThemes } from './theme-store.js';
+import { ensureSnippetsFolder, listSnippets, setSnippetEnabled, snippetStyles } from '@notebauer/core/snippets.ts';
 import { Session } from '@notebauer/core/session.ts';
 import { Boards } from '@notebauer/core/boards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
@@ -369,6 +370,14 @@ const commands = {
     const file = checkedLibraryTheme(entry, await bridge().library(entry.file));
     await installTheme(localThemeStore(localStorage), encodeThemeFile(file));
     return file;
+  },
+  // CSS snippets (Obsidian's): .notebauer/snippets/*.css in the vault, switched on in appearance.json.
+  snippets_list: () => listSnippets(active().vault.fs),
+  snippet_styles: async () => snippetStyles(await listSnippets(active().vault.fs)),
+  snippet_enable: ({ name, on }) => setSnippetEnabled(active().vault.fs, name, Boolean(on)),
+  async snippets_open_folder() {
+    const { fs } = active().vault;
+    await bridge().reveal(fs.token, await ensureSnippetsFolder(fs));
   },
   install_theme_file: ({ text }) => installTheme(localThemeStore(localStorage), text),
   remove_theme: ({ id }) => localThemeStore(localStorage).remove(id),

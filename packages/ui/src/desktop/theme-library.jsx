@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { readInstalledThemes } from './theme-store.js';
 import { resolveAppearance } from './appearance.js';
+import { applySnippets } from './snippet-styles.js';
 
 let cached = null; // the catalog, loaded once per session (Swift's LibraryModel.shared)
 
@@ -108,4 +109,33 @@ export function LibraryAddons() {
       : <p className="chrome-setting-note">Shared study decks arrive with the Study add-on.</p>}
     {library.problem && <p className="chrome-setting-note" role="status">⚠︎ {library.problem}</p>}
   </>;
+}
+
+/** Settings ▸ Themes ▸ CSS snippets: the vault's .notebauer/snippets, each switched on or off. */
+export function SnippetsSection() {
+  const [snippets, setSnippets] = useState(null);
+  const [message, setMessage] = useState('');
+  const load = async () => {
+    try { setSnippets(await invoke('snippets_list')); }
+    catch (error) { setMessage(String(error.message ?? error).replace(/^Error: /, '')); setSnippets([]); }
+  };
+  useEffect(() => { void load(); }, []);
+  const toggle = async (snippet, on) => {
+    try {
+      await invoke('snippet_enable', { name: snippet.name, on });
+      applySnippets(await invoke('snippet_styles'));
+      await load();
+    } catch (error) { setMessage(String(error.message ?? error).replace(/^Error: /, '')); }
+  };
+  return <section>
+    <h3 className="theme-library-heading">CSS snippets
+      <button type="button" className="link-button" onClick={async () => { await load(); applySnippets(await invoke('snippet_styles')); setMessage('Reloaded the snippets.'); }}>Reload</button>
+      <button type="button" className="link-button" onClick={() => invoke('snippets_open_folder').then(load, error => setMessage(String(error.message ?? error)))}>Open Snippets Folder</button></h3>
+    {snippets && !snippets.length && <p className="chrome-setting-note">Put .css files in your vault's .notebauer/snippets folder to restyle notebauer; switch each on here.</p>}
+    {snippets?.map(snippet => <label className="chrome-setting" key={snippet.name}>
+      <span className="theme-row-text"><strong>{snippet.name}</strong>{snippet.problem && <small>{snippet.problem}</small>}</span>
+      <input type="checkbox" role="switch" aria-label={`Use ${snippet.name}`} checked={snippet.enabled} disabled={Boolean(snippet.problem)} onChange={event => toggle(snippet, event.target.checked)} />
+    </label>)}
+    {message && <p className="chrome-setting-note" role="status">{message}</p>}
+  </section>;
 }

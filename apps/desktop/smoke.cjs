@@ -936,6 +936,18 @@ if (!process.versions.electron) {
           libraryTheme = install[0];
         } else console.log('library rows:', listed, await run('document.querySelector(".chrome-settings-panel [role=status]")?.textContent'));
       } catch (error) { console.log('library:', error.message); }
+      // CSS snippets (Obsidian's): a .css file in .notebauer/snippets is listed; switched on, it styles
+      // the window at once and is recorded in .notebauer/appearance.json.
+      require('node:fs').mkdirSync(path.join(vault, '.notebauer', 'snippets'), { recursive: true });
+      writeFileSync(path.join(vault, '.notebauer', 'snippets', 'Smoke snippet.css'), ':root { --smoke-snippet: 7px; }');
+      await run('[...document.querySelectorAll(".theme-library-heading button")].find(b => b.textContent === "Reload").click(); 0');
+      await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke snippet\']"))', 'the snippet in Settings');
+      await run('document.querySelector("input[aria-label=\'Use Smoke snippet\']").click(); 0');
+      await waitFor('getComputedStyle(document.documentElement).getPropertyValue("--smoke-snippet").trim() === "7px"', 'the snippet to apply');
+      const appearanceFile = path.join(vault, '.notebauer', 'appearance.json');
+      const snippets = require('node:fs').existsSync(appearanceFile) && JSON.parse(readFileSync(appearanceFile, 'utf8')).enabledCssSnippets?.join() === 'Smoke snippet'
+        && !(await run('document.body.innerText.includes(".notebauer")'));
+      if (!snippets) console.log('snippets:', require('node:fs').existsSync(appearanceFile) && readFileSync(appearanceFile, 'utf8'));
       if (process.env.NOTEBAUER_SMOKE_THEME_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_THEME_SHOT, (await page.capturePage()).toPNG());
       await run('document.querySelector("#settings-tab-0").click(); 0');
       await run(`(() => { const select = [...document.querySelectorAll('.chrome-settings-panel select')].find(e => [...e.options].some(o => o.value === 'olive-paper'));
@@ -1030,8 +1042,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && titleFollows && themes && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, titleFollows, themes, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      const ok = savedOK && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, titleFollows, themes, snippets, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
       console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {

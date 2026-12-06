@@ -47,9 +47,16 @@ export function visible(name: string): boolean {
 /** Notebauer's own metadata files, the only hidden names a path may end in. */
 export const METADATA_FILES = new Set(['.kaster-order', '.kaster-boards.json', '.kaster-reader.json']);
 
-/** Validates a vault-relative path: visible parts only (or a final metadata file), no traversal. */
+/** The vault's settings folder (Obsidian's .obsidian): CSS snippets, add-ons and their settings. */
+export const CONFIG_FOLDER = '.notebauer';
+
+/**
+ * Validates a vault-relative path: visible parts only (or a final metadata file, or the settings
+ * folder as the first part), no traversal.
+ */
 export function checkPath(id: string, message: string): string {
   const parts = id.split('/');
-  if (!id || parts.some((part, index) => !visible(part) && !(index === parts.length - 1 && METADATA_FILES.has(part)))) throw new Error(message);
+  if (!id || parts.some((part, index) => !visible(part) && !(index === parts.length - 1 && METADATA_FILES.has(part))
+    && !(index === 0 && part === CONFIG_FOLDER))) throw new Error(message);
   return id;
 }
