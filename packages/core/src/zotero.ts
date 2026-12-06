@@ -1,5 +1,6 @@
 // Zotero through its local API (Zotero 7+ desktop, http://127.0.0.1:23119/api/), ported from
 // Tauri's zotero.rs. The platform only makes the GET request; everything else is here.
+import { sortKey } from './bibliography.ts';
 
 /** A GET to the local API: `path` after /api/, query pairs in order. */
 export type ZoteroTransport = (path: string, params: [string, string][]) => Promise<{ status: number; text: string }>;
@@ -148,7 +149,7 @@ export async function zoteroBibliography(transport: ZoteroTransport, sources: { 
 
 /** The bibliography as cards of five entries, titled by their first letters (print_bibliography). */
 export function bibliographyCards(entries: string[]): string[] {
-  const firstLetter = (citation: string) => [...citation].find(char => /\p{L}/u.test(char))?.toUpperCase() ?? '';
+  const firstLetter = (citation: string) => ([...sortKey(citation)][0] ?? '').toUpperCase();
   const cards = [];
   for (let index = 0; index < entries.length; index += 5) {
     const chunk = entries.slice(index, index + 5);

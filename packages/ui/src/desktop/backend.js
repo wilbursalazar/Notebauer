@@ -3,6 +3,7 @@
 // with a clear message instead of failing silently.
 import { Session } from '@notebauer/core/session.ts';
 import { Boards } from '@notebauer/core/boards.ts';
+import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
 import { saveIndexSubject } from '@notebauer/core/subjects.ts';
 import { repairDuplicateUids } from '@notebauer/core/uid-repair.ts';
@@ -165,6 +166,12 @@ const commands = {
     }
     return { printed, skipped, cancelled: false };
   },
+  async export_pdf({ id, text, portrait, fontSize, color, layout, document }) {
+    const card = outside(id);
+    const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });
+    const leaf = (card ? card.name : id ?? 'Card.md').split('/').pop();
+    return bridge().exportPdf(new Uint8Array(pdf), leaf.replace(/\.md$/i, ''));
+  },
   async save_pdf_beside({ id, text, portrait, fontSize, color, layout, document }) {
     const card = outside(id);
     const vault = card ? card.vault : active().vault;
@@ -249,6 +256,8 @@ const commands = {
     return { ...links, titles };
   },
   find_index_subject: ({ vaultKey, title }) => active(vaultKey).index.findIndexSubject(title),
+  index_subjects: ({ vaultKey, query }) => active(vaultKey).index.indexSubjects(query ?? ''),
+  read_bibliography: ({ vaultKey }) => readBibliography(active(vaultKey).vault),
   async card_created_at({ vaultKey, id }) {
     return (await active(vaultKey).vault.fs.stat(id))?.createdAt ?? null;
   },

@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     reveal: (token, relative) => request('universal:reveal', token, relative),
     print: job => request('universal:print', job),
     defaultPaper: () => request('universal:default-paper'),
+    exportPdf: (pdf, name) => request('universal:export-pdf', pdf, name),
     openExternal: url => request('universal:open-external', url),
     saveAs: (token, folder, suggestion, from) => request('universal:save-as', token, folder, suggestion, from),
     openMarkdown: token => request('universal:open-markdown', token),

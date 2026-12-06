@@ -321,6 +321,21 @@ function register(isTrusted) {
     }
   });
   handle('universal:default-paper', async () => defaultPaper());
+  // Export PDF: the typeset card saved wherever the person chooses (Tauri's export_pdf).
+  handle('universal:export-pdf', async (event, pdf, name) => {
+    if (!(pdf instanceof Uint8Array) || Buffer.from(pdf.subarray(0, 5)).toString('latin1') !== '%PDF-') throw new Error('There is nothing to export.');
+    const suggestion = `${path.basename(String(name || 'Card')).replace(/\.pdf$/i, '') || 'Card'}.pdf`;
+    const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Export PDF', defaultPath: suggestion, filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    });
+    if (result.canceled || !result.filePath) return false;
+    const chosen = path.extname(result.filePath) ? result.filePath : `${result.filePath}.pdf`;
+    const staging = `${chosen}.${process.pid}.tmp`;
+    await writeFile(staging, pdf, { flag: 'wx' });
+    try { await rename(staging, chosen); } catch (error) { await rm(staging, { force: true }); throw error; }
+    return true;
+  });
   handle('universal:open-external', async (_event, value) => {
     const url = new URL(String(value).trim());
     const web = ['http:', 'https:'].includes(url.protocol) && url.hostname;

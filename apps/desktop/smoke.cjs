@@ -35,6 +35,9 @@ if (!process.versions.electron) {
   // A card copied in Finder carries its original's uid; the copy gets its own when the library loads.
   writeFileSync(path.join(vault, 'Quick', 'Canon.md'), '---\nuid: abc123\n---\n# Canon\n');
   writeFileSync(path.join(vault, 'Quick', 'Canon copy.md'), '---\nuid: abc123\n---\n# Canon\n');
+  // An Index subject (cardify_index), listed in the Index sheet with the card it points to.
+  mkdirSync(path.join(vault, 'Index'));
+  writeFileSync(path.join(vault, 'Index', 'Memory.md'), '---\ncardify_index: true\n---\n# Memory\n\n[[21 Memory palaces]]\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n');
   writeFileSync(path.join(vault, '.kaster-boards.json'), JSON.stringify([{ id: '980E3071-AF1F-43B4-80F9-4CB063FD2DB6', name: 'Smoke board',
     pins: [{ path: 'Zettel/21 Memory palaces', position: [40, 40] }], freeform: true, snap: false, sourceFolder: 'Zettel', groups: [], piles: [] }]));
@@ -80,7 +83,7 @@ if (!process.versions.electron) {
       await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
-      await waitFor('document.body.innerText.includes("Backlinks (1)")', 'the backlink from Places');
+      await waitFor('document.body.innerText.includes("Backlinks (2)")', 'the backlinks from Places and the Index subject');
       await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
       await page.insertText(' Added in the smoke test.');
       const file = path.join(vault, 'Zettel', '21 Memory palaces.md');
@@ -256,10 +259,19 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !readFileSync(mindFile, 'utf8').includes('Written in its own window.'); i++) await wait(100);
       const childTitle = detached.getTitle();
       const childClosed = new Promise(resolve => detached.once('closed', () => resolve(true)));
-      detached.close();
+      // Move to Main Window: the card window closes and the card is back in the main editor.
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Places')).click(); 0`);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("for the method")', 'Places in the main window');
+      await childRun('document.querySelector("button.detached-return").click(); 0');
+      const returned = await Promise.race([childClosed, wait(5000).then(() => false)]);
+      let backInMain = false;
+      for (let i = 0; returned && i < 60 && !backInMain; i++) {
+        backInMain = await run('document.querySelector(".cm-content")?.textContent.includes("Written in its own window.")');
+        if (!backInMain) await wait(100);
+      }
       const cardWindow = readFileSync(mindFile, 'utf8').includes('Written in its own window.') && childTitle === 'Mind palaces'
-        && await Promise.race([childClosed, wait(5000).then(() => false)]);
-      if (!cardWindow) console.log('card window:', { file: readFileSync(mindFile, 'utf8'), childTitle });
+        && returned && backInMain;
+      if (!cardWindow) console.log('card window:', { file: readFileSync(mindFile, 'utf8'), childTitle, returned, backInMain });
       // Zotero: a stand-in for Zotero's local API answers the citation picker on a Research card; the
       // chosen source is inserted as a footnote citation and saved.
       const zoteroServer = require('node:http').createServer((request, response) => {
@@ -350,6 +362,39 @@ if (!process.versions.electron) {
         && clipCard.includes('[Read web snapshot](/Attachments/Web%20Clips/Smoke%20article%2Epdf)')
         && readFileSync(path.join(vault, '.kaster-reader.json'), 'utf8').includes('"url" : "https:\\/\\/example.com\\/smoke"');
       if (!capture) console.log('capture:', { clipStatus, snapshots, clipCards, clipCard });
+      // Print Bibliography Cards: the Bibliography sheet lists the sources cited on cards (the Zotero
+      // and Reader citations above) and prints them as cards, vector, at card size.
+      require('node:fs').rmSync(printFile, { force: true });
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="Bibliography"]').click(); 0`);
+      await waitFor('[...document.querySelectorAll("dialog.reference-sheet[open] button")].some(b => b.textContent === "Print Bibliography Cards" && !b.disabled)', 'the Bibliography sheet');
+      const bibliographyRows = await run('document.querySelector("dialog.reference-sheet[open] .reference-rows").innerText');
+      await run(`[...document.querySelectorAll('dialog.reference-sheet[open] button')].find(b => b.textContent === 'Print Bibliography Cards').click(); 0`);
+      await waitFor('document.body.innerText.includes("Bibliography print job completed")', 'the bibliography print job');
+      const bibliographyPDF = require('node:fs').existsSync(printFile) ? readFileSync(printFile) : Buffer.alloc(0);
+      const bibliographyBox = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/.exec(bibliographyPDF.toString('latin1'));
+      const bibliography = /Eco/.test(bibliographyRows) && /Smoke Author/.test(bibliographyRows) && Boolean(bibliographyBox)
+        && Math.abs(Math.min(+bibliographyBox[1], +bibliographyBox[2]) - 216) < 2 && /\/FontFile[23]?\b/.test(bibliographyPDF.toString('latin1'));
+      if (!bibliography) console.log('bibliography:', { bibliographyRows, box: bibliographyBox?.slice(1) });
+      // The Index sheet lists the subject with the card it points to (followed through the rename).
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="Index"]').click(); 0`);
+      await waitFor('/Memory/.test(document.querySelector("dialog.reference-sheet[open] .reference-rows")?.innerText ?? "")', 'the Index sheet');
+      const indexRows = await run('document.querySelector("dialog.reference-sheet[open] .reference-rows").innerText');
+      const indexSheet = /Mind palaces \(21\)/.test(indexRows);
+      if (!indexSheet) console.log('index sheet:', indexRows);
+      await run(`document.querySelector('dialog.reference-sheet[open]').dispatchEvent(new Event('cancel')); document.querySelector('dialog.reference-sheet[open]')?.close(); 0`);
+      await wait(200);
+      // Export PDF… from the card actions menu: the card typeset at card size, saved where chosen.
+      const exported = path.join(profile, 'Exported card.pdf');
+      require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: exported });
+      await run(`document.querySelector('button[aria-label="Card actions"]').click(); 0`);
+      await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Export PDF…")', 'the card actions menu');
+      await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Export PDF…").click(); 0');
+      for (let i = 0; i < 80 && !require('node:fs').existsSync(exported); i++) await wait(100);
+      const exportedPDF = require('node:fs').existsSync(exported) ? readFileSync(exported) : Buffer.alloc(0);
+      const exportedBox = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/.exec(exportedPDF.toString('latin1'));
+      const exportPdf = exportedPDF.subarray(0, 5).toString() === '%PDF-' && Boolean(exportedBox)
+        && Math.abs(Math.min(+exportedBox[1], +exportedBox[2]) - 216) < 2;
+      if (!exportPdf) console.log('export pdf:', { size: exportedPDF.length, box: exportedBox?.slice(1) });
       // Boards open in their own window (Option-B) and show the board from the vault.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
       let boardsWindow = null;
@@ -359,12 +404,45 @@ if (!process.versions.electron) {
         boardsShown = await boardsWindow.webContents.executeJavaScript('document.body.innerText.includes("Smoke board")').catch(() => false);
         if (!boardsShown) await wait(100);
       }
+      // Open Card from the Boards window: the card opens in the main editor; the Boards window stays.
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Places')).click(); 0`);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("for the method")', 'Places before opening from Boards');
+      await boardsWindow?.webContents.executeJavaScript(`[...document.querySelectorAll('.board-card > button')].find(b => b.textContent.trim() === 'Mind palaces').click(); 0`).catch(() => {});
+      let boardOpened = false;
+      for (let i = 0; i < 60 && !boardOpened; i++) {
+        boardOpened = await run('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")');
+        if (!boardOpened) await wait(100);
+      }
+      boardOpened = boardOpened && Boolean(boardsWindow) && !boardsWindow.isDestroyed();
+      if (!boardOpened) console.log('board open:', await boardsWindow?.webContents.executeJavaScript('document.body.innerText.slice(0, 400)').catch(() => null));
       boardsWindow?.destroy();
       // A card written by another app appears in the library without a refresh.
       writeFileSync(path.join(vault, 'Quick', 'Outside.md'), '# Written outside\n\nFrom another app.\n');
       await waitFor('document.body.innerText.includes("Written outside")', 'the outside card to appear');
       await wait(300);
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
+      // Unsaved writing keeps the window open: a new card that can't be saved (its folders are
+      // read-only) asks before closing, and declining keeps the window and the text.
+      const cardFolders = ['Quick', 'Zettel', 'Research'].map(name => path.join(vault, name));
+      cardFolders.forEach(folder => require('node:fs').chmodSync(folder, 0o555));
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("dialog[open] #card-type")) || document.body.innerText.includes("Unsaved draft")', 'another draft');
+      if (await run('Boolean(document.querySelector("dialog[open] #card-type"))')) {
+        await run(`(() => { const form = document.querySelector('dialog[open] form'); form.requestSubmit([...form.querySelectorAll('button')].find(b => b.value !== 'cancel')); })(); 0`);
+      }
+      await waitFor('document.activeElement?.classList.contains("cm-content")', 'the draft to take the cursor');
+      await page.insertText('Cannot be saved');
+      await wait(2500);
+      await run('window.smokeAsked = ""; window.confirm = message => { window.smokeAsked = message; return false; }; 0');
+      window.close();
+      await wait(2000);
+      const keptOpen = !window.isDestroyed() && /unsaved/i.test(await run('window.smokeAsked'))
+        && await run('document.querySelector(".cm-content").textContent.includes("Cannot be saved")');
+      cardFolders.forEach(folder => require('node:fs').chmodSync(folder, 0o755));
+      await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
+      const unsavedLeft = cardFolders.some(folder => require('node:fs').readdirSync(folder).some(name => name.includes('Cannot be saved')));
+      const closePrompt = keptOpen && !unsavedLeft;
+      if (!closePrompt) console.log('close prompt:', { keptOpen, unsavedLeft, asked: await run('window.smokeAsked') });
       // Closing asks the page first; with nothing unsaved it confirms and the window closes.
       let closeAttempts = 0;
       window.on('close', () => { closeAttempts++; });
@@ -374,8 +452,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && capture && uidRepaired && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, capture, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && closePrompt && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, closePrompt, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
