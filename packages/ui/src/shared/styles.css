@@ -337,3 +337,10 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .nb-image-block { padding: 6px 0; cursor: text; }
 .nb-image-block img { display: block; max-width: 100%; max-height: 480px; border-radius: 4px; }
 .nb-image-missing { color: color-mix(in srgb, var(--ink) 55%, transparent); font-size: .9em; font-style: italic; }
+/* Toggles: a triangle folds a callout ("> [!type]-" in the file); a toggle itself has no tint or label. */
+.nb-fold { display: inline-block; width: 1.1em; margin-left: -1.3em; margin-right: .2em; text-align: center; cursor: pointer; color: color-mix(in srgb, var(--ink) 55%, transparent); transition: transform .12s; user-select: none; }
+.nb-fold::before { content: "▾"; }
+.nb-fold.nb-folded::before { content: "▸"; }
+.nb-fold:hover { color: var(--ink); }
+.nb-live-mode .cm-line.nb-callout[data-callout="toggle"], :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-callout[data-callout="toggle"] { background: none; border-left-color: transparent; }
+.nb-live-mode .cm-line.nb-callout-title[data-callout="toggle"] .nb-callout-label { color: inherit; text-transform: none; letter-spacing: 0; font-size: 1em; font-weight: 400; }

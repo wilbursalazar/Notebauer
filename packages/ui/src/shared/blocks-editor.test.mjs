@@ -18,7 +18,8 @@ test('"/" at the start of a line offers every block, filtered by what follows', 
   assert.deepEqual(at('Intro\n\n/').options.map(option => option.label), BLOCK_CHOICES.filter(choice => choice.kind !== 'image').map(choice => choice.label));
   assert.deepEqual(at('/ima').options, []);
   assert.deepEqual(at('Intro\n\n/hab').options.map(option => option.label), ['Habit tracker']);
-  assert.deepEqual(at('  /to').options.map(option => option.label), ['To-do']);
+  assert.deepEqual(at('  /to').options.map(option => option.label), ['To-do', 'Toggle']);
+  assert.deepEqual(at('  /todo').options.map(option => option.label), ['To-do']);
   assert.equal(at('Some text /'), null, 'not in the middle of a line');
   assert.equal(at('https://a/b'), null);
 });

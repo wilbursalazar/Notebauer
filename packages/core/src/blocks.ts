@@ -9,7 +9,7 @@
 export type BlockKind =
   | 'paragraph' | 'heading1' | 'heading2' | 'heading3' | 'heading4' | 'heading5' | 'heading6'
   | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'math' | 'divider'
-  | 'table' | 'habits' | 'image';
+  | 'table' | 'habits' | 'image' | 'toggle';
 
 export interface Block {
   kind: BlockKind;
@@ -31,6 +31,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const DIVIDER = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const QUOTE = /^ {0,3}>/;
 const CALLOUT = /^ {0,3}>[ \t]*\[!([A-Za-z][\w-]*)\][+-]?/;
+const TOGGLE = /^ {0,3}>[ \t]*\[!toggle\][+-]/i;
 const TABLE = /^[ \t]*\|/;
 const IMAGE = /^[ \t]*!(?:\[[^\]\n]*\]\([^)\n]*\)|\[\[[^\]\n]+\]\])[ \t]*$/;
 
@@ -97,7 +98,7 @@ export function parseBlocks(text: string): Block[] {
     if (QUOTE.test(line)) {
       let end = i;
       while (end + 1 < lines.length && QUOTE.test(lines[end + 1].text)) end++;
-      push(CALLOUT.test(line) ? 'callout' : 'quote', i, end); i = end + 1; continue;
+      push(TOGGLE.test(line) ? 'toggle' : CALLOUT.test(line) ? 'callout' : 'quote', i, end); i = end + 1; continue;
     }
     if (TABLE.test(line)) {
       let end = i;
@@ -174,6 +175,7 @@ export function blockTemplate(kind: BlockKind, depth = 0): { markdown: string; c
     case 'todo': return line('- [ ] ');
     case 'quote': return line('> ');
     case 'callout': return { markdown: '> [!note]\n> ', caret: 12 };
+    case 'toggle': return { markdown: '> [!toggle]+ ', caret: 13 };
     case 'code': return { markdown: '```\n\n```', caret: 4 };
     case 'math': return { markdown: '$$\n\n$$', caret: 3 };
     case 'divider': return { markdown: '---', caret: 3 };
@@ -222,6 +224,7 @@ function content(text: string, block: Block): string[] {
       return inner;
     }
     case 'callout': return lines.slice(1).map(line => line.replace(/^ {0,3}>[ \t]?/, ''));
+    case 'toggle': return [lines[0].replace(CALLOUT, '').trim(), ...lines.slice(1).map(line => line.replace(/^ {0,3}>[ \t]?/, ''))];
     case 'quote': return lines.map(line => line.replace(/^ {0,3}>[ \t]?/, ''));
     case 'todo': return [lines[0].replace(TODO, ''), ...lines.slice(1).map(line => line.replace(/^[ \t]+/, ''))];
     case 'bullet': case 'numbered': return [lines[0].replace(LIST, ''), ...lines.slice(1).map(line => line.replace(/^[ \t]+/, ''))];
@@ -233,7 +236,7 @@ function content(text: string, block: Block): string[] {
 }
 
 /** Kinds a block can turn into without losing text (tables, habit grids and images stay as they are). */
-export const TURNABLE: BlockKind[] = ['paragraph', 'heading1', 'heading2', 'heading3', 'bullet', 'numbered', 'todo', 'quote', 'callout', 'code'];
+export const TURNABLE: BlockKind[] = ['paragraph', 'heading1', 'heading2', 'heading3', 'bullet', 'numbered', 'todo', 'quote', 'callout', 'toggle', 'code'];
 
 /** Rewrites blocks[index] as another kind, keeping its words. Returns null for kinds that can't turn. */
 export function turnInto(text: string, index: number, kind: BlockKind): BlockEdit | null {
@@ -256,6 +259,7 @@ export function turnInto(text: string, index: number, kind: BlockKind): BlockEdi
     }
     case 'quote': markdown = lines.map(line => (line ? '> ' + line : '>')).join('\n'); break;
     case 'callout': markdown = ['> [!note]', ...lines.map(line => (line ? '> ' + line : '>'))].join('\n'); break;
+    case 'toggle': markdown = [`> [!toggle]+ ${lines[0].trim()}`.trimEnd(), ...lines.slice(1).map(line => (line ? '> ' + line : '>'))].join('\n'); break;
     case 'code': {
       const longest = Math.max(2, ...lines.map(line => /^ {0,3}(`+)/.exec(line)?.[1].length ?? 0));
       const run = '`'.repeat(longest + 1);
@@ -593,7 +597,7 @@ export const alignTableColumn = (text: string, index: number, column: number, al
 
 export const CALLOUT_NAMES: Record<string, string> = {
   note: 'Note', tip: 'Tip', hint: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution', danger: 'Danger',
-  info: 'Info', todo: 'To-do', question: 'Question', quote: 'Quote', example: 'Example', abstract: 'Summary', summary: 'Summary',
+  info: 'Info', todo: 'To-do', toggle: 'Toggle', question: 'Question', quote: 'Quote', example: 'Example', abstract: 'Summary', summary: 'Summary',
 };
 
 export const CALLOUT_HEADER = /^( {0,3}>[ \t]*)\[!([A-Za-z][\w-]*)\][+-]?[ \t]*(.*)$/;
@@ -608,4 +612,22 @@ export function printedCalloutLine(line: string): string | null {
   const match = CALLOUT_HEADER.exec(line);
   if (!match) return null;
   return `${match[1]}**${calloutTitle(match[2], match[3]).replaceAll('*', '\\*')}**`;
+}
+
+// MARK: Toggles (Obsidian's foldable callouts: "> [!type]- Title" is folded, "+" open)
+
+/** Whether the callout starting at `from` is folded, open, or not foldable (null). */
+export function calloutFold(text: string, from: number): 'folded' | 'open' | null {
+  const line = text.slice(from, text.indexOf('\n', from) < 0 ? text.length : text.indexOf('\n', from));
+  const match = /^ {0,3}>[ \t]*\[![A-Za-z][\w-]*\]([+-])/.exec(line);
+  return match ? (match[1] === '-' ? 'folded' : 'open') : null;
+}
+
+/** Folds or opens the callout starting at `from` by rewriting its one fold character (kept in the file, as Obsidian does). */
+export function setCalloutFold(text: string, from: number, folded: boolean): BlockEdit | null {
+  const end = text.indexOf('\n', from) < 0 ? text.length : text.indexOf('\n', from);
+  const match = /^( {0,3}>[ \t]*\[![A-Za-z][\w-]*\])([+-]?)/.exec(text.slice(from, end));
+  if (!match) return null;
+  const at = from + match[1].length;
+  return { text: text.slice(0, at) + (folded ? '-' : '+') + text.slice(at + match[2].length), caret: end + (match[2] ? 0 : 1) };
 }

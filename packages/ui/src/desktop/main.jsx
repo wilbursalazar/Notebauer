@@ -522,6 +522,9 @@ function Notebauer() {
     if (target.text() !== original) { setStatus('The card changed. Reopen the diagram to apply your edits.'); return; }
     const change = diagramInsertion(original, range, diagram);
     target.replaceRange(change.from, change.to, change.insert);
+    // The sheet closing hands focus back to whatever had it when it opened (often the page): the
+    // caret belongs in the card, after the diagram, as in Swift.
+    requestAnimationFrame(() => target.focus?.());
   }
 
   function findEditor() {

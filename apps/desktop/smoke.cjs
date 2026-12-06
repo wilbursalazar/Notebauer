@@ -168,7 +168,29 @@ if (!process.versions.electron) {
         pickedImageOK = Boolean(await run('[...document.querySelectorAll(".nb-image-block img")].some(img => img.alt === "Smoke pick" && img.naturalWidth > 0)'));
       }
       if (!pickedImageOK) console.log('picked image:', JSON.stringify(readFileSync(file, 'utf8').slice(-120)));
-      const blocksOK = listBlocksOK && tableOK && mathOK && inlineImageOK && pickedImageOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
+      // "/" then Toggle: a title and a line inside, then a click on the triangle folds it (the "-" is
+      // written to the file, as Obsidian does) and hides the line inside.
+      await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; view.focus(); view.dispatch({ selection: { anchor: view.state.doc.length } }); })()`);
+      await press('Enter'); await press('Enter');
+      await page.insertText('/toggle');
+      await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].some(e => e.textContent.startsWith("Toggle"))', 'Toggle in the block menu');
+      await press('Enter');
+      await page.insertText('Smoke toggle'); await press('Enter'); await page.insertText('Inside the toggle');
+      const openWanted = /\n> \[!toggle\]\+ Smoke toggle\n> Inside the toggle$/;
+      for (let i = 0; i < 60 && !openWanted.test(readFileSync(file, 'utf8').trimEnd()); i++) await wait(100);
+      let toggleOK = openWanted.test(readFileSync(file, 'utf8').trimEnd());
+      if (toggleOK) {
+        await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; const end = view.state.doc.length; view.dispatch({ changes: { from: end, insert: '\\n\\nAfter toggle' }, selection: { anchor: end + 14 } }); })()`);
+        await waitFor('[...document.querySelectorAll(".nb-fold")].some(e => e.closest(".cm-line")?.textContent.includes("Smoke toggle"))', 'the toggle triangle');
+        const triangle = await run('(() => { const box = [...document.querySelectorAll(".nb-fold")].find(e => e.closest(".cm-line").textContent.includes("Smoke toggle")).getBoundingClientRect(); return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]; })()');
+        page.sendInputEvent({ type: 'mouseDown', x: triangle[0], y: triangle[1], button: 'left', clickCount: 1 });
+        page.sendInputEvent({ type: 'mouseUp', x: triangle[0], y: triangle[1], button: 'left', clickCount: 1 });
+        for (let i = 0; i < 60 && !readFileSync(file, 'utf8').includes('> [!toggle]- Smoke toggle\n> Inside the toggle'); i++) await wait(100);
+        toggleOK = readFileSync(file, 'utf8').includes('> [!toggle]- Smoke toggle\n> Inside the toggle')
+          && !(await run('document.querySelector(".cm-content").textContent.includes("Inside the toggle")'));
+      }
+      if (!toggleOK) console.log('toggle:', JSON.stringify(readFileSync(file, 'utf8').slice(-120)));
+      const blocksOK = listBlocksOK && tableOK && mathOK && inlineImageOK && pickedImageOK && toggleOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
       if (!mathOK) console.log('math:', await run('document.querySelector(".nb-math-error")?.title'));
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.

@@ -12,6 +12,7 @@ import { Prec, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 
 import {
+  calloutFold, setCalloutFold,
   addHabit, bodyStart, calloutTitle as calloutName, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
   parseHabitTable, removeHabit, renameHabit, subtreeEnd, toggleHabit, toggleTodo, turnInto, TURNABLE,
 } from '@notebauer/core/blocks.ts';
@@ -26,6 +27,7 @@ export const BLOCK_CHOICES = [
   { kind: 'todo', label: 'To-do', keywords: 'todo task check checkbox', icon: '☐' },
   { kind: 'quote', label: 'Quote', keywords: 'quote blockquote', icon: '❝' },
   { kind: 'callout', label: 'Callout', keywords: 'callout note tip warning admonition', icon: '!' },
+  { kind: 'toggle', label: 'Toggle', keywords: 'toggle fold collapse details', icon: '▸' },
   { kind: 'code', label: 'Code', keywords: 'code fence typst', icon: '{}' },
   { kind: 'math', label: 'Math', keywords: 'math equation latex', icon: '∑' },
   { kind: 'divider', label: 'Divider', keywords: 'divider rule line separator', icon: '—' },
@@ -331,6 +333,28 @@ const blockHandles = blockMenu => ViewPlugin.fromClass(class {
 const TODO_LINE = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?=[ \t]|$)/;
 const CALLOUT_LINE = /^ {0,3}>[ \t]*\[!([A-Za-z][\w-]*)\][+-]?/;
 
+/** The triangle on a foldable callout ("> [!type]- " folded, "+" open): a click flips it in the file. */
+class FoldWidget extends WidgetType {
+  constructor(folded) { super(); this.folded = folded; }
+  eq(other) { return other.folded === this.folded; }
+  toDOM(view) {
+    const button = document.createElement('span');
+    button.className = `nb-fold${this.folded ? ' nb-folded' : ''}`;
+    button.setAttribute('role', 'button');
+    button.setAttribute('aria-label', this.folded ? 'Open' : 'Fold');
+    button.setAttribute('aria-expanded', String(!this.folded));
+    button.addEventListener('mousedown', event => {
+      event.preventDefault();
+      if (view.state.readOnly) return;
+      const from = view.state.doc.lineAt(view.posAtDOM(button)).from;
+      const edit = setCalloutFold(view.state.doc.toString(), from, !this.folded);
+      if (edit) change(view, edit.text, null, 'input.fold');
+    });
+    return button;
+  }
+  ignoreEvent() { return true; }
+}
+
 class CheckboxWidget extends WidgetType {
   constructor(checked, at) { super(); this.checked = checked; this.at = at; }
   eq(other) { return other.checked === this.checked && other.at === this.at; }
@@ -356,7 +380,11 @@ class CheckboxWidget extends WidgetType {
 }
 
 const todoDone = Decoration.line({ attributes: { class: 'nb-todo-done' } });
-const calloutLine = Decoration.line({ attributes: { class: 'nb-callout' } });
+const calloutLines = new Map();
+const calloutLine = type => {
+  if (!calloutLines.has(type)) calloutLines.set(type, Decoration.line({ attributes: { class: 'nb-callout', 'data-callout': type } }));
+  return calloutLines.get(type);
+};
 const calloutTitle = type => Decoration.line({ attributes: { class: 'nb-callout nb-callout-title', 'data-callout': type.toLowerCase() } });
 
 class LabelWidget extends WidgetType {
@@ -411,8 +439,9 @@ function lineDecorations(view) {
         const callout = CALLOUT_LINE.exec(text);
         const quoted = /^ {0,3}>[ \t]?/.exec(text);
         if (callout) {
+          if (/[+-]$/.test(callout[0])) ranges.push(Decoration.widget({ widget: new FoldWidget(callout[0].endsWith('-')), side: -1 }).range(line.from));
           ranges.push(calloutTitle(callout[1]).range(line.from));
-          inCallout = true;
+          inCallout = callout[1].toLowerCase();
           // "> [!tip] Title" shows as the callout's name (or its own title) unless the caret is on it.
           if (!editing) {
             const end = line.from + callout[0].length + (/^[ \t]/.test(text.slice(callout[0].length)) ? 1 : 0);
@@ -421,7 +450,7 @@ function lineDecorations(view) {
             ranges.push(Decoration.replace({ widget: new LabelWidget(titled ? '' : name, 'nb-callout-label') }).range(line.from, end));
           }
         } else {
-          if (inCallout && quoted) ranges.push(calloutLine.range(line.from));
+          if (inCallout && quoted) ranges.push(calloutLine(inCallout).range(line.from));
           else inCallout = false;
           // Quote marks are hidden, as headings' # are, except on the line being edited.
           if (quoted && !editing) ranges.push(Decoration.replace({}).range(line.from, line.from + quoted[0].length));
@@ -757,6 +786,26 @@ const mathBlocks = render => StateField.define({
   provide: field => EditorView.decorations.from(field),
 });
 
+// MARK: Folded toggles
+
+function foldDecorations(state) {
+  const text = state.doc.toString();
+  if (!text.includes(']-')) return Decoration.none;
+  const ranges = [];
+  for (const block of parseBlocks(text)) {
+    if ((block.kind !== 'callout' && block.kind !== 'toggle') || calloutFold(text, block.from) !== 'folded') continue;
+    const header = state.doc.lineAt(block.from);
+    if (block.to > header.to) ranges.push(Decoration.replace({ block: true }).range(header.to + 1, block.to));
+  }
+  return Decoration.set(ranges);
+}
+
+const foldedBlocks = StateField.define({
+  create: foldDecorations,
+  update: (value, transaction) => (transaction.docChanged ? foldDecorations(transaction.state) : value),
+  provide: field => [EditorView.decorations.from(field), EditorView.atomicRanges.from(field)],
+});
+
 // MARK: Images
 
 class ImageWidget extends WidgetType {
@@ -836,6 +885,6 @@ export function leaveEmptyItem(view) {
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
 export function blocks({ blockMenu, renderMath, loadImage, pickImage } = {}) {
   const picker = pickImage ? [ViewPlugin.define(view => { imagePickers.set(view, pickImage); return { destroy: () => imagePickers.delete(view) }; })] : [];
-  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu), ...picker,
+  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu), foldedBlocks, ...picker,
     ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];
 }

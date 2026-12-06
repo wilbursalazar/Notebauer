@@ -208,3 +208,21 @@ test('callouts print with their title in bold instead of the [!type] marker', as
   assert.ok(markdown.includes('> **Remember**\n> the body'));
   assert.ok(markdown.includes('> [!note] stays in code'), 'code is left as typed');
 });
+
+test('toggles are foldable callouts: made from "/", turned into, folded in the file', async () => {
+  const { parseBlocks, blockTemplate, turnInto, calloutFold, setCalloutFold, printedCalloutLine } = await import('./blocks.ts');
+  const text = '# Card\n\n> [!toggle]- Details\n> hidden line\n\nAfter\n';
+  const blocks = parseBlocks(text);
+  assert.deepEqual(blocks.map(block => block.kind), ['heading1', 'toggle', 'paragraph']);
+  assert.equal(calloutFold(text, blocks[1].from), 'folded');
+  const opened = setCalloutFold(text, blocks[1].from, false)!;
+  assert.equal(opened.text, '# Card\n\n> [!toggle]+ Details\n> hidden line\n\nAfter\n');
+  assert.equal(calloutFold(opened.text, blocks[1].from), 'open');
+  assert.equal(setCalloutFold('> [!note] Plain\n> x', 0, true)!.text, '> [!note]- Plain\n> x', 'any callout can fold');
+  assert.equal(calloutFold('> [!note] Plain', 0), null);
+  assert.equal(blockTemplate('toggle').markdown, '> [!toggle]+ ');
+  const turned = turnInto('Title line\nmore', 0, 'toggle')!;
+  assert.equal(turned.text, '> [!toggle]+ Title line\n> more');
+  assert.equal(turnInto(turned.text, 0, 'paragraph')!.text, 'Title line\nmore', 'the title is kept when it turns back');
+  assert.equal(printedCalloutLine('> [!toggle]- Details'), '> **Details**');
+});
