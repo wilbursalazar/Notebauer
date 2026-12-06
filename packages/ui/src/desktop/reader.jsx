@@ -125,7 +125,7 @@ async function captureFigure(documentPdf, mark) {
 
 export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, close, rememberPage, parentCard, showReaderCard,
   detach, returnToEditor, destination, libraryCards, preferredCardMode, changePreferredCardMode }) {
-  const { id } = source;
+  const { id, zotero } = source;
   const pending = useRef(false);
   const mounted = useRef(true);
   const figureDrag = useRef(null);
@@ -191,14 +191,15 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
 
   useEffect(() => {
     mounted.current = true;
-    invoke('reader_entry', { vaultKey, id }).then(entry => {
+    invoke('reader_entry', { vaultKey, id, zotero }).then(entry => {
       if (!mounted.current) return;
       setRecord(entry ?? {});
+      if (entry?.notice) setStatus(entry.notice);
       if (source.highlight) {
         const mark = entry?.highlights?.find(item => item.id === source.highlight);
         if (mark && !isBookFile(id)) setJump({ page: mark.pageIndex + 1, rect: mark.rects?.[0] });
       }
-      setStatus('');
+      if (!entry?.notice) setStatus('');
     }, error => { if (mounted.current) setStatus(String(error)); });
     return () => { mounted.current = false; };
   }, [vaultKey, id, source.highlight]);
@@ -207,7 +208,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   useEffect(() => {
     if (!isBook) return;
     let disposed = false;
-    invoke('book_open', { vaultKey, id }).then(info => {
+    invoke('book_open', { vaultKey, id, zotero }).then(info => {
       if (disposed) return;
       setBookInfo(info);
       setStatus('');
@@ -222,7 +223,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     async function load() {
       try {
         const [data, library] = await Promise.all([
-          invoke('reader_pdf', { vaultKey, id }), loadPdfLibrary(),
+          invoke('reader_pdf', { vaultKey, id, zotero }), loadPdfLibrary(),
         ]);
         if (disposed) return;
         task = library.getDocument({ worker: library.worker, data: new Uint8Array(data) });
@@ -230,7 +231,9 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
         const pageLabels = await document.getPageLabels();
         if (disposed) return;
         setLabels(pageLabels);
-        setInitial(Math.max(1, Math.min(source.page ?? 1, document.numPages)));
+        // A Zotero link gives the printed page; the PDF's own page labels say which page that is (Swift).
+        const printed = source.printed && source.page ? pageLabels?.indexOf(String(source.page)) ?? -1 : -1;
+        setInitial(Math.max(1, Math.min(printed >= 0 ? printed + 1 : source.page ?? 1, document.numPages)));
         setDocumentPdf(document);
       } catch (error) {
         if (!disposed) setStatus(String(error));
@@ -246,7 +249,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   useEffect(() => {
     if (!showCardStrip || !record?.citation) return;
     let current = true;
-    invoke('reader_card_links', { vaultKey, id }).then(links => {
+    invoke('reader_card_links', { vaultKey, id, zotero }).then(links => {
       if (current) setCardLinks(links);
     }, error => { if (current) setStatus(String(error)); });
     return () => { current = false; };
@@ -287,7 +290,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     pending.current = true;
     setBusy(true);
     try {
-      const updated = await invoke('reader_update', { vaultKey, id, change });
+      const updated = await invoke('reader_update', { vaultKey, id, zotero, change });
       if (mounted.current) {
         setRecord(updated);
         setStatus('');
@@ -313,14 +316,18 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     } : {
       id, kind, pageIndex: page - 1, pageLabel: label(page), text, rects, color: capture.color, note: capture.note.trim(), created,
     };
-    if (isBook) setPositions(current => ({ ...current, [id]: selection.offset ?? 0 }));
-    if (await save({ action: 'add', highlight }) && mounted.current) {
+    // A Zotero source: Zotero needs the page height (its sort index counts from the top) and gives the key.
+    const pageHeight = zotero && !isBook ? (await documentPdf.getPage(page)).view[3] : undefined;
+    const updated = await save({ action: 'add', highlight, pageHeight, offset: selection.offset ?? 0 });
+    if (updated?.added) highlight.id = updated.added;
+    if (isBook && updated) setPositions(current => ({ ...current, [highlight.id]: selection.offset ?? 0 }));
+    if (updated && mounted.current) {
       document.getSelection()?.removeAllRanges();
       bookView.current?.clearSelection();
       setSelected(null);
       setNote('');
       setPassage(null);
-      setActiveMark(id);
+      setActiveMark(highlight.id);
       if (makeCard) requestCard(highlight);
     }
   }
@@ -384,7 +391,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     try {
       const figurePng = kind && mark.kind === 'area' ? await captureFigure(documentPdf, mark) : null;
       if (!mounted.current) return;
-      const result = await invoke('reader_make_card', { vaultKey, id, highlight: mark.id, kind, parent, figurePng });
+      const result = await invoke('reader_make_card', { vaultKey, id, zotero, highlight: mark.id, kind, parent, figurePng });
       if (!mounted.current) return;
       setRecord(result.entry);
       setCardPrompt(null);

@@ -135,3 +135,15 @@ export function headingLine(text, heading) {
   }
   throw new Error('The linked heading was not found.');
 }
+
+/** A Zotero page link (`zotero://open-pdf/library/items/KEY?page=42&annotation=ID`, Swift's ReaderLinks):
+ * the attachment, its library, the printed page and the annotation. Null for any other link. */
+export function zoteroReaderLink(value) {
+  const match = /^zotero:\/\/open-pdf\/(library|groups\/(\d+))\/items\/([A-Za-z0-9]{1,32})(?:\?([^#\s]*))?$/i.exec(value.trim());
+  if (!match) return null;
+  const params = new URLSearchParams(match[4] ?? '');
+  const page = Number(params.get('page'));
+  const annotation = params.get('annotation');
+  return { library: match[2] ?? 'personal', attachment: match[3], page: Number.isSafeInteger(page) && page > 0 ? page : null,
+    highlight: annotation && /^[A-Za-z0-9]{1,32}$/.test(annotation) ? annotation : null };
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
+import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 
 const source = 'Quick/Source.md';
 const local = { id: 'Quick/Next Card.md' };
@@ -72,4 +72,13 @@ test('wiki PDF matching prefers an explicit path and rejects an ambiguous filena
   assert.equal(matchWikiPdf('media/a book.pdf', files), 'Media/A Book.pdf');
   assert.equal(matchWikiPdf('Unique.pdf', files), 'Media/Unique.pdf');
   assert.throws(() => matchWikiPdf('A Book.pdf', files), /More than one PDF/);
+});
+
+test('Zotero page links open the Reader at the annotation (Swift ReaderLinks)', () => {
+  assert.deepEqual(zoteroReaderLink('zotero://open-pdf/library/items/ATT56789?annotation=ANNO0001&page=42'),
+    { library: 'personal', attachment: 'ATT56789', page: 42, highlight: 'ANNO0001' });
+  assert.deepEqual(zoteroReaderLink('zotero://open-pdf/groups/12345/items/ATT56789?page=7'),
+    { library: '12345', attachment: 'ATT56789', page: 7, highlight: null });
+  assert.equal(zoteroReaderLink('zotero://select/library/items/ITEM1234'), null);
+  assert.equal(zoteroReaderLink('https://example.com/zotero://open-pdf/library/items/A'), null);
 });

@@ -7,3 +7,4 @@ export { Vault } from '../vault.ts';
 export { saveCapture } from '../quick-capture.ts';
 export { VaultSnapshots, snapshotName } from './snapshots.ts';
 export { readZip } from '../zip.ts';
+export { ZOTERO_ANNOTATION_PATH } from '../zotero-annotations.ts';

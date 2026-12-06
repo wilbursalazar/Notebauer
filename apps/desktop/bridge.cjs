@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat, stat } = require('node:fs/promises');
 const path = require('node:path');
-const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, readZip } = require('./.build/node-fs.cjs');
+const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, readZip } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
@@ -79,6 +79,75 @@ function zoteroGet(apiPath, params) {
     request.on('timeout', () => request.destroy(new Error('Zotero timed out.')));
     request.on('error', reject);
   });
+}
+
+// Zotero annotations (Swift's ZoteroAnnotationService): reads and writes of annotation items and the
+// permission request, to this computer only, limited to those paths and headers.
+const ZOTERO_HEADERS = new Set(['content-type', 'zotero-api-key', 'zotero-server-id', 'if-unmodified-since-version']);
+function zoteroRequest(request) {
+  const { method, path: apiPath, headers = {}, body, timeout } = request ?? {};
+  if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method) || typeof apiPath !== 'string' || !ZOTERO_ANNOTATION_PATH.test(apiPath)
+    || (apiPath === 'local/authorize' && method !== 'POST')
+    || typeof headers !== 'object' || Object.entries(headers).some(([name, value]) => !ZOTERO_HEADERS.has(name.toLowerCase()) || typeof value !== 'string' || /[\r\n]/.test(value))
+    || (body != null && (typeof body !== 'string' || body.length > 1024 * 1024))) {
+    return Promise.reject(new Error('Invalid Zotero request.'));
+  }
+  const port = Number(process.env.NOTEBAUER_ZOTERO_PORT) || 23119;
+  const limit = Math.min(Math.max(Number(timeout) || 10000, 1000), 120000);
+  return new Promise((resolve, reject) => {
+    const outgoing = http.request({ host: '127.0.0.1', port, method, path: `/api/${apiPath}`, timeout: 2000,
+      headers: { 'Zotero-API-Version': '3', Accept: 'application/json', ...headers, ...(body != null ? { 'Content-Length': Buffer.byteLength(body) } : {}) } }, response => {
+      const chunks = [];
+      let size = 0;
+      response.on('data', chunk => {
+        size += chunk.length;
+        if (size > 8 * 1024 * 1024) { outgoing.destroy(new Error('Zotero sent too much.')); return; }
+        chunks.push(chunk);
+      });
+      response.on('end', () => {
+        const names = {};
+        for (const [name, value] of Object.entries(response.headers)) if (typeof value === 'string') names[name.toLowerCase()] = value;
+        resolve({ status: response.statusCode, text: Buffer.concat(chunks).toString('utf8'), headers: names });
+      });
+      response.on('error', reject);
+    });
+    const overall = setTimeout(() => outgoing.destroy(new Error('Zotero timed out.')), limit);
+    outgoing.on('close', () => clearTimeout(overall));
+    outgoing.on('timeout', () => { if (method !== 'POST' || apiPath !== 'local/authorize') outgoing.destroy(new Error('Zotero timed out.')); });
+    outgoing.on('error', reject);
+    outgoing.end(body ?? undefined);
+  });
+}
+const zoteroKeyFile = () => path.join(app.getPath('userData'), 'zotero-local-key.json');
+
+/** Zotero's data folder (Swift's ZoteroStyle.dataDirectory): prefs.js in the profile, else ~/Zotero.
+ * NOTEBAUER_ZOTERO_DATA (tests only) points at a stand-in. */
+async function zoteroDataDirectory() {
+  if (process.env.NOTEBAUER_ZOTERO_DATA) return process.env.NOTEBAUER_ZOTERO_DATA;
+  const home = app.getPath('home');
+  const profiles = process.platform === 'darwin' ? path.join(home, 'Library', 'Application Support', 'Zotero', 'Profiles')
+    : process.platform === 'win32' ? path.join(app.getPath('appData'), 'Zotero', 'Zotero', 'Profiles') : path.join(home, '.zotero', 'zotero');
+  try {
+    const { readdir } = require('node:fs/promises');
+    for (const profile of await readdir(profiles)) {
+      const prefs = await readFile(path.join(profiles, profile, 'prefs.js'), 'utf8').catch(() => '');
+      const line = prefs.split('\n').find(row => row.includes('"extensions.zotero.dataDir"'));
+      const value = line && /,\s*"(.*)"\s*\)/.exec(line)?.[1];
+      if (value) return value.replace(/\\\\/g, '\\');
+    }
+  } catch { /* no profile */ }
+  return path.join(home, 'Zotero');
+}
+
+/** The PDF or EPUB of a Zotero attachment in its storage folder (Swift's ZoteroPageOpener.localFile). */
+async function zoteroAttachmentFile(attachment) {
+  if (typeof attachment !== 'string' || !/^[A-Za-z0-9]{1,32}$/.test(attachment)) throw new Error('Invalid Zotero attachment.');
+  const folder = path.join(await zoteroDataDirectory(), 'storage', attachment);
+  const { readdir } = require('node:fs/promises');
+  const files = await readdir(folder).catch(() => []);
+  const name = files.find(file => /\.pdf$/i.test(file)) ?? files.find(file => /\.epub$/i.test(file));
+  if (!name) throw new Error("Couldn't find this PDF or EPUB in Zotero's storage folder.");
+  return path.join(folder, name);
 }
 
 const vaults = new Map(); // token -> FileSystem
@@ -466,12 +535,21 @@ function register(isTrusted) {
     const root = await realpath(fs.location);
     const file = await realpath(path.join(root, ...id.split('/')));
     if (!file.startsWith(root + path.sep)) throw new Error('Invalid vault EPUB path.');
+    return openBookFile(file, script);
+  });
+  // A Zotero attachment's EPUB, served the same way.
+  handle('universal:zotero-book-open', async (_event, attachment, script) => {
+    const file = await zoteroAttachmentFile(attachment);
+    if (!/\.epub$/i.test(file)) throw new Error('This Zotero attachment is not an EPUB.');
+    return openBookFile(file, script);
+  });
+  async function openBookFile(file, script) {
     const info = await stat(file);
     const key = require('node:crypto').createHash('sha256').update(`${file}|${info.size}|${info.mtimeMs}`).digest('hex').slice(0, 24);
     if (!books.has(key)) books.set(key, { archive: readZip(new Uint8Array(await readFile(file))), script: String(script ?? '') });
     while (books.size > 8) books.delete(books.keys().next().value);
     return `notebauer://book/${key}/`;
-  });
+  }
   // Add PDFs (reader.rs reader_import): copies into Attachments; PDFs already inside are linked.
   handle('universal:import-pdfs', async (event, token) => {
     const fs = vaults.get(token);
@@ -497,6 +575,21 @@ function register(isTrusted) {
   handle('universal:clipper-code', async (_event, enable) => clipper.clipperCode(typeof enable === 'boolean' ? enable : undefined));
   handle('universal:take-capture', async () => clipper.takeCapture());
   handle('universal:zotero', async (_event, apiPath, params) => zoteroGet(apiPath, params));
+  handle('universal:zotero-request', async (_event, request) => zoteroRequest(request));
+  handle('universal:zotero-key', async (_event, action, value) => {
+    if (action === 'get') {
+      try { const key = JSON.parse(await readFile(zoteroKeyFile(), 'utf8')).key; return typeof key === 'string' ? key : null; } catch { return null; }
+    }
+    if (action !== 'set' || (value != null && (typeof value !== 'string' || !/^[A-Za-z0-9]{1,128}$/.test(value)))) throw new Error('Invalid Zotero key.');
+    if (value == null) { await rm(zoteroKeyFile(), { force: true }); return null; }
+    await persistPrivate(zoteroKeyFile(), JSON.stringify({ key: value }));
+    return null;
+  });
+  // The attachment's file in Zotero's storage folder: its name, and its bytes unless only the name is asked for.
+  handle('universal:zotero-file', async (_event, attachment, nameOnly) => {
+    const file = await zoteroAttachmentFile(attachment);
+    return { name: path.basename(file), bytes: nameOnly ? null : new Uint8Array(await readFile(file)) };
+  });
   handle('universal:reveal', async (_event, token, relative) => {
     const fs = vaults.get(token);
     if (!fs) throw new Error('The vault is no longer open.');

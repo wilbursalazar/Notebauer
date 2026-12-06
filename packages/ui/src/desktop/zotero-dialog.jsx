@@ -150,7 +150,7 @@ export default function ZoteroPicker({ style, choose, close, book = false, read 
       <div className="actions">
         {error && <button type="button" disabled={pending} onClick={() => { reset(); setReload(value => value + 1); }}>Refresh</button>}
         <button type="button" onClick={close} disabled={pending}>Cancel</button>
-        <button className="primary" disabled={!selected || pending || loading}>{pending ? 'Loading…' : read ? 'Open in Zotero' : book ? 'Use Source' : 'Insert Citation'}</button>
+        <button className="primary" disabled={!selected || pending || loading}>{pending ? 'Loading…' : read ? 'Read' : book ? 'Use Source' : 'Insert Citation'}</button>
       </div>
     </form>
   </ZoteroModal>;

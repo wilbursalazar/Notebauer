@@ -760,6 +760,80 @@ if (!process.versions.electron) {
         && /^epubcfi\(\/6\/2!/.test(bookCfi ?? '') && refound === 'kept two boxes' && secondChapter;
       if (!books) console.log('books:', { bookCitation, bookCard, bookCfi, refound, secondChapter, status: await run('document.querySelector(".reader-status")?.textContent ?? null') });
       await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      // Zotero reader (Swift's openZoteroReader): Read from Zotero opens the attachment from Zotero's
+      // storage folder in the Reader; a highlight is saved into Zotero (after Zotero allows Notebauer),
+      // the card cites the annotation itself, and that link opens the Reader again.
+      const zoteroData = path.join(profile, 'Zotero');
+      require('node:fs').mkdirSync(path.join(zoteroData, 'storage', 'ATT56789'), { recursive: true });
+      require('node:fs').copyFileSync(readerSource, path.join(zoteroData, 'storage', 'ATT56789', 'Notecards.pdf'));
+      process.env.NOTEBAUER_ZOTERO_DATA = zoteroData;
+      const annotations = [];
+      const zoteroLog = [];
+      const notecard = { key: 'ITEM1234', data: { title: 'The Notecard System', date: '2020', itemType: 'book', creators: [{ lastName: 'Lim' }] },
+        citation: '<span>Lim, <i>The Notecard System</i>.</span>' };
+      const zoteroReaderServer = require('node:http').createServer((request, response) => {
+        const url = new URL(request.url, 'http://127.0.0.1');
+        let body = '';
+        request.on('data', chunk => { body += chunk; });
+        request.on('end', () => {
+          zoteroLog.push({ method: request.method, path: url.pathname, key: request.headers['zotero-api-key'] ?? null, server: request.headers['zotero-server-id'] ?? null, body });
+          const send = (status, value, headers = {}) => { response.writeHead(status, { 'Content-Type': 'application/json', ...headers }); response.end(value == null ? '' : JSON.stringify(value)); };
+          const route = `${request.method} ${url.pathname}`;
+          if (route === 'GET /api/users/0/groups' || route === 'GET /api/users/0/collections') return send(200, []);
+          if (route === 'GET /api/users/0/items/top' || route === 'GET /api/users/0/items') return send(200, [notecard]);
+          if (route === 'GET /api/users/0/items/ITEM1234') return send(200, notecard);
+          if (route === 'GET /api/users/0/items/ITEM1234/children') return send(200, [{ key: 'ATT56789', data: { itemType: 'attachment', linkMode: 'imported_file', contentType: 'application/pdf', filename: 'Notecards.pdf' } }]);
+          if (route === 'GET /api/users/0/items/ATT56789') return send(200, { key: 'ATT56789', data: { itemType: 'attachment', parentItem: 'ITEM1234' } });
+          if (route === 'GET /api/users/0/items/ATT56789/children') return send(200, annotations, { 'Zotero-Server-ID': 'SERVER-1' });
+          if (route === 'POST /api/local/authorize') return send(200, { key: 'LOCALKEY1', remember: true });
+          if (route === 'POST /api/users/0/items') {
+            if (request.headers['zotero-api-key'] !== 'LOCALKEY1' || request.headers['zotero-server-id'] !== 'SERVER-1') return send(401, null);
+            const [item] = JSON.parse(body);
+            annotations.push({ key: 'ANNO0001', version: 1, data: { ...item, key: 'ANNO0001', dateAdded: '2026-12-06T10:00:00Z' } });
+            return send(200, { successful: { 0: { key: 'ANNO0001' } } });
+          }
+          send(404, null);
+        });
+      });
+      await new Promise(resolve => zoteroReaderServer.listen(0, '127.0.0.1', resolve));
+      process.env.NOTEBAUER_ZOTERO_PORT = String(zoteroReaderServer.address().port);
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', metaKey: true, altKey: true, bubbles: true })); 0`);
+      await waitFor('[...document.querySelectorAll(".zotero-results button")].some(e => e.textContent.includes("The Notecard System"))', 'the Zotero item to read');
+      await run('[...document.querySelectorAll(".zotero-results button")].find(e => e.textContent.includes("The Notecard System")).click(); 0');
+      await wait(100);
+      await run('document.querySelector(".zotero-form").requestSubmit(); 0');
+      await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the Zotero PDF in the reader', 250);
+      await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Smoke passage'));
+        const range = document.createRange(); range.selectNodeContents(span); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })(); 0`);
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card for the Zotero passage');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      const zoteroCardLink = 'zotero://open-pdf/library/items/ATT56789?annotation=ANNO0001&page=1';
+      let zoteroCard = '';
+      for (let i = 0; i < 80 && !zoteroCard; i++) {
+        zoteroCard = require('node:fs').readdirSync(path.join(vault, 'Quick')).map(name => readFileSync(path.join(vault, 'Quick', name), 'utf8')).find(text => text.includes(zoteroCardLink)) ?? '';
+        if (!zoteroCard) await wait(100);
+      }
+      const zoteroNotes = readFileSync(readerFile, 'utf8');
+      const posted = zoteroLog.find(entry => entry.method === 'POST' && entry.path === '/api/users/0/items');
+      const postedItem = posted ? JSON.parse(posted.body)[0] : {};
+      const keyFile = path.join(profile, 'zotero-local-key.json');
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      // The card's page link opens the Reader again, at the annotation.
+      await waitFor(`Boolean(document.querySelector('.cm-content [data-live-destination^="zotero://open-pdf"]'))`, 'the Zotero link in the card');
+      const listsBefore = zoteroLog.filter(entry => entry.path === '/api/users/0/items/ATT56789/children').length;
+      await run(`(() => { const link = document.querySelector('.cm-content [data-live-destination^="zotero://open-pdf"]'); link.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 1 })); })(); 0`);
+      await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the Reader from the Zotero link', 250);
+      const zoteroReopened = zoteroLog.filter(entry => entry.path === '/api/users/0/items/ATT56789/children').length > listsBefore;
+      const zoteroReader = /^> Smoke passage for the reader\.\[\^1\]$/m.test(zoteroCard)
+        && zoteroCard.includes(`[^1]: [Lim, *The Notecard System*](zotero://select/library/items/ITEM1234), [1](${zoteroCardLink}).`)
+        && zoteroLog.filter(entry => entry.path === '/api/local/authorize').length === 1
+        && postedItem.parentItem === 'ATT56789' && postedItem.annotationType === 'highlight' && postedItem.annotationText?.includes('Smoke passage')
+        && /^00000\|000000\|\d{5}$/.test(postedItem.annotationSortIndex ?? '')
+        && /"zotero:ATT56789" : \{\n\s*"cards" : \{\n\s*"ANNO0001" : "Quick\\\/Smoke passage/.test(zoteroNotes)
+        && require('node:fs').existsSync(keyFile) && JSON.parse(readFileSync(keyFile, 'utf8')).key === 'LOCALKEY1' && zoteroReopened;
+      if (!zoteroReader) console.log('zotero reader:', { zoteroCard, postedItem, log: zoteroLog.map(entry => `${entry.method} ${entry.path}`), notes: zoteroNotes.slice(0, 600), zoteroReopened, status: await run('document.querySelector(".reader-status")?.textContent ?? document.querySelector(".status")?.textContent ?? null') });
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      zoteroReaderServer.close();
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
@@ -846,9 +920,9 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

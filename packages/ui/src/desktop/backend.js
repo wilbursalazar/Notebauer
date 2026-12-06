@@ -18,7 +18,8 @@ import { renameAttachment } from '@notebauer/core/attachments.ts';
 import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource } from '@notebauer/core/zotero.ts';
 import { createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
 import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
-import { checkPdf, listMedia, makeReaderCard, readerCardLinks, readNotes, updateReader } from '@notebauer/core/reader.ts';
+import { checkPdf, listMedia, makeReaderCard, makeZoteroReaderCard, readerCardLinks, readNotes, updateReader, zoteroCardLinks, zoteroEntryKey } from '@notebauer/core/reader.ts';
+import { annotationItem, ZoteroAnnotations, zoteroHighlightFootnote } from '@notebauer/core/zotero-annotations.ts';
 import { openBook, suggestedCitation } from '@notebauer/core/epub.ts';
 import bookFrame from '../shared/book-frame.js?raw';
 import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
@@ -455,20 +456,33 @@ const readerDeps = current => ({ vault: current.vault, drafts: current.drafts, s
 function readerCommands() {
   return {
     reader_media: ({ vaultKey }) => listMedia(active(vaultKey).vault.fs),
-    async reader_entry({ vaultKey, id }) {
+    zotero_reader_target: args => zoteroReaderTarget(args),
+    async reader_entry({ vaultKey, id, zotero }) {
+      if (zotero) return zoteroRecord(active(vaultKey), zoteroOf(id, zotero), true);
       const { fs } = active(vaultKey).vault;
       await checkPdf(fs, id);
       return (await readNotes(fs)).settings.pdfs[id] ?? null;
     },
-    reader_card_links: ({ vaultKey, id }) => readerCardLinks(readerDeps(active(vaultKey)), id),
-    async reader_pdf({ vaultKey, id }) {
+    reader_card_links: ({ vaultKey, id, zotero }) => {
+      if (!zotero) return readerCardLinks(readerDeps(active(vaultKey)), id);
+      const source = zoteroOf(id, zotero);
+      return zoteroCardLinks(readerDeps(active(vaultKey)), source.attachment, zoteroState(source).highlights.map(mark => mark.id));
+    },
+    async reader_pdf({ vaultKey, id, zotero }) {
+      if (zotero) return (await zoteroFile(zoteroOf(id, zotero))).bytes;
       const { fs } = active(vaultKey).vault;
       await checkPdf(fs, id);
       return fs.readBytes(id);
     },
     // A vault EPUB (Swift's EPUBBook): its contents and citation from the core, its chapters served by
     // the platform at `base` (Electron: notebauer://book/<token>/).
-    async book_open({ vaultKey, id }) {
+    async book_open({ vaultKey, id, zotero }) {
+      if (zotero) {
+        const source = zoteroOf(id, zotero);
+        const { name, bytes } = await zoteroFile(source);
+        const { book } = await openBook(bytes, name);
+        return { book, base: await bridge().zoteroBook(source.attachment, bookFrame), suggested: suggestedCitation(book) };
+      }
       const { fs } = active(vaultKey).vault;
       await checkPdf(fs, id);
       if (typeof bridge().openBook !== 'function') throw new Error('Reading books is available on desktop.');
@@ -476,13 +490,23 @@ function readerCommands() {
       const base = await bridge().openBook(fs.token, id, bookFrame);
       return { book, base, suggested: suggestedCitation(book) };
     },
-    async reader_update({ vaultKey, id, change }) {
+    async reader_update({ vaultKey, id, change, zotero }) {
+      if (zotero) return updateZoteroReader(active(vaultKey), zoteroOf(id, zotero), change);
       const { fs } = active(vaultKey).vault;
       await checkPdf(fs, id);
       return updateReader(fs, id, change);
     },
-    async reader_make_card({ vaultKey, id, highlight, kind, parent, figurePng }) {
+    async reader_make_card({ vaultKey, id, highlight, kind, parent, figurePng, zotero }) {
       const current = active(vaultKey);
+      if (zotero) {
+        const source = zoteroOf(id, zotero);
+        const mark = zoteroState(source).highlights.find(item => item.id === highlight);
+        if (!mark) throw new Error('This highlight is no longer in Zotero.');
+        const made = await makeZoteroReaderCard(readerDeps(current), source, mark, zoteroHighlightFootnote(source, mark),
+          kind ? draftKind(kind) : null, parent ?? null, figurePng ?? null);
+        current.remember(made.card.id, await current.vault.read(made.card.id));
+        return { card: made.card, entry: await zoteroRecord(current, source, false) };
+      }
       const made = await makeReaderCard(readerDeps(current), id, highlight, kind ? draftKind(kind) : null, parent ?? null, figurePng ?? null);
       current.remember(made.card.id, await current.vault.read(made.card.id));
       return made;
@@ -504,7 +528,8 @@ function readerCommands() {
         return true;
       }
       if (!launch) return false;
-      await checkPdf(active(vaultKey).vault.fs, target.id);
+      if (target.zotero) zoteroOf(target.id, target.zotero);
+      else await checkPdf(active(vaultKey).vault.fs, target.id);
       readers.set(label, { vaultKey, source: target, parentCard: launch.parentCard ?? null });
       const [x, y] = Array.isArray(launch.position) ? launch.position : [];
       try {
@@ -569,6 +594,79 @@ function zoteroCommands() {
       return print(await typeset(cards, { portrait, fontSize, color, layout }));
     },
   };
+}
+
+// The Reader on a Zotero attachment (Swift's ReaderModel with a Zotero source): the file comes from
+// Zotero's storage folder, highlights are Zotero annotations, and the cards made from them are
+// remembered in .kaster-reader.json under zotero:<attachment>. Reader ids look like
+// zotero:<library>/<attachment>/<file name>.
+const zoteroStates = new Map(); // `${library}/${attachment}` -> { serverId, highlights }
+const ZOTERO_KEY = /^[A-Za-z0-9]{1,32}$/;
+function zoteroOf(id, zotero) {
+  const { key, library, attachment, cite, title } = zotero ?? {};
+  if (typeof key !== 'string' || !ZOTERO_KEY.test(key) || typeof attachment !== 'string' || !ZOTERO_KEY.test(attachment)
+    || (library !== 'personal' && !/^\d+$/.test(library ?? '')) || typeof id !== 'string' || !id.startsWith(`zotero:${library}/${attachment}/`)) {
+    throw new Error('Invalid Zotero attachment.');
+  }
+  return { key, library, attachment, cite: String(cite ?? '') || `Zotero item ${key}`, title: String(title ?? '') || String(cite ?? '') || `Zotero item ${key}` };
+}
+function zoteroAnnotations() {
+  const { zoteroRequest, zoteroKey } = bridge();
+  if (typeof zoteroRequest !== 'function') throw new Error('Zotero is available on desktop.');
+  return new ZoteroAnnotations(request => zoteroRequest(request), { get: () => zoteroKey('get'), set: value => zoteroKey('set', value) });
+}
+const zoteroState = source => zoteroStates.get(`${source.library}/${source.attachment}`) ?? { serverId: null, highlights: [] };
+async function zoteroFile(source) {
+  if (typeof bridge().zoteroFile !== 'function') throw new Error('Zotero is available on desktop.');
+  return bridge().zoteroFile(source.attachment);
+}
+async function zoteroList(source) {
+  const listed = await zoteroAnnotations().list(source.attachment, source.library);
+  zoteroStates.set(`${source.library}/${source.attachment}`, listed.serverId ? listed : { ...listed, serverId: zoteroState(source).serverId });
+  return listed;
+}
+/** The Reader's record for a Zotero attachment; `refresh` lists the annotations again. */
+async function zoteroRecord(current, source, refresh) {
+  let notice = null;
+  if (refresh) {
+    try { await zoteroList(source); } catch (error) { notice = error.message ?? String(error); }
+  }
+  const entry = (await readNotes(current.vault.fs)).settings.pdfs[zoteroEntryKey(source.attachment)] ?? {};
+  return { citation: { author: '', title: source.title, year: '' }, highlights: zoteroState(source).highlights,
+    cards: entry.cards ?? {}, zettelParent: entry.zettelParent, zotero: true, notice };
+}
+async function zoteroServer(source) {
+  const known = zoteroState(source).serverId;
+  if (known) return known;
+  const { serverId } = await zoteroList(source);
+  if (!serverId) throw new Error("Zotero didn't say which library it is. Update Zotero to save highlights there.");
+  return serverId;
+}
+async function updateZoteroReader(current, source, change) {
+  const service = zoteroAnnotations();
+  const serverId = await zoteroServer(source);
+  let added = null;
+  if (change?.action === 'add') {
+    const highlight = change.highlight;
+    const height = Number(change.pageHeight) || 792;
+    added = await service.create(annotationItem(highlight, source.attachment, height, Math.max(0, Math.round(Number(change.offset) || 0))), source.library, serverId);
+  } else if (change?.action === 'edit') {
+    if (typeof change.id !== 'string') throw new Error('Invalid highlight.');
+    await service.update(change.id, { annotationColor: String(change.color ?? ''), annotationComment: String(change.note ?? '') }, source.library, serverId);
+  } else if (change?.action === 'remove') {
+    if (typeof change.id !== 'string') throw new Error('Invalid highlight.');
+    await service.remove(change.id, null, source.library, serverId);
+  } else throw new Error('A Zotero source keeps its citation in Zotero.');
+  await zoteroList(source).catch(() => {});
+  return { ...(await zoteroRecord(current, source, false)), added };
+}
+
+/** The Reader target for a Zotero attachment (Swift's openZoteroReader): its file must be in Zotero's storage. */
+async function zoteroReaderTarget({ zotero, page, highlight }) {
+  if (typeof bridge().zoteroFile !== 'function') throw new Error('Zotero is available on desktop.');
+  const { name } = await bridge().zoteroFile(String(zotero?.attachment ?? ''), true);
+  const id = `zotero:${zotero.library}/${zotero.attachment}/${name}`;
+  return { id, zotero: zoteroOf(id, zotero), page: page ?? null, highlight: highlight ?? null };
 }
 
 const readers = new Map(); // label -> { vaultKey, source, parentCard }

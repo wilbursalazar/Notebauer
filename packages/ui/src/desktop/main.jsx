@@ -25,7 +25,7 @@ import FolderBrowser from './folder-browser.jsx';
 import EditorTabs from './editor-tabs.jsx';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
-import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink } from './card-links.js';
+import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
@@ -33,7 +33,7 @@ import CaptureDialog from './capture.jsx';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder, linkFolder, unlinkFolder } from './board-folders.js';
 import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
-import { bibliographyEdit, formatZoteroCitation, researchCitations } from './zotero-citations.js';
+import { bibliographyEdit, formatZoteroCitation, researchCitations, zoteroMarkdown } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
 import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { cardKind, isExposition, manuscriptFolderDetails, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
@@ -599,6 +599,33 @@ function Notebauer() {
     } catch (error) {
       if (key === readerSerial.current) setStatus(String(error));
     }
+  }
+
+  /** Swift's openZoteroReader: the attachment opens in the Reader, its highlights saved in Zotero.
+   * Without the file in Zotero's storage folder, the item opens in Zotero instead. `printed`: the page
+   * is a printed page label (as Zotero links give it), matched to the PDF's own page labels. */
+  async function openZoteroReader(source, attachment, page = null, highlight = null, printed = false) {
+    const path = source.library === 'personal' ? 'library' : `groups/${source.library}`;
+    const zotero = { key: source.key, library: source.library, attachment, title: source.title,
+      cite: (zoteroMarkdown(source.citation) || source.title || `Zotero item ${source.key}`).trim().replace(/\.$/, '') };
+    let target;
+    try { target = await invoke('zotero_reader_target', { zotero, page, highlight }); } catch (error) {
+      await invoke('open_external_card_link', { value: `zotero://select/${path}/items/${source.key}` }).catch(() => {});
+      setStatus(String(error.message ?? error));
+      return;
+    }
+    await openPdf({ ...target, printed });
+    setStatus(`Reading ${zotero.cite}.`);
+  }
+
+  async function openZoteroLink(link, raw) {
+    setStatus('Opening in the Reader…');
+    let source;
+    try { source = await invoke('zotero_source', { library: link.library, key: link.attachment, style: zoteroStyle, attachmentOnly: true }); } catch {
+      await invoke('open_external_card_link', { value: raw }).then(() => setStatus('Opened in Zotero.'), error => setStatus(String(error)));
+      return;
+    }
+    await openZoteroReader(source, link.attachment, link.page, link.highlight, true);
   }
 
   async function openWikiPdf(target) {
@@ -2947,6 +2974,8 @@ function Notebauer() {
       if (busy) return;
       const source = sourceSide ?? (activeCard.current?.external ? null : activeCard.current?.id);
       try {
+        const zoteroLink = !wiki && vault && zoteroReaderLink(value);
+        if (zoteroLink) { void openZoteroLink(zoteroLink, value.trim()); return; }
         if (!wiki && /^[a-z][a-z\d+.-]*:/i.test(value.trim())) {
           void invoke('open_external_card_link', { value }).then(() => setStatus('Opened link.'), error => setStatus(String(error)));
           return;
@@ -3379,6 +3408,11 @@ function Notebauer() {
         }} />
       : <ZoteroPicker book={citationRequest.book} read={citationRequest.read} style={zoteroStyle} close={() => setCitationRequest(null)}
         choose={async (source, locator, pdfPage) => {
+          if (citationRequest.read && source.attachment) {
+            setCitationRequest(null);
+            await openZoteroReader(source, source.attachment);
+            return;
+          }
           if (citationRequest.read) {
             const path = source.library === 'personal' ? 'library' : `groups/${source.library}`;
             const value = source.attachment ? `zotero://open/${path}/items/${source.attachment}` : `zotero://select/${path}/items/${source.key}`;
