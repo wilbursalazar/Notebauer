@@ -151,6 +151,7 @@ export function sideDocument(id, initial, actions) {
     },
     save,
     async flush(manual = false) {
+      for (const { editor } of views.values()) editor.flushInput?.();
       if (pending && !(await pending)) return false;
       return save(manual);
     },

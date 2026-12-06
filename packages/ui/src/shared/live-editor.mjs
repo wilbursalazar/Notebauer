@@ -549,6 +549,11 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     follow(target.target, target.wiki);
   }, { capture: true });
   return {
+    /** Reads typed input CodeMirror is holding until the next frame (it waits for animation
+     * frames, which stop while the window isn't painted), so a save never misses it. */
+    flushInput() {
+      try { view.observer?.forceFlush?.(); } catch { /* internal API; nothing pending to read */ }
+    },
     load(doc) {
       const normalized = doc.replace(/\r\n?/g, '\n');
       view.setState(EditorState.create({ doc: normalized, extensions: extensions(), selection: { anchor: normalized.length } }));

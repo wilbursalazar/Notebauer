@@ -298,11 +298,17 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !(require('node:fs').existsSync(hallsFile) && readFileSync(hallsFile, 'utf8').includes('After the rename.')); i++) await wait(100);
       const handedOver = require('node:fs').existsSync(hallsFile) && readFileSync(hallsFile, 'utf8').includes('After the rename.')
         && !require('node:fs').existsSync(mindFile) && handedTitle === 'Memory halls';
+      // Writing in the card window while it isn't painted (hidden), then renaming at once: the hand-off
+      // must take the typed text, not the last frame's.
+      detached.hide();
+      await childRun(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
+      await child.insertText(' Typed unseen.');
       await renameFromLibrary('Memory halls', 'Mind palaces');
+      detached.showInactive();
       for (let i = 0; i < 60 && !require('node:fs').existsSync(mindFile); i++) await wait(100);
       for (let i = 0; i < 60 && detached.getTitle() !== 'Mind palaces'; i++) await wait(100);
       const fileHandoff = handedOver && require('node:fs').existsSync(mindFile) && !require('node:fs').existsSync(hallsFile)
-        && readFileSync(mindFile, 'utf8').includes('Written in its own window. After the rename.');
+        && readFileSync(mindFile, 'utf8').includes('Written in its own window. After the rename. Typed unseen.');
       if (!fileHandoff) console.log('file hand-off:', { handoffTrace, handedTitle, handedOver, files: require('node:fs').readdirSync(path.join(vault, 'Zettel')), title: detached.getTitle() });
       const childTitle = detached.getTitle();
       const childClosed = new Promise(resolve => detached.once('closed', () => resolve(true)));

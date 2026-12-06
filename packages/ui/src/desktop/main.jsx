@@ -716,6 +716,8 @@ function Notebauer() {
   }
 
   function needsSave() {
+    // Typed input the editor hasn't read yet (it waits for a frame) counts as unsaved writing.
+    if (activeCard.current) editor.current?.flushInput?.();
     return activeCard.current && saved.current && !editor.current.snapshot().eq(saved.current);
   }
 
