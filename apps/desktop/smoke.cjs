@@ -504,6 +504,15 @@ if (!process.versions.electron) {
         && /^---\nuid: [a-z2-9]{8}\n---\n# Captured from anywhere\n\nA passing thought\.\n$/.test(readFileSync(capturedFile, 'utf8'))
         && captureClosed && captureListed;
       if (!quickCapture) console.log('quick capture:', { exists: require('node:fs').existsSync(capturedFile), text: require('node:fs').existsSync(capturedFile) && readFileSync(capturedFile, 'utf8'), captureClosed, captureListed });
+      // Go to Card (⌘K) matches every word anywhere, as Swift's QuickOpen does: "index loci" finds
+      // the card whose text says "Loci turn places into an index" (renamed Mind palaces above).
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: true, bubbles: true })); 0`);
+      await waitFor('document.activeElement?.matches("dialog.quick-open[open] input")', 'Go to Card');
+      await page.insertText('index loci');
+      let goToCard = false;
+      for (let i = 0; i < 50 && !goToCard; i++) { goToCard = await run('/palaces/.test(document.querySelector("#quick-open-results [role=option]")?.textContent ?? "")'); if (!goToCard) await wait(100); }
+      if (!goToCard) console.log('go to card:', await run('document.querySelector("#quick-open-results")?.innerText ?? null'));
+      await run('document.querySelector("dialog.quick-open[open]")?.close(); 0');
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
@@ -584,8 +593,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && quickCapture && vaultSnapshots && closePrompt && closedOK && externalRecovered;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, quickCapture, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && quickCapture && goToCard && vaultSnapshots && closePrompt && closedOK && externalRecovered;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, quickCapture, goToCard, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

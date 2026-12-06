@@ -106,6 +106,9 @@ interface Entry {
   links: WikiLink[];
 }
 
+// Finder-like order, as Foundation's localizedStandardCompare.
+const standardOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'accent' });
+
 const pathOf = (id: string) => (id.endsWith('.md') ? id.slice(0, -3) : id);
 
 export class SearchIndex {
@@ -154,6 +157,33 @@ export class SearchIndex {
       if (!phrase || entry.path.includes(phrase) || entry.title.includes(phrase) || entry.cardId?.includes(phrase) || entry.body.includes(phrase)) found.push(id);
     }
     return found.sort();
+  }
+
+  /** Go to Card (Swift's QuickOpen.rank): every word of the query must appear in the title, Zettel ID,
+   * path or text; the title itself or the ID first, then a title starting with the query, then a
+   * title word starting with it, then the title containing it, then an ID starting with it, then a
+   * title with every word, then the path; ties A–Z by title. `manuscripts` null searches both. */
+  quickOpen(query: string, manuscripts: boolean | null, limit = 40): string[] {
+    const words = folded(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return [];
+    const phrase = words.join(' ');
+    const scored: { id: string; score: number; title: string }[] = [];
+    for (const [id, entry] of this.entries) {
+      if (manuscripts !== null && entry.manuscript !== manuscripts) continue;
+      const cardId = entry.cardId ?? '';
+      if (!words.every(word => entry.title.includes(word) || cardId.includes(word) || entry.path.includes(word) || entry.body.includes(word))) continue;
+      let score: number;
+      if (entry.title === phrase || cardId === phrase) score = 0;
+      else if (entry.title.startsWith(phrase)) score = 1;
+      else if (entry.title.split(/[^\p{L}\p{N}]+/u).some(word => word.startsWith(phrase))) score = 2;
+      else if (entry.title.includes(phrase)) score = 3;
+      else if (cardId.startsWith(phrase)) score = 4;
+      else if (words.every(word => entry.title.includes(word))) score = 5;
+      else if (entry.path.includes(phrase)) score = 6;
+      else score = 7;
+      scored.push({ id, score, title: entry.displayTitle });
+    }
+    return scored.sort((a, b) => a.score - b.score || standardOrder.compare(a.title, b.title)).slice(0, limit).map(item => item.id);
   }
 
   linksFor(id: string): CardLinks {

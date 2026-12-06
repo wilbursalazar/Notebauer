@@ -73,3 +73,21 @@ test('index subjects resolve link titles and numbers for printing', () => withSe
   assert.deepEqual(subject.links[0], { destination: '21-Memory', label: '21-Memory', target: 'Zettel/21-Memory.md', title: 'Memory', number: '21' });
   assert.equal(session.index.indexReference('Zettel/21-Memory.md'), '21-Memory');
 }));
+
+// Ported from Swift's Tests/QuickCapture (Quick Open ranking).
+test('Go to Card ranks like Swift QuickOpen', () => withSession({
+  'Zettel/2-3-Retrieval beats rereading.md': '---\ncard_id: "2/3"\n---\n# Retrieval beats rereading\n\n',
+  'Quick/Spaced retrieval practice.md': '# Spaced retrieval practice\n\n',
+  'Zettel/2-1b-Links make serendipity.md': '---\ncard_id: "2/1b"\n---\n# Links make serendipity\n\nretrieval of distant cards',
+  'Research/Rereading feels productive.md': '# Rereading feels productive\n\n',
+}, async session => {
+  const titles = (query: string, limit?: number) => session.index.quickOpen(query, null, limit).map(id => session.index.title(id));
+  assert.deepEqual(titles('retrieval'), ['Retrieval beats rereading', 'Spaced retrieval practice', 'Links make serendipity']);
+  assert.equal(titles('2/1b')[0], 'Links make serendipity');
+  assert.deepEqual(titles('rereading retrieval'), ['Retrieval beats rereading']);
+  assert.deepEqual(titles('  '), []);
+  assert.deepEqual(titles('nothing like this'), []);
+  assert.equal(titles('re', 2).length, 2);
+  // The folder counts as part of the path.
+  assert.deepEqual(titles('Quick'), ['Spaced retrieval practice']);
+}));

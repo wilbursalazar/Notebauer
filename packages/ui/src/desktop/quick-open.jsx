@@ -2,29 +2,10 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 
 const titleOrder = new Intl.Collator(undefined, { numeric: true });
-const folded = text => text.normalize('NFC').toLowerCase();
-
-function rank(card, words, phrase) {
-  const title = folded(card.title);
-  const id = folded(card.number ?? '');
-  if (title === phrase || id === phrase) return 0;
-  if (title.startsWith(phrase)) return 1;
-  if (title.split(/[^\p{L}\p{N}]+/u).some(word => word.startsWith(phrase))) return 2;
-  if (title.includes(phrase)) return 3;
-  if (id.startsWith(phrase)) return 4;
-  if (words.every(word => title.includes(word))) return 5;
-  if (folded(card.id).includes(phrase)) return 6;
-  return 7;
-}
-
+/** Cards for Go to Card, ranked in the core as Swift's QuickOpen does. */
 export async function searchEntries(cards, text, cardsOnly, limit = 40) {
-  const queries = [invoke('search_cards', { query: text, manuscripts: false })];
-  if (!cardsOnly) queries.push(invoke('search_cards', { query: text, manuscripts: true }));
-  const groups = await Promise.all(queries);
-  const words = folded(text).split(/\s+/);
-  const phrase = words.join(' ');
-  return groups.flat().map(id => cards.get(id)).filter(Boolean).map(card => ({ card, score: rank(card, words, phrase) }))
-    .sort((a, b) => a.score - b.score || titleOrder.compare(a.card.title, b.card.title)).slice(0, limit).map(item => item.card);
+  const ids = await invoke('quick_open', { query: text, cardsOnly, limit });
+  return ids.map(id => cards.get(id)).filter(Boolean);
 }
 
 export default function QuickOpen({ cards, choose, close, label = 'Go to Card', cardsOnly = false }) {
