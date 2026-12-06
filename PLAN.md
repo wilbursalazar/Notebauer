@@ -40,6 +40,21 @@ apps/mobile       Capacitor: ios/ and android/, with Swift and Kotlin plugins.
 
 As in Obsidian, the vault logic runs in the app itself. Electron's preload exposes only file and native-service primitives. Capacitor gets a Swift and Kotlin plugin for real vault folders: security-scoped bookmarks and iCloud file coordination, from `vault_access_ios.m` and Swift's `VaultAccess.swift`. That way the same vault opens on Mac and iPad.
 
+## Area 5: new features beyond Swift (Wilbur, 6 Dec 2026)
+
+Asked for on 6 December. They follow Areas 1–4 unless Wilbur moves one up. Each keeps the vault plain Markdown and stays readable by Notebauer Swift while Swift is kept: new data goes in frontmatter or in extra JSON fields Swift ignores, never in a format Swift would rewrite or reject. Same definition of done as the other areas (core tests, smoke or device check, PLAN updated).
+
+What exists today and what each feature adds:
+1. **An excellent mind-map and whiteboard space.** Today Boards (Swift parity) has cards on a canvas, groups, labelled connections, zoom, undo, and Boards and Tree views. To add: free text and sticky notes that aren't cards, keyboard mind-mapping (Tab for a child, Return for a sibling, arrows to move, automatic tidy layout), shapes, arrows with routing, a minimap, smooth pan and zoom on trackpad and touch, and export to PDF or PNG. Measured target: 60 fps panning with 500 items.
+2. **Notion-style blocks.** Every paragraph, heading, list, quotation, diagram or image gets a handle to drag, duplicate or turn into another kind, plus a "/" menu to insert one. The file stays ordinary Markdown: blocks are a way of editing, not a new format.
+3. **Cards reused across boards.** Boards already pin cards by file, so one card can sit on several boards. To add: show where else a card is used (on the card and on the board), place an existing card from search, and one place to change a card that updates every board.
+4. **PDF highlights as cards of their own.** Today a highlight becomes a card when you ask. To add: a setting that makes every highlight its own card at once, highlights dragged from the Reader straight onto a board, and cards that stay in step when the highlight's note or colour changes. EPUB highlights too, once the book reader is ported.
+5. **Visual sections and grouping.** Today boards have groups. To add: coloured, titled sections (frames) that carry their cards when moved, can be folded and nested, and print as a sheet; the same sections in the card list and the Tree view.
+6. **Lasting links to original sources.** Today highlight cards link back to their PDF page and highlight, and web clips keep a snapshot plus the address. To add: links that survive renames and moves everywhere (vault-wide link repair already exists for attachments), stable source ids for PDFs, EPUBs, web clips and Zotero items, and a Sources panel on each card listing every original it quotes.
+7. **Database properties.** Typed frontmatter properties (text, number, date, checkbox, choice, card link, source), edited in the card's Info pane. A table view of any folder, search or board with sorting, filters and grouping, and saved views. Stored as YAML frontmatter that Obsidian and Swift can read.
+
+Order proposed once Areas 1–4 are done: 7 (properties, which the rest build on), then 5 and 3, then 1, then 4 and 6, then 2.
+
 ## Steps
 
 1. **Desktop UI on the shared platform.**
@@ -119,5 +134,7 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Screen-by-screen comparison with Swift: blocked. Capturing Swift's windows needs Screen Recording permission for the terminal, which isn't granted.
   - Signed builds: need Wilbur's Apple Developer ID and a Windows code-signing certificate.
 - **Next:**
-  - Port EPUB reading; then Windows, the Swift screen comparison and signing (each needs Wilbur).
+  - Test-drive build: `npm run package:mac` makes `apps/desktop/out/Notebauer Preview.app` (unsigned, ad-hoc signed, separate bundle id and settings from Swift). Checked it launches and lists a vault.
+  - Missing, found 6 Dec: Zotero annotation sync (highlights read from and written to Zotero's local API, Swift's ZoteroAnnotations) was never ported, for PDFs or EPUBs. Read from Zotero opens the attachment but highlights stay local.
+  - Port EPUB reading (core done in 691ed91; reader interface next); then Windows, the Swift screen comparison and signing (each needs Wilbur).
   - Native mobile interface: compact iPhone layout, iPad layout like Swift's, touch menus, then Android's vault plugin.
