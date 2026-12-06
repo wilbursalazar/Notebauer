@@ -1994,6 +1994,15 @@ function Notebauer() {
   const expositionCardsFolder = folders?.find(path => path.toLowerCase() === 'exposition') ?? 'Exposition';
   const shownManuscriptFolder = !media && !searching && !searchQuery && isExposition(folder) ? folder : null;
   const manuscriptList = Boolean(shownManuscriptFolder) || writing;
+  // Swift's statusLocation: the open card's folder (the vault's name at its root), an outside file's
+  // folder, "Draft" for a card not saved yet; with nothing open, the folder shown in the library.
+  const statusLocation = (() => {
+    const entry = focusedSide ?? card;
+    if (entry?.external) return entry.id?.split('/').slice(-2, -1)[0] || 'Draft';
+    if (entry?.id) { const parent = entry.id.split('/').slice(0, -1).join(' › '); return parent || vault?.name || 'Draft'; }
+    if (entry) return 'Draft';
+    return null;
+  })();
   const shownFolder = !media && !writing && !searchQuery && !isExposition(folder) && folders?.includes(folder) ? folder : null;
   const chooseFolder = useCallback(path => {
     setFolder(path);
@@ -3356,6 +3365,9 @@ function Notebauer() {
         <div className="editor">
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
           <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />
+          {/* Swift's colour label along the top of the writing (Cardify.swift, MarkdownEditor overlay). */}
+          {card && !manuscriptOpen && (ribbonEntry?.color ?? ribbonDraftFields.color) &&
+            <div className="editor-color-bar" data-color={ribbonEntry?.color ?? ribbonDraftFields.color} aria-hidden="true" />}
           {((hasMetadata && !source) || (dirty && saveProblem)) && <div className="editor-metadata-bar">
             {hasMetadata && !source && <button type="button" disabled={busy} onClick={() => {
               const next = !showMetadata;
@@ -3438,7 +3450,7 @@ function Notebauer() {
       </WorkspaceSplit>
       </div>
     </main>
-    {!focusWriting && <StatusBar location={expositionChrome ? 'Exposition' : shownFolder?.replaceAll('/', ' › ') || vault?.name || 'No vault'} locationItems={[
+    {!focusWriting && <StatusBar location={expositionChrome ? 'Exposition' : statusLocation ?? (shownFolder?.replaceAll('/', ' › ') || vault?.name || 'No vault')} locationItems={[
       { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
       ...(vault ? [{ label: REVEAL_LABEL, run: () => libraryActions.reveal('') }] : []),
     ]} status={status === 'Autosaved' || status === 'Saved' || status === 'Draft' ? '' : status}

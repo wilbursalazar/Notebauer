@@ -125,49 +125,27 @@ export function TagBox({ tags = [], cardTags = [], onTag, onFind, onRemove, disa
   </div>;
 }
 
+/**
+ * Swift's Zettel row (researchIDRow): the Card ID box, then Continue and Branch, inline on the ribbon.
+ * The ID saves on Return or when the box loses focus; with no ID yet, + assigns the next one.
+ */
 export function ZettelControls({ number, busy, onNumber, onAutoNumber, onBranch, onContinue, children }) {
   const [entry, setEntry] = useState(number ?? '');
-  const [open, setOpen] = useState(false);
-  const root = useRef(null);
-  const trigger = useRef(null);
-  const panel = useId();
   useEffect(() => setEntry(number ?? ''), [number]);
-  useEffect(() => {
-    if (!open) return;
-    const closeOutside = event => { if (!root.current?.contains(event.target)) setOpen(false); };
-    document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
-  }, [open]);
-  return <div className="chrome-zettel-tools" ref={root} onKeyDown={event => {
-    if (!open || event.defaultPrevented || event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
-    setOpen(false);
-    setEntry(number ?? '');
-    trigger.current?.focus();
-  }}>
-    <button type="button" className="chrome-menu-button" ref={trigger} aria-expanded={open} aria-controls={panel}
-      aria-label={number ? `Zettel tools for ${number}` : 'Zettel tools'} onClick={() => setOpen(value => !value)}>
-      <span>{number || 'Zettel tools'}</span><ChromeIcon name="chevron" size={11} />
-    </button>
-    {open && <div className="chrome-zettel-panel" id={panel} role="group" aria-label="Zettel tools">
-      <form onSubmit={event => {
-        event.preventDefault();
-        if (entry.trim() && entry.trim() !== number) void onNumber(entry.trim());
-      }}>
-        <input className="chrome-tag-box chrome-zettel-id" aria-label="Zettel ID" title="Edit and press Return to save"
-          placeholder="Zettel ID" disabled={busy} value={entry} maxLength={100} onChange={event => setEntry(event.target.value)} />
-        {entry.trim() && entry.trim() !== number && <button type="submit" className="chrome-icon-button" aria-label="Save Zettel ID" disabled={busy}>
-          <ChromeIcon name="check" size={14} /></button>}
-        {!number && <button type="button" className="chrome-icon-button" aria-label="Assign next Zettel ID" title="Assign next Zettel ID"
-          disabled={busy} onClick={onAutoNumber}><ChromeIcon name="plus" size={14} /></button>}
-      </form>
-      <button type="button" className="chrome-zettel-action" disabled={busy} onClick={() => { setOpen(false); onContinue(); }}
-        aria-label="Continue Zettel" title="Continue at the same level"><ChromeIcon name="continue" size={14} />Continue</button>
-      <button type="button" className="chrome-zettel-action" disabled={busy} onClick={() => { setOpen(false); onBranch(); }}
-        aria-label="Branch Zettel" title="Create a child Zettel"><ChromeIcon name="branch" size={14} />Branch</button>
-      {children && <div className="chrome-zettel-details">{children}</div>}
-    </div>}
+  const commit = () => { const value = entry.trim(); if (value && value !== number) void onNumber(value); else setEntry(number ?? ''); };
+  return <div className="chrome-zettel-tools">
+    <form onSubmit={event => { event.preventDefault(); commit(); }}>
+      <input className="chrome-tag-box chrome-zettel-id" aria-label="Card ID" title="Edit the card ID; existing files are not automatically renamed."
+        placeholder="Card ID" disabled={busy} value={entry} maxLength={100} onChange={event => setEntry(event.target.value)}
+        onBlur={commit} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setEntry(number ?? ''); event.currentTarget.blur(); } }} />
+      {!number && !entry.trim() && <button type="button" className="chrome-icon-button" aria-label="Assign next Zettel ID" title="Assign next Zettel ID"
+        disabled={busy} onClick={onAutoNumber}><ChromeIcon name="plus" size={14} /></button>}
+    </form>
+    <button type="button" className="chrome-zettel-action" disabled={busy} onClick={onContinue}
+      aria-label="Continue Zettel" title="Continue: the next card at the same level (21 → 22, 21/1 → 21/2) ⌥⌘↓"><ChromeIcon name="continue" size={13} /><span>Continue</span></button>
+    <button type="button" className="chrome-zettel-action" disabled={busy} onClick={onBranch}
+      aria-label="Branch Zettel" title="Branch: one level deeper (21 → 21/1, 21/1 → 21/1a) ⌥⌘→"><ChromeIcon name="branch" size={13} /><span>Branch</span></button>
+    {children && <div className="chrome-zettel-details">{children}</div>}
   </div>;
 }
 

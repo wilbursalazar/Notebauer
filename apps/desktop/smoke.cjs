@@ -87,7 +87,8 @@ if (!process.versions.electron) {
       assert.ok(await run('document.querySelector(".cm-content").textContent.includes("Recovered sentence.")'), 'recovered text in the editor');
       const text = await run('document.body.innerText');
       assert.ok(text.includes('Eco on reading cards'), 'Research card listed');
-      assert.ok(text.includes('Smoke Vault'), 'vault name shown');
+      // The status bar names the open card's folder, as Swift's statusLocation does (the recovered card is in Research).
+      assert.equal(await run('document.querySelector(".chrome-status-location, .chrome-status .chrome-menu-button")?.textContent.trim()'), 'Research', 'status bar shows the card\'s folder');
       // Leaving the recovered draft asks before discarding it; answer yes so the test can go on.
       await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
