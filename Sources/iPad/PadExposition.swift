@@ -34,6 +34,7 @@ struct PadExpositionEditor: View {
     @AppStorage(ExpositionStyle.widthKey) private var width = ExpositionStyle.Width.medium.rawValue
     @AppStorage(ExpositionStyle.spacingKey) private var spacing = ExpositionStyle.Spacing.comfortable.rawValue
     @AppStorage(ExpositionStyle.textScaleKey) private var textScale = 1.0
+    @AppStorage(ManuscriptStatistics.enabledKey) private var manuscriptStatisticsEnabled = false
     @State private var completion: [String] = []
 
     var body: some View {
@@ -52,6 +53,7 @@ struct PadExpositionEditor: View {
                     if !manuscript.problem.isEmpty { Text(manuscript.problem).foregroundStyle(.red) }
                     Spacer()
                     Text("\(manuscript.text.split { $0.isWhitespace || $0.isNewline }.count) words")
+                    if manuscriptStatisticsEnabled { ManuscriptStatisticsControl(text: manuscript.text) }
                     if manuscript.saved { Label("Saved", systemImage: "checkmark.circle") }
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 6)
@@ -63,5 +65,36 @@ struct PadExpositionEditor: View {
                 Button("") { textScale = 1 }.keyboardShortcut("0", modifiers: .command).hidden()
             }
             .onDisappear { _ = manuscript.flush() }
+    }
+}
+
+private struct ManuscriptStatisticsControl: View {
+    let text: String
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing.toggle() } label: {
+            Image(systemName: "chart.bar.xaxis")
+                .accessibilityLabel("Manuscript statistics")
+        }
+        .buttonStyle(.borderless)
+        .popover(isPresented: $showing) {
+            let stats = ManuscriptStatistics(text: text)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Manuscript Statistics").font(.headline)
+                LabeledContent("Words", value: stats.words.formatted())
+                LabeledContent("Characters", value: stats.characters.formatted())
+                LabeledContent("Without whitespace", value: stats.charactersWithoutWhitespace.formatted())
+                LabeledContent("Reading time", value: "\(stats.readingMinutes) min")
+                LabeledContent("Estimated pages", value: stats.estimatedPages.formatted())
+                Text("Counts Markdown source, including link destinations. Estimates use 200 words/minute and 250 words/page.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Done") { showing = false }
+            }
+            .font(.body)
+            .padding(20)
+            .frame(minWidth: 280, idealWidth: 320)
+        }
     }
 }
