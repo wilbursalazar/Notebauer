@@ -37,3 +37,7 @@ Drag an outline heading before another heading or to the end, or use the outline
 The installed references on December 5, 2026 were Notebauer Swift 1.14.2 (build 21) and the Tauri beta 2.0.0 (build 2.0.5). The `claude/card-library` branch includes later Card Library changes and an unverified iOS print checkpoint (`d8e147c`). The `claude/exposition-wip` branch contains the research pane draft (`5675668`). Read these as behavior references while porting, with Swift as the primary baseline.
 
 The next core work is bringing over Swift's multi-section Research view with folding, the pinned or edge-reveal Outline, and the remaining linked folder and board group workflows. Folder and changed-card print batches and vault import remain to be ported on mobile. Library management and touch editing need device testing. Broader print comparison against Swift, physical printers, packaged desktop Typst resources, and Windows and Linux verification are pending. Launch and editing responsiveness need measurement on each target. CSS themes, snippets, and the platform-independent add-on API are still pending.
+
+## License
+
+Notebauer is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE). Bundled fonts keep their own licenses (SIL Open Font License, GUST Font License, Bitstream Vera).

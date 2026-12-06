@@ -1,6 +1,7 @@
 {
   "name": "@notebauer/mobile",
   "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "scripts": {
     "sync": "npm run build:mobile -w @notebauer/ui && cap sync",

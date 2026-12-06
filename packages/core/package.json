@@ -1,6 +1,7 @@
 {
   "name": "@notebauer/core",
   "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
   "private": true,
   "type": "module",
   "description": "Platform-independent Notebauer logic in TypeScript. No Node, Electron or Capacitor APIs outside src/node.",
