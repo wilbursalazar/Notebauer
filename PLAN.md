@@ -93,7 +93,7 @@ The Tauri code in `tauri/` is reference only, with no new work.
 - **Interim gaps:**
   - Renaming an attachment is tested in core only; the smoke test doesn't drive it through the interface yet (it lives in the Reader and media lists, which aren't ported).
   - Folder drops across disks are refused, as in Tauri; Swift copies them. Drops onto the folder list aren't covered by the smoke test (the list is hidden in the default layout).
-  - Black-and-white drawings are not converted to grayscale yet.
+  - Black-only printing: a Typst drawing that names colors explicitly still prints them. Swift on the Mac passes such cards through macOS's Gray Tone filter (Swift on iPad does not); the port needs a vector gray pass over the PDF's color operators. Default plot colors are already gray (the black-only plot module), and raster images are turned gray.
   - Recovery of an external card's draft after a restart is implemented but not covered by the smoke test.
   - Window tests cover opening a card in its own window, editing and saving there, its title, and closing it, plus the Boards window showing the vault's board. Returning a card to the main editor, file hand-offs during a rename, and the Boards window's open and send actions are implemented but not covered by the smoke test.
   - Reader windows, figure highlights and Zettel cards from highlights are implemented and tested in core, but not covered by the smoke test.
@@ -101,10 +101,10 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Zotero is tested against a stand-in server, not a running Zotero; Print Bibliography and Read from Zotero are not covered by the smoke test.
   - Swift and Tauri differ on a card from a PDF with no citation: Tauri refused, Swift cites the PDF's title. The port follows Swift.
   - The printer's paper on Windows is not read yet (falls back to Letter). Document printing on A4 has not been printed on paper; only the size lookup is tested. The print-readiness check reads an internal state of Electron's bundled PDF viewer and must be rechecked on Electron upgrades (it fails with a clear message rather than printing blank).
-  - A new draft sometimes opens without the cursor in its title (seen in the smoke test about one run in three); the person has to click the title.
+  - New-card focus: the smoke test now checks that a new draft opens with the cursor in its title, before anything clicks there. It passed 13 of 13 runs after the earlier intermittent miss (about 1 in 5 runs, seen only in the test window); no cause was found and no fix was made, so it stays open until it is seen again or ruled out by hand.
   - Mobile: verified so far by compiling, signing and launching on the iPhone. Opening a vault and editing on a device are untested. The desktop layout is used on both iPhone and iPad until the native mobile interface exists; long-press context menus, the compact iPhone layout, Save As and Android's vault plugin are missing. Outside changes are picked up when the app returns to the front.
   - The smoke test covers closing with nothing unsaved, not the prompt that keeps the window open.
 - **Next:**
-  - Grayscale drawings.
-  - New-card focus: the smoke test now checks that a new draft opens with the cursor in its title, before anything clicks there. It passed 13 of 13 runs after the earlier intermittent miss (about 1 in 5 runs, seen only in the test window); no cause was found and no fix was made, so it stays open until it is seen again or ruled out by hand.
+  - Vector gray pass for drawings that name colors in black-only printing.
+  - Area 2, desktop quality: screen-by-screen comparison with Swift, measured keystroke and preview timings, Windows and Linux runs, signed builds.
   - Native mobile interface: compact iPhone layout, iPad layout like Swift's, touch menus, then Android's vault plugin.
