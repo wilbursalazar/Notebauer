@@ -78,7 +78,9 @@ export function wordCount(text = '') {
 export const wordLabel = count => count == null ? '— words' : `${count} ${count === 1 ? 'word' : 'words'}`;
 
 export function displayCardTitle(title) {
-  const plain = title.replace(/(\*\*|__|~~|\x60)(\S(?:.*?\S)?)\1/g, '$2');
+  // Inline code loses its single backticks; a run of them (a code fence like ```typst) is kept as typed, as Swift shows it.
+  const plain = title.replace(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/g, '$2')
+    .replace(/(?<!\x60)\x60([^\x60\s](?:[^\x60]*[^\x60\s])?)\x60(?!\x60)/g, '$1');
   return plainTitle(plain) || title;
 }
 

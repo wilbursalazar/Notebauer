@@ -71,11 +71,12 @@
 #cards.library-cards .library-card-meta { display: flex; align-items: center; gap: 4px; align-self: end; min-width: 0;
   font-size: 11px; font-weight: 400; color: var(--library-tertiary); }
 #cards.library-cards .library-card-meta > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; font-size: 11px; }
-#cards.library-cards .library-card-kind { color: var(--muted); font-size: 13px; }
+/* Swift's NoteRowCell tints the type symbol with the system accent (controlAccentColor). */
+#cards.library-cards .library-card-kind { color: AccentColor; font-size: 11px; }
 .library-card-theme { flex: 0 1 auto; max-width: 36%; min-width: 0; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; color: var(--accent); font-size: 11px; font-weight: 500; }
 .library-folder[data-color] .library-folder-icon { color: var(--label-color); }
-#cards.library-cards .library-card-kind:has(> title) { opacity: .8; }
+
 #cards.library-cards .library-draft-row .library-card { min-height: 52px; grid-template-rows: auto 1fr; }
 #cards.library-cards .library-open-beside { position: absolute; top: 8px; right: 14px; width: 24px; min-height: 22px; padding: 0;
   border-color: transparent; background: var(--surface); color: var(--muted); opacity: 0; }
