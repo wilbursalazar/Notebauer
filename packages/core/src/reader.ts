@@ -163,7 +163,7 @@ export function encodeLink(text: string): string {
 }
 
 /** The card text for a highlight: the quotation (or figure) with a footnote back to the page. */
-export function cardBody(id: string, highlight: Entry, citation: Citation, kind: DraftKind, title: string, figure: string | null): string {
+export function cardBody(id: string, highlight: Entry, citation: Citation, kind: DraftKind, title: string, figure: string | null, footnoteText: string | null = null): string {
   let body;
   if (figure != null) body = `![${figure}](../${ATTACHMENTS}/${encodeLink(figure)})[^1]`;
   else {
@@ -185,7 +185,8 @@ export function cardBody(id: string, highlight: Entry, citation: Citation, kind:
   if (!Number.isInteger(highlight.pageIndex) || highlight.pageIndex < 0) throw new Error("The highlight's page is invalid.");
   // Swift's ReaderLinks.vaultLink: books link back by chapter, PDFs by page.
   const key = isBook(id) ? 'chapter' : 'page';
-  const footnote = `[^1]: ${cite}${year ? ` (${year})` : ''}, [${pageLabel}](/${encodeLink(id)}#${key}=${highlight.pageIndex + 1}&highlight=${highlight.id ?? ''}).\n`;
+  const footnote = footnoteText != null ? `[^1]: ${footnoteText}\n`
+    : `[^1]: ${cite}${year ? ` (${year})` : ''}, [${pageLabel}](/${encodeLink(id)}#${key}=${highlight.pageIndex + 1}&highlight=${highlight.id ?? ''}).\n`;
   const note = String(highlight.note ?? '').trim();
   const response = note ? `${note}\n` : '\n';
   if (kind === 'research') return `# ${title}\n\n## Quotation\n\n${body}\n\n## Response\n\n${response}\n${footnote}`;
@@ -332,6 +333,97 @@ export async function makeReaderCard(deps: ReaderDeps, id: string, mark: string,
       try {
         const current = await fs.readBytes(figure.path);
         if (current.length === figure.bytes.length && current.every((byte, index) => byte === figure.bytes[index])) await fs.remove(figure.path);
+      } catch { /* leave it */ }
+    }
+    throw error;
+  }
+}
+
+/** The entry key for a Zotero attachment: its highlights live in Zotero; the cards made from them are
+ * remembered here (Swift's ReaderVaultFile.zoteroKey). */
+export const zoteroEntryKey = (attachment: string) => `zotero:${attachment}`;
+
+export interface ZoteroCardSource {
+  key: string; library: string; attachment: string;
+  /** Markdown citation ("Lim, *The Notecard System*") and the title used for figure cards. */
+  cite: string; title: string;
+}
+
+/** Highlight id → card, for highlights of a Zotero attachment (remembered, else found by its link). */
+export async function zoteroCardLinks(deps: ReaderDeps, attachment: string, ids: string[]): Promise<Record<string, string>> {
+  const { settings } = await readNotes(deps.vault.fs);
+  const entry = settings.pdfs[zoteroEntryKey(attachment)] ?? {};
+  const links: Record<string, string> = {};
+  for (const id of ids) {
+    const remembered = typeof entry.cards?.[id] === 'string' ? entry.cards[id] : null;
+    const path = (await resolveZoteroCard(deps, remembered, id)) ?? (remembered ? `${remembered}.md` : null);
+    if (path) links[id] = path;
+  }
+  return links;
+}
+
+async function resolveZoteroCard(deps: ReaderDeps, remembered: string | null, id: string): Promise<string | null> {
+  if (remembered) {
+    try { await deps.vault.read(`${remembered}.md`); return `${remembered}.md`; } catch { /* moved or gone */ }
+  }
+  return findCardLink(deps, `annotation=${id}`);
+}
+
+/** A card for a Zotero highlight (Swift's makeCard with a Zotero source): reuses the card made before,
+ * else makes one whose footnote opens the annotation in Zotero. `highlight` is the annotation as Zotero has it. */
+export async function makeZoteroReaderCard(deps: ReaderDeps, source: ZoteroCardSource, highlight: Highlight, footnote: string,
+  kind: DraftKind | null, parent: string | null, figurePng: string | null): Promise<{ card: Card; entry: Entry }> {
+  const { vault, drafts } = deps;
+  const fs = vault.fs;
+  const notes = await readNotes(fs);
+  const entryKey = zoteroEntryKey(source.attachment);
+  const entry = notes.settings.pdfs[entryKey] ?? {};
+  if (entry.cards != null && (typeof entry.cards !== 'object' || Array.isArray(entry.cards))) throw new Error("This PDF's linked cards are invalid.");
+  const remembered = typeof entry.cards?.[highlight.id] === 'string' ? entry.cards[highlight.id] : null;
+  const existing = await resolveZoteroCard(deps, remembered, highlight.id);
+  const save = async (path: string) => {
+    entry.cards = { ...(entry.cards ?? {}), [highlight.id]: path.replace(/\.md$/, '') };
+    notes.settings.pdfs[entryKey] = entry;
+    await writeNotes(fs, notes);
+  };
+  if (existing) {
+    const card = await vault.describeFile(existing, await vault.read(existing));
+    if (remembered !== existing.replace(/\.md$/, '')) await save(existing);
+    return { card, entry: notes.settings.pdfs[entryKey] ?? entry };
+  }
+  if (!kind) throw new Error('The card linked to this highlight is no longer available.');
+  if (kind === 'manuscript') throw new Error('Choose a card type for this highlight.');
+  const area = highlight.kind === 'area';
+  let title: string;
+  let figure: { path: string; bytes: Uint8Array } | null = null;
+  if (area) {
+    const bytes = figurePng ? decodeBase64(figurePng) : null;
+    if (!bytes || !PNG.every((byte, index) => bytes[index] === byte)) throw new Error('The selected figure could not be captured.');
+    figure = { path: await saveFigure(fs, cleanTitle(`${source.title} p${highlight.pageLabel} figure`), bytes), bytes };
+    title = cleanTitle(`Figure from ${source.title}, ${highlight.pageLabel}`);
+  } else title = excerptTitle(highlight.text);
+  const zettelParent = kind === 'zettel' ? (typeof entry.zettelParent === 'string' ? entry.zettelParent : parent)?.trim() ?? null : null;
+  try {
+    const body = cardBody(entryKey, highlight, { author: '', title: '', year: '' }, kind, title, figure ? figure.path.split('/').pop()! : null, footnote);
+    let stem = title;
+    let text = body;
+    if (kind === 'zettel') {
+      const number = nextRelatedNumber(await drafts.usedNumbers(), zettelParent ?? '', false);
+      stem = `${number.replace(/[/,]/g, '-')}-${title}`;
+      text = `---\ncard_id: "${number}"\n---\n\n${body}`;
+    }
+    const card = await drafts.publish(FOLDERS[kind], stem, text, true, false);
+    if (zettelParent != null) entry.zettelParent = zettelParent;
+    try { await save(card.id); } catch (error) {
+      try { if ((await fs.readText(card.id)) === text) await fs.remove(card.id); } catch { /* leave it */ }
+      throw error;
+    }
+    return { card, entry: notes.settings.pdfs[entryKey] };
+  } catch (error) {
+    if (figure) {
+      try {
+        const current = await fs.readBytes(figure.path);
+        if (current.length === figure.bytes.length && current.every((byte, index) => byte === figure!.bytes[index])) await fs.remove(figure.path);
       } catch { /* leave it */ }
     }
     throw error;

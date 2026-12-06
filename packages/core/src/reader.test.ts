@@ -144,3 +144,23 @@ test('a book highlight is placed by CFI and its card links back by chapter (Swif
     assert.match(await readFile(path.join(root, card.id), 'utf8'), /\(\/Attachments\/Bible\.epub#chapter=2&highlight=9B1DEB4D/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('a card from a Zotero highlight cites Zotero and is remembered under zotero:<attachment> (Swift)', async () => {
+  const { makeZoteroReaderCard, zoteroCardLinks } = await import('./reader.ts');
+  const { zoteroHighlightFootnote } = await import('./zotero-annotations.ts');
+  const { root, deps } = await fixture('zotero-card');
+  try {
+    const source = { key: 'ITEM1234', library: 'personal', attachment: 'ATT56789', cite: 'Lim, *The Notecard System*', title: 'The Notecard System' };
+    const mark = { id: 'ANNO0001', kind: 'text' as const, pageIndex: 47, pageLabel: '42', text: 'Cards are kept in boxes by project.',
+      rects: [[[72, 500], [400, 12]]] as [[number, number], [number, number]][], color: '#ffd400', created: '', note: 'Mine.' };
+    const { card } = await makeZoteroReaderCard(deps, source, mark, zoteroHighlightFootnote(source, mark), 'quick', null, null);
+    const text = await readFile(path.join(root, card.id), 'utf8');
+    assert.equal(text, '# Cards are kept in boxes by project\n\n> Cards are kept in boxes by project.[^1]\n\nMine.\n\n[^1]: [Lim, *The Notecard System*](zotero://select/library/items/ITEM1234), [42](zotero://open-pdf/library/items/ATT56789?annotation=ANNO0001&page=42).\n');
+    const notes = JSON.parse(await readFile(path.join(root, '.kaster-reader.json'), 'utf8'));
+    assert.deepEqual(notes.pdfs['zotero:ATT56789'].cards, { ANNO0001: card.id.replace(/\.md$/, '') });
+    // The same highlight again opens the card made before; a renamed card is still found by its link.
+    assert.equal((await makeZoteroReaderCard(deps, source, mark, '', null, null, null)).card.id, card.id);
+    await rename(path.join(root, card.id), path.join(root, 'Quick', 'Renamed.md'));
+    assert.deepEqual(await zoteroCardLinks({ ...deps, search: () => ['Quick/Renamed.md'] }, 'ATT56789', ['ANNO0001']), { ANNO0001: 'Quick/Renamed.md' });
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
