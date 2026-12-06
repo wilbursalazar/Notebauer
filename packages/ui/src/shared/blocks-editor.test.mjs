@@ -26,7 +26,7 @@ test('choosing a block replaces the slash and sets it apart from the text around
   const context = new CompletionContext(view.state, 7, false);
   const result = slashCompletion(context);
   result.options.find(option => option.label === 'Table').apply(view, result.options[0], result.from, result.to);
-  assert.equal(view.state.doc.toString(), 'Intro\n\n| Column | Column |\n| --- | --- |\n|  |  |\n\nAfter');
+  assert.equal(view.state.doc.toString(), 'Intro\n\n|     |     |\n| --- | --- |\n|     |     |\n\nAfter');
   const list = viewOf('- one\n/');
   const listResult = slashCompletion(new CompletionContext(list.state, list.state.doc.length, false));
   listResult.options.find(option => option.label === 'To-do').apply(list, listResult.options[0], listResult.from, listResult.to);
