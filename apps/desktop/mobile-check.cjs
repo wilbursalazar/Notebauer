@@ -282,10 +282,39 @@ if (!process.versions.electron) {
       if (!results.settings) console.log('settings:', stored);
       await choose('Theme', 'system');
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent === 'Done').click(); 0`);
+      // Exposition (Swift's PadManuscriptList and PadExpositionEditor): the manuscripts, writing saved
+      // as you go, a word count; a new manuscript is named from its first line when first saved.
+      await run(`document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.includes('Exposition'))`, 'Exposition in the sidebar');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('Exposition')).click(); 0`);
+      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]'`, 'the manuscript list');
+      await run(`[...document.querySelectorAll('.m-cards .m-row-main')].find(e => e.textContent.startsWith('Draft')).click(); 0`);
+      await waitFor(`document.querySelector('.m-manuscript .cm-content')?.textContent.includes('Draft')`, 'the manuscript');
+      await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
+      await type(' and a few more words');
+      const draftFile = path.join(vault, 'Workspaces', 'Exposition', 'Draft.md');
+      for (let i = 0; i < 40 && !readFileSync(draftFile, 'utf8').includes('a few more words'); i++) await wait(100);
+      await waitFor(`document.querySelector('.m-manuscript-footer')?.textContent.includes('7 words') && document.querySelector('.m-manuscript-footer').textContent.includes('Saved')`, 'the word count and Saved', 30).catch(async () => console.log('footer:', await run(`document.querySelector('.m-manuscript-footer')?.textContent`), JSON.stringify(readFileSync(draftFile, 'utf8'))));
+      // Swift counts whitespace-separated words, the '#' included.
+      const expositionSaved = readFileSync(draftFile, 'utf8') === '# Draft\n and a few more words';
+      if (!expositionSaved) console.log('manuscript:', JSON.stringify(readFileSync(draftFile, 'utf8')));
+      await shot('pad-exposition');
+      await run(`document.querySelector('.m-cards .m-icon[aria-label="New Manuscript"]').click(); 0`);
+      await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Manuscript'`, 'the new manuscript');
+      await wait(200);
+      await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
+      await type('Second chapter');
+      const second = path.join(vault, 'Workspaces', 'Exposition', 'Second chapter.md');
+      for (let i = 0; i < 40 && !existsSync(second); i++) await wait(100);
+      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft","Second chapter"]'`, 'the new manuscript in the list', 40).catch(() => {});
+      results.exposition = expositionSaved && existsSync(second) && readFileSync(second, 'utf8') === 'Second chapter'
+        && !/kaster_filename/.test(readFileSync(draftFile, 'utf8'))
+        && await run(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Second chapter' && [...document.querySelectorAll('.m-cards .m-row-title')].length === 2`);
+      if (!results.exposition) console.log('exposition:', readdirSync(path.join(vault, 'Workspaces', 'Exposition')), existsSync(second) && JSON.stringify(readFileSync(second, 'utf8')));
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings'];
+    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings', 'exposition'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

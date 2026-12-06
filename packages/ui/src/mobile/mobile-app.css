@@ -125,3 +125,21 @@
 .m-row-static input[role='switch']:checked { background: #34c759; }
 .m-row-static input[role='switch']:checked::after { transform: translateX(20px); }
 .m-footnote { margin: 6px 28px 0; font-size: 13px; color: var(--m-secondary); }
+
+/* Exposition: the writing in a centred column (the desktop's Settings ▸ Exposition values). */
+.m-manuscript { --exposition-line-width: 680px; --exposition-paragraph-gap: .25em; --exposition-text-scale: 1; }
+.m-manuscript[data-exposition-width='narrow'] { --exposition-line-width: 560px; }
+.m-manuscript[data-exposition-width='wide'] { --exposition-line-width: 820px; }
+.m-manuscript[data-exposition-spacing='tight'] { --exposition-paragraph-gap: 0em; }
+.m-manuscript[data-exposition-spacing='airy'] { --exposition-paragraph-gap: .6em; }
+.m-manuscript .m-editor .cm-content { padding-inline: max(20px, calc((100% - var(--exposition-line-width) * var(--exposition-text-scale)) / 2)); padding-top: 24px; }
+.m-manuscript .m-editor .cm-editor { font-size: calc(17px * var(--exposition-text-scale)); }
+.m-manuscript .m-editor .cm-scroller { line-height: 1.5; }
+.m-manuscript[data-exposition-font='serif'] .m-editor .cm-scroller { font-family: ui-serif, Georgia, serif; }
+.m-manuscript .nb-live-mode .cm-line.nb-paragraph-end { padding-bottom: var(--exposition-paragraph-gap); }
+.m-manuscript-footer { display: flex; gap: 12px; padding: 6px 16px calc(6px + env(safe-area-inset-bottom)); font-size: 12px; color: var(--m-secondary); border-top: 1px solid var(--m-line); }
+.m-spacer { flex: 1; }
+.m-manuscript-row { flex-direction: row !important; flex-wrap: wrap; align-items: baseline; }
+.m-manuscript-row .m-row-title { flex: 1; }
+.m-manuscript-row .m-row-detail { flex-basis: 100%; order: 3; }
+.m-check { color: var(--m-accent); margin-left: 8px; }

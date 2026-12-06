@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, visibleCards, pdfChoices, readerPlacement } from './mobile-model.js';
+import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, visibleCards, manuscriptList, pdfChoices, readerPlacement } from './mobile-model.js';
 
 const card = (id, number = null, extra = {}) => ({ id, title: id.split('/').pop().replace(/\.md$/, ''), number, manuscript: false, ...extra });
 
@@ -63,4 +63,10 @@ test('the Reader sits beside the card on iPad, alone when expanded, as a screen 
   assert.equal(readerPlacement('regular', { cardOpen: true, expanded: true }), 'alone');
   assert.equal(readerPlacement('regular', { cardOpen: false, expanded: false }), 'alone');
   assert.equal(readerPlacement('compact', { cardOpen: true, expanded: false }), 'screen');
+});
+
+test('Exposition lists the manuscripts by path', () => {
+  const cards = [card('Workspaces/Exposition/Chapter 10.md', null, { manuscript: true }), card('Workspaces/Exposition/Chapter 2.md', null, { manuscript: true }),
+    card('Workspaces/Exposition/Book/Intro.md', null, { manuscript: true }), card('Quick/Note.md')];
+  assert.deepEqual(manuscriptList(cards).map(item => [item.name, item.folder]), [['Intro', 'Book'], ['Chapter 2', ''], ['Chapter 10', '']]);
 });

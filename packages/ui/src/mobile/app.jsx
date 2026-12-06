@@ -10,9 +10,9 @@ import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
-import { interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
+import { EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
-import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
+import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
 import PdfReader from '../desktop/reader.jsx';
 import { matchWikiPdf } from '../desktop/card-links.js';
 import { appearanceOptions, applyAppearance, readThemePacks } from '../desktop/appearance.js';
@@ -72,6 +72,8 @@ export default function MobileApp() {
   const [sheet, setSheet] = useState(null); // 'quick' | 'new' | 'settings' | 'pdfs'
   // The Reader (Swift's PadReaderView): one PDF at a time, beside the card or alone.
   const [reading, setReading] = useState(null); // { id, page, highlight, key, from }
+  // Exposition (Swift's PadManuscriptList and PadExpositionEditor): one manuscript at a time.
+  const [writing, setWriting] = useState(null); // { id } or { draft: true }, with a serial
   const [readerExpanded, setReaderExpanded] = useState(false);
   const readerPages = useRef(new Map());
   const readerSerial = useRef(0);
@@ -110,6 +112,19 @@ export default function MobileApp() {
   const folder = selection.kind === 'folder' ? selection.path : null;
   const cards = useMemo(() => (library ? visibleCards(library.cards, { folder, matches }) : []), [library, folder, matches]);
   const folders = useMemo(() => sidebarFolders(library?.folders ?? []), [library?.folders]);
+  const exposition = selection.kind === 'exposition';
+  const manuscripts = useMemo(() => (library ? manuscriptList(library.cards) : []), [library]);
+
+  function openManuscript(id) {
+    openSerial.current++;
+    setWriting({ id, serial: openSerial.current });
+    setScreen('card');
+  }
+  function newManuscript() {
+    openSerial.current++;
+    setWriting({ draft: true, serial: openSerial.current });
+    setScreen('card');
+  }
 
   function openCard(id, { besides = false } = {}) {
     if (besides && layout === 'regular' && open?.id && open.id !== id) { setBeside(id); return; }
@@ -233,6 +248,8 @@ export default function MobileApp() {
         <li><button aria-current={selection.kind === 'all' ? 'true' : undefined} onClick={() => { setSelection({ kind: 'all' }); setScreen('cards'); }}>
           <span className="m-glyph">▤</span>All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
         <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><span className="m-glyph">❐</span>Read a PDF…</button></li>
+        <li><button aria-current={exposition ? 'true' : undefined} onClick={() => { setSelection({ kind: 'exposition' }); setScreen('cards'); }}>
+          <span className="m-glyph">≡</span>Exposition<span className="m-count">{manuscripts.length}</span></button></li>
       </ul>
       <h2 className="m-section">Folders</h2>
       <ul className="m-list m-inset">
@@ -243,7 +260,21 @@ export default function MobileApp() {
     </div>
   </nav>;
 
-  const list = <section className="m-column m-cards" aria-label={listTitle(folder)}>
+  const manuscriptsList = <section className="m-column m-cards" aria-label="Exposition">
+    <header className="m-bar">
+      {layout === 'compact' && <button className="m-back" onClick={() => setScreen('library')}>‹ Library</button>}
+      <h1>Exposition</h1>
+      <button className="m-icon" aria-label="New Manuscript" title="New Manuscript" onClick={newManuscript}>✎</button>
+    </header>
+    <ul className="m-list m-rows m-scroll">
+      {manuscripts.map(item => <li key={item.id} className="m-row"><button className="m-row-main m-manuscript-row" aria-selected={writing?.id === item.id ? 'true' : undefined} onClick={() => openManuscript(item.id)}>
+        <span className="m-row-title">{item.name}</span>{item.folder && <span className="m-row-detail">{item.folder}</span>}
+        {writing?.id === item.id && <span className="m-check" aria-hidden="true">✓</span>}</button></li>)}
+      {!manuscripts.length && <li className="m-empty"><strong>No Manuscripts</strong><br />Start one with the New Manuscript button.</li>}
+    </ul>
+  </section>;
+
+  const list = exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
     <header className="m-bar">
       {layout === 'compact' && <button className="m-back" onClick={() => setScreen('library')}>‹ Library</button>}
       <h1>{listTitle(folder)}</h1>
@@ -276,7 +307,12 @@ export default function MobileApp() {
       preferredCardMode={localStorage.getItem('reader-card-mode') ?? 'quick'} changePreferredCardMode={value => localStorage.setItem('reader-card-mode', value)}
       parentCard={null} showReaderCard={showReaderCard} />
   </div>;
-  const regularDetail = placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
+  const manuscriptDetail = writing
+    ? <div className="m-column m-detail"><ManuscriptDetail key={writing.serial} entry={writing} compact={layout === 'compact'} back={() => setScreen('cards')}
+      setStatus={setStatus} opened={id => setWriting(current => ({ ...current, id, draft: undefined }))} /></div>
+    : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">≡</div>
+      <h2>No Manuscript Selected</h2><p className="m-secondary">Choose a manuscript, or start a new one.</p></div></div>;
+  const regularDetail = exposition ? manuscriptDetail : placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
     : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} width={(cardOnly ? width : width - 600) / 2}
       back={() => setScreen('cards')} cardOnly={cardOnly} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink}
       opened={id => setOpen(current => ({ ...current, id, draft: undefined }))} newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} />}{reader}</div>
@@ -285,12 +321,12 @@ export default function MobileApp() {
 
   return <main className={`m-app m-${layout}`} data-screen={screen}>
     {layout === 'regular'
-      ? <div className={`m-columns${cardOnly && (open || reading) ? ' m-card-only' : ''}`}>{sidebar}{list}{regularDetail}</div>
+      ? <div className={`m-columns${cardOnly && !exposition && (open || reading) ? ' m-card-only' : ''}`}>{sidebar}{list}{regularDetail}</div>
       : <EdgeStack screen={screen} width={width} back={compactBack}>
         {screen === 'reader' && reading ? <div className="m-column m-detail">
           <header className="m-bar"><button className="m-back" onClick={closeReader}>‹ {reading.from === 'card' && open ? 'Card' : reading.from === 'library' ? 'Library' : 'Cards'}</button><h1>{reading.id.split('/').pop().replace(/\.pdf$/i, '')}</h1><span className="m-icon" /></header>
           {reader}</div>
-          : screen === 'library' ? sidebar : screen === 'cards' || !open ? list : detail}
+          : screen === 'library' ? sidebar : exposition ? (screen === 'card' && writing ? manuscriptDetail : list) : screen === 'cards' || !open ? list : detail}
       </EdgeStack>}
     {status && <div className="m-status" role="status">{status}</div>}
     {menu && <ActionMenu at={menu.at} close={() => setMenu(null)} items={[
@@ -388,6 +424,116 @@ function Sheet({ title, close, children, done }) {
 }
 
 /**
+ * A manuscript (Swift's PadExpositionEditor): the writing in a centred column, Settings ▸ Exposition's
+ * typeface, width and spacing; ⌘+ ⌘− ⌘0 size the writing; words and Saved below; saved as you write.
+ */
+function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
+  const host = useRef(null);
+  const editor = useRef(null);
+  const state = useRef({ id: entry.id ?? null, raw: entry.draft ? null : undefined, draft: Boolean(entry.draft), timer: null, saving: null });
+  const [title, setTitle] = useState(entry.id ? entry.id.split('/').pop().replace(/\.md$/i, '') : 'New Manuscript');
+  const [words, setWords] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [style] = useState(() => interfacePreferences(localStorage));
+  const [scale, setScale] = useState(style.expositionTextSize);
+  const getText = useCallback(() => editor.current?.text() ?? '', []);
+
+  async function save() {
+    const current = state.current;
+    clearTimeout(current.timer);
+    if (current.saving) return current.saving;
+    const value = getText();
+    if (current.draft ? !value.trim() : value === current.raw) return true;
+    current.saving = (async () => {
+      try {
+        if (current.draft) {
+          const created = await invoke('create_card', { kind: 'manuscript', text: value, folder: 'Workspaces/Exposition', parent: null, continuation: false, proposedNumber: null });
+          if (!created) return false;
+          current.draft = false;
+          current.id = created.card.id;
+          current.raw = created.text;
+          setTitle(created.card.id.split('/').pop().replace(/\.md$/i, ''));
+          opened?.(created.card.id);
+        } else {
+          current.raw = (await invoke('save_card', { id: current.id, expected: current.raw, text: value })).text;
+        }
+        setSaved(getText() === current.raw);
+        setProblem('');
+        return true;
+      } catch (error) {
+        setProblem(/changed on disk/i.test(String(error)) ? 'Not saved: this manuscript changed elsewhere. Reopen it to see the latest.' : `Not saved: ${error.message ?? error}`);
+        return false;
+      } finally { current.saving = null; }
+    })();
+    return current.saving;
+  }
+
+  useEffect(() => {
+    const view = createEditor(host.current, {
+      nonce: '',
+      changed: () => {
+        const value = getText();
+        setWords(value.split(/\s+/).filter(Boolean).length);
+        setSaved(false);
+        clearTimeout(state.current.timer);
+        state.current.timer = setTimeout(() => void save(), 650); // the desktop's manuscript autosave
+      },
+      follow: () => {},
+      candidates: () => [],
+    });
+    editor.current = view;
+    let live = true;
+    (async () => {
+      try {
+        const raw = entry.draft ? '' : await invoke('read_card', { id: entry.id });
+        if (!live) return;
+        state.current.raw = entry.draft ? null : raw;
+        view.load(raw);
+        setWords(raw.split(/\s+/).filter(Boolean).length);
+        setSaved(!entry.draft);
+        requestAnimationFrame(() => view.focus());
+      } catch (error) { if (live) setStatus(`Couldn't open this manuscript: ${error.message ?? error}`); }
+    })();
+    return () => { live = false; void save(); view.destroy?.(); };
+  }, []);
+
+  useEffect(() => {
+    const keys = event => {
+      if (!event.metaKey) return;
+      const step = direction => INTERFACE_ZOOM[Math.min(INTERFACE_ZOOM.length - 1, Math.max(0, INTERFACE_ZOOM.indexOf(scale) + direction))];
+      let next = null;
+      if (event.key === '=' || event.key === '+') next = step(1);
+      else if (event.key === '-') next = step(-1);
+      else if (event.key === '0') next = 1;
+      else if (event.key.toLowerCase() === 's') { event.preventDefault(); void save(); return; }
+      if (next == null) return;
+      event.preventDefault();
+      setScale(next);
+      localStorage.setItem('exposition-text-size', String(next));
+    };
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
+  });
+
+  return <article className="m-card m-manuscript" aria-label={title} data-exposition-width={style.expositionWidth}
+    data-exposition-spacing={style.expositionSpacing} data-exposition-font={style.expositionFont} style={{ '--exposition-text-scale': scale }}>
+    <header className="m-bar">
+      {compact && <button className="m-back" onClick={() => { void save(); back(); }}>‹ Exposition</button>}
+      <h1>{title}</h1>
+      {compact && <span className="m-icon" />}
+    </header>
+    <div className="m-card-body"><div className="m-editor side-card-body" ref={host} /></div>
+    <footer className="m-manuscript-footer">
+      {problem && <span className="m-problem">{problem}</span>}
+      <span className="m-spacer" />
+      <span>{words} {words === 1 ? 'word' : 'words'}</span>
+      {saved && <span>✓ Saved</span>}
+    </footer>
+  </article>;
+}
+
+/**
  * Settings (Swift's PadSettings): the theme, the cards' orientation, text size and dot grid, and the
  * notes folder. Stored as the desktop stores them, so previews and printing use them unchanged.
  */
@@ -404,6 +550,8 @@ function Settings({ library, close, chooseVault }) {
   };
   const changePortrait = value => { setPortrait(value); localStorage.setItem('card-orientation', value ? 'portrait' : 'landscape'); };
   const changeFontSize = value => { setFontSize(value); localStorage.setItem('card-font-size', String(value)); };
+  const [writingStyle, setWritingStyle] = useState(() => interfacePreferences(localStorage));
+  const changeWriting = (field, key, value) => { setWritingStyle(current => ({ ...current, [field]: value })); localStorage.setItem(key, String(value)); };
   const changeDotGrid = value => { const next = { ...layout, dotGrid: value }; setLayout(next); localStorage.setItem('card-layout', JSON.stringify(next)); };
   return <Sheet title="Settings" close={close}>
     <h2 className="m-section">Appearance</h2>
@@ -420,6 +568,18 @@ function Settings({ library, close, chooseVault }) {
       <li><label className="m-row-static">Dot grid<input type="checkbox" role="switch" aria-label="Dot grid" checked={layout.dotGrid} onChange={event => changeDotGrid(event.target.checked)} /></label></li>
     </ul>
     <p className="m-footnote">Previews and printed cards use these, as on the Mac.</p>
+    <h2 className="m-section">Exposition</h2>
+    <ul className="m-list m-inset">
+      <li><label className="m-row-static">Typeface<select aria-label="Typeface" value={writingStyle.expositionFont} onChange={event => changeWriting('expositionFont', 'exposition-font', event.target.value)}>
+        {EXPOSITION_FONTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></li>
+      <li><label className="m-row-static">Line width<select aria-label="Line width" value={writingStyle.expositionWidth} onChange={event => changeWriting('expositionWidth', 'exposition-width', event.target.value)}>
+        {EXPOSITION_WIDTHS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></li>
+      <li><label className="m-row-static">Paragraph spacing<select aria-label="Paragraph spacing" value={writingStyle.expositionSpacing} onChange={event => changeWriting('expositionSpacing', 'exposition-spacing', event.target.value)}>
+        {EXPOSITION_SPACING.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></li>
+      <li><label className="m-row-static">Text size<select aria-label="Writing text size" value={writingStyle.expositionTextSize} onChange={event => changeWriting('expositionTextSize', 'exposition-text-size', Number(event.target.value))}>
+        {INTERFACE_ZOOM.map(scale => <option key={scale} value={scale}>{Math.round(scale * 100)}%</option>)}</select></label></li>
+    </ul>
+    <p className="m-footnote">While writing in Exposition, ⌘+ and ⌘− change the text size.</p>
     <h2 className="m-section">Notes folder</h2>
     <ul className="m-list m-inset">
       <li><span className="m-row-static">Folder<span className="m-secondary">{library.name}</span></span></li>

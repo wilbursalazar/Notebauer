@@ -87,3 +87,14 @@ export function readerPlacement(layout, { cardOpen, expanded }) {
   if (layout === 'compact') return 'screen';
   return expanded || !cardOpen ? 'alone' : 'beside';
 }
+
+/** Exposition's manuscripts (Swift's Exposition.files): by path, Swift's localizedStandardCompare. */
+export function manuscriptList(cards) {
+  const root = 'workspaces/exposition/';
+  return cards.filter(card => card.manuscript && card.id.toLowerCase().startsWith(root))
+    .map(card => {
+      const relative = card.id.slice(root.length);
+      return { id: card.id, name: relative.split('/').pop().replace(/\.md$/i, ''), folder: relative.includes('/') ? relative.slice(0, relative.lastIndexOf('/')) : '' };
+    })
+    .sort((a, b) => collator.compare(a.id, b.id));
+}
