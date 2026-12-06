@@ -35,7 +35,10 @@ app.whenReady().then(() => {
     return Boolean(label) && event.senderFrame === event.sender.mainFrame;
   });
   createWindow();
-  void require('./quick-capture.cjs').start({ globals: !process.env.NOTEBAUER_NO_GLOBALS });
+  const capture = require('./quick-capture.cjs');
+  const rebuildMenu = require('./menu.cjs').install({ captureLabel: capture.currentLabel, showCapture: () => capture.show() });
+  capture.onChange(() => rebuildMenu?.());
+  void capture.start({ globals: !process.env.NOTEBAUER_NO_GLOBALS });
   if (!process.env.NOTEBAUER_NO_GLOBALS) bridge.scheduleSnapshots();
 });
 app.on('activate', () => { if (!windows.main()) createWindow(); });

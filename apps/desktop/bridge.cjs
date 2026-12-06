@@ -209,6 +209,16 @@ async function open(folder, remember, sender) {
   return { token, name: fs.name, location: fs.location, watchError };
 }
 
+// Quit (⌘Q, from any window or the menu) quits the app, as Swift does. The main window still asks
+// about unsaved writing; quitting finishes once it has closed. If the person keeps it open, the
+// request lapses after two minutes.
+let quitting = 0;
+function requestQuit() {
+  quitting = Date.now();
+  app.quit();
+}
+const quitRequested = () => Date.now() - quitting < 120_000;
+
 const closeHandlers = new Set(); // webContents ids whose page decides about closing
 const confirmed = new Set(); // window ids allowed to close
 
@@ -226,7 +236,10 @@ function attach(window, label = 'main') {
     drops.delete(contentsId);
     const external = externals.get(contentsId);
     if (external) { vaults.delete(external); externals.delete(contentsId); }
-    if (label === 'main') stopWatching();
+    if (label === 'main') {
+      stopWatching();
+      if (quitRequested()) setImmediate(() => app.quit());
+    }
   });
   // A reloaded or crashed page has to ask again; until then the window closes normally.
   window.webContents.on('did-navigate', () => closeHandlers.delete(contentsId));
@@ -274,7 +287,7 @@ function register(isTrusted) {
     owner.close();
   });
   handle('universal:zoom', async (event, factor) => { event.sender.setZoomFactor(Number(factor) || 1); });
-  handle('universal:quit', async event => { BrowserWindow.fromWebContents(event.sender)?.close(); });
+  handle('universal:quit', async () => { requestQuit(); });
   handle('universal:fullscreen', async (event, value) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     if (typeof value === 'boolean') owner?.setFullScreen(value);
@@ -418,7 +431,8 @@ function register(isTrusted) {
     const fs = vaults.get(token);
     if (!fs) throw new Error('The vault is no longer open.');
     const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
-      title: 'Add PDFs', properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      title: 'Add PDFs', defaultPath: path.join(fs.location, 'Attachments'),
+      properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF', extensions: ['pdf'] }],
     });
     if (result.canceled) return [];
     return copyPdfsIntoVault(fs.location, result.filePaths);
@@ -444,4 +458,4 @@ function register(isTrusted) {
   });
 }
 
-module.exports = { register, attach, scheduleSnapshots };
+module.exports = { register, attach, scheduleSnapshots, requestQuit };

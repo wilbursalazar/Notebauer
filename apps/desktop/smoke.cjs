@@ -610,12 +610,24 @@ if (!process.versions.electron) {
       if (!quickCapture) console.log('quick capture:', { exists: require('node:fs').existsSync(capturedFile), text: require('node:fs').existsSync(capturedFile) && readFileSync(capturedFile, 'utf8'), captureClosed, captureListed });
       // Go to Card (⌘K) matches every word anywhere, as Swift's QuickOpen does: "index loci" finds
       // the card whose text says "Loci turn places into an index" (renamed Mind palaces above).
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: true, bubbles: true })); 0`);
+      // On the Mac it is opened from the menu bar (laid out as Swift's), which replays ⌘O in the window.
+      let menuBar = null;
+      if (process.platform === 'darwin') {
+        const { Menu } = require('electron');
+        const bar = Menu.getApplicationMenu();
+        const find = (items, label) => { for (const item of items) { if (item.label === label) return item; const found = item.submenu && find(item.submenu.items, label); if (found) return found; } return null; };
+        menuBar = bar.items.map(item => item.label);
+        window.focus();
+        find(bar.items, 'Go to Card…').click();
+      } else {
+        await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: true, bubbles: true })); 0`);
+      }
       await waitFor('document.activeElement?.matches("dialog.quick-open[open] input")', 'Go to Card');
       await page.insertText('index loci');
       let goToCard = false;
       for (let i = 0; i < 50 && !goToCard; i++) { goToCard = await run('/palaces/.test(document.querySelector("#quick-open-results [role=option]")?.textContent ?? "")'); if (!goToCard) await wait(100); }
-      if (!goToCard) console.log('go to card:', await run('document.querySelector("#quick-open-results")?.innerText ?? null'));
+      if (process.platform === 'darwin') goToCard = goToCard && ['File', 'Edit', 'Format', 'Card', 'View', 'Window'].every(name => menuBar.includes(name));
+      if (!goToCard) console.log('go to card:', menuBar, await run('document.querySelector("#quick-open-results")?.innerText ?? null'));
       await run('document.querySelector("dialog.quick-open[open]")?.close(); 0');
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
@@ -693,13 +705,19 @@ if (!process.versions.electron) {
       const externalTitle = await runAgain('document.querySelector(".editor-tab[data-current]")?.textContent ?? ""').catch(() => '');
       externalRecovered = externalRecovered && readFileSync(outsideNote, 'utf8') === outsideBefore && /Outside note/.test(externalTitle);
       if (!externalRecovered) console.log('external recovery:', { externalTitle, body: (await runAgain('document.body.innerText').catch(() => '')).slice(0, 300) });
-      restarted.destroy();
+      // Quit (⌘Q) quits the app once the main window agrees to close (its recovered writing is confirmed).
+      const quitWanted = new Promise(resolve => app.once('will-quit', event => { event.preventDefault(); resolve(true); }));
+      await runAgain('window.confirm = () => true; 0').catch(() => {});
+      require('./bridge.cjs').requestQuit();
+      const quits = await Promise.race([quitWanted, wait(8000).then(() => false)]) && restarted.isDestroyed();
+      if (!quits) console.log('quit:', { destroyed: restarted.isDestroyed() });
+      if (!restarted.isDestroyed()) restarted.destroy();
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && vaultSnapshots && closePrompt && closedOK && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, vaultSnapshots, closePrompt, closedOK, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

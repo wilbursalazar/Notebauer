@@ -22,6 +22,7 @@ const lastVaultFile = () => path.join(app.getPath('userData'), 'universal-last-v
 let current = DEFAULT;
 let registered = null;
 let tray = null;
+const changed = new Set();
 
 async function savedChoice() {
   try {
@@ -43,6 +44,7 @@ function apply(choice) {
     else console.warn(`Notebauer: the capture shortcut ${CHOICES[choice].label} is used by another app`);
   }
   updateTray();
+  for (const listener of changed) listener();
   return ok;
 }
 
@@ -54,7 +56,7 @@ function updateTray() {
     { label: menuLabel(), click: show },
     { label: 'Open Notebauer', click: openMain },
     { type: 'separator' },
-    { label: 'Quit Notebauer', role: 'quit' },
+    { label: 'Quit Notebauer', click: () => require('./bridge.cjs').requestQuit() },
   ]));
 }
 
@@ -107,6 +109,7 @@ async function save(title, thought) {
 /** `globals: false` (tests) leaves out the menu-bar item and the system-wide shortcut. */
 async function start({ globals = true } = {}) {
   current = await savedChoice();
+  for (const listener of changed) listener();
   if (!globals) return;
   const image = nativeImage.createFromPath(path.join(__dirname, 'assets', 'boltTemplate.png'));
   image.setTemplateImage(true);
@@ -126,11 +129,14 @@ function register(handle) {
       if (!Object.hasOwn(CHOICES, choice)) throw new Error('Unknown shortcut.');
       await mkdir(path.dirname(settingsFile()), { recursive: true });
       await writeFile(settingsFile(), JSON.stringify({ choice }));
-      const ok = tray ? apply(choice) : (current = choice, true);
+      const ok = tray ? apply(choice) : (current = choice, changed.forEach(listener => listener()), true);
       return { choice: current, available: ok };
     }
     return { choice: current, available: true };
   });
 }
 
-module.exports = { CHOICES, start, register, show, save };
+const currentLabel = () => CHOICES[current].label;
+const onChange = listener => changed.add(listener);
+
+module.exports = { CHOICES, start, register, show, save, currentLabel, onChange };

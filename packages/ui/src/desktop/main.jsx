@@ -2213,6 +2213,11 @@ function Notebauer() {
     const act = event => {
       if (event.detail === 'action:link-card' && outputEntry) findEditor()?.startLink?.();
       if (event.detail === 'action:linked-idea') void newLinkedIdea();
+      // Swift's Open PDF or EPUB in Reader…: choose one (from Attachments, or copied in) and read it.
+      if (event.detail === 'action:read-pdf' && vault && !busy) {
+        invoke('reader_import', { vaultKey: recovery.current.key })
+          .then(paths => { if (paths.length) void openPdf({ id: paths[0] }); }, error => setStatus(String(error)));
+      }
     };
     window.addEventListener('notebauer-menu-action', act);
     return () => window.removeEventListener('notebauer-menu-action', act);
