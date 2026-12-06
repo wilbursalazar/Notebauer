@@ -33,8 +33,11 @@ if (!process.versions.electron) {
     const body = Array.from({ length: 3 }, (_, p) => paragraph(i + p, 40)).join('\n\n');
     writeFileSync(path.join(vault, folder, `${i} Card ${i}.md`), `---\n${id}---\n# Card ${i}\n\n${body}\n\nSee [[${(i % 500) + 1} Card ${(i % 500) + 1}]].\n`);
   }
-  // The long card: about 5,000 words in 100 paragraphs, with headings and lists.
-  const long = Array.from({ length: 100 }, (_, p) => (p % 10 === 0 ? `## Section ${p / 10 + 1}\n\n` : '') + (p % 7 === 3 ? `- ${paragraph(p, 12)}\n- ${paragraph(p + 1, 12)}` : paragraph(p, 50))).join('\n\n');
+  // The long card: about 5,000 words in 100 paragraphs, with headings, lists and blocks.
+  // Blocks through it, as a real card has them: a table, to-dos, a callout, a toggle, an equation and
+  // inline math in every section, so the editor's block parsing and widgets are part of each keystroke.
+  const blocks = n => `| Item | Count |\n| --- | --- |\n| Cards ${n} | ${n} |\n\n- [ ] Task ${n}\n- [x] Done ${n}\n\n> [!tip] Note ${n}\n> ${paragraph(n, 10)}\n\n> [!toggle]- More ${n}\n> ${paragraph(n + 2, 10)}\n\n$$\n\\frac{${n}}{2}\n$$\n\nInline $x^${n % 9}$ math.`;
+  const long = Array.from({ length: 100 }, (_, p) => (p % 10 === 0 ? `## Section ${p / 10 + 1}\n\n${blocks(p)}\n\n` : '') + (p % 7 === 3 ? `- ${paragraph(p, 12)}\n- ${paragraph(p + 1, 12)}` : paragraph(p, 50))).join('\n\n');
   writeFileSync(path.join(vault, 'Zettel', '0 Long card.md'), `---\ncard_id: '0'\n---\n# Long card\n\n${long}\n`);
   writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
