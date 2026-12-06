@@ -718,7 +718,12 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
         onPointerDown={event => startMove(event, pin)}
         aria-label="Drag to move"><Glyph name="grip" size={14} /></span>}
       {selectionToggle(pin, label)}
-      <button disabled={!card || blocked} onClick={() => openPinnedCard(card)}>{label}</button>
+      <button className="board-card-title" disabled={!card || blocked} title={card ? 'Open the card (⌘-click to choose it)' : undefined}
+        onClick={event => {
+          // ⌘-click chooses cards, as Swift's chosen pins; a plain click opens the card.
+          if (event.metaKey || event.ctrlKey) { setSelection(values => values.includes(pin.id) ? values.filter(id => id !== pin.id) : [...values, pin.id]); return; }
+          openPinnedCard(card);
+        }}>{label}</button>
       {!insideStack && board.freeform && connectHandle(pin, label)}
       {card && !insideStack && (pin.annotation ? <BoardAnnotation card={card} />
         : <BoardFace card={card} portrait={portrait} fontSize={fontSize} color={color} layout={layout} />)}
@@ -734,57 +739,58 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
   const Container = standalone ? 'section' : 'dialog';
   return <Container ref={dialog} className={standalone ? 'boards-dialog boards-window' : 'boards-dialog'}
     aria-labelledby="boards-heading" onClose={standalone ? undefined : afterBoardClose} onKeyDown={boardShortcut}>
-      <div className="board-header"><h2 id="boards-heading">Boards</h2>
-        <div className="actions">
-          <button disabled={blocked || !history.undo.length} onClick={() => undoChange(false)}>Undo</button>
-          <button disabled={blocked || !history.redo.length} onClick={() => undoChange(true)}>Redo</button>
-          <button onClick={closeWindow ?? (() => closeBoard())}>Close</button>
-        </div>
-      </div>
-      <div className="board-controls">
+      {/* Swift's BoardView toolbar: the board picker and its actions menu; the view; the source and the canvas tools. */}
+      <h2 id="boards-heading" className="chrome-visually-hidden">Boards</h2>
+      <div className="board-controls board-picker-row">
         <select aria-label="Choose board" value={board?.id ?? ''} disabled={!available.length || blocked}
           onChange={event => choose(event.target.value)}>
           {!available.length && <option value="">Boards</option>}
           {available.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
-        <button disabled={!snapshot || blocked} onClick={() => nameForm('board')}>New Board…</button>
-        <button disabled={!folders.length || blocked} onClick={() => folderPicker('folder-board')}>Open Folder as Board…</button>
-        {board && <>
-          <button disabled={blocked} onClick={() => setMode('delete')}>Delete Board…</button>
-          <div className="segments" aria-label="Board view">
-            <button aria-pressed={!tree && !board.freeform} disabled={blocked} onClick={() => showLayout(false)}>Ordered</button>
-            <button aria-pressed={!tree && board.freeform} disabled={blocked} onClick={() => showLayout(true)}>Freeform</button>
-            <button aria-pressed={tree} disabled={blocked} onClick={() => { setTree(true); setMode(null); }}>Tree</button>
-          </div>
-          {board.sourceFolder != null ? <span>{board.sourceFolder}</span> :
-            <button disabled={blocked} onClick={() => { setQuery(''); setMode('add'); }}>Add / Remove…</button>}
-          <button disabled={blocked} onClick={() => nameForm('stack')}>New Stack…</button>
-          <button disabled={blocked} onClick={() => nameForm('group')}>New Group…</button>
-          <button disabled={blocked || board.sourceFolder != null} onClick={() => {
-            savedAnnotation.current = null;
-            setName('');
-            setAnnotation('');
-            setMode('annotation');
-          }}>New Annotation…</button>
-          <button disabled={blocked || !board.freeform || !board.pins.length}
-            onClick={() => setMode('order')}>Commit Reading Order…</button>
-          {board.freeform && <label className="board-toggle"><input type="checkbox" checked={board.snap} disabled={blocked}
-            onChange={event => edit(item => { item.snap = event.target.checked; })} /> Snap to grid</label>}
-          <div className="board-zoom" aria-label="Board zoom">
-            <button aria-label="Zoom out" disabled={zoom <= 0.3} onClick={() => changeZoom(-1)}><Glyph name="minus" size={13} /></button>
-            <button title="Actual size" onClick={() => changeZoom(0)}>{Math.round(zoom * 100)}%</button>
-            <button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => changeZoom(1)}><Glyph name="plus" size={13} /></button>
-            {board.freeform && !tree && <>
-              <button type="button" aria-label="Fit board" title="Fit the whole board on screen" disabled={blocked || (!placed.length && !groups.length)}
-                onClick={() => fitBoard(false)}><Glyph name="fullscreen" size={15} /></button>
-              <button type="button" aria-label="Focus selection" title="Fit the selected cards and stacks on screen"
-                disabled={blocked || !selection.some(id => placed.some(item => item.id === id))}
-                onClick={() => fitBoard(true)}><Glyph name="focus" size={15} /></button>
-            </>}
-          </div>
-        </>}
-        <button disabled={blocked} onClick={refresh}>Refresh</button>
+        <button type="button" className="board-actions-button" aria-label="Board actions" title="Board actions" disabled={blocked}
+          onClick={event => showMenu(event, [
+            { label: 'New Board…', disabled: !snapshot, run: () => nameForm('board') },
+            { label: 'Open Folder as Board…', disabled: !folders.length, run: () => folderPicker('folder-board') },
+            { label: 'Delete Board…', disabled: !board, run: () => setMode('delete') },
+            ...(board ? ['-',
+              { label: 'New Stack…', run: () => nameForm('stack') },
+              { label: 'New Group…', run: () => nameForm('group') },
+              { label: 'New Annotation…', disabled: board.sourceFolder != null, run: () => {
+                savedAnnotation.current = null; setName(''); setAnnotation(''); setMode('annotation');
+              } },
+              ...(board.freeform ? [{ label: board.snap ? '✓ Snap to Grid' : 'Snap to Grid', run: () => edit(item => { item.snap = !item.snap; }) }] : []),
+              { label: 'Commit Reading Order…', disabled: !board.freeform || !board.pins.length, run: () => setMode('order') },
+            ] : []),
+            '-',
+            { label: 'Undo', disabled: !history.undo.length, run: () => undoChange(false) },
+            { label: 'Redo', disabled: !history.redo.length, run: () => undoChange(true) },
+            ...(closeWindow ? [] : ['-', { label: 'Close', run: () => closeBoard() }]),
+          ])}><Glyph name="more" size={15} /><Glyph name="chevron" size={10} /></button>
       </div>
+      {board && <div className="segments board-view-segments" aria-label="Board view">
+        <button aria-pressed={!tree && !board.freeform} disabled={blocked} onClick={() => showLayout(false)}>Ordered</button>
+        <button aria-pressed={!tree && board.freeform} disabled={blocked} onClick={() => showLayout(true)}>Freeform</button>
+        <button aria-pressed={tree} disabled={blocked} onClick={() => { setTree(true); setMode(null); }}>Tree</button>
+      </div>}
+      {board && <div className="board-controls board-tools-row">
+        {board.sourceFolder != null
+          ? <span className="board-source" title="Cards in this folder and its subfolders appear automatically"><Glyph name="folder" size={12} />{board.sourceFolder}</span>
+          : <button disabled={blocked} onClick={() => { setQuery(''); setMode('add'); }}>Add / Remove…</button>}
+        <span className="board-tools-spacer" />
+        <button className="board-tool" disabled={blocked} onClick={refresh} title="Redraw changed cards (⌘R)"><Glyph name="refresh" size={12} />Refresh</button>
+        {board.freeform && !tree && <>
+          <button type="button" className="board-tool" aria-label="Fit board" title="Fit the whole board on screen" disabled={blocked || (!placed.length && !groups.length)}
+            onClick={() => fitBoard(false)}><Glyph name="fullscreen" size={13} /></button>
+          <button type="button" className="board-tool" aria-label="Focus selection" title="Focus on the chosen cards"
+            disabled={blocked || !selection.some(id => placed.some(item => item.id === id))}
+            onClick={() => fitBoard(true)}><Glyph name="focus" size={13} /></button>
+        </>}
+        <div className="board-zoom" aria-label="Board zoom">
+          <button className="board-tool" aria-label="Zoom out" title="Zoom out (⌘−)" disabled={zoom <= 0.3} onClick={() => changeZoom(-1)}><Glyph name="minus" size={12} /></button>
+          <button className="board-zoom-level" title="Actual size (⌘0)" onClick={() => changeZoom(0)}>{Math.round(zoom * 100)}%</button>
+          <button className="board-tool" aria-label="Zoom in" title="Zoom in (⌘+)" disabled={zoom >= 3} onClick={() => changeZoom(1)}><Glyph name="plus" size={12} /></button>
+        </div>
+      </div>}
       <div className="board-scroller" ref={viewport} data-pan-canvas={Boolean(board?.freeform && !tree && !mode) || undefined}
         onPointerDown={event => {
           if (blocked || !board?.freeform || tree || mode || event.pointerType === 'touch' ||
