@@ -32,6 +32,7 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, 'Zettel', 'Stacked note.md'), '# Stacked note\n\nIn a stack on the board.\n');
   writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n');
   mkdirSync(path.join(vault, 'Quick'));
+  writeFileSync(path.join(vault, 'Quick', 'Diagram card.md'), '# Diagram card\n\nBefore the drawing.\n');
   writeFileSync(path.join(vault, 'Quick', 'Places.md'), '# Places\n\nSee [[21 Memory palaces]] for the method.\n');
   // A card copied in Finder carries its original's uid; the copy gets its own when the library loads.
   writeFileSync(path.join(vault, 'Quick', 'Canon.md'), '---\nuid: abc123\n---\n# Canon\n');
@@ -629,6 +630,63 @@ if (!process.versions.electron) {
       if (process.platform === 'darwin') goToCard = goToCard && ['File', 'Edit', 'Format', 'Card', 'View', 'Window'].every(name => menuBar.includes(name));
       if (!goToCard) console.log('go to card:', menuBar, await run('document.querySelector("#quick-open-results")?.innerText ?? null'));
       await run('document.querySelector("dialog.quick-open[open]")?.close(); 0');
+      // Insert or Edit Diagram… (Swift's DiagramEditor and CardDiagram): from the menu bar, a Venn
+      // diagram is filled in, previewed and applied at the cursor; then, with the cursor inside the
+      // block, the sheet reopens with its values and Apply replaces the block in place.
+      const diagramFile = path.join(vault, 'Quick', 'Diagram card.md');
+      const openDiagram = async () => {
+        if (process.platform === 'darwin') {
+          const { Menu } = require('electron');
+          const find = (items, label) => { for (const item of items) { if (item.label === label) return item; const found = item.submenu && find(item.submenu.items, label); if (found) return found; } return null; };
+          window.focus();
+          find(Menu.getApplicationMenu().items, 'Insert or Edit Diagram…').click();
+        } else {
+          await run(`window.dispatchEvent(new CustomEvent('notebauer-menu-action', { detail: 'action:diagram' })); 0`);
+        }
+        await waitFor('Boolean(document.querySelector("dialog.diagram-editor[open]"))', 'the diagram sheet');
+      };
+      const fillDiagram = values => run(`(() => { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+        const fields = [...document.querySelectorAll('dialog.diagram-editor textarea')];
+        ${JSON.stringify(values)}.forEach((value, i) => { if (value == null) return; set.call(fields[i], value); fields[i].dispatchEvent(new Event('input', { bubbles: true })); }); return fields.length; })()`);
+      const diagramBlocks = () => [...readFileSync(diagramFile, 'utf8').matchAll(/^~~~typst\n\/\/ kaster-diagram (\S+)\n[\s\S]*?^~~~$/gm)]
+        .map(match => ({ data: JSON.parse(Buffer.from(match[1], 'base64').toString('utf8')), block: match[0] }));
+      const saveDiagramCard = async expected => {
+        await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', metaKey: true, bubbles: true })); 0`);
+        for (let i = 0; i < 60 && !expected(); i++) await wait(100);
+        return expected();
+      };
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Diagram card')).click(); 0`);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Before the drawing.")', 'the diagram card');
+      await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })(); 0`);
+      await wait(200);
+      await openDiagram();
+      const diagramStart = await run('document.querySelector("dialog.diagram-editor select").value');
+      await run(choose('dialog.diagram-editor select', 'Venn diagram'));
+      await waitFor('[...document.querySelectorAll("dialog.diagram-editor label span")].map(e => e.textContent).join() === "Left circle,Overlap,Right circle"', 'the Venn fields');
+      await fillDiagram(['Faith', 'History', 'Reason']);
+      await waitFor('Boolean(document.querySelector("dialog.diagram-editor .diagram-sheet:not([hidden]) canvas"))', 'the diagram preview', 150);
+      if (process.env.NOTEBAUER_DIAGRAM_SHOT) { await wait(300); writeFileSync(process.env.NOTEBAUER_DIAGRAM_SHOT, (await page.capturePage()).toPNG()); }
+      await run('document.querySelector("dialog.diagram-editor button[type=submit]").click(); 0');
+      const inserted = await saveDiagramCard(() => diagramBlocks().length === 1);
+      const first = inserted ? diagramBlocks()[0] : null;
+      // Put the cursor inside the block and edit it.
+      await run(`(() => { const content = document.querySelector('.cm-content'); content.focus();
+        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT); let node;
+        while ((node = walker.nextNode()) && !node.data.includes('kaster-diagram'));
+        const range = document.createRange(); range.setStart(node, node.data.indexOf('kaster-diagram') + 3); range.collapse(true);
+        getSelection().removeAllRanges(); getSelection().addRange(range); })(); 0`);
+      await wait(200);
+      await openDiagram();
+      const reopened = await run(`JSON.stringify([document.querySelector('dialog.diagram-editor select').value, ...[...document.querySelectorAll('dialog.diagram-editor textarea')].map(e => e.value)])`);
+      await fillDiagram([null, 'Tradition']);
+      await run('document.querySelector("dialog.diagram-editor button[type=submit]").click(); 0');
+      const replaced = await saveDiagramCard(() => diagramBlocks()[0]?.data.values[1] === 'Tradition');
+      const diagramText = readFileSync(diagramFile, 'utf8');
+      const diagram = diagramStart === 'Flowchart' && inserted && first.data.kind === 'Venn diagram' && first.data.values.join() === 'Faith,History,Reason'
+        && first.block.includes('text("History")') && diagramText.startsWith('# Diagram card\n\nBefore the drawing.')
+        && reopened === JSON.stringify(['Venn diagram', 'Faith', 'History', 'Reason']) && replaced && diagramBlocks().length === 1
+        && diagramBlocks()[0].block.includes('text("Tradition")');
+      if (!diagram) console.log('diagram:', { diagramStart, inserted, first, reopened, replaced, diagramText });
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
@@ -715,9 +773,9 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

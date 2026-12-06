@@ -397,3 +397,21 @@
 .chrome-snapshot small { color: var(--secondary-text, #777); font-variant-numeric: tabular-nums; }
 .chrome-snapshot-message { flex: 1; align-self: center; font-size: 12px; color: var(--secondary-text, #777); }
 .chrome-snapshots > p { font-size: 12px; color: var(--secondary-text, #777); }
+
+/* Insert or Edit Diagram… (Swift's DiagramEditor sheet, 600 × 385). */
+.diagram-editor { width: 600px; max-width: 94vw; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 16px; box-sizing: border-box; }
+.diagram-editor::backdrop { background: color-mix(in srgb, var(--ink) 18%, transparent); }
+.diagram-editor form { display: flex; flex-direction: column; gap: 10px; height: 353px; }
+.diagram-kind { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.diagram-kind select { width: auto; min-width: 180px; flex: 0 0 auto; }
+.diagram-body { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.diagram-fields { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+.diagram-fields label { display: flex; flex-direction: column; gap: 2px; }
+.diagram-fields label span { font-size: 11px; color: var(--muted, color-mix(in srgb, var(--ink) 60%, transparent)); }
+.diagram-fields textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-height: 22px; max-height: 120px; resize: none; font: 13px system-ui, sans-serif; padding: 3px 6px; }
+.diagram-grow { display: flex; gap: 8px; }
+.diagram-preview { flex: 0 0 280px; width: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; font-size: 12px; }
+.diagram-sheet { width: 100%; }
+.diagram-sheet canvas { display: block; width: 100%; height: auto; box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 18%, transparent); background: white; }
+.diagram-pages { font-size: 11px; margin: 0; }
+.diagram-editor footer { display: flex; justify-content: flex-end; gap: 8px; }

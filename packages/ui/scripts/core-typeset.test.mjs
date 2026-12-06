@@ -101,3 +101,29 @@ test('black only: a drawing that names colors is typeset and turned gray (Swift:
   assert.match(streams[0], /\d g\b/);
   assert.match(gray.toString('latin1'), /\/URI\(https:\/\/example\.com\)/);
 });
+
+test('every diagram kind typesets onto one card showing its words (Swift: BoardsAndTree)', async () => {
+  const { diagramKinds, diagramMarkdown } = await import('@notebauer/core/diagram.ts');
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const assets = new URL('../.mobile-assets/typst-mobile/', import.meta.url);
+  const read = file => readFile(new URL(file, assets));
+  const manifest = JSON.parse(await read('manifest.json'));
+  const render = await createPDFCompiler({
+    module: await readFile(new URL(import.meta.resolve('@myriaddreamin/typst-ts-web-compiler/wasm'))),
+    fonts: await Promise.all(manifest.fonts.map(file => read(`fonts/${file}`))),
+    packages: new Map(await Promise.all(manifest.packages.map(async id => [id, await read(`packages/${id}.tar.gz`)]))),
+  });
+  const layout = await readFile(new URL('../../core/src/typst-layout.typ', import.meta.url), 'utf8');
+  const darkPlot = await readFile(new URL('../../core/src/dark-plot.typ', import.meta.url), 'utf8');
+  for (const kind of diagramKinds) {
+    const values = kind === 'Cartesian plane' ? ['Receipts', 'Archives', 'Memory', 'Letters'] : ['Reading', 'Evidence', 'Writing'];
+    const job = buildJob([{ id: 'Zettel/Diagram.md', text: diagramMarkdown({ kind, values }) }], { kind: 'card', portrait: false, fontSize: 9 }, false, DEFAULT_LAYOUT, layout, darkPlot);
+    const { ['main.typ']: main, ...sources } = job.files;
+    const task = getDocument({ data: new Uint8Array(await render(main, sources, job.binary)), disableFontFace: true });
+    const pdf = await task.promise;
+    assert.equal(pdf.numPages, 1, kind);
+    const text = (await (await pdf.getPage(1)).getTextContent()).items.map(item => item.str).join(' ');
+    for (const value of values) assert.ok(text.includes(value), `${kind}: ${text}`);
+    await task.destroy();
+  }
+});

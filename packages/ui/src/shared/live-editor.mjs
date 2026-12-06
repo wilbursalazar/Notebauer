@@ -585,6 +585,15 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
       const { from, to } = view.state.selection.main;
       return view.state.sliceDoc(from, to);
     },
+    selectionRange() {
+      const { from, to } = view.state.selection.main;
+      return { from, to };
+    },
+    /** Replaces from..to (offsets into text()) and puts the caret after the new text. */
+    replaceRange(from, to, insert) {
+      view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: 'input' });
+      view.focus();
+    },
     replaceSelection(insert) {
       const { from, to } = view.state.selection.main;
       view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: 'input' });

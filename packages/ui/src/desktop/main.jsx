@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import DiagramEditor from './diagram-editor.jsx';
+import { diagramAt, diagramInsertion, newDiagram } from '@notebauer/core/diagram.ts';
 import { createRoot } from 'react-dom/client';
 import { invoke } from './backend.js';
 import { listen } from './backend.js';
@@ -456,6 +458,24 @@ function Notebauer() {
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   }, [printSupported, card, busy, portrait, fontSize, cardLayout, vault, writing, dirty, color, lastPrint, focusedSide, outputEntry, getOutputText, outputPortrait, outputDocument, focusedPane, quickOpen, source, findMode, findQuery, replacement]);
+
+  // Swift's Insert or Edit Diagram…: edit the diagram block at the cursor, or insert a new one there.
+  const [diagramRequest, setDiagramRequest] = useState(null);
+  function editDiagram() {
+    const target = findEditor();
+    if (!outputEntry || busy || !target?.selectionRange) return;
+    const text = target.text();
+    const selection = target.selectionRange();
+    const block = diagramAt(selection.from, text);
+    setDiagramRequest({ target, original: text, initial: block?.diagram ?? newDiagram('Flowchart'), range: block ? { from: block.from, to: block.to } : selection });
+  }
+  function applyDiagram(diagram) {
+    const { target, original, range } = diagramRequest;
+    setDiagramRequest(null);
+    if (target.text() !== original) { setStatus('The card changed. Reopen the diagram to apply your edits.'); return; }
+    const change = diagramInsertion(original, range, diagram);
+    target.replaceRange(change.from, change.to, change.insert);
+  }
 
   function findEditor() {
     return focusedSide ? sideEditors.current.get(focusedSide.id)?.view(focusedGroup.id) : editor.current;
@@ -2213,6 +2233,7 @@ function Notebauer() {
     const act = event => {
       if (event.detail === 'action:link-card' && outputEntry) findEditor()?.startLink?.();
       if (event.detail === 'action:linked-idea') void newLinkedIdea();
+      if (event.detail === 'action:diagram') editDiagram();
       // Swift's Open PDF or EPUB in Reader…: choose one (from Attachments, or copied in) and read it.
       if (event.detail === 'action:read-pdf' && vault && !busy) {
         invoke('reader_import', { vaultKey: recovery.current.key })
@@ -3101,6 +3122,7 @@ function Notebauer() {
         '-',
         { label: source ? 'Show Live Editor' : 'Show Markdown Source', disabled: !outputEntry || busy, run: toggleEditorSource },
         { label: 'New Linked Idea from Current…', disabled: !outputEntry?.id || outputEntry.external || outputEntry.manuscript || Boolean(focusedSide) || busy, run: () => void newLinkedIdea() },
+        { label: 'Insert or Edit Diagram…', disabled: !outputEntry || busy, run: editDiagram },
         { label: 'Quick Add…', disabled: busy, run: () => setCapture({ clip: {} }) },
         { label: 'Open Markdown File…', disabled: !vault || busy, run: openMarkdownFile },
         { label: 'Save', disabled: !outputEntry || busy, run: () => focusedSide ? sideEditors.current.get(focusedSide.id)?.save(true) : saveCard() },
@@ -3491,6 +3513,8 @@ function Notebauer() {
         <div className="actions"><button value="cancel">Cancel</button><button className="primary">Promote</button></div>
       </form>
     </dialog>
+    {diagramRequest && <DiagramEditor initial={diagramRequest.initial} portrait={outputPortrait} fontSize={fontSize} color={color} layout={cardLayout}
+      apply={applyDiagram} close={() => { setDiagramRequest(null); diagramRequest.target.focus?.(); }} />}
     <dialog ref={printDialog} className="print-dialog" aria-labelledby="print-heading">
       <form method="dialog" onSubmit={submitPrint}>
         <h2 id="print-heading">Print</h2>
