@@ -1,9 +1,10 @@
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
 import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
-import { markdown } from '@codemirror/lang-markdown';
+import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin } from '@codemirror/view';
+import { blocks, slashCompletion } from './blocks-editor.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
 const inlineSyntax = {
@@ -254,7 +255,7 @@ const protectMetadata = EditorState.changeFilter.of(transaction => {
   transaction.changes.iterChangedRanges(from => { if (from < start) touchesMetadata = true; });
   return !touchesMetadata;
 });
-const live = [frontmatterField, protectMetadata, liveDecorations, EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
+const liveMode = options => [frontmatterField, protectMetadata, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
 const sourceMode = [
   EditorView.editorAttributes.of({ class: 'nb-source-mode' }),
   EditorView.contentAttributes.of({ autocorrect: 'off', spellcheck: 'false', writingsuggestions: 'false' }),
@@ -467,7 +468,8 @@ const formatKeys = [
 ];
 
 export function create(parent, { nonce, changed, follow, candidates, initialSource = false, selectionActions, selectionContext, onSelectionLine,
-  customizeSelectionToolbar = false, selectionIcon }) {
+  customizeSelectionToolbar = false, selectionIcon, blockMenu }) {
+  const live = liveMode({ blockMenu });
   const mode = new Compartment();
   const editable = new Compartment();
   const metadata = new Compartment();
@@ -518,7 +520,7 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     }),
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
-    autocompletion({ override: [linkCompletion(candidates)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 12 }),
+    autocompletion({ override: [linkCompletion(candidates), slashCompletion], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 16 }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);
       if (onSelectionLine && (update.docChanged || update.selectionSet)) {

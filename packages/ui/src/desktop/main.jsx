@@ -282,6 +282,7 @@ function Notebauer() {
       candidates: () => links.current.candidates(),
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
+      blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       selectionActions: selection => [
         ...(actions.current.passageActions?.(selection) ?? []),
         { title: 'Zotero source', run: () => actions.current.selectionZotero() },

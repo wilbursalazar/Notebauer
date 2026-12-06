@@ -261,3 +261,43 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
   .workspace { grid-template-columns: 38px minmax(154px, 24%) minmax(0, 1fr); }
   .print-preview { display: none; }
 }
+
+/* Blocks (shared/blocks-editor.mjs): the hover handle, the drop line, to-do boxes, callouts, habit grid. */
+.nb-live-mode { position: relative; }
+.nb-block-handle { position: absolute; z-index: 5; display: flex; align-items: center; gap: 1px; }
+.nb-block-handle[hidden], .nb-block-drop[hidden] { display: none; }
+.nb-block-handle button { width: 14px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent;
+  color: color-mix(in srgb, var(--ink) 38%, transparent); font: 600 13px/1 system-ui, sans-serif; cursor: pointer; }
+.nb-block-handle button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+.nb-block-grip { cursor: grab !important; letter-spacing: -3px; }
+.nb-block-dragging, .nb-block-dragging * { cursor: grabbing !important; user-select: none; }
+.nb-block-drop { position: absolute; z-index: 5; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.nb-todo-box { width: 0.95em; height: 0.95em; margin: 0 0.45em 0 0.1em; vertical-align: -0.12em; accent-color: var(--accent); cursor: pointer; }
+.nb-live-mode .cm-line.nb-todo-done { color: color-mix(in srgb, var(--ink) 50%, transparent); text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--ink) 35%, transparent); }
+.nb-live-mode .cm-line.nb-callout { background: color-mix(in srgb, var(--accent) 9%, transparent); padding-inline: 12px;
+  border-left: 3px solid color-mix(in srgb, var(--accent) 70%, transparent); }
+.nb-live-mode .cm-line.nb-callout-title { font-weight: 600; padding-top: 4px; }
+.nb-live-mode .cm-line.nb-callout-title[data-callout="warning"], .nb-live-mode .cm-line.nb-callout-title[data-callout="caution"] { border-left-color: #d98a00; }
+.nb-habits { margin: 4px 0 8px; font-size: 0.92em; }
+.nb-habits table { border-collapse: separate; border-spacing: 4px; }
+.nb-habits thead td { font-size: 0.82em; font-weight: 600; color: color-mix(in srgb, var(--ink) 55%, transparent); text-align: center; }
+.nb-habits thead td:first-child { text-align: left; }
+.nb-habit-name { width: 200px; padding: 3px 6px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 5px;
+  background: transparent; color: var(--ink); font: inherit; }
+.nb-habit-day { width: 28px; height: 28px; padding: 0; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent);
+  background: transparent; color: var(--accent); font: 600 13px/1 system-ui, sans-serif; cursor: pointer; }
+.nb-habit-day[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.nb-habit-remove, .nb-habit-add { border: 0; background: transparent; color: color-mix(in srgb, var(--ink) 50%, transparent); cursor: pointer; font: inherit; }
+.nb-habit-add { margin: 2px 4px; padding: 2px 4px; }
+.nb-habit-remove:hover, .nb-habit-add:hover { color: var(--ink); }
+.nb-block-menu { position: fixed; z-index: 1000; min-width: 180px; padding: 4px; border-radius: 8px; background: var(--paper);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%); display: flex; flex-direction: column; }
+.nb-block-menu-item { text-align: left; padding: 5px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); font: 13px system-ui, sans-serif; }
+.nb-block-menu-item:hover:not(:disabled) { background: var(--accent); color: var(--on-accent, #fff); }
+.nb-block-menu-separator { border: 0; border-top: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); margin: 4px 2px; }
+:is(#live-editor, .side-card-body) .cm-tooltip-autocomplete > ul { font: 13px/1.35 system-ui, sans-serif; min-width: 200px; }
+:is(#live-editor, .side-card-body) .cm-tooltip-autocomplete > ul > li { padding: 3px 10px; display: flex; align-items: center; }
+.cm-completionIcon-notebauer-block { display: none; }
+:is(#live-editor, .side-card-body) .cm-tooltip-autocomplete li:has(.cm-completionIcon-notebauer-block) .cm-completionDetail {
+  order: -1; width: 24px; margin: 0 6px 0 0; font-style: normal; font-weight: 600; text-align: center; opacity: .6; }

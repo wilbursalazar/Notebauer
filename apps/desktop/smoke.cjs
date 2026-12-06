@@ -100,6 +100,31 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !readFileSync(file, 'utf8').includes('Added in the smoke test.'); i++) await wait(100);
       const saved = readFileSync(file, 'utf8');
       const savedOK = saved.includes('Added in the smoke test.');
+      // Blocks (new): "/" opens the block menu; To-do inserts "- [ ] "; the box ticks with a click;
+      // the handle's menu duplicates a block. The card stays Markdown on disk.
+      const press = async keyCode => { page.sendInputEvent({ type: 'keyDown', keyCode }); page.sendInputEvent({ type: 'keyUp', keyCode }); await wait(80); };
+      await press('Enter'); await press('Enter');
+      await page.insertText('/to');
+      await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].some(e => e.textContent.startsWith("To-do"))', 'the block menu after /');
+      await press('Enter');
+      await page.insertText('Smoke task');
+      await press('Enter'); await press('Enter');
+      await page.insertText('Smoke end');
+      await waitFor('Boolean(document.querySelector(".nb-todo-box"))', 'the to-do box');
+      await run('[...document.querySelectorAll(".nb-todo-box")].at(-1).click(); 0');
+      const handlePoint = await run(`(() => { const line = [...document.querySelectorAll('.cm-line')].find(e => e.textContent === 'Smoke end'); if (!line) return document.querySelector('.cm-content').innerText.slice(-200); const box = line.getBoundingClientRect(); return [Math.round(box.left + 40), Math.round(box.top + box.height / 2)]; })()`);
+      if (!Array.isArray(handlePoint)) console.log('blocks editor:', JSON.stringify(handlePoint));
+      page.sendInputEvent({ type: 'mouseMove', x: handlePoint[0], y: handlePoint[1] });
+      await waitFor('!document.querySelector(".nb-block-handle")?.hidden', 'the block handle on hover');
+      const grip = await run('(() => { const box = document.querySelector(".nb-block-grip").getBoundingClientRect(); return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]; })()');
+      page.sendInputEvent({ type: 'mouseDown', x: grip[0], y: grip[1], button: 'left', clickCount: 1 });
+      page.sendInputEvent({ type: 'mouseUp', x: grip[0], y: grip[1], button: 'left', clickCount: 1 });
+      await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Duplicate")', 'the block menu');
+      await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Duplicate").click(); 0');
+      const blocksWanted = /\n ?- \[x\] Smoke task\n\n ?Smoke end\n\n ?Smoke end\n?$/;
+      for (let i = 0; i < 60 && !blocksWanted.test(readFileSync(file, 'utf8')); i++) await wait(100);
+      const blocksOK = blocksWanted.test(readFileSync(file, 'utf8'));
+      if (!blocksOK) console.log('blocks:', JSON.stringify(readFileSync(file, 'utf8').slice(-160)));
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.
       const recovered = readFileSync(ecoFile, 'utf8') === eco && /unsaved/.test(await run('window.smokeAsked ?? ""'));
@@ -1113,9 +1138,9 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && blocksOK && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

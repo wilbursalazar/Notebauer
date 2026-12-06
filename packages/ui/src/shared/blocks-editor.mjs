@@ -1,0 +1,487 @@
+// Notion-style blocks in the live editor (new: Swift has none), over core/blocks.ts. The card stays
+// Markdown: every action here is an ordinary edit of its lines, so undo, autosave and Swift work
+// as before. What the writer gets:
+//   • "/" at the start of a line: a menu of blocks to insert (text, headings, lists, to-do, quote,
+//     callout, code, math, divider, table, habit tracker);
+//   • a handle beside the block under the pointer: + inserts a block below, ⋮⋮ opens the block's
+//     menu (turn into, duplicate, delete, move) or drags the block (with its nested items) elsewhere;
+//   • to-do boxes that tick with a click, and Swift's habit table drawn as a weekly grid.
+// Only hover, clicks and drags parse the whole card; typing costs one cheap scan for habit tables.
+import { startCompletion, pickedCompletion } from '@codemirror/autocomplete';
+import { Prec, StateField } from '@codemirror/state';
+import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
+
+import {
+  addHabit, blockAt, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
+  parseHabitTable, removeHabit, renameHabit, subtreeEnd, toggleHabit, toggleTodo, turnInto, TURNABLE,
+} from '@notebauer/core/blocks.ts';
+
+export const BLOCK_CHOICES = [
+  { kind: 'paragraph', label: 'Text', keywords: 'text paragraph plain', icon: 'T' },
+  { kind: 'heading1', label: 'Heading 1', keywords: 'heading title h1', icon: 'H1' },
+  { kind: 'heading2', label: 'Heading 2', keywords: 'heading subtitle h2', icon: 'H2' },
+  { kind: 'heading3', label: 'Heading 3', keywords: 'heading h3', icon: 'H3' },
+  { kind: 'bullet', label: 'Bulleted list', keywords: 'bullet list unordered', icon: '•' },
+  { kind: 'numbered', label: 'Numbered list', keywords: 'numbered list ordered', icon: '1.' },
+  { kind: 'todo', label: 'To-do', keywords: 'todo task check checkbox', icon: '☐' },
+  { kind: 'quote', label: 'Quote', keywords: 'quote blockquote', icon: '❝' },
+  { kind: 'callout', label: 'Callout', keywords: 'callout note tip warning admonition', icon: '!' },
+  { kind: 'code', label: 'Code', keywords: 'code fence typst', icon: '{}' },
+  { kind: 'math', label: 'Math', keywords: 'math equation latex', icon: '∑' },
+  { kind: 'divider', label: 'Divider', keywords: 'divider rule line separator', icon: '—' },
+  { kind: 'table', label: 'Table', keywords: 'table grid', icon: '▦' },
+  { kind: 'habits', label: 'Habit tracker', keywords: 'habit tracker weekly week', icon: '✓' },
+];
+const LABELS = Object.fromEntries(BLOCK_CHOICES.map(choice => [choice.kind, choice.label]));
+
+/** Replaces the whole text with next by its smallest differing span, so marks and undo stay local. */
+function change(view, next, caret, userEvent = 'input.block') {
+  const current = view.state.doc.toString();
+  if (current === next) return false;
+  let start = 0;
+  const max = Math.min(current.length, next.length);
+  while (start < max && current.charCodeAt(start) === next.charCodeAt(start)) start++;
+  let end = 0;
+  while (end < max - start && current.charCodeAt(current.length - 1 - end) === next.charCodeAt(next.length - 1 - end)) end++;
+  view.dispatch({
+    changes: { from: start, to: current.length - end, insert: next.slice(start, next.length - end) },
+    selection: caret == null ? undefined : { anchor: Math.min(caret, next.length) },
+    scrollIntoView: caret != null, userEvent,
+  });
+  return true;
+}
+
+const apply = (view, edit, focus = true) => {
+  if (!edit) return false;
+  const changed = change(view, edit.text, edit.caret);
+  if (focus) view.focus();
+  return changed;
+};
+
+/** "/" typed at the start of a line (after any indent): the block menu as completions. */
+export function slashCompletion(context) {
+  const line = context.state.doc.lineAt(context.pos);
+  const before = context.state.sliceDoc(line.from, context.pos);
+  const match = /^([ \t]*)\/([\w-]*)$/.exec(before);
+  if (!match || context.state.readOnly) return null;
+  if (context.state.sliceDoc(context.pos, line.to).trim()) return null;
+  const from = line.from + match[1].length;
+  return {
+    from, to: line.to, filter: false,
+    options: BLOCK_CHOICES
+      .filter(choice => !match[2] || `${choice.label} ${choice.keywords}`.toLowerCase().split(/[\s-]+/).some(word => word.startsWith(match[2].toLowerCase())))
+      .map((choice, index) => ({
+        label: choice.label, type: 'notebauer-block', boost: -index, detail: choice.icon,
+        apply(view, completion, applyFrom, applyTo) {
+          // A list keeps the line's indent (it nests); any other block starts at the margin.
+          const nests = ['bullet', 'numbered', 'todo'].includes(choice.kind);
+          const start = nests ? applyFrom : line.from;
+          const template = blockTemplate(choice.kind);
+          // A block typed against other text gets blank lines around it, so Markdown keeps it apart
+          // (a table or fence right under a paragraph would otherwise join it). Lists stay tight.
+          const { doc } = view.state;
+          const near = number => (number >= 1 && number <= doc.lines ? doc.line(number).text : '');
+          const listLine = text => /^[ \t]*([-*+]|\d{1,9}[.)])([ \t]|$)/.test(text);
+          const apart = text => Boolean(text.trim()) && choice.kind !== 'paragraph' && !(nests && listLine(text));
+          const before = apart(near(line.number - 1)) ? '\n' : '';
+          const after = apart(near(line.number + 1)) ? '\n' : '';
+          view.dispatch({
+            changes: { from: start, to: applyTo, insert: before + template.markdown + after },
+            selection: { anchor: start + before.length + template.caret },
+            annotations: pickedCompletion.of(completion), userEvent: 'input.complete',
+          });
+        },
+      })),
+  };
+}
+
+// MARK: Handles
+
+function blocksOf(view, cache) {
+  if (cache.doc !== view.state.doc) { cache.doc = view.state.doc; cache.blocks = parseBlocks(view.state.doc.toString()); }
+  return cache.blocks;
+}
+
+function button(className, label, text) {
+  const element = document.createElement('button');
+  element.type = 'button';
+  element.className = className;
+  element.setAttribute('aria-label', label);
+  element.title = label;
+  element.textContent = text;
+  element.tabIndex = -1;
+  return element;
+}
+
+function menuItems(view, index) {
+  const text = view.state.doc.toString();
+  const blocks = parseBlocks(text);
+  const block = blocks[index];
+  if (!block) return [];
+  const last = subtreeEnd(blocks, index);
+  const turnable = TURNABLE.includes(block.kind) || ['heading4', 'heading5', 'heading6', 'math', 'divider'].includes(block.kind);
+  const items = [
+    { label: 'Turn Into', disabled: !turnable, children: TURNABLE.filter(kind => kind !== block.kind)
+      .map(kind => ({ label: LABELS[kind], run: () => apply(view, turnInto(view.state.doc.toString(), index, kind)) })) },
+    { label: 'Duplicate', run: () => apply(view, duplicateBlock(view.state.doc.toString(), index)) },
+    { label: 'Move Up', disabled: index === 0, run: () => apply(view, moveBlock(view.state.doc.toString(), index, index - 1)) },
+    { label: 'Move Down', disabled: last + 1 >= blocks.length, run: () => apply(view, moveBlock(view.state.doc.toString(), index, subtreeEnd(blocks, last + 1) + 1)) },
+    '-',
+    ...(block.kind === 'habits' ? [{ label: 'Add Habit', run: () => apply(view, addHabit(view.state.doc.toString(), index)) }, '-'] : []),
+    { label: 'Delete', run: () => apply(view, deleteBlock(view.state.doc.toString(), index)) },
+  ];
+  return items;
+}
+
+/** A small DOM menu for editors whose page supplies no menu of its own (side editors, mobile). */
+function fallbackMenu(event, items) {
+  document.querySelector('.nb-block-menu')?.remove();
+  const menu = document.createElement('div');
+  menu.className = 'nb-block-menu';
+  menu.setAttribute('role', 'menu');
+  const close = () => { menu.remove(); document.removeEventListener('pointerdown', outside, true); };
+  const outside = pointer => { if (!menu.contains(pointer.target)) close(); };
+  const add = (item, depth = 0) => {
+    if (item === '-') { menu.append(Object.assign(document.createElement('hr'), { className: 'nb-block-menu-separator' })); return; }
+    if (item.children) { for (const child of item.children) add({ ...child, label: `${item.label}: ${child.label}` }, depth + 1); return; }
+    const entry = button('nb-block-menu-item', item.label, item.label);
+    entry.disabled = Boolean(item.disabled);
+    entry.setAttribute('role', 'menuitem');
+    entry.addEventListener('click', () => { close(); item.run(); });
+    menu.append(entry);
+  };
+  items.forEach(item => add(item));
+  menu.style.left = `${event.clientX}px`;
+  menu.style.top = `${event.clientY}px`;
+  document.body.append(menu);
+  document.addEventListener('pointerdown', outside, true);
+}
+
+const blockHandles = blockMenu => ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.view = view;
+    this.cache = {};
+    this.index = -1;
+    this.dom = document.createElement('div');
+    this.dom.className = 'nb-block-handle';
+    this.dom.hidden = true;
+    this.add = button('nb-block-add', 'Add a block below', '+');
+    this.grip = button('nb-block-grip', 'Drag to move, click for block actions', '⋮⋮');
+    this.dom.append(this.add, this.grip);
+    this.indicator = document.createElement('div');
+    this.indicator.className = 'nb-block-drop';
+    this.indicator.hidden = true;
+    view.dom.append(this.dom, this.indicator);
+    this.move = event => this.hover(event);
+    this.leave = event => { if (!this.dragging && !this.dom.contains(event.relatedTarget)) this.dom.hidden = true; };
+    view.dom.addEventListener('pointermove', this.move);
+    view.dom.addEventListener('pointerleave', this.leave);
+    this.add.addEventListener('mousedown', event => event.preventDefault());
+    this.add.addEventListener('click', () => this.insertBelow());
+    this.grip.addEventListener('mousedown', event => event.preventDefault());
+    this.grip.addEventListener('pointerdown', event => this.press(event));
+  }
+
+  usable() { return !this.view.state.readOnly && this.view.dom.classList.contains('nb-live-mode'); }
+
+  hover(event) {
+    if (this.dragging || !this.usable()) return;
+    if (this.dom.contains(event.target)) return;
+    const content = this.view.contentDOM.getBoundingClientRect();
+    if (event.clientY < content.top || event.clientY > content.bottom) { this.dom.hidden = true; return; }
+    const line = this.view.lineBlockAtHeight(event.clientY - this.view.documentTop);
+    const blocks = blocksOf(this.view, this.cache);
+    const index = blockAt(blocks, line.from);
+    const block = blocks[index];
+    if (!block || line.from > block.to) { this.dom.hidden = true; this.index = -1; return; }
+    this.index = index;
+    this.place(block);
+  }
+
+  place(block) {
+    // Aligned with the block's first line of text (a line box can start above its glyphs).
+    const coords = this.view.coordsAtPos(block.from, 1) ?? this.view.coordsAtPos(block.from, -1);
+    if (!coords) { this.dom.hidden = true; return; }
+    this.dom.hidden = false;
+    const content = this.view.contentDOM.getBoundingClientRect();
+    const padding = parseFloat(getComputedStyle(this.view.contentDOM).paddingLeft) || 0;
+    const indent = block.depth ? this.view.defaultCharacterWidth * block.depth : 0;
+    const height = Math.min(coords.bottom - coords.top, 28) || this.view.defaultLineHeight;
+    const width = this.dom.offsetWidth;
+    const origin = this.origin(this.dom);
+    this.dom.style.top = `${coords.top - origin.top + ((coords.bottom - coords.top) - height) / 2}px`;
+    this.dom.style.left = `${Math.max(content.left, content.left + padding + indent - width - 3) - origin.left}px`;
+    this.dom.style.height = `${height}px`;
+  }
+
+  /** Screen position of left: 0, top: 0 for an absolutely placed element of the editor. */
+  origin(element) {
+    element.style.left = '0px';
+    element.style.top = '0px';
+    const box = element.getBoundingClientRect();
+    return { left: box.left, top: box.top };
+  }
+
+  insertBelow() {
+    if (this.index < 0) return;
+    const edit = insertBlock(this.view.state.doc.toString(), this.index, 'paragraph');
+    change(this.view, edit.text.slice(0, edit.caret) + '/' + edit.text.slice(edit.caret), edit.caret + 1);
+    this.view.focus();
+    startCompletion(this.view);
+  }
+
+  press(event) {
+    if (event.button !== 0 || this.index < 0) return;
+    event.preventDefault();
+    const start = { x: event.clientX, y: event.clientY };
+    const index = this.index;
+    let target = null, lastY = start.y, scrolling = 0;
+    const handles = this, view = this.view;
+    const moved = pointer => {
+      if (!this.dragging && Math.hypot(pointer.clientX - start.x, pointer.clientY - start.y) < 4) return;
+      this.dragging = true;
+      this.view.dom.classList.add('nb-block-dragging');
+      lastY = pointer.clientY;
+      target = this.dropTarget(lastY);
+      // Near the top or bottom edge the card scrolls, so a block can go anywhere in it.
+      if (!scrolling) scrolling = requestAnimationFrame(function step() {
+        const box = view.scrollDOM.getBoundingClientRect();
+        const speed = lastY < box.top + 36 ? -(box.top + 36 - lastY) / 3 : lastY > box.bottom - 36 ? (lastY - box.bottom + 36) / 3 : 0;
+        if (speed && handles.dragging) { view.scrollDOM.scrollTop += Math.max(-24, Math.min(24, speed)); target = handles.dropTarget(lastY); }
+        scrolling = handles.dragging ? requestAnimationFrame(step) : 0;
+      });
+    };
+    const up = pointer => {
+      cancelAnimationFrame(scrolling); scrolling = 0;
+      window.removeEventListener('pointermove', moved, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      this.indicator.hidden = true;
+      this.view.dom.classList.remove('nb-block-dragging');
+      if (this.dragging) {
+        this.dragging = false;
+        if (target != null && pointer.type === 'pointerup') apply(this.view, moveBlock(this.view.state.doc.toString(), index, target));
+        return;
+      }
+      const items = menuItems(this.view, index);
+      const box = this.grip.getBoundingClientRect();
+      (blockMenu ?? fallbackMenu)({ currentTarget: this.grip, clientX: box.left, clientY: box.bottom + 2 }, items);
+    };
+    // Window listeners rather than pointer capture, which the editor's own focus handling can drop.
+    window.addEventListener('pointermove', moved, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+  }
+
+  /** The block the dragged one would land before (blocks.length: the end), with the line drawn there. */
+  dropTarget(y) {
+    const blocks = blocksOf(this.view, this.cache);
+    if (!blocks.length) return null;
+    this.indicator.hidden = false;
+    const origin = this.origin(this.indicator);
+    const content = this.view.contentDOM.getBoundingClientRect();
+    let target = blocks.length;
+    let edge = this.view.lineBlockAt(blocks.at(-1).to).bottom;
+    for (let index = 0; index < blocks.length; index++) {
+      const top = this.view.lineBlockAt(blocks[index].from).top;
+      const bottom = this.view.lineBlockAt(blocks[index].to).bottom;
+      if (y - this.view.documentTop < (top + bottom) / 2) { target = index; edge = top; break; }
+    }
+    this.indicator.style.top = `${edge + this.view.documentTop - origin.top - 1}px`;
+    this.indicator.style.left = `${content.left - origin.left}px`;
+    this.indicator.style.width = `${content.width}px`;
+    return target;
+  }
+
+  update(update) {
+    if (update.docChanged || update.geometryChanged) {
+      if (!this.dragging) this.dom.hidden = true;
+    }
+  }
+
+  destroy() {
+    this.view.dom.removeEventListener('pointermove', this.move);
+    this.view.dom.removeEventListener('pointerleave', this.leave);
+    this.dom.remove();
+    this.indicator.remove();
+  }
+});
+
+// MARK: To-do boxes, callouts and the habit grid
+
+const TODO_LINE = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?=[ \t]|$)/;
+const CALLOUT_LINE = /^ {0,3}>[ \t]*\[!([A-Za-z][\w-]*)\][+-]?/;
+
+class CheckboxWidget extends WidgetType {
+  constructor(checked, at) { super(); this.checked = checked; this.at = at; }
+  eq(other) { return other.checked === this.checked && other.at === this.at; }
+  toDOM(view) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'nb-todo-box';
+    box.checked = this.checked;
+    box.setAttribute('aria-label', this.checked ? 'Mark not done' : 'Mark done');
+    box.addEventListener('mousedown', event => event.preventDefault());
+    box.addEventListener('click', event => {
+      event.preventDefault();
+      if (view.state.readOnly) return;
+      const text = view.state.doc.toString();
+      const blocks = parseBlocks(text);
+      const index = blockAt(blocks, this.at);
+      const edit = toggleTodo(text, index);
+      if (edit) change(view, edit.text, null, 'input.toggle');
+    });
+    return box;
+  }
+  ignoreEvent() { return true; }
+}
+
+const todoDone = Decoration.line({ attributes: { class: 'nb-todo-done' } });
+const calloutLine = Decoration.line({ attributes: { class: 'nb-callout' } });
+const calloutTitle = type => Decoration.line({ attributes: { class: 'nb-callout nb-callout-title', 'data-callout': type.toLowerCase() } });
+
+function lineDecorations(view) {
+  const ranges = [];
+  const { state } = view;
+  const cursorLines = new Set(state.selection.ranges.map(range => state.doc.lineAt(range.head).number));
+  for (const visible of view.visibleRanges) {
+    let line = state.doc.lineAt(visible.from);
+    let inCallout = false;
+    let fence = null;
+    while (true) {
+      const text = line.text;
+      const marker = /^ {0,3}(`{3,}|~{3,})/.exec(text);
+      if (marker) fence = fence ? (marker[1][0] === fence[0] && marker[1].length >= fence.length ? null : fence) : marker[1];
+      else if (!fence) {
+        const todo = TODO_LINE.exec(text);
+        if (todo) {
+          const checked = todo[3] !== ' ';
+          if (checked) ranges.push(todoDone.range(line.from));
+          // The marker shows as typed while the caret is on the line, as other live syntax does.
+          if (!cursorLines.has(line.number)) {
+            const from = line.from + todo[1].length;
+            ranges.push(Decoration.replace({ widget: new CheckboxWidget(checked, line.from) }).range(from, line.from + todo[0].length));
+          }
+        }
+        const callout = CALLOUT_LINE.exec(text);
+        if (callout) { ranges.push(calloutTitle(callout[1]).range(line.from)); inCallout = true; }
+        else if (inCallout && /^ {0,3}>/.test(text)) ranges.push(calloutLine.range(line.from));
+        else inCallout = false;
+      }
+      if (line.to >= visible.to || line.number === state.doc.lines) break;
+      line = state.doc.line(line.number + 1);
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+const lineMarks = ViewPlugin.fromClass(class {
+  constructor(view) { this.decorations = lineDecorations(view); }
+  update(update) {
+    if (update.docChanged || update.viewportChanged || update.selectionSet) this.decorations = lineDecorations(update.view);
+  }
+}, { decorations: value => value.decorations });
+
+class HabitWidget extends WidgetType {
+  constructor(table, from) { super(); this.table = table; this.from = from; }
+  eq(other) { return other.table === this.table; }
+  toDOM(view) {
+    const rows = parseHabitTable(this.table) ?? [];
+    const index = () => { const text = view.state.doc.toString(); return [text, blockAt(parseBlocks(text), this.from)]; };
+    const run = make => { if (view.state.readOnly) return; const [text, at] = index(); const edit = make(text, at); if (edit) change(view, edit.text, null, 'input.habit'); };
+    const root = document.createElement('div');
+    root.className = 'nb-habits';
+    const grid = document.createElement('table');
+    const head = grid.createTHead().insertRow();
+    head.insertCell().textContent = 'Habit';
+    for (const day of HABIT_DAYS) head.insertCell().textContent = day;
+    head.insertCell();
+    const body = grid.createTBody();
+    rows.forEach((row, rowIndex) => {
+      const tr = body.insertRow();
+      const name = document.createElement('input');
+      name.className = 'nb-habit-name';
+      name.value = row.name;
+      name.placeholder = 'Name';
+      name.setAttribute('aria-label', 'Habit name');
+      const commit = () => { if (name.value !== row.name) run((text, at) => renameHabit(text, at, rowIndex, name.value)); };
+      name.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); commit(); view.focus(); }
+        else if (event.key === 'Escape') { name.value = row.name; view.focus(); }
+      });
+      name.addEventListener('blur', commit);
+      tr.insertCell().append(name);
+      row.checked.forEach((checked, day) => {
+        const cell = button('nb-habit-day', `${HABIT_DAYS[day]}: ${checked ? 'Done' : 'Not done'}`, checked ? '✕' : '');
+        cell.setAttribute('aria-pressed', String(checked));
+        cell.addEventListener('mousedown', event => event.preventDefault());
+        cell.addEventListener('click', () => run((text, at) => toggleHabit(text, at, rowIndex, day)));
+        tr.insertCell().append(cell);
+      });
+      const remove = button('nb-habit-remove', 'Remove habit', '−');
+      remove.addEventListener('mousedown', event => event.preventDefault());
+      remove.addEventListener('click', () => run((text, at) => removeHabit(text, at, rowIndex)));
+      tr.insertCell().append(remove);
+    });
+    const add = button('nb-habit-add', 'Add habit', '+ Add habit');
+    add.addEventListener('mousedown', event => event.preventDefault());
+    add.addEventListener('click', () => {
+      run((text, at) => addHabit(text, at));
+      requestAnimationFrame(() => [...view.dom.querySelectorAll('.nb-habit-name')].at(-1)?.focus());
+    });
+    root.append(grid, add);
+    return root;
+  }
+  ignoreEvent() { return true; }
+}
+
+function habitDecorations(state) {
+  const text = state.doc.toString();
+  if (!text.includes('| Habit |')) return Decoration.none;
+  const ranges = [];
+  for (const block of parseBlocks(text)) {
+    if (block.kind !== 'habits') continue;
+    // The table is shown as typed while the caret is in it, so it can still be edited as Markdown.
+    if (state.selection.ranges.some(range => range.head >= block.from && range.head <= block.to)) continue;
+    ranges.push(Decoration.replace({ widget: new HabitWidget(text.slice(block.from, block.to), block.from), block: true }).range(block.from, block.to));
+  }
+  return Decoration.set(ranges);
+}
+
+const habitGrid = StateField.define({
+  create: habitDecorations,
+  update(value, transaction) {
+    if (!transaction.docChanged && !transaction.selection) return value;
+    if (!transaction.docChanged && value === Decoration.none) return value;
+    return habitDecorations(transaction.state);
+  },
+  provide: field => EditorView.decorations.from(field),
+});
+
+/**
+ * Return on an empty list item leaves the list, as in Notion: a nested item moves out one level;
+ * a top-level one becomes a blank line after the list (so the next paragraph isn't joined to it).
+ */
+export function leaveEmptyItem(view) {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty || state.readOnly) return false;
+  const line = state.doc.lineAt(range.head);
+  const empty = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/.exec(line.text);
+  if (!empty || range.head !== line.to) return false;
+  const indent = empty[1].replace(/\t/g, '    ');
+  if (indent.length >= 2) { // less than two spaces doesn't nest in Markdown
+    const outdented = line.text.replace(/^[ \t]+/, ' '.repeat(Math.max(0, indent.length - (indent.length % 2 ? 1 : 2))));
+    view.dispatch({ changes: { from: line.from, to: line.to, insert: outdented }, selection: { anchor: line.from + outdented.length }, userEvent: 'input' });
+    return true;
+  }
+  const previous = line.number > 1 ? state.doc.line(line.number - 1).text : '';
+  const insert = previous.trim() ? '\n' : '';
+  view.dispatch({ changes: { from: line.from, to: line.to, insert }, selection: { anchor: line.from + insert.length }, userEvent: 'input' });
+  return true;
+}
+
+/** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
+export function blocks({ blockMenu } = {}) {
+  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, habitGrid];
+}
