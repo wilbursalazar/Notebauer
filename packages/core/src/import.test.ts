@@ -44,3 +44,31 @@ test('moves notes, attachments and folders in like Swift', async () => {
     await rm(base, { recursive: true, force: true });
   }
 });
+
+test('a folder from another disk is copied in and then removed, as FileManager.moveItem does', async () => {
+  const base = await realpath(await mkdtemp(path.join(tmpdir(), 'notebauer-ts-import-')));
+  const otherDisk = async () => { throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' }); };
+  try {
+    const vault = path.join(base, 'vault');
+    await mkdir(path.join(vault, 'Quick'), { recursive: true });
+    const outside = path.join(base, 'Trip notes');
+    await mkdir(path.join(outside, 'Day 1'), { recursive: true });
+    await writeFile(path.join(outside, 'Day 1', 'Rome.md'), '# Rome\n');
+    await writeFile(path.join(outside, 'map.png'), new Uint8Array([1, 2, 3]));
+    await moveIntoVault(vault, [{ from: outside, to: 'Quick/Trip notes' }], otherDisk);
+    assert.equal(await readFile(path.join(vault, 'Quick', 'Trip notes', 'Day 1', 'Rome.md'), 'utf8'), '# Rome\n');
+    assert.deepEqual([...await readFile(path.join(vault, 'Quick', 'Trip notes', 'map.png'))], [1, 2, 3]);
+    await assert.rejects(stat(outside));
+    // A file goes the same way; nothing existing is replaced.
+    const note = path.join(base, 'Loose.md');
+    await writeFile(note, 'loose');
+    await moveIntoVault(vault, [{ from: note, to: 'Quick/Loose.md' }], otherDisk);
+    assert.equal(await readFile(path.join(vault, 'Quick', 'Loose.md'), 'utf8'), 'loose');
+    await assert.rejects(stat(note));
+    await writeFile(note, 'again');
+    await assert.rejects(moveIntoVault(vault, [{ from: note, to: 'Quick/Loose.md' }], otherDisk), /already exists/);
+    assert.equal(await readFile(path.join(vault, 'Quick', 'Loose.md'), 'utf8'), 'loose');
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

@@ -27,7 +27,7 @@ Tests: `npm test` passes (core 87, ui 99, typeset 3). The desktop smoke test pas
 ## Where Swift and Tauri differ (the port follows Swift unless noted)
 
 - Making a card from a PDF with no citation: Tauri refused; Swift cites the PDF's title in italics. The port follows Swift.
-- Dropping a folder from another disk: Swift copies it; Tauri refuses. **The port refuses, like Tauri.** Your call whether to switch to copying.
+- Dropping a folder from another disk: Swift copies it in and removes the original; Tauri refused. You chose Swift, and the port now does the same (commit after da0ab13).
 
 ## Not verified yet
 

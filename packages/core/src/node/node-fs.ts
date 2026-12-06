@@ -112,10 +112,13 @@ export async function nodeFileSystem(folder: string, trash?: (absolute: string) 
 
 /**
  * Moves files dropped from outside the vault to the vault paths `planImport` chose (VaultImport).
- * Targets are confined to the vault and never replace anything; across disks a file is copied and
- * then removed, and a folder is refused. Stops at the first failure; what moved stays moved.
+ * Targets are confined to the vault and never replace anything; across disks a file or folder is
+ * copied and then removed, as FileManager.moveItem does for Swift. A failed copy leaves nothing
+ * half-copied in the vault. Stops at the first failure; what moved stays moved.
+ * `move` is only for tests (to simulate another disk).
  */
-export async function moveIntoVault(folder: string, moves: { from: string; to: string }[]): Promise<void> {
+export async function moveIntoVault(folder: string, moves: { from: string; to: string }[],
+  move: (from: string, to: string) => Promise<void> = rename): Promise<void> {
   const root = await realpath(folder);
   for (const { from, to } of moves) {
     checkPath(to, 'Invalid vault path.');
@@ -127,13 +130,24 @@ export async function moveIntoVault(folder: string, moves: { from: string; to: s
     if (await lstat(target).then(() => true, () => false)) throw new ExistsError(`${path.basename(target)} already exists.`);
     const source = await lstat(from);
     try {
-      await rename(from, target);
+      await move(from, target);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
-      if (!source.isFile()) throw new Error('Folders can only be moved in from the same disk. Copy it into your notes folder first.');
-      const { copyFile } = await import('node:fs/promises');
-      await copyFile(from, target, constants.COPYFILE_EXCL);
-      await unlink(from);
+      const { copyFile, cp } = await import('node:fs/promises');
+      if (source.isFile()) {
+        await copyFile(from, target, constants.COPYFILE_EXCL);
+        await unlink(from);
+      } else if (source.isDirectory()) {
+        try {
+          await cp(from, target, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true, preserveTimestamps: true });
+        } catch (copyError) {
+          await rm(target, { recursive: true, force: true });
+          throw copyError;
+        }
+        await rm(from, { recursive: true });
+      } else {
+        throw new Error(`${path.basename(from)} can't be moved into the vault.`);
+      }
     }
   }
 }
