@@ -84,6 +84,15 @@ async function print(pdf) {
 
 let stopChanges = null;
 
+// Every window (main, cards, boards, readers) shows the vault's enabled snippets.
+async function broadcastSnippets(current) {
+  const styles = snippetStyles(await listSnippets(current.vault.fs));
+  if (current !== session) return styles;
+  emit('snippets-changed', styles);
+  if (bridge().emitTo) void bridge().emitTo('*', 'snippets-changed', styles).catch(() => {});
+  return styles;
+}
+
 // Community add-ons: they reach the vault only through these calls, which go through the open session.
 const addons = addonRuntime({
   services: fs => {
@@ -148,6 +157,7 @@ async function openVault(opened) {
   }
   if (opened.watchError && !library.recovery_error) library.recovery_error = opened.watchError;
   void addons.open(current.vault.fs).catch(error => console.error(error));
+  void broadcastSnippets(current).catch(() => {});
   return library;
 }
 
@@ -410,7 +420,12 @@ const commands = {
   // CSS snippets (Obsidian's): .notebauer/snippets/*.css in the vault, switched on in appearance.json.
   snippets_list: () => listSnippets(active().vault.fs),
   snippet_styles: async () => snippetStyles(await listSnippets(active().vault.fs)),
-  snippet_enable: ({ name, on }) => setSnippetEnabled(active().vault.fs, name, Boolean(on)),
+  async snippet_enable({ name, on }) {
+    const enabled = await setSnippetEnabled(active().vault.fs, name, Boolean(on));
+    await broadcastSnippets(active());
+    return enabled;
+  },
+  snippets_reload: () => broadcastSnippets(active()),
   async snippets_open_folder() {
     const { fs } = active().vault;
     await bridge().reveal(fs.token, await ensureSnippetsFolder(fs));

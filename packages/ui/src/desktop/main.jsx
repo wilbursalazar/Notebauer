@@ -955,7 +955,6 @@ function Notebauer() {
     watch.session = next.session;
     watch.reload = null;
     setVault({ name: next.name, path: next.path, cards: next.cards, folders: next.folders, session: next.session });
-    void invoke('snippet_styles').then(applySnippets, () => applySnippets([]));
     setVisited({ ids: [], index: -1 });
     setOpenTabs([]);
     for (const document of sideEditors.current.values()) document.dispose();
@@ -3678,6 +3677,9 @@ if (windowLabel !== 'main') {
   });
   applySavedAppearance();
 }
+// CSS snippets: the main page sends them to every window whenever they change or a vault opens.
+void listen('snippets-changed', ({ payload }) => applySnippets(Array.isArray(payload) ? payload : []));
+if (windowLabel !== 'main' && windowLabel !== 'capture') void invoke('snippet_styles').then(applySnippets, () => {});
 createRoot(document.getElementById('root')).render(
   windowLabel === 'boards' ? <BoardWindow /> : windowLabel === 'capture' ? <QuickCaptureWindow /> : windowLabel.startsWith('reader-') ? <ReaderWindow />
     : windowLabel.startsWith('editor-') ? <EditorWindow /> : <Notebauer />,

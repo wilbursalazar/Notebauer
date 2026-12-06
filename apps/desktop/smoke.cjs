@@ -945,8 +945,27 @@ if (!process.versions.electron) {
       await run('document.querySelector("input[aria-label=\'Use Smoke snippet\']").click(); 0');
       await waitFor('getComputedStyle(document.documentElement).getPropertyValue("--smoke-snippet").trim() === "7px"', 'the snippet to apply');
       const appearanceFile = path.join(vault, '.notebauer', 'appearance.json');
-      const snippets = require('node:fs').existsSync(appearanceFile) && JSON.parse(readFileSync(appearanceFile, 'utf8')).enabledCssSnippets?.join() === 'Smoke snippet'
+      let snippets = require('node:fs').existsSync(appearanceFile) && JSON.parse(readFileSync(appearanceFile, 'utf8')).enabledCssSnippets?.join() === 'Smoke snippet'
         && !(await run('document.body.innerText.includes(".notebauer")'));
+      // The separate windows get the snippets too, and lose them when one is switched off.
+      await run('document.querySelector("dialog[open]")?.close(); 0');
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
+      let snippetWindow = null;
+      for (let i = 0; i < 100 && !(snippetWindow = appWindows.get('boards')); i++) await wait(100);
+      const snippetVar = () => snippetWindow?.webContents.executeJavaScript('getComputedStyle(document.documentElement).getPropertyValue("--smoke-snippet").trim()').catch(() => null);
+      let windowSnippet = null;
+      for (let i = 0; i < 100 && (windowSnippet = await snippetVar()) !== '7px'; i++) await wait(100);
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("#settings-tab-4"))', 'Settings for themes again');
+      await run('document.querySelector("#settings-tab-4").click(); 0');
+      await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke snippet\']"))', 'the snippet in Settings again');
+      await run('document.querySelector("input[aria-label=\'Use Smoke snippet\']").click(); 0');
+      let windowCleared = null;
+      for (let i = 0; i < 100 && (windowCleared = await snippetVar()) !== ''; i++) await wait(100);
+      snippetWindow?.destroy();
+      const snippetsInWindows = windowSnippet === '7px' && windowCleared === '';
+      if (!snippetsInWindows) console.log('snippets in windows:', { windowSnippet, windowCleared });
+      snippets = snippets && snippetsInWindows;
       if (!snippets) console.log('snippets:', require('node:fs').existsSync(appearanceFile) && readFileSync(appearanceFile, 'utf8'));
       if (process.env.NOTEBAUER_SMOKE_THEME_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_THEME_SHOT, (await page.capturePage()).toPNG());
       await run('document.querySelector("#settings-tab-0").click(); 0');
