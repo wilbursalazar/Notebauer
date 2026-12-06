@@ -3,3 +3,5 @@ export { nodeFileSystem, moveIntoVault, copyPdfsIntoVault } from './node-fs.ts';
 export { planImport, importMessage } from '../import.ts';
 export { ZOTERO_PATH } from '../zotero.ts';
 export { validateClip, MAX_CLIP } from '../capture.ts';
+export { Vault } from '../vault.ts';
+export { saveCapture } from '../quick-capture.ts';

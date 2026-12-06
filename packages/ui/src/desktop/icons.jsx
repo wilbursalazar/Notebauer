@@ -12,6 +12,7 @@ const forward = 'M8.5 5.5 13 10l-4.5 4.5';
 const books = 'M4.5 4H7v12H4.5Zm2.5 0h3v12H7Zm4.4 1.1 2.4-.65 3.1 11.1-2.4.65Z';
 const paths = {
   cards: 'M4.5 7h9A1.5 1.5 0 0 1 15 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 14.5v-6A1.5 1.5 0 0 1 4.5 7ZM6 4h9.5A1.5 1.5 0 0 1 17 5.5V12',
+  bolt: 'M11.8 1.5 3.6 11h5.6l-1.4 7.5L16.4 8.3h-5.6l1-6.8Z',
   clock: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM10 6.5V10l2.5 1.5',
   star, starFill: star, printer, printerFill: printer,
   media: frame + 'm-2.5 9 3.8-3.8a1 1 0 0 1 1.4 0L13 14.5m-1.5-1.5 1.3-1.3a1 1 0 0 1 1.4 0L17 14M13.5 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
@@ -61,7 +62,7 @@ const paths = {
   copy: 'M8 7h6.5A1.5 1.5 0 0 1 16 8.5V15a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 15V8.5A1.5 1.5 0 0 1 8 7ZM4 13V5a1.5 1.5 0 0 1 1.5-1.5H12',
 };
 
-const fill = name => name === 'starFill' || name === 'folderFill' ? 'currentColor' : 'none';
+const fill = name => ['starFill', 'folderFill', 'bolt'].includes(name) ? 'currentColor' : 'none';
 const width = name => ['more', 'grip'].includes(name) ? '2.2' : '1.5';
 
 export function Glyph({ name, size = 18, className, title }) {

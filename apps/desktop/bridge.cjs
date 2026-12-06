@@ -8,7 +8,7 @@ const { nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMess
 const http = require('node:http');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
-// reports the load state (Electron's bundled viewer, checked with Electron 39).
+// reports the load state (Electron's bundled viewer, checked with Electron 45).
 async function pdfLoaded(contents) {
   const viewer = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
   for (let attempt = 0; attempt < 300; attempt++) {
@@ -215,6 +215,7 @@ function register(isTrusted) {
     try { return { value: await action(event, ...args) }; } catch (error) { return { error: error.message, code: error.code }; }
   });
   require('./windows.cjs').register(handle);
+  require('./quick-capture.cjs').register(handle);
   handle('universal:choose', async event => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showOpenDialog(owner, { title: 'Open Notebauer Vault', properties: ['openDirectory', 'createDirectory'] });

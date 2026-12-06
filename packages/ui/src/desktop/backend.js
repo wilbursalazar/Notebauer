@@ -335,6 +335,9 @@ const commands = {
   ...readerCommands(),
   ...zoteroCommands(),
   // Web capture (capture.rs): the snapshot is typeset here; the platform runs the clipper endpoint.
+  // Quick capture: the shortcut choice lives with the main process, which registers it.
+  capture_shortcut: ({ choice } = {}) => (bridge().captureShortcut ? bridge().captureShortcut(choice) : null),
+  quick_capture: ({ title, thought }) => bridge().quickCapture(String(title ?? ''), String(thought ?? '')),
   browser_clipper_code: ({ enable } = {}) => (bridge().clipperCode ? bridge().clipperCode(enable ?? null) : null),
   take_capture: () => (bridge().takeCapture ? bridge().takeCapture() : null),
   async save_web_clip({ vaultKey, text, clip }) {
@@ -362,7 +365,7 @@ function run(command, args, label) {
 
 // Commands that belong to the window they run in; everything else in a card, board or reader
 // window is answered by the main page's shared core.
-const LOCAL = new Set(['enable_file_drops', 'set_title_drag_regions', 'set_manuscript_scroll_region']);
+const LOCAL = new Set(['quick_capture', 'enable_file_drops', 'set_title_drag_regions', 'set_manuscript_scroll_region']);
 
 export async function invoke(command, args = {}) {
   if (windowLabel !== 'main' && !LOCAL.has(command)) return bridge().relay(command, args);

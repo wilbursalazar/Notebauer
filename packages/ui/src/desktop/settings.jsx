@@ -17,6 +17,26 @@ const cardTypeTemplates = [
   { key: 'zettel', title: 'New Zettel' },
 ];
 
+// Swift's Settings ▸ General ▸ Quick capture: the shortcut that opens the capture panel from any app.
+const CAPTURE_SHORTCUTS = [['controlOptionSpace', '⌃⌥Space'], ['controlOptionN', '⌃⌥N'], ['controlOptionK', '⌃⌥K'], ['controlShiftSpace', '⌃⇧Space'], ['off', 'Off']];
+function CaptureShortcutSetting() {
+  const [state, setState] = useState(null);
+  useEffect(() => {
+    let active = true;
+    invoke('capture_shortcut').then(value => { if (active) setState(value); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  if (!state) return null;
+  return <section><h3>Quick capture</h3>
+    <label className="chrome-setting"><span>Shortcut from any app</span>
+      <select value={state.choice} onChange={event => void invoke('capture_shortcut', { choice: event.target.value }).then(setState)}>
+        {CAPTURE_SHORTCUTS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+      </select></label>
+    {!state.available && <p className="chrome-setting-note" role="alert">Another app uses this shortcut. Choose a different one.</p>}
+    <p className="chrome-setting-note">Opens a small panel over whatever you're doing: type a title and a thought, press Return, and it's saved as a Quick card. Works while Notebauer is running; the Notebauer icon in the menu bar does the same.</p>
+  </section>;
+}
+
 function TemplateEditor({ templates }) {
   const [defaults, setDefaults] = useState(null);
   const [overrides, setOverrides] = useState(() => readTemplateEdits(localStorage));
@@ -189,6 +209,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
           {toggle('dotGrid', 'Dot grid on cards')}
           {select('zoom', 'Interface zoom', ZOOM_OPTIONS)}
         </section>
+        <CaptureShortcutSetting />
         <section><h3>Zotero</h3>{select('zoteroStyle', 'Citation style', zoteroStyles)}</section>
         <section><h3>Browser Clipper</h3>
           <label className="chrome-setting"><span>Accept clips from a paired browser</span>

@@ -35,6 +35,7 @@ app.whenReady().then(() => {
     return Boolean(label) && event.senderFrame === event.sender.mainFrame;
   });
   createWindow();
+  void require('./quick-capture.cjs').start({ globals: !process.env.NOTEBAUER_NO_GLOBALS });
 });
 app.on('activate', () => { if (!windows.main()) createWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

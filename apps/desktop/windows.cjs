@@ -9,7 +9,7 @@ let attachWindow = () => {};
 let nextRelay = 1;
 const relays = new Map(); // id -> { resolve, reject, child }
 
-const LABEL = /^(main|boards|editor-\d+|reader-[\w-]{1,64})$/;
+const LABEL = /^(main|boards|capture|editor-\d+|reader-[\w-]{1,64})$/;
 
 function create(label, options = {}) {
   const window = new BrowserWindow({
@@ -19,6 +19,7 @@ function create(label, options = {}) {
     ...(options.title ? { title: options.title } : {}),
     center: Boolean(options.center),
     backgroundColor: '#f8f6f0',
+    ...(options.window ?? {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
       additionalArguments: [`--notebauer-window=${label}`],
@@ -45,6 +46,7 @@ function create(label, options = {}) {
       if (main && !main.isDestroyed()) main.webContents.send('universal:window-closed', label);
     }
   });
+  options.onCreated?.(window);
   window.loadURL('notebauer://app/index.html');
   return window;
 }

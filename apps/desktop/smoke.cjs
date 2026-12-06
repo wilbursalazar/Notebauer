@@ -53,6 +53,7 @@ if (!process.versions.electron) {
   // A paired browser clipper, on a port of its own.
   writeFileSync(path.join(profile, 'clipper-pairing'), 'smoke-pairing-code');
   process.env.NOTEBAUER_CLIPPER_PORT = String(40000 + (process.pid % 20000));
+  process.env.NOTEBAUER_NO_GLOBALS = '1'; // no menu-bar item or system-wide shortcut during the test
   require('./main.cjs');
   app.on('window-all-closed', () => {}); // keep running so the test can report after the window closes
 
@@ -480,6 +481,29 @@ if (!process.versions.electron) {
       boardOpened = boardOpened && Boolean(boardsWindow) && !boardsWindow.isDestroyed();
       if (!boardOpened) console.log('board open:', await boardsWindow?.webContents.executeJavaScript('document.body.innerText.slice(0, 400)').catch(() => null));
       boardsWindow?.destroy();
+      // Quick capture (the panel the global shortcut opens): a title and a thought typed there and
+      // Return save a Quick card with a uid; the panel closes and the library lists the card.
+      const capturePanel = require('./quick-capture.cjs').show();
+      const panelPage = capturePanel.webContents;
+      for (let i = 0; i < 100 && !(await panelPage.executeJavaScript('document.activeElement?.classList.contains("quick-capture-title")').catch(() => false)); i++) await wait(100);
+      await panelPage.insertText('Captured from anywhere');
+      await panelPage.executeJavaScript('document.querySelector(".quick-capture-thought").focus(); 0');
+      await panelPage.insertText('A passing thought.');
+      await panelPage.executeJavaScript('document.querySelector(".quick-capture-title").focus(); 0');
+      if (process.env.NOTEBAUER_CAPTURE_SHOT) writeFileSync(process.env.NOTEBAUER_CAPTURE_SHOT, (await panelPage.capturePage()).toPNG());
+      const panelClosed = new Promise(resolve => capturePanel.once('closed', () => resolve(true)));
+      panelPage.sendInputEvent({ type: 'keyDown', keyCode: 'Return' });
+      panelPage.sendInputEvent({ type: 'char', keyCode: '\r' });
+      panelPage.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+      const capturedFile = path.join(vault, 'Quick', 'Captured from anywhere.md');
+      for (let i = 0; i < 60 && !require('node:fs').existsSync(capturedFile); i++) await wait(100);
+      const captureClosed = await Promise.race([panelClosed, wait(3000).then(() => false)]);
+      let captureListed = false;
+      for (let i = 0; i < 60 && !captureListed; i++) { captureListed = await run('document.body.innerText.includes("Captured from anywhere")'); if (!captureListed) await wait(100); }
+      const quickCapture = require('node:fs').existsSync(capturedFile)
+        && /^---\nuid: [a-z2-9]{8}\n---\n# Captured from anywhere\n\nA passing thought\.\n$/.test(readFileSync(capturedFile, 'utf8'))
+        && captureClosed && captureListed;
+      if (!quickCapture) console.log('quick capture:', { exists: require('node:fs').existsSync(capturedFile), text: require('node:fs').existsSync(capturedFile) && readFileSync(capturedFile, 'utf8'), captureClosed, captureListed });
       // A card written by another app appears in the library without a refresh.
       writeFileSync(path.join(vault, 'Quick', 'Outside.md'), '# Written outside\n\nFrom another app.\n');
       await waitFor('document.body.innerText.includes("Written outside")', 'the outside card to appear');
@@ -534,8 +558,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && closePrompt && closedOK && externalRecovered;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && quickCapture && closePrompt && closedOK && externalRecovered;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, quickCapture, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

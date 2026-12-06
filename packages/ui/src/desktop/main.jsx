@@ -15,6 +15,7 @@ import BoardWindow from './board-window.jsx';
 import PdfReader, { MediaLibrary } from './reader.jsx';
 import ReaderWindow from './reader-window.jsx';
 import EditorWindow from './editor-window.jsx';
+import QuickCaptureWindow from './quick-capture-window.jsx';
 import '../shared/styles.css';
 import './shell.css';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
@@ -3536,6 +3537,6 @@ if (windowLabel !== 'main') {
   applySavedAppearance();
 }
 createRoot(document.getElementById('root')).render(
-  windowLabel === 'boards' ? <BoardWindow /> : windowLabel.startsWith('reader-') ? <ReaderWindow />
+  windowLabel === 'boards' ? <BoardWindow /> : windowLabel === 'capture' ? <QuickCaptureWindow /> : windowLabel.startsWith('reader-') ? <ReaderWindow />
     : windowLabel.startsWith('editor-') ? <EditorWindow /> : <Notebauer />,
 );
