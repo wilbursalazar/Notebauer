@@ -14,7 +14,7 @@ import { repairDuplicateUids } from '@notebauer/core/uid-repair.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
 import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.ts';
 import { pdfPageSize } from './print-pages.js';
-import { stageImages } from '@notebauer/core/assets.ts';
+import { IMAGE_FORMATS, locateAsset, stageImages } from '@notebauer/core/assets.ts';
 import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
@@ -194,6 +194,16 @@ const commands = {
     current.remember(id, written);
     addons.emit('card-saved', { path: id });
     return { card: await current.vault.describeFile(id, written), text: written };
+  },
+  /** An image a card links to (relative to the card, inside the vault), for the editor's image blocks. */
+  async image_data({ id, location }) {
+    const card = outside(id);
+    const fs = card ? card.vault.fs : active().vault.fs;
+    const path = locateAsset(card ? card.name : id, location, fs.location);
+    const format = path?.split('.').pop()?.toLowerCase() ?? '';
+    if (!path || !IMAGE_FORMATS.has(format) || (await fs.stat(path))?.kind !== 'file') return null;
+    const type = format === 'svg' ? 'image/svg+xml' : format === 'jpg' ? 'image/jpeg' : `image/${format}`;
+    return { bytes: await fs.readBytes(path), type };
   },
   /** An equation alone on a page cut to fit it, for the editor's math blocks. */
   math_pdf: ({ text, fontSize }) => typeset([{ id: '', text }], { snippet: true, fontSize, color: false }),

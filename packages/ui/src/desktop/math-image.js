@@ -22,3 +22,19 @@ export async function mathImage(markdown) {
     void task.destroy();
   }
 }
+
+/** A blob URL for an image the card links to, or null when it can't be found (cached per card). */
+const images = new Map();
+export function imageUrl(cardId, location) {
+  const key = `${cardId}\u0000${location}`;
+  if (!images.has(key)) {
+    images.set(key, invoke('image_data', { id: cardId ?? '', location }).then(found =>
+      found ? URL.createObjectURL(new Blob([found.bytes], { type: found.type })) : null).catch(() => null));
+    if (images.size > 200) {
+      const [oldest, url] = images.entries().next().value;
+      images.delete(oldest);
+      void url.then(value => value && URL.revokeObjectURL(value));
+    }
+  }
+  return images.get(key);
+}

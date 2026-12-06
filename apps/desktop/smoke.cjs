@@ -143,7 +143,13 @@ if (!process.versions.electron) {
       await waitFor('Boolean(document.querySelector(".nb-math-block .nb-math-image[style*=mask]")) || Boolean(document.querySelector(".nb-math-error"))', 'the equation drawn', 150);
       const mathOK = !(await run('Boolean(document.querySelector(".nb-math-error"))'));
       for (let i = 0; i < 60 && !readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$'); i++) await wait(100);
-      const blocksOK = listBlocksOK && tableOK && mathOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
+      // An image beside the card shows as the picture itself, not its Markdown.
+      writeFileSync(path.join(path.dirname(file), 'Smoke dot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGNgYGD4z8DAwMDAwAAADgIBAKOUjKkAAAAASUVORK5CYII=', 'base64'));
+      await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; const end = view.state.doc.length; const insert = '\\n\\n![Dot](Smoke%20dot.png)\\n\\nAfter image'; view.dispatch({ changes: { from: end, insert }, selection: { anchor: end + insert.length } }); })()`);
+      await waitFor('document.querySelector(".nb-image-block img")?.naturalWidth > 0 || Boolean(document.querySelector(".nb-image-missing"))', 'the image drawn', 100);
+      const inlineImageOK = Boolean(await run('document.querySelector(".nb-image-block img")?.naturalWidth > 0'));
+      if (!inlineImageOK) console.log('inline image:', await run('document.querySelector(".nb-image-block")?.outerHTML ?? "no image block"'));
+      const blocksOK = listBlocksOK && tableOK && mathOK && inlineImageOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
       if (!mathOK) console.log('math:', await run('document.querySelector(".nb-math-error")?.title'));
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.

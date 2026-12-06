@@ -333,3 +333,7 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .nb-divider { display: inline-block; width: 100%; height: 1px; vertical-align: middle; background: color-mix(in srgb, var(--ink) 22%, transparent); }
 :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-quote { border-left: 3px solid color-mix(in srgb, var(--ink) 25%, transparent); padding-left: 12px; }
 :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-callout { font-style: normal; color: var(--ink); border-left-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+/* Image blocks: the picture itself; a click shows its Markdown. */
+.nb-image-block { padding: 6px 0; cursor: text; }
+.nb-image-block img { display: block; max-width: 100%; max-height: 480px; border-radius: 4px; }
+.nb-image-missing { color: color-mix(in srgb, var(--ink) 55%, transparent); font-size: .9em; font-style: italic; }

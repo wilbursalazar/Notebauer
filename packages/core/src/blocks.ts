@@ -588,3 +588,24 @@ export const removeTableColumn = (text: string, index: number, column: number) =
 
 export const alignTableColumn = (text: string, index: number, column: number, align: ColumnAlign) =>
   editTable(text, index, table => { table.align[column] = align; });
+
+// MARK: Callouts (Obsidian's "> [!type] Title")
+
+export const CALLOUT_NAMES: Record<string, string> = {
+  note: 'Note', tip: 'Tip', hint: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution', danger: 'Danger',
+  info: 'Info', todo: 'To-do', question: 'Question', quote: 'Quote', example: 'Example', abstract: 'Summary', summary: 'Summary',
+};
+
+export const CALLOUT_HEADER = /^( {0,3}>[ \t]*)\[!([A-Za-z][\w-]*)\][+-]?[ \t]*(.*)$/;
+
+/** What a callout is called: its own title if it has one, else its type's name. */
+export function calloutTitle(type: string, title = ''): string {
+  return title.trim() || CALLOUT_NAMES[type.toLowerCase()] || type[0].toUpperCase() + type.slice(1);
+}
+
+/** A callout's first line as printed: the marker becomes its title in bold, inside the quote. */
+export function printedCalloutLine(line: string): string | null {
+  const match = CALLOUT_HEADER.exec(line);
+  if (!match) return null;
+  return `${match[1]}**${calloutTitle(match[2], match[3]).replaceAll('*', '\\*')}**`;
+}

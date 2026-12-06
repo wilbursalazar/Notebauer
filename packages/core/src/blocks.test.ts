@@ -196,3 +196,15 @@ test('tables: cells read and written as GitHub Markdown, rows and columns added 
   assert.equal(edit.text, 'Intro\n\nEnd\n', 'removing the last column removes the table');
   assert.equal(setTableCell(card, 0, 0, 0, 'x'), null);
 });
+
+test('callouts print with their title in bold instead of the [!type] marker', async () => {
+  const { printedCalloutLine, calloutTitle } = await import('./blocks.ts');
+  const { prepare } = await import('./typeset.ts');
+  assert.equal(printedCalloutLine('> [!tip]'), '> **Tip**');
+  assert.equal(printedCalloutLine('> [!warning]- Mind *this*'), '> **Mind \\*this\\***');
+  assert.equal(printedCalloutLine('> plain quote'), null);
+  assert.equal(calloutTitle('custom-kind'), 'Custom-kind');
+  const [markdown] = prepare('# Card\n\n> [!note] Remember\n> the body\n\n```\n> [!note] stays in code\n```\n', 'Card.md', false);
+  assert.ok(markdown.includes('> **Remember**\n> the body'));
+  assert.ok(markdown.includes('> [!note] stays in code'), 'code is left as typed');
+});

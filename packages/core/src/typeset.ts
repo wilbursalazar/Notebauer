@@ -1,7 +1,7 @@
 // Turns cards into a Typst job: the shared layout (electron/typst-layout.typ), its options, one
 // Markdown file per card and their ids. A Typesetter compiles the job to PDF; the job itself is
 // the same on every platform. Port of the Swift/Rust typesetter's preparation step.
-import { habitFromMarkdown, habitTypst } from './blocks.ts';
+import { habitFromMarkdown, habitTypst, printedCalloutLine } from './blocks.ts';
 import { HEADER, legacyFilenameId, positionedTags } from './text.ts';
 
 export interface CardLayout {
@@ -122,6 +122,7 @@ export function prepare(text: string, id: string, interactive: boolean, links: S
       return line;
     }
     if (fence || line.startsWith('    ') || line.startsWith('\t')) return line;
+    line = printedCalloutLine(line) ?? line;
     return line.replace(inline, (whole, bang, wiki, highlight, alt, location, linkStart, destination, linkEnd) => {
       if (wiki !== undefined && bang !== '!') {
         const target = wiki.split('|')[0];

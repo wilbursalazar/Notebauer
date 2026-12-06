@@ -12,7 +12,7 @@ import { Prec, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 
 import {
-  addHabit, bodyStart, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
+  addHabit, bodyStart, calloutTitle as calloutName, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
   parseHabitTable, removeHabit, renameHabit, subtreeEnd, toggleHabit, toggleTodo, turnInto, TURNABLE,
 } from '@notebauer/core/blocks.ts';
 
@@ -352,8 +352,6 @@ class RuleWidget extends WidgetType {
   toDOM() { const rule = document.createElement('span'); rule.className = 'nb-divider'; return rule; }
 }
 
-const CALLOUT_NAMES = { note: 'Note', tip: 'Tip', hint: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution',
-  danger: 'Danger', info: 'Info', todo: 'To-do', question: 'Question', quote: 'Quote', example: 'Example', abstract: 'Summary', summary: 'Summary' };
 
 /** The last line of YAML frontmatter (0 when there is none): lines up to it are never blocks. */
 function frontmatterEnd(doc) {
@@ -401,7 +399,7 @@ function lineDecorations(view) {
           if (!editing) {
             const end = line.from + callout[0].length + (/^[ \t]/.test(text.slice(callout[0].length)) ? 1 : 0);
             const titled = Boolean(text.slice(callout[0].length).trim());
-            const name = CALLOUT_NAMES[callout[1].toLowerCase()] ?? callout[1][0].toUpperCase() + callout[1].slice(1);
+            const name = calloutName(callout[1]);
             ranges.push(Decoration.replace({ widget: new LabelWidget(titled ? '' : name, 'nb-callout-label') }).range(line.from, end));
           }
         } else {
@@ -739,6 +737,59 @@ const mathBlocks = render => StateField.define({
   provide: field => EditorView.decorations.from(field),
 });
 
+// MARK: Images
+
+class ImageWidget extends WidgetType {
+  constructor(location, alt, load) { super(); this.location = location; this.alt = alt; this.load = load; }
+  eq(other) { return other.location === this.location && other.alt === this.alt; }
+  toDOM(view) {
+    const figure = document.createElement('div');
+    figure.className = 'nb-image-block';
+    const image = document.createElement('img');
+    image.alt = this.alt;
+    image.draggable = false;
+    figure.append(image);
+    void this.load(this.location).then(url => {
+      if (url) { image.src = url; image.onload = () => view.requestMeasure(); }
+      else { figure.classList.add('nb-image-missing'); figure.textContent = `Image not found: ${this.location}`; }
+    });
+    // A click shows the image's Markdown, for changing its address or caption.
+    figure.addEventListener('mousedown', event => {
+      event.preventDefault();
+      view.dispatch({ selection: { anchor: view.posAtDOM(figure) + 2 } });
+      view.focus();
+    });
+    return figure;
+  }
+  ignoreEvent(event) { return event.type !== 'mousedown'; }
+}
+
+const IMAGE_LINE = /^[ \t]*!\[([^\]\n]*)\]\(([^)\n]*?)(?:[ \t]+"[^"\n]*")?\)[ \t]*$/;
+
+function imageDecorations(state, load) {
+  const text = state.doc.toString();
+  if (!text.includes('![')) return Decoration.none;
+  const heads = state.selection.ranges.map(range => range.head);
+  const ranges = [];
+  for (const block of parseBlocks(text)) {
+    if (block.kind !== 'image' || heads.some(head => head >= block.from && head <= block.to)) continue;
+    const match = IMAGE_LINE.exec(text.slice(block.from, block.to));
+    if (!match || /^[a-z][\w+.-]*:\/\//i.test(match[2])) continue; // remote images stay as text (no network)
+    ranges.push(Decoration.replace({ widget: new ImageWidget(match[2], match[1], load), block: true }).range(block.from, block.to));
+  }
+  return Decoration.set(ranges);
+}
+
+const imageBlocks = load => StateField.define({
+  create: state => imageDecorations(state, load),
+  update(value, transaction) {
+    if (!transaction.docChanged && !transaction.selection) return value;
+    if (!transaction.docChanged && value === Decoration.none) return value;
+    return imageDecorations(transaction.state, load);
+  },
+  provide: field => EditorView.decorations.from(field),
+});
+
 /**
  * Return on an empty list item leaves the list, as in Notion: a nested item moves out one level;
  * a top-level one becomes a blank line after the list (so the next paragraph isn't joined to it).
@@ -763,7 +814,7 @@ export function leaveEmptyItem(view) {
 }
 
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
-export function blocks({ blockMenu, renderMath } = {}) {
+export function blocks({ blockMenu, renderMath, loadImage } = {}) {
   return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu),
-    ...(renderMath ? [mathBlocks(renderMath)] : [])];
+    ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];
 }
