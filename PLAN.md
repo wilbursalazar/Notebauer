@@ -42,7 +42,13 @@ As in Obsidian, the vault logic runs in the app itself. Electron's preload expos
 
 ## Area 5: new features beyond Swift (Wilbur, 6 Dec 2026)
 
-Asked for on 6 December. They follow Areas 1–4 unless Wilbur moves one up. Each keeps the vault plain Markdown and stays readable by Notebauer Swift while Swift is kept: new data goes in frontmatter or in extra JSON fields Swift ignores, never in a format Swift would rewrite or reject. Same definition of done as the other areas (core tests, smoke or device check, PLAN updated).
+Asked for on 6 December, confirmed on 7 December: they are part of the plan and follow Areas 1–4 unless Wilbur moves one up.
+
+**Platform order (Wilbur, 7 Dec):** Mac first, then iPhone and iPad, then Windows and Linux, then Android last. Android work (SDK, vault plugin) waits until the others are done.
+
+**Test drive (7 Dec):** `npm run package:mac` → `Notebauer Preview.app` (unsigned, ad-hoc signed, its own bundle id and profile `Notebauer Workspace Preview`). It opens the last vault that profile used.
+
+**Swift comparison harness (7 Dec, outside the repo in `~/Developer/notebauer-compare`):** Swift 1.14.2 rebuilt from source with a compare hook (window snapshots, menus, open card), under its own bundle id `com.wilbursalazar.cardify.compare`, so its settings point at a vault copy on the external disk; the universal app runs beside it on a second copy with its own profile. First differences found on the main window: Swift opens a draft rather than an empty "Select a card" screen; Swift puts the preview under the editor by default; Swift's card-type picker is a segmented control with icons and a Card ID field, Continue, Branch and Workspaces; the folder list has a "Folders" heading and no counts; the Exposition folder is labelled "Exposition", not "Exposition Cards"; a file named ```` ```typst.md ```` shows as ```` ```typst ```` in Swift but `` `typst `` here; the status bar shows the current folder and save message. Fixes are in progress. Each keeps the vault plain Markdown and stays readable by Notebauer Swift while Swift is kept: new data goes in frontmatter or in extra JSON fields Swift ignores, never in a format Swift would rewrite or reject. Same definition of done as the other areas (core tests, smoke or device check, PLAN updated).
 
 What exists today and what each feature adds:
 1. **An excellent mind-map and whiteboard space.** Today Boards (Swift parity) has cards on a canvas, groups, labelled connections, zoom, undo, and Boards and Tree views. To add: free text and sticky notes that aren't cards, keyboard mind-mapping (Tab for a child, Return for a sibling, arrows to move, automatic tidy layout), shapes, arrows with routing, a minimap, smooth pan and zoom on trackpad and touch, and export to PDF or PNG. Measured target: 60 fps panning with 500 items.
