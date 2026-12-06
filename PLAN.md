@@ -78,7 +78,7 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Boards: `core/boards.ts` (port of `boards.rs`, with its test) reads and writes `.kaster-boards.json` with the same SHA-256 revision check, so a stale edit is refused.
   - Save Card As: `core/save-as.ts` (port of `save_as.rs`, with both tests) with the native save dialog in the main process; saving outside the vault checks card IDs in the vault and in that folder.
   - External cards: Open Markdown File (Shift-Cmd-O) and Save As outside the vault open the file's folder as its own platform token, one per window, as Tauri does. Reading, saving, preview images, Save PDF beside and recovery of an external draft follow the file; only a file chosen in a dialog can reopen after a restart.
-  - Printing: the current card, folders and changed cards go to the system print dialog (pages rasterized by pdf.js at 600 dpi for cards, 300 for documents, since the WASM typesetter makes PDFs only). Save PDF beside the card.
+  - Printing: the current card, folders and changed cards go to the system print dialog as the typeset PDF itself, opened in Chromium's PDF viewer in a hidden window, so text and rules stay vector (the smoke test checks the printed job has embedded fonts, no images, and the 5×3 in card size). Document printing uses the default printer's paper (CUPS default PageSize on macOS and Linux, as AppKit's shared print info gives Swift), else Letter. Save PDF beside the card.
   - Opening web and Zotero links (`core/external-links.ts`), filing cards in Index subjects (`core/subjects.ts`), and giving copied cards their own uid (`core/uid-repair.ts`, ported from `claude/card-library`), each with tests.
   - iPhone and iPad run the Notebauer interface on the shared core. The `NotebauerVault` plugin (`apps/mobile/ios/App/App/VaultPlugin.swift`) opens a folder chosen in Files, keeps access with a security-scoped bookmark, asks iCloud to download placeholders, and coordinates every file operation. `npm run ios:device` builds, signs and installs on a connected device.
   - Images in the preview and in print: `core/assets.ts` stages each image a card shows (relative, root or `file:` paths inside the vault) into the Typst job, and black-only raster images are turned gray first, as Swift does (`platform/gray-image.ts`). Tested in core and by compiling a card with a PNG through the WASM compiler (`scripts/core-typeset.test.mjs`).
@@ -100,12 +100,11 @@ The Tauri code in `tauri/` is reference only, with no new work.
   - Tauri's macOS menu-bar capture item (capture text from any app) is not ported yet; the browser clipper is.
   - Zotero is tested against a stand-in server, not a running Zotero; Print Bibliography and Read from Zotero are not covered by the smoke test.
   - Swift and Tauri differ on a card from a PDF with no citation: Tauri refused, Swift cites the PDF's title. The port follows Swift.
-  - Document printing uses US Letter; Swift asks the printer for its default paper.
-  - Printing is raster (600 dpi) rather than vector until the typesetter can produce SVG or a native print path is justified.
+  - The printer's paper on Windows is not read yet (falls back to Letter). Document printing on A4 has not been printed on paper; only the size lookup is tested. The print-readiness check reads an internal state of Electron's bundled PDF viewer and must be rechecked on Electron upgrades (it fails with a clear message rather than printing blank).
   - A new draft sometimes opens without the cursor in its title (seen in the smoke test about one run in three); the person has to click the title.
   - Mobile: verified so far by compiling, signing and launching on the iPhone. Opening a vault and editing on a device are untested. The desktop layout is used on both iPhone and iPad until the native mobile interface exists; long-press context menus, the compact iPhone layout, Save As and Android's vault plugin are missing. Outside changes are picked up when the app returns to the front.
   - The smoke test covers closing with nothing unsaved, not the prompt that keeps the window open.
 - **Next:**
   - Grayscale drawings.
-  - Vector printing with the printer's paper; the new-card focus bug.
+  - New-card focus: the smoke test now checks that a new draft opens with the cursor in its title, before anything clicks there. It passed 13 of 13 runs after the earlier intermittent miss (about 1 in 5 runs, seen only in the test window); no cause was found and no fix was made, so it stays open until it is seen again or ruled out by hand.
   - Native mobile interface: compact iPhone layout, iPad layout like Swift's, touch menus, then Android's vault plugin.

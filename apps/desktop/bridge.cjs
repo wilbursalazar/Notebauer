@@ -7,6 +7,51 @@ const path = require('node:path');
 const { nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 
+// Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
+// reports the load state (Electron's bundled viewer, checked with Electron 39).
+async function pdfLoaded(contents) {
+  const viewer = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
+  for (let attempt = 0; attempt < 300; attempt++) {
+    const frame = contents.mainFrame.framesInSubtree.find(candidate => candidate.url.startsWith(viewer));
+    const state = frame ? await frame.executeJavaScript(
+      "(() => { const v = document.querySelector('pdf-viewer'); return v ? (v.loadState_ ?? v.loadState ?? null) : null })()").catch(() => null) : null;
+    if (state === 'success') return;
+    if (state === 'failed') throw new Error('The PDF could not be prepared for printing.');
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('The PDF took too long to prepare for printing.');
+}
+
+// The default printer's paper in points, as AppKit's shared print info gives Swift: the CUPS
+// default PageSize on macOS and Linux; null when there is none (the caller falls back to Letter).
+const PAPERS = {
+  letter: [612, 792], legal: [612, 1008], tabloid: [792, 1224], executive: [522, 756], statement: [396, 612],
+  a3: [842, 1191], a4: [595, 842], a5: [420, 595], a6: [298, 420], b5: [516, 729], isob5: [499, 709],
+};
+let paperCache;
+function lookupPaper(name) {
+  const custom = /^Custom\.([\d.]+)x([\d.]+)$/i.exec(name);
+  if (custom) return [Number(custom[1]), Number(custom[2])];
+  const key = name.toLowerCase().replace(/\.(fullbleed|borderless)$/, '').replace(/^(na|iso|jis)[_-]/, '').split(/[_.]/)[0];
+  return PAPERS[key] ?? null;
+}
+function run(command, args) {
+  return new Promise(resolve => require('node:child_process').execFile(command, args, { timeout: 3000 }, (error, stdout) => resolve(error ? '' : stdout)));
+}
+async function defaultPaper() {
+  if (paperCache !== undefined) return paperCache;
+  paperCache = null;
+  if (process.platform === 'darwin' || process.platform === 'linux') {
+    const printer = /:\s*(\S+)\s*$/.exec(await run('lpstat', ['-d']))?.[1];
+    if (printer) {
+      const line = (await run('lpoptions', ['-p', printer, '-l'])).split('\n').find(row => /^(PageSize|media)\b/i.test(row));
+      const choice = /\*(\S+)/.exec(line ?? '')?.[1];
+      paperCache = choice ? lookupPaper(choice) : null;
+    }
+  }
+  return paperCache;
+}
+
 // Zotero's local API (zotero.rs): GET only, to this computer, no proxy or redirects, 2 s to
 // connect, 10 s in all, 8 MB at most. NOTEBAUER_ZOTERO_PORT (tests only) points at a stand-in.
 function zoteroGet(apiPath, params) {
@@ -243,42 +288,39 @@ function register(isTrusted) {
     if (typeof file !== 'string' || saved?.path !== file) return null;
     try { return await openExternal(event.sender, file); } catch { return null; }
   });
-  // Printing: page images at their paper size in a hidden window, sent to the system print dialog.
+  // Printing: the typeset PDF itself, opened in Chromium's PDF viewer in a hidden window and sent to
+  // the system print dialog at its own paper size, so text and lines stay vector.
   // NOTEBAUER_PRINT_TO_PDF (tests only) writes the job to that file instead of asking.
-  handle('universal:print', async (event, pages) => {
-    if (!Array.isArray(pages) || !pages.length || pages.some(page => !(page?.data instanceof Uint8Array) || !(page.width > 0) || !(page.height > 0))) {
+  handle('universal:print', async (event, job) => {
+    const { pdf, width, height } = job ?? {};
+    if (!(pdf instanceof Uint8Array) || Buffer.from(pdf.subarray(0, 5)).toString('latin1') !== '%PDF-' || !(width > 0) || !(height > 0)) {
       throw new Error('There is nothing to print.');
     }
-    const [{ width, height }] = pages;
     const staging = await mkdtemp(path.join(app.getPath('temp'), 'notebauer-print-'));
     let sheet;
     try {
-      const images = [];
-      for (const [index, page] of pages.entries()) {
-        await writeFile(path.join(staging, `page-${index}.png`), page.data);
-        images.push(`<img src="page-${index}.png" style="width:${page.width}in;height:${page.height}in">`);
-      }
-      await writeFile(path.join(staging, 'print.html'), `<!doctype html><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file:; style-src 'unsafe-inline'">
-        <style>@page { size: ${width}in ${height}in; margin: 0 } html, body { margin: 0 } img { display: block; break-after: page }</style>
-        ${images.join('')}`);
+      await writeFile(path.join(staging, 'print.pdf'), pdf);
       sheet = new BrowserWindow({ show: false, parent: BrowserWindow.fromWebContents(event.sender) ?? undefined,
-        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
-      await sheet.loadFile(path.join(staging, 'print.html'));
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true } });
+      await sheet.loadFile(path.join(staging, 'print.pdf'));
+      await pdfLoaded(sheet.webContents);
       const microns = inches => Math.round(inches * 25400);
       const pageSize = { width: microns(Math.min(width, height)), height: microns(Math.max(width, height)) };
+      const landscape = width > height;
       if (process.env.NOTEBAUER_PRINT_TO_PDF) {
-        await writeFile(process.env.NOTEBAUER_PRINT_TO_PDF, await sheet.webContents.printToPDF({ preferCSSPageSize: true, margins: { marginType: 'none' } }));
+        await writeFile(process.env.NOTEBAUER_PRINT_TO_PDF, await sheet.webContents.printToPDF({
+          pageSize: { width: Math.min(width, height), height: Math.max(width, height) }, landscape, margins: { marginType: 'none' } }));
         return true;
       }
       return await new Promise(resolve => sheet.webContents.print(
-        { silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize, landscape: width > height },
+        { silent: false, printBackground: true, margins: { marginType: 'none' }, pageSize, landscape },
         success => resolve(success)));
     } finally {
       if (sheet && !sheet.isDestroyed()) sheet.destroy();
       await rm(staging, { recursive: true, force: true });
     }
   });
+  handle('universal:default-paper', async () => defaultPaper());
   handle('universal:open-external', async (_event, value) => {
     const url = new URL(String(value).trim());
     const web = ['http:', 'https:'].includes(url.protocol) && url.hostname;

@@ -8,7 +8,7 @@ import { saveIndexSubject } from '@notebauer/core/subjects.ts';
 import { repairDuplicateUids } from '@notebauer/core/uid-repair.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
 import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.ts';
-import { pageImages } from './print-pages.js';
+import { pdfPageSize } from './print-pages.js';
 import { stageImages } from '@notebauer/core/assets.ts';
 import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
@@ -51,10 +51,16 @@ function active(vaultKey) {
 
 // US Letter in points, the paper Swift falls back to when the printer reports none.
 const LETTER = [612, 792];
+let printerPaper;
+/** The default printer's paper in points (Swift's NSPrintInfo.shared), else Letter. */
+async function defaultPaper() {
+  printerPaper ??= Promise.resolve(bridge().defaultPaper?.()).catch(() => null).then(paper => paper ?? LETTER);
+  return printerPaper;
+}
 
 /** Typesets cards with the shared layout; index subjects resolve against the open vault. */
 async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper }) {
-  const page = document ? { kind: 'document', ...(paper ? { paper: LETTER } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
+  const page = document ? { kind: 'document', ...(paper ? { paper: await defaultPaper() } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
   const jobCards = cards.map(({ id, text }) => ({ id, text, links: session ? session.index.indexLinks(id, text) : [] }));
   const lone = cards.length === 1 ? outside(cards[0].id) : null;
   const images = lone ? await stageImages(lone.vault.fs, [{ id: lone.name, text: cards[0].text }], Boolean(color), canvasGrayscaler)
@@ -64,8 +70,8 @@ async function typeset(cards, { portrait, fontSize, color, layout, document, int
 }
 
 /** Opens the system print dialog for a PDF; false when the person cancels. */
-async function print(pdf, dpi) {
-  return bridge().print(await pageImages(pdf, dpi));
+async function print(pdf) {
+  return bridge().print({ pdf: new Uint8Array(pdf), ...(await pdfPageSize(pdf)) });
 }
 
 let stopChanges = null;
@@ -138,7 +144,7 @@ const commands = {
     typeset([{ id, text }], { portrait, fontSize, color, layout, document, interactive }),
   async print_card({ id, text, portrait, fontSize, color, layout, document }) {
     const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });
-    return print(pdf, document ? 300 : 600);
+    return print(pdf);
   },
   async print_batch({ ids, fallbackPortrait, fontSize, color, layout }) {
     const current = active();
@@ -154,7 +160,7 @@ const commands = {
     for (const [index, cards] of groups.entries()) {
       if (!cards.length) continue;
       const pdf = await typeset(cards, { portrait: index === 1, fontSize, color, layout });
-      if (!(await print(pdf, 600))) return { printed, skipped, cancelled: true };
+      if (!(await print(pdf))) return { printed, skipped, cancelled: true };
       printed += cards.length;
     }
     return { printed, skipped, cancelled: false };
@@ -529,7 +535,7 @@ function zoteroCommands() {
     async print_bibliography({ entries, portrait, fontSize, color, layout }) {
       if (!entries?.length) return false;
       const cards = bibliographyCards(entries).map(text => ({ id: 'Bibliography.md', text }));
-      return print(await typeset(cards, { portrait, fontSize, color, layout }), 600);
+      return print(await typeset(cards, { portrait, fontSize, color, layout }));
     },
   };
 }

@@ -106,6 +106,15 @@ if (!process.versions.electron) {
         await run(`(() => { const form = document.querySelector('dialog[open] form'); form.requestSubmit([...form.querySelectorAll('button')].find(b => b.value !== 'cancel')); })(); 0`);
       }
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Related cards")', 'the Zettel draft');
+      // The new draft opens with the cursor in its title (Swift's new-card focus).
+      const focusTrace = [];
+      for (let i = 0; i < 10; i++) {
+        focusTrace.push(await run(`(() => { const a = document.activeElement; const s = getSelection(); const node = s.anchorNode?.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode;
+          return (a?.className || a?.tagName) + ' / ' + (node?.closest?.('.cm-line')?.className ?? 'none'); })()`));
+        await wait(100);
+      }
+      if (process.env.SMOKE_DEBUG) console.error('focus', focusTrace);
+      const draftFocused = focusTrace.slice(-3).every(entry => /cm-content/.test(entry) && /nb-heading-1/.test(entry));
       await run(`(() => {
         // The title line; the live editor hides its '# ' marker while the cursor is elsewhere.
         const line = document.querySelector('.cm-line.nb-heading-1');
@@ -161,8 +170,14 @@ if (!process.versions.electron) {
       await waitFor('document.body.innerText.includes("Print job completed")', 'the print job');
       const printedPDF = readFileSync(printFile);
       const box = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/.exec(printedPDF.toString('latin1'));
-      const printed = printedPDF.subarray(0, 5).toString() === '%PDF-' && Boolean(box) && printedPDF.length > 20000
+      // Vector, not page images: the printed job carries embedded fonts and no images.
+      const printedText = printedPDF.toString('latin1');
+      const printedVector = /\/FontFile[23]?\b/.test(printedText) && !/\/Subtype\s*\/Image/.test(printedText);
+      const printed = printedPDF.subarray(0, 5).toString() === '%PDF-' && Boolean(box) && printedVector
         && Math.abs(Math.min(+box[1], +box[2]) - 216) < 2 && Math.abs(Math.max(+box[1], +box[2]) - 360) < 2;
+      // The default printer's paper for document printing: points, or null without a printer (Letter then).
+      const paper = await run('window.notebauer.universal.defaultPaper()');
+      const paperOK = paper === null || (Array.isArray(paper) && paper.length === 2 && paper.every(side => side > 100 && side < 2000));
       // Files dragged in from Finder onto the open card (the Places copy, in Quick), a real drag through Chromium's
       // input layer: the note and the image move in and are linked, the program stays; then the image
       // shows in the preview.
@@ -359,8 +374,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && savedAs && printed && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && capture && uidRepaired && boardsShown && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, capture, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && capture && uidRepaired && boardsShown && closedOK;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, capture, uidRepaired, boardsShown, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
