@@ -283,9 +283,11 @@ if (!process.versions.electron) {
         await run('document.querySelector("dialog.library-name-dialog[open] button[type=submit]").click(); 0');
       };
       const hallsFile = path.join(vault, 'Zettel', '21-Memory halls.md');
+      const handoffTrace = { before: { file: readFileSync(mindFile, 'utf8').slice(-60), editor: await childRun('document.querySelector(".cm-content").textContent.slice(-60)') } };
       await renameFromLibrary('Mind palaces', 'Memory halls');
       for (let i = 0; i < 60 && !require('node:fs').existsSync(hallsFile); i++) await wait(100);
       let handedTitle = '';
+      handoffTrace.after = { file: require('node:fs').existsSync(hallsFile) ? readFileSync(hallsFile, 'utf8').slice(-60) : null, editor: await childRun('document.querySelector(".cm-content").textContent.slice(-60)') };
       for (let i = 0; i < 60 && (handedTitle = detached.getTitle()) !== 'Memory halls'; i++) await wait(100);
       await childRun(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
       await child.insertText(' After the rename.');
@@ -297,7 +299,7 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && detached.getTitle() !== 'Mind palaces'; i++) await wait(100);
       const fileHandoff = handedOver && require('node:fs').existsSync(mindFile) && !require('node:fs').existsSync(hallsFile)
         && readFileSync(mindFile, 'utf8').includes('Written in its own window. After the rename.');
-      if (!fileHandoff) console.log('file hand-off:', { handedTitle, handedOver, files: require('node:fs').readdirSync(path.join(vault, 'Zettel')), title: detached.getTitle() });
+      if (!fileHandoff) console.log('file hand-off:', { handoffTrace, handedTitle, handedOver, files: require('node:fs').readdirSync(path.join(vault, 'Zettel')), title: detached.getTitle() });
       const childTitle = detached.getTitle();
       const childClosed = new Promise(resolve => detached.once('closed', () => resolve(true)));
       // Move to Main Window: the card window closes and the card is back in the main editor.
@@ -403,6 +405,29 @@ if (!process.versions.electron) {
       const figure = require('node:fs').existsSync(figurePath) && readFileSync(figurePath).subarray(1, 4).toString() === 'PNG'
         && figureCards.length === 1 && /"kind" : "area"/.test(readFileSync(readerFile, 'utf8'));
       if (!figure) console.log('figure:', { file: require('node:fs').existsSync(figurePath), figureCards: figureCards.length, notes: readFileSync(readerFile, 'utf8').slice(0, 500) });
+      // A numbered Zettel from a highlight: the Reader asks once for the parent card ID, files the
+      // card under it (21/1, Swift's first child of a top-level card), and remembers the parent for this PDF.
+      const chooseIn = (selector, value) => `(() => { const select = [...document.querySelectorAll('label')].find(l => l.textContent.startsWith(${JSON.stringify(selector)}))?.querySelector('select');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(value)});
+        select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
+      const zettelBefore = new Set(require('node:fs').readdirSync(path.join(vault, 'Zettel')));
+      await run(chooseIn('Card type', 'zettel'));
+      await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Smoke passage'));
+        const range = document.createRange(); range.selectNodeContents(span); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })(); 0`);
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card for a Zettel');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      await waitFor('Boolean(document.querySelector(".reader-card-prompt input[placeholder^=\'Card ID\']"))', 'the parent card prompt');
+      await run('document.querySelector(".reader-card-prompt input[placeholder^=\'Card ID\']").focus(); 0');
+      await page.insertText('21');
+      await run('document.querySelector(".reader-card-prompt").requestSubmit(); 0');
+      const newZettel = () => require('node:fs').readdirSync(path.join(vault, 'Zettel')).filter(name => !zettelBefore.has(name) && name.endsWith('.md'));
+      for (let i = 0; i < 80 && !newZettel().length; i++) await wait(100);
+      const zettelFromHighlight = newZettel()[0] ?? null;
+      const zettelText = zettelFromHighlight ? readFileSync(path.join(vault, 'Zettel', zettelFromHighlight), 'utf8') : '';
+      const highlightZettel = zettelFromHighlight === '21-1-Smoke passage for the reader.md' && /card_id: "21\/1"/.test(zettelText)
+        && zettelText.includes('> Smoke passage for the reader.[^1]') && /"zettelParent" : "21"/.test(readFileSync(readerFile, 'utf8'));
+      if (!highlightZettel) console.log('highlight zettel:', { zettelFromHighlight, zettelText, prompt: await run('document.querySelector(".reader-card-prompt")?.innerText ?? null'), status: await run('document.querySelector(".reader [role=status]")?.textContent ?? null') });
+      await run(chooseIn('Card type', 'quick'));
       // Open in New Window: the PDF moves to a Reader window of its own (reading through the main
       // page's core), then Move to Main Window brings it back to the main Reader.
       await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Open in New Window").click(); 0');
@@ -662,9 +687,9 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && vaultSnapshots && closePrompt && closedOK && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, vaultSnapshots, closePrompt, closedOK, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && vaultSnapshots && closePrompt && closedOK && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, vaultSnapshots, closePrompt, closedOK, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

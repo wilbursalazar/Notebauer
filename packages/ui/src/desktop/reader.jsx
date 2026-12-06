@@ -530,8 +530,9 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
               {cardModes.slice(0, 3).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select></label>
             {cardPrompt.kind === 'zettel' && !record.zettelParent &&
-              <label>Parent card ID <input autoFocus required value={cardPrompt.parent}
-                onChange={event => setCardPrompt({ ...cardPrompt, parent: event.target.value })} placeholder="e.g. 21/3" /></label>}
+              <label title="Each highlight becomes the next card in that branch (for example 21/3a, 21/3b…). Notebauer remembers it for this PDF.">
+                Branch cards from this PDF under which card? <input autoFocus required value={cardPrompt.parent}
+                onChange={event => setCardPrompt({ ...cardPrompt, parent: event.target.value })} placeholder="Card ID, e.g. 21/3" /></label>}
             <div className="actions">
               <button type="button" onClick={() => setCardPrompt(null)}>Cancel</button>
               <button disabled={busy}>Create Card</button>
