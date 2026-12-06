@@ -440,3 +440,49 @@
 
 /* Swift's colour label: a 3-pt bar along the top of the writing area. */
 .editor-color-bar { flex: none; height: 3px; background: var(--label-color); opacity: .85; }
+
+/* The pane below the writing: Backlinks and Info on the left, the print preview always on the right. */
+.compact-inspector.split-inspector { display: grid; grid-template-columns: minmax(220px, 0.8fr) minmax(320px, 1.6fr); gap: 12px; padding-top: 0; }
+.split-inspector > section { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.split-inspector .inspector-side { border-right: 1px solid var(--line, color-mix(in srgb, var(--ink) 12%, transparent)); padding-right: 12px; }
+.split-inspector .inspector-side .card-backlinks, .split-inspector .inspector-side .card-info { flex: 1; overflow: auto; min-height: 0; }
+.split-inspector .inspector-preview .preview-header { display: flex; align-items: center; gap: 8px; }
+.split-inspector .inspector-title { font-size: 12px; font-weight: 600; align-self: center; }
+.split-inspector .inspector-preview .preview-controls { flex: 1; padding: 0; justify-content: flex-end; }
+.split-inspector .inspector-preview .preview-stage { flex: 1; min-height: 0; }
+.split-inspector .inspector-tabs { margin-inline: 0; padding-inline: 0; }
+
+/* The icons sit across the top of the sidebar, one pane with the folders and cards below them
+   (they stand in a narrow column only while the card list is hidden). */
+.workspace.tauri-workspace.chrome-layout { --chrome-rail-width: 0px; }
+.chrome-layout .library.chrome-library { flex-direction: column; }
+.chrome-library > .chrome-rail { flex: none; width: auto; height: auto; align-self: stretch; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 2px; padding: 8px 8px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 6%, transparent); border-right: 1px solid color-mix(in srgb, var(--ink) 5%, transparent); }
+.chrome-library > .chrome-rail .chrome-rail-button { width: auto; height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.chrome-library > .chrome-rail .chrome-rail-small { height: 40px; }
+.chrome-rail-label { font: 500 9.5px/1.1 -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chrome-library > .chrome-rail .chrome-rail-spacer { display: none; }
+.workspace.tauri-workspace.chrome-layout.card-list-hidden:not(.sidebars-hidden) { --chrome-rail-width: 46px; }
+.chrome-layout.card-list-hidden .library.chrome-library { flex-direction: row; }
+.chrome-layout.card-list-hidden .chrome-library > .chrome-rail { display: flex; flex-direction: column; width: 46px; padding: 10px 0; border-bottom: 0; }
+.chrome-layout.card-list-hidden .chrome-library > .chrome-rail .chrome-rail-button { width: 34px; height: 30px; }
+.chrome-layout.card-list-hidden .chrome-rail-label { display: none; }
+.chrome-layout.card-list-hidden .chrome-library > .chrome-rail .chrome-rail-spacer { display: block; }
+
+/* The card being written looks like a card: a sheet with its number and type along the top and a
+   rule under them, set on the workspace with a margin (manuscripts keep the full writing area). */
+.chrome-layout #writing-pane:not([data-manuscript]) .editor {
+  --card-surface: color-mix(in srgb, var(--paper) 92%, var(--ink));
+  margin: 14px 18px; gap: 0; border-radius: 8px; background: var(--card-surface); overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 6px 18px -8px rgb(0 0 0 / .25); }
+.card-sheet-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 32px 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  font: 600 11px/1.2 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; letter-spacing: .06em; color: var(--muted); }
+.card-sheet-number { font-variant-numeric: tabular-nums; color: var(--accent); }
+.card-sheet-type { text-transform: uppercase; font-size: 10px; }
+.chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-color-bar { position: static; height: 4px; }
+.chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-metadata-bar { background: transparent; border: 0; padding: 4px 26px 0; }
+.chrome-rail-button.rail-drop-before { box-shadow: inset 2px 0 var(--accent); }
+.chrome-layout.card-list-hidden .chrome-rail-button.rail-drop-before { box-shadow: inset 0 2px var(--accent); }

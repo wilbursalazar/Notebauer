@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { cardInfo } from './card-info.js';
@@ -44,6 +44,26 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   const [created, setCreated] = useState(null);
   const stage = useRef(null);
   const sheet = useRef(null);
+  const root = useRef(null);
+  // Wide enough (the pane below the writing), the preview stays on screen with Backlinks and Info
+  // beside it; narrow, they share one set of tabs as before.
+  const [split, setSplit] = useState(false);
+  useLayoutEffect(() => {
+    const node = root.current;
+    if (!compact || !node || typeof ResizeObserver !== 'function') { setSplit(false); return; }
+    const observer = new ResizeObserver(([entry]) => setSplit(entry.target.getBoundingClientRect().width >= 540));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [compact]);
+  const showPreview = split || tab === 'preview';
+  const sideTab = split && tab === 'preview' ? 'backlinks' : tab;
+  // Edits reach both the preview and the word counts; each registers its own refresh here.
+  const previewTick = useRef(null);
+  const infoTick = useRef(null);
+  useEffect(() => {
+    schedule.current = () => { previewTick.current?.(); infoTick.current?.(); };
+    return () => { schedule.current = null; };
+  }, [schedule]);
   const zoomLevel = useRef(1);
   const zoomAnchor = useRef(null);
   const follow = useRef(followLink);
@@ -64,7 +84,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   }
 
   useEffect(() => {
-    if (!enabled || tab !== 'preview' || !pdf) return;
+    if (!enabled || !showPreview || !pdf) return;
     const node = stage.current;
     let pinchStart = null;
     function wheel(event) {
@@ -114,25 +134,25 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   }, [enabled, vaultKey, card?.id, card?.external, cards, linkRevision]);
 
   useEffect(() => {
-    if (!enabled || tab !== 'info' || !vaultKey || !card?.id || card.external) return;
+    if (!enabled || sideTab !== 'info' || !vaultKey || !card?.id || card.external) return;
     let live = true;
     invoke('card_created_at', { vaultKey, id: card.id }).then(time => {
       if (live) setCreated(time);
     }, () => { if (live) setCreated(null); });
     return () => { live = false; };
-  }, [enabled, tab, vaultKey, card?.id, card?.external, cards]);
+  }, [enabled, sideTab, vaultKey, card?.id, card?.external, cards]);
 
   useEffect(() => {
-    if (!enabled || tab !== 'info' || !card) return;
+    if (!enabled || sideTab !== 'info' || !card) return;
     let timer;
     const update = () => setInfo(cardInfo(getText()));
     update();
-    schedule.current = () => { clearTimeout(timer); timer = setTimeout(update, 80); };
-    return () => { clearTimeout(timer); schedule.current = null; };
-  }, [enabled, tab, card, getText, schedule]);
+    infoTick.current = () => { clearTimeout(timer); timer = setTimeout(update, 80); };
+    return () => { clearTimeout(timer); infoTick.current = null; };
+  }, [enabled, sideTab, card, getText]);
 
   useEffect(() => {
-    if (!card || !enabled || tab !== 'preview') { setPdf(null); return; }
+    if (!card || !enabled || !showPreview) { setPdf(null); return; }
     let timer;
     let inFlight = false;
     let pending = false;
@@ -170,24 +190,24 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         void refresh();
       }
     };
-    schedule.current = () => {
+    previewTick.current = () => {
       clearTimeout(timer);
       timer = setTimeout(() => { pending = true; void refresh(); }, 12);
     };
     setPdf(null);
     if (card) setStatus('Typesetting…');
     setPage(1);
-    schedule.current();
+    previewTick.current();
     return () => {
       disposed = true;
-      schedule.current = null;
+      previewTick.current = null;
       clearTimeout(timer);
       void current?.destroy().catch(() => {});
     };
-  }, [card?.id, portrait, fontSize, color, layout, isDocument, getText, schedule, enabled, tab]);
+  }, [card?.id, portrait, fontSize, color, layout, isDocument, getText, enabled, showPreview]);
 
   useEffect(() => {
-    if (!pdf || tab !== 'preview') return;
+    if (!pdf || !showPreview) return;
     let stale = false;
     let running;
     let requested = 0;
@@ -241,7 +261,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       observer.disconnect();
       running?.cancel();
     };
-  }, [pdf, page, tab, isDocument, compact, zoom]);
+  }, [pdf, page, showPreview, split, isDocument, compact, zoom]);
 
   function chooseTab(next) {
     setTab(next);
@@ -273,12 +293,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
   ];
 
-  return <aside className={`print-preview${compact ? ' compact-inspector' : ''}`} aria-label={tab === 'preview' ? 'Print preview' : tab === 'backlinks' ? 'Card backlinks' : 'Card info'}>
-    <div className="preview-header inspector-tabs">
-      <button aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>Preview</button>
-      <button aria-pressed={tab === 'backlinks'} onClick={() => chooseTab('backlinks')}>Backlinks{compact || links ? ` (${links?.incoming.length ?? 0})` : ''}</button>
-      <button aria-pressed={tab === 'info'} onClick={() => chooseTab('info')}>Info</button>
-    {tab === 'preview' && <div className="preview-controls">
+  const previewControls = <div className="preview-controls">
       {!compact && <OutputStyle document={isDocument} change={changeDocument} disabled={!card || documentOnly || busy} />}
       {!isDocument && <>
       <select aria-label="Card orientation" value={portrait ? 'portrait' : 'landscape'} disabled={!card || busy} onChange={event => setPortrait(event.target.value === 'portrait')}>
@@ -300,27 +315,52 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         <button type="button" className="preview-zoom-level" aria-label="Fit preview" title="Fit preview" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
         <button type="button" aria-label="Zoom in preview" title="Zoom in" disabled={zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}><Glyph name="plus" size={11} /></button>
       </span>}
-    </div>}
-    </div>
-    {tab === 'preview' ? <>
+    </div>;
+  const previewBody = <>
     {!compact && <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />}
     <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
       {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
     </div>
     <p id="preview-status" role="status">{card ? status : ''}</p>
-    </> : tab === 'backlinks' ? <div className="card-backlinks">
+  </>;
+  const backlinks = <div className="card-backlinks">
       {linkError ? <p role="status">{linkError}</p> : !card?.id || card.external ? <p>Save the card in the vault to see its links.</p> : links && <>
         <h3>Linked from</h3>
         {links.incoming.length ? linkList(links.incoming) : <p>No cards link here yet.</p>}
         <h3>Links to</h3>
         {links.outgoing.length ? linkList(links.outgoing.map(id => [id])) : <p>No linked cards.</p>}
       </>}
-    </div> : <div className="card-info">
+    </div>;
+  const details = <div className="card-info">
       {card && rows && <>
         <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         <h3>Tags</h3>
         {info.tags.length ? <ul>{info.tags.map(tag => <li key={tag}>{tag}</li>)}</ul> : <p>None</p>}
       </>}
-    </div>}
+    </div>;
+  const backlinksLabel = `Backlinks${compact || links ? ` (${links?.incoming.length ?? 0})` : ''}`;
+
+  if (split) return <aside ref={root} className="print-preview compact-inspector split-inspector" aria-label="Card inspector">
+    <section className="inspector-side" aria-label={sideTab === 'info' ? 'Card info' : 'Card backlinks'}>
+      <div className="preview-header inspector-tabs">
+        <button aria-pressed={sideTab === 'backlinks'} onClick={() => chooseTab('backlinks')}>{backlinksLabel}</button>
+        <button aria-pressed={sideTab === 'info'} onClick={() => chooseTab('info')}>Info</button>
+      </div>
+      {sideTab === 'info' ? details : backlinks}
+    </section>
+    <section className="inspector-preview" aria-label="Print preview">
+      <div className="preview-header inspector-tabs"><span className="inspector-title">Preview</span>{previewControls}</div>
+      {previewBody}
+    </section>
+  </aside>;
+
+  return <aside ref={root} className={`print-preview${compact ? ' compact-inspector' : ''}`} aria-label={tab === 'preview' ? 'Print preview' : tab === 'backlinks' ? 'Card backlinks' : 'Card info'}>
+    <div className="preview-header inspector-tabs">
+      <button aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>Preview</button>
+      <button aria-pressed={tab === 'backlinks'} onClick={() => chooseTab('backlinks')}>{backlinksLabel}</button>
+      <button aria-pressed={tab === 'info'} onClick={() => chooseTab('info')}>Info</button>
+    {tab === 'preview' && previewControls}
+    </div>
+    {tab === 'preview' ? previewBody : tab === 'backlinks' ? backlinks : details}
   </aside>;
 }

@@ -18,6 +18,17 @@ export function railItems({ counts = {}, media = true, index = false, bibliograp
   ];
 }
 
+/**
+ * Which rail icons show, in order. Search (in the title bar), Refresh (the vault is watched), Settings
+ * (app menu), Unprinted and Bibliography are off unless the person adds them (right-click the icons).
+ */
+export const RAIL_DEFAULT = ['all', 'recent', 'favorites', 'media', 'boards', 'index'];
+export function railLayout(stored, available) {
+  const keys = Array.isArray(stored) ? stored.filter(key => typeof key === 'string') : RAIL_DEFAULT;
+  const shown = keys.filter((key, index) => available.includes(key) && keys.indexOf(key) === index);
+  return shown.length ? shown : RAIL_DEFAULT.filter(key => available.includes(key));
+}
+
 /** Swift's rail tooltip: "Recent (3)", "Search  ⌥⌘F". */
 export const railHelp = item => item.title + (item.count != null ? ` (${item.count})` : '') + (item.detail ? `  ${item.detail}` : '');
 

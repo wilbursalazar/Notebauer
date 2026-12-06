@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from './backend.js';
-import { ARRANGEMENT_ICONS, CARD_TYPES, railHelp, sidebarButton, wordCount, wordLabel } from './app-layout.js';
+import { ARRANGEMENT_ICONS, CARD_TYPES, RAIL_DEFAULT, railHelp, railLayout, sidebarButton, wordCount, wordLabel } from './app-layout.js';
 import { readResearchDrag, researchDragEffect, writeCardDrag } from './library-file-ops.js';
 import { cardLink } from './card-links.js';
 import { Glyph } from './icons.jsx';
@@ -12,30 +12,74 @@ export function ChromeIcon({ name, size = 18 }) {
   return <Glyph name={name} size={size} className="chrome-icon" />;
 }
 
-export function IconRail({ items, current, onSelect, onRefresh, onSettings, refreshDisabled = false, navigationDisabled = false }) {
+// Short names under the icons when they sit across the top of the sidebar (full names in tooltips).
+const RAIL_LABELS = { all: 'Cards', favorites: 'Starred', unprinted: 'To Print', media: 'PDFs', bibliography: 'Sources' };
+
+export function IconRail({ items, current, onSelect, onRefresh, onSettings, refreshDisabled = false, navigationDisabled = false, layout, onLayout, onCustomize }) {
   const buttons = useRef([]);
+  const dragged = useRef(null);
+  const [dropAt, setDropAt] = useState(null);
+  // Every icon the rail can show; the person picks which and in what order (layout).
+  const all = [...items,
+    ...(onRefresh ? [{ key: 'refresh', title: 'Refresh Notes', icon: 'refresh', action: true, disabled: refreshDisabled }] : []),
+    ...(onSettings ? [{ key: 'settings', title: 'Settings', icon: 'settings', action: true, always: true }] : [])];
+  const byKey = new Map(all.map(item => [item.key, item]));
+  const shown = railLayout(layout, all.map(item => item.key)).map(key => byKey.get(key));
   function onKeyDown(event) {
     const live = buttons.current.filter(button => button && !button.disabled);
     const at = live.indexOf(document.activeElement);
-    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
     if (!step || at < 0) return;
     event.preventDefault();
     live[(at + step + live.length) % live.length]?.focus();
   }
-  return <nav className="chrome-rail" aria-label="Library" onKeyDown={onKeyDown}>
-    {items.map((item, index) => {
+  function choose(item, trigger) {
+    if (item.key === 'refresh') onRefresh();
+    else if (item.key === 'settings') onSettings();
+    else onSelect(item.key, trigger);
+  }
+  // Right-click: show or hide each icon, or go back to the default set.
+  function customize(event) {
+    if (!onCustomize || !onLayout) return;
+    event.preventDefault();
+    const keys = shown.map(item => item.key);
+    onCustomize(event, [
+      ...all.map(item => ({
+        label: `${keys.includes(item.key) ? '✓' : '\u2003'}  ${item.title}`,
+        disabled: keys.includes(item.key) && keys.length === 1,
+        run: () => onLayout(keys.includes(item.key) ? keys.filter(key => key !== item.key) : [...keys, item.key]),
+      })),
+      '-',
+      { label: 'Reset Icons', run: () => onLayout(RAIL_DEFAULT) },
+    ]);
+  }
+  return <nav className="chrome-rail" aria-label="Library" onKeyDown={onKeyDown} onContextMenu={customize}>
+    {shown.map((item, index) => {
       const selected = !item.action && item.key === current;
+      const label = item.key === 'refresh' ? 'Refresh' : RAIL_LABELS[item.key] ?? item.title;
       return <button key={item.key} type="button" ref={node => { buttons.current[index] = node; }}
-        className="chrome-rail-button" disabled={navigationDisabled} aria-current={selected ? 'true' : undefined} title={railHelp(item)}
-        aria-label={item.title + (item.count != null ? `, ${item.count}` : '')} onClick={event => onSelect(item.key, event.currentTarget)}>
-        <ChromeIcon name={item.icon} />
+        className={`chrome-rail-button${dropAt === index ? ' rail-drop-before' : ''}`}
+        disabled={item.key === 'settings' ? false : item.key === 'refresh' ? item.disabled : navigationDisabled}
+        aria-current={selected ? 'true' : undefined} title={railHelp(item)}
+        aria-label={item.title + (item.count != null ? `, ${item.count}` : '')} onClick={event => choose(item, event.currentTarget)}
+        draggable={Boolean(onLayout)}
+        onDragStart={event => { dragged.current = item.key; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/x-notebauer-rail', item.key); }}
+        onDragOver={event => { if (!dragged.current) return; event.preventDefault(); setDropAt(index); }}
+        onDragLeave={() => setDropAt(value => (value === index ? null : value))}
+        onDrop={event => {
+          event.preventDefault();
+          const moving = dragged.current;
+          dragged.current = null;
+          setDropAt(null);
+          if (!moving || moving === item.key) return;
+          const keys = shown.map(entry => entry.key).filter(key => key !== moving);
+          keys.splice(keys.indexOf(item.key), 0, moving);
+          onLayout(keys);
+        }}
+        onDragEnd={() => { dragged.current = null; setDropAt(null); }}>
+        <ChromeIcon name={item.icon} /><span className="chrome-rail-label" aria-hidden="true">{label}</span>
       </button>;
     })}
-    <span className="chrome-rail-spacer" />
-    {onRefresh && <button type="button" className="chrome-rail-button chrome-rail-small" title="Refresh Notes" aria-label="Refresh Notes"
-      disabled={refreshDisabled} onClick={onRefresh} ref={node => { buttons.current[items.length] = node; }}><ChromeIcon name="refresh" /></button>}
-    {onSettings && <button type="button" className="chrome-rail-button chrome-rail-small" title="Settings" aria-label="Settings"
-      onClick={onSettings} ref={node => { buttons.current[items.length + 1] = node; }}><ChromeIcon name="settings" /></button>}
   </nav>;
 }
 

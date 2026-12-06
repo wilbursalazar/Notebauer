@@ -80,6 +80,7 @@ if (!process.versions.electron) {
       throw new Error(`Timed out waiting for ${label}`);
     };
     try {
+      let railCustomized = false;
       await waitFor('document.body.innerText.includes("Memory palaces")', 'the library to list cards');
       await waitFor('document.body.innerText.includes("Recovered unsaved writing")', 'the draft to be recovered');
       for (let i = 0; i < 100 && readFileSync(path.join(vault, 'Quick', 'Canon copy.md'), 'utf8').includes('uid: abc123'); i++) await wait(100);
@@ -634,6 +635,14 @@ if (!process.versions.electron) {
       // Print Bibliography Cards: the Bibliography sheet lists the sources cited on cards (the Zotero
       // and Reader citations above) and prints them as cards, vector, at card size.
       require('node:fs').rmSync(printFile, { force: true });
+      // Bibliography isn't among the default icons: right-click the icons and add it.
+      const railDefault = await run('[...document.querySelectorAll(".chrome-rail-button")].map(e => e.getAttribute("aria-label").split(",")[0]).join("|")');
+      await run(`(() => { const rail = document.querySelector('.chrome-rail'); const box = rail.getBoundingClientRect(); rail.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 20, clientY: box.top + 20 })); })(); 0`);
+      await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Bibliography"))', 'the icon menu');
+      await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Bibliography")).click(); 0');
+      await waitFor('Boolean(document.querySelector(\'.chrome-rail-button[aria-label^="Bibliography"]\'))', 'the Bibliography icon');
+      railCustomized = railDefault === 'All Cards|Recent|Favorites|Media|Boards|Index' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
+      if (!railCustomized) console.log('rail icons:', railDefault);
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Bibliography"]').click(); 0`);
       await waitFor('[...document.querySelectorAll("dialog.reference-sheet[open] button")].some(b => b.textContent === "Print Bibliography Cards" && !b.disabled)', 'the Bibliography sheet');
       const bibliographyRows = await run('document.querySelector("dialog.reference-sheet[open] .reference-rows").innerText');
@@ -1224,8 +1233,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && blocksOK && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      const ok = savedOK && blocksOK && railCustomized && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
       console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {

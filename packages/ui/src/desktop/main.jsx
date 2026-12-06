@@ -134,6 +134,9 @@ function Notebauer() {
   const [replacement, setReplacement] = useState('');
   const findInput = useRef(null);
   const [cardListVisible, setCardListVisible] = useState(true);
+  // Which icons sit at the top of the sidebar, in order (right-click them to change; drag to reorder).
+  const [railKeys, setRailKeys] = useState(() => { try { return JSON.parse(localStorage.getItem('rail-icons')); } catch { return null; } });
+  const changeRailKeys = keys => { setRailKeys(keys); localStorage.setItem('rail-icons', JSON.stringify(keys)); };
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
   const [clipperCode, setClipperCode] = useState(null);
@@ -3268,7 +3271,9 @@ function Notebauer() {
             else if (key === 'index' || key === 'bibliography') void openReference(key);
             else chooseSmart(key);
           }}
-          onSettings={() => setSettingsOpen(true)} />
+          onSettings={() => setSettingsOpen(true)}
+          layout={railKeys} onLayout={changeRailKeys}
+          onCustomize={(event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget })} />
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader
@@ -3380,6 +3385,12 @@ function Notebauer() {
           {/* Swift's colour label along the top of the writing (Cardify.swift, MarkdownEditor overlay). */}
           {card && !manuscriptOpen && (ribbonEntry?.color ?? ribbonDraftFields.color) &&
             <div className="editor-color-bar" data-color={ribbonEntry?.color ?? ribbonDraftFields.color} aria-hidden="true" />}
+          {/* The card itself: its number and type along the top, as on the printed card. */}
+          {card && !manuscriptOpen && <div className="card-sheet-head" aria-hidden="true">
+            <span className="card-sheet-number">{card.number ?? ''}</span>
+            <span className="card-sheet-type">{card.zettel || card.draftKind === 'zettel' ? 'Zettel'
+              : card.id?.split('/')[0]?.toLowerCase() === 'research' || card.draftKind === 'research' ? 'Research' : card.external ? 'File' : 'Quick'}</span>
+          </div>}
           {((hasMetadata && !source) || (dirty && saveProblem)) && <div className="editor-metadata-bar">
             {hasMetadata && !source && <button type="button" disabled={busy} onClick={() => {
               const next = !showMetadata;
