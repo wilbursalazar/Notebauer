@@ -13,6 +13,7 @@ import { replayMenuKey } from './menu-keys.js';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../shared/live-editor.mjs';
+import { mathImage } from './math-image.js';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import Boards from './boards.jsx';
@@ -282,6 +283,7 @@ function Notebauer() {
       candidates: () => links.current.candidates(),
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
+      renderMath: mathImage,
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       selectionActions: selection => [
         ...(actions.current.passageActions?.(selection) ?? []),

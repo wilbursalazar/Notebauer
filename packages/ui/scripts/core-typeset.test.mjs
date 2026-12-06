@@ -151,3 +151,24 @@ test('a habit tracker card typesets as Swift’s weekly grid; a long one continu
     assert.ok((pdf.match(/\/Type\s*\/Page\b/g) ?? []).length >= 2, 'a long tracker continues onto more cards');
   }
 });
+
+test('an equation typesets on its own small transparent page, in LaTeX or Typst math (editor math blocks)', async () => {
+  const assets = new URL('../.mobile-assets/typst-mobile/', import.meta.url);
+  const read = file => readFile(new URL(file, assets));
+  const manifest = JSON.parse(await read('manifest.json'));
+  const render = await createPDFCompiler({
+    module: await readFile(new URL(import.meta.resolve('@myriaddreamin/typst-ts-web-compiler/wasm'))),
+    fonts: await Promise.all(manifest.fonts.map(file => read(`fonts/${file}`))),
+    packages: new Map(await Promise.all(manifest.packages.map(async id => [id, await read(`packages/${id}.tar.gz`)]))),
+  });
+  const layout = await readFile(new URL('../../core/src/typst-layout.typ', import.meta.url), 'utf8');
+  const darkPlot = await readFile(new URL('../../core/src/dark-plot.typ', import.meta.url), 'utf8');
+  for (const text of ['$$\n\\frac{a}{b} + \\sqrt{x}\n$$', '$$\nsum_(i=1)^n i^2\n$$']) {
+    const job = buildJob([{ id: '', text }], { kind: 'snippet' }, false, DEFAULT_LAYOUT, layout, darkPlot);
+    const { ['main.typ']: main, ...sources } = job.files;
+    const pdf = Buffer.from(await render(main, sources, job.binary)).toString('latin1');
+    const box = /\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/.exec(pdf);
+    assert.ok(box, 'one page');
+    assert.ok(Number(box[1]) < 200 && Number(box[2]) < 80, `the page fits the equation (${box[1]} × ${box[2]})`);
+  }
+});

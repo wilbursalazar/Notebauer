@@ -318,3 +318,18 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .nb-table-add:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink); }
 .nb-table-add-column { width: 18px; flex: none; }
 .nb-table-add-row { display: block; width: calc(100% - 22px); max-width: 100%; height: 18px; margin-top: 4px; }
+/* Math blocks: the equation as Typst draws it, in the theme's ink (the image is a mask). */
+.nb-math-block { display: flex; justify-content: center; padding: 6px 0; cursor: text; }
+.nb-math-inline { display: inline-block; vertical-align: middle; cursor: text; }
+.nb-math-image { display: inline-block; background-color: var(--ink); mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mask-repeat: no-repeat; }
+.nb-math-loading .nb-math-image { min-width: 2em; min-height: 1em; background-color: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 3px; }
+.nb-math-error .nb-math-image { background: none; color: #c0392b; font-family: ui-monospace, monospace; font-size: .9em; width: auto !important; height: auto !important; }
+/* Callout names, quotes without their marks, and rules drawn as lines. */
+.nb-callout-label { font-weight: 700; font-size: .78em; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); margin-right: .5em; }
+.nb-callout-label:empty { margin: 0; }
+.nb-live-mode .cm-line.nb-callout-title[data-callout="warning"] .nb-callout-label, .nb-live-mode .cm-line.nb-callout-title[data-callout="caution"] .nb-callout-label,
+.nb-live-mode .cm-line.nb-callout-title[data-callout="danger"] .nb-callout-label { color: #d98a00; }
+.nb-live-mode .cm-line.nb-callout { font-style: normal; }
+.nb-divider { display: inline-block; width: 100%; height: 1px; vertical-align: middle; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-quote { border-left: 3px solid color-mix(in srgb, var(--ink) 25%, transparent); padding-left: 12px; }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-callout { font-style: normal; color: var(--ink); border-left-color: color-mix(in srgb, var(--accent) 70%, transparent); }

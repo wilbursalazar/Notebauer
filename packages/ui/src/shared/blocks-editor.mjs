@@ -12,7 +12,7 @@ import { Prec, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 
 import {
-  addHabit, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
+  addHabit, bodyStart, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
   parseHabitTable, removeHabit, renameHabit, subtreeEnd, toggleHabit, toggleTodo, turnInto, TURNABLE,
 } from '@notebauer/core/blocks.ts';
 
@@ -341,16 +341,44 @@ const todoDone = Decoration.line({ attributes: { class: 'nb-todo-done' } });
 const calloutLine = Decoration.line({ attributes: { class: 'nb-callout' } });
 const calloutTitle = type => Decoration.line({ attributes: { class: 'nb-callout nb-callout-title', 'data-callout': type.toLowerCase() } });
 
+class LabelWidget extends WidgetType {
+  constructor(text, className) { super(); this.text = text; this.className = className; }
+  eq(other) { return other.text === this.text && other.className === this.className; }
+  toDOM() { const label = document.createElement('span'); label.className = this.className; label.textContent = this.text; return label; }
+}
+
+class RuleWidget extends WidgetType {
+  eq() { return true; }
+  toDOM() { const rule = document.createElement('span'); rule.className = 'nb-divider'; return rule; }
+}
+
+const CALLOUT_NAMES = { note: 'Note', tip: 'Tip', hint: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution',
+  danger: 'Danger', info: 'Info', todo: 'To-do', question: 'Question', quote: 'Quote', example: 'Example', abstract: 'Summary', summary: 'Summary' };
+
+/** The last line of YAML frontmatter (0 when there is none): lines up to it are never blocks. */
+function frontmatterEnd(doc) {
+  if (!/^\uFEFF?---[ \t]*$/.test(doc.line(1).text)) return 0;
+  for (let number = 2; number <= Math.min(doc.lines, 400); number++) if (/^(---|\.\.\.)[ \t]*$/.test(doc.line(number).text)) return number;
+  return 0;
+}
+
 function lineDecorations(view) {
   const ranges = [];
   const { state } = view;
   const cursorLines = new Set(state.selection.ranges.map(range => state.doc.lineAt(range.head).number));
+  const metadata = frontmatterEnd(state.doc);
   for (const visible of view.visibleRanges) {
     let line = state.doc.lineAt(visible.from);
     let inCallout = false;
     let fence = null;
     while (true) {
       const text = line.text;
+      const editing = cursorLines.has(line.number);
+      if (line.number <= metadata) {
+        if (line.to >= visible.to || line.number === state.doc.lines) break;
+        line = state.doc.line(line.number + 1);
+        continue;
+      }
       const marker = /^ {0,3}(`{3,}|~{3,})/.exec(text);
       if (marker) fence = fence ? (marker[1][0] === fence[0] && marker[1].length >= fence.length ? null : fence) : marker[1];
       else if (!fence) {
@@ -365,9 +393,27 @@ function lineDecorations(view) {
           }
         }
         const callout = CALLOUT_LINE.exec(text);
-        if (callout) { ranges.push(calloutTitle(callout[1]).range(line.from)); inCallout = true; }
-        else if (inCallout && /^ {0,3}>/.test(text)) ranges.push(calloutLine.range(line.from));
-        else inCallout = false;
+        const quoted = /^ {0,3}>[ \t]?/.exec(text);
+        if (callout) {
+          ranges.push(calloutTitle(callout[1]).range(line.from));
+          inCallout = true;
+          // "> [!tip] Title" shows as the callout's name (or its own title) unless the caret is on it.
+          if (!editing) {
+            const end = line.from + callout[0].length + (/^[ \t]/.test(text.slice(callout[0].length)) ? 1 : 0);
+            const titled = Boolean(text.slice(callout[0].length).trim());
+            const name = CALLOUT_NAMES[callout[1].toLowerCase()] ?? callout[1][0].toUpperCase() + callout[1].slice(1);
+            ranges.push(Decoration.replace({ widget: new LabelWidget(titled ? '' : name, 'nb-callout-label') }).range(line.from, end));
+          }
+        } else {
+          if (inCallout && quoted) ranges.push(calloutLine.range(line.from));
+          else inCallout = false;
+          // Quote marks are hidden, as headings' # are, except on the line being edited.
+          if (quoted && !editing) ranges.push(Decoration.replace({}).range(line.from, line.from + quoted[0].length));
+        }
+        // A rule ("---" with a blank line above, so not a heading underline) is drawn as a line.
+        const previous = line.number > 1 ? state.doc.line(line.number - 1).text : '';
+        if (!editing && /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(text) && (!previous.trim() || line.number === metadata + 1))
+          ranges.push(Decoration.replace({ widget: new RuleWidget() }).range(line.from, line.to));
       }
       if (line.to >= visible.to || line.number === state.doc.lines) break;
       line = state.doc.line(line.number + 1);
@@ -610,6 +656,89 @@ const gridBlocks = menu => StateField.define({
   provide: field => [EditorView.decorations.from(field), EditorView.atomicRanges.of(view => view.state.field(field))],
 });
 
+// MARK: Math, drawn as it prints
+
+/** Rendered equations by their Markdown, shared by every editor on the page (oldest dropped past 300). */
+const mathCache = new Map();
+
+class MathWidget extends WidgetType {
+  constructor(markdown, display, render) { super(); this.markdown = markdown; this.display = display; this.render = render; }
+  eq(other) { return other.markdown === this.markdown && other.display === this.display; }
+  toDOM(view) {
+    const element = document.createElement(this.display ? 'div' : 'span');
+    element.className = this.display ? 'nb-math-block' : 'nb-math-inline';
+    element.title = 'Click to edit the equation';
+    const image = document.createElement('span');
+    image.className = 'nb-math-image';
+    element.append(image);
+    const show = drawn => {
+      if (drawn.error) { element.classList.add('nb-math-error'); element.title = drawn.error; image.textContent = this.markdown; return; }
+      image.style.width = `${drawn.width}px`;
+      image.style.height = `${drawn.height}px`;
+      image.style.maskImage = `url("${drawn.url}")`;
+      image.style.webkitMaskImage = `url("${drawn.url}")`;
+    };
+    let pending = mathCache.get(this.markdown);
+    if (!pending) {
+      pending = this.render(this.markdown).catch(error => ({ error: String(error?.message ?? error) }));
+      mathCache.set(this.markdown, pending);
+      if (mathCache.size > 300) mathCache.delete(mathCache.keys().next().value);
+    }
+    element.classList.add('nb-math-loading');
+    void pending.then(drawn => { element.classList.remove('nb-math-loading'); show(drawn); view.requestMeasure(); });
+    // A click puts the caret in the equation, which shows its source for editing.
+    element.addEventListener('mousedown', event => {
+      event.preventDefault();
+      const from = view.posAtDOM(element);
+      view.dispatch({ selection: { anchor: from + (this.display ? 3 : 1) } });
+      view.focus();
+    });
+    return element;
+  }
+  ignoreEvent(event) { return event.type !== 'mousedown'; }
+}
+
+const INLINE_MATH = /(?<![$\\\w])\$(?=[^\s$])([^$\n]+?)(?<=[^\s\\$])\$(?![$\w])/g;
+
+function mathDecorations(state, render) {
+  const text = state.doc.toString();
+  if (!text.includes('$')) return Decoration.none;
+  const heads = state.selection.ranges.map(range => range.head);
+  const editing = (from, to) => heads.some(head => head >= from && head <= to);
+  const ranges = [];
+  const start = bodyStart(text);
+  for (const block of parseBlocks(text)) {
+    if (block.kind === 'math') {
+      const markdown = text.slice(block.from, block.to);
+      if (!editing(block.from, block.to) && /\n\s*\$\$\s*$/.test(markdown))
+        ranges.push(Decoration.replace({ widget: new MathWidget(markdown, true, render), block: true }).range(block.from, block.to));
+      continue;
+    }
+    if (['code', 'table', 'habits', 'divider', 'image'].includes(block.kind) || block.to < start) continue;
+    const slice = text.slice(block.from, block.to);
+    for (const match of slice.matchAll(INLINE_MATH)) {
+      const from = block.from + match.index, to = from + match[0].length;
+      // Not inside `code`: an odd number of backticks before it on the line means it is.
+      const lineStart = text.lastIndexOf('\n', from - 1) + 1;
+      if ((text.slice(lineStart, from).match(/`/g) ?? []).length % 2) continue;
+      // "$5 and $10" is money, not math.
+      if (/^\$\d/.test(match[0]) && /\d\$$/.test(match[0]) && !/[\\^_{}=]/.test(match[1])) continue;
+      if (!editing(from, to)) ranges.push(Decoration.replace({ widget: new MathWidget(match[0], false, render) }).range(from, to));
+    }
+  }
+  return Decoration.set(ranges, true);
+}
+
+const mathBlocks = render => StateField.define({
+  create: state => mathDecorations(state, render),
+  update(value, transaction) {
+    if (!transaction.docChanged && !transaction.selection) return value;
+    if (!transaction.docChanged && value === Decoration.none) return value;
+    return mathDecorations(transaction.state, render);
+  },
+  provide: field => EditorView.decorations.from(field),
+});
+
 /**
  * Return on an empty list item leaves the list, as in Notion: a nested item moves out one level;
  * a top-level one becomes a blank line after the list (so the next paragraph isn't joined to it).
@@ -634,6 +763,7 @@ export function leaveEmptyItem(view) {
 }
 
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
-export function blocks({ blockMenu } = {}) {
-  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu)];
+export function blocks({ blockMenu, renderMath } = {}) {
+  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu),
+    ...(renderMath ? [mathBlocks(renderMath)] : [])];
 }

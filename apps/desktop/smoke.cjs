@@ -123,8 +123,28 @@ if (!process.versions.electron) {
       await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Duplicate").click(); 0');
       const blocksWanted = /\n ?- \[x\] Smoke task\n\n ?Smoke end\n\n ?Smoke end\n?$/;
       for (let i = 0; i < 60 && !blocksWanted.test(readFileSync(file, 'utf8')); i++) await wait(100);
-      const blocksOK = blocksWanted.test(readFileSync(file, 'utf8'));
-      if (!blocksOK) console.log('blocks:', JSON.stringify(readFileSync(file, 'utf8').slice(-160)));
+      const listBlocksOK = blocksWanted.test(readFileSync(file, 'utf8'));
+      if (!listBlocksOK) console.log('blocks:', JSON.stringify(readFileSync(file, 'utf8').slice(-160)));
+      // A table from "/" opens with the caret in its first heading; typing there and Tab writes the
+      // Markdown table. An equation is drawn by Typst (no error) and its source stays in the file.
+      await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; view.focus(); view.dispatch({ selection: { anchor: view.state.doc.length } }); })()`);
+      await press('Enter'); await press('Enter');
+      await page.insertText('/table');
+      await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].some(e => e.textContent.startsWith("Table"))', 'Table in the block menu');
+      await press('Enter');
+      await waitFor('document.activeElement?.classList.contains("nb-table-input")', 'the caret in the new table');
+      await page.insertText('Item'); await press('Tab'); await page.insertText('Count'); await press('Tab'); await page.insertText('Cards');
+      await run('document.activeElement.blur(); 0');
+      const tableWanted = /\n\| Item +\| Count +\|\n\| -+ \| -+ \|\n\| Cards +\| +\|/;
+      for (let i = 0; i < 60 && !tableWanted.test(readFileSync(file, 'utf8')); i++) await wait(100);
+      const tableOK = tableWanted.test(readFileSync(file, 'utf8')) && Boolean(await run('Boolean(document.querySelector(".nb-table"))'));
+      if (!tableOK) console.log('table:', JSON.stringify(readFileSync(file, 'utf8').slice(-200)));
+      await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; const end = view.state.doc.length; view.dispatch({ changes: { from: end, insert: '\\n\\n$$\\n\\\\frac{1}{2}\\n$$\\n\\nAfter math' }, selection: { anchor: end + 22 } }); })()`);
+      await waitFor('Boolean(document.querySelector(".nb-math-block .nb-math-image[style*=mask]")) || Boolean(document.querySelector(".nb-math-error"))', 'the equation drawn', 150);
+      const mathOK = !(await run('Boolean(document.querySelector(".nb-math-error"))'));
+      for (let i = 0; i < 60 && !readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$'); i++) await wait(100);
+      const blocksOK = listBlocksOK && tableOK && mathOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
+      if (!mathOK) console.log('math:', await run('document.querySelector(".nb-math-error")?.title'));
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.
       const recovered = readFileSync(ecoFile, 'utf8') === eco && /unsaved/.test(await run('window.smokeAsked ?? ""'));

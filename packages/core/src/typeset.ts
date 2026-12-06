@@ -27,7 +27,9 @@ export interface SubjectLink {
 
 export type Page =
   | { kind: 'card'; portrait: boolean; fontSize: number }
-  | { kind: 'document'; paper?: [number, number] };
+  | { kind: 'document'; paper?: [number, number] }
+  /** Just the content, on a transparent page cut to fit it: equations drawn in the editor. */
+  | { kind: 'snippet'; fontSize?: number };
 
 export interface JobCard {
   id: string;
@@ -210,6 +212,9 @@ export function buildJob(cards: JobCard[], page: Page, color: boolean, layout: C
     if (layout.dotGrid) background = `place(top + left, dx: ${margin}pt, dy: ${margin}pt, rect(width: 100% - ${inset}pt, height: 100% - ${inset}pt, stroke: none, fill: tiling(size: (12pt, 12pt), place(dx: 2.55pt, dy: 2.55pt, circle(radius: 0.45pt, fill: cmyk(0%, 0%, 0%, 28%))))))`;
     pageSpec = `width: ${width}in, height: ${height}in, margin: ${margin}pt`;
     fontSize = Math.min(36, Math.max(6, Math.round(page.fontSize) || 11));
+  } else if (page.kind === 'snippet') {
+    pageSpec = 'width: auto, height: auto, margin: 2pt, fill: none';
+    fontSize = Math.min(36, Math.max(6, Math.round(page.fontSize ?? 16)));
   } else {
     const dimensions = page.paper ? `width: ${page.paper[0]}pt, height: ${page.paper[1]}pt` : 'width: 5.5in, height: auto';
     pageSpec = `${dimensions}, margin: (x: 0.45in, y: 0.4in)`;

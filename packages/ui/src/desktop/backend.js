@@ -67,8 +67,8 @@ async function defaultPaper() {
 }
 
 /** Typesets cards with the shared layout; index subjects resolve against the open vault. */
-async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper }) {
-  const page = document ? { kind: 'document', ...(paper ? { paper: await defaultPaper() } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
+async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper, snippet }) {
+  const page = snippet ? { kind: 'snippet', fontSize } : document ? { kind: 'document', ...(paper ? { paper: await defaultPaper() } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
   const jobCards = cards.map(({ id, text }) => ({ id, text, links: session ? session.index.indexLinks(id, text) : [] }));
   const lone = cards.length === 1 ? outside(cards[0].id) : null;
   const images = lone ? await stageImages(lone.vault.fs, [{ id: lone.name, text: cards[0].text }], Boolean(color), canvasGrayscaler)
@@ -195,6 +195,8 @@ const commands = {
     addons.emit('card-saved', { path: id });
     return { card: await current.vault.describeFile(id, written), text: written };
   },
+  /** An equation alone on a page cut to fit it, for the editor's math blocks. */
+  math_pdf: ({ text, fontSize }) => typeset([{ id: '', text }], { snippet: true, fontSize, color: false }),
   preview_pdf: ({ id, text, portrait, fontSize, color, layout, document, interactive }) =>
     typeset([{ id, text }], { portrait, fontSize, color, layout, document, interactive }),
   async print_card({ id, text, portrait, fontSize, color, layout, document }) {
