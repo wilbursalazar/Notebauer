@@ -339,6 +339,70 @@ if (!process.versions.electron) {
         && /"created" : "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"/.test(readerNotes)
         && readerCard.includes('> Smoke passage for the reader.[^1]') && readerCard.includes('[^1]: Smoke Author, *Reading list* (2026), [1](') && /\[1\]\(\/Attachments\/Reading%20list\.pdf#page=1&highlight=[0-9A-F-]{36}\)/.test(readerCard);
       if (!reader) console.log('reader:', { readerNotes: readerNotes.slice(0, 300), quickCards, readerCard });
+      // Figure Tool: a box dragged on the page (real mouse input) becomes a figure card, its picture
+      // saved in Attachments as "<title> p<page> figure.png".
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Figure Tool" && !e.disabled)', 'the Figure Tool');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Figure Tool").click(); 0');
+      await waitFor('Boolean(document.querySelector(".reader-sheet.reader-figure"))', 'figure mode');
+      const sheetBox = await run('(() => { const b = document.querySelector(".reader-sheet.reader-figure").getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })()');
+      const at = (fx, fy) => ({ x: Math.round(sheetBox[0] + sheetBox[2] * fx), y: Math.round(sheetBox[1] + sheetBox[3] * fy) });
+      const start = at(0.1, 0.05), end = at(0.6, 0.2);
+      page.sendInputEvent({ type: 'mouseMove', ...start });
+      page.sendInputEvent({ type: 'mouseDown', ...start, button: 'left', clickCount: 1 });
+      for (let step = 1; step <= 8; step++) {
+        page.sendInputEvent({ type: 'mouseMove', x: Math.round(start.x + (end.x - start.x) * step / 8), y: Math.round(start.y + (end.y - start.y) * step / 8), button: 'left', modifiers: ['leftButtonDown'] });
+        await wait(20);
+      }
+      page.sendInputEvent({ type: 'mouseUp', ...end, button: 'left', clickCount: 1 });
+      const figurePath = path.join(vault, 'Attachments', 'Reading list p1 figure.png');
+      for (let i = 0; i < 100 && !require('node:fs').existsSync(figurePath); i++) await wait(100);
+      await wait(500);
+      const figureCards = require('node:fs').readdirSync(path.join(vault, 'Quick')).map(name => readFileSync(path.join(vault, 'Quick', name), 'utf8'))
+        .filter(text => text.includes('![Reading list p1 figure.png](../Attachments/Reading%20list%20p1%20figure.png)[^1]'));
+      const figure = require('node:fs').existsSync(figurePath) && readFileSync(figurePath).subarray(1, 4).toString() === 'PNG'
+        && figureCards.length === 1 && /"kind" : "area"/.test(readFileSync(readerFile, 'utf8'));
+      if (!figure) console.log('figure:', { file: require('node:fs').existsSync(figurePath), figureCards: figureCards.length, notes: readFileSync(readerFile, 'utf8').slice(0, 500) });
+      // Open in New Window: the PDF moves to a Reader window of its own (reading through the main
+      // page's core), then Move to Main Window brings it back to the main Reader.
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Open in New Window").click(); 0');
+      let readerChild = null;
+      for (let i = 0; i < 100 && !(readerChild = [...appWindows].find(([label]) => label.startsWith('reader-'))?.[1]); i++) await wait(100);
+      let readerChildText = false;
+      for (let i = 0; readerChild && i < 250 && !readerChildText; i++) {
+        readerChildText = await readerChild.webContents.executeJavaScript('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))').catch(() => false);
+        if (!readerChildText) await wait(100);
+      }
+      const readerChildClosed = readerChild ? new Promise(resolve => readerChild.once('closed', () => resolve(true))) : Promise.resolve(false);
+      await readerChild?.webContents.executeJavaScript('[...document.querySelectorAll("button")].find(e => e.textContent === "Move to Main Window").click(); 0').catch(() => {});
+      const readerReturned = await Promise.race([readerChildClosed, wait(5000).then(() => false)]);
+      let readerBack = false;
+      for (let i = 0; readerReturned && i < 250 && !readerBack; i++) {
+        readerBack = await run('[...document.querySelectorAll(".reader .textLayer span")].some(e => e.textContent.includes("Smoke passage"))');
+        if (!readerBack) await wait(100);
+      }
+      const readerWindow = Boolean(readerChild) && readerChildText && readerReturned && readerBack;
+      if (!readerWindow) console.log('reader window:', { child: Boolean(readerChild), readerChildText, readerReturned, readerBack });
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      // Rename the PDF from the Media list: the file moves, the card's highlight link and the Reader
+      // record follow (Swift's renameReadable).
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="Media"]').click(); 0`);
+      await waitFor('Boolean(document.querySelector(\'.media-list button[title="Attachments/Reading list.pdf"]\'))', 'the PDF in the Media list');
+      await run(`(() => { const row = document.querySelector('.media-list button[title="Attachments/Reading list.pdf"]'); const box = row.getBoundingClientRect();
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.x + 10, clientY: box.y + 10 })); })(); 0`);
+      await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Rename…")', 'the Media row menu');
+      await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Rename…").click(); 0');
+      await waitFor('(field => field?.closest?.("dialog.library-name-dialog") && field.value === "Reading list" && field.selectionStart === 0 && field.selectionEnd === field.value.length)(document.activeElement)', 'the rename field, its name selected');
+      await page.insertText('Reading notes');
+      await run('document.querySelector("dialog.library-name-dialog form").requestSubmit(); 0');
+      const renamedPdf = path.join(vault, 'Attachments', 'Reading notes.pdf');
+      for (let i = 0; i < 80 && !require('node:fs').existsSync(renamedPdf); i++) await wait(100);
+      await wait(300);
+      const renamedCard = quickCards.length ? readFileSync(path.join(vault, 'Quick', quickCards[0]), 'utf8') : '';
+      const attachmentRenamed = require('node:fs').existsSync(renamedPdf) && !require('node:fs').existsSync(path.join(vault, 'Attachments', 'Reading list.pdf'))
+        && /\(\/Attachments\/Reading%20notes\.pdf#page=1&highlight=[0-9A-F-]{36}\)/.test(renamedCard)
+        && readFileSync(readerFile, 'utf8').includes('"Attachments\\/Reading notes.pdf" : {') && !readFileSync(readerFile, 'utf8').includes('Reading list.pdf');
+      if (!attachmentRenamed) console.log('attachment rename:', { renamedCard, notes: readFileSync(readerFile, 'utf8').slice(0, 200) });
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="All"]').click(); 0`);
       // Web capture: the paired extension posts a clip; the capture dialog saves a Research card
       // with a PDF snapshot of the page in Attachments/Web Clips, cited in the Reader.
       const clipBody = JSON.stringify({ title: 'Smoke article', text: 'A clipped sentence.', selection: true, source: 'https://example.com/smoke',
@@ -449,11 +513,29 @@ if (!process.versions.electron) {
       const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
       window.close();
       const closedOK = await Promise.race([closed, wait(5000).then(() => false)]) && closeAttempts === 2;
+      // After a restart, unsaved writing in a card outside the vault comes back in that card: the
+      // recovery journal names the outside file, which reopens; the file itself waits for a save.
+      const outsideBefore = readFileSync(outsideNote, 'utf8');
+      writeFileSync(path.join(profile, 'recovery', `${key}.json`), JSON.stringify({
+        id: outsideNote, kind: null, external: true, baseline: outsideBefore, text: `${outsideBefore}\nRecovered outside.\n` }));
+      writeFileSync(path.join(profile, 'universal-external.json'), JSON.stringify({ path: outsideNote }));
+      const restarted = require('./windows.cjs').create('main');
+      const again = restarted.webContents;
+      const runAgain = code => again.executeJavaScript(code);
+      let externalRecovered = false;
+      for (let i = 0; i < 150 && !externalRecovered; i++) {
+        externalRecovered = await runAgain('document.body.innerText.includes("Recovered unsaved writing") && document.querySelector(".cm-content")?.textContent.includes("Recovered outside.")').catch(() => false);
+        if (!externalRecovered) await wait(100);
+      }
+      const externalTitle = await runAgain('document.querySelector(".editor-tab[data-current]")?.textContent ?? ""').catch(() => '');
+      externalRecovered = externalRecovered && readFileSync(outsideNote, 'utf8') === outsideBefore && /Outside note/.test(externalTitle);
+      if (!externalRecovered) console.log('external recovery:', { externalTitle, body: (await runAgain('document.body.innerText').catch(() => '')).slice(0, 300) });
+      restarted.destroy();
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && closePrompt && closedOK;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, closePrompt, watched: true, closed: closedOK, closeAttempts, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && closePrompt && closedOK && externalRecovered;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
