@@ -1,0 +1,61 @@
+// notebauer add-on API, version 1. An add-on's main.js runs in a worker with `notebauer` and
+// `module` in scope. There is no DOM, no Node, no network and no other script loading.
+// Version 1 is stable: calls may be added, never changed or removed.
+
+export interface Notebauer {
+  readonly apiVersion: 1;
+  readonly commands: {
+    /** Adds a command to ⌘⇧P (Add-on Commands) and Settings ▸ Add-ons. Resolves to its full ID ("addon-id:command-id"). */
+    add(command: { id: string; name: string; callback: () => void | Promise<void> }): Promise<string>;
+    remove(id: string): Promise<null>;
+  };
+  readonly templates: {
+    /** Adds a card template to the new-card picker. The Markdown must start with "# Title" and be at most 32 KB. */
+    add(template: { id: string; name: string; kind: 'quick' | 'research' | 'zettel'; markdown: string }): Promise<string>;
+  };
+  readonly vault: {
+    /** The vault's cards: path relative to the vault, and title. */
+    list(): Promise<Array<{ path: string; title: string }>>;
+    read(path: string): Promise<string>;
+    /** Writes a new Markdown card (.md). Fails if the file exists or its folder doesn't. Resolves to the path. */
+    create(path: string, text: string): Promise<string>;
+    /** Replaces a card's text, the way an edit in notebauer saves it. */
+    modify(path: string, text: string): Promise<string>;
+  };
+  readonly data: {
+    /** The add-on's saved settings (.notebauer/addons/<id>/data.json), or null. */
+    load(): Promise<unknown>;
+    /** Saves JSON of at most 1 MB. */
+    save(value: unknown): Promise<null>;
+  };
+  readonly ui: {
+    /** Shows a short message in the window's status line, prefixed with the add-on's name. */
+    notice(message: string): Promise<null>;
+  };
+  readonly events: {
+    /** "card-saved" ({ path }) when a card is saved in notebauer. Returns a function that stops listening. */
+    on(name: 'card-saved', callback: (card: { path: string }) => void | Promise<void>): () => void;
+  };
+}
+
+export interface AddonModule {
+  onload?(notebauer: Notebauer): void | Promise<void>;
+  onunload?(): void | Promise<void>;
+}
+
+export interface AddonManifest {
+  /** Lower-case letters, digits and hyphens; the add-on's folder must have this name. */
+  id: string;
+  name: string;
+  /** Like 1.0.0. */
+  version: string;
+  /** 1 (the default). */
+  apiVersion?: 1;
+  description?: string;
+  author?: string;
+}
+
+declare global {
+  const notebauer: Notebauer;
+  const module: { exports: AddonModule };
+}

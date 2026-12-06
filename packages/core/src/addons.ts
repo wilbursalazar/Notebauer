@@ -1,0 +1,347 @@
+// Community add-ons in the Obsidian manner: each lives in `<vault>/.notebauer/addons/<id>/` with a
+// `manifest.json` and a `main.js`, and is switched on in Settings ▸ Add-ons; which are on is kept in
+// `.notebauer/community-addons.json` (Obsidian's community-plugins.json). Unlike Obsidian, an add-on
+// never runs inside the app's window: its code runs in a worker with no window, no Node, no Electron
+// and no network (the window's security policy covers its workers), and reaches the app only through
+// the calls AddonHost answers. API version 1 is stable: calls are only ever added to it.
+import { CONFIG_FOLDER, type FileSystem } from './fs.ts';
+
+export const ADDONS_FOLDER = `${CONFIG_FOLDER}/addons`;
+export const ENABLED_ADDONS_FILE = `${CONFIG_FOLDER}/community-addons.json`;
+export const ADDON_API_VERSION = 1;
+export const MAX_ADDON_CODE = 2 * 1024 * 1024;
+export const MAX_ADDON_DATA = 1024 * 1024;
+
+export interface AddonManifest {
+  id: string;
+  name: string;
+  version: string;
+  apiVersion: number;
+  description: string;
+  author: string;
+}
+
+export interface InstalledAddon { manifest: AddonManifest; enabled: boolean; problem?: string }
+
+export class AddonError extends Error {}
+
+const ADDON_ID = /^[a-z][a-z0-9-]{0,47}$/;
+const text = (value: unknown, limit: number) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
+
+/** Reads a manifest; the folder's name must be the add-on's ID, as in Obsidian. */
+export function parseManifest(source: string, folder: string): AddonManifest {
+  let value: Record<string, unknown>;
+  try { value = JSON.parse(source); } catch { throw new AddonError('manifest.json is not valid JSON.'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AddonError('manifest.json must be an object.');
+  const id = value.id;
+  if (typeof id !== 'string' || !ADDON_ID.test(id)) throw new AddonError('The ID must be lower-case letters, digits and hyphens.');
+  if (id !== folder) throw new AddonError(`The folder must be named “${id}”, the add-on's ID.`);
+  const name = text(value.name, 80);
+  if (!name) throw new AddonError('The add-on needs a name.');
+  const version = text(value.version, 32);
+  if (!/^\d+(\.\d+){0,3}([-+][0-9A-Za-z.-]+)?$/.test(version)) throw new AddonError('The version must look like 1.0.0.');
+  const apiVersion = value.apiVersion ?? 1;
+  if (apiVersion !== ADDON_API_VERSION) throw new AddonError(`This add-on needs add-on API ${String(apiVersion)}; this app has ${ADDON_API_VERSION}.`);
+  return { id, name, version, apiVersion, description: text(value.description, 400), author: text(value.author, 80) };
+}
+
+async function enabledIds(fs: FileSystem): Promise<string[]> {
+  if (!(await fs.stat(ENABLED_ADDONS_FILE))) return [];
+  try {
+    const value = JSON.parse(await fs.readText(ENABLED_ADDONS_FILE));
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  } catch { return []; }
+}
+
+/** The add-ons in the folder, by name, with whether each is on and why one can't run. */
+export async function listAddons(fs: FileSystem): Promise<InstalledAddon[]> {
+  const info = await fs.stat(ADDONS_FOLDER);
+  if (info?.kind !== 'directory') return [];
+  const enabled = new Set(await enabledIds(fs));
+  const addons: InstalledAddon[] = [];
+  for (const entry of await fs.list(ADDONS_FOLDER)) {
+    if (entry.kind !== 'directory' || entry.name.startsWith('.')) continue;
+    const folder = `${ADDONS_FOLDER}/${entry.name}`;
+    const fallback: AddonManifest = { id: entry.name, name: entry.name, version: '', apiVersion: ADDON_API_VERSION, description: '', author: '' };
+    try {
+      if (!(await fs.stat(`${folder}/manifest.json`))) throw new AddonError('There is no manifest.json.');
+      const manifest = parseManifest(await fs.readText(`${folder}/manifest.json`), entry.name);
+      const code = await fs.stat(`${folder}/main.js`);
+      if (!code) throw new AddonError('There is no main.js.');
+      addons.push({ manifest, enabled: enabled.has(manifest.id) });
+    } catch (error) {
+      if (!(error instanceof AddonError)) throw error;
+      addons.push({ manifest: fallback, enabled: false, problem: error.message });
+    }
+  }
+  return addons.sort((a, b) => a.manifest.name.localeCompare(b.manifest.name, undefined, { sensitivity: 'base' }));
+}
+
+/** Switches one add-on on or off. */
+export async function setAddonEnabled(fs: FileSystem, id: string, on: boolean): Promise<string[]> {
+  if (!ADDON_ID.test(id)) throw new AddonError('That is not an add-on ID.');
+  const current = await enabledIds(fs);
+  const next = on ? [...new Set([...current, id])] : current.filter(item => item !== id);
+  if (!(await fs.stat(CONFIG_FOLDER))) await fs.mkdir(CONFIG_FOLDER);
+  await fs.writeText(ENABLED_ADDONS_FILE, JSON.stringify(next, null, 2) + '\n');
+  return next;
+}
+
+/** Makes the add-ons folder if it isn't there (for "Open Add-ons Folder"). */
+export async function ensureAddonsFolder(fs: FileSystem): Promise<string> {
+  if (!(await fs.stat(CONFIG_FOLDER))) await fs.mkdir(CONFIG_FOLDER);
+  if (!(await fs.stat(ADDONS_FOLDER))) await fs.mkdir(ADDONS_FOLDER);
+  return ADDONS_FOLDER;
+}
+
+/** The add-on's code, refused when it is larger than 2 MB. */
+export async function readAddonCode(fs: FileSystem, id: string): Promise<string> {
+  if (!ADDON_ID.test(id)) throw new AddonError('That is not an add-on ID.');
+  const bytes = await fs.readBytes(`${ADDONS_FOLDER}/${id}/main.js`);
+  if (bytes.length > MAX_ADDON_CODE) throw new AddonError('main.js is larger than 2 MB.');
+  return new TextDecoder().decode(bytes);
+}
+
+/**
+ * What runs in the worker before the add-on's code: the `notebauer` object the add-on calls. Every
+ * call is a message to the host, answered with a promise. The add-on may set `module.exports` to an
+ * object with `onload(notebauer)` and `onunload()`, or just call `notebauer` at the top level.
+ */
+export const ADDON_PRELUDE = String.raw`(() => {
+  'use strict';
+  const post = self.postMessage.bind(self);
+  let next = 1;
+  const pending = new Map();
+  const commands = new Map();
+  const listeners = new Map();
+  const call = (method, ...args) => new Promise((resolve, reject) => {
+    const id = next++;
+    pending.set(id, { resolve, reject });
+    post({ type: 'call', id, method, args });
+  });
+  const api = Object.freeze({
+    apiVersion: 1,
+    commands: Object.freeze({
+      add(command) {
+        if (!command || typeof command.callback !== 'function') throw new TypeError('A command needs a callback.');
+        commands.set(String(command.id), command.callback);
+        return call('commands.add', { id: String(command.id), name: String(command.name ?? command.id) });
+      },
+      remove(id) { commands.delete(String(id)); return call('commands.remove', String(id)); },
+    }),
+    templates: Object.freeze({ add: template => call('templates.add', template) }),
+    vault: Object.freeze({
+      list: () => call('vault.list'),
+      read: path => call('vault.read', path),
+      create: (path, text) => call('vault.create', path, text),
+      modify: (path, text) => call('vault.modify', path, text),
+    }),
+    data: Object.freeze({ load: () => call('data.load'), save: value => call('data.save', value) }),
+    ui: Object.freeze({ notice: message => call('ui.notice', String(message)) }),
+    events: Object.freeze({
+      on(name, callback) {
+        if (typeof callback !== 'function') throw new TypeError('A listener must be a function.');
+        const set = listeners.get(name) ?? new Set();
+        set.add(callback); listeners.set(name, set);
+        return () => set.delete(callback);
+      },
+    }),
+  });
+  const module = { exports: {} };
+  const report = error => post({ type: 'error', message: String(error && error.message || error) });
+  self.onmessage = async ({ data }) => {
+    try {
+      if (data.type === 'result') {
+        const waiting = pending.get(data.id);
+        pending.delete(data.id);
+        if (!waiting) return;
+        if ('error' in data) waiting.reject(new Error(data.error)); else waiting.resolve(data.value);
+      } else if (data.type === 'command') {
+        const callback = commands.get(data.id);
+        if (callback) await callback();
+        post({ type: 'done', ticket: data.ticket });
+      } else if (data.type === 'event') {
+        for (const callback of listeners.get(data.name) ?? []) await callback(data.payload);
+      } else if (data.type === 'unload') {
+        if (typeof module.exports.onunload === 'function') await module.exports.onunload();
+        post({ type: 'unloaded' });
+      }
+    } catch (error) {
+      report(error);
+      if (data.type === 'command') post({ type: 'done', ticket: data.ticket });
+    }
+  };
+  self.__notebauerStart = async run => {
+    try {
+      run(api, module);
+      if (typeof module.exports.onload === 'function') await module.exports.onload(api);
+      post({ type: 'loaded' });
+    } catch (error) { report(error); post({ type: 'loaded', failed: true }); }
+  };
+})();
+`;
+
+/** The worker's whole script: the prelude, then the add-on's code with only `notebauer` and `module` in scope. */
+export function addonScript(code: string): string {
+  return `${ADDON_PRELUDE}\nself.__notebauerStart(function (notebauer, module) { const exports = module.exports;\n${code}\n});\n`;
+}
+
+/** How the host talks to the worker; the browser's Worker fits it. */
+export interface AddonPort {
+  postMessage(message: unknown): void;
+  onmessage: ((event: { data: any }) => void) | null;
+  terminate(): void;
+}
+
+/** What the platform lets add-ons do with the vault and the window. */
+export interface AddonServices {
+  fs: FileSystem;
+  listCards(): Promise<Array<{ path: string; title: string }>>;
+  readCard(path: string): Promise<string>;
+  createCard(path: string, text: string): Promise<string>;
+  modifyCard(path: string, text: string): Promise<string>;
+  notice(addon: AddonManifest, message: string): void;
+}
+
+export interface AddonCommand { id: string; addon: string; name: string }
+export interface AddonTemplate { key: string; addon: string; name: string; kind: 'quick' | 'research' | 'zettel'; markdown: string }
+
+const TEMPLATE_KINDS = new Set(['quick', 'research', 'zettel']);
+
+/** A card path an add-on may write: a Markdown file in the vault, outside `.notebauer`. */
+function cardPath(path: unknown): string {
+  if (typeof path !== 'string' || !/\.md$/i.test(path)) throw new AddonError('Add-ons may only write Markdown cards (.md).');
+  const parts = path.split('/');
+  if (parts.some(part => !part || part === '.' || part === '..' || part.startsWith('.') || /[\\:\0]/.test(part))) {
+    throw new AddonError('That path is not a card in the vault.');
+  }
+  return path;
+}
+
+/**
+ * Runs one add-on: starts its worker, answers its calls, keeps the commands and card templates it
+ * adds, and stops it. A call outside the API is refused, never forwarded.
+ */
+export class AddonHost {
+  readonly commands = new Map<string, AddonCommand>();
+  readonly templates = new Map<string, AddonTemplate>();
+  readonly problems: string[] = [];
+  private readonly finished = new Map<number, () => void>();
+  private ticket = 0;
+  private loadedResolve!: (ok: boolean) => void;
+  readonly loaded = new Promise<boolean>(resolve => { this.loadedResolve = resolve; });
+  private stopped = false;
+
+  readonly manifest: AddonManifest;
+  private readonly port: AddonPort;
+  private readonly services: AddonServices;
+  private readonly changed: () => void;
+
+  constructor(manifest: AddonManifest, port: AddonPort, services: AddonServices, changed: () => void = () => {}) {
+    this.manifest = manifest; this.port = port; this.services = services; this.changed = changed;
+    port.onmessage = ({ data }) => { void this.receive(data); };
+  }
+
+  private get dataPath() { return `${ADDONS_FOLDER}/${this.manifest.id}/data.json`; }
+
+  private async receive(data: any) {
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'loaded') { this.loadedResolve(!data.failed); return; }
+    if (data.type === 'error') { this.problems.push(String(data.message)); this.changed(); return; }
+    if (data.type === 'done' || data.type === 'unloaded') { this.finished.get(data.ticket ?? -1)?.(); this.finished.delete(data.ticket ?? -1); return; }
+    if (data.type !== 'call' || typeof data.id !== 'number') return;
+    try {
+      const value = await this.answer(String(data.method), Array.isArray(data.args) ? data.args : []);
+      if (!this.stopped) this.port.postMessage({ type: 'result', id: data.id, value });
+    } catch (error) {
+      if (!this.stopped) this.port.postMessage({ type: 'result', id: data.id, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private async answer(method: string, args: unknown[]): Promise<unknown> {
+    const { services, manifest } = this;
+    switch (method) {
+      case 'commands.add': {
+        const { id, name } = (args[0] ?? {}) as { id?: string; name?: string };
+        if (typeof id !== 'string' || !ADDON_ID.test(id)) throw new AddonError('A command ID must be lower-case letters, digits and hyphens.');
+        const key = `${manifest.id}:${id}`;
+        this.commands.set(key, { id: key, addon: manifest.id, name: text(name, 80) || id });
+        this.changed();
+        return key;
+      }
+      case 'commands.remove':
+        this.commands.delete(`${manifest.id}:${String(args[0])}`); this.changed(); return null;
+      case 'templates.add': {
+        const template = (args[0] ?? {}) as Record<string, unknown>;
+        const id = template.id, name = text(template.name, 80), kind = template.kind;
+        const markdown = typeof template.markdown === 'string' ? template.markdown.replace(/\r\n?/g, '\n') : '';
+        if (typeof id !== 'string' || !ADDON_ID.test(id) || !name || typeof kind !== 'string' || !TEMPLATE_KINDS.has(kind)) {
+          throw new AddonError('A template needs an ID, a name and a card type (quick, research or zettel).');
+        }
+        if (markdown.length > 32 * 1024 || !/^# [^\n]*\S/.test(markdown)) throw new AddonError('A template must begin with a Markdown title and be at most 32 KB.');
+        const key = `addon:${manifest.id}:${id}`;
+        this.templates.set(key, { key, addon: manifest.id, name, kind: kind as AddonTemplate['kind'], markdown });
+        this.changed();
+        return key;
+      }
+      case 'vault.list': return services.listCards();
+      case 'vault.read': {
+        if (typeof args[0] !== 'string' || args[0].split('/').some(part => part.startsWith('.'))) throw new AddonError('That path is not a card in the vault.');
+        return services.readCard(args[0]);
+      }
+      case 'vault.create': return services.createCard(cardPath(args[0]), String(args[1] ?? ''));
+      case 'vault.modify': return services.modifyCard(cardPath(args[0]), String(args[1] ?? ''));
+      case 'data.load': {
+        if (!(await services.fs.stat(this.dataPath))) return null;
+        try { return JSON.parse(await services.fs.readText(this.dataPath)); } catch { return null; }
+      }
+      case 'data.save': {
+        const json = JSON.stringify(args[0] ?? null, null, 2);
+        if (json === undefined || json.length > MAX_ADDON_DATA) throw new AddonError('Add-on data must be JSON of at most 1 MB.');
+        await services.fs.writeText(this.dataPath, json + '\n');
+        return null;
+      }
+      case 'ui.notice': services.notice(manifest, text(args[0], 300)); return null;
+      default: throw new AddonError(`“${method}” is not part of the add-on API.`);
+    }
+  }
+
+  /** Waits for the add-on's code (given to the worker as addonScript) to load; false if it failed. */
+  start(timeout = 10_000): Promise<boolean> {
+    const timer = setTimeout(() => { this.problems.push('The add-on took too long to load.'); this.loadedResolve(false); }, timeout);
+    return this.loaded.finally(() => clearTimeout(timer));
+  }
+
+  /** Runs one of its commands; resolves when the command has finished (or after a minute). */
+  run(commandId: string, timeout = 60_000): Promise<void> {
+    if (this.stopped || !this.commands.has(commandId)) return Promise.resolve();
+    const ticket = ++this.ticket;
+    const short = commandId.slice(this.manifest.id.length + 1);
+    return new Promise(resolve => {
+      const timer = setTimeout(() => { this.finished.delete(ticket); resolve(); }, timeout);
+      this.finished.set(ticket, () => { clearTimeout(timer); resolve(); });
+      this.port.postMessage({ type: 'command', id: short, ticket });
+    });
+  }
+
+  /** Tells the add-on about something that happened ("card-saved", "card-opened", "vault-changed"). */
+  emit(name: string, payload: unknown) {
+    if (!this.stopped) this.port.postMessage({ type: 'event', name, payload });
+  }
+
+  /** Lets the add-on run its onunload (for up to a second), then ends the worker. */
+  async stop(grace = 1000) {
+    if (this.stopped) return;
+    const ticket = -1;
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, grace);
+      this.finished.set(ticket, () => { clearTimeout(timer); resolve(); });
+      this.port.postMessage({ type: 'unload' });
+    });
+    this.stopped = true;
+    this.port.terminate();
+    this.commands.clear();
+    this.templates.clear();
+    this.changed();
+  }
+}

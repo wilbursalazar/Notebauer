@@ -89,6 +89,7 @@ function Notebauer() {
   const newCardDialog = useRef(null);
   const promoteDialog = useRef(null);
   const groupDialog = useRef(null);
+  const addonDialog = useRef(null);
   const labelDialog = useRef(null);
   const printDialog = useRef(null);
   const draftSerial = useRef(0);
@@ -171,7 +172,23 @@ function Notebauer() {
   const [preferences, setPreferences] = useState(() => readPreferences(localStorage));
   const [themePacks, setThemePacks] = useState(() => readThemePacks(localStorage));
   const [cardAddons, setCardAddons] = useState(() => readCardAddons(localStorage));
-  const cardTemplates = useMemo(() => [...builtInTemplates, ...addonTemplates(cardAddons)], [cardAddons]);
+  const [community, setCommunity] = useState({ commands: [], templates: [] });
+  const [addonPicker, setAddonPicker] = useState(false);
+  const cardTemplates = useMemo(() => {
+    const all = [...builtInTemplates, ...addonTemplates(cardAddons),
+      ...community.templates.map(template => ({ key: template.key, kind: template.kind, title: template.name, markdown: template.markdown }))];
+    return all.filter((template, index) => all.findIndex(other => other.key === template.key) === index);
+  }, [cardAddons, community]);
+  // Community add-ons tell the window what they add (commands, card templates) and what to show.
+  useEffect(() => {
+    let disposed = false;
+    const stops = [];
+    void invoke('addons_contributions').then(value => { if (!disposed) setCommunity(value); }, () => {});
+    for (const [event, handle] of [['addons-changed', setCommunity], ['addon-notice', ({ addon, message }) => setStatus(`${addon}: ${message}`)]]) {
+      listen(event, ({ payload }) => { if (!disposed) handle(payload); }).then(stop => { if (disposed) stop(); else stops.push(stop); }, () => {});
+    }
+    return () => { disposed = true; stops.forEach(stop => stop()); };
+  }, []);
   const [interfaceSettings, setInterfaceSettings] = useState(() => interfacePreferences(localStorage));
   const [highlightCard, setHighlightCard] = useState(() => localStorage.getItem('reader-card-mode') ?? 'quick');
   const [hasMetadata, setHasMetadata] = useState(false);
@@ -431,6 +448,9 @@ function Notebauer() {
       } else if (key === 'q') {
         event.preventDefault();
         void invoke('request_quit').catch(error => setStatus(String(error)));
+      } else if (key === 'p' && event.shiftKey && !event.altKey && vault) {
+        event.preventDefault();
+        setAddonPicker(true);
       } else if (key === 'p' && vault && printSupported) {
         event.preventDefault();
         showPrintDialog();
@@ -2107,7 +2127,8 @@ function Notebauer() {
   const boards = useBoardStacks(vault && recovery.current.key, boardChanges);
   useEffect(() => {
     if (groupAssignment && groupDialog.current && !groupDialog.current.open) groupDialog.current.showModal();
-  }, [groupAssignment]);
+    if (addonPicker && addonDialog.current && !addonDialog.current.open) addonDialog.current.showModal();
+  }, [groupAssignment, addonPicker]);
   useEffect(() => {
     if (labelRequest && labelDialog.current && !labelDialog.current.open) labelDialog.current.showModal();
   }, [labelRequest]);
@@ -3528,6 +3549,21 @@ function Notebauer() {
           <option value=":new:2">New section from group</option>
         </select></label>}
         <div className="actions"><button value="cancel" formNoValidate>Cancel</button><button className="primary">Link Group</button></div>
+      </form>
+    </dialog>}
+    {addonPicker && <dialog ref={addonDialog} className="addon-commands" aria-label="Add-on Commands" onClose={() => setAddonPicker(false)}>
+      <form method="dialog" onSubmit={event => {
+        const id = event.nativeEvent.submitter?.value;
+        if (!id || id === 'cancel') return;
+        event.preventDefault();
+        addonDialog.current.close();
+        void invoke('addon_run', { id }).catch(error => setStatus(String(error.message ?? error)));
+      }}>
+        <h2>Add-on Commands</h2>
+        {community.commands.length ? <ul className="addon-command-list">{community.commands.map((command, index) =>
+          <li key={command.id}><button value={command.id} autoFocus={index === 0}>{command.name}</button></li>)}</ul>
+          : <p className="chrome-setting-note">No add-on has added a command. Turn on community add-ons in Settings ▸ Add-ons.</p>}
+        <div className="actions"><button value="cancel" autoFocus={!community.commands.length}>Cancel</button></div>
       </form>
     </dialog>}
     {labelRequest && <dialog ref={labelDialog} aria-label="Colour Label" onClose={() => setLabelRequest(null)}>

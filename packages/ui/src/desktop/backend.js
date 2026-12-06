@@ -5,6 +5,7 @@ import { checkedLibraryTheme, decodeCatalog, encodeThemeFile, installTheme, them
 import { localThemeStore, readInstalledThemes } from './theme-store.js';
 import { ensureSnippetsFolder, listSnippets, setSnippetEnabled, snippetStyles } from '@notebauer/core/snippets.ts';
 import { Session } from '@notebauer/core/session.ts';
+import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
@@ -82,6 +83,39 @@ async function print(pdf) {
 }
 
 let stopChanges = null;
+
+// Community add-ons: they reach the vault only through these calls, which go through the open session.
+const addons = addonRuntime({
+  services: fs => {
+    const owner = () => {
+      if (!session || session.vault.fs !== fs) throw new Error('The vault was closed.');
+      return session;
+    };
+    return {
+      fs,
+      async listCards() { return (await owner().vault.list()).map(card => ({ path: card.id, title: card.title })); },
+      readCard: id => owner().vault.read(id),
+      async createCard(id, text) {
+        const current = owner();
+        if (await fs.stat(id)) throw new Error(`“${id}” already exists.`);
+        const folder = id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '';
+        if (folder && !(await fs.stat(folder))) throw new Error(`There is no folder “${folder}”.`);
+        await fs.writeText(id, text);
+        void report(current, [id], false);
+        return id;
+      },
+      async modifyCard(id, text) {
+        const current = owner();
+        const written = await current.vault.save(id, await current.vault.read(id), text);
+        current.remember(id, written);
+        void report(current, [id], false);
+        return id;
+      },
+      notice: (addon, message) => emit('addon-notice', { addon: addon.name, message }),
+    };
+  },
+  changed: contributions => emit('addons-changed', contributions),
+});
 let changeQueue = Promise.resolve();
 
 // Changes reported by the platform are read in order and sent to the interface as vault-changed.
@@ -113,6 +147,7 @@ async function openVault(opened) {
     if (reopened?.file === draft.id) adoptExternal(reopened);
   }
   if (opened.watchError && !library.recovery_error) library.recovery_error = opened.watchError;
+  void addons.open(current.vault.fs).catch(error => console.error(error));
   return library;
 }
 
@@ -147,6 +182,7 @@ const commands = {
     const current = active();
     const written = await current.vault.save(id, expected, text, options);
     current.remember(id, written);
+    addons.emit('card-saved', { path: id });
     return { card: await current.vault.describeFile(id, written), text: written };
   },
   preview_pdf: ({ id, text, portrait, fontSize, color, layout, document, interactive }) =>
@@ -378,6 +414,16 @@ const commands = {
   async snippets_open_folder() {
     const { fs } = active().vault;
     await bridge().reveal(fs.token, await ensureSnippetsFolder(fs));
+  },
+  // Community add-ons (Obsidian's model, run in workers): .notebauer/addons/<id>, community-addons.json.
+  addons_state: () => addons.state(),
+  addons_contributions: () => addons.contributions(),
+  addons_allow: ({ on }) => addons.allow(Boolean(on)),
+  addon_enable: ({ id, on }) => addons.enable(id, Boolean(on)),
+  addons_reload: () => addons.reload(),
+  addon_run: ({ id }) => addons.run(id),
+  async addons_open_folder() {
+    await bridge().reveal(active().vault.fs.token, await addons.openFolder());
   },
   install_theme_file: ({ text }) => installTheme(localThemeStore(localStorage), text),
   remove_theme: ({ id }) => localThemeStore(localStorage).remove(id),

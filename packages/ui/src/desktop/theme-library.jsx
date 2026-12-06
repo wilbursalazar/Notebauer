@@ -139,3 +139,39 @@ export function SnippetsSection() {
     {message && <p className="chrome-setting-note" role="status">{message}</p>}
   </section>;
 }
+
+/** Settings ▸ Add-ons: the vault's community add-ons, off until the person turns them on. */
+export function CommunityAddons() {
+  const [state, setState] = useState(null);
+  const [message, setMessage] = useState('');
+  const fail = error => setMessage(String(error?.message ?? error).replace(/^Error: /, ''));
+  const load = async () => { try { setState(await invoke('addons_state')); } catch (error) { fail(error); } };
+  useEffect(() => { void load(); }, []);
+  const act = async (command, args, done) => {
+    try { await invoke(command, args); await load(); if (done) setMessage(done); } catch (error) { fail(error); }
+  };
+  return <section>
+    <h3 className="theme-library-heading">Community add-ons
+      <button type="button" className="link-button" onClick={() => act('addons_reload', {}, 'Reloaded the add-ons.')}>Reload</button>
+      <button type="button" className="link-button" onClick={() => act('addons_open_folder', {})}>Open Add-ons Folder</button></h3>
+    <label className="chrome-setting">
+      <span className="theme-row-text"><strong>Turn on community add-ons</strong>
+        <small>Add-ons are code written by others. Each runs apart from notebauer, with no network, and can only read and write your cards and its own settings.</small></span>
+      <input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} />
+    </label>
+    {state && !state.addons.length && <p className="chrome-setting-note">Put each add-on in its own folder in your vault's .notebauer/addons folder (a manifest.json and a main.js); switch each on here.</p>}
+    {state?.addons.map(addon => <div key={addon.manifest.id}>
+      <label className="chrome-setting">
+        <span className="theme-row-text"><strong>{addon.manifest.name}</strong>
+          <small>{[addon.manifest.version && `Version ${addon.manifest.version}`, addon.manifest.author && `by ${addon.manifest.author}`].filter(Boolean).join(' ')}{addon.manifest.description ? ` — ${addon.manifest.description}` : ''}</small>
+          {addon.problem && <small className="addon-problem">{addon.problem}</small>}</span>
+        <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
+          disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)}
+          onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} />
+      </label>
+      {addon.commands.length > 0 && <p className="chrome-setting-note">{addon.commands.map(command =>
+        <button key={command.id} type="button" className="link-button" onClick={() => act('addon_run', { id: command.id })}>{command.name}</button>)}</p>}
+    </div>)}
+    {message && <p className="chrome-setting-note" role="status">{message}</p>}
+  </section>;
+}

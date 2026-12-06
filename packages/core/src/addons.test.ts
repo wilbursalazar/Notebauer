@@ -1,0 +1,174 @@
+// Community add-ons (new: Swift has none). Obsidian's layout (.notebauer/addons/<id>/manifest.json
+// and main.js, community-addons.json), run in a worker that can only call the add-on API. Here the
+// worker is a node:vm context wired to the host the way a browser Worker is.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import { nodeFileSystem } from './node/node-fs.ts';
+import {
+  AddonHost, addonScript, ensureAddonsFolder, listAddons, parseManifest, readAddonCode, setAddonEnabled,
+  type AddonPort, type AddonServices,
+} from './addons.ts';
+import { Vault } from './vault.ts';
+
+const manifest = (fields: Record<string, unknown> = {}) => JSON.stringify({ id: 'word-count', name: 'Word Count', version: '1.0.0', ...fields });
+
+/** A worker made of a vm context: no require, no process, no fetch, only what a Worker gives. */
+function vmWorker(code: string): AddonPort {
+  const port: AddonPort = { postMessage: () => {}, onmessage: null, terminate: () => { dead = true; } };
+  let dead = false;
+  const context: Record<string, any> = vm.createContext({ setTimeout, console: { log() {} } });
+  context.self = context;
+  context.postMessage = (message: unknown) => { const data = structuredClone(message); setImmediate(() => { if (!dead) port.onmessage?.({ data }); }); };
+  port.postMessage = message => { const data = structuredClone(message); setImmediate(() => { if (!dead) context.onmessage?.({ data }); }); };
+  vm.runInContext(addonScript(code), context);
+  return port;
+}
+
+async function services(root: string, notices: string[]): Promise<AddonServices> {
+  const fs = await nodeFileSystem(root);
+  const vault = new Vault(fs);
+  return {
+    fs,
+    async listCards() { return (await vault.list()).map((card: any) => ({ path: card.id, title: card.title })); },
+    readCard: id => vault.read(id),
+    async createCard(id, text) { if (await fs.stat(id)) throw new Error('That card already exists.'); await fs.writeText(id, text); return id; },
+    async modifyCard(id, text) { await vault.save(id, await vault.read(id), text); return id; },
+    notice: (addon, message) => notices.push(`${addon.name}: ${message}`),
+  };
+}
+
+test('manifests are checked like Obsidian’s: the folder is the ID', () => {
+  assert.deepEqual(parseManifest(manifest({ description: 'Counts words.', author: 'W' }), 'word-count'),
+    { id: 'word-count', name: 'Word Count', version: '1.0.0', apiVersion: 1, description: 'Counts words.', author: 'W' });
+  assert.throws(() => parseManifest(manifest(), 'other'), /folder must be named “word-count”/);
+  assert.throws(() => parseManifest(manifest({ id: 'Word Count' }), 'Word Count'), /lower-case/);
+  assert.throws(() => parseManifest(manifest({ version: 'soon' }), 'word-count'), /version/);
+  assert.throws(() => parseManifest(manifest({ apiVersion: 2 }), 'word-count'), /API 2/);
+  assert.throws(() => parseManifest('{', 'word-count'), /not valid JSON/);
+});
+
+test('add-ons are listed, switched on in community-addons.json, and stay out of the cards', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-addons-'));
+  try {
+    await writeFile(path.join(root, 'Card.md'), '# Card\n');
+    const fs = await nodeFileSystem(root);
+    assert.deepEqual(await listAddons(fs), []);
+    assert.equal(await ensureAddonsFolder(fs), '.notebauer/addons');
+    await mkdir(path.join(root, '.notebauer/addons/word-count'));
+    await writeFile(path.join(root, '.notebauer/addons/word-count/manifest.json'), manifest());
+    await writeFile(path.join(root, '.notebauer/addons/word-count/main.js'), '');
+    await mkdir(path.join(root, '.notebauer/addons/broken'));
+    await writeFile(path.join(root, '.notebauer/addons/broken/manifest.json'), manifest({ id: 'broken' }));
+    const listed = await listAddons(fs);
+    assert.deepEqual(listed.map(item => [item.manifest.id, item.enabled, item.problem ?? null]), [['broken', false, 'There is no main.js.'], ['word-count', false, null]]);
+    assert.deepEqual(await setAddonEnabled(fs, 'word-count', true), ['word-count']);
+    assert.deepEqual(JSON.parse(await readFile(path.join(root, '.notebauer/community-addons.json'), 'utf8')), ['word-count']);
+    assert.equal((await listAddons(fs)).find(item => item.manifest.id === 'word-count')?.enabled, true);
+    assert.deepEqual(await setAddonEnabled(fs, 'word-count', false), []);
+    await assert.rejects(setAddonEnabled(fs, '../x', true), /not an add-on ID/);
+    await writeFile(path.join(root, '.notebauer/addons/word-count/main.js'), 'x'.repeat(2 * 1024 * 1024 + 1));
+    await assert.rejects(readAddonCode(fs, 'word-count'), /larger than 2 MB/);
+    assert.deepEqual((await new Vault(fs).list()).map(card => card.id), ['Card.md']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('an add-on adds commands and templates, reads and writes cards, keeps data, and unloads', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-addon-run-'));
+  try {
+    await writeFile(path.join(root, 'Alpha.md'), '# Alpha\n\none two three\n');
+    await mkdir(path.join(root, '.notebauer/addons/word-count'), { recursive: true });
+    const notices: string[] = [];
+    const code = `
+      module.exports = {
+        async onload(nb) {
+          const saved = (await nb.data.load()) ?? { runs: 0 };
+          await nb.commands.add({ id: 'count', name: 'Count Words', callback: async () => {
+            const cards = await nb.vault.list();
+            let words = 0;
+            for (const card of cards) words += (await nb.vault.read(card.path)).split(/\\s+/).filter(Boolean).length;
+            saved.runs++;
+            await nb.data.save(saved);
+            await nb.vault.create('Word count.md', '# Word count\\n\\n' + words + ' words\\n');
+            await nb.ui.notice(words + ' words');
+          } });
+          await nb.templates.add({ id: 'meeting', name: 'Meeting', kind: 'quick', markdown: '# Meeting\\n\\n- ' });
+          nb.events.on('card-saved', async card => { await nb.ui.notice('saved ' + card.path); });
+        },
+        async onunload() { await this.nb?.ui.notice('bye'); },
+      };`;
+    const host = await (async () => { const provided = await services(root, notices); return new AddonHost(parseManifest(manifest(), 'word-count'), vmWorker(code), provided); })();
+    assert.equal(await host.start(), true);
+    assert.deepEqual([...host.commands.values()], [{ id: 'word-count:count', addon: 'word-count', name: 'Count Words' }]);
+    assert.equal(host.templates.get('addon:word-count:meeting')?.kind, 'quick');
+    await host.run('word-count:count');
+    assert.equal(await readFile(path.join(root, 'Word count.md'), 'utf8'), '# Word count\n\n5 words\n');
+    assert.deepEqual(JSON.parse(await readFile(path.join(root, '.notebauer/addons/word-count/data.json'), 'utf8')), { runs: 1 });
+    assert.deepEqual(notices, ['Word Count: 5 words']);
+    host.emit('card-saved', { path: 'Alpha.md' });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(notices.at(-1), 'Word Count: saved Alpha.md');
+    await host.stop();
+    assert.equal(host.commands.size, 0);
+    assert.equal(host.templates.size, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('an add-on can only reach the API: no Node, no hidden files, no non-Markdown writes', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-addon-sandbox-'));
+  try {
+    await writeFile(path.join(root, 'Alpha.md'), '# Alpha\n');
+    await mkdir(path.join(root, '.notebauer/addons/word-count'), { recursive: true });
+    const code = `
+      const results = [];
+      const attempt = async (label, run) => { try { await run(); results.push(label + ': allowed'); } catch (error) { results.push(label + ': ' + error.message); } };
+      module.exports.onload = async nb => {
+        results.push('require: ' + typeof require, 'process: ' + typeof process, 'fetch: ' + typeof fetch);
+        await attempt('read config', () => nb.vault.read('.notebauer/community-addons.json'));
+        await attempt('write script', () => nb.vault.create('evil.js', 'x'));
+        await attempt('write outside', () => nb.vault.create('../outside.md', 'x'));
+        await attempt('write config', () => nb.vault.modify('.notebauer/addons/word-count/notes.md', 'x'));
+        await attempt('unknown call', () => nb.vault.delete('Alpha.md'));
+        await attempt('bad template', () => nb.templates.add({ id: 'x', name: 'X', kind: 'board', markdown: '# X' }));
+        await nb.data.save(results);
+      };`;
+    const host = await (async () => { const provided = await services(root, []); return new AddonHost(parseManifest(manifest(), 'word-count'), vmWorker(code), provided); })();
+    assert.equal(await host.start(), true);
+    const results = JSON.parse(await readFile(path.join(root, '.notebauer/addons/word-count/data.json'), 'utf8'));
+    assert.deepEqual(results, [
+      'require: undefined', 'process: undefined', 'fetch: undefined',
+      'read config: That path is not a card in the vault.',
+      'write script: Add-ons may only write Markdown cards (.md).',
+      'write outside: That path is not a card in the vault.',
+      'write config: That path is not a card in the vault.',
+      'unknown call: nb.vault.delete is not a function',
+      'bad template: A template needs an ID, a name and a card type (quick, research or zettel).',
+    ]);
+    await host.stop();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a failing add-on reports its error and does not load', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-addon-fail-'));
+  try {
+    const host = await (async () => { const provided = await services(root, []); return new AddonHost(parseManifest(manifest(), 'word-count'), vmWorker('throw new Error("broken on purpose")'), provided); })();
+    assert.equal(await host.start(), false);
+    assert.deepEqual(host.problems, ['broken on purpose']);
+    await host.stop(10);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('the host refuses any call outside the API', async () => {
+  const sent: any[] = [];
+  const port: AddonPort = { postMessage: message => sent.push(message), onmessage: null, terminate() {} };
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-addon-raw-'));
+  try {
+    new AddonHost(parseManifest(manifest(), 'word-count'), port, await services(root, []));
+    port.onmessage?.({ data: { type: 'call', id: 7, method: 'fs.remove', args: ['Alpha.md'] } });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(sent, [{ type: 'result', id: 7, error: '“fs.remove” is not part of the add-on API.' }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

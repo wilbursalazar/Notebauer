@@ -36,7 +36,7 @@ apps/desktop      Electron: main.cjs, preload.cjs, bridge.cjs (vault access, rec
 apps/mobile       Capacitor: ios/ and android/, with Swift and Kotlin plugins.
 ```
 
-`extensions/` (built-in themes and addons) and `packages/addon-api` come with step 4.
+`packages/addon-api` holds the add-on API's types and documentation (step 4). Built-in themes live in `core/themes.ts`.
 
 As in Obsidian, the vault logic runs in the app itself. Electron's preload exposes only file and native-service primitives. Capacitor gets a Swift and Kotlin plugin for real vault folders: security-scoped bookmarks and iCloud file coordination, from `vault_access_ios.m` and Swift's `VaultAccess.swift`. That way the same vault opens on Mac and iPad.
 
@@ -77,7 +77,17 @@ Order proposed once Areas 1–4 are done: 7 (properties, which the rest build on
    - Differences from Swift: installed themes are kept in app storage, not as files in Application Support (the universal app is a separate app, so nothing is shared either way); the 2.0 beta's theme packs still load, under their own heading. Not ported yet: Swift's Card Scanner add-on (scanning printed cards with the iPhone), `notebauer://install` links opened from the website (the parsing is there; the app doesn't register the scheme yet), the Library on mobile.
    - CSS snippets, 6 Dec (Obsidian's model; Swift has none): `.css` files in `<vault>/.notebauer/snippets/` are listed in Settings ▸ Themes with a switch each, Reload and Open Snippets Folder; the switched-on list is saved in `.notebauer/appearance.json` under Obsidian's key `enabledCssSnippets` (other keys kept); snippets over 256 KB are skipped. Switching one on styles the main window at once, and the vault's snippets are applied when it opens. `.notebauer` is the one hidden folder the core will read and write, and it never shows as cards or folders. Tests: `snippets.test.ts`. Smoke `snippets`: a snippet file is listed, switched on, applies to the window, and is recorded in appearance.json.
    - Snippets not covered yet: separate card, board and reader windows (only the main window is styled), and mobile (the Capacitor file layer and the iOS vault plugin still refuse hidden paths). Swift ignores the `.notebauer` folder, so a vault shared with it is unaffected.
-   - Next: the addon API.
+   - Community add-ons, 6 Dec (Obsidian's model; Swift has none). Each add-on lives in `<vault>/.notebauer/addons/<id>/` (`manifest.json` with id, name, version, apiVersion; `main.js`). The ones switched on are listed in `.notebauer/community-addons.json`. Unlike Obsidian, an add-on never runs in the window: `main.js` runs in a Web Worker made from a blob URL. The window's security policy covers that worker, so it has no network, no DOM, no Node and no Electron. It reaches the app only through add-on API 1 (`core/addons.ts` `AddonHost`):
+     - commands (⌘⇧P Add-on Commands, and buttons in Settings ▸ Add-ons);
+     - card templates (in the new-card picker);
+     - vault list, read, create and modify, limited to Markdown cards outside hidden folders;
+     - its own `data.json`, up to 1 MB;
+     - notices in the status line;
+     - the `card-saved` event.
+
+     Any other call is refused. Community add-ons are off until turned on in Settings ▸ Add-ons; that choice is kept on the device, not in the vault, so a vault from elsewhere can't turn code on. Types and docs for authors: `packages/addon-api` (`notebauer.d.ts`, README). Tests: `addons.test.ts` (manifests, listing, run in a `node:vm` worker: commands, templates, vault writes, data, events, unload, sandbox refusals, failed loads). Smoke `addons`: an add-on is locked until add-ons are allowed, is switched on, and its ⌘⇧P command writes a card that records the worker's fetch was blocked and `require` and `document` are undefined. Its template appears and its notice shows.
+   - Add-ons not covered yet: mobile (the same runtime should work in the Capacitor web view, but the hidden-path refusal in the mobile file layer blocks `.notebauer`, as for snippets); add-on settings panes; events beyond `card-saved`; a community catalog (the Library lists only official add-ons). The API's d.ts is written by hand and not checked against the worker prelude by a test.
+   - Next: snippets and add-ons on mobile (let the Capacitor file layer and the iOS vault plugin read `.notebauer`), and snippets in the separate windows.
 5. **Packaging and gates:**
    - Keystroke under 2 ms median and preview under 60 ms, on Mac, iPhone and iPad.
    - Print matches Swift at 144 dpi.

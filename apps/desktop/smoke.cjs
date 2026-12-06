@@ -956,6 +956,55 @@ if (!process.versions.electron) {
       const themes = themeApplied && themeExported && libraryTheme !== null;
       if (!themes || libraryTheme === 'offline') console.log('themes:', { themeApplied, themeExported, libraryTheme });
       await run('document.querySelector("dialog[open]")?.close(); 0');
+      // Community add-ons (Obsidian's model, run in a worker): an add-on in .notebauer/addons is listed;
+      // once add-ons are turned on and it is switched on, its command (from ⌘⇧P) writes a card through
+      // the add-on API, it adds a card template and shows a notice, and its worker has no network,
+      // no Node and no DOM.
+      const addonFolder = path.join(vault, '.notebauer', 'addons', 'smoke-addon');
+      require('node:fs').mkdirSync(addonFolder, { recursive: true });
+      writeFileSync(path.join(addonFolder, 'manifest.json'), JSON.stringify({ id: 'smoke-addon', name: 'Smoke Add-on', version: '1.0.0', author: 'Smoke', description: 'Writes a stamp.' }));
+      writeFileSync(path.join(addonFolder, 'main.js'), `module.exports.onload = async nb => {
+        await nb.commands.add({ id: 'stamp', name: 'Write Stamp', callback: async () => {
+          let net = 'reached';
+          try { await fetch('https://example.com/'); } catch { net = 'blocked'; }
+          const cards = await nb.vault.list();
+          await nb.vault.create('Addon stamp.md', '# Addon stamp\\n\\nnet: ' + net + '\\nrequire: ' + typeof require + '\\ndocument: ' + typeof document + '\\ncards: ' + (cards.length > 0) + '\\n');
+          await nb.ui.notice('stamped');
+        } });
+        await nb.templates.add({ id: 'smoke-template', name: 'Smoke Template', kind: 'quick', markdown: '# Smoke template\\n' });
+      };`);
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
+      await run('document.querySelector("#settings-tab-5").click(); 0');
+      await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke Add-on\']"))', 'the add-on in Settings');
+      const addonLockedFirst = await run('document.querySelector("input[aria-label=\'Use Smoke Add-on\']").disabled');
+      await run('document.querySelector("input[aria-label=\'Turn on community add-ons\']").click(); 0');
+      await waitFor('!document.querySelector("input[aria-label=\'Use Smoke Add-on\']").disabled', 'add-ons to be allowed');
+      await run('document.querySelector("input[aria-label=\'Use Smoke Add-on\']").click(); 0');
+      await waitFor('[...document.querySelectorAll(".chrome-settings-panel button")].some(b => b.textContent === "Write Stamp")', 'the add-on to load', 150);
+      await run('document.querySelector("dialog[open]")?.close(); 0');
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("dialog.addon-commands[open]"))', 'the add-on commands');
+      await run('[...document.querySelectorAll("dialog.addon-commands button")].find(b => b.textContent === "Write Stamp").click(); 0');
+      const stampFile = path.join(vault, 'Addon stamp.md');
+      for (let i = 0; i < 100 && !require('node:fs').existsSync(stampFile); i++) await wait(100);
+      const stamp = require('node:fs').existsSync(stampFile) ? readFileSync(stampFile, 'utf8') : null;
+      await waitFor('document.body.innerText.includes("Smoke Add-on: stamped")', 'the add-on notice', 50).catch(() => {});
+      const addonNotice = await run('document.body.innerText.includes("Smoke Add-on: stamped")');
+      const addonTemplate = await run('[...document.querySelectorAll("option, button, [role=menuitem]")].some(e => e.textContent.trim() === "Smoke Template")');
+      const enabledAddons = JSON.parse(readFileSync(path.join(vault, '.notebauer', 'community-addons.json'), 'utf8'));
+      const addons = addonLockedFirst && stamp === '# Addon stamp\n\nnet: blocked\nrequire: undefined\ndocument: undefined\ncards: true\n'
+        && addonNotice && addonTemplate && enabledAddons.join() === 'smoke-addon';
+      if (!addons) console.log('addons:', { addonLockedFirst, stamp, addonNotice, addonTemplate, enabledAddons });
+      require('node:fs').rmSync(stampFile, { force: true });
+      // Turn add-ons off again so later checks see the app as it ships.
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
+      await run('document.querySelector("#settings-tab-5").click(); 0');
+      await waitFor('document.querySelector("input[aria-label=\'Turn on community add-ons\']")?.checked === true', 'the add-ons switch');
+      await run('document.querySelector("input[aria-label=\'Turn on community add-ons\']").click(); 0');
+      await waitFor('![...document.querySelectorAll(".chrome-settings-panel button")].some(b => b.textContent === "Write Stamp")', 'the add-on to stop');
+      await run('document.querySelector("dialog[open]")?.close(); 0');
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
@@ -1042,8 +1091,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, titleFollows, themes, snippets, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      const ok = savedOK && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
       console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {

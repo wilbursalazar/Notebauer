@@ -4,7 +4,7 @@ import { ChromeIcon } from './app-layout.jsx';
 import { themePositions } from './card-formatting.jsx';
 import { accentColor, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
 import { appearanceOptions, parseThemePack } from './appearance.js';
-import { LibraryAddons, SnippetsSection, ThemesTab } from './theme-library.jsx';
+import { CommunityAddons, LibraryAddons, SnippetsSection, ThemesTab } from './theme-library.jsx';
 import { parseCardAddon, readTemplateEdits, TEMPLATE_EDITS_KEY, templateBody } from './card-addons.js';
 import { zoteroStyles } from './zotero-dialog.jsx';
 import { readSelectionToolbar, SELECTION_TOOLBAR_KEY } from '../shared/selection-toolbar.mjs';
@@ -320,6 +320,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       </>}
       {tab === 5 && <section>
         <LibraryAddons />
+        {vaultPath && <CommunityAddons />}
         <h3>Card template add-ons</h3>
         <ImportList items={addons} add={importAddon} remove={removeAddon} parse={parseCardAddon} label="Import Card Add-on…" />
       </section>}
