@@ -72,3 +72,32 @@ async function snapshotFonts(assets) {
   const manifest = JSON.parse(await readFile(new URL('manifest.json', assets)));
   return Promise.all(manifest.fonts.map(file => readFile(new URL(`fonts/${file}`, assets))));
 }
+
+test('black only: a drawing that names colors is typeset and turned gray (Swift: Gray Tone)', async () => {
+  const { inflateSync } = await import('node:zlib');
+  const { grayscalePdf } = await import('@notebauer/core/gray-pdf.ts');
+  const assets = new URL('../.mobile-assets/typst-mobile/', import.meta.url);
+  const read = file => readFile(new URL(file, assets));
+  const manifest = JSON.parse(await read('manifest.json'));
+  const render = await createPDFCompiler({
+    module: await readFile(new URL(import.meta.resolve('@myriaddreamin/typst-ts-web-compiler/wasm'))),
+    fonts: await Promise.all(manifest.fonts.map(file => read(`fonts/${file}`))),
+    packages: new Map(await Promise.all(manifest.packages.map(async id => [id, await read(`packages/${id}.tar.gz`)]))),
+  });
+  const layout = await readFile(new URL('../../core/src/typst-layout.typ', import.meta.url), 'utf8');
+  const darkPlot = await readFile(new URL('../../core/src/dark-plot.typ', import.meta.url), 'utf8');
+  const card = { id: 'Zettel/21 Drawing.md', text: '# Drawing\n\n```typst\n#rect(width: 2cm, height: 1cm, fill: red, stroke: blue)\n#text(fill: rgb("#00aa00"))[Green words]\n```\n\n[a link](https://example.com)\n' };
+  const job = buildJob([card], { kind: 'card', portrait: false, fontSize: 11 }, false, DEFAULT_LAYOUT, layout, darkPlot);
+  assert.equal(job.gray, true);
+  const { ['main.typ']: main, ...sources } = job.files;
+  const pdf = await render(main, sources, job.binary);
+  const gray = Buffer.from(await grayscalePdf(pdf));
+  assert.ok(gray.length > pdf.length && gray.subarray(0, pdf.length).equals(Buffer.from(pdf)));
+  const streams = [...gray.toString('latin1').matchAll(/<<\/Length (\d+)\/Filter\/FlateDecode>>\nstream\n/g)]
+    .filter(match => match.index >= pdf.length)
+    .map(match => inflateSync(gray.subarray(match.index + match[0].length, match.index + match[0].length + Number(match[1]))).toString('latin1'));
+  assert.equal(streams.length, 1);
+  assert.doesNotMatch(streams[0], /scn|SCN|\brg\b|\bRG\b/);
+  assert.match(streams[0], /\d g\b/);
+  assert.match(gray.toString('latin1'), /\/URI\(https:\/\/example\.com\)/);
+});

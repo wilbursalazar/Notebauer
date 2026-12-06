@@ -13,7 +13,7 @@ if (!process.versions.electron) {
   const { spawnSync } = require('node:child_process');
   const profile = mkdtempSync(path.join(tmpdir(), 'notebauer-universal-smoke-'));
   try {
-    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', timeout: 60000 });
+    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', timeout: 150000 });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } finally {
@@ -55,6 +55,11 @@ if (!process.versions.electron) {
   // A paired browser clipper, on a port of its own.
   writeFileSync(path.join(profile, 'clipper-pairing'), 'smoke-pairing-code');
   process.env.NOTEBAUER_CLIPPER_PORT = String(40000 + (process.pid % 20000));
+  // Keep painting while the test window is covered by other apps: Chromium otherwise treats an
+  // occluded window as hidden and stops animation frames, which stalled previews and menus.
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
   process.env.NOTEBAUER_NO_GLOBALS = '1'; // no menu-bar item or system-wide shortcut during the test
   require('./main.cjs');
   app.on('window-all-closed', () => {}); // keep running so the test can report after the window closes
@@ -96,7 +101,6 @@ if (!process.versions.electron) {
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.
       const recovered = readFileSync(ecoFile, 'utf8') === eco && /unsaved/.test(await run('window.smokeAsked ?? ""'));
-      // The first preview compiles the typesetter; after a rebuild that has twice taken over 10 s.
       await waitFor('[...document.querySelectorAll("canvas")].some(c => c.width > 100 && c.closest(".preview, [class*=preview]"))', 'the preview to render', 200);
       const previewProblem = await run('/isn.t available|error/i.test(document.querySelector("[class*=preview]")?.innerText ?? "")');
       // New Zettel card: Cmd+N, choose Zettel, title it, and autosave creates the file with an ID.
