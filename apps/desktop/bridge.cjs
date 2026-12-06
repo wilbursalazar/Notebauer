@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat } = require('node:fs/promises');
 const path = require('node:path');
-const { nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH } = require('./.build/node-fs.cjs');
+const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
@@ -135,6 +135,30 @@ async function placeFile(sender, fs, chosen) {
   const relative = path.relative(fs.location, parent);
   if (relative.startsWith('..') || path.isAbsolute(relative)) return { outside: await openExternal(sender, path.join(parent, path.basename(chosen))) };
   return { path: [...relative.split(path.sep).filter(Boolean), path.basename(chosen)].join('/') };
+}
+
+// The snapshots of the last vault opened, or null when none is set.
+async function currentSnapshots() {
+  let saved;
+  try { saved = JSON.parse(await readFile(lastVaultFile(), 'utf8')); } catch { return null; }
+  if (typeof saved?.path !== 'string') return null;
+  const root = await realpath(saved.path).catch(() => saved.path);
+  return new VaultSnapshots(root, path.join(app.getPath('userData'), 'Snapshots'));
+}
+let snapshotting = false;
+/** Today's snapshot, if it hasn't been taken (Swift: 20 s after launch, then checked hourly). */
+async function takeSnapshotIfDue() {
+  if (snapshotting) return;
+  snapshotting = true;
+  try {
+    const snapshots = await currentSnapshots();
+    const outcome = snapshots && await snapshots.takeIfDue();
+    if (outcome && 'failed' in outcome) console.warn(`Notebauer snapshot failed: ${outcome.failed}`);
+  } finally { snapshotting = false; }
+}
+function scheduleSnapshots() {
+  setTimeout(() => void takeSnapshotIfDue(), 20_000).unref?.();
+  setInterval(() => void takeSnapshotIfDue(), 3_600_000).unref?.();
 }
 
 let watching = null; // { token, watcher, timer }
@@ -322,6 +346,28 @@ function register(isTrusted) {
     }
   });
   handle('universal:default-paper', async () => defaultPaper());
+  // Daily snapshots of the vault (Swift's VaultSnapshots), kept in the app's data folder.
+  handle('universal:snapshots', async (event, op, name) => {
+    const snapshots = await currentSnapshots();
+    if (!snapshots) throw new Error('Choose a vault in Notebauer first.');
+    if (op === 'list') return (await snapshots.list()).map(({ name: file, date, bytes }) => ({ name: file, date, bytes }));
+    if (op === 'take') {
+      // Take Snapshot Now replaces today's.
+      await rm(path.join(snapshots.folder, snapshotName(new Date())), { force: true });
+      const outcome = await snapshots.takeIfDue();
+      if ('failed' in outcome) throw new Error(outcome.failed);
+      return true;
+    }
+    const chosen = (await snapshots.list()).find(snapshot => snapshot.name === name);
+    if (!chosen) throw new Error('That snapshot is gone.');
+    if (op === 'reveal') { shell.showItemInFolder(chosen.file); return true; }
+    if (op === 'restore') {
+      // The page has saved its writing; stop watching while the folders change places.
+      stopWatching();
+      return snapshots.restore(chosen.file);
+    }
+    throw new Error('Unknown snapshot request.');
+  });
   // Export PDF: the typeset card saved wherever the person chooses (Tauri's export_pdf).
   handle('universal:export-pdf', async (event, pdf, name) => {
     if (!(pdf instanceof Uint8Array) || Buffer.from(pdf.subarray(0, 5)).toString('latin1') !== '%PDF-') throw new Error('There is nothing to export.');
@@ -398,4 +444,4 @@ function register(isTrusted) {
   });
 }
 
-module.exports = { register, attach };
+module.exports = { register, attach, scheduleSnapshots };

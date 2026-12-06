@@ -36,6 +36,7 @@ app.whenReady().then(() => {
   });
   createWindow();
   void require('./quick-capture.cjs').start({ globals: !process.env.NOTEBAUER_NO_GLOBALS });
+  if (!process.env.NOTEBAUER_NO_GLOBALS) bridge.scheduleSnapshots();
 });
 app.on('activate', () => { if (!windows.main()) createWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

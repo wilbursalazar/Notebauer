@@ -3337,7 +3337,8 @@ function Notebauer() {
       change={changeSetting} vaultPath={vault?.path}
       vaultName={vault?.name ?? ''} onChooseFolder={() => { setSettingsOpen(false); chooseVault(); }}
       clipperCode={clipperCode} changeClipper={changeClipper}
-      revealLabel={REVEAL_LABEL} onShowFolder={vault ? () => libraryActions.reveal('') : null} />
+      revealLabel={REVEAL_LABEL} onShowFolder={vault ? () => libraryActions.reveal('') : null}
+      onBeforeRestore={() => actions.current.prepareClose()} onRestored={() => actions.current.reopenVault()} />
     {capture && !settingsOpen && !citationRequest && <CaptureDialog request={capture} vault={vault} save={saveCapture}
       chooseVault={chooseVault} close={() => setCapture(null)} />}
     {citationRequest && (citationRequest.sources

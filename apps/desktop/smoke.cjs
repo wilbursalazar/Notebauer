@@ -504,6 +504,32 @@ if (!process.versions.electron) {
         && /^---\nuid: [a-z2-9]{8}\n---\n# Captured from anywhere\n\nA passing thought\.\n$/.test(readFileSync(capturedFile, 'utf8'))
         && captureClosed && captureListed;
       if (!quickCapture) console.log('quick capture:', { exists: require('node:fs').existsSync(capturedFile), text: require('node:fs').existsSync(capturedFile) && readFileSync(capturedFile, 'utf8'), captureClosed, captureListed });
+      // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
+      // Restore brings it back after setting the current vault aside, and the library reopens.
+      const fsm = require('node:fs');
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("#settings-tab-3"))', 'Settings');
+      await run('document.querySelector("#settings-tab-3").click(); 0');
+      await waitFor('[...document.querySelectorAll("button")].some(b => b.textContent === "Take Snapshot Now")', 'the Snapshots section');
+      await run('[...document.querySelectorAll("button")].find(b => b.textContent === "Take Snapshot Now").click(); 0');
+      await waitFor('document.querySelector(".chrome-snapshot-message")?.textContent === "Snapshot saved." && Boolean(document.querySelector(".chrome-snapshot"))', 'the snapshot');
+      const snapshotRoot = path.join(profile, 'Snapshots');
+      const snapshotFolders = fsm.existsSync(snapshotRoot) ? fsm.readdirSync(snapshotRoot) : [];
+      const snapshotFiles = snapshotFolders.flatMap(folder => fsm.readdirSync(path.join(snapshotRoot, folder)));
+      const vaultParent = path.dirname(vault);
+      writeFileSync(path.join(vault, 'Quick', 'After snapshot.md'), '# After snapshot\n');
+      await run('window.confirm = message => { window.smokeAsked = message; return true; }; [...document.querySelectorAll(".chrome-snapshot button")].find(b => b.textContent === "Restore…").click(); 0');
+      await waitFor('/^Restored\\./.test(document.querySelector(".chrome-snapshot-message")?.textContent ?? "") || /fail|error/i.test(document.querySelector(".chrome-snapshot-message")?.textContent ?? "")', 'the restore');
+      const asides = fsm.readdirSync(vaultParent).filter(name => name.startsWith(`${path.basename(vault)} (before restore `));
+      const restoredClean = !fsm.existsSync(path.join(vault, 'Quick', 'After snapshot.md')) && fsm.existsSync(capturedFile)
+        && asides.length === 1 && fsm.existsSync(path.join(vaultParent, asides[0], 'Quick', 'After snapshot.md'));
+      const restoreAsked = await run('window.smokeAsked');
+      await run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); document.querySelector("dialog[open]")?.close(); 0');
+      let restoredListed = false;
+      for (let i = 0; i < 60 && !restoredListed; i++) { restoredListed = await run('document.body.innerText.includes("Captured from anywhere") && !document.body.innerText.includes("After snapshot")'); if (!restoredListed) await wait(100); }
+      const vaultSnapshots = snapshotFolders.length === 1 && snapshotFiles.length === 1 && /^Vault \d{4}-\d{2}-\d{2}\.zip$/.test(snapshotFiles[0])
+        && /^Restore the vault as it was on /.test(restoreAsked) && restoredClean && restoredListed;
+      if (!vaultSnapshots) console.log('snapshots:', { snapshotFolders, snapshotFiles, asides, restoredClean, restoredListed, restoreAsked, message: await run('document.querySelector(".chrome-snapshot-message")?.textContent ?? null') });
       // A card written by another app appears in the library without a refresh.
       writeFileSync(path.join(vault, 'Quick', 'Outside.md'), '# Written outside\n\nFrom another app.\n');
       await waitFor('document.body.innerText.includes("Written outside")', 'the outside card to appear');
@@ -558,8 +584,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && quickCapture && closePrompt && closedOK && externalRecovered;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, quickCapture, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && quickCapture && vaultSnapshots && closePrompt && closedOK && externalRecovered;
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, quickCapture, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

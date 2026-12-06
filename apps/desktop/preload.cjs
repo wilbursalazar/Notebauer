@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     exportPdf: (pdf, name) => request('universal:export-pdf', pdf, name),
     quickCapture: (title, thought) => request('universal:quick-capture', title, thought),
     captureShortcut: choice => request('universal:capture-shortcut', choice),
+    snapshots: (op, name) => request('universal:snapshots', op, name),
     openExternal: url => request('universal:open-external', url),
     saveAs: (token, folder, suggestion, from) => request('universal:save-as', token, folder, suggestion, from),
     openMarkdown: token => request('universal:open-markdown', token),

@@ -5,3 +5,4 @@ export { ZOTERO_PATH } from '../zotero.ts';
 export { validateClip, MAX_CLIP } from '../capture.ts';
 export { Vault } from '../vault.ts';
 export { saveCapture } from '../quick-capture.ts';
+export { VaultSnapshots, snapshotName } from './snapshots.ts';

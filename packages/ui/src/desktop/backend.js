@@ -335,6 +335,11 @@ const commands = {
   ...readerCommands(),
   ...zoteroCommands(),
   // Web capture (capture.rs): the snapshot is typeset here; the platform runs the clipper endpoint.
+  // Vault snapshots live with the main process; Restore is followed by reopening the vault.
+  snapshots_list: () => (bridge().snapshots ? bridge().snapshots('list') : null),
+  snapshot_take: () => bridge().snapshots('take'),
+  snapshot_reveal: ({ name }) => bridge().snapshots('reveal', name),
+  snapshot_restore: ({ name }) => bridge().snapshots('restore', name),
   // Quick capture: the shortcut choice lives with the main process, which registers it.
   capture_shortcut: ({ choice } = {}) => (bridge().captureShortcut ? bridge().captureShortcut(choice) : null),
   quick_capture: ({ title, thought }) => bridge().quickCapture(String(title ?? ''), String(thought ?? '')),

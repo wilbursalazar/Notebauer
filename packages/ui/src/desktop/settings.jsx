@@ -37,6 +37,58 @@ function CaptureShortcutSetting() {
   </section>;
 }
 
+// Swift's Settings ▸ Folders ▸ Snapshots: a compressed copy of the vault each day, the last 30 kept.
+const snapshotDate = (date, style) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined,
+  style === 'complete' ? { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' } : { year: 'numeric', month: 'long', day: 'numeric' });
+export function fileSize(bytes) {
+  if (bytes < 1000) return `${bytes} bytes`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let value = bytes / 1000, unit = 0;
+  while (value >= 1000 && unit < units.length - 1) { value /= 1000; unit++; }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+function SnapshotsSetting({ vaultName, onBeforeRestore, onRestored }) {
+  const [snapshots, setSnapshots] = useState(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const reload = () => invoke('snapshots_list').then(setSnapshots, error => { setSnapshots([]); setMessage(String(error)); });
+  useEffect(() => { void reload(); }, []);
+  async function take() {
+    setBusy(true);
+    setMessage('Saving a snapshot…');
+    try { await invoke('snapshot_take'); setMessage('Snapshot saved.'); } catch (error) { setMessage(String(error)); }
+    setBusy(false);
+    void reload();
+  }
+  async function restore(snapshot) {
+    if (!window.confirm(`Restore the vault as it was on ${snapshotDate(snapshot.date, 'long')}?\n\nYour current vault is moved aside first, to “${vaultName} (before restore …)” in the same folder, so nothing is lost.`)) return;
+    if (!(await onBeforeRestore())) return;
+    setBusy(true);
+    try {
+      const aside = await invoke('snapshot_restore', { name: snapshot.name });
+      setMessage(`Restored. Your previous vault is at ${aside}.`);
+    } catch (error) { setMessage(String(error)); }
+    await onRestored();
+    setBusy(false);
+    void reload();
+  }
+  if (snapshots === null) return null;
+  return <section className="chrome-snapshots"><h3>Snapshots</h3>
+    {!snapshots.length && <p>No snapshots yet. The first is taken a few seconds after Notebauer opens, then once a day.</p>}
+    {snapshots.map(snapshot => <div key={snapshot.name} className="chrome-setting chrome-snapshot">
+      <span><ChromeIcon name="clock" size={14} /> {snapshotDate(snapshot.date, 'complete')}</span>
+      <small>{fileSize(snapshot.bytes)}</small>
+      <button type="button" disabled={busy} onClick={() => void restore(snapshot)}>Restore…</button>
+      <button type="button" title="Show in Finder" aria-label={`Show the snapshot of ${snapshotDate(snapshot.date, 'long')}`} onClick={() => void invoke('snapshot_reveal', { name: snapshot.name })}>Show</button>
+    </div>)}
+    <div className="chrome-setting-actions">
+      <button type="button" disabled={busy} onClick={() => void take()}>Take Snapshot Now</button>
+      <span role="status" className="chrome-snapshot-message">{message}</span>
+    </div>
+    <p>Once a day Notebauer saves a compressed copy of the whole vault and keeps the last 30 days. Restore sets your current vault aside next to it first, so nothing is overwritten.</p>
+  </section>;
+}
+
 function TemplateEditor({ templates }) {
   const [defaults, setDefaults] = useState(null);
   const [overrides, setOverrides] = useState(() => readTemplateEdits(localStorage));
@@ -165,7 +217,7 @@ function ImportList({ items, add, remove, parse, label }) {
   </>;
 }
 
-export default function SettingsDialog({ open, close, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel,
+export default function SettingsDialog({ open, close, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel, onBeforeRestore, onRestored,
   themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper }) {
   const dialog = useRef(null);
   const [tab, setTab] = useState(0);
@@ -257,6 +309,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
           <button type="button" onClick={onChooseFolder}>Choose…</button>
         </div>
       </section>}
+      {tab === 3 && vaultPath && onRestored && <SnapshotsSetting vaultName={vaultName} onBeforeRestore={onBeforeRestore} onRestored={onRestored} />}
       {tab === 4 && <section><h3>Appearance</h3>
         {select('appearance', 'Theme', appearanceOptions(themePacks))}
         <ImportList items={themePacks} add={importPack} remove={removePack} parse={parseThemePack} label="Import Theme Pack…" />

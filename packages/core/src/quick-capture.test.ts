@@ -1,5 +1,4 @@
-// Swift's QuickCapture behavior (Tests/QuickCapture is not in the Swift repo; these follow
-// QuickCapture.swift line by line).
+// Ported from Swift's Tests/QuickCapture (capture panel saving), plus QuickCapture.swift's title rules.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -32,6 +31,11 @@ test('saves Quick/<Title>.md, never over an existing card', async () => {
     const second = await saveCapture(vault, 'Shopping: eggs?', '');
     assert.equal(second.id, 'Quick/Shopping eggs 2.md');
     await assert.rejects(saveCapture(vault, ' ', '\n'), /Type a title or a thought first/);
+    // No title: the thought's first line becomes the title; slashes and colons never reach the name.
+    assert.equal((await saveCapture(vault, '', 'Ask why the index decays\nmore detail')).id, 'Quick/Ask why the index decays.md');
+    assert.equal(captureTitle('A/B: test', ''), 'A/B: test');
+    const slashed = await saveCapture(vault, 'A/B: test', '');
+    assert.ok(!slashed.id.slice('Quick/'.length).includes('/') && !slashed.id.includes(':'));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
