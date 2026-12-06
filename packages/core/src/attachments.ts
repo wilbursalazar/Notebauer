@@ -3,6 +3,8 @@
 // Reader's record of its citation and highlights. A failure undoes every step. Port of attachment_rename.rs.
 import type { Vault } from './vault.ts';
 import { swiftJSON } from './swift-json.ts';
+import { ExistsError, type FileSystem } from './fs.ts';
+import { IMAGE_FORMATS } from './assets.ts';
 
 const MARKDOWN = /\]\((<[^>\n]+>|[^)\s]+)((?:\s+"[^"\n]*")?)\)/g;
 const WIKI = /\[\[([^\]|#\n]+)((?:[#|][^\]\n]*)?)\]\]/g;
@@ -140,4 +142,37 @@ export async function renameAttachment(vault: Vault, id: string, name: string): 
     throw error;
   }
   return { id: next, cards: writes.map(([card, , updated]) => ({ id: card, text: updated })) };
+}
+
+// MARK: Images added from the editor's "/" menu
+
+/**
+ * Copies a picked image into Attachments as "<name>.<ext>" (or "<name> 2.<ext>"…, never replacing a
+ * file) and returns its vault path. Names keep the file's own words; path characters are dropped.
+ */
+export async function saveImage(fs: FileSystem, picked: string, bytes: Uint8Array): Promise<string> {
+  const fileName = picked.split(/[\\/]/).pop() ?? '';
+  const dot = fileName.lastIndexOf('.');
+  const ext = dot > 0 ? fileName.slice(dot + 1).toLowerCase() : '';
+  if (!IMAGE_FORMATS.has(ext)) throw new Error(`${fileName} is not an image Notebauer can show (PNG, JPEG, GIF, WebP or SVG).`);
+  const stem = fileName.slice(0, dot).replace(/[\\/:\u0000-\u001f]/g, ' ').replace(/^\.+/, '').trim() || 'Image';
+  const info = await fs.stat('Attachments');
+  if (!info) await fs.mkdir('Attachments');
+  else if (info.kind !== 'directory') throw new Error('Attachments must be a folder inside the vault.');
+  for (let number = 1; ; number++) {
+    const path = `Attachments/${number === 1 ? stem : `${stem} ${number}`}.${ext}`;
+    try {
+      await fs.writeBytes(path, bytes, { createOnly: true });
+      return path;
+    } catch (error) {
+      if (!(error instanceof ExistsError)) throw error;
+    }
+  }
+}
+
+/** The Markdown that shows an image in a card: "![name](relative/path)", each segment percent-encoded. */
+export function imageMarkdown(image: string, card: string): string {
+  const label = fileName(image).replace(/\.[^.]+$/, '').replace(/[[\]]/g, '\\$&');
+  const target = relative(folderOf(card), image).split('/').map(part => (part === '..' ? part : encodeURIComponent(part))).join('/');
+  return `![${label}](${target})`;
 }

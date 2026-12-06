@@ -14,7 +14,9 @@ function viewOf(doc, anchor = doc.length) {
 
 test('"/" at the start of a line offers every block, filtered by what follows', () => {
   const at = text => slashCompletion(new CompletionContext(EditorState.create({ doc: text }), text.length, false));
-  assert.deepEqual(at('Intro\n\n/').options.map(option => option.label), BLOCK_CHOICES.map(choice => choice.label));
+  // Without an image picker (blocks({ pickImage })) there is no Image choice.
+  assert.deepEqual(at('Intro\n\n/').options.map(option => option.label), BLOCK_CHOICES.filter(choice => choice.kind !== 'image').map(choice => choice.label));
+  assert.deepEqual(at('/ima').options, []);
   assert.deepEqual(at('Intro\n\n/hab').options.map(option => option.label), ['Habit tracker']);
   assert.deepEqual(at('  /to').options.map(option => option.label), ['To-do']);
   assert.equal(at('Some text /'), null, 'not in the middle of a line');

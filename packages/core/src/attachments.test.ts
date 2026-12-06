@@ -41,3 +41,21 @@ test('renaming moves the file, links and Reader record', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('an image picked from the "/" menu is copied into Attachments and linked from the card', async () => {
+  const { saveImage, imageMarkdown } = await import('./attachments.ts');
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-image-'));
+  try {
+    const fs = await nodeFileSystem(root);
+    const bytes = new Uint8Array([1, 2, 3]);
+    assert.equal(await saveImage(fs, 'My photo.PNG', bytes), 'Attachments/My photo.png');
+    assert.equal(await saveImage(fs, 'My photo.png', bytes), 'Attachments/My photo 2.png', 'never replaces a file');
+    assert.deepEqual([...await readFile(path.join(root, 'Attachments/My photo.png'))], [1, 2, 3]);
+    assert.equal(await saveImage(fs, '../x/.hidden.jpg', bytes), 'Attachments/hidden.jpg');
+    await assert.rejects(saveImage(fs, 'notes.txt', bytes), /not an image/);
+    assert.equal(imageMarkdown('Attachments/My photo 2.png', 'Research/Card.md'), '![My photo 2](../Attachments/My%20photo%202.png)');
+    assert.equal(imageMarkdown('Attachments/a[1].png', 'Card.md'), '![a\\[1\\]](Attachments/a%5B1%5D.png)');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

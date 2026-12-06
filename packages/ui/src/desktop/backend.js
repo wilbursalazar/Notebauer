@@ -18,7 +18,7 @@ import { IMAGE_FORMATS, locateAsset, stageImages } from '@notebauer/core/assets.
 import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
-import { renameAttachment } from '@notebauer/core/attachments.ts';
+import { imageMarkdown, renameAttachment, saveImage } from '@notebauer/core/attachments.ts';
 import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource } from '@notebauer/core/zotero.ts';
 import { createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
 import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
@@ -194,6 +194,13 @@ const commands = {
     current.remember(id, written);
     addons.emit('card-saved', { path: id });
     return { card: await current.vault.describeFile(id, written), text: written };
+  },
+  /** An image picked from the editor's "/" menu: copied into Attachments; returns the card's Markdown for it. */
+  async add_image({ id, name, bytes }) {
+    const current = active();
+    const image = await saveImage(current.vault.fs, String(name ?? ''), bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+    await report(current, [image], false);
+    return imageMarkdown(image, id || 'Draft.md');
   },
   /** An image a card links to (relative to the card, inside the vault), for the editor's image blocks. */
   async image_data({ id, location }) {

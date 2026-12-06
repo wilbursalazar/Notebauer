@@ -31,6 +31,7 @@ export const BLOCK_CHOICES = [
   { kind: 'divider', label: 'Divider', keywords: 'divider rule line separator', icon: '—' },
   { kind: 'table', label: 'Table', keywords: 'table grid', icon: '▦' },
   { kind: 'habits', label: 'Habit tracker', keywords: 'habit tracker weekly week', icon: '✓' },
+  { kind: 'image', label: 'Image', keywords: 'image picture photo figure', icon: '▣' },
 ];
 const LABELS = Object.fromEntries(BLOCK_CHOICES.map(choice => [choice.kind, choice.label]));
 
@@ -69,6 +70,7 @@ export function slashCompletion(context) {
   return {
     from, to: line.to, filter: false,
     options: BLOCK_CHOICES
+      .filter(choice => choice.kind !== 'image' || imagePickers.has(context.view))
       .filter(choice => !match[2] || `${choice.label} ${choice.keywords}`.toLowerCase().split(/[\s-]+/).some(word => word.startsWith(match[2].toLowerCase())))
       .map((choice, index) => ({
         label: choice.label, type: 'notebauer-block', boost: -index, detail: choice.icon,
@@ -86,6 +88,22 @@ export function slashCompletion(context) {
           const before = apart(near(line.number - 1)) ? '\n' : '';
           const after = apart(near(line.number + 1)) ? '\n' : '';
           if (choice.kind === 'table') pendingCell = { row: -1, col: 0 }; // straight into the first cell
+          if (choice.kind === 'image') {
+            // The "/image" goes; the picked file is copied into Attachments and its Markdown put here.
+            view.dispatch({ changes: { from: start, to: applyTo, insert: '' }, selection: { anchor: start },
+              annotations: pickedCompletion.of(completion), userEvent: 'input.complete' });
+            void imagePickers.get(view)?.().then(markdown => {
+              if (!markdown) return;
+              const { doc } = view.state;
+              const at = start <= doc.length && !doc.lineAt(start).text.trim() ? doc.lineAt(start).from : view.state.selection.main.head;
+              const line = doc.lineAt(at);
+              const pad = number => (number >= 1 && number <= doc.lines && doc.line(number).text.trim() ? '\n' : '');
+              const insert = pad(line.number - 1) + markdown + pad(line.number + 1);
+              view.dispatch({ changes: { from: line.from, to: line.to, insert }, selection: { anchor: line.from + insert.length }, userEvent: 'input.block' });
+              view.focus();
+            }, () => {});
+            return;
+          }
           view.dispatch({
             changes: { from: start, to: applyTo, insert: before + template.markdown + after },
             selection: { anchor: start + before.length + template.caret },
@@ -482,6 +500,8 @@ class HabitWidget extends WidgetType {
 
 /** Where focus goes when a table is drawn again after a change of shape (a row or column added). */
 let pendingCell = null;
+/** Each editor's way to pick an image (set by blocks({ pickImage })); without one "/" offers no Image. */
+const imagePickers = new WeakMap();
 
 /** A cell's text box grows with its text. */
 const sizesItself = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
@@ -814,7 +834,8 @@ export function leaveEmptyItem(view) {
 }
 
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
-export function blocks({ blockMenu, renderMath, loadImage } = {}) {
-  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu),
+export function blocks({ blockMenu, renderMath, loadImage, pickImage } = {}) {
+  const picker = pickImage ? [ViewPlugin.define(view => { imagePickers.set(view, pickImage); return { destroy: () => imagePickers.delete(view) }; })] : [];
+  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu), ...picker,
     ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];
 }

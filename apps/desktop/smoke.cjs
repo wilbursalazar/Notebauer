@@ -149,7 +149,26 @@ if (!process.versions.electron) {
       await waitFor('document.querySelector(".nb-image-block img")?.naturalWidth > 0 || Boolean(document.querySelector(".nb-image-missing"))', 'the image drawn', 100);
       const inlineImageOK = Boolean(await run('document.querySelector(".nb-image-block img")?.naturalWidth > 0'));
       if (!inlineImageOK) console.log('inline image:', await run('document.querySelector(".nb-image-block")?.outerHTML ?? "no image block"'));
-      const blocksOK = listBlocksOK && tableOK && mathOK && inlineImageOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
+      // "/" then Image: the chosen file (handed to the page's file box, as a choice in the dialog
+      // would be) is copied into Attachments and its Markdown written into the card.
+      await run(`HTMLInputElement.prototype.click = function () { if (!this.classList.contains('nb-image-picker')) HTMLElement.prototype.click.call(this); }; 0`);
+      await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; view.focus(); view.dispatch({ selection: { anchor: view.state.doc.length } }); })()`);
+      await press('Enter'); await press('Enter');
+      await page.insertText('/image');
+      await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].some(e => e.textContent.startsWith("Image"))', 'Image in the block menu');
+      await press('Enter');
+      await waitFor('Boolean(document.querySelector("input.nb-image-picker"))', 'the image picker');
+      await run(`(() => { const input = document.querySelector('input.nb-image-picker'); const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGNgYGD4z8DAwMDAwAAADgIBAKOUjKkAAAAASUVORK5CYII='), c => c.charCodeAt(0)); const data = new DataTransfer(); data.items.add(new File([bytes], 'Smoke pick.png', { type: 'image/png' })); input.files = data.files; input.dispatchEvent(new Event('change')); })()`);
+      const pickedWanted = /\n!\[Smoke pick\]\((?:\.\.\/)?Attachments\/Smoke%20pick\.png\)\n?$/;
+      for (let i = 0; i < 60 && !pickedWanted.test(readFileSync(file, 'utf8')); i++) await wait(100);
+      let pickedImageOK = pickedWanted.test(readFileSync(file, 'utf8')) && readFileSync(path.join(vault, 'Attachments', 'Smoke pick.png')).length > 0;
+      if (pickedImageOK) {
+        await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; const end = view.state.doc.length; view.dispatch({ changes: { from: end, insert: '\\n\\nAfter pick' }, selection: { anchor: end + 12 } }); })()`);
+        await waitFor('[...document.querySelectorAll(".nb-image-block img")].some(img => img.alt === "Smoke pick" && img.naturalWidth > 0)', 'the picked image drawn', 100);
+        pickedImageOK = Boolean(await run('[...document.querySelectorAll(".nb-image-block img")].some(img => img.alt === "Smoke pick" && img.naturalWidth > 0)'));
+      }
+      if (!pickedImageOK) console.log('picked image:', JSON.stringify(readFileSync(file, 'utf8').slice(-120)));
+      const blocksOK = listBlocksOK && tableOK && mathOK && inlineImageOK && pickedImageOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
       if (!mathOK) console.log('math:', await run('document.querySelector(".nb-math-error")?.title'));
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.
