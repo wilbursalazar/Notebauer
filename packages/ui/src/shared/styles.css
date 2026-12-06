@@ -29,11 +29,15 @@
 :root[data-appearance="inkwell"] { --paper: #22212b; --gradient: #22212b; --sidebar: #2f2c3b; --ink: #e5e0ed; --accent: #b5adf2; --on-accent: #22212b; --selection: #48415f; --heading: #d3cae8; --symbols: #9690a8; }
 :root[data-appearance="harbor"] { --paper: #182026; --gradient: #1c252c; --sidebar: #212b33; --ink: #d6dee6; --accent: #6cb8be; --on-accent: #182026; --selection: #2c4650; --heading: #c8dce4; --symbols: #6f7f8c; }
 :root[data-pack-tone] { --selection: color-mix(in srgb, var(--accent) 26%, var(--paper)); }
+/* Swift's System appearance: the Mac's window colours with the Notebauer purple (AppearancePreference.notebauerPurple,
+   lighter in dark mode) and its lavender selection (notebauerSelection). */
+:root[data-appearance="system"] { --paper: #ececec; --gradient: #ececec; --sidebar: #e3e3e3; --ink: #1d1d1f;
+  --accent: #6b40c2; --on-accent: #ffffff; --selection: #e8def9; }
 @media (prefers-color-scheme: dark) {
   :root[data-appearance="system"] {
     color-scheme: dark;
     --paper: #222126; --gradient: #25242b; --sidebar: #2b2930; --ink: #f0edf5;
-    --accent: #b8b1ed; --on-accent: #222126; --selection: #413b56;
+    --accent: #b58ff0; --on-accent: #ffffff; --selection: rgb(107 77 158 / 45%);
     --surface: color-mix(in srgb, var(--paper) 93%, white); --danger: #ffb1a9;
   }
 }
