@@ -1,0 +1,530 @@
+// Notebauer on iPhone and iPad (Swift's iPad app: PadRootView, CardDetailView), on the shared core
+// through the same commands as the desktop (desktop/backend.js). iPad and wide windows get Swift's
+// three columns, Library │ Cards │ Card; iPhone gets the same pieces as a navigation stack with an
+// edge swipe back. Long-press a card for its menu; swipe a row left to move it to the Trash.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { invoke, listen } from '../desktop/backend.js';
+import { create as createEditor } from '../shared/live-editor.mjs';
+import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
+import { savedCardLayout } from '../desktop/card-formatting.jsx';
+import { interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
+import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
+import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
+import { applyAppearance, readThemePacks } from '../desktop/appearance.js';
+import '../shared/styles.css';
+import '../desktop/shell.css';
+import '../desktop/polish.css';
+import './mobile-app.css';
+
+const KINDS = [['zettel', 'New Zettel Card', '#'], ['research', 'New Research Card', '❝'], ['quick', 'New Quick Card', 'ϟ']];
+const SAVE_DELAY = 900; // Swift's CardDetailView saves 0.9 s after the last change.
+
+function useWidth() {
+  const [width, setWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const resized = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', resized);
+    return () => window.removeEventListener('resize', resized);
+  }, []);
+  return width;
+}
+
+/** A long press (or a right click / two-finger click) opens a menu at the finger. */
+function useLongPress(open) {
+  const timer = useRef(null);
+  const start = useRef(null);
+  const cancel = () => { clearTimeout(timer.current); timer.current = null; };
+  return {
+    onPointerDown: event => {
+      if (event.pointerType === 'mouse') return;
+      start.current = { x: event.clientX, y: event.clientY };
+      cancel();
+      timer.current = setTimeout(() => { timer.current = null; open({ x: start.current.x, y: start.current.y }); }, 480);
+    },
+    onPointerMove: event => {
+      if (start.current && Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y) > 10) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onContextMenu: event => { event.preventDefault(); cancel(); open({ x: event.clientX, y: event.clientY }); },
+  };
+}
+
+export default function MobileApp() {
+  const width = useWidth();
+  const layout = layoutFor(width);
+  const [library, setLibrary] = useState(undefined); // undefined: opening; null: no vault yet
+  const [problem, setProblem] = useState('');
+  const [selection, setSelection] = useState({ kind: 'all' });
+  const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState(null);
+  const [open, setOpen] = useState(null); // { id } or { draft: { kind, text, parent, continuation, folder } }
+  const [beside, setBesideCard] = useState(null);
+  // iPad: all three columns, or the card alone (Swift's NavigationSplitView column visibility).
+  const [cardOnly, setCardOnly] = useState(false);
+  const setBeside = id => { setBesideCard(id); if (id) setCardOnly(true); };
+  const [screen, setScreen] = useState('cards'); // iPhone's stack
+  const [sheet, setSheet] = useState(null); // 'quick' | 'new' | 'settings'
+  const [menu, setMenu] = useState(null); // { card, at }
+  const [status, setStatus] = useState('');
+  const openSerial = useRef(0);
+
+  const loadVault = useCallback(result => {
+    setLibrary(result ? { session: result.session, key: result.recovery_key, name: result.name, cards: result.cards, folders: result.folders } : null);
+    if (result) setProblem('');
+  }, []);
+
+  useEffect(() => {
+    invoke('reopen_vault').then(loadVault, error => { setLibrary(null); setProblem(String(error.message ?? error)); });
+    let stop;
+    listen('vault-changed', ({ payload }) => setLibrary(state => applyChanges(state, payload))).then(handle => { stop = handle; });
+    return () => stop?.();
+  }, [loadVault]);
+
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(''), 5000); // Swift clears the status after 5 s
+    return () => clearTimeout(timer);
+  }, [status]);
+
+  // Search: the core's index, as the desktop library search.
+  useEffect(() => {
+    const words = query.trim();
+    if (!library || !words) { setMatches(null); return; }
+    let current = true;
+    const timer = setTimeout(() => invoke('search_cards', { query: words, manuscripts: false })
+      .then(ids => { if (current) setMatches(new Set(ids)); }, error => { if (current) setStatus(String(error)); }), 120);
+    return () => { current = false; clearTimeout(timer); };
+  }, [query, library?.session]);
+
+  const folder = selection.kind === 'folder' ? selection.path : null;
+  const cards = useMemo(() => (library ? visibleCards(library.cards, { folder, matches }) : []), [library, folder, matches]);
+  const folders = useMemo(() => sidebarFolders(library?.folders ?? []), [library?.folders]);
+
+  function openCard(id, { besides = false } = {}) {
+    if (besides && layout === 'regular' && open?.id && open.id !== id) { setBeside(id); return; }
+    openSerial.current++;
+    setOpen({ id, serial: openSerial.current });
+    setScreen('card');
+  }
+
+  async function newCard(kind, related = null) {
+    try {
+      const parent = related?.number ?? null;
+      const continuation = Boolean(related?.continuation);
+      const timestamp = kind === 'zettel' && !parent ? zettelTimestamp(interfacePreferences(localStorage).zettelIdStyle) : null;
+      let text = await invoke('begin_draft', { kind, portrait: localStorage.getItem('card-orientation') === 'portrait', parent, continuation, timestamp });
+      // As on the desktop: a continued or branched card links back to the card it came from.
+      if (related) text += `${text.endsWith('\n') ? '' : '\n'}Related: ${cardLink(related.id, library.cards)} — ${continuation ? 'continues' : 'branches from'} this card.\n`;
+      const folderKind = folder?.split('/')[0].toLowerCase();
+      const draftFolder = related ? (related.id.includes('/') ? related.id.slice(0, related.id.lastIndexOf('/')) : null)
+        : folderKind === kind ? folder : null;
+      openSerial.current++;
+      setOpen({ draft: { kind, text, parent, continuation, folder: draftFolder }, serial: openSerial.current });
+      setBeside(null);
+      setSheet(null);
+      setScreen('card');
+    } catch (error) { setStatus(String(error.message ?? error)); }
+  }
+
+  async function trash(card) {
+    setMenu(null);
+    try {
+      await invoke('trash_card', { id: card.id, expected: null });
+      if (open?.id === card.id) { setOpen(null); setScreen('cards'); }
+      if (beside === card.id) setBeside(null);
+      setStatus(`Moved “${card.title}” to the Trash.`);
+    } catch (error) { setStatus(String(error.message ?? error)); }
+  }
+
+  async function share(card) {
+    setMenu(null);
+    try {
+      const text = await invoke('read_card', { id: card.id });
+      await invoke('export_pdf', exportArgs(card.id, text));
+    } catch (error) { setStatus(String(error.message ?? error)); }
+  }
+
+  function followLink(value, wiki, source) {
+    try {
+      const pdf = pdfLink(value, wiki, source);
+      if (pdf) { setStatus('PDFs open in the Reader on the Mac for now.'); return; }
+      if (!wiki && /^[a-z][a-z\d+.-]*:/i.test(value.trim())) {
+        void invoke('open_external_card_link', { value }).catch(error => setStatus(String(error.message ?? error)));
+        return;
+      }
+      const { entry, newTitle } = resolveCardLink(value, wiki, source, library?.cards ?? []);
+      if (entry) openCard(entry.id, { besides: layout === 'regular' });
+      else if (newTitle) {
+        void invoke('open_or_create_linked_quick_card', { title: newTitle }).then(card => openCard(card.id), error => setStatus(String(error.message ?? error)));
+      }
+    } catch (error) { setStatus(String(error.message ?? error)); }
+  }
+
+  // Keyboard shortcuts that work anywhere (Swift's PadColumns background buttons).
+  useEffect(() => {
+    const keys = event => {
+      if (!event.metaKey || !library) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k' && !event.altKey) { event.preventDefault(); setSheet('quick'); }
+      else if (key === 'n' && !event.altKey) { event.preventDefault(); void newCard('zettel'); }
+      else if (key === 's' && event.ctrlKey && layout === 'regular') { event.preventDefault(); setCardOnly(value => !value); }
+      else if (event.key === 'Escape') setSheet(null);
+    };
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
+  });
+
+  if (library === undefined) return <main className="m-app m-welcome"><p className="m-secondary">Opening…</p></main>;
+  if (!library) {
+    return <main className="m-app m-welcome">
+      <div className="m-welcome-icon" aria-hidden="true">▤</div>
+      <h1>Notebauer</h1>
+      <p className="m-secondary">Choose your notes folder: the same iCloud Drive folder your Mac uses keeps both in step.</p>
+      <button className="m-prominent" onClick={() => invoke('choose_vault').then(loadVault, error => setProblem(String(error.message ?? error)))}>Choose Notes Folder</button>
+      {problem && <p className="m-problem">{problem}</p>}
+    </main>;
+  }
+
+  const sidebar = <nav className="m-column m-sidebar" aria-label="Library">
+    <header className="m-bar"><h1>Notebauer</h1><button className="m-icon" aria-label="Settings" onClick={() => setSheet('settings')}>⚙︎</button></header>
+    <div className="m-scroll">
+      <h2 className="m-section">Library</h2>
+      <ul className="m-list m-inset">
+        <li><button aria-current={selection.kind === 'all' ? 'true' : undefined} onClick={() => { setSelection({ kind: 'all' }); setScreen('cards'); }}>
+          <span className="m-glyph">▤</span>All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
+      </ul>
+      <h2 className="m-section">Folders</h2>
+      <ul className="m-list m-inset">
+        {folders.map(item => <li key={item.path}><button style={{ paddingLeft: 14 + item.depth * 14 }}
+          aria-current={folder === item.path ? 'true' : undefined} onClick={() => { setSelection({ kind: 'folder', path: item.path }); setScreen('cards'); }}>
+          <span className="m-glyph">▱</span>{item.name}</button></li>)}
+      </ul>
+    </div>
+  </nav>;
+
+  const list = <section className="m-column m-cards" aria-label={listTitle(folder)}>
+    <header className="m-bar">
+      {layout === 'compact' && <button className="m-back" onClick={() => setScreen('library')}>‹ Library</button>}
+      <h1>{listTitle(folder)}</h1>
+      <button className="m-icon" aria-label="New Card" onClick={() => setSheet('new')}>✎</button>
+    </header>
+    <div className="m-search"><input type="search" placeholder="Search cards" aria-label="Search cards" value={query} onChange={event => setQuery(event.target.value)} /></div>
+    <ul className="m-list m-rows m-scroll">
+      {cards.map(card => <CardRow key={card.id} card={card} selected={open?.id === card.id} width={width}
+        open={() => openCard(card.id)} trash={() => trash(card)} showMenu={at => setMenu({ card, at })} />)}
+      {!cards.length && <li className="m-empty">{query ? 'No cards match.' : 'No cards here yet.'}</li>}
+    </ul>
+  </section>;
+
+  const detail = open
+    ? <div className="m-column m-detail">
+      <CardDetail key={open.serial} entry={open} library={library} width={layout === 'regular' ? (cardOnly ? width : width - 600) / (beside ? 2 : 1) : width} compact={layout === 'compact'}
+        back={() => setScreen('cards')} cardOnly={layout === 'regular' ? cardOnly : null} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink} opened={id => setOpen(current => ({ ...current, id, draft: undefined }))}
+        newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} />
+      {beside && layout === 'regular' && <CardDetail key={`beside-${beside}`} entry={{ id: beside }} library={library} width={(cardOnly ? width : width - 600) / 2} besides
+        close={() => setBeside(null)} setStatus={setStatus} followLink={followLink} />}
+    </div>
+    : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">▭</div>
+      <h2>No Card Selected</h2><p className="m-secondary">Choose a card, press ⌘N for a new one, or ⌘K to find one.</p></div></div>;
+
+  return <main className={`m-app m-${layout}`} data-screen={screen}>
+    {layout === 'regular'
+      ? <div className={`m-columns${cardOnly && open ? ' m-card-only' : ''}`}>{sidebar}{list}{detail}</div>
+      : <EdgeStack screen={screen} width={width} back={() => setScreen(backFrom(screen) ?? screen)}>
+        {screen === 'library' ? sidebar : screen === 'cards' || !open ? list : detail}
+      </EdgeStack>}
+    {status && <div className="m-status" role="status">{status}</div>}
+    {menu && <ActionMenu at={menu.at} close={() => setMenu(null)} items={[
+      ['Open', () => { setMenu(null); openCard(menu.card.id); }],
+      ...(layout === 'regular' && open?.id && open.id !== menu.card.id ? [['Open Beside', () => { setMenu(null); setBeside(menu.card.id); }]] : []),
+      ['Share PDF…', () => share(menu.card)],
+      ['Move to Trash', () => trash(menu.card), true],
+    ]} />}
+    {sheet === 'new' && <Sheet title="New Card" close={() => setSheet(null)}>
+      <ul className="m-list m-inset">{KINDS.map(([kind, label, glyph]) => <li key={kind}>
+        <button onClick={() => newCard(kind)}><span className="m-glyph">{glyph}</span>{label}</button></li>)}</ul>
+    </Sheet>}
+    {sheet === 'quick' && <QuickOpen cards={library.cards} close={() => setSheet(null)} open={id => { setSheet(null); openCard(id); }} />}
+    {sheet === 'settings' && <Sheet title="Settings" close={() => setSheet(null)}>
+      <ul className="m-list m-inset">
+        <li><span className="m-row-static">Notes folder<span className="m-secondary">{library.name}</span></span></li>
+        <li><button onClick={() => invoke('choose_vault').then(result => { if (result) { loadVault(result); setOpen(null); setSheet(null); } }, error => setStatus(String(error.message ?? error)))}>
+          Choose Another Folder…</button></li>
+      </ul>
+    </Sheet>}
+  </main>;
+}
+
+/** iPhone's stack: the screen slides in; a swipe from the left edge goes back. */
+function EdgeStack({ screen, width, back, children }) {
+  const start = useRef(null);
+  const [offset, setOffset] = useState(0);
+  return <div className="m-stack" style={offset ? { transform: `translateX(${offset}px)`, transition: 'none' } : undefined}
+    onPointerDown={event => { if (event.clientX <= 24 && screen !== 'library') start.current = { x: event.clientX, y: event.clientY }; }}
+    onPointerMove={event => { if (start.current) setOffset(Math.max(0, event.clientX - start.current.x)); }}
+    onPointerUp={event => {
+      const from = start.current;
+      start.current = null;
+      setOffset(0);
+      if (from && isEdgeSwipe(from, { x: event.clientX, y: event.clientY }, width)) back();
+    }}
+    onPointerCancel={() => { start.current = null; setOffset(0); }}>
+    <div key={screen} className="m-screen">{children}</div>
+  </div>;
+}
+
+/** A card in a list: tap to open, long-press for its menu, swipe left for Trash. */
+function CardRow({ card, selected, width, open, trash, showMenu }) {
+  const [dx, setOffset] = useState(0);
+  const offset = useRef(0);
+  const setDx = value => { offset.current = value; setOffset(value); };
+  const drag = useRef(null);
+  const press = useLongPress(showMenu);
+  const folder = card.id.includes('/') ? card.id.slice(0, card.id.lastIndexOf('/')) : '';
+  return <li className="m-row" aria-selected={selected}>
+    <button className="m-row-trash" tabIndex={dx ? 0 : -1} onClick={trash} aria-hidden={dx ? 'false' : 'true'}>Trash</button>
+    <button className="m-row-main" style={{ transform: dx ? `translateX(${dx}px)` : undefined }}
+      {...press}
+      onPointerDown={event => { press.onPointerDown(event); if (event.pointerType !== 'mouse') drag.current = { x: event.clientX, y: event.clientY, base: offset.current, moved: false }; }}
+      onPointerMove={event => {
+        press.onPointerMove(event);
+        const current = drag.current;
+        if (!current) return;
+        const moveX = event.clientX - current.x;
+        if (!current.moved && Math.abs(moveX) > 12 && Math.abs(moveX) > Math.abs(event.clientY - current.y)) current.moved = true;
+        if (current.moved) setDx(Math.min(0, current.base + moveX));
+      }}
+      onPointerUp={event => {
+        press.onPointerUp(event);
+        const current = drag.current;
+        drag.current = null;
+        if (!current?.moved) return;
+        const outcome = swipeOutcome(offset.current, width);
+        if (outcome === 'trash') { setDx(0); trash(); } else setDx(outcome === 'reveal' ? -SWIPE_REVEAL : 0);
+      }}
+      onClick={() => { if (dx) setDx(0); else open(); }}>
+      <span className="m-row-title">{card.title}</span>
+      <span className="m-row-detail">{card.number && <span className="m-number">{card.number}</span>}{folder}</span>
+    </button>
+  </li>;
+}
+
+function ActionMenu({ at, items, close }) {
+  const left = Math.min(at.x, window.innerWidth - 230), top = Math.min(at.y, window.innerHeight - items.length * 46 - 16);
+  return <div className="m-scrim m-scrim-clear" onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>
+    <ul className="m-menu" role="menu" style={{ left: Math.max(8, left), top: Math.max(8, top) }}>
+      {items.map(([label, run, destructive]) => <li key={label}><button role="menuitem" className={destructive ? 'm-destructive' : undefined} onClick={run}>{label}</button></li>)}
+    </ul>
+  </div>;
+}
+
+function Sheet({ title, close, children, done }) {
+  useEffect(() => {
+    const escape = event => { if (event.key === 'Escape') close(); };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [close]);
+  return <div className="m-scrim" onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>
+    <section className="m-sheet" role="dialog" aria-modal="true" aria-label={title}>
+      <header className="m-sheet-bar"><span /><h2>{title}</h2><button className="m-text-button" onClick={close}>{done ?? 'Done'}</button></header>
+      <div className="m-scroll">{children}</div>
+    </section>
+  </div>;
+}
+
+/** ⌘K: find a card by title or ID (the core's Go to Card ranking). */
+function QuickOpen({ cards, open, close }) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState(() => visibleCards(cards).slice(0, 40));
+  useEffect(() => {
+    // Nothing typed: the first 40 cards (Swift's PadQuickOpen); else the core's Go to Card ranking.
+    if (!query.trim()) { setResults(visibleCards(cards).slice(0, 40)); return; }
+    let current = true;
+    const byId = new Map(cards.map(card => [card.id, card]));
+    invoke('quick_open', { query, cardsOnly: true, limit: 40 })
+      .then(ids => { if (current) setResults(ids.map(id => byId.get(id)).filter(Boolean)); }, () => {});
+    return () => { current = false; };
+  }, [query, cards]);
+  return <Sheet title="Quick Open" close={close} done="Cancel">
+    <div className="m-search"><input autoFocus type="search" placeholder="Find a card" aria-label="Find a card" value={query}
+      onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && results[0]) open(results[0].id); }} /></div>
+    <ul className="m-list m-inset">{results.map(item => <li key={item.id}><button onClick={() => open(item.id)}>
+      {item.number && <span className="m-number">{item.number}</span>}{item.title}</button></li>)}</ul>
+  </Sheet>;
+}
+
+const exportArgs = (id, text) => ({ id, text, portrait: initialPortrait({ raw: text }, localStorage.getItem('card-orientation') === 'portrait'),
+  fontSize: savedFontSize(), color: localStorage.getItem('print-ink') === 'color', layout: savedCardLayout(), document: false });
+function savedFontSize() {
+  const size = Number(localStorage.getItem('card-font-size'));
+  return cardFontSizes.includes(size) ? size : 9;
+}
+
+/** One card: the Live editor, the preview beside or below it, printing and Save PDF. Saves 0.9 s
+ * after the last change against the text it was opened with, so an edit made meanwhile on the Mac
+ * is never overwritten (Swift's guarded update). */
+function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated }) {
+  const host = useRef(null);
+  const editor = useRef(null);
+  const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, failed: false });
+  const schedule = useRef(null);
+  const [card, setCard] = useState(entry.id ? { id: entry.id } : { id: '', draftKey: 'draft' });
+  const [text, setText] = useState('');
+  const [preview, setPreview] = useState(!besides && !(compact && width < 500));
+  const [portrait, setPortrait] = useState(false);
+  const [printMenu, setPrintMenu] = useState(false);
+  const getText = useCallback(() => editor.current?.text() ?? '', []);
+  const placement = previewPlacement(width);
+
+  async function save() {
+    const current = state.current;
+    clearTimeout(current.timer);
+    current.timer = null;
+    if (current.saving) return current.saving;
+    const value = getText();
+    if (current.draft ? !value.trim() : value === current.raw) return true;
+    current.saving = (async () => {
+      try {
+        if (current.draft) {
+          const { kind, parent, continuation, folder } = current.draft;
+          const created = await invoke('create_card', { kind, text: value, folder, parent, continuation, proposedNumber: null });
+          if (!created) return false;
+          current.draft = null;
+          current.id = created.card.id;
+          current.raw = created.text;
+          setCard({ id: created.card.id });
+          opened?.(created.card.id);
+        } else {
+          const saved = await invoke('save_card', { id: current.id, expected: current.raw, text: value });
+          current.raw = saved.text;
+        }
+        current.failed = false;
+        return true;
+      } catch (error) {
+        current.failed = true;
+        setStatus(/changed on disk/i.test(String(error))
+          ? 'Not saved: this card changed elsewhere (perhaps on your Mac). Reopen it to see the latest.' : `Not saved: ${error.message ?? error}`);
+        return false;
+      } finally { current.saving = null; }
+    })();
+    return current.saving;
+  }
+
+  useEffect(() => {
+    const view = createEditor(host.current, {
+      nonce: '',
+      changed: () => {
+        setText(getText());
+        schedule.current?.();
+        clearTimeout(state.current.timer);
+        state.current.timer = setTimeout(() => void save(), SAVE_DELAY);
+      },
+      follow: (value, wiki) => { void save(); followLink(value, wiki, state.current.id); },
+      candidates: () => (library.cards ?? []).flatMap(item => {
+        const destination = item.id.replace(/\.md$/i, '');
+        return /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
+      }),
+    });
+    editor.current = view;
+    let live = true;
+    (async () => {
+      try {
+        const raw = entry.draft ? entry.draft.text : await invoke('read_card', { id: entry.id });
+        if (!live) return;
+        state.current.raw = entry.draft ? null : raw;
+        view.load(raw);
+        setText(raw);
+        setPortrait(initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait'));
+        // A new card: the caret on its title line, after the "# " (the frontmatter stays hidden).
+        if (entry.draft) {
+          const title = raw.split('\n').findIndex(line => /^#\s/.test(line));
+          requestAnimationFrame(() => (title >= 0 ? view.revealLine(title + 1, true) : view.focus()));
+        }
+      } catch (error) { if (live) setStatus(`Couldn't open this card: ${error.message ?? error}`); }
+    })();
+    // Leaving the card or the app saves at once.
+    const hidden = () => { if (document.visibilityState === 'hidden') void save(); };
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      live = false;
+      document.removeEventListener('visibilitychange', hidden);
+      void save();
+      view.destroy();
+    };
+  }, []);
+
+  const title = displayTitle(card.id || null, text);
+  const number = /^card_id:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m.exec(text.slice(0, 600))?.[1] ?? null;
+  const output = { id: card.id, text: getText, portrait };
+
+  async function printCard() {
+    setPrintMenu(false);
+    await save();
+    try { await invoke('print_card', exportArgs(state.current.id ?? '', getText())); } catch (error) { setStatus(String(error.message ?? error)); }
+  }
+  async function savePdf() {
+    setPrintMenu(false);
+    await save();
+    try { await invoke('export_pdf', exportArgs(state.current.id ?? '', getText())); } catch (error) { setStatus(String(error.message ?? error)); }
+  }
+
+  useEffect(() => {
+    if (besides) return;
+    const keys = event => {
+      if (!event.metaKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'p' && event.altKey) { event.preventDefault(); setPreview(value => !value); }
+      else if (key === 'p') { event.preventDefault(); void printCard(); }
+      else if (key === 's') { event.preventDefault(); void save(); }
+      else if (number && event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowRight')) {
+        event.preventDefault();
+        void save().then(() => newRelated?.({ id: state.current.id, number }, event.key === 'ArrowDown'));
+      }
+    };
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
+  });
+
+  return <article className={`m-card${besides ? ' m-card-beside' : ''} m-preview-${placement}`} aria-label={title}>
+    <header className="m-bar">
+      {compact && <button className="m-back" onClick={() => { void save(); back(); }}>‹ Cards</button>}
+      {cardOnly != null && <button className="m-icon" aria-label={cardOnly ? 'Show Sidebar' : 'Hide Sidebar'} title="Show or hide the sidebar (⌃⌘S)"
+        aria-pressed={!cardOnly} onClick={toggleColumns}>▥</button>}
+      <h1>{title}</h1>
+      <div className="m-tools">
+        {number && !besides && <>
+          <button className="m-icon" aria-label="Continue" title="Continue: the next card at this level (⌘⌥↓)"
+            onClick={() => save().then(() => newRelated({ id: state.current.id, number }, true))}>⤓</button>
+          <button className="m-icon" aria-label="Branch" title="Branch: a card one level deeper (⌘⌥→)"
+            onClick={() => save().then(() => newRelated({ id: state.current.id, number }, false))}>↳</button>
+        </>}
+        <button className="m-icon" aria-label={preview ? 'Hide Preview' : 'Show Preview'} aria-pressed={preview} onClick={() => setPreview(value => !value)}>◫</button>
+        <button className="m-icon" aria-label="Print" aria-haspopup="menu" onClick={() => setPrintMenu(value => !value)}>⎙</button>
+        {besides && <button className="m-icon" aria-label="Close This Card" onClick={() => { void save(); close(); }}>✕</button>}
+      </div>
+      {printMenu && <ul className="m-menu m-menu-anchored" role="menu">
+        <li><button role="menuitem" onClick={printCard}>Print Card</button></li>
+        <li><button role="menuitem" onClick={savePdf}>Save PDF…</button></li>
+      </ul>}
+    </header>
+    <div className="m-card-body">
+      <div className="m-editor side-card-body" ref={host} />
+      {preview && <div className="m-preview">
+        <CardPreview card={card.id || card.draftKey ? card : null} getText={output.text} schedule={schedule} compact portrait={portrait}
+          setPortrait={setPortrait} fontSize={savedFontSize()} setFontSize={() => {}} color={localStorage.getItem('print-ink') === 'color'}
+          layout={savedCardLayout()} changeLayout={() => {}} vaultKey={library.key} followLink={(value, wiki) => followLink(value, wiki, state.current.id)} />
+      </div>}
+    </div>
+  </article>;
+}
+
+export function boot(element) {
+  // The same appearance as the desktop (Settings ▸ Appearance): built-in themes, theme packs, accent.
+  const preferences = readPreferences(localStorage);
+  let packs = [];
+  try { packs = readThemePacks(localStorage); } catch { /* none */ }
+  applyAppearance(document.documentElement, preferences.appearance, interfacePreferences(localStorage).accent, packs);
+  createRoot(element).render(<MobileApp />);
+}

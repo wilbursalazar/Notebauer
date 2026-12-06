@@ -12,8 +12,10 @@ export interface UniversalBridge {
   fullscreen(value?: boolean): Promise<boolean>;
   reveal(token: number, relative?: string): Promise<void>;
   openExternal(url: string): Promise<void>;
-  /** Opens the system print dialog for page images (sizes in inches); false when cancelled. Absent where printing isn't available. */
-  print?(pages: Array<{ data: Uint8Array; width: number; height: number }>): Promise<boolean>;
+  /** Opens the system print dialog for a typeset PDF (its page size in inches); false when cancelled. Absent where printing isn't available. */
+  print?(job: { pdf: Uint8Array; width: number; height: number }): Promise<boolean>;
+  /** Saves a PDF where the person chooses (desktop: a save dialog; iPhone and iPad: the share sheet). */
+  exportPdf?(pdf: Uint8Array, name: string): Promise<unknown>;
   /** `from` is the external card's token when saving it under a new name. */
   saveAs(token: number, folder: string, suggestion: string, from?: number): Promise<{ path: string } | { outside: ExternalFile } | null>;
   /** The Open Markdown File dialog: a vault path, or the file's folder opened as an external card. */

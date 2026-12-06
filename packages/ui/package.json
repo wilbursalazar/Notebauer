@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/stage-mobile-typst.mjs && tsc --noEmit && vite build",
     "build:mobile": "node scripts/stage-mobile-typst.mjs && tsc --noEmit && vite build --mode mobile",
-    "test": "node --test exposition.test.mjs manuscript-insertion.test.mjs src/shared/*.test.cjs src/desktop/*.test.js",
+    "test": "node --test exposition.test.mjs manuscript-insertion.test.mjs src/shared/*.test.cjs src/desktop/*.test.js src/mobile/*.test.js",
     "test:typeset": "node scripts/stage-mobile-typst.mjs && node --test scripts/core-typeset.test.mjs scripts/mobile-print.test.mjs"
   },
   "dependencies": {

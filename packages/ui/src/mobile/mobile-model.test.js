@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, visibleCards } from './mobile-model.js';
+
+const card = (id, number = null, extra = {}) => ({ id, title: id.split('/').pop().replace(/\.md$/, ''), number, manuscript: false, ...extra });
+
+test('iPhone gets a stack, iPad columns; the preview goes beside a wide card (Swift CardDetailView)', () => {
+  assert.equal(layoutFor(390), 'compact');
+  assert.equal(layoutFor(1024), 'regular');
+  assert.equal(previewPlacement(700), 'below');
+  assert.equal(previewPlacement(900), 'beside');
+});
+
+test('lists show a folder’s own cards, by card ID then title, unnumbered first as Swift’s sort puts them (Swift PadColumns)', () => {
+  const cards = [card('Zettel/b.md', '21/3'), card('Zettel/a.md', '21/10'), card('Zettel/Deep/c.md', '1'), card('Quick/Zed.md'), card('Quick/alpha.md'),
+    card('Workspaces/Exposition/Book.md', null, { manuscript: true })];
+  assert.deepEqual(visibleCards(cards, { folder: 'Zettel' }).map(item => item.id), ['Zettel/b.md', 'Zettel/a.md']);
+  assert.deepEqual(visibleCards(cards).map(item => item.id), ['Quick/alpha.md', 'Quick/Zed.md', 'Zettel/Deep/c.md', 'Zettel/b.md', 'Zettel/a.md']);
+  assert.deepEqual(visibleCards(cards, { matches: new Set(['Quick/Zed.md']) }).map(item => item.id), ['Quick/Zed.md']);
+});
+
+test('the sidebar indents folders and leaves Workspaces to Exposition', () => {
+  assert.deepEqual(sidebarFolders(['Zettel/Deep', 'Quick', 'Zettel', 'Workspaces', 'Workspaces/Exposition']),
+    [{ path: 'Quick', name: 'Quick', depth: 0 }, { path: 'Zettel', name: 'Zettel', depth: 0 }, { path: 'Zettel/Deep', name: 'Deep', depth: 1 }]);
+  assert.equal(listTitle('Zettel/Deep'), 'Deep');
+  assert.equal(listTitle(null), 'All Cards');
+});
+
+test('Back, the edge swipe and row swipes', () => {
+  assert.equal(backFrom('card'), 'cards');
+  assert.equal(backFrom('cards'), 'library');
+  assert.equal(backFrom('library'), null);
+  assert.ok(isEdgeSwipe({ x: 8, y: 300 }, { x: 160, y: 320 }, 390));
+  assert.ok(!isEdgeSwipe({ x: 60, y: 300 }, { x: 260, y: 300 }, 390), 'not from the edge');
+  assert.ok(!isEdgeSwipe({ x: 8, y: 300 }, { x: 140, y: 420 }, 390), 'mostly vertical');
+  assert.equal(swipeOutcome(-10, 390), 'close');
+  assert.equal(swipeOutcome(-60, 390), 'reveal');
+  assert.equal(swipeOutcome(-300, 390), 'trash');
+});
+
+test('vault changes update the list in place; another session’s are ignored', () => {
+  const state = { session: 2, cards: [card('Quick/A.md'), card('Quick/B.md')], folders: ['Quick'] };
+  const next = applyChanges(state, { session: 2, full: null, folders: null, updated: [card('Quick/C.md')], removed: ['Quick/A.md'] });
+  assert.deepEqual(next.cards.map(item => item.id), ['Quick/B.md', 'Quick/C.md']);
+  assert.equal(applyChanges(state, { session: 1, full: [], folders: [], updated: [], removed: [] }), state);
+});
+
+test('a card’s title: its heading after any frontmatter, else its name', () => {
+  assert.equal(displayTitle('Quick/x.md', '---\ncard_id: "1"\n---\n\n# Slip boxes #\n\nText'), 'Slip boxes');
+  assert.equal(displayTitle('Quick/Plain note.md', 'No heading'), 'Plain note');
+  assert.equal(displayTitle(null, ''), 'New Card');
+});

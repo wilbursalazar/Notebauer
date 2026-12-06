@@ -2,6 +2,8 @@
 // NotebauerVault plugin (apps/mobile/ios/App/App/VaultPlugin.swift), so the interface and core
 // run unchanged. Outside edits (iCloud, the Mac) are picked up when the app comes back to the front.
 import { registerPlugin } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import type { OpenedVault, UniversalBridge } from './electron-fs.ts';
 
 interface VaultPlugin {
@@ -13,7 +15,18 @@ interface VaultPlugin {
 }
 
 const Vault = registerPlugin<VaultPlugin>('NotebauerVault');
-const Native = registerPlugin<{ openExternal(request: { url: string }): Promise<void> }>('NotebauerPrint');
+const Native = registerPlugin<{
+  openExternal(request: { url: string }): Promise<void>;
+  print(request: { uri: string; title: string; width: number; height: number }): Promise<{ printed: boolean }>;
+}>('NotebauerPrint');
+
+/** A PDF written to Caches/NotebauerPrint/<uuid>/<name>.pdf, where the print plugin accepts it. */
+async function cachedPdf(pdf: Uint8Array, name: string) {
+  const folder = `NotebauerPrint/${crypto.randomUUID()}`;
+  const clean = name.replace(/[\\/:\u0000-\u001f]/g, '_').trim() || 'Notebauer';
+  const { uri } = await Filesystem.writeFile({ path: `${folder}/${clean}.pdf`, directory: Directory.Cache, data: toBase64(pdf), recursive: true });
+  return { folder, uri, clean };
+}
 
 function toBase64(data: Uint8Array) {
   let binary = '';
@@ -47,6 +60,22 @@ export const capacitorBridge: UniversalBridge = {
   quit: async () => {},
   fullscreen: async () => false,
   openExternal: async url => { await Native.openExternal({ url }); },
+  // AirPrint, on the card's own paper size (the plugin picks the closest paper, as Swift's CardPrinter).
+  async print({ pdf, width, height }) {
+    const { folder, uri } = await cachedPdf(pdf, 'Notebauer');
+    try { return (await Native.print({ uri, title: 'Notebauer', width, height })).printed; }
+    finally { await Filesystem.rmdir({ path: folder, directory: Directory.Cache, recursive: true }).catch(() => {}); }
+  },
+  // Save PDF: the share sheet (Save to Files, AirDrop, Mail), as Swift's ShareSheet.
+  async exportPdf(pdf, name) {
+    const { uri, clean } = await cachedPdf(pdf, name);
+    try { await Share.share({ files: [uri], title: clean }); }
+    catch (error) {
+      if (error instanceof Error && /cancel/i.test(error.message)) return null;
+      throw error;
+    }
+    return `${clean}.pdf`;
+  },
   reveal: async () => { throw new Error('Open the Files app to find this card.'); },
   saveAs: async () => { throw new Error('Save As is not available on iPhone and iPad yet.'); },
   readRecovery: async key => (await Vault.readRecovery({ key })).text,

@@ -1,0 +1,72 @@
+// The mobile interface's rules, kept apart from React so they can be tested: which layout a screen
+// gets, which cards a list shows and in what order (Swift's PadColumns), and where Back goes.
+
+/** iPad and wide windows get columns; iPhone (and iPad in a narrow Split View) a stack. */
+export const layoutFor = width => (width >= 700 ? 'regular' : 'compact');
+
+/** The card's preview sits beside the editor when there's room, else below it (Swift's CardDetailView). */
+export const previewPlacement = width => (width > 760 ? 'beside' : 'below');
+
+const parentOf = id => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * The cards a list shows: a folder's own cards (not its subfolders'), or all of them; filtered by the
+ * search results when there are any; manuscripts left to Exposition. Sorted by card ID, then title
+ * (Swift: `cardID ?? "~" + title`, localizedStandardCompare, which in fact puts the "~" titles, cards
+ * without an ID, before the numbered ones; checked by running Swift's comparison).
+ */
+export function visibleCards(cards, { folder = null, matches = null } = {}) {
+  return cards
+    .filter(card => !card.manuscript && (folder == null || parentOf(card.id) === folder) && (!matches || matches.has(card.id)))
+    .sort((a, b) => collator.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`) || collator.compare(a.id, b.id));
+}
+
+/** Folders as the sidebar lists them: sorted, indented by depth, Workspaces left out. */
+export function sidebarFolders(folders) {
+  return folders.filter(path => path && !/^workspaces(\/|$)/i.test(path))
+    .sort((a, b) => collator.compare(a, b))
+    .map(path => ({ path, name: path.split('/').pop(), depth: path.split('/').length - 1 }));
+}
+
+/** The list's title: the folder's name, or All Cards. */
+export const listTitle = folder => (folder ? folder.split('/').pop() : 'All Cards');
+
+/** iPhone's stack: Library → Cards → Card. Back from a card goes to its list, from a list to the library. */
+export function backFrom(screen) {
+  if (screen === 'card') return 'cards';
+  if (screen === 'cards') return 'library';
+  return null;
+}
+
+/** A horizontal drag that starts at the left edge and travels far enough goes back (iOS's edge swipe). */
+export function isEdgeSwipe(start, end, width) {
+  const dx = end.x - start.x, dy = Math.abs(end.y - start.y);
+  return start.x <= 24 && dx >= Math.min(120, width * 0.3) && dy < dx * 0.6;
+}
+
+/** A row dragged left past this many points shows its Trash button; released further, trashes. */
+export const SWIPE_REVEAL = 72;
+export function swipeOutcome(dx, width) {
+  if (dx <= -Math.max(220, width * 0.6)) return 'trash';
+  if (dx <= -SWIPE_REVEAL / 2) return 'reveal';
+  return 'close';
+}
+
+/** Changes from the vault (the core's VaultChanges) applied to the cards and folders on screen. */
+export function applyChanges(state, change) {
+  if (!state || change.session !== state.session) return state;
+  let cards = change.full ?? state.cards;
+  if (!change.full && (change.updated.length || change.removed.length)) {
+    const gone = new Set([...change.removed, ...change.updated.map(card => card.id)]);
+    cards = [...cards.filter(card => !gone.has(card.id)), ...change.updated];
+  }
+  return { ...state, cards, folders: change.folders ?? state.folders };
+}
+
+/** The title a card shows: its first heading, else its file name (Swift's displayTitle). */
+export function displayTitle(id, text) {
+  const body = text.replace(/^﻿/, '').replace(/^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, '');
+  const heading = /^#[ \t]+(.+?)[ \t#]*$/m.exec(body)?.[1]?.trim();
+  return heading || (id ?? '').split('/').pop().replace(/\.md$/i, '') || 'New Card';
+}

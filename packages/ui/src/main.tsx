@@ -12,7 +12,13 @@ if (Capacitor.isNativePlatform() && !localStorage.getItem('NOTEBAUER_WORKSPACE')
   const { capacitorBridge } = await import('./platform/capacitor-bridge.ts');
   window.notebauer = { universal: capacitorBridge };
 }
-if (window.notebauer && 'universal' in window.notebauer) {
+// iPhone and iPad get the native mobile interface; NOTEBAUER_DESKTOP_LAYOUT keeps the desktop one
+// reachable there. In Electron, ?layout=phone or ?layout=tablet shows the mobile interface (tests).
+const requested = new URLSearchParams(location.search).get('layout');
+const mobile = (Capacitor.isNativePlatform() && !localStorage.getItem('NOTEBAUER_DESKTOP_LAYOUT')) || requested === 'phone' || requested === 'tablet';
+if (window.notebauer && 'universal' in window.notebauer && mobile) {
+  void import('./mobile/app.jsx').then(({ boot: start }) => start(document.getElementById('app')!));
+} else if (window.notebauer && 'universal' in window.notebauer) {
   document.getElementById('app')!.id = 'root';
   void import('./desktop/main.jsx');
 } else boot();

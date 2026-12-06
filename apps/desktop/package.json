@@ -11,6 +11,7 @@
     "build:bridge": "esbuild ../../packages/core/src/node/index.ts --bundle --platform=node --format=cjs --outfile=.build/node-fs.cjs",
     "start": "npm run build:bridge && npm run build -w @notebauer/ui && electron .",
     "smoke": "npm run build:bridge && npm run build -w @notebauer/ui && node smoke.cjs",
+    "mobile-check": "npm run build:bridge && npm run build -w @notebauer/ui && node mobile-check.cjs",
     "package:mac": "npm run build:bridge && npm run build -w @notebauer/ui && node package-mac.cjs"
   },
   "devDependencies": {

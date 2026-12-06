@@ -1,0 +1,203 @@
+// The mobile interface (ui/src/mobile/app.jsx) end to end, in Electron at iPhone and iPad sizes on a
+// temporary vault: the same interface and shared core the iOS app runs, with Electron's bridge in
+// place of the NotebauerVault plugin. Touch gestures are sent as touch pointer events.
+// Run: npm run mobile-check   (screenshots in $NOTEBAUER_MOBILE_SHOTS when set)
+const assert = require('node:assert/strict');
+const { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const { setTimeout: wait } = require('node:timers/promises');
+
+if (!process.versions.electron) {
+  const { spawnSync } = require('node:child_process');
+  const profile = mkdtempSync(path.join(tmpdir(), 'notebauer-mobile-check-'));
+  try {
+    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', timeout: 120000 });
+    if (child.error) throw child.error;
+    process.exitCode = child.status ?? 1;
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+} else {
+  const { app, BrowserWindow } = require('electron');
+  const profile = process.argv.find(arg => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length);
+  assert.ok(profile && path.basename(profile).startsWith('notebauer-mobile-check-'));
+  app.setPath('userData', profile);
+  const vault = path.join(profile, 'Mobile Vault');
+  for (const folder of ['Zettel', 'Research', 'Quick', 'Workspaces/Exposition']) mkdirSync(path.join(vault, folder), { recursive: true });
+  writeFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), "---\ncard_id: '21'\n---\n# Memory palaces\n\nLoci turn places into an index.\n");
+  writeFileSync(path.join(vault, 'Zettel', '3 Slip boxes.md'), "---\ncard_id: '3'\n---\n# Slip boxes\n\nTwo boxes.\n");
+  writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n> Read slowly.\n');
+  writeFileSync(path.join(vault, 'Quick', 'Places.md'), '# Places\n\nSee [[21 Memory palaces]] for the method.\n');
+  writeFileSync(path.join(vault, 'Quick', 'Scrap.md'), '# Scrap\n\nTo be thrown away.\n');
+  writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n');
+  writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
+  const printFile = path.join(profile, 'printed.pdf');
+  process.env.NOTEBAUER_PRINT_TO_PDF = printFile;
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
+  process.env.NOTEBAUER_NO_GLOBALS = '1';
+  require('./main.cjs');
+  app.on('window-all-closed', () => {});
+
+  (async () => {
+    let window;
+    for (let i = 0; i < 100 && !(window = BrowserWindow.getAllWindows()[0]); i++) await wait(100);
+    const page = window.webContents;
+    const errors = [];
+    page.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
+    const run = code => page.executeJavaScript(code);
+    const waitFor = async (code, label, tries = 120) => {
+      for (let i = 0; i < tries; i++) { if (await run(code).catch(() => false)) return true; await wait(100); }
+      throw new Error(`Timed out waiting for ${label}`);
+    };
+    const shots = process.env.NOTEBAUER_MOBILE_SHOTS;
+    const shot = async name => { if (shots) { await wait(400); writeFileSync(path.join(shots, `${name}.png`), (await page.capturePage()).toPNG()); } };
+    // A touch drag from one point to another, as pointer events (React hears them as a finger).
+    const drag = (selector, from, to, steps = 8) => run(`(async () => {
+      const target = ${selector}; const send = (type, x, y) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: x, clientY: y }));
+      send('pointerdown', ${from[0]}, ${from[1]});
+      for (let i = 1; i <= ${steps}; i++) { send('pointermove', ${from[0]} + (${to[0] - from[0]}) * i / ${steps}, ${from[1]} + (${to[1] - from[1]}) * i / ${steps}); await new Promise(r => setTimeout(r, 16)); }
+      send('pointerup', ${to[0]}, ${to[1]}); return true; })()`);
+    // Synthetic typing needs the DOM selection where CodeMirror's is (as in smoke.cjs): the title line.
+    const caretInTitle = scope => run(`(() => { const line = document.querySelector('${scope} .cm-line.nb-heading-1'); const content = line.closest('.cm-content'); content.focus();
+      const range = document.createRange(); range.selectNodeContents(line); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); return true; })()`);
+    const titleFocused = () => run(`(() => { const s = getSelection(); const node = s.anchorNode?.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode;
+      return document.activeElement?.classList.contains('cm-content') && Boolean(node?.closest?.('.cm-line.nb-heading-1')); })()`);
+    // Typing through the page's own input events (Electron's insertText stops reaching a new editor
+    // in this hidden test window after a while; execCommand goes through beforeinput like a keyboard).
+    const type = text => run(`document.execCommand('insertText', false, ${JSON.stringify(text)}); 0`);
+    const row = title => `[...document.querySelectorAll('.m-row-main')].find(e => e.querySelector('.m-row-title')?.textContent === ${JSON.stringify(title)})`;
+    const results = {};
+    try {
+      await page.session.clearStorageData({ storages: ['localstorage'] }).catch(() => {});
+      // iPhone: 390 × 844 points.
+      window.setMinimumSize(320, 480);
+      window.setContentSize(390, 844);
+      for (let i = 0; i < 100 && !(page.getURL() && !page.isLoading()); i++) await wait(100);
+      await page.loadURL(page.getURL().split('?')[0] + '?layout=phone');
+      await waitFor(`Boolean(${row('Memory palaces')})`, 'the card list on iPhone');
+      const phoneOrder = await run(`[...document.querySelectorAll('.m-row-title')].map(e => e.textContent)`);
+      results.phoneWidth = await run('window.innerWidth');
+      results.phoneList = await run(`document.querySelector('.m-app').classList.contains('m-compact') && !document.querySelector('.m-sidebar')`)
+        && JSON.stringify(phoneOrder) === JSON.stringify(['Eco on reading cards', 'Places', 'Scrap', 'Slip boxes', 'Memory palaces']);
+      if (!results.phoneList) console.log('phone list:', phoneOrder);
+      await shot('phone-list');
+      // Open a card, write in it, and it saves 0.9 s later (Swift's CardDetailView).
+      await run(`${row('Memory palaces')}.click(); 0`);
+      await waitFor(`document.querySelector('.cm-content')?.textContent.includes('Loci turn places')`, 'the card editor on iPhone');
+      results.phoneCard = await run(`Boolean(document.querySelector('.m-back')?.textContent.includes('Cards')) && document.querySelector('.m-card .m-bar h1').textContent === 'Memory palaces'`);
+      await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
+      await page.insertText(' Written on the phone.');
+      const memory = path.join(vault, 'Zettel', '21 Memory palaces.md');
+      for (let i = 0; i < 40 && !readFileSync(memory, 'utf8').includes('Written on the phone.'); i++) await wait(100);
+      results.phoneSaved = readFileSync(memory, 'utf8').includes('Written on the phone.') && readFileSync(memory, 'utf8').startsWith("---\ncard_id: '21'\n---\n");
+      await shot('phone-card');
+      // A swipe from the left edge goes back to the list.
+      await drag(`document.querySelector('.m-stack')`, [6, 400], [260, 410]);
+      await waitFor(`Boolean(${row('Places')})`, 'the edge swipe back');
+      results.edgeSwipe = true;
+      // Search narrows the list.
+      await run(`(() => { const input = document.querySelector('.m-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'slowly'); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await waitFor(`document.querySelectorAll('.m-row-title').length === 1 && document.querySelector('.m-row-title').textContent === 'Eco on reading cards'`, 'search results');
+      results.search = true;
+      await run(`(() => { const input = document.querySelector('.m-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await waitFor(`Boolean(${row('Scrap')})`, 'the full list again');
+      // Swipe a row left past its button: it goes to the Trash.
+      await run(`(async () => { const target = ${row('Scrap')}; const box = target.getBoundingClientRect(); const y = box.top + box.height / 2;
+        const send = (type, x) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 8, isPrimary: true, clientX: x, clientY: y }));
+        send('pointerdown', 360); const seen = []; for (let i = 1; i <= 10; i++) { send('pointermove', 360 - 34 * i); await new Promise(r => setTimeout(r, 16)); seen.push(${row('Scrap')}?.style.transform); } send('pointerup', 20); window.swipeSeen = seen; })()`);
+      console.log('seen', await run('JSON.stringify(window.swipeSeen)'));
+      for (let i = 0; i < 40 && existsSync(path.join(vault, 'Quick', 'Scrap.md')); i++) await wait(100);
+      results.swipeTrash = !existsSync(path.join(vault, 'Quick', 'Scrap.md'));
+      if (!results.swipeTrash) console.log('swipe:', await run(`JSON.stringify({ status: document.querySelector('.m-status')?.textContent ?? null, transform: ${row('Scrap')}?.style.transform ?? null })`));
+      await waitFor(`!${row('Scrap')}`, 'the trashed row to go');
+      // Long-press a card: its menu.
+      await run(`(() => { const target = ${row('Places')}; const box = target.getBoundingClientRect();
+        target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 9, isPrimary: true, clientX: box.left + 60, clientY: box.top + 20 })); })()`);
+      await waitFor(`Boolean(document.querySelector('.m-menu'))`, 'the long-press menu', 30);
+      results.longPress = await run(`JSON.stringify([...document.querySelectorAll('.m-menu button')].map(e => e.textContent)) === JSON.stringify(['Open', 'Share PDF…', 'Move to Trash'])`);
+      await shot('phone-menu');
+      await run(`document.querySelector('.m-scrim').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 0`);
+      // New Quick Card from the sheet: typed, then saved as a file in Quick.
+      await run(`document.querySelector('.m-cards .m-icon[aria-label="New Card"]').click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.includes('New Quick Card'))`, 'the New Card sheet');
+      await shot('phone-new');
+      await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.includes('New Quick Card')).click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-card .cm-line.nb-heading-1'))`, 'the new card editor');
+      await wait(300);
+      results.newFocused = await titleFocused();
+      await caretInTitle('.m-card');
+      await type('Phone thought');
+      let quick = null;
+      for (let i = 0; i < 50 && !quick; i++) {
+        quick = readdirSync(path.join(vault, 'Quick')).find(name => readFileSync(path.join(vault, 'Quick', name), 'utf8').startsWith('---') && readFileSync(path.join(vault, 'Quick', name), 'utf8').includes('# Phone thought'));
+        if (!quick) await wait(100);
+      }
+      results.newCard = Boolean(quick);
+      if (!quick) console.log('new card:', readdirSync(path.join(vault, 'Quick')), await run(`JSON.stringify({ text: document.querySelector('.cm-content')?.textContent, n: document.querySelectorAll('.cm-content').length, status: document.querySelector('.m-status')?.textContent, screen: document.querySelector('.m-app').dataset.screen, title: document.querySelector('.m-card .m-bar h1')?.textContent })`));
+      await run(`document.querySelector('.m-back').click(); 0`);
+
+      // iPad: 1024 × 768, Swift's three columns.
+      window.setContentSize(1024, 768);
+      await waitFor(`document.querySelector('.m-app').classList.contains('m-regular') && Boolean(document.querySelector('.m-sidebar'))`, 'the iPad columns');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Zettel')).click(); 0`);
+      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-row-title')].map(e => e.textContent)) === JSON.stringify(['Slip boxes', 'Memory palaces'])`, 'the Zettel folder list');
+      results.padFolder = true;
+      await run(`${row('Slip boxes')}.click(); 0`);
+      await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Two boxes') && Boolean(document.querySelector('.m-preview canvas'))`, 'the card with its preview beside it', 250);
+      // Swift's CardDetailView puts the preview beside the card only when the card is wider than 760
+      // points; with all three columns on a 1024-point iPad it goes below, as here.
+      results.padPreview = await run(`(() => { const editor = document.querySelector('.m-editor').getBoundingClientRect(); const preview = document.querySelector('.m-preview').getBoundingClientRect();
+        return document.querySelector('.m-card').getBoundingClientRect().width <= 760 ? preview.top >= editor.bottom - 1 : preview.left >= editor.right - 1; })()`);
+      await shot('pad-card');
+      // Long-press another card: Open Beside puts it next to this one.
+      await run(`${row('Memory palaces')}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 500, clientY: 200 })); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-menu button')].some(e => e.textContent === 'Open Beside')`, 'Open Beside');
+      await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Open Beside').click(); 0`);
+      await waitFor(`document.querySelectorAll('.m-card').length === 2 && document.querySelector('.m-card-beside .cm-content')?.textContent.includes('Written on the phone')`, 'the card beside');
+      await wait(400);
+      results.besides = await run(`document.querySelector('.m-columns').classList.contains('m-card-only') && document.querySelector('.m-sidebar').getBoundingClientRect().width === 0`);
+      await shot('pad-beside');
+      await run(`document.querySelector('.m-card-beside [aria-label="Close This Card"]').click(); 0`);
+      await run(`document.querySelector('.m-card [aria-label="Show Sidebar"]').click(); 0`);
+      await waitFor(`!document.querySelector('.m-columns').classList.contains('m-card-only')`, 'the columns again');
+      // Continue: the next card at this level gets the next number (Swift's newZettel).
+      await run(`document.querySelector('.m-card [aria-label="Continue"]').click(); 0`);
+      await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('continues this card')`, 'the continued card');
+      await wait(300);
+      await caretInTitle('.m-card');
+      await type('Next box');
+      let next = null;
+      for (let i = 0; i < 50 && !next; i++) {
+        next = readdirSync(path.join(vault, 'Zettel')).find(name => readFileSync(path.join(vault, 'Zettel', name), 'utf8').includes('# Next box'));
+        if (!next) await wait(100);
+      }
+      const nextText = next ? readFileSync(path.join(vault, 'Zettel', next), 'utf8') : '';
+      results.continueCard = /\ncard_id: "4"\n/.test(nextText) && nextText.includes('Related: [[3 Slip boxes]] — continues this card.');
+      if (!results.continueCard) console.log('continue:', next, JSON.stringify(nextText));
+      // Print Card through the shared print command.
+      await run(`document.querySelector('.m-card [aria-label="Print"]').click(); 0`);
+      await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Print Card').click(); 0`);
+      for (let i = 0; i < 80 && !existsSync(printFile); i++) await wait(100);
+      results.printed = existsSync(printFile) && readFileSync(printFile).subarray(0, 5).toString() === '%PDF-';
+      // Quick Open (⌘K).
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Find a card"]'))`, 'Quick Open');
+      await run(`(() => { const input = document.querySelector('.m-sheet input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'eco'); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.includes('Eco on reading cards'))`, 'the Quick Open result');
+      await shot('pad-quick-open');
+      await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.includes('Eco on reading cards')).click(); 0`);
+      await waitFor(`document.querySelector('.m-card .m-bar h1')?.textContent === 'Eco on reading cards'`, 'the card from Quick Open');
+      results.quickOpen = true;
+    } catch (error) {
+      console.log('mobile check stopped:', error.message);
+    }
+    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen'];
+    const ok = names.every(name => results[name] === true);
+    console.log(JSON.stringify({ ...results, errors }, null, 1));
+    if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
+    app.exit(ok ? 0 : 1);
+  })();
+}
