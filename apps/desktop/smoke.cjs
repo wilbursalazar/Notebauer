@@ -768,6 +768,11 @@ if (!process.versions.electron) {
       require('node:fs').copyFileSync(readerSource, path.join(zoteroData, 'storage', 'ATT56789', 'Notecards.pdf'));
       process.env.NOTEBAUER_ZOTERO_DATA = zoteroData;
       const annotations = [];
+      const posts = [];
+      require('node:fs').mkdirSync(path.join(zoteroData, 'storage', 'ATTBOOK1'), { recursive: true });
+      require('node:fs').copyFileSync(bookSource, path.join(zoteroData, 'storage', 'ATTBOOK1', 'Ahrens.epub'));
+      const ahrensBook = { key: 'BOOK0001', data: { title: 'How to Take Smart Notes', date: '2017', itemType: 'book', creators: [{ lastName: 'Ahrens' }] },
+        citation: '<span>Ahrens, <i>How to Take Smart Notes</i>.</span>' };
       const zoteroLog = [];
       const notecard = { key: 'ITEM1234', data: { title: 'The Notecard System', date: '2020', itemType: 'book', creators: [{ lastName: 'Lim' }] },
         citation: '<span>Lim, <i>The Notecard System</i>.</span>' };
@@ -780,17 +785,31 @@ if (!process.versions.electron) {
           const send = (status, value, headers = {}) => { response.writeHead(status, { 'Content-Type': 'application/json', ...headers }); response.end(value == null ? '' : JSON.stringify(value)); };
           const route = `${request.method} ${url.pathname}`;
           if (route === 'GET /api/users/0/groups' || route === 'GET /api/users/0/collections') return send(200, []);
-          if (route === 'GET /api/users/0/items/top' || route === 'GET /api/users/0/items') return send(200, [notecard]);
+          if (route === 'GET /api/users/0/items/top' || route === 'GET /api/users/0/items') return send(200, [notecard, ahrensBook]);
           if (route === 'GET /api/users/0/items/ITEM1234') return send(200, notecard);
           if (route === 'GET /api/users/0/items/ITEM1234/children') return send(200, [{ key: 'ATT56789', data: { itemType: 'attachment', linkMode: 'imported_file', contentType: 'application/pdf', filename: 'Notecards.pdf' } }]);
           if (route === 'GET /api/users/0/items/ATT56789') return send(200, { key: 'ATT56789', data: { itemType: 'attachment', parentItem: 'ITEM1234' } });
           if (route === 'GET /api/users/0/items/ATT56789/children') return send(200, annotations, { 'Zotero-Server-ID': 'SERVER-1' });
           if (route === 'POST /api/local/authorize') return send(200, { key: 'LOCALKEY1', remember: true });
+          const annotation = /^\/api\/users\/0\/items\/(ANNO\d+)$/.exec(url.pathname)?.[1];
+          const stored = annotations.find(item => item.key === annotation);
+          if (annotation && request.method === 'GET') return stored ? send(200, stored) : send(404, null);
+          if (annotation && request.method === 'PATCH') {
+            if (!stored || request.headers['if-unmodified-since-version'] !== String(stored.version)) return send(412, null);
+            Object.assign(stored.data, JSON.parse(body)); stored.version += 1; return send(204, null);
+          }
+          if (annotation && request.method === 'DELETE') { if (stored) annotations.splice(annotations.indexOf(stored), 1); return send(204, null); }
+          if (route === 'GET /api/users/0/items/BOOK0001') return send(200, ahrensBook);
+          if (route === 'GET /api/users/0/items/BOOK0001/children') return send(200, [{ key: 'ATTBOOK1', data: { itemType: 'attachment', linkMode: 'imported_file', contentType: 'application/epub+zip', filename: 'Ahrens.epub' } }]);
+          if (route === 'GET /api/users/0/items/ATTBOOK1') return send(200, { key: 'ATTBOOK1', data: { itemType: 'attachment', parentItem: 'BOOK0001' } });
+          if (route === 'GET /api/users/0/items/ATTBOOK1/children') return send(200, annotations.filter(item => item.data.parentItem === 'ATTBOOK1'), { 'Zotero-Server-ID': 'SERVER-1' });
           if (route === 'POST /api/users/0/items') {
             if (request.headers['zotero-api-key'] !== 'LOCALKEY1' || request.headers['zotero-server-id'] !== 'SERVER-1') return send(401, null);
             const [item] = JSON.parse(body);
-            annotations.push({ key: 'ANNO0001', version: 1, data: { ...item, key: 'ANNO0001', dateAdded: '2026-12-06T10:00:00Z' } });
-            return send(200, { successful: { 0: { key: 'ANNO0001' } } });
+            const key = `ANNO000${annotations.length + posts.length + 1}`;
+            posts.push(key);
+            annotations.push({ key, version: 1, data: { ...item, key, dateAdded: '2026-12-06T10:00:00Z' } });
+            return send(200, { successful: { 0: { key } } });
           }
           send(404, null);
         });
@@ -824,14 +843,48 @@ if (!process.versions.electron) {
       await run(`(() => { const link = document.querySelector('.cm-content [data-live-destination^="zotero://open-pdf"]'); link.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 1 })); })(); 0`);
       await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the Reader from the Zotero link', 250);
       const zoteroReopened = zoteroLog.filter(entry => entry.path === '/api/users/0/items/ATT56789/children').length > listsBefore;
+      // Editing the highlight's note and colour in the Reader changes the annotation in Zotero; Delete removes it.
+      await waitFor('Boolean(document.querySelector("input[aria-label=\'Edit highlight note\']"))', 'the Zotero highlight to be focused');
+      await run(`(() => { const input = document.querySelector("input[aria-label='Edit highlight note']"); input.value = 'Checked in Zotero.';
+        const select = document.querySelector("select[aria-label='Edit highlight color']"); select.value = select.options[2].value;
+        input.closest('form').requestSubmit(); })(); 0`);
+      for (let i = 0; i < 50 && !zoteroLog.some(entry => entry.method === 'PATCH'); i++) await wait(100);
+      await waitFor('[...document.querySelectorAll(".reader li p")].some(e => e.textContent === "Checked in Zotero.")', 'the edited Zotero note');
+      const patched = zoteroLog.find(entry => entry.method === 'PATCH');
+      const patchedFields = patched ? JSON.parse(patched.body) : {};
+      await run('[...document.querySelectorAll(".reader li button")].find(e => e.textContent === "Delete").click(); 0');
+      for (let i = 0; i < 50 && !zoteroLog.some(entry => entry.method === 'DELETE'); i++) await wait(100);
+      await waitFor('![...document.querySelectorAll(".reader li span")].some(e => e.textContent.includes("Smoke passage"))', 'the deleted Zotero highlight to go');
+      const zoteroEdited = patched?.path === '/api/users/0/items/ANNO0001' && patchedFields.annotationComment === 'Checked in Zotero.' && /^#[0-9a-f]{6}$/i.test(patchedFields.annotationColor ?? '')
+        && zoteroLog.some(entry => entry.method === 'DELETE' && entry.path === '/api/users/0/items/ANNO0001' && entry.key === 'LOCALKEY1') && !annotations.some(item => item.key === 'ANNO0001');
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      // An EPUB in Zotero: read in the book view, a passage saved to Zotero with its CFI.
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', metaKey: true, altKey: true, bubbles: true })); 0`);
+      await waitFor('[...document.querySelectorAll(".zotero-results button")].some(e => e.textContent.includes("How to Take Smart Notes"))', 'the Zotero book to read');
+      await run('[...document.querySelectorAll(".zotero-results button")].find(e => e.textContent.includes("How to Take Smart Notes")).click(); 0');
+      await wait(100);
+      await run('document.querySelector(".zotero-form").requestSubmit(); 0');
+      await waitFor('[...document.querySelectorAll(".book-contents button")].some(e => e.textContent === "The Slip Box")', 'the Zotero book contents');
+      frame = await bookFrame();
+      await frame?.executeJavaScript(`(() => { const p = [...document.querySelectorAll('p')].find(e => e.textContent.includes('Luhmann')); const text = p.firstChild;
+        const range = document.createRange(); range.setStart(text, 8); range.setEnd(text, 22); getSelection().removeAllRanges(); getSelection().addRange(range);
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 5, clientY: 5 })); })(); 0`);
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Highlight Selection" && !e.disabled)', 'Highlight for the Zotero book passage');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Highlight Selection" && !e.disabled).click(); 0');
+      let bookPost = null;
+      for (let i = 0; i < 50 && !bookPost; i++) { bookPost = zoteroLog.find(entry => entry.method === 'POST' && entry.body.includes('ATTBOOK1')); if (!bookPost) await wait(100); }
+      const bookItem = bookPost ? JSON.parse(bookPost.body)[0] : {};
+      const zoteroBook = bookItem.annotationType === 'highlight' && bookItem.annotationText === 'kept two boxes' && bookItem.annotationPageLabel === '2'
+        && /^00000\|\d{8}$/.test(bookItem.annotationSortIndex ?? '') && /epubcfi\(\/6\/2!/.test(JSON.parse(bookItem.annotationPosition ?? '{}').value ?? '');
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
       const zoteroReader = /^> Smoke passage for the reader\.\[\^1\]$/m.test(zoteroCard)
         && zoteroCard.includes(`[^1]: [Lim, *The Notecard System*](zotero://select/library/items/ITEM1234), [1](${zoteroCardLink}).`)
         && zoteroLog.filter(entry => entry.path === '/api/local/authorize').length === 1
         && postedItem.parentItem === 'ATT56789' && postedItem.annotationType === 'highlight' && postedItem.annotationText?.includes('Smoke passage')
         && /^00000\|000000\|\d{5}$/.test(postedItem.annotationSortIndex ?? '')
         && /"zotero:ATT56789" : \{\n\s*"cards" : \{\n\s*"ANNO0001" : "Quick\\\/Smoke passage/.test(zoteroNotes)
-        && require('node:fs').existsSync(keyFile) && JSON.parse(readFileSync(keyFile, 'utf8')).key === 'LOCALKEY1' && zoteroReopened;
-      if (!zoteroReader) console.log('zotero reader:', { zoteroCard, postedItem, log: zoteroLog.map(entry => `${entry.method} ${entry.path}`), notes: zoteroNotes.slice(0, 600), zoteroReopened, status: await run('document.querySelector(".reader-status")?.textContent ?? document.querySelector(".status")?.textContent ?? null') });
+        && require('node:fs').existsSync(keyFile) && JSON.parse(readFileSync(keyFile, 'utf8')).key === 'LOCALKEY1' && zoteroReopened && zoteroEdited && zoteroBook;
+      if (!zoteroReader) console.log('zotero reader:', { zoteroCard, postedItem, log: zoteroLog.map(entry => `${entry.method} ${entry.path}`), notes: zoteroNotes.slice(0, 600), zoteroReopened, zoteroEdited, patchedFields, zoteroBook, bookItem, status: await run('document.querySelector(".reader-status")?.textContent ?? document.querySelector(".status")?.textContent ?? null') });
       await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
       zoteroReaderServer.close();
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
