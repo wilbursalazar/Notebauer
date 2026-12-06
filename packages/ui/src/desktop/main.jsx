@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import DiagramEditor from './diagram-editor.jsx';
 import { diagramAt, diagramInsertion, newDiagram } from '@notebauer/core/diagram.ts';
+import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
+import { savedHeaderEdit } from './saved-header.js';
 import { createRoot } from 'react-dom/client';
 import { invoke } from './backend.js';
 import { listen } from './backend.js';
@@ -96,6 +98,7 @@ function Notebauer() {
   const sideEditors = useRef(new Map());
   const detachedEditors = useRef(new Map());
   const fileRequestSerial = useRef(0);
+  const followingTitles = useRef(new Map());
   const autosave = useRef({ timer: null, pending: null, failed: null, copying: false });
   const recovery = useRef({ key: null, timer: null, pending: Promise.resolve(), recorded: false });
   const watching = useRef({ session: 0, queued: [], reload: null, reading: false });
@@ -305,6 +308,9 @@ function Notebauer() {
       ['editor-window-return', payload => actions.current.returnDetachedEditor(payload)],
       ['editor-window-link', ({ id, vaultKey, value, wiki }) => {
         if (vaultKey === recovery.current.key) links.current.follow(value, wiki, id);
+      }],
+      ['editor-window-saved', ({ vaultKey, id, text }) => {
+        if (vaultKey === recovery.current.key) actions.current.followTitle(id, text);
       }],
       ['editor-window-printed', ({ vaultKey }) => {
         if (vaultKey === recovery.current.key) actions.current.rememberCardPrint();
@@ -1716,7 +1722,9 @@ function Notebauer() {
       }
       const baseline = result.text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
       saved.current = baseline === text ? snapshot : Text.of(baseline.split('\n'));
-      if (current.draftKind && baseline !== text) reconcileDraftNumber(text, baseline);
+      const header = savedHeaderEdit(text, baseline, editor.current.text());
+      if (header) editor.current.changeMetadata(header);
+      else if (current.draftKind && baseline !== text) reconcileDraftNumber(text, baseline);
       showCard({ ...result.card, raw: result.text });
       setVault(previous => ({ ...previous, cards: current.draftKind
         ? [...previous.cards.filter(item => item.id !== result.card.id), result.card].sort((a, b) => a.id.localeCompare(b.id))
@@ -1725,6 +1733,7 @@ function Notebauer() {
       setStatus(manual ? 'Saved' : 'Autosaved');
       sideEditors.current.get(result.card.id)?.primaryStatus(manual ? 'Saved' : 'Autosaved');
       void checkpoint();
+      if (!result.card.external) void followSavedTitle(result.card.id, result.text);
       return true;
     }).catch(error => {
       job.failed = snapshot;
@@ -1738,6 +1747,31 @@ function Notebauer() {
       refreshOpenCard();
     });
     return job.pending;
+  }
+
+  /**
+   * Swift's followSavedTitle: after a save, a card whose filename follows its title
+   * ("kaster_filename: automatic") is renamed to match; links follow. One rename per card at a
+   * time; a title changed meanwhile is followed when it's done.
+   */
+  async function followSavedTitle(id, text) {
+    if (!titleFollowingName(id, text)) return;
+    const inFlight = followingTitles.current;
+    if (inFlight.has(id)) { inFlight.set(id, true); return; }
+    inFlight.set(id, false);
+    let target = id;
+    try {
+      const result = await relocateFile({ kind: 'followTitle', id });
+      target = result?.moved?.find(entry => entry.from === id)?.to ?? id;
+      if (target !== id) setStatus(`Saved ${target.split('/').pop()}.`);
+    } catch (error) {
+      setStatus(`Card saved. Couldn't rename its file: ${String(error).replace(/^Error: /, '')}`);
+      return;
+    } finally {
+      const again = inFlight.get(id);
+      inFlight.delete(id);
+      if (again) void invoke('read_card', { id: target }).then(latest => followSavedTitle(target, latest), () => {});
+    }
   }
 
   function reconcileDraftNumber(before, after) {
@@ -1899,10 +1933,14 @@ function Notebauer() {
       ], trigger);
       return true;
     },
-    sideSaved: entry => setVault(previous => previous && ({
-      ...previous,
-      cards: previous.cards.map(card => card.id === entry.id ? entry : card),
-    })),
+    followTitle: (id, text) => void followSavedTitle(id, text),
+    sideSaved: (entry, text) => {
+      setVault(previous => previous && ({
+        ...previous,
+        cards: previous.cards.map(card => card.id === entry.id ? entry : card),
+      }));
+      if (text != null && !entry.external) void followSavedTitle(entry.id, text);
+    },
     sideRefreshed: (id, raw) => setSidePortrait(id, initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait')),
     returnReader: source => {
       readerPages.current.set(source.id, source.page);
@@ -2757,7 +2795,7 @@ function Notebauer() {
       const edit = await invoke('card_metadata_edit', { id: entry.id, text: expected, change: { field: 'color', value } });
       if (!edit) return null;
       const text = expected.slice(0, edit.from) + edit.insert + expected.slice(edit.to);
-      const result = await invoke('save_card', { id: entry.id, text, expected });
+      const result = await invoke('save_card', { id: entry.id, text, expected, metadataOnly: true });
       setStatus(value ? `Colour label: ${value}.` : 'Colour label removed.');
       return { cards: [result.card], updated: [{ id: entry.id, text: result.text }] };
     }));

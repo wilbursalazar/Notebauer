@@ -4,6 +4,8 @@
 // edge swipe back. Long-press a card for its menu; swipe a row left to move it to the Trash.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
+import { savedHeaderEdit } from '../desktop/saved-header.js';
 import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
@@ -394,11 +396,14 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
           current.draft = null;
           current.id = created.card.id;
           current.raw = created.text;
+          adoptHeader(value, created.text);
           setCard({ id: created.card.id });
           opened?.(created.card.id);
         } else {
           const saved = await invoke('save_card', { id: current.id, expected: current.raw, text: value });
           current.raw = saved.text;
+          adoptHeader(value, saved.text);
+          await followTitle(current, saved.text);
         }
         current.failed = false;
         return true;
@@ -410,6 +415,28 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       } finally { current.saving = null; }
     })();
     return current.saving;
+  }
+
+  /** The save added metadata above the text (a new card's number, its filename policy): the editor takes it too. */
+  function adoptHeader(sent, written) {
+    const edit = savedHeaderEdit(sent, written.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'), getText());
+    if (edit) editor.current?.changeMetadata(edit);
+  }
+
+  /** Swift's followSavedTitle (the Mac's rule, used here too): a card whose filename follows its
+   * title ("kaster_filename: automatic") is renamed after a save; links follow. Chosen names stay. */
+  async function followTitle(current, raw) {
+    if (!titleFollowingName(current.id, raw)) return;
+    try {
+      const result = await invoke('relocate', { request: { kind: 'followTitle', id: current.id }, expected: { [current.id]: raw } });
+      const moved = result.moved.find(item => item.from === current.id);
+      if (!moved) return;
+      current.id = moved.to;
+      setCard({ id: moved.to });
+      opened?.(moved.to);
+      const others = result.updated.filter(item => item.id !== moved.to).length;
+      setStatus(`Saved ${moved.to.split('/').pop()}${others ? `; updated links in ${others} card${others === 1 ? '' : 's'}` : ''}.`);
+    } catch { setStatus("Card saved. Couldn't rename its file to match its title."); }
   }
 
   useEffect(() => {

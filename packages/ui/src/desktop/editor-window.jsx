@@ -81,8 +81,9 @@ export default function EditorWindow() {
   const currentSection = sectionAtLine(outline, manuscriptLine) ?? outline[0];
   const savedManuscript = manuscript ? current.current?.savedText() : null;
   const actions = useRef({
-    sideSaved(entry) {
+    sideSaved(entry, text) {
       setCard(entry);
+      if (text != null && !entry.external) void invoke('editor_window_saved', { text }).catch(() => {});
       setLinkRevision(revision => revision + 1);
       setPortrait(paperOrientation(current.current.savedText()));
     },

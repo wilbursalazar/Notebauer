@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Text } from '@codemirror/state';
 import { invoke } from './backend.js';
+import { savedHeaderEdit } from './saved-header.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import { selectionGlyph } from './icons.jsx';
 
@@ -42,9 +43,15 @@ export function sideDocument(id, initial, actions) {
       if (!open) return true;
       raw = result.text;
       baseline = raw === text ? snapshot : normalized(raw);
+      const header = savedHeaderEdit(text, baseline.toString(), draft.toString());
+      if (header) {
+        const current = draft.toString();
+        draft = normalized(header.insert + current.slice(header.to));
+        for (const { editor } of views.values()) editor.syncChanges(header);
+      }
       failed = null;
       status = manual ? 'Saved' : 'Autosaved';
-      actions.current.sideSaved(result.card);
+      actions.current.sideSaved(result.card, result.text);
       return true;
     }).catch(error => {
       failed = snapshot;

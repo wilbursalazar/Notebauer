@@ -4,6 +4,7 @@ import {
   authoredTitle, cardId, header, isIndexSubject, label, legacyFilenameId, LUHMANN_ROOT, metadata,
   previewText, tags, validNumber,
 } from './text.ts';
+import { filenamePolicy, withFilenamePolicy } from './filename-policy.ts';
 
 export interface Card {
   id: string;
@@ -146,8 +147,11 @@ export class Vault {
     if ((await this.usedNumbers(except)).has(number.toLowerCase())) throw new Error(`Zettel ID ${number} is already in use.`);
   }
 
-  /** Saves `text` over `expected`, keeping a BOM and CRLF line endings. Returns what was written. */
-  async save(id: string, expected: string, text: string): Promise<string> {
+  /**
+   * Saves `text` over `expected`, keeping a BOM and CRLF line endings. Returns what was written.
+   * `trackFilename` (the editor's saves) records Swift's kaster_filename policy; rewrites don't.
+   */
+  async save(id: string, expected: string, text: string, { trackFilename = false } = {}): Promise<string> {
     const path = checkPath(id.toLowerCase().endsWith('.md') ? id : '', 'Invalid vault card path.');
     const conflict = () => new ConflictError('This card changed on disk. Copy your edits before reopening it.');
     if (await this.fs.readText(path) !== expected) throw conflict();
@@ -160,7 +164,9 @@ export class Vault {
       if (number !== null && validNumber(number) && safeCardId(original) !== number) await this.checkNumber(number, id);
     }
     const crlf = original.includes('\r\n') && !original.replaceAll('\r\n', '').includes('\n');
-    const body = crlf ? normalized.replaceAll('\n', '\r\n') : normalized;
+    // Swift records whether the filename follows the title (CardStore, trackCardFilename).
+    const tracked = !trackFilename || isManuscript(id) ? normalized : withFilenamePolicy(normalized, filenamePolicy(id, original));
+    const body = crlf ? tracked.replaceAll('\n', '\r\n') : tracked;
     const content = expected.startsWith('﻿') ? `﻿${body}` : body;
     try {
       await this.fs.writeText(path, content, { expected });

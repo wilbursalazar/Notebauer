@@ -3,7 +3,7 @@
 // place of the NotebauerVault plugin. Touch gestures are sent as touch pointer events.
 // Run: npm run mobile-check   (screenshots in $NOTEBAUER_MOBILE_SHOTS when set)
 const assert = require('node:assert/strict');
-const { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { setTimeout: wait } = require('node:timers/promises');
@@ -90,9 +90,13 @@ if (!process.versions.electron) {
       results.phoneCard = await run(`Boolean(document.querySelector('.m-back')?.textContent.includes('Cards')) && document.querySelector('.m-card .m-bar h1').textContent === 'Memory palaces'`);
       await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
       await page.insertText(' Written on the phone.');
+      // Saved 0.9 s later. Its name ("21 Memory palaces") isn't the one its title gives, so, as on
+      // the Mac, the save records the name as chosen and the file stays (Swift's filenamePolicy).
       const memory = path.join(vault, 'Zettel', '21 Memory palaces.md');
-      for (let i = 0; i < 40 && !readFileSync(memory, 'utf8').includes('Written on the phone.'); i++) await wait(100);
-      results.phoneSaved = readFileSync(memory, 'utf8').includes('Written on the phone.') && readFileSync(memory, 'utf8').startsWith("---\ncard_id: '21'\n---\n");
+      for (let i = 0; i < 50 && !readFileSync(memory, 'utf8').includes('Written on the phone.'); i++) await wait(100);
+      results.phoneSaved = readFileSync(memory, 'utf8').startsWith("---\ncard_id: '21'\nkaster_filename: explicit\n---\n# Memory palaces\n")
+        && readFileSync(memory, 'utf8').includes('Written on the phone.') && readFileSync(path.join(vault, 'Quick', 'Places.md'), 'utf8').includes('[[21 Memory palaces]]');
+      if (!results.phoneSaved) console.log('saved:', JSON.stringify(readFileSync(memory, 'utf8')));
       await shot('phone-card');
       // A swipe from the left edge goes back to the list.
       await drag(`document.querySelector('.m-stack')`, [6, 400], [260, 410]);
@@ -135,7 +139,20 @@ if (!process.versions.electron) {
         quick = readdirSync(path.join(vault, 'Quick')).find(name => readFileSync(path.join(vault, 'Quick', name), 'utf8').startsWith('---') && readFileSync(path.join(vault, 'Quick', name), 'utf8').includes('# Phone thought'));
         if (!quick) await wait(100);
       }
-      results.newCard = Boolean(quick);
+      results.newCard = quick === 'Phone thought.md' && /^---\n(?:[^\n]*\n)*kaster_filename: automatic\n---\n# Phone thought\b/.test(readFileSync(path.join(vault, 'Quick', quick), 'utf8'));
+      // Its name follows its title (automatic): a longer title renames the file, and the editor took
+      // the saved metadata, so nothing keeps saving afterwards.
+      if (quick) {
+        await caretInTitle('.m-card');
+        await type(' today');
+        const renamed = path.join(vault, 'Quick', 'Phone thought today.md');
+        for (let i = 0; i < 60 && !existsSync(renamed); i++) await wait(100);
+        const settled = existsSync(renamed) && statSync(renamed).mtimeMs;
+        await wait(2200);
+        results.titleFollows = Boolean(settled) && !existsSync(path.join(vault, 'Quick', quick)) && statSync(renamed).mtimeMs === settled
+          && /^---\n(?:[^\n]*\n)*kaster_filename: automatic\n---\n# Phone thought today$/.test(readFileSync(renamed, 'utf8'));
+        if (!results.titleFollows) console.log('follow:', readdirSync(path.join(vault, 'Quick')), existsSync(renamed) && JSON.stringify(readFileSync(renamed, 'utf8')));
+      }
       if (!quick) console.log('new card:', readdirSync(path.join(vault, 'Quick')), await run(`JSON.stringify({ text: document.querySelector('.cm-content')?.textContent, n: document.querySelectorAll('.cm-content').length, status: document.querySelector('.m-status')?.textContent, screen: document.querySelector('.m-app').dataset.screen, title: document.querySelector('.m-card .m-bar h1')?.textContent })`));
       await run(`document.querySelector('.m-back').click(); 0`);
 
@@ -194,7 +211,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen'];
+    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

@@ -133,14 +133,16 @@ const commands = {
     current.remember(chosen.path, text);
     return { card: await current.vault.describeFile(chosen.path, text), text };
   },
-  async save_card({ id, expected, text }) {
+  async save_card({ id, expected, text, metadataOnly }) {
+    // Edits from the editor record Swift's filename policy; a library metadata change doesn't.
+    const options = { trackFilename: !metadataOnly };
     const card = outside(id);
     if (card) {
-      const written = await card.vault.save(card.name, expected, text);
+      const written = await card.vault.save(card.name, expected, text, options);
       return { card: await externalCard(card, written), text: written };
     }
     const current = active();
-    const written = await current.vault.save(id, expected, text);
+    const written = await current.vault.save(id, expected, text, options);
     current.remember(id, written);
     return { card: await current.vault.describeFile(id, written), text: written };
   },
@@ -754,6 +756,11 @@ function windowCommands() {
       requireMain(context);
       if (!editors.has(label)) throw new Error('The detached editor has closed.');
       await sendTo(label, 'editor-window-request-return');
+      return null;
+    },
+    editor_window_saved({ text }, context) {
+      const { vaultKey, id } = editorFor(context);
+      emit('editor-window-saved', { vaultKey, id, text });
       return null;
     },
     editor_window_printed(_args, context) {

@@ -11,6 +11,7 @@ import { ConflictError, visible } from './fs.ts';
 import { cardId, folded, HEADER, OPENING, authoredTitle } from './text.ts';
 import { cleanTitle, draftKind, Drafts, FOLDERS, setField, fieldRange, type DraftKind } from './drafts.ts';
 import { linkMapping, rewriteLinks } from './relink.ts';
+import { titleFollowingName } from './filename-policy.ts';
 import { describe, isManuscript, isManuscriptFolder, type Card, type Vault } from './vault.ts';
 
 export type Relocation =
@@ -18,6 +19,7 @@ export type Relocation =
   | { kind: 'moveCards'; ids: string[]; folder: string }
   | { kind: 'moveManuscripts'; ids: string[]; folder: string; entries: string[]; expectedOrder?: string | null }
   | { kind: 'renameCard'; id: string; title: string }
+  | { kind: 'followTitle'; id: string }
   | { kind: 'changeCardType'; id: string; cardType: string; parent?: string | null; timestamp?: string | null; confirmedDestination?: string | null }
   | { kind: 'moveFolder'; path: string; into: string }
   | { kind: 'renameFolder'; path: string; name: string };
@@ -359,6 +361,18 @@ export class Relocator {
           name = await this.uniqueName(parentOf(id), filename, id);
         }
         const to = join(parentOf(id), name);
+        if (to !== id) moves.push({ from: id, to });
+        break;
+      }
+      case 'followTitle': {
+        // Swift's followSavedTitle: an automatic card's file takes its title's name; links follow,
+        // and the card stays automatic. Nothing moves when it's explicit or already so named.
+        const { id } = request;
+        await this.cardPath(id);
+        if (isManuscript(id)) break;
+        const name = titleFollowingName(id, await read(id));
+        if (!name) break;
+        const to = join(parentOf(id), await this.uniqueName(parentOf(id), name, id));
         if (to !== id) moves.push({ from: id, to });
         break;
       }

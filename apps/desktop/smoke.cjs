@@ -141,6 +141,22 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !hasNumber(); i++) await wait(100);
       const created = findNew();
       const createdOK = Boolean(created) && /card_id: "[^"]+"/.test(readFileSync(path.join(zettelFolder, created), 'utf8'));
+      // The new card's name follows its title (kaster_filename: automatic, Swift's followSavedTitle):
+      // a longer title renames the file, keeping its number, and then nothing keeps saving.
+      let titleFollows = false;
+      if (createdOK) {
+        const createdText = readFileSync(path.join(zettelFolder, created), 'utf8');
+        await run(`(() => { const line = document.querySelector('.cm-line.nb-heading-1'); const content = document.querySelector('.cm-content'); content.focus();
+          const range = document.createRange(); range.selectNodeContents(line); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })(); 0`);
+        await page.insertText(' grows');
+        const grown = path.join(zettelFolder, created.replace('Smoke idea.md', 'Smoke idea grows.md'));
+        for (let i = 0; i < 60 && !require('node:fs').existsSync(grown); i++) await wait(100);
+        const settled = require('node:fs').existsSync(grown) && require('node:fs').statSync(grown).mtimeMs;
+        await wait(2000);
+        titleFollows = /kaster_filename: automatic\n/.test(createdText) && Boolean(settled) && !require('node:fs').existsSync(path.join(zettelFolder, created))
+          && require('node:fs').statSync(grown).mtimeMs === settled && /\nkaster_filename: automatic\n---\n# Smoke idea grows\n/.test(readFileSync(grown, 'utf8'));
+        if (!titleFollows) console.log('title follow:', require('node:fs').readdirSync(zettelFolder), JSON.stringify(createdText));
+      }
       // Rename Memory palaces from the library menu: heading, filename and the link in Places follow.
       await run(`(() => {
         const row = [...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces'));
@@ -686,7 +702,7 @@ if (!process.versions.electron) {
       const replaced = await saveDiagramCard(() => diagramBlocks()[0]?.data.values[1] === 'Tradition');
       const diagramText = readFileSync(diagramFile, 'utf8');
       const diagram = diagramStart === 'Flowchart' && inserted && first.data.kind === 'Venn diagram' && first.data.values.join() === 'Faith,History,Reason'
-        && first.block.includes('text("History")') && diagramText.startsWith('# Diagram card\n\nBefore the drawing.')
+        && first.block.includes('text("History")') && diagramText.startsWith('---\nkaster_filename: automatic\n---\n# Diagram card\n\nBefore the drawing.')
         && reopened === JSON.stringify(['Venn diagram', 'Faith', 'History', 'Reason']) && replaced && diagramBlocks().length === 1
         && diagramBlocks()[0].block.includes('text("Tradition")');
       if (!diagram) console.log('diagram:', { diagramStart, inserted, first, reopened, replaced, diagramText });
@@ -973,8 +989,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      const ok = savedOK && recovered && !previewProblem && createdOK && titleFollows && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, titleFollows, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
       console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
