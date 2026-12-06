@@ -172,6 +172,7 @@ extension ContentView {
                     Button("Save a Copy") { _ = manuscript.flush(copy: true) }.buttonStyle(.borderless)
                 } else if !status.isEmpty { Text(status).lineLimit(1) }
                 WritingWordCount(text: manuscript.text)
+                ManuscriptStatisticsAddon(text: manuscript.text)
                 if manuscript.saved { Label("Autosaved", systemImage: "checkmark.circle") }
             }.font(.system(size: 10 * chromeScale)).foregroundStyle(.secondary).padding(.horizontal, 12).frame(minHeight: 25 * chromeScale)
         }
@@ -300,6 +301,45 @@ extension ContentView {
             }
         case .external(let url): _ = NSWorkspace.shared.open(url)
         case .failure(let message): status = message
+        }
+    }
+}
+
+private struct ManuscriptStatisticsAddon: View {
+    @AppStorage(ManuscriptStatistics.enabledKey) private var enabled = false
+    let text: String
+    var body: some View {
+        if enabled { ManuscriptStatisticsControl(text: text) }
+    }
+}
+
+private struct ManuscriptStatisticsControl: View {
+    let text: String
+    @State private var showing = false
+
+    var body: some View {
+        Button { showing.toggle() } label: {
+            Image(systemName: "chart.bar.xaxis")
+                .accessibilityLabel("Manuscript statistics")
+        }
+        .buttonStyle(.borderless)
+        .popover(isPresented: $showing) {
+            let stats = ManuscriptStatistics(text: text)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Manuscript Statistics").font(.headline)
+                LabeledContent("Words", value: stats.words.formatted())
+                LabeledContent("Characters", value: stats.characters.formatted())
+                LabeledContent("Without whitespace", value: stats.charactersWithoutWhitespace.formatted())
+                LabeledContent("Reading time", value: "\(stats.readingMinutes) min")
+                LabeledContent("Estimated pages", value: stats.estimatedPages.formatted())
+                Text("Counts Markdown source, including link destinations. Estimates use 200 words/minute and 250 words/page.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Done") { showing = false }
+            }
+            .font(.body)
+            .padding(20)
+            .frame(minWidth: 280, idealWidth: 320)
         }
     }
 }

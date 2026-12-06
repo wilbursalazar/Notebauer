@@ -209,6 +209,7 @@ struct ThemesLibraryTab: View {
 
 /// Settings ▸ Add-ons: official add-ons and shared decks from the Library.
 struct AddonsLibraryTab: View {
+    @AppStorage(ManuscriptStatistics.enabledKey) private var manuscriptStatisticsEnabled = false
     @StateObject private var library = LibraryModel.shared
 
     var body: some View {
@@ -216,6 +217,10 @@ struct AddonsLibraryTab: View {
             Text("Add-ons are features made by notebauer that stay out of the way until you switch them on. Shared decks and themes come from anyone.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             List {
+                Section("Installed features") {
+                    Toggle("Manuscript Statistics", isOn: $manuscriptStatisticsEnabled)
+                    Text("Show detailed counts and reading estimates in Exposition.").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Official add-ons") {
                     if let addons = library.catalog?.addons {
                         if addons.isEmpty { Text("No add-ons yet.").foregroundStyle(.secondary) }

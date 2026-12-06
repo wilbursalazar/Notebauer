@@ -11,6 +11,7 @@ struct PadSettings: View {
     @AppStorage(ExpositionStyle.widthKey) private var width = ExpositionStyle.Width.medium.rawValue
     @AppStorage(ExpositionStyle.spacingKey) private var spacing = ExpositionStyle.Spacing.comfortable.rawValue
     @AppStorage(ExpositionStyle.textScaleKey) private var textScale = 1.0
+    @AppStorage(ManuscriptStatistics.enabledKey) private var manuscriptStatisticsEnabled = false
     let vaultName: String
     let chooseVault: () -> Void
 
@@ -49,6 +50,10 @@ struct PadSettings: View {
                     }
                 } header: { Text("Exposition") } footer: {
                     Text("While writing in Exposition, ⌘+ and ⌘− change the text size.")
+                }
+                Section("Add-ons") {
+                    Toggle("Manuscript Statistics", isOn: $manuscriptStatisticsEnabled)
+                    Text("Show detailed counts and reading estimates in Exposition.").font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Notes folder") {
                     LabeledContent("Folder", value: vaultName)
