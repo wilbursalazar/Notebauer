@@ -262,6 +262,13 @@ if (!process.versions.electron) {
       await run(`[...document.querySelectorAll('.reader-toolbar button')].find(e => e.textContent === 'Close Reader').click(); 0`);
       await waitFor(`!document.querySelector('.m-reader') && document.querySelector('.m-card .m-bar h1')?.textContent === 'Eco on reading cards'`, 'the card after the Reader closes');
       results.padReader = besideCard;
+      // A CSS snippet and a community add-on in the vault, for the Settings check below.
+      mkdirSync(path.join(vault, '.notebauer', 'snippets'), { recursive: true });
+      writeFileSync(path.join(vault, '.notebauer', 'snippets', 'Pad snippet.css'), ':root { --pad-snippet: 9px; }');
+      mkdirSync(path.join(vault, '.notebauer', 'addons', 'pad-addon'), { recursive: true });
+      writeFileSync(path.join(vault, '.notebauer', 'addons', 'pad-addon', 'manifest.json'), JSON.stringify({ id: 'pad-addon', name: 'Pad Add-on', version: '1.0.0' }));
+      writeFileSync(path.join(vault, '.notebauer', 'addons', 'pad-addon', 'main.js'),
+        "notebauer.commands.add({ id: 'stamp', name: 'Write Pad Stamp', callback: async () => { await notebauer.vault.create('Pad stamp.md', '# Pad stamp\\n'); await notebauer.ui.notice('stamped'); } });");
       // Settings (Swift's PadSettings): the theme applies at once; card settings are stored as the desktop's.
       await run(`document.querySelector('.m-bar .m-icon[aria-label="Settings"]')?.click() ?? document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
       if (!(await run(`Boolean(document.querySelector('.m-sheet[aria-label="Settings"]'))`))) {
@@ -280,8 +287,29 @@ if (!process.versions.electron) {
         orientation: localStorage.getItem('card-orientation'), size: localStorage.getItem('card-font-size'), layout: JSON.parse(localStorage.getItem('card-layout')) })`));
       results.settings = stored.appearance === 'midnight' && stored.saved === 'midnight' && stored.orientation === 'portrait' && stored.size === '12' && stored.layout?.dotGrid === true;
       if (!results.settings) console.log('settings:', stored);
+      // CSS snippets and community add-ons, through the same core as the Mac.
+      await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Use Pad snippet"]'))`, 'the snippet in Settings');
+      await run(`document.querySelector('.m-sheet input[aria-label="Use Pad snippet"]').click(); 0`);
+      await waitFor(`getComputedStyle(document.documentElement).getPropertyValue('--pad-snippet').trim() === '9px'`, 'the snippet to apply').catch(() => {});
+      const padSnippet = await run(`getComputedStyle(document.documentElement).getPropertyValue('--pad-snippet').trim() === '9px'`)
+        && existsSync(path.join(vault, '.notebauer', 'appearance.json')) && JSON.parse(readFileSync(path.join(vault, '.notebauer', 'appearance.json'), 'utf8')).enabledCssSnippets?.join() === 'Pad snippet';
+      await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Use Pad Add-on"]'))`, 'the add-on in Settings');
+      const padLocked = await run(`document.querySelector('.m-sheet input[aria-label="Use Pad Add-on"]').disabled`);
+      await run(`document.querySelector('.m-sheet input[aria-label="Turn on community add-ons"]').click(); 0`);
+      await waitFor(`!document.querySelector('.m-sheet input[aria-label="Use Pad Add-on"]').disabled`, 'add-ons to be allowed');
+      await run(`document.querySelector('.m-sheet input[aria-label="Use Pad Add-on"]').click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent === 'Write Pad Stamp')`, 'the add-on command');
+      await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent === 'Write Pad Stamp').click(); 0`);
+      const padStampFile = path.join(vault, 'Pad stamp.md');
+      for (let i = 0; i < 50 && !existsSync(padStampFile); i++) await wait(100);
+      const padStamp = existsSync(padStampFile) && readFileSync(padStampFile, 'utf8') === '# Pad stamp\n';
+      await run(`document.querySelector('.m-sheet input[aria-label="Use Pad snippet"]').click(); 0`);
+      await run(`document.querySelector('.m-sheet input[aria-label="Turn on community add-ons"]').click(); 0`);
+      results.extensions = padSnippet && padLocked && padStamp;
+      if (!results.extensions) console.log('extensions:', { padSnippet, padLocked, padStamp });
       await choose('Theme', 'system');
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent === 'Done').click(); 0`);
+      rmSync(padStampFile, { force: true });
       // Exposition (Swift's PadManuscriptList and PadExpositionEditor): the manuscripts, writing saved
       // as you go, a word count; a new manuscript is named from its first line when first saved.
       await run(`document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
@@ -314,7 +342,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings', 'exposition'];
+    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

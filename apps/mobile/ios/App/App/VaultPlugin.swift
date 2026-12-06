@@ -19,6 +19,8 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
 
     private static let bookmarkKey = "notebauerVaultBookmark"
     private static let metadataFiles: Set<String> = [".kaster-order", ".kaster-boards.json", ".kaster-reader.json"]
+    /// The settings folder (snippets, add-ons), allowed as a path's first part as in core's checkPath.
+    private static let configFolder = ".notebauer"
     private let queue = DispatchQueue(label: "com.notebauer.vault", qos: .userInitiated)
     private var root: URL?
     private var scoped = false
@@ -157,6 +159,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
         let visible = { (name: String) in !name.isEmpty && !name.hasPrefix(".") && name.rangeOfCharacter(from: CharacterSet(charactersIn: "\\:\0")) == nil }
         guard !relative.isEmpty, parts.enumerated().allSatisfy({ index, part in
             visible(part) || (index == parts.count - 1 && Self.metadataFiles.contains(part))
+                || (index == 0 && part == Self.configFolder)
         }) else { throw Failure(message: "Invalid vault path.") }
         return parts.reduce(root) { $0.appendingPathComponent($1) }
     }

@@ -16,6 +16,7 @@ import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle
 import PdfReader from '../desktop/reader.jsx';
 import { matchWikiPdf } from '../desktop/card-links.js';
 import { appearanceOptions, applyAppearance, readThemePacks } from '../desktop/appearance.js';
+import { applySnippets } from '../desktop/snippet-styles.js';
 import '../shared/styles.css';
 import '../desktop/shell.css';
 import '../desktop/polish.css';
@@ -88,9 +89,13 @@ export default function MobileApp() {
 
   useEffect(() => {
     invoke('reopen_vault').then(loadVault, error => { setLibrary(null); setProblem(String(error.message ?? error)); });
-    let stop;
-    listen('vault-changed', ({ payload }) => setLibrary(state => applyChanges(state, payload))).then(handle => { stop = handle; });
-    return () => stop?.();
+    const stops = [];
+    const follow = (event, handle) => listen(event, ({ payload }) => handle(payload)).then(stop => stops.push(stop));
+    follow('vault-changed', payload => setLibrary(state => applyChanges(state, payload)));
+    // The vault's CSS snippets and its community add-ons' notices (the backend runs both, as on the Mac).
+    follow('snippets-changed', payload => applySnippets(Array.isArray(payload) ? payload : []));
+    follow('addon-notice', ({ addon, message }) => setStatus(`${addon}: ${message}`));
+    return () => stops.forEach(stop => stop());
   }, [loadVault]);
 
   useEffect(() => {
@@ -580,12 +585,58 @@ function Settings({ library, close, chooseVault }) {
         {INTERFACE_ZOOM.map(scale => <option key={scale} value={scale}>{Math.round(scale * 100)}%</option>)}</select></label></li>
     </ul>
     <p className="m-footnote">While writing in Exposition, ⌘+ and ⌘− change the text size.</p>
+    <SnippetSettings />
+    <AddonSettings />
     <h2 className="m-section">Notes folder</h2>
     <ul className="m-list m-inset">
       <li><span className="m-row-static">Folder<span className="m-secondary">{library.name}</span></span></li>
       <li><button onClick={chooseVault}>Choose Another Folder…</button></li>
     </ul>
   </Sheet>;
+}
+
+const problemText = error => String(error?.message ?? error).replace(/^Error: /, '');
+
+/** CSS snippets (Obsidian's): the .css files in the vault's .notebauer/snippets, each switched on here. */
+function SnippetSettings() {
+  const [snippets, setSnippets] = useState(null);
+  const [message, setMessage] = useState('');
+  const load = () => invoke('snippets_list').then(setSnippets, error => { setSnippets([]); setMessage(problemText(error)); });
+  useEffect(() => { void load(); }, []);
+  const toggle = (name, on) => invoke('snippet_enable', { name, on }).then(load, error => setMessage(problemText(error)));
+  return <>
+    <h2 className="m-section">CSS Snippets</h2>
+    <ul className="m-list m-inset">
+      {snippets?.map(snippet => <li key={snippet.name}><label className="m-row-static">
+        <span>{snippet.name}{snippet.problem && <span className="m-secondary"> {snippet.problem}</span>}</span>
+        <input type="checkbox" role="switch" aria-label={`Use ${snippet.name}`} checked={snippet.enabled} disabled={Boolean(snippet.problem)} onChange={event => toggle(snippet.name, event.target.checked)} /></label></li>)}
+      <li><button onClick={() => { void load(); void invoke('snippets_reload').catch(() => {}); }}>Reload Snippets</button></li>
+    </ul>
+    <p className="m-footnote">{message || 'Put .css files in your notes folder’s .notebauer/snippets folder (on the Mac, or in Files) to restyle notebauer.'}</p>
+  </>;
+}
+
+/** Community add-ons: off until turned on (kept on this device), then each one switched on here. */
+function AddonSettings() {
+  const [state, setState] = useState(null);
+  const [message, setMessage] = useState('');
+  const load = () => invoke('addons_state').then(setState, error => setMessage(problemText(error)));
+  useEffect(() => { void load(); }, []);
+  const act = (command, args) => invoke(command, args).then(load, error => setMessage(problemText(error)));
+  return <>
+    <h2 className="m-section">Add-ons</h2>
+    <ul className="m-list m-inset">
+      <li><label className="m-row-static">Community add-ons<input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} /></label></li>
+      {state?.addons.map(addon => <React.Fragment key={addon.manifest.id}>
+        <li><label className="m-row-static">
+          <span>{addon.manifest.name}{addon.problem && <span className="m-secondary"> {addon.problem}</span>}</span>
+          <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
+            disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)} onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} /></label></li>
+        {addon.commands.map(command => <li key={command.id}><button onClick={() => act('addon_run', { id: command.id })}>{command.name}</button></li>)}
+      </React.Fragment>)}
+    </ul>
+    <p className="m-footnote">{message || 'Add-ons are code written by others. Each runs apart from notebauer, with no network, and can only read and write your cards and its own settings. Put them in .notebauer/addons in your notes folder.'}</p>
+  </>;
 }
 
 /** Read a PDF… (Swift's PadPDFPicker): the vault's PDFs, searchable by path. */
