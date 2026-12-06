@@ -202,7 +202,9 @@
 .board-scroller[data-pan-canvas] .freeform { cursor: grab; }
 .board-scroller[data-pan-canvas] :is(.board-card, .board-group) { cursor: auto; }
 .board-scroller[data-panning], .board-scroller[data-panning] * { cursor: grabbing !important; user-select: none; }
-.boards-dialog #board-canvas.freeform {
+/* Swift's freeform canvas is a plain, faintly tinted surface; the dot grid shows only while Snap to Grid is on. */
+.boards-dialog #board-canvas.freeform { background: var(--sidebar); }
+.boards-dialog #board-canvas.freeform[data-snap] {
   background: radial-gradient(circle, color-mix(in srgb, var(--ink) 11%, transparent) 1px, transparent 1.4px)
     0 0 / 20px 20px, var(--sidebar);
 }

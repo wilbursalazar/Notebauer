@@ -873,7 +873,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
         </div> : board && tree ? <BoardZoomSurface zoom={zoom}>
           <BoardTree key={board.id} cards={board.pins.map(resolve)} disabled={blocked} open={openPinnedCard} />
         </BoardZoomSurface> : board ? <BoardZoomSurface zoom={zoom}>
-          <div ref={canvas} id="board-canvas" className={board.freeform ? 'freeform' : ''} style={freeformSize}>
+          <div ref={canvas} id="board-canvas" className={board.freeform ? 'freeform' : ''} data-snap={(board.freeform && board.snap) || undefined} style={freeformSize}>
           {board.freeform && <>
             {groups.map(group => <BoardGroup group={group} key={group.id} canvas={canvas} zoom={zoom}
               members={() => groupMembers(board, group)} blocked={blocked}
