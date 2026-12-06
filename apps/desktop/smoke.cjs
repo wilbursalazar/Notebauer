@@ -420,6 +420,25 @@ if (!process.versions.electron) {
       const fileHandoff = handedOver && require('node:fs').existsSync(mindFile) && !require('node:fs').existsSync(hallsFile)
         && readFileSync(mindFile, 'utf8').includes('Written in its own window. After the rename. Typed unseen.');
       if (!fileHandoff) console.log('file hand-off:', { handoffTrace, handedTitle, handedOver, files: require('node:fs').readdirSync(path.join(vault, 'Zettel')), title: detached.getTitle() });
+      // Blocks in the card window work as in the main editor: an equation is drawn, and the handle's
+      // click opens the app's menu (not the editor's plain fallback).
+      await childRun(`(() => { const view = document.querySelector('.cm-content').cmTile.view; const end = view.state.doc.length; view.dispatch({ changes: { from: end, insert: '\\n\\n$$\\n\\\\frac{1}{3}\\n$$\\n\\nWindow end' }, selection: { anchor: end + 25 } }); })()`);
+      let windowMath = false;
+      for (let i = 0; i < 150 && !windowMath; i++) { windowMath = await childRun('Boolean(document.querySelector(".nb-math-block .nb-math-image[style*=mask]")) && !document.querySelector(".nb-math-error")'); if (!windowMath) await wait(100); }
+      const windowLine = await childRun(`(() => { const line = [...document.querySelectorAll('.cm-line')].find(e => e.textContent === 'Window end'); line.scrollIntoView({ block: 'center' }); const box = line.getBoundingClientRect(); return [Math.round(box.left + 40), Math.round(box.top + box.height / 2)]; })()`);
+      detached.show(); detached.focus();
+      await wait(200);
+      child.sendInputEvent({ type: 'mouseMove', x: windowLine[0] + 2, y: windowLine[1] });
+      child.sendInputEvent({ type: 'mouseMove', x: windowLine[0], y: windowLine[1] });
+      for (let i = 0; i < 50 && await childRun('Boolean(document.querySelector(".nb-block-handle")?.hidden ?? true)'); i++) await wait(100);
+      const windowGrip = await childRun('(() => { const box = document.querySelector(".nb-block-grip").getBoundingClientRect(); return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]; })()');
+      child.sendInputEvent({ type: 'mouseDown', x: windowGrip[0], y: windowGrip[1], button: 'left', clickCount: 1 });
+      child.sendInputEvent({ type: 'mouseUp', x: windowGrip[0], y: windowGrip[1], button: 'left', clickCount: 1 });
+      let windowMenu = false;
+      for (let i = 0; i < 50 && !windowMenu; i++) { windowMenu = await childRun('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent === "Duplicate") && !document.querySelector(".nb-block-menu")'); if (!windowMenu) await wait(100); }
+      await childRun('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); 0');
+      const windowBlocks = windowMath && windowMenu;
+      if (!windowBlocks) console.log('card window blocks:', { windowMath, windowMenu, windowGrip });
       const childTitle = detached.getTitle();
       const childClosed = new Promise(resolve => detached.once('closed', () => resolve(true)));
       // Move to Main Window: the card window closes and the card is back in the main editor.
@@ -432,7 +451,7 @@ if (!process.versions.electron) {
         backInMain = await run('document.querySelector(".cm-content")?.textContent.includes("Written in its own window.")');
         if (!backInMain) await wait(100);
       }
-      const cardWindow = readFileSync(mindFile, 'utf8').includes('Written in its own window.') && childTitle === 'Mind palaces'
+      const cardWindow = windowBlocks && readFileSync(mindFile, 'utf8').includes('Written in its own window.') && childTitle === 'Mind palaces'
         && returned && backInMain;
       if (!cardWindow) console.log('card window:', { file: readFileSync(mindFile, 'utf8'), childTitle, returned, backInMain });
       // Zotero: a stand-in for Zotero's local API answers the citation picker on a Research card; the

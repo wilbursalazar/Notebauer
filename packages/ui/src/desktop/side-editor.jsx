@@ -4,6 +4,8 @@ import { invoke } from './backend.js';
 import { savedHeaderEdit } from './saved-header.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import { selectionGlyph } from './icons.jsx';
+import { PopupMenu } from './card-library.jsx';
+import { imageUrl, mathImage, pickImage } from './math-image.js';
 
 const normalized = text => Text.of(text.replace(/^\uFEFF/, '').split(/\r\n?|\n/));
 
@@ -175,9 +177,15 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
   const parent = useRef(null);
   const [dirty, setDirty] = useState(false);
   const [status, setStatus] = useState('');
+  const [blockMenu, setBlockMenu] = useState(null);
 
   useLayoutEffect(() => {
     const editor = createEditor(parent.current, {
+      // Blocks as in the main editor: the app's menu for a block's handle, math and images drawn.
+      blockMenu: (event, items) => setBlockMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
+      renderMath: mathImage,
+      loadImage: location => imageUrl(tab.id, location),
+      pickImage: () => (tab.external ? Promise.resolve(null) : pickImage(tab.id, setStatus)),
       nonce: '',
       changed: (changes, snapshot) => document.change(group, changes, snapshot),
       follow: (value, wiki) => actions.current.followLink(value, wiki, tab.id, group),
@@ -204,5 +212,9 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
       <span role="status">{dirty && (!status || status === 'Saved' || status === 'Autosaved') ? 'Draft' : status}</span>
       <button disabled={!dirty || busy} onClick={() => document.save(true)}>{saveLabel}</button>
     </div>
+    {blockMenu && <PopupMenu x={blockMenu.x} y={blockMenu.y} items={blockMenu.items} close={focus => {
+      setBlockMenu(null);
+      if (focus) blockMenu.trigger.focus();
+    }} />}
   </div>;
 }

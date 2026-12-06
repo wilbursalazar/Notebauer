@@ -38,3 +38,24 @@ export function imageUrl(cardId, location) {
   }
   return images.get(key);
 }
+
+/**
+ * "/" then Image: lets the person choose a picture, copies it into Attachments through the backend
+ * and resolves with the Markdown to put in the card (null when cancelled or it failed; report says why).
+ */
+export function pickImage(cardId, report) {
+  return new Promise(resolve => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml', className: 'nb-image-picker', hidden: true });
+    const done = value => { input.remove(); resolve(value); };
+    input.addEventListener('cancel', () => done(null));
+    input.addEventListener('change', async () => {
+      const file = input.files?.[0];
+      if (!file) { done(null); return; }
+      try {
+        done(await invoke('add_image', { id: cardId, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }));
+      } catch (error) { report?.(String(error?.message ?? error)); done(null); }
+    });
+    document.body.append(input);
+    input.click();
+  });
+}

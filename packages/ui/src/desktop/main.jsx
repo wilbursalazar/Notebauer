@@ -13,7 +13,7 @@ import { replayMenuKey } from './menu-keys.js';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../shared/live-editor.mjs';
-import { imageUrl, mathImage } from './math-image.js';
+import { imageUrl, mathImage, pickImage } from './math-image.js';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import Boards from './boards.jsx';
@@ -286,21 +286,10 @@ function Notebauer() {
       renderMath: mathImage,
       loadImage: location => imageUrl(activeCard.current?.id, location),
       // "/" then Image: choose a picture; it is copied into Attachments and shown in the card.
-      pickImage: () => new Promise(resolve => {
-        if (activeCard.current?.external) { setStatus('Images can be added to cards inside the vault.'); resolve(null); return; }
-        const input = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml', className: 'nb-image-picker', hidden: true });
-        const done = value => { input.remove(); resolve(value); };
-        input.addEventListener('cancel', () => done(null));
-        input.addEventListener('change', async () => {
-          const file = input.files?.[0];
-          if (!file) { done(null); return; }
-          try {
-            done(await invoke('add_image', { id: activeCard.current?.id, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }));
-          } catch (error) { setStatus(String(error?.message ?? error)); done(null); }
-        });
-        document.body.append(input);
-        input.click();
-      }),
+      pickImage: () => {
+        if (activeCard.current?.external) { setStatus('Images can be added to cards inside the vault.'); return Promise.resolve(null); }
+        return pickImage(activeCard.current?.id, setStatus);
+      },
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       selectionActions: selection => [
         ...(actions.current.passageActions?.(selection) ?? []),
