@@ -12,8 +12,10 @@ import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
 import { interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
-import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
-import { applyAppearance, readThemePacks } from '../desktop/appearance.js';
+import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
+import PdfReader from '../desktop/reader.jsx';
+import { matchWikiPdf } from '../desktop/card-links.js';
+import { appearanceOptions, applyAppearance, readThemePacks } from '../desktop/appearance.js';
 import '../shared/styles.css';
 import '../desktop/shell.css';
 import '../desktop/polish.css';
@@ -67,7 +69,12 @@ export default function MobileApp() {
   const [cardOnly, setCardOnly] = useState(false);
   const setBeside = id => { setBesideCard(id); if (id) setCardOnly(true); };
   const [screen, setScreen] = useState('cards'); // iPhone's stack
-  const [sheet, setSheet] = useState(null); // 'quick' | 'new' | 'settings'
+  const [sheet, setSheet] = useState(null); // 'quick' | 'new' | 'settings' | 'pdfs'
+  // The Reader (Swift's PadReaderView): one PDF at a time, beside the card or alone.
+  const [reading, setReading] = useState(null); // { id, page, highlight, key, from }
+  const [readerExpanded, setReaderExpanded] = useState(false);
+  const readerPages = useRef(new Map());
+  const readerSerial = useRef(0);
   const [menu, setMenu] = useState(null); // { card, at }
   const [status, setStatus] = useState('');
   const openSerial = useRef(0);
@@ -148,10 +155,38 @@ export default function MobileApp() {
     } catch (error) { setStatus(String(error.message ?? error)); }
   }
 
+  function openReader(target) {
+    setSheet(null);
+    setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ?? 1, key: ++readerSerial.current, from: screen === 'reader' ? reading?.from ?? 'cards' : screen });
+    setScreen('reader');
+    if (layout === 'regular') setCardOnly(true); // the Reader needs the room, like Open Beside
+  }
+
+  function closeReader() {
+    setReading(null);
+    setReaderExpanded(false);
+    setScreen(current => (current === 'reader' ? (reading?.from === 'card' && open ? 'card' : reading?.from === 'library' ? 'library' : 'cards') : current));
+  }
+
+  // A card made from a highlight: listed at once, and opened when asked (the desktop's showReaderCard).
+  // On iPhone a card just made stays in the list (the Reader keeps the screen); Open Card opens it.
+  function showReaderCard(entry, show, { made = false } = {}) {
+    setLibrary(state => state && ({ ...state, cards: [...state.cards.filter(item => item.id !== entry.id), entry] }));
+    if (show && !(made && layout === 'compact')) {
+      setReaderExpanded(false);
+      if (layout === 'compact') setReading(current => current && { ...current, from: 'card' });
+      openCard(entry.id);
+    }
+  }
+
   function followLink(value, wiki, source) {
     try {
       const pdf = pdfLink(value, wiki, source);
-      if (pdf) { setStatus('PDFs open in the Reader on the Mac for now.'); return; }
+      if (pdf) {
+        if (!wiki) { openReader(pdf); return; }
+        void invoke('reader_media', { vaultKey: library.key }).then(files => openReader({ ...pdf, id: matchWikiPdf(pdf.id, files) }), error => setStatus(String(error.message ?? error)));
+        return;
+      }
       if (!wiki && /^[a-z][a-z\d+.-]*:/i.test(value.trim())) {
         void invoke('open_external_card_link', { value }).catch(error => setStatus(String(error.message ?? error)));
         return;
@@ -171,6 +206,7 @@ export default function MobileApp() {
       const key = event.key.toLowerCase();
       if (key === 'k' && !event.altKey) { event.preventDefault(); setSheet('quick'); }
       else if (key === 'n' && !event.altKey) { event.preventDefault(); void newCard('zettel'); }
+      else if (event.code === 'KeyR' && event.altKey) { event.preventDefault(); setSheet('pdfs'); }
       else if (key === 's' && event.ctrlKey && layout === 'regular') { event.preventDefault(); setCardOnly(value => !value); }
       else if (event.key === 'Escape') setSheet(null);
     };
@@ -196,6 +232,7 @@ export default function MobileApp() {
       <ul className="m-list m-inset">
         <li><button aria-current={selection.kind === 'all' ? 'true' : undefined} onClick={() => { setSelection({ kind: 'all' }); setScreen('cards'); }}>
           <span className="m-glyph">▤</span>All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
+        <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><span className="m-glyph">❐</span>Read a PDF…</button></li>
       </ul>
       <h2 className="m-section">Folders</h2>
       <ul className="m-list m-inset">
@@ -231,11 +268,29 @@ export default function MobileApp() {
     : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">▭</div>
       <h2>No Card Selected</h2><p className="m-secondary">Choose a card, press ⌘N for a new one, or ⌘K to find one.</p></div></div>;
 
+  const placement = reading ? readerPlacement(layout, { cardOpen: Boolean(open), expanded: readerExpanded }) : null;
+  const reader = reading && <div className="m-reader">
+    <PdfReader key={reading.key} source={reading} vaultKey={library.key} expanded={placement === 'alone' && layout === 'regular'}
+      toggleExpanded={layout === 'regular' && open ? () => setReaderExpanded(value => !value) : null} close={closeReader}
+      rememberPage={(id, page) => readerPages.current.set(id, page)} libraryCards={library.cards}
+      preferredCardMode={localStorage.getItem('reader-card-mode') ?? 'quick'} changePreferredCardMode={value => localStorage.setItem('reader-card-mode', value)}
+      parentCard={null} showReaderCard={showReaderCard} />
+  </div>;
+  const regularDetail = placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
+    : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} width={(cardOnly ? width : width - 600) / 2}
+      back={() => setScreen('cards')} cardOnly={cardOnly} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink}
+      opened={id => setOpen(current => ({ ...current, id, draft: undefined }))} newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} />}{reader}</div>
+    : detail;
+  const compactBack = () => (screen === 'reader' ? closeReader() : setScreen(backFrom(screen) ?? screen));
+
   return <main className={`m-app m-${layout}`} data-screen={screen}>
     {layout === 'regular'
-      ? <div className={`m-columns${cardOnly && open ? ' m-card-only' : ''}`}>{sidebar}{list}{detail}</div>
-      : <EdgeStack screen={screen} width={width} back={() => setScreen(backFrom(screen) ?? screen)}>
-        {screen === 'library' ? sidebar : screen === 'cards' || !open ? list : detail}
+      ? <div className={`m-columns${cardOnly && (open || reading) ? ' m-card-only' : ''}`}>{sidebar}{list}{regularDetail}</div>
+      : <EdgeStack screen={screen} width={width} back={compactBack}>
+        {screen === 'reader' && reading ? <div className="m-column m-detail">
+          <header className="m-bar"><button className="m-back" onClick={closeReader}>‹ {reading.from === 'card' && open ? 'Card' : reading.from === 'library' ? 'Library' : 'Cards'}</button><h1>{reading.id.split('/').pop().replace(/\.pdf$/i, '')}</h1><span className="m-icon" /></header>
+          {reader}</div>
+          : screen === 'library' ? sidebar : screen === 'cards' || !open ? list : detail}
       </EdgeStack>}
     {status && <div className="m-status" role="status">{status}</div>}
     {menu && <ActionMenu at={menu.at} close={() => setMenu(null)} items={[
@@ -248,14 +303,10 @@ export default function MobileApp() {
       <ul className="m-list m-inset">{KINDS.map(([kind, label, glyph]) => <li key={kind}>
         <button onClick={() => newCard(kind)}><span className="m-glyph">{glyph}</span>{label}</button></li>)}</ul>
     </Sheet>}
+    {sheet === 'pdfs' && <PdfPicker vaultKey={library.key} close={() => setSheet(null)} open={path => openReader({ id: path })} />}
     {sheet === 'quick' && <QuickOpen cards={library.cards} close={() => setSheet(null)} open={id => { setSheet(null); openCard(id); }} />}
-    {sheet === 'settings' && <Sheet title="Settings" close={() => setSheet(null)}>
-      <ul className="m-list m-inset">
-        <li><span className="m-row-static">Notes folder<span className="m-secondary">{library.name}</span></span></li>
-        <li><button onClick={() => invoke('choose_vault').then(result => { if (result) { loadVault(result); setOpen(null); setSheet(null); } }, error => setStatus(String(error.message ?? error)))}>
-          Choose Another Folder…</button></li>
-      </ul>
-    </Sheet>}
+    {sheet === 'settings' && <Settings library={library} close={() => setSheet(null)} chooseVault={() => invoke('choose_vault').then(result => {
+      if (result) { loadVault(result); setOpen(null); setReading(null); setSheet(null); } }, error => setStatus(String(error.message ?? error)))} />}
   </main>;
 }
 
@@ -334,6 +385,61 @@ function Sheet({ title, close, children, done }) {
       <div className="m-scroll">{children}</div>
     </section>
   </div>;
+}
+
+/**
+ * Settings (Swift's PadSettings): the theme, the cards' orientation, text size and dot grid, and the
+ * notes folder. Stored as the desktop stores them, so previews and printing use them unchanged.
+ */
+function Settings({ library, close, chooseVault }) {
+  const packs = useMemo(() => { try { return readThemePacks(localStorage); } catch { return []; } }, []);
+  const [appearance, setAppearance] = useState(() => readPreferences(localStorage).appearance);
+  const [portrait, setPortrait] = useState(() => localStorage.getItem('card-orientation') === 'portrait');
+  const [fontSize, setFontSize] = useState(savedFontSize);
+  const [layout, setLayout] = useState(savedCardLayout);
+  const changeAppearance = value => {
+    setAppearance(value);
+    localStorage.setItem('appearance', value);
+    applyAppearance(document.documentElement, value, interfacePreferences(localStorage).accent, packs);
+  };
+  const changePortrait = value => { setPortrait(value); localStorage.setItem('card-orientation', value ? 'portrait' : 'landscape'); };
+  const changeFontSize = value => { setFontSize(value); localStorage.setItem('card-font-size', String(value)); };
+  const changeDotGrid = value => { const next = { ...layout, dotGrid: value }; setLayout(next); localStorage.setItem('card-layout', JSON.stringify(next)); };
+  return <Sheet title="Settings" close={close}>
+    <h2 className="m-section">Appearance</h2>
+    <ul className="m-list m-inset">
+      <li><label className="m-row-static">Theme<select aria-label="Theme" value={appearance} onChange={event => changeAppearance(event.target.value)}>
+        {appearanceOptions(packs).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></li>
+    </ul>
+    <h2 className="m-section">Cards</h2>
+    <ul className="m-list m-inset">
+      <li><label className="m-row-static">Orientation<select aria-label="Orientation" value={portrait ? 'portrait' : 'landscape'} onChange={event => changePortrait(event.target.value === 'portrait')}>
+        <option value="landscape">Landscape (5 × 3 in)</option><option value="portrait">Portrait (3 × 5 in)</option></select></label></li>
+      <li><label className="m-row-static">Text size<select aria-label="Text size" value={fontSize} onChange={event => changeFontSize(Number(event.target.value))}>
+        {cardFontSizes.map(size => <option key={size} value={size}>{size} pt</option>)}</select></label></li>
+      <li><label className="m-row-static">Dot grid<input type="checkbox" role="switch" aria-label="Dot grid" checked={layout.dotGrid} onChange={event => changeDotGrid(event.target.checked)} /></label></li>
+    </ul>
+    <p className="m-footnote">Previews and printed cards use these, as on the Mac.</p>
+    <h2 className="m-section">Notes folder</h2>
+    <ul className="m-list m-inset">
+      <li><span className="m-row-static">Folder<span className="m-secondary">{library.name}</span></span></li>
+      <li><button onClick={chooseVault}>Choose Another Folder…</button></li>
+    </ul>
+  </Sheet>;
+}
+
+/** Read a PDF… (Swift's PadPDFPicker): the vault's PDFs, searchable by path. */
+function PdfPicker({ vaultKey, open, close }) {
+  const [files, setFiles] = useState(null);
+  const [query, setQuery] = useState('');
+  useEffect(() => { invoke('reader_media', { vaultKey }).then(setFiles, () => setFiles([])); }, [vaultKey]);
+  const choices = files ? pdfChoices(files, query) : [];
+  return <Sheet title="Read a PDF" close={close} done="Cancel">
+    <div className="m-search"><input type="search" placeholder="Find a PDF" aria-label="Find a PDF" value={query} onChange={event => setQuery(event.target.value)} /></div>
+    {files && !files.some(file => /\.pdf$/i.test(file.path)) && <p className="m-empty">No PDFs in your notes folder yet. Add one from Files on your Mac, or attach one to a card there.</p>}
+    <ul className="m-list m-inset">{choices.map(item => <li key={item.path}><button className="m-two-line" onClick={() => open(item.path)}>
+      <span>{item.name}</span>{item.folder && <span className="m-row-detail">{item.folder}</span>}</button></li>)}</ul>
+  </Sheet>;
 }
 
 /** ⌘K: find a card by title or ID (the core's Go to Card ranking). */

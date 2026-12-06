@@ -155,6 +155,46 @@ if (!process.versions.electron) {
       }
       if (!quick) console.log('new card:', readdirSync(path.join(vault, 'Quick')), await run(`JSON.stringify({ text: document.querySelector('.cm-content')?.textContent, n: document.querySelectorAll('.cm-content').length, status: document.querySelector('.m-status')?.textContent, screen: document.querySelector('.m-app').dataset.screen, title: document.querySelector('.m-card .m-bar h1')?.textContent })`));
       await run(`document.querySelector('.m-back').click(); 0`);
+      // Reader on iPhone: Library ▸ Read a PDF… lists the vault's PDFs; the PDF opens as a screen of
+      // its own; the citation is asked once; a selected passage becomes a Quick card, as on the Mac.
+      const sheet = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
+      await sheet.loadURL('data:text/html,' + encodeURIComponent('<p style="font: 18px serif">Phone passage for the reader.</p>'));
+      mkdirSync(path.join(vault, 'Attachments'), { recursive: true });
+      writeFileSync(path.join(vault, 'Attachments', 'Reading list.pdf'), await sheet.webContents.printToPDF({}));
+      sheet.destroy();
+      await waitFor(`Boolean(document.querySelector('.m-cards .m-back'))`, 'the card list');
+      await run(`document.querySelector('.m-cards .m-back').click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.endsWith('Read a PDF…'))`, 'Read a PDF in the library');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Read a PDF…')).click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.startsWith('Reading list.pdf'))`, 'the PDF list');
+      await shot('phone-pdfs');
+      await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.startsWith('Reading list.pdf')).click(); 0`);
+      await waitFor(`document.querySelector('.m-app').dataset.screen === 'reader' && Boolean(document.querySelector('form.reader-citation input'))`, 'the Reader and its citation form');
+      await run(`(() => { const [author, , year] = document.querySelectorAll('form.reader-citation input');
+        const set = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); };
+        set(author, 'Phone Author'); set(year, '2026'); })(); 0`);
+      await wait(100);
+      await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
+      await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Phone passage"))', 'the PDF text', 250);
+      await shot('phone-reader');
+      await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Phone passage'));
+        const range = document.createRange(); range.selectNodeContents(span); getSelection().removeAllRanges(); getSelection().addRange(range); })(); 0`);
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      let passage = null;
+      for (let i = 0; i < 80 && !passage; i++) {
+        passage = readdirSync(path.join(vault, 'Quick')).find(name => name.startsWith('Phone passage'));
+        if (!passage) await wait(100);
+      }
+      const passageText = passage ? readFileSync(path.join(vault, 'Quick', passage), 'utf8') : '';
+      const readerNotes = existsSync(path.join(vault, '.kaster-reader.json')) ? readFileSync(path.join(vault, '.kaster-reader.json'), 'utf8') : '';
+      results.phoneReader = passageText.includes('> Phone passage for the reader.[^1]') && passageText.includes('[^1]: Phone Author, *Reading list* (2026), [1](')
+        && readerNotes.includes('"Attachments\\/Reading list.pdf" : {');
+      if (!results.phoneReader) console.log('reader:', passage, readdirSync(path.join(vault, 'Quick')), JSON.stringify(passageText), readerNotes.slice(0, 600), await run(`JSON.stringify({ status: document.querySelector('.reader-status, .m-status')?.textContent, prompt: document.querySelector('.reader-card-prompt')?.textContent, screen: document.querySelector('.m-app').dataset.screen })`));
+      await run(`document.querySelector('.m-detail .m-back').click(); 0`);
+      await waitFor(`document.querySelector('.m-app').dataset.screen === 'library'`, 'back from the Reader to the library');
+      results.readerBack = true;
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('All Cards')).click(); 0`);
 
       // iPad: 1024 × 768, Swift's three columns.
       window.setContentSize(1024, 768);
@@ -208,10 +248,44 @@ if (!process.versions.electron) {
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.includes('Eco on reading cards')).click(); 0`);
       await waitFor(`document.querySelector('.m-card .m-bar h1')?.textContent === 'Eco on reading cards'`, 'the card from Quick Open');
       results.quickOpen = true;
+      // Reader on iPad (⌘⌥R): beside the open card; Expand Reader gives it the whole column.
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '®', code: 'KeyR', metaKey: true, altKey: true, bubbles: true })); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.startsWith('Reading list.pdf'))`, 'the PDF list on iPad');
+      await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.startsWith('Reading list.pdf')).click(); 0`);
+      await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Phone passage"))', 'the PDF beside the card', 250);
+      const besideCard = await run(`Boolean(document.querySelector('.m-detail > .m-card')) && Boolean(document.querySelector('.m-detail > .m-reader'))
+        && document.querySelector('.m-card .m-bar h1')?.textContent === 'Eco on reading cards' && [...document.querySelectorAll('.reader-highlights li')].length >= 1`);
+      await shot('pad-reader-beside');
+      await run(`[...document.querySelectorAll('.reader-toolbar button')].find(e => e.textContent === 'Expand Reader').click(); 0`);
+      await waitFor(`!document.querySelector('.m-detail > .m-card') && Boolean(document.querySelector('.reader.reader-expanded'))`, 'the expanded Reader');
+      await shot('pad-reader');
+      await run(`[...document.querySelectorAll('.reader-toolbar button')].find(e => e.textContent === 'Close Reader').click(); 0`);
+      await waitFor(`!document.querySelector('.m-reader') && document.querySelector('.m-card .m-bar h1')?.textContent === 'Eco on reading cards'`, 'the card after the Reader closes');
+      results.padReader = besideCard;
+      // Settings (Swift's PadSettings): the theme applies at once; card settings are stored as the desktop's.
+      await run(`document.querySelector('.m-bar .m-icon[aria-label="Settings"]')?.click() ?? document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
+      if (!(await run(`Boolean(document.querySelector('.m-sheet[aria-label="Settings"]'))`))) {
+        await waitFor(`Boolean(document.querySelector('.m-icon[aria-label="Settings"]'))`, 'the Settings button');
+        await run(`document.querySelector('.m-icon[aria-label="Settings"]').click(); 0`);
+      }
+      await waitFor(`Boolean(document.querySelector('.m-sheet select[aria-label="Theme"]'))`, 'Settings');
+      const choose = (label, value) => run(`(() => { const select = document.querySelector('.m-sheet select[aria-label="${label}"]');
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '${value}'); select.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
+      await choose('Theme', 'midnight');
+      await choose('Orientation', 'portrait');
+      await choose('Text size', '12');
+      await run(`document.querySelector('.m-sheet input[aria-label="Dot grid"]').click(); 0`);
+      await shot('pad-settings');
+      const stored = JSON.parse(await run(`JSON.stringify({ appearance: document.documentElement.dataset.appearance, saved: localStorage.getItem('appearance'),
+        orientation: localStorage.getItem('card-orientation'), size: localStorage.getItem('card-font-size'), layout: JSON.parse(localStorage.getItem('card-layout')) })`));
+      results.settings = stored.appearance === 'midnight' && stored.saved === 'midnight' && stored.orientation === 'portrait' && stored.size === '12' && stored.layout?.dotGrid === true;
+      if (!results.settings) console.log('settings:', stored);
+      await choose('Theme', 'system');
+      await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent === 'Done').click(); 0`);
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen'];
+    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

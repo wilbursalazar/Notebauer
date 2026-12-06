@@ -106,3 +106,22 @@
 .m-destructive { color: var(--m-destructive) !important; }
 .m-status { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 70; max-width: 86%;
   padding: 9px 16px; border-radius: 18px; background: var(--m-bar); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16); font-size: 15px; text-align: center; }
+
+/* The Reader (the desktop's, in the mobile shell): fills its column or screen; beside a card on iPad. */
+.m-detail > .m-reader { flex: 1; min-width: 0; }
+.m-detail > .m-card + .m-reader { border-left: 1px solid var(--m-line); }
+.m-screen .m-detail, .m-stack > .m-detail { flex-direction: column; }
+.m-reader { display: flex; min-height: 0; }
+.m-reader > .reader { flex: 1; border-left: 0; }
+.m-compact .m-reader .reader-toolbar { flex-wrap: wrap; }
+.m-reader .reader-toolbar button { min-height: 36px; }
+.m-two-line { flex-direction: column; align-items: flex-start !important; justify-content: center; gap: 2px; padding-top: 6px !important; padding-bottom: 6px !important; }
+.m-compact .m-reader .reader-toolbar h2 { display: none; }
+
+/* Settings rows: a label on the left, its control on the right (iOS's grouped form). */
+.m-row-static select { max-width: 60%; border: 0; background: none; color: var(--m-secondary); font: inherit; text-align: right; }
+.m-row-static input[role='switch'] { appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 16px; background: var(--m-line); position: relative; transition: background 0.2s; }
+.m-row-static input[role='switch']::after { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2); transition: transform 0.2s; }
+.m-row-static input[role='switch']:checked { background: #34c759; }
+.m-row-static input[role='switch']:checked::after { transform: translateX(20px); }
+.m-footnote { margin: 6px 28px 0; font-size: 13px; color: var(--m-secondary); }

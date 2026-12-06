@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, visibleCards } from './mobile-model.js';
+import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, visibleCards, pdfChoices, readerPlacement } from './mobile-model.js';
 
 const card = (id, number = null, extra = {}) => ({ id, title: id.split('/').pop().replace(/\.md$/, ''), number, manuscript: false, ...extra });
 
@@ -49,4 +49,18 @@ test('a card’s title: its heading after any frontmatter, else its name', () =>
   assert.equal(displayTitle('Quick/x.md', '---\ncard_id: "1"\n---\n\n# Slip boxes #\n\nText'), 'Slip boxes');
   assert.equal(displayTitle('Quick/Plain note.md', 'No heading'), 'Plain note');
   assert.equal(displayTitle(null, ''), 'New Card');
+});
+
+test('Read a PDF lists PDFs only, sorted and filtered by path', () => {
+  const files = [{ path: 'Attachments/b.pdf' }, { path: 'Books/Eco.epub' }, { path: 'Attachments/A 2.pdf' }, { path: 'Attachments/A 10.pdf' }, { path: 'top.PDF' }];
+  assert.deepEqual(pdfChoices(files).map(file => file.path), ['Attachments/A 2.pdf', 'Attachments/A 10.pdf', 'Attachments/b.pdf', 'top.PDF']);
+  assert.deepEqual(pdfChoices(files, ' a 1').map(file => file.name), ['A 10.pdf']);
+  assert.deepEqual(pdfChoices(files, 'top')[0], { path: 'top.PDF', name: 'top.PDF', folder: '' });
+});
+
+test('the Reader sits beside the card on iPad, alone when expanded, as a screen on iPhone', () => {
+  assert.equal(readerPlacement('regular', { cardOpen: true, expanded: false }), 'beside');
+  assert.equal(readerPlacement('regular', { cardOpen: true, expanded: true }), 'alone');
+  assert.equal(readerPlacement('regular', { cardOpen: false, expanded: false }), 'alone');
+  assert.equal(readerPlacement('compact', { cardOpen: true, expanded: false }), 'screen');
 });

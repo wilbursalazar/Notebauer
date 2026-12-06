@@ -70,3 +70,20 @@ export function displayTitle(id, text) {
   const heading = /^#[ \t]+(.+?)[ \t#]*$/m.exec(body)?.[1]?.trim();
   return heading || (id ?? '').split('/').pop().replace(/\.md$/i, '') || 'New Card';
 }
+
+/** Read a PDF…: the vault's PDFs (Swift's PadPDFPicker: PDFs only, filtered by path, sorted). */
+export function pdfChoices(files, query = '') {
+  const words = query.trim().toLowerCase();
+  return files.filter(file => /\.pdf$/i.test(file.path) && (!words || file.path.toLowerCase().includes(words)))
+    .sort((a, b) => collator.compare(a.path, b.path))
+    .map(file => ({ path: file.path, name: file.path.split('/').pop(), folder: file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '' }));
+}
+
+/**
+ * Where the Reader goes (Swift's PadRootView): on iPad beside the open card, or alone when expanded
+ * or when no card is open; on iPhone it is a screen of its own.
+ */
+export function readerPlacement(layout, { cardOpen, expanded }) {
+  if (layout === 'compact') return 'screen';
+  return expanded || !cardOpen ? 'alone' : 'beside';
+}

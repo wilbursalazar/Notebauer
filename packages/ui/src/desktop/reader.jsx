@@ -396,7 +396,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       setRecord(result.entry);
       setCardPrompt(null);
       setStatus(kind ? 'Made ' + result.card.title : '');
-      showReaderCard(result.card, open);
+      showReaderCard(result.card, open, { made: Boolean(kind) });
     } catch (error) {
       if (mounted.current) setStatus(String(error));
     } finally {
@@ -551,7 +551,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
           setFigureMode(value => !value);
         }}>Figure Tool</button>}
       {returnToEditor ? <button disabled={busy || !loaded} onClick={() => returnToEditor(location)}>Move to Main Window</button> :
-        <button onClick={toggleExpanded}>{expanded ? 'Read Beside Card' : 'Expand Reader'}</button>}
+        toggleExpanded && <button onClick={toggleExpanded}>{expanded ? 'Read Beside Card' : 'Expand Reader'}</button>}
       <button onClick={close}>Close Reader</button>
     </header>
     {record && !record.citation ? (!isBook || bookInfo ? <CitationForm id={id} save={save} close={close} busy={busy} suggested={bookInfo?.suggested} /> : null) :
