@@ -1,6 +1,7 @@
 // Turns cards into a Typst job: the shared layout (electron/typst-layout.typ), its options, one
 // Markdown file per card and their ids. A Typesetter compiles the job to PDF; the job itself is
 // the same on every platform. Port of the Swift/Rust typesetter's preparation step.
+import { habitFromMarkdown, habitTypst } from './blocks.ts';
 import { HEADER, legacyFilenameId, positionedTags } from './text.ts';
 
 export interface CardLayout {
@@ -105,6 +106,9 @@ export function prepare(text: string, id: string, interactive: boolean, links: S
     number = legacyFilenameId(dot < 0 ? filename : filename.slice(0, dot));
   }
   const source = text.slice(end).replace(/^[\r\n]+/, '').replaceAll('\r\n', '\n');
+  // A habit tracker is laid out as Swift's weekly grid of drawn boxes, not a plain Markdown table.
+  const habits = habitFromMarkdown(source);
+  if (habits) return ['<!--raw-typst\n' + habitTypst(habits).replaceAll('-->', '--\u2060>') + '\n-->', number];
   const inline = interactive ? PREVIEW_INLINE : INLINE;
   let fence: [string, number] | null = null;
   const markdown = source.split('\n').map(line => {

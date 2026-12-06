@@ -7,9 +7,13 @@
   for name in ("div", "Re", "Im", "TT") { let _ = d.remove(name) }
   d
 }
-#let kscope = kphysics + (image: (source, ..args) => image(source, ..args)) + graphics
-#let ids = json("ids.json")
 #let ink = cmyk(0%, 0%, 0%, 100%)
+#let kcheck(done) = box(baseline: 0.1em, width: 0.72em, height: 0.72em, stroke: 0.5pt + ink, if done {
+  place(line(start: (18%, 18%), end: (82%, 82%), stroke: 0.65pt + ink))
+  place(line(start: (18%, 82%), end: (82%, 18%), stroke: 0.65pt + ink))
+})
+#let kscope = kphysics + (image: (source, ..args) => image(source, ..args), kcheck: kcheck) + graphics
+#let ids = json("ids.json")
 #set document(title: none)
 #set page(..card-page, background: card-background)
 #set text(font: ("Libertinus Serif", "New Computer Modern"), size: card-size, lang: "en", hyphenate: card-hyphenate, fill: ink)
@@ -30,10 +34,6 @@
 #let kmath(block: false, src) = if src.contains("\\") { mitex(block: block, src) } else {
   math.equation(block: block, eval(src, mode: "math", scope: kphysics))
 }
-#let kcheck(done) = box(baseline: 0.1em, width: 0.72em, height: 0.72em, stroke: 0.5pt + ink, if done {
-  place(line(start: (18%, 18%), end: (82%, 82%), stroke: 0.65pt + ink))
-  place(line(start: (18%, 82%), end: (82%, 18%), stroke: 0.65pt + ink))
-})
 #let kcard(index, meta) = {
   let id = meta.at("id", default: none)
   let theme = meta.at("theme", default: none)

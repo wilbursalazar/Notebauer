@@ -1,0 +1,503 @@
+// Notion-style blocks over a Markdown card (new: Swift has no block editor). The card stays plain
+// Markdown, so Swift and every other app read it unchanged: a block is a run of lines (a paragraph,
+// a heading, one list item with its children, a quote or callout, a fence, a table, a divider).
+// Edits here rewrite only the lines of the blocks they touch; everything else stays byte for byte.
+// Swift's two structured workspaces become blocks in their own file formats: a to-do list is a run
+// of `- [ ]` items, and a habit tracker is Swift's weekly table (HabitTracker.swift), so a card made
+// of a heading and that table is still the habit file Swift opens in its Habit Tracker.
+
+export type BlockKind =
+  | 'paragraph' | 'heading1' | 'heading2' | 'heading3' | 'heading4' | 'heading5' | 'heading6'
+  | 'bullet' | 'numbered' | 'todo' | 'quote' | 'callout' | 'code' | 'math' | 'divider'
+  | 'table' | 'habits' | 'image';
+
+export interface Block {
+  kind: BlockKind;
+  /** Offset of the block's first character, and of the end of its last line (before the newline). */
+  from: number;
+  to: number;
+  /** Indentation of a list item (in columns), 0 otherwise. */
+  depth: number;
+  /** For to-dos: whether it is ticked. For code: the fence's language. */
+  checked?: boolean;
+  language?: string;
+}
+
+const FRONTMATTER = /^﻿?---[ \t]*\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/;
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+|$)/;
+const LIST = /^([ \t]*)([-*+]|\d{1,9}[.)])(?:[ \t]+|$)/;
+const TODO = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]+|$)/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const DIVIDER = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const QUOTE = /^ {0,3}>/;
+const CALLOUT = /^ {0,3}>[ \t]*\[!([A-Za-z][\w-]*)\][+-]?/;
+const TABLE = /^[ \t]*\|/;
+const IMAGE = /^[ \t]*!(?:\[[^\]\n]*\]\([^)\n]*\)|\[\[[^\]\n]+\]\])[ \t]*$/;
+
+/** Where the card's body starts: after the YAML frontmatter, if there is one. */
+export function bodyStart(text: string): number {
+  return FRONTMATTER.exec(text)?.[0].length ?? 0;
+}
+
+interface Line { from: number; to: number; text: string }
+
+function linesOf(text: string, start: number): Line[] {
+  const lines: Line[] = [];
+  let from = start;
+  while (from <= text.length) {
+    const newline = text.indexOf('\n', from);
+    const to = newline < 0 ? text.length : newline;
+    lines.push({ from, to, text: text.slice(from, to) });
+    if (newline < 0) break;
+    from = newline + 1;
+  }
+  return lines;
+}
+
+const blank = (line: string) => !line.trim();
+const indent = (line: string) => {
+  let columns = 0;
+  for (const character of line) { if (character === ' ') columns++; else if (character === '\t') columns += 4; else break; }
+  return columns;
+};
+
+/** The card's blocks in order (frontmatter excluded). Blank lines separate blocks and belong to none. */
+export function parseBlocks(text: string): Block[] {
+  const lines = linesOf(text, bodyStart(text));
+  const blocks: Block[] = [];
+  let i = 0;
+  const push = (kind: BlockKind, first: number, last: number, extra: Partial<Block> = {}) =>
+    blocks.push({ kind, from: lines[first].from, to: lines[last].to, depth: 0, ...extra });
+  while (i < lines.length) {
+    const line = lines[i].text;
+    if (blank(line)) { i++; continue; }
+    const fence = FENCE.exec(line);
+    if (fence && !(fence[1][0] === '`' && fence[2].includes('`'))) {
+      const run = fence[1];
+      let end = i + 1;
+      while (end < lines.length) {
+        const close = FENCE.exec(lines[end].text);
+        if (close && close[1][0] === run[0] && close[1].length >= run.length && !close[2].trim()) break;
+        end++;
+      }
+      const last = Math.min(end, lines.length - 1);
+      push('code', i, last, { language: fence[2].trim().split(/\s/)[0] || undefined });
+      i = last + 1; continue;
+    }
+    if (/^ {0,3}\$\$[ \t]*$/.test(line)) {
+      let end = i + 1;
+      while (end < lines.length && !/^ {0,3}\$\$[ \t]*$/.test(lines[end].text)) end++;
+      const last = Math.min(end, lines.length - 1);
+      push('math', i, last); i = last + 1; continue;
+    }
+    const heading = HEADING.exec(line);
+    if (heading) { push(`heading${heading[1].length}` as BlockKind, i, i); i++; continue; }
+    if (DIVIDER.test(line)) { push('divider', i, i); i++; continue; }
+    if (IMAGE.test(line)) { push('image', i, i); i++; continue; }
+    if (QUOTE.test(line)) {
+      let end = i;
+      while (end + 1 < lines.length && QUOTE.test(lines[end + 1].text)) end++;
+      push(CALLOUT.test(line) ? 'callout' : 'quote', i, end); i = end + 1; continue;
+    }
+    if (TABLE.test(line)) {
+      let end = i;
+      while (end + 1 < lines.length && TABLE.test(lines[end + 1].text)) end++;
+      const table = lines.slice(i, end + 1).map(item => item.text).join('\n');
+      push(isHabitTable(table) ? 'habits' : 'table', i, end); i = end + 1; continue;
+    }
+    const list = LIST.exec(line);
+    if (list) {
+      const depth = indent(list[1]);
+      const contentIndent = list[0].length;
+      let end = i;
+      // Continuation lines: indented past the marker and not themselves list items, or lazy lines.
+      while (end + 1 < lines.length) {
+        const next = lines[end + 1].text;
+        if (blank(next)) {
+          const after = lines[end + 2]?.text;
+          if (after !== undefined && !blank(after) && !LIST.test(after) && indent(after) >= contentIndent) { end += 2; continue; }
+          break;
+        }
+        if (LIST.test(next) || HEADING.test(next) || FENCE.test(next) || QUOTE.test(next) || DIVIDER.test(next) || TABLE.test(next)) break;
+        end++;
+      }
+      const todo = TODO.exec(line);
+      const kind: BlockKind = todo ? 'todo' : /\d/.test(list[2]) ? 'numbered' : 'bullet';
+      push(kind, i, end, { depth, ...(todo ? { checked: todo[3] !== ' ' } : {}) });
+      i = end + 1; continue;
+    }
+    let end = i;
+    while (end + 1 < lines.length) {
+      const next = lines[end + 1].text;
+      if (blank(next) || HEADING.test(next) || FENCE.test(next) || QUOTE.test(next) || LIST.test(next) || TABLE.test(next)) break;
+      if (DIVIDER.test(next) && !/^ {0,3}-/.test(next)) break; // "---" under text is a Setext heading line
+      end++;
+    }
+    push('paragraph', i, end); i = end + 1;
+  }
+  return blocks;
+}
+
+/** The block containing offset, or the nearest one before it. */
+export function blockAt(blocks: Block[], offset: number): number {
+  let found = -1;
+  for (let index = 0; index < blocks.length; index++) {
+    if (blocks[index].from > offset) break;
+    found = index;
+  }
+  return found;
+}
+
+const isListKind = (kind: BlockKind) => kind === 'bullet' || kind === 'numbered' || kind === 'todo';
+
+/** The last block that moves with blocks[index]: a list item takes its nested items along. */
+export function subtreeEnd(blocks: Block[], index: number): number {
+  const block = blocks[index];
+  if (!isListKind(block.kind)) return index;
+  let end = index;
+  while (end + 1 < blocks.length && isListKind(blocks[end + 1].kind) && blocks[end + 1].depth > block.depth) end++;
+  return end;
+}
+
+export interface BlockEdit { text: string; caret: number }
+
+/** The Markdown a new block starts with, and where the caret goes inside it. */
+export function blockTemplate(kind: BlockKind, depth = 0): { markdown: string; caret: number } {
+  const pad = ' '.repeat(depth);
+  const line = (prefix: string) => ({ markdown: pad + prefix, caret: pad.length + prefix.length });
+  switch (kind) {
+    case 'paragraph': return line('');
+    case 'heading1': case 'heading2': case 'heading3': case 'heading4': case 'heading5': case 'heading6':
+      return line('#'.repeat(Number(kind.at(-1))) + ' ');
+    case 'bullet': return line('- ');
+    case 'numbered': return line('1. ');
+    case 'todo': return line('- [ ] ');
+    case 'quote': return line('> ');
+    case 'callout': return { markdown: '> [!note]\n> ', caret: 12 };
+    case 'code': return { markdown: '```\n\n```', caret: 4 };
+    case 'math': return { markdown: '$$\n\n$$', caret: 3 };
+    case 'divider': return { markdown: '---', caret: 3 };
+    case 'table': return { markdown: '| Column | Column |\n| --- | --- |\n|  |  |', caret: 2 };
+    case 'habits': {
+      const markdown = habitTable([{ name: '', checked: Array(7).fill(false) }]);
+      return { markdown, caret: markdown.lastIndexOf('\n') + 3 };
+    }
+    case 'image': return { markdown: '![]()', caret: 4 };
+  }
+}
+
+/** Two blocks side by side: list items of one list stay tight, anything else gets a blank line. */
+function separator(before: Block | BlockKind | null, after: Block | BlockKind | null): string {
+  const kind = (value: Block | BlockKind | null) => (value && typeof value === 'object' ? value.kind : value);
+  const a = kind(before), b = kind(after);
+  if (a && b && isListKind(a) && isListKind(b)) return '\n';
+  return '\n\n';
+}
+
+/** Inserts a new block after blocks[index] (index -1: at the start of the body). */
+export function insertBlock(text: string, index: number, kind: BlockKind): BlockEdit {
+  const blocks = parseBlocks(text);
+  const after = index >= 0 ? blocks[subtreeEnd(blocks, index)] : null;
+  const depth = after && isListKind(after.kind) && isListKind(kind) ? blocks[index].depth : 0;
+  const template = blockTemplate(kind, depth);
+  if (!after) {
+    const start = bodyStart(text);
+    const rest = text.slice(start).replace(/^\n+/, '');
+    const join = rest ? separator(kind, blocks[0] ?? null) : '\n';
+    const insert = template.markdown + join;
+    return { text: text.slice(0, start) + insert + rest, caret: start + template.caret };
+  }
+  const join = separator(after, kind);
+  const insert = join + template.markdown;
+  return { text: text.slice(0, after.to) + insert + text.slice(after.to), caret: after.to + join.length + template.caret };
+}
+
+/** The block's lines with its own marker removed: what is kept when it turns into another kind. */
+function content(text: string, block: Block): string[] {
+  const lines = text.slice(block.from, block.to).split('\n');
+  switch (block.kind) {
+    case 'code': case 'math': {
+      const inner = lines.slice(1);
+      if (inner.length && (FENCE.test(inner.at(-1)!) || /^ {0,3}\$\$[ \t]*$/.test(inner.at(-1)!))) inner.pop();
+      return inner;
+    }
+    case 'callout': return lines.slice(1).map(line => line.replace(/^ {0,3}>[ \t]?/, ''));
+    case 'quote': return lines.map(line => line.replace(/^ {0,3}>[ \t]?/, ''));
+    case 'todo': return [lines[0].replace(TODO, ''), ...lines.slice(1).map(line => line.replace(/^[ \t]+/, ''))];
+    case 'bullet': case 'numbered': return [lines[0].replace(LIST, ''), ...lines.slice(1).map(line => line.replace(/^[ \t]+/, ''))];
+    case 'divider': return [];
+    default:
+      if (block.kind.startsWith('heading')) return [lines[0].replace(HEADING, '').replace(/[ \t]+#+[ \t]*$/, '')];
+      return lines;
+  }
+}
+
+/** Kinds a block can turn into without losing text (tables, habit grids and images stay as they are). */
+export const TURNABLE: BlockKind[] = ['paragraph', 'heading1', 'heading2', 'heading3', 'bullet', 'numbered', 'todo', 'quote', 'callout', 'code'];
+
+/** Rewrites blocks[index] as another kind, keeping its words. Returns null for kinds that can't turn. */
+export function turnInto(text: string, index: number, kind: BlockKind): BlockEdit | null {
+  const blocks = parseBlocks(text);
+  const block = blocks[index];
+  if (!block || !TURNABLE.includes(kind) || ![...TURNABLE, 'heading4', 'heading5', 'heading6', 'math', 'divider'].includes(block.kind)) return null;
+  if (block.kind === kind) return { text, caret: block.to };
+  let lines = content(text, block);
+  if (!lines.length) lines = [''];
+  const pad = isListKind(block.kind) && isListKind(kind) ? ' '.repeat(block.depth) : '';
+  let markdown: string;
+  switch (kind) {
+    case 'paragraph': markdown = lines.join('\n'); break;
+    case 'heading1': case 'heading2': case 'heading3':
+      markdown = '#'.repeat(Number(kind.at(-1))) + ' ' + lines.map(line => line.trim()).filter(Boolean).join(' '); break;
+    case 'bullet': case 'numbered': case 'todo': {
+      const marker = kind === 'bullet' ? '- ' : kind === 'numbered' ? '1. ' : '- [ ] ';
+      markdown = [pad + marker + lines[0], ...lines.slice(1).map(line => (line ? pad + ' '.repeat(kind === 'numbered' ? 3 : 2) + line : line))].join('\n');
+      break;
+    }
+    case 'quote': markdown = lines.map(line => (line ? '> ' + line : '>')).join('\n'); break;
+    case 'callout': markdown = ['> [!note]', ...lines.map(line => (line ? '> ' + line : '>'))].join('\n'); break;
+    case 'code': {
+      const longest = Math.max(2, ...lines.map(line => /^ {0,3}(`+)/.exec(line)?.[1].length ?? 0));
+      const run = '`'.repeat(longest + 1);
+      markdown = [run, ...lines, run].join('\n'); break;
+    }
+    default: return null;
+  }
+  const caret = kind === 'code' ? block.from + markdown.lastIndexOf('\n') : block.from + markdown.length;
+  return { text: text.slice(0, block.from) + markdown + text.slice(block.to), caret };
+}
+
+/** The text range a block occupies together with one separator, so removing it leaves tidy spacing. */
+function removalRange(text: string, blocks: Block[], first: number, last: number): [number, number] {
+  const from = blocks[first].from;
+  const to = blocks[last].to;
+  const next = blocks[last + 1];
+  if (next) return [from, next.from];
+  const previous = blocks[first - 1];
+  if (previous) return [previous.to, to];
+  return [from, to + (text.slice(to).match(/^\n*/)?.[0].length ?? 0)];
+}
+
+/** Deletes blocks[index] (with its nested items). */
+export function deleteBlock(text: string, index: number): BlockEdit {
+  const blocks = parseBlocks(text);
+  const last = subtreeEnd(blocks, index);
+  const [from, to] = removalRange(text, blocks, index, last);
+  return { text: text.slice(0, from) + text.slice(to), caret: Math.min(from, text.length - (to - from)) };
+}
+
+/** Copies blocks[index] (with its nested items) right below itself. */
+export function duplicateBlock(text: string, index: number): BlockEdit {
+  const blocks = parseBlocks(text);
+  const last = subtreeEnd(blocks, index);
+  const copy = text.slice(blocks[index].from, blocks[last].to);
+  const join = separator(blocks[index], blocks[index]);
+  const at = blocks[last].to;
+  return { text: text.slice(0, at) + join + copy + text.slice(at), caret: at + join.length + copy.length };
+}
+
+/**
+ * Moves blocks[index] (with its nested items) so it sits before blocks[target]; target ===
+ * blocks.length puts it at the end. Moving onto itself or inside its own nested items changes nothing.
+ */
+export function moveBlock(text: string, index: number, target: number): BlockEdit {
+  const blocks = parseBlocks(text);
+  const last = subtreeEnd(blocks, index);
+  if (target >= index && target <= last + 1) return { text, caret: blocks[index].to };
+  const moving = text.slice(blocks[index].from, blocks[last].to);
+  const [cutFrom, cutTo] = removalRange(text, blocks, index, last);
+  const shift = (offset: number) => (offset >= cutTo ? offset - (cutTo - cutFrom) : offset);
+  const without = text.slice(0, cutFrom) + text.slice(cutTo);
+  if (target >= blocks.length) {
+    // The block isn't last (that returned above), so the card's last block stays where it is.
+    const end = shift(blocks.at(-1)!.to);
+    const join = separator(blocks.at(-1)!, blocks[index]);
+    return { text: without.slice(0, end) + join + moving + without.slice(end), caret: end + join.length + moving.length };
+  }
+  const before = blocks[target];
+  const at = shift(before.from);
+  const join = separator(blocks[index], before);
+  // The gap in front of the moved block is redrawn for its new neighbour (a list stays tight).
+  const previous = target - 1 > last ? blocks[target - 1] : target > 0 && target - 1 < index ? blocks[target - 1] : null;
+  if (!previous) return { text: without.slice(0, at) + moving + join + without.slice(at), caret: at + moving.length };
+  const end = shift(previous.to);
+  const lead = separator(previous, blocks[index]);
+  return { text: without.slice(0, end) + lead + moving + join + without.slice(at), caret: end + lead.length + moving.length };
+}
+
+/** Ticks or clears the to-do that starts blocks[index]. */
+export function toggleTodo(text: string, index: number): BlockEdit | null {
+  const block = parseBlocks(text)[index];
+  if (block?.kind !== 'todo') return null;
+  const match = TODO.exec(text.slice(block.from, block.to));
+  if (!match) return null;
+  const box = block.from + match[0].indexOf('[') + 1;
+  return { text: text.slice(0, box) + (match[3] === ' ' ? 'x' : ' ') + text.slice(box + 1), caret: block.to };
+}
+
+// MARK: Swift's habit tracker and to-do list (HabitTracker.swift, TodoList.swift)
+
+export const HABIT_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export interface HabitRow { name: string; checked: boolean[] }
+export interface HabitTracker { title: string; rows: HabitRow[] }
+
+/** Splits a table row as Swift does: `\|` is a literal bar, `\\` a backslash, other escapes kept. */
+function tableCells(line: string): string[] | null {
+  const trimmed = line.trim();
+  if (trimmed.length < 2 || !trimmed.startsWith('|') || !trimmed.endsWith('|')) return null;
+  const result: string[] = [];
+  let part = '', escaped = false;
+  for (const character of trimmed.slice(1, -1)) {
+    if (escaped) {
+      if (character !== '|' && character !== '\\') part += '\\';
+      part += character; escaped = false;
+    } else if (character === '\\') escaped = true;
+    else if (character === '|') { result.push(part.trim()); part = ''; }
+    else part += character;
+  }
+  if (escaped) part += '\\';
+  result.push(part.trim());
+  return result;
+}
+
+const habitCell = (value: string) => value.replaceAll('\n', ' ').replaceAll('\\', '\\\\').replaceAll('|', '\\|');
+
+/** The weekly table alone (no title): the habit block. */
+export function habitTable(rows: HabitRow[]): string {
+  const lines = ['| Habit | ' + HABIT_DAYS.join(' | ') + ' |', '| --- | --- | --- | --- | --- | --- | --- | --- |'];
+  for (const row of rows) {
+    const cells = HABIT_DAYS.map((_, day) => (row.checked[day] ? 'X' : ''));
+    lines.push('| ' + habitCell(row.name) + ' | ' + cells.join(' | ') + ' |');
+  }
+  return lines.join('\n');
+}
+
+/** Reads the weekly table (Swift's exact shape only, so ordinary tables are never converted). */
+export function parseHabitTable(table: string): HabitRow[] | null {
+  const lines = table.split(/\r?\n/).filter(line => line.trim());
+  if (lines.length < 2) return null;
+  const header = tableCells(lines[0]);
+  if (!header || header.join('\u0000') !== ['Habit', ...HABIT_DAYS].join('\u0000')) return null;
+  const rule = tableCells(lines[1]);
+  if (!rule || rule.length !== 8 || !rule.every(cell => cell === '---')) return null;
+  const rows: HabitRow[] = [];
+  for (const line of lines.slice(2)) {
+    const fields = tableCells(line);
+    if (!fields || fields.length !== 8 || !fields.slice(1).every(cell => !cell || cell.toLowerCase() === 'x')) return null;
+    rows.push({ name: fields[0], checked: fields.slice(1).map(cell => Boolean(cell)) });
+  }
+  return rows;
+}
+
+export const isHabitTable = (table: string) => parseHabitTable(table) !== null;
+
+/** Swift's HabitTracker.markdown: the title as a heading, a blank line, the table. */
+export function habitMarkdown(tracker: HabitTracker): string {
+  const heading = tracker.title.replaceAll('\n', ' ').trim();
+  return '# ' + (heading || 'Weekly habits') + '\n\n' + habitTable(tracker.rows) + '\n';
+}
+
+/** Swift's HabitTracker.fromMarkdown: a whole card that is a heading and the weekly table. */
+export function habitFromMarkdown(text: string): HabitTracker | null {
+  const lines = text.split(/\r\n|\r|\n/).filter(line => line.trim());
+  if (lines.length < 3 || !lines[0].trim().startsWith('# ')) return null;
+  const rows = parseHabitTable(lines.slice(1).join('\n'));
+  if (!rows) return null;
+  return { title: lines[0].trim().slice(2), rows };
+}
+
+/** Swift's HabitTracker.typstMarkup: the title, then a grid of drawn boxes whose header repeats. */
+export function habitTypst(tracker: HabitTracker): string {
+  const literal = (value: string) => '"' + value.replaceAll('\n', ' ').replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
+  const heading = tracker.title.replaceAll('\n', ' ').trim();
+  const cells = tracker.rows.map(row => `[#text(${literal(row.name)})], ` + HABIT_DAYS.map((_, day) => `kcheck(${Boolean(row.checked[day])})`).join(', '));
+  return `#block(below: 0.7em, text(size: 1.3em, weight: "bold", ${literal(heading || 'Weekly habits')}))
+#set par(justify: false)
+#layout(size => {
+  let day = calc.min(24pt, calc.max(14pt, size.width * 0.48 / 7))
+  table(
+    columns: (1fr,) + (day,) * 7,
+    align: (x, y) => (if x == 0 { left } else { center }) + horizon,
+    inset: (x: 3pt, y: 4pt),
+    table.header([], ..(${HABIT_DAYS.map(day => `"${day}"`).join(', ')}).map(d => text(size: if day < 18pt { 0.62em } else { 0.75em }, weight: "medium", d))),
+    ${cells.join(',\n    ')}
+  )
+})`;
+}
+
+/** Ticks or clears one day of one habit in the habit block blocks[index]. */
+export function toggleHabit(text: string, index: number, row: number, day: number): BlockEdit | null {
+  const block = parseBlocks(text)[index];
+  if (block?.kind !== 'habits') return null;
+  const rows = parseHabitTable(text.slice(block.from, block.to));
+  if (!rows?.[row] || day < 0 || day > 6) return null;
+  rows[row].checked[day] = !rows[row].checked[day];
+  const table = habitTable(rows);
+  return { text: text.slice(0, block.from) + table + text.slice(block.to), caret: block.from + table.length };
+}
+
+/** Adds a habit (an empty row) to the habit block blocks[index]; the caret lands in its name cell. */
+export function addHabit(text: string, index: number, name = ''): BlockEdit | null {
+  const block = parseBlocks(text)[index];
+  if (block?.kind !== 'habits') return null;
+  const rows = parseHabitTable(text.slice(block.from, block.to));
+  if (!rows) return null;
+  rows.push({ name, checked: Array(7).fill(false) });
+  const table = habitTable(rows);
+  return { text: text.slice(0, block.from) + table + text.slice(block.to), caret: block.from + table.lastIndexOf('\n') + 2 + habitCell(name).length + 1 };
+}
+
+/** Removes one habit (row) from the habit block blocks[index]. */
+export function removeHabit(text: string, index: number, row: number): BlockEdit | null {
+  const block = parseBlocks(text)[index];
+  if (block?.kind !== 'habits') return null;
+  const rows = parseHabitTable(text.slice(block.from, block.to));
+  if (!rows?.[row]) return null;
+  rows.splice(row, 1);
+  const table = habitTable(rows);
+  return { text: text.slice(0, block.from) + table + text.slice(block.to), caret: block.from + table.length };
+}
+
+/** Renames one habit in the habit block blocks[index]. */
+export function renameHabit(text: string, index: number, row: number, name: string): BlockEdit | null {
+  const block = parseBlocks(text)[index];
+  if (block?.kind !== 'habits') return null;
+  const rows = parseHabitTable(text.slice(block.from, block.to));
+  if (!rows?.[row]) return null;
+  rows[row].name = name.replaceAll('\n', ' ');
+  const table = habitTable(rows);
+  return { text: text.slice(0, block.from) + table + text.slice(block.to), caret: block.from + table.length };
+}
+
+export interface TodoItem { text: string; done: boolean }
+export interface TodoList { title: string; rows: TodoItem[] }
+
+/** Swift's marker: a card that starts with it opens in Swift's To-Do List editor. */
+export const TODO_MARKER = '<!-- cardify:todo -->';
+const singleLine = (value: string) => value.split(/\r\n|\r|\n/).join(' ');
+
+/** Swift's TodoList.printMarkdown (no marker): what is printed. */
+export function todoPrintMarkdown(list: TodoList): string {
+  const heading = singleLine(list.title);
+  return ['# ' + (heading || 'To-do list'), '', ...list.rows.map(row => `- [${row.done ? 'x' : ' '}] ` + singleLine(row.text))].join('\n') + '\n';
+}
+
+/** Swift's TodoList.markdown: the marker, a blank line, then the printed list. */
+export const todoMarkdown = (list: TodoList) => TODO_MARKER + '\n\n' + todoPrintMarkdown(list);
+
+/** Swift's TodoList.fromMarkdown: only its exact file shape, so other Markdown is left alone. */
+export function todoFromMarkdown(text: string): TodoList | null {
+  const lines = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n').split('\n');
+  if (lines.at(-1) === '') lines.pop();
+  if (lines.length < 4 || lines[0] !== TODO_MARKER || lines[1] !== '' || !lines[2].startsWith('# ') || lines[3] !== '') return null;
+  const title = lines[2].slice(2);
+  if (!title) return null;
+  const rows: TodoItem[] = [];
+  for (const line of lines.slice(4)) {
+    const prefix = line.slice(0, 6);
+    if (prefix !== '- [ ] ' && prefix !== '- [x] ' && prefix !== '- [X] ') return null;
+    rows.push({ text: line.slice(6), done: prefix !== '- [ ] ' });
+  }
+  return { title, rows };
+}

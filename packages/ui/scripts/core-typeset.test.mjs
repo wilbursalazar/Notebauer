@@ -127,3 +127,27 @@ test('every diagram kind typesets onto one card showing its words (Swift: Boards
     await task.destroy();
   }
 });
+
+test('a habit tracker card typesets as Swift’s weekly grid; a long one continues with the header (QuickCapture/main.swift)', async () => {
+  const { habitMarkdown } = await import('@notebauer/core/blocks.ts');
+  const assets = new URL('../.mobile-assets/typst-mobile/', import.meta.url);
+  const read = file => readFile(new URL(file, assets));
+  const manifest = JSON.parse(await read('manifest.json'));
+  const render = await createPDFCompiler({
+    module: await readFile(new URL(import.meta.resolve('@myriaddreamin/typst-ts-web-compiler/wasm'))),
+    fonts: await Promise.all(manifest.fonts.map(file => read(`fonts/${file}`))),
+    packages: new Map(await Promise.all(manifest.packages.map(async id => [id, await read(`packages/${id}.tar.gz`)]))),
+  });
+  const layout = await readFile(new URL('../../core/src/typst-layout.typ', import.meta.url), 'utf8');
+  const darkPlot = await readFile(new URL('../../core/src/dark-plot.typ', import.meta.url), 'utf8');
+  const rows = [{ name: 'Write one card', checked: [true, false, true, false, false, false, false] },
+    ...Array.from({ length: 30 }, (_, n) => ({ name: `Habit number ${n} with a longer name`, checked: Array(7).fill(n % 2 === 0) }))];
+  for (const portrait of [false, true]) {
+    const card = { id: 'Workspaces/Habits/Weekly habits.md', text: habitMarkdown({ title: 'Daily "writing" #1', rows }) };
+    const job = buildJob([card], { kind: 'card', portrait, fontSize: 9 }, false, { ...DEFAULT_LAYOUT, dotGrid: true }, layout, darkPlot);
+    assert.ok(job.files['card-0.md'].startsWith('<!--raw-typst\n#block('), 'the card is the grid, not a Markdown table');
+    const { ['main.typ']: main, ...sources } = job.files;
+    const pdf = Buffer.from(await render(main, sources, job.binary)).toString('latin1');
+    assert.ok((pdf.match(/\/Type\s*\/Page\b/g) ?? []).length >= 2, 'a long tracker continues onto more cards');
+  }
+});

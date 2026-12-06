@@ -1,0 +1,165 @@
+// Blocks over Markdown (new), and Swift's habit tracker and to-do formats (ported from
+// Tests/TodoList/main.swift and the habit part of Tests/QuickCapture/main.swift).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addHabit, blockAt, blockTemplate, deleteBlock, duplicateBlock, habitFromMarkdown, habitMarkdown, habitTypst,
+  insertBlock, moveBlock, parseBlocks, parseHabitTable, removeHabit, renameHabit, subtreeEnd, todoFromMarkdown,
+  todoMarkdown, todoPrintMarkdown, TODO_MARKER, toggleHabit, toggleTodo, turnInto,
+} from './blocks.ts';
+
+const kinds = (text: string) => parseBlocks(text).map(block => block.kind);
+const slices = (text: string) => parseBlocks(text).map(block => text.slice(block.from, block.to));
+
+test('a card splits into blocks; frontmatter and blank lines belong to none', () => {
+  const card = `---
+uid: 1
+---
+# Title
+
+First line
+second line
+
+- one
+  more of one
+- [x] done
+    - nested
+1. first
+
+> quote
+> more
+
+> [!tip] Callout
+> body
+
+\`\`\`typst
+# not a heading
+
+still code
+\`\`\`
+
+$$
+x^2
+$$
+
+---
+
+| a | b |
+| --- | --- |
+| 1 | 2 |
+
+![Figure](Attachments/f.png)
+`;
+  assert.deepEqual(kinds(card), ['heading1', 'paragraph', 'bullet', 'todo', 'bullet', 'numbered', 'quote', 'callout', 'code', 'math', 'divider', 'table', 'image']);
+  assert.deepEqual(slices(card).slice(1, 6), ['First line\nsecond line', '- one\n  more of one', '- [x] done', '    - nested', '1. first']);
+  const blocks = parseBlocks(card);
+  assert.equal(blocks[3].checked, true);
+  assert.equal(blocks[4].depth, 4);
+  assert.equal(blocks[8].language, 'typst');
+  assert.equal(blockAt(blocks, blocks[2].from + 3), 2);
+  assert.equal(blockAt(blocks, 0), -1);
+  assert.equal(subtreeEnd(blocks, 3), 4, 'a list item takes its nested items along');
+  assert.deepEqual(kinds('Text\n---\n'), ['paragraph'], 'a Setext heading underline stays with its text');
+  assert.deepEqual(kinds(''), []);
+});
+
+test('inserting a block keeps lists tight and puts a blank line between other blocks', () => {
+  const card = '# Title\n\n- one\n- two\n\nEnd\n';
+  let edit = insertBlock(card, 1, 'bullet');
+  assert.equal(edit.text, '# Title\n\n- one\n- \n- two\n\nEnd\n');
+  assert.equal(edit.text.slice(0, edit.caret), '# Title\n\n- one\n- ');
+  edit = insertBlock(card, 0, 'heading2');
+  assert.equal(edit.text, '# Title\n\n## \n\n- one\n- two\n\nEnd\n');
+  edit = insertBlock(card, 3, 'code');
+  assert.equal(edit.text, '# Title\n\n- one\n- two\n\nEnd\n\n```\n\n```\n');
+  assert.equal(edit.text.slice(edit.caret, edit.caret + 4), '\n```');
+  edit = insertBlock('---\nuid: 1\n---\nBody\n', -1, 'todo');
+  assert.equal(edit.text, '---\nuid: 1\n---\n- [ ] \n\nBody\n');
+  assert.equal(insertBlock('', -1, 'paragraph').text, '\n');
+});
+
+test('turning a block into another kind keeps its words', () => {
+  const card = 'Intro\n\nBuy milk\nand bread\n\nEnd\n';
+  assert.equal(turnInto(card, 1, 'todo')!.text, 'Intro\n\n- [ ] Buy milk\n  and bread\n\nEnd\n');
+  assert.equal(turnInto(card, 1, 'heading2')!.text, 'Intro\n\n## Buy milk and bread\n\nEnd\n');
+  assert.equal(turnInto(card, 1, 'quote')!.text, 'Intro\n\n> Buy milk\n> and bread\n\nEnd\n');
+  assert.equal(turnInto(card, 1, 'callout')!.text, 'Intro\n\n> [!note]\n> Buy milk\n> and bread\n\nEnd\n');
+  assert.equal(turnInto(card, 1, 'code')!.text, 'Intro\n\n```\nBuy milk\nand bread\n```\n\nEnd\n');
+  assert.equal(turnInto('## Heading\n', 0, 'paragraph')!.text, 'Heading\n');
+  assert.equal(turnInto('- [x] Task\n', 0, 'numbered')!.text, '1. Task\n');
+  assert.equal(turnInto('  - nested\n', 0, 'todo')!.text, '  - [ ] nested\n', 'list depth is kept between list kinds');
+  assert.equal(turnInto('> [!warning] Title\n> body\n', 0, 'paragraph')!.text, 'body\n');
+  assert.equal(turnInto('```js\nlet a = "```";\n```\n', 0, 'paragraph')!.text, 'let a = "```";\n');
+  assert.equal(turnInto('```\n```\n', 0, 'code')!.text, '```\n```\n');
+  assert.equal(turnInto('Has ``` inside\n', 0, 'code')!.text, '```\nHas ``` inside\n```\n');
+  assert.equal(turnInto('| a |\n| --- |\n', 0, 'paragraph'), null, 'tables stay tables');
+});
+
+test('blocks move, duplicate and delete without disturbing the rest', () => {
+  const card = '# T\n\nA\n\n- one\n  - child\n- two\n\nB\n';
+  assert.deepEqual(slices(card), ['# T', 'A', '- one', '  - child', '- two', 'B']);
+  assert.equal(moveBlock(card, 5, 1).text, '# T\n\nB\n\nA\n\n- one\n  - child\n- two\n');
+  assert.equal(moveBlock(card, 2, 5).text, '# T\n\nA\n\n- two\n- one\n  - child\n\nB\n');
+  assert.equal(moveBlock(card, 1, 6).text, '# T\n\n- one\n  - child\n- two\n\nB\n\nA\n');
+  assert.equal(moveBlock(card, 2, 3).text, card, 'not into its own nested items');
+  assert.equal(moveBlock(card, 1, 1).text, card);
+  assert.equal(duplicateBlock(card, 2).text, '# T\n\nA\n\n- one\n  - child\n- one\n  - child\n- two\n\nB\n');
+  assert.equal(deleteBlock(card, 2).text, '# T\n\nA\n\n- two\n\nB\n');
+  assert.equal(deleteBlock(card, 5).text, '# T\n\nA\n\n- one\n  - child\n- two\n');
+  assert.equal(deleteBlock('Only\n', 0).text, '');
+});
+
+test('to-dos tick and clear in place', () => {
+  const card = 'List\n\n- [ ] one\n- [x] two\n';
+  assert.equal(toggleTodo(card, 1)!.text, 'List\n\n- [x] one\n- [x] two\n');
+  assert.equal(toggleTodo(card, 2)!.text, 'List\n\n- [ ] one\n- [ ] two\n');
+  assert.equal(toggleTodo(card, 0), null);
+});
+
+test('Swift habit tracker: the weekly table round trips, prints as a grid, and is edited as a block', () => {
+  const tracker = { title: 'Daily "writing" #1', rows: [
+    { name: 'Write one card', checked: [true, false, true, false, false, false, false] },
+    { name: 'Link it [twice] \\ $5 | bar', checked: Array(7).fill(false) },
+  ] };
+  const markdown = habitMarkdown(tracker);
+  assert.equal(markdown, '# Daily "writing" #1\n\n| Habit | Mon | Tue | Wed | Thu | Fri | Sat | Sun |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Write one card | X |  | X |  |  |  |  |\n| Link it [twice] \\\\ $5 \\| bar |  |  |  |  |  |  |  |\n');
+  assert.deepEqual(habitFromMarkdown(markdown), tracker);
+  assert.deepEqual(habitFromMarkdown(markdown.replaceAll('\n', '\r\n')), tracker);
+  assert.equal(habitFromMarkdown('# Notes\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n'), null, 'ordinary tables stay Markdown');
+  assert.equal(habitFromMarkdown(markdown.replace('| X |', '| yes |')), null, 'only X or blank in day cells');
+  const markup = habitTypst(tracker);
+  assert.ok(markup.includes('kcheck(true), kcheck(false), kcheck(true)'));
+  assert.ok(markup.includes('"Daily \\"writing\\" #1"') && markup.includes('"Link it [twice] \\\\ $5 | bar"'), 'names are Typst string literals');
+  assert.ok(markup.includes('table.header'), 'the day header repeats on continuation cards');
+
+  assert.deepEqual(kinds(markdown), ['heading1', 'habits']);
+  let edit = toggleHabit(markdown, 1, 1, 6)!;
+  assert.deepEqual(habitFromMarkdown(edit.text)!.rows[1].checked, [false, false, false, false, false, false, true]);
+  edit = addHabit(edit.text, 1)!;
+  assert.equal(habitFromMarkdown(edit.text)!.rows.length, 3);
+  edit = renameHabit(edit.text, 1, 2, 'Read\nslowly')!;
+  assert.equal(habitFromMarkdown(edit.text)!.rows[2].name, 'Read slowly');
+  edit = removeHabit(edit.text, 1, 0)!;
+  assert.deepEqual(habitFromMarkdown(edit.text)!.rows.map(row => row.name), ['Link it [twice] \\ $5 | bar', 'Read slowly']);
+  const block = blockTemplate('habits');
+  assert.deepEqual(parseHabitTable(block.markdown), [{ name: '', checked: Array(7).fill(false) }]);
+  assert.equal(block.markdown.slice(block.caret - 2, block.caret), '| ', 'the caret lands in the first habit name');
+});
+
+test('Swift to-do list: round trip, completion, print output and lossless import', () => {
+  const initial = { title: 'Research & errands', rows: [{ text: 'Read [book] \\ notes', done: true }, { text: 'Write **draft**', done: false }, { text: '', done: false }] };
+  const saved = todoMarkdown(initial);
+  const restored = todoFromMarkdown(saved)!;
+  assert.equal(restored.title, initial.title, 'title round trip');
+  assert.deepEqual(restored.rows.map(row => row.text), initial.rows.map(row => row.text), 'task content and escaping round trip');
+  assert.deepEqual(restored.rows.map(row => row.done), [true, false, false], 'completion round trip');
+  assert.equal(todoMarkdown(restored), saved, 'saved Markdown unchanged after round trip');
+  assert.ok(!todoPrintMarkdown(initial).includes(TODO_MARKER), 'marker omitted from printed output');
+  assert.ok(todoPrintMarkdown(initial).includes('- [x] Read'), 'printed output contains completed task');
+  assert.equal(todoFromMarkdown('# unrelated\n- [ ] task\n'), null, 'arbitrary Markdown not converted');
+  assert.equal(todoFromMarkdown(saved + 'Extra paragraph\n'), null, 'extra content not dropped');
+  assert.equal(todoFromMarkdown(saved.replace(TODO_MARKER, '<!-- other -->')), null, 'different marker not converted');
+  assert.equal(todoFromMarkdown(saved.replaceAll('\n', '\r\n'))?.rows.length, 3, 'CRLF line endings');
+  assert.deepEqual(todoFromMarkdown(todoMarkdown({ title: 'Empty', rows: [] }))?.rows, [], 'empty list');
+  assert.deepEqual(kinds(saved), ['paragraph', 'heading1', 'todo', 'todo', 'todo'], 'a Swift to-do file is a heading and to-do blocks');
+});
