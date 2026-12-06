@@ -72,3 +72,17 @@ test('a folder from another disk is copied in and then removed, as FileManager.m
     await rm(base, { recursive: true, force: true });
   }
 });
+
+test('creating a file never replaces one and leaves no staging files', async () => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), 'notebauer-create-')));
+  try {
+    const fs = await nodeFileSystem(root);
+    await fs.writeText('Card.md', '# First\n', { createOnly: true });
+    await assert.rejects(fs.writeText('Card.md', '# Second\n', { createOnly: true }), /already exists/);
+    assert.equal(await readFile(path.join(root, 'Card.md'), 'utf8'), '# First\n');
+    const { readdir } = await import('node:fs/promises');
+    assert.deepEqual(await readdir(root), ['Card.md']);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

@@ -1,7 +1,7 @@
 // FileSystem over Node, used by Electron's main process and by tests. Every path is confined to
 // the vault root: no traversal, no hidden parts, and symlinks that leave the root are refused.
 import { constants } from 'node:fs';
-import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
+import { chmod, link, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { checkPath, ConflictError, ExistsError, type Entry, type FileSystem, type Stat } from '../fs.ts';
 
@@ -25,6 +25,26 @@ export async function nodeFileSystem(folder: string, trash?: (absolute: string) 
   async function atomicWrite(target: string, data: string | Uint8Array, expected?: string, createOnly = false) {
     await inside(path.dirname(target));
     if (createOnly) {
+      // Written beside the target and hard-linked into place, so no one ever sees a half-written
+      // card and an existing file is never replaced; disks without hard links write in place.
+      const staged = path.join(path.dirname(target), `.notebauer-${process.pid}-${counter++}.tmp`);
+      let linked = false;
+      try {
+        const stagedHandle = await open(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY);
+        try {
+          await stagedHandle.writeFile(data);
+          await stagedHandle.sync();
+        } finally { await stagedHandle.close(); }
+        await link(staged, target);
+        linked = true;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'EEXIST') throw new ExistsError(`${path.basename(target)} already exists.`);
+        if (!['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EMLINK'].includes(code ?? '')) throw error;
+      } finally {
+        await unlink(staged).catch(() => {});
+      }
+      if (linked) return;
       let handle;
       try {
         handle = await open(target, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY);

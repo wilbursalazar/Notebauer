@@ -29,6 +29,7 @@ if (!process.versions.electron) {
   mkdirSync(path.join(vault, 'Research'), { recursive: true });
   mkdirSync(path.join(vault, 'Workspaces', 'Exposition'), { recursive: true });
   writeFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), "---\ncard_id: '21'\ncolor: blue\n---\n# Memory palaces\n\n#memory Loci turn places into an index.\n");
+  writeFileSync(path.join(vault, 'Zettel', 'Stacked note.md'), '# Stacked note\n\nIn a stack on the board.\n');
   writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n');
   mkdirSync(path.join(vault, 'Quick'));
   writeFileSync(path.join(vault, 'Quick', 'Places.md'), '# Places\n\nSee [[21 Memory palaces]] for the method.\n');
@@ -38,9 +39,10 @@ if (!process.versions.electron) {
   // An Index subject (cardify_index), listed in the Index sheet with the card it points to.
   mkdirSync(path.join(vault, 'Index'));
   writeFileSync(path.join(vault, 'Index', 'Memory.md'), '---\ncardify_index: true\n---\n# Memory\n\n[[21 Memory palaces]]\n');
-  writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n');
+  writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n\n## Opening\n\nThe first section.\n');
   writeFileSync(path.join(vault, '.kaster-boards.json'), JSON.stringify([{ id: '980E3071-AF1F-43B4-80F9-4CB063FD2DB6', name: 'Smoke board',
-    pins: [{ path: 'Zettel/21 Memory palaces', position: [40, 40] }], freeform: true, snap: false, sourceFolder: 'Zettel', groups: [], piles: [] }]));
+    pins: [{ path: 'Zettel/21 Memory palaces', position: [40, 40] }, { path: 'Zettel/Stacked note', position: [0, 0], pileID: 'A1B2C3D4-0000-4000-8000-000000000001' }],
+    freeform: true, snap: false, sourceFolder: 'Zettel', groups: [], piles: [{ id: 'A1B2C3D4-0000-4000-8000-000000000001', title: 'Sources', position: [320, 40] }] }]));
   writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
   // A draft left unsaved in the Research card by the previous session.
   const eco = '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n';
@@ -94,7 +96,8 @@ if (!process.versions.electron) {
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.
       const recovered = readFileSync(ecoFile, 'utf8') === eco && /unsaved/.test(await run('window.smokeAsked ?? ""'));
-      await waitFor('[...document.querySelectorAll("canvas")].some(c => c.width > 100 && c.closest(".preview, [class*=preview]"))', 'the preview to render');
+      // The first preview compiles the typesetter; after a rebuild that has twice taken over 10 s.
+      await waitFor('[...document.querySelectorAll("canvas")].some(c => c.width > 100 && c.closest(".preview, [class*=preview]"))', 'the preview to render', 200);
       const previewProblem = await run('/isn.t available|error/i.test(document.querySelector("[class*=preview]")?.innerText ?? "")');
       // New Zettel card: Cmd+N, choose Zettel, title it, and autosave creates the file with an ID.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', metaKey: true, bubbles: true })); 0`);
@@ -129,7 +132,8 @@ if (!process.versions.electron) {
       await page.insertText('Smoke idea');
       const zettelFolder = path.join(vault, 'Zettel');
       const findNew = () => require('node:fs').readdirSync(zettelFolder).find(name => name.endsWith('Smoke idea.md'));
-      for (let i = 0; i < 60 && !findNew(); i++) await wait(100);
+      const hasNumber = () => Boolean(findNew()) && /card_id: "[^"]+"/.test(readFileSync(path.join(zettelFolder, findNew()), 'utf8'));
+      for (let i = 0; i < 60 && !hasNumber(); i++) await wait(100);
       const created = findNew();
       const createdOK = Boolean(created) && /card_id: "[^"]+"/.test(readFileSync(path.join(zettelFolder, created), 'utf8'));
       // Rename Memory palaces from the library menu: heading, filename and the link in Places follow.
@@ -258,6 +262,42 @@ if (!process.versions.electron) {
       await child.insertText(' Written in its own window.');
       const mindFile = path.join(vault, 'Zettel', '21-Mind palaces.md');
       for (let i = 0; i < 60 && !readFileSync(mindFile, 'utf8').includes('Written in its own window.'); i++) await wait(100);
+      // File hand-offs (editor_windows.rs): renaming the card in the main library while its window
+      // is open moves the window to the new file; writing there saves to the new name, and renaming
+      // it back hands it back again.
+      const renameFromLibrary = async (from, to) => {
+        await run(`(() => {
+          const row = [...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith(${JSON.stringify(from)}));
+          const box = row.getBoundingClientRect();
+          row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.x + 10, clientY: box.y + 10 }));
+        })(); 0`);
+        await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Rename File…")', 'the card menu');
+        await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Rename File…").click(); 0');
+        await waitFor(`document.querySelector("dialog.library-name-dialog[open] input")?.value === ${JSON.stringify(from)}`, 'the rename prompt');
+        await run(`(() => {
+          const input = document.querySelector('dialog.library-name-dialog[open] input');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(to)});
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        })(); 0`);
+        await wait(100);
+        await run('document.querySelector("dialog.library-name-dialog[open] button[type=submit]").click(); 0');
+      };
+      const hallsFile = path.join(vault, 'Zettel', '21-Memory halls.md');
+      await renameFromLibrary('Mind palaces', 'Memory halls');
+      for (let i = 0; i < 60 && !require('node:fs').existsSync(hallsFile); i++) await wait(100);
+      let handedTitle = '';
+      for (let i = 0; i < 60 && (handedTitle = detached.getTitle()) !== 'Memory halls'; i++) await wait(100);
+      await childRun(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
+      await child.insertText(' After the rename.');
+      for (let i = 0; i < 60 && !(require('node:fs').existsSync(hallsFile) && readFileSync(hallsFile, 'utf8').includes('After the rename.')); i++) await wait(100);
+      const handedOver = require('node:fs').existsSync(hallsFile) && readFileSync(hallsFile, 'utf8').includes('After the rename.')
+        && !require('node:fs').existsSync(mindFile) && handedTitle === 'Memory halls';
+      await renameFromLibrary('Memory halls', 'Mind palaces');
+      for (let i = 0; i < 60 && !require('node:fs').existsSync(mindFile); i++) await wait(100);
+      for (let i = 0; i < 60 && detached.getTitle() !== 'Mind palaces'; i++) await wait(100);
+      const fileHandoff = handedOver && require('node:fs').existsSync(mindFile) && !require('node:fs').existsSync(hallsFile)
+        && readFileSync(mindFile, 'utf8').includes('Written in its own window. After the rename.');
+      if (!fileHandoff) console.log('file hand-off:', { handedTitle, handedOver, files: require('node:fs').readdirSync(path.join(vault, 'Zettel')), title: detached.getTitle() });
       const childTitle = detached.getTitle();
       const childClosed = new Promise(resolve => detached.once('closed', () => resolve(true)));
       // Move to Main Window: the card window closes and the card is back in the main editor.
@@ -478,6 +518,35 @@ if (!process.versions.electron) {
         boardOpened = await run('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")');
         if (!boardOpened) await wait(100);
       }
+      // Use in Manuscript from the Boards window: the stack's cards go to a section of the
+      // manuscript, sent through the main window (board_window.rs's send action).
+      const boardPage = code => boardsWindow?.webContents.executeJavaScript(code).catch(error => `failed: ${error.message}`);
+      const boardWait = async (code, what) => { for (let i = 0; i < 80; i++) { if (await boardPage(code) === true) return true; await wait(100); } console.log('board wait:', what); return false; };
+      const choose = (selector, value) => `(() => { const select = document.querySelector(${JSON.stringify(selector)});
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(value)});
+        select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
+      // The Boards window is busy until the main window answers Open Card; then the menu opens.
+      for (let i = 0; i < 80; i++) {
+        if (await boardPage('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Use in Manuscript…")') === true) break;
+        if (await boardPage('(() => { const button = document.querySelector("[aria-label=\'Actions for Sources\']"); return Boolean(button && !button.disabled && document.querySelector("#board-status")?.textContent !== "Working…"); })()') === true) {
+          await boardPage('document.querySelector("[aria-label=\'Actions for Sources\']").click(); 0');
+        }
+        await wait(100);
+      }
+      await boardWait('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Use in Manuscript…")', 'the stack menu');
+      await boardPage('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Use in Manuscript…").click(); 0');
+      await boardWait('Boolean(document.querySelector("form[aria-label=\'Use Stack in Manuscript\'] select"))', 'the manuscript form');
+      await boardPage(choose("form[aria-label='Use Stack in Manuscript'] select", 'Workspaces/Exposition/Draft.md'));
+      await boardWait('[...document.querySelectorAll("form[aria-label=\'Use Stack in Manuscript\'] select")[1]?.options ?? []].some(o => o.value === "Opening")', 'the sections');
+      await boardPage(choose("form[aria-label='Use Stack in Manuscript'] label:nth-of-type(2) select", 'Opening'));
+      await boardPage('document.querySelector("form[aria-label=\'Use Stack in Manuscript\'] button.primary").click(); 0');
+      await boardWait('/added to “Opening” in Draft/.test(document.querySelector("#board-status")?.textContent ?? "")', 'the send notice');
+      const boardStatus = await boardPage('document.querySelector("#board-status")?.textContent ?? ""');
+      const boardsAfter = JSON.parse(readFileSync(path.join(vault, '.kaster-boards.json'), 'utf8'));
+      const draftBoard = boardsAfter.find(item => item.manuscript && /Draft/.test(String(item.manuscript)));
+      const boardSent = /1 card added to “Opening” in Draft\./.test(boardStatus)
+        && Boolean(draftBoard?.pins?.some(pin => pin.path === 'Zettel/Stacked note' && pin.pileID));
+      if (!boardSent) console.log('board send:', { boardStatus, draftBoard: JSON.stringify(draftBoard ?? boardsAfter).slice(0, 900) });
       boardOpened = boardOpened && Boolean(boardsWindow) && !boardsWindow.isDestroyed();
       if (!boardOpened) console.log('board open:', await boardsWindow?.webContents.executeJavaScript('document.body.innerText.slice(0, 400)').catch(() => null));
       boardsWindow?.destroy();
@@ -593,8 +662,9 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && quickCapture && goToCard && vaultSnapshots && closePrompt && closedOK && externalRecovered;
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, quickCapture, goToCard, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && vaultSnapshots && closePrompt && closedOK && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, vaultSnapshots, closePrompt, closedOK, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
