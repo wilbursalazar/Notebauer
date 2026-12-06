@@ -177,7 +177,7 @@ export function blockTemplate(kind: BlockKind, depth = 0): { markdown: string; c
     case 'code': return { markdown: '```\n\n```', caret: 4 };
     case 'math': return { markdown: '$$\n\n$$', caret: 3 };
     case 'divider': return { markdown: '---', caret: 3 };
-    case 'table': return { markdown: '| Column | Column |\n| --- | --- |\n|  |  |', caret: 2 };
+    case 'table': return { markdown: '|     |     |\n| --- | --- |\n|     |     |', caret: 2 };
     case 'habits': {
       const markdown = habitTable([{ name: '', checked: Array(7).fill(false) }]);
       return { markdown, caret: markdown.lastIndexOf('\n') + 3 };
@@ -501,3 +501,90 @@ export function todoFromMarkdown(text: string): TodoList | null {
   }
   return { title, rows };
 }
+
+// MARK: Tables (GitHub-flavoured Markdown, as Obsidian and Swift's preview read them)
+
+export type ColumnAlign = 'left' | 'center' | 'right' | null;
+export interface Table { header: string[]; align: ColumnAlign[]; rows: string[][] }
+
+/** Splits a table row as GitHub does: only `\\|` keeps a bar inside a cell (code spans too). */
+function rowCells(line: string): string[] | null {
+  let body = line.trim();
+  if (!body.includes('|')) return null;
+  if (body.startsWith('|')) body = body.slice(1);
+  if (body.endsWith('|') && !body.endsWith('\\|')) body = body.slice(0, -1);
+  return body.split(/(?<!\\)\|/).map(cell => cell.trim());
+}
+
+/** Reads a table block; null when the second line isn't a delimiter row of the same width. */
+export function parseTable(markdown: string): Table | null {
+  const lines = markdown.split(/\r?\n/).filter(line => line.trim());
+  if (lines.length < 2) return null;
+  const header = rowCells(lines[0]);
+  const rule = rowCells(lines[1]);
+  if (!header || !rule || rule.length !== header.length || !rule.every(cell => /^:?-+:?$/.test(cell))) return null;
+  const align = rule.map(cell => (cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : cell.startsWith(':') ? 'left' : null));
+  const rows = lines.slice(2).map(line => {
+    const cells = rowCells(line) ?? [line.trim()];
+    return header.map((_, index) => cells[index] ?? '');
+  });
+  return { header, align, rows };
+}
+
+/** A cell's text as one Markdown line: newlines become spaces and bars are escaped. */
+const tableCell = (value: string) => value.replace(/\r?\n/g, ' ').replace(/(?<!\\)\|/g, '\\|').trim();
+
+/** Writes the table as Markdown with the columns padded to line up, as people format them by hand. */
+export function tableMarkdown(table: Table): string {
+  const columns = table.header.length;
+  const cells = [table.header, ...table.rows].map(row => Array.from({ length: columns }, (_, index) => tableCell(row[index] ?? '')));
+  const widths = Array.from({ length: columns }, (_, index) => Math.max(3, ...cells.map(row => [...row[index]].length)));
+  const pad = (value: string, index: number) => value + ' '.repeat(widths[index] - [...value].length);
+  const rule = widths.map((width, index) => {
+    const align = table.align[index] ?? null;
+    const dashes = '-'.repeat(Math.max(1, width - (align === 'center' ? 2 : align ? 1 : 0)));
+    return align === 'center' ? `:${dashes}:` : align === 'right' ? `${dashes}:` : align === 'left' ? `:${dashes}` : dashes;
+  });
+  const line = (row: string[]) => '| ' + row.map(pad).join(' | ') + ' |';
+  return [line(cells[0]), '| ' + rule.join(' | ') + ' |', ...cells.slice(1).map(line)].join('\n');
+}
+
+/** Applies change to the table block blocks[index] and writes it back (null if it isn't a table). */
+export function editTable(text: string, index: number, change: (table: Table) => void): BlockEdit | null {
+  const block = parseBlocks(text)[index];
+  if (block?.kind !== 'table') return null;
+  const table = parseTable(text.slice(block.from, block.to));
+  if (!table) return null;
+  change(table);
+  if (!table.header.length) return deleteBlock(text, index);
+  const markdown = tableMarkdown(table);
+  return { text: text.slice(0, block.from) + markdown + text.slice(block.to), caret: block.from + markdown.length };
+}
+
+/** Row -1 is the header. */
+export const setTableCell = (text: string, index: number, row: number, column: number, value: string) =>
+  editTable(text, index, table => { if (row < 0) table.header[column] = value; else if (table.rows[row]) table.rows[row][column] = value; });
+
+export const addTableRow = (text: string, index: number, at?: number) =>
+  editTable(text, index, table => table.rows.splice(at ?? table.rows.length, 0, table.header.map(() => '')));
+
+export const addTableColumn = (text: string, index: number, at?: number) =>
+  editTable(text, index, table => {
+    const position = at ?? table.header.length;
+    table.header.splice(position, 0, '');
+    table.align.splice(position, 0, null);
+    for (const row of table.rows) row.splice(position, 0, '');
+  });
+
+export const removeTableRow = (text: string, index: number, row: number) =>
+  editTable(text, index, table => { table.rows.splice(row, 1); });
+
+export const removeTableColumn = (text: string, index: number, column: number) =>
+  editTable(text, index, table => {
+    table.header.splice(column, 1);
+    table.align.splice(column, 1);
+    for (const row of table.rows) row.splice(column, 1);
+  });
+
+export const alignTableColumn = (text: string, index: number, column: number, align: ColumnAlign) =>
+  editTable(text, index, table => { table.align[column] = align; });

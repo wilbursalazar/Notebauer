@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addHabit, blockAt, blockTemplate, deleteBlock, duplicateBlock, habitFromMarkdown, habitMarkdown, habitTypst,
+  addHabit, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, tableMarkdown, blockTemplate, deleteBlock, duplicateBlock, habitFromMarkdown, habitMarkdown, habitTypst,
   insertBlock, moveBlock, parseBlocks, parseHabitTable, removeHabit, renameHabit, subtreeEnd, todoFromMarkdown,
   todoMarkdown, todoPrintMarkdown, TODO_MARKER, toggleHabit, toggleTodo, turnInto,
 } from './blocks.ts';
@@ -162,4 +162,37 @@ test('Swift to-do list: round trip, completion, print output and lossless import
   assert.equal(todoFromMarkdown(saved.replaceAll('\n', '\r\n'))?.rows.length, 3, 'CRLF line endings');
   assert.deepEqual(todoFromMarkdown(todoMarkdown({ title: 'Empty', rows: [] }))?.rows, [], 'empty list');
   assert.deepEqual(kinds(saved), ['paragraph', 'heading1', 'todo', 'todo', 'todo'], 'a Swift to-do file is a heading and to-do blocks');
+});
+
+test('tables: cells read and written as GitHub Markdown, rows and columns added and removed', () => {
+  const card = 'Intro\n\n| Name | Note |\n|:--|--:|\n| a \\| b | `x \\| y` |\n| short |\n\nEnd\n';
+  assert.deepEqual(kinds(card), ['paragraph', 'table', 'paragraph']);
+  const table = parseTable(slices(card)[1])!;
+  assert.deepEqual(table, { header: ['Name', 'Note'], align: ['left', 'right'], rows: [['a \\| b', '`x \\| y`'], ['short', '']] },
+    'escaped bars stay in their cell (in code too, as GitHub reads them); short rows are filled');
+  assert.equal(tableMarkdown(table), '| Name   | Note     |\n| :----- | -------: |\n| a \\| b | `x \\| y` |\n| short  |          |');
+  assert.deepEqual(parseTable(tableMarkdown(table)), table, 'round trip');
+  assert.equal(parseTable('| a | b |\n| - |'), null, 'the delimiter row must match the header');
+
+  let edit = setTableCell(card, 1, 1, 1, 'two\nlines | bar')!;
+  assert.deepEqual(parseTable(slices(edit.text)[1])!.rows[1], ['short', 'two lines \\| bar']);
+  assert.ok(edit.text.startsWith('Intro\n\n|') && edit.text.endsWith('|\n\nEnd\n'), 'only the table changes');
+  edit = setTableCell(edit.text, 1, -1, 0, 'Who')!;
+  assert.equal(parseTable(slices(edit.text)[1])!.header[0], 'Who');
+  edit = addTableRow(edit.text, 1, 0)!;
+  assert.deepEqual(parseTable(slices(edit.text)[1])!.rows[0], ['', '']);
+  edit = addTableColumn(edit.text, 1, 1)!;
+  let after = parseTable(slices(edit.text)[1])!;
+  assert.deepEqual(after.header, ['Who', '', 'Note']);
+  assert.deepEqual(after.align, ['left', null, 'right']);
+  edit = alignTableColumn(edit.text, 1, 1, 'center')!;
+  assert.match(edit.text, /\| :-+: \|/);
+  edit = removeTableColumn(edit.text, 1, 0)!;
+  edit = removeTableRow(edit.text, 1, 0)!;
+  after = parseTable(slices(edit.text)[1])!;
+  assert.deepEqual(after.header, ['', 'Note']);
+  assert.equal(after.rows.length, 2);
+  edit = removeTableColumn(removeTableColumn(edit.text, 1, 0)!.text, 1, 0)!;
+  assert.equal(edit.text, 'Intro\n\nEnd\n', 'removing the last column removes the table');
+  assert.equal(setTableCell(card, 0, 0, 0, 'x'), null);
 });

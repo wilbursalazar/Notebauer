@@ -12,7 +12,7 @@ import { Prec, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 
 import {
-  addHabit, blockAt, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
+  addHabit, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
   parseHabitTable, removeHabit, renameHabit, subtreeEnd, toggleHabit, toggleTodo, turnInto, TURNABLE,
 } from '@notebauer/core/blocks.ts';
 
@@ -85,6 +85,7 @@ export function slashCompletion(context) {
           const apart = text => Boolean(text.trim()) && choice.kind !== 'paragraph' && !(nests && listLine(text));
           const before = apart(near(line.number - 1)) ? '\n' : '';
           const after = apart(near(line.number + 1)) ? '\n' : '';
+          if (choice.kind === 'table') pendingCell = { row: -1, col: 0 }; // straight into the first cell
           view.dispatch({
             changes: { from: start, to: applyTo, insert: before + template.markdown + after },
             selection: { anchor: start + before.length + template.caret },
@@ -387,7 +388,7 @@ class HabitWidget extends WidgetType {
   eq(other) { return other.table === this.table; }
   toDOM(view) {
     const rows = parseHabitTable(this.table) ?? [];
-    const index = () => { const text = view.state.doc.toString(); return [text, blockAt(parseBlocks(text), this.from)]; };
+    const index = () => { const text = view.state.doc.toString(); return [text, blockAt(parseBlocks(text), view.posAtDOM(root))]; };
     const run = make => { if (view.state.readOnly) return; const [text, at] = index(); const edit = make(text, at); if (edit) change(view, edit.text, null, 'input.habit'); };
     const root = document.createElement('div');
     root.className = 'nb-habits';
@@ -435,27 +436,178 @@ class HabitWidget extends WidgetType {
   ignoreEvent() { return true; }
 }
 
-function habitDecorations(state) {
+/** Where focus goes when a table is drawn again after a change of shape (a row or column added). */
+let pendingCell = null;
+
+/** A cell's text box grows with its text. */
+const sizesItself = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
+function fit(area) { if (sizesItself || !area.isConnected) return; area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; }
+
+class TableWidget extends WidgetType {
+  constructor(markdown, menu) { super(); this.markdown = markdown; this.menu = menu; this.table = parseTable(markdown); }
+  eq(other) { return other.markdown === this.markdown; }
+
+  /** Same shape: the cells are refreshed in place, so the one being typed in keeps focus. */
+  updateDOM(dom) {
+    const table = this.table;
+    const cells = dom.querySelectorAll('textarea[data-col]');
+    if (!table || dom.dataset.shape !== `${table.header.length}x${table.rows.length}`) return false;
+    for (const cell of cells) {
+      const row = Number(cell.dataset.row), col = Number(cell.dataset.col);
+      const value = row < 0 ? table.header[col] : table.rows[row][col];
+      if (cell !== document.activeElement && cell.value !== value) { cell.value = value; fit(cell); }
+      cell.style.textAlign = table.align[col] ?? '';
+    }
+    dom.widget = this;
+    return true;
+  }
+
+  toDOM(view) {
+    const root = document.createElement('div');
+    root.className = 'nb-table';
+    root.widget = this;
+    const table = this.table;
+    if (!table) return root;
+    root.dataset.shape = `${table.header.length}x${table.rows.length}`;
+    const locate = () => { const text = view.state.doc.toString(); return [text, blockAt(parseBlocks(text), view.posAtDOM(root))]; };
+    const run = (make, focus) => {
+      if (view.state.readOnly) return;
+      const [text, at] = locate();
+      const edit = make(text, at);
+      if (!edit) return;
+      pendingCell = focus ?? null;
+      change(view, edit.text, null, 'input.table');
+    };
+    const timers = new Map();
+    const commit = cell => {
+      clearTimeout(timers.get(cell)); timers.delete(cell);
+      const row = Number(cell.dataset.row), col = Number(cell.dataset.col);
+      const current = root.widget.table;
+      const stored = row < 0 ? current.header[col] : current.rows[row]?.[col];
+      if (stored !== undefined && cell.value !== stored) run((text, at) => setTableCell(text, at, row, col, cell.value));
+    };
+    const cellAt = (row, col) => root.querySelector(`textarea[data-row="${row}"][data-col="${col}"]`);
+    const focusCell = (cell, atEnd = true) => {
+      if (!cell) return;
+      cell.focus();
+      const at = atEnd ? cell.value.length : 0;
+      cell.setSelectionRange(at, at);
+    };
+    const grid = document.createElement('table');
+    const rows = [table.header, ...table.rows];
+    rows.forEach((values, rowIndex) => {
+      const row = rowIndex - 1;
+      const tr = (row < 0 ? grid.createTHead() : grid.tBodies[0] ?? grid.createTBody()).insertRow();
+      values.forEach((value, col) => {
+        // A text box per cell (not contenteditable): it keeps its own caret, which CodeMirror leaves alone.
+        const holder = document.createElement(row < 0 ? 'th' : 'td');
+        const cell = document.createElement('textarea');
+        cell.className = 'nb-table-input';
+        cell.rows = 1;
+        cell.spellcheck = true;
+        cell.dataset.row = String(row);
+        cell.dataset.col = String(col);
+        cell.placeholder = row < 0 ? 'Column' : '';
+        cell.setAttribute('aria-label', row < 0 ? `Column ${col + 1} heading` : `Row ${row + 1}, column ${col + 1}`);
+        cell.value = value;
+        cell.style.textAlign = table.align[col] ?? '';
+        holder.append(cell);
+        requestAnimationFrame(() => fit(cell));
+        cell.addEventListener('input', () => {
+          if (/\r?\n/.test(cell.value)) cell.value = cell.value.replace(/\r?\n/g, ' '); // a Markdown cell is one line
+          fit(cell);
+          clearTimeout(timers.get(cell)); timers.set(cell, setTimeout(() => commit(cell), 350));
+        });
+        cell.addEventListener('blur', () => commit(cell));
+        cell.addEventListener('keydown', event => {
+          const shape = root.widget.table;
+          const last = shape.rows.length - 1, width = shape.header.length;
+          if (event.key === 'Tab') {
+            event.preventDefault(); commit(cell);
+            let r = row, c = col + (event.shiftKey ? -1 : 1);
+            if (c >= width) { c = 0; r++; } else if (c < 0) { c = width - 1; r--; }
+            if (r > last) run((text, at) => addTableRow(text, at), { row: r, col: c });
+            else focusCell(cellAt(Math.max(-1, r), c));
+          } else if (event.key === 'Enter') {
+            event.preventDefault(); commit(cell);
+            if (row >= last) run((text, at) => addTableRow(text, at), { row: row + 1, col });
+            else focusCell(cellAt(row + 1, col));
+          } else if ((event.key === 'ArrowUp' && cell.selectionStart === 0) || (event.key === 'ArrowDown' && cell.selectionEnd === cell.value.length)) {
+            const next = cellAt(row + (event.key === 'ArrowUp' ? -1 : 1), col);
+            if (next) { event.preventDefault(); commit(cell); focusCell(next); }
+          } else if (event.key === 'Escape') {
+            event.preventDefault(); commit(cell);
+            const after = view.posAtDOM(root) + root.widget.markdown.length;
+            view.dispatch({ selection: { anchor: Math.min(after, view.state.doc.length) } }); view.focus();
+          }
+        });
+        cell.addEventListener('contextmenu', event => {
+          event.preventDefault(); commit(cell);
+          const box = { currentTarget: cell, clientX: event.clientX, clientY: event.clientY };
+          const at = (make, focus) => () => run(make, focus);
+          const body = row >= 0;
+          (this.menu ?? fallbackMenu)(box, [
+            { label: 'Insert Row Above', disabled: !body, run: at((text, i) => addTableRow(text, i, row), { row, col }) },
+            { label: 'Insert Row Below', run: at((text, i) => addTableRow(text, i, row + 1), { row: row + 1, col }) },
+            { label: 'Insert Column Left', run: at((text, i) => addTableColumn(text, i, col), { row, col }) },
+            { label: 'Insert Column Right', run: at((text, i) => addTableColumn(text, i, col + 1), { row, col: col + 1 }) },
+            '-',
+            { label: 'Align', children: [['Left', 'left'], ['Center', 'center'], ['Right', 'right'], ['Default', null]]
+              .map(([label, align]) => ({ label, run: at((text, i) => alignTableColumn(text, i, col, align)) })) },
+            '-',
+            { label: 'Delete Row', disabled: !body, run: at((text, i) => removeTableRow(text, i, row)) },
+            { label: 'Delete Column', run: at((text, i) => removeTableColumn(text, i, col)) },
+            { label: 'Delete Table', run: at((text, i) => deleteBlock(text, i)) },
+          ]);
+        });
+        tr.append(holder);
+      });
+    });
+    const addColumn = button('nb-table-add nb-table-add-column', 'Add a column', '+');
+    const addRow = button('nb-table-add nb-table-add-row', 'Add a row', '+');
+    for (const control of [addColumn, addRow]) control.addEventListener('mousedown', event => event.preventDefault());
+    addColumn.addEventListener('click', () => run((text, at) => addTableColumn(text, at), { row: -1, col: root.widget.table.header.length }));
+    addRow.addEventListener('click', () => run((text, at) => addTableRow(text, at), { row: root.widget.table.rows.length, col: 0 }));
+    const frame = document.createElement('div');
+    frame.className = 'nb-table-frame';
+    frame.append(grid, addColumn);
+    root.append(frame, addRow);
+    if (pendingCell) {
+      const target = pendingCell;
+      requestAnimationFrame(() => {
+        if (pendingCell !== target) return;
+        pendingCell = null;
+        focusCell(cellAt(target.row, target.col), false);
+      });
+    }
+    return root;
+  }
+  ignoreEvent() { return true; }
+}
+
+/** Tables and habit trackers are drawn as grids whenever the editor isn't showing source. */
+function gridDecorations(state, menu) {
   const text = state.doc.toString();
-  if (!text.includes('| Habit |')) return Decoration.none;
+  if (!text.includes('|')) return Decoration.none;
   const ranges = [];
   for (const block of parseBlocks(text)) {
-    if (block.kind !== 'habits') continue;
-    // The table is shown as typed while the caret is in it, so it can still be edited as Markdown.
-    if (state.selection.ranges.some(range => range.head >= block.from && range.head <= block.to)) continue;
-    ranges.push(Decoration.replace({ widget: new HabitWidget(text.slice(block.from, block.to), block.from), block: true }).range(block.from, block.to));
+    if (block.kind !== 'habits' && block.kind !== 'table') continue;
+    const markdown = text.slice(block.from, block.to);
+    if (block.kind === 'table' && !parseTable(markdown)) continue;
+    const widget = block.kind === 'habits' ? new HabitWidget(markdown, block.from) : new TableWidget(markdown, menu);
+    ranges.push(Decoration.replace({ widget, block: true }).range(block.from, block.to));
   }
   return Decoration.set(ranges);
 }
 
-const habitGrid = StateField.define({
-  create: habitDecorations,
+const gridBlocks = menu => StateField.define({
+  create: state => gridDecorations(state, menu),
   update(value, transaction) {
-    if (!transaction.docChanged && !transaction.selection) return value;
-    if (!transaction.docChanged && value === Decoration.none) return value;
-    return habitDecorations(transaction.state);
+    if (!transaction.docChanged) return value;
+    return gridDecorations(transaction.state, menu);
   },
-  provide: field => EditorView.decorations.from(field),
+  // The grid is one unit for the caret: it can't wander into the hidden Markdown.
+  provide: field => [EditorView.decorations.from(field), EditorView.atomicRanges.of(view => view.state.field(field))],
 });
 
 /**
@@ -483,5 +635,5 @@ export function leaveEmptyItem(view) {
 
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
 export function blocks({ blockMenu } = {}) {
-  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, habitGrid];
+  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu)];
 }
