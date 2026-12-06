@@ -1,0 +1,111 @@
+// Settings ▸ Themes and ▸ Add-ons as Swift has them (LibrarySettings.swift): installed themes, the
+// notebauer Library's themes (Install / Update / Included), sharing a theme as a file; official add-ons
+// and shared decks listed from the Library.
+import React, { useEffect, useRef, useState } from 'react';
+import { invoke } from './backend.js';
+import { readInstalledThemes } from './theme-store.js';
+import { resolveAppearance } from './appearance.js';
+
+let cached = null; // the catalog, loaded once per session (Swift's LibraryModel.shared)
+
+function useLibrary() {
+  const [state, setState] = useState(() => ({ catalog: cached, loading: !cached, problem: '' }));
+  const load = async force => {
+    if (cached && !force) return;
+    setState(current => ({ ...current, loading: true, problem: '' }));
+    try { cached = await invoke('library_catalog'); setState({ catalog: cached, loading: false, problem: '' }); }
+    catch (error) { setState(current => ({ ...current, loading: false, problem: String(error.message ?? error).replace(/^Error: /, '') })); }
+  };
+  useEffect(() => { void load(false); }, []);
+  return [state, load];
+}
+
+function Swatch({ colors }) {
+  return <span className="theme-swatch" aria-hidden="true" style={{ background: `linear-gradient(135deg, ${colors.background}, ${colors.gradientEnd})`, color: colors.text }}>
+    <i style={{ background: colors.accent }} />Aa</span>;
+}
+
+function ThemeRow({ theme, children }) {
+  return <div className="chrome-setting theme-row">
+    <Swatch colors={theme.colors} />
+    <span className="theme-row-text"><span className="theme-row-name"><strong>{theme.name}</strong><small className="theme-tone">{theme.appearance === 'dark' ? 'Dark' : 'Light'}</small></span>
+      <small>by {theme.author}</small>{theme.description && <small>{theme.description}</small>}</span>
+    <span className="theme-row-actions">{children}</span>
+  </div>;
+}
+
+export function ThemesTab({ appearance, use }) {
+  const [library, load] = useLibrary();
+  const [installed, setInstalled] = useState(() => readInstalledThemes(localStorage));
+  const [installing, setInstalling] = useState(null);
+  const [message, setMessage] = useState('');
+  const picker = useRef(null);
+  const current = resolveAppearance(appearance, [], installed);
+  const refresh = () => setInstalled(readInstalledThemes(localStorage));
+  const attempt = async (action, done) => {
+    try { const result = await action(); refresh(); if (done) setMessage(done(result)); }
+    catch (error) { setMessage(String(error.message ?? error).replace(/^Error: /, '')); }
+  };
+  return <section>
+    <div className="chrome-setting-actions">
+      <button type="button" onClick={() => picker.current.click()}>Install from File…</button>
+      <input hidden ref={picker} type="file" accept=".notebauer-theme,.json,application/json" onChange={async event => {
+        const file = event.currentTarget.files[0];
+        event.currentTarget.value = '';
+        if (file) await attempt(async () => invoke('install_theme_file', { text: await file.text() }), theme => `Installed ${theme.name}.`);
+      }} />
+      <button type="button" title="Save the theme you're using as a file you can edit and share"
+        onClick={() => attempt(() => invoke('export_theme', { appearance }), saved => (saved ? 'Exported the theme.' : ''))}
+        disabled={current === 'system'}>Export Current Theme…</button>
+      <button type="button" title="Design a theme on notebauer.com with live previews, then share it in the Library"
+        onClick={() => invoke('open_external_card_link', { value: 'https://notebauer.com/theme-maker.html' }).catch(() => {})}>Make a Theme</button>
+    </div>
+    <h3>Installed</h3>
+    {!installed.length && <p className="chrome-setting-note">Themes you install appear here and in Settings ▸ General ▸ Appearance.</p>}
+    {installed.map(theme => <ThemeRow key={theme.id} theme={theme}>
+      {current === theme.id ? <span className="chrome-setting-note">In use</span> : <button type="button" onClick={() => use(theme.id)}>Use</button>}
+      <button type="button" onClick={() => attempt(() => invoke('remove_theme', { id: theme.id }), () => `Removed ${theme.name}.`)}>Remove</button>
+    </ThemeRow>)}
+    <h3 className="theme-library-heading">notebauer Library
+      <button type="button" className="link-button" onClick={() => load(true)}>Refresh</button>
+      <button type="button" className="link-button" onClick={() => invoke('open_external_card_link', { value: 'https://notebauer.com/library.html' }).catch(() => {})}>Open Website</button></h3>
+    {library.loading && <p className="chrome-setting-note">Loading the Library…</p>}
+    {library.catalog?.themes.map(entry => {
+      const own = installed.find(theme => theme.id === entry.theme.id);
+      return <ThemeRow key={entry.theme.id} theme={entry.theme}>
+        {entry.builtIn ? <span className="chrome-setting-note">Included</span>
+          : installing === entry.theme.id ? <span className="chrome-setting-note">Installing…</span>
+          : own && own.version === entry.theme.version ? <span className="chrome-setting-note">Installed</span>
+          : <button type="button" onClick={async () => {
+            setInstalling(entry.theme.id);
+            await attempt(() => invoke('library_install_theme', { entry }), theme => `Installed ${theme.name}. Choose it in Settings ▸ General ▸ Appearance, or press Use.`);
+            setInstalling(null);
+          }}>{own ? 'Update' : 'Install'}</button>}
+      </ThemeRow>;
+    })}
+    <p className="chrome-setting-note" role="status">{library.problem ? `⚠︎ ${library.problem}` : message
+      || 'Anyone can share a theme: export one or make one on notebauer.com, then submit it to the Library.'}</p>
+  </section>;
+}
+
+/** Official add-ons and shared decks, as the Library lists them (Swift's AddonsLibraryTab). */
+export function LibraryAddons() {
+  const [library] = useLibrary();
+  return <>
+    <h3>Official add-ons</h3>
+    <p className="chrome-setting-note">Add-ons are features made by notebauer that stay out of the way until you switch them on. Shared decks and themes come from anyone.</p>
+    {library.loading && <p className="chrome-setting-note">Loading the Library…</p>}
+    {library.catalog && !library.catalog.addons.length && <p className="chrome-setting-note">No add-ons yet.</p>}
+    {library.catalog?.addons.map(addon => <div className="chrome-setting theme-row" key={addon.id}>
+      <span className="theme-row-text"><strong>{addon.name}</strong><small>{addon.summary}</small></span>
+      <small className="theme-tone">{addon.status === 'available' ? 'Included' : 'In development'}</small>
+    </div>)}
+    <h3>Shared decks</h3>
+    {library.catalog?.decks.length
+      ? <>{library.catalog.decks.map(deck => <div className="chrome-setting theme-row" key={deck.id}>
+        <span className="theme-row-text"><strong>{deck.name}</strong><small>{deck.cards} cards · by {deck.author}</small></span></div>)}
+        <p className="chrome-setting-note">Decks install once the Study add-on is ready.</p></>
+      : <p className="chrome-setting-note">Shared study decks arrive with the Study add-on.</p>}
+    {library.problem && <p className="chrome-setting-note" role="status">⚠︎ {library.problem}</p>}
+  </>;
+}

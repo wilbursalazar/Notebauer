@@ -4,6 +4,7 @@ import { ChromeIcon } from './app-layout.jsx';
 import { themePositions } from './card-formatting.jsx';
 import { accentColor, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
 import { appearanceOptions, parseThemePack } from './appearance.js';
+import { LibraryAddons, ThemesTab } from './theme-library.jsx';
 import { parseCardAddon, readTemplateEdits, TEMPLATE_EDITS_KEY, templateBody } from './card-addons.js';
 import { zoteroStyles } from './zotero-dialog.jsx';
 import { readSelectionToolbar, SELECTION_TOOLBAR_KEY } from '../shared/selection-toolbar.mjs';
@@ -310,11 +311,15 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         </div>
       </section>}
       {tab === 3 && vaultPath && onRestored && <SnapshotsSetting vaultName={vaultName} onBeforeRestore={onBeforeRestore} onRestored={onRestored} />}
-      {tab === 4 && <section><h3>Appearance</h3>
-        {select('appearance', 'Theme', appearanceOptions(themePacks))}
-        <ImportList items={themePacks} add={importPack} remove={removePack} parse={parseThemePack} label="Import Theme Pack…" />
-      </section>}
-      {tab === 5 && <section><h3>Card template add-ons</h3>
+      {tab === 4 && <>
+        <ThemesTab appearance={values.appearance} use={id => change('appearance', id)} />
+        {themePacks.length > 0 && <section><h3>Theme packs (from the 2.0 beta)</h3>
+          <ImportList items={themePacks} add={importPack} remove={removePack} parse={parseThemePack} label="Import Theme Pack…" />
+        </section>}
+      </>}
+      {tab === 5 && <section>
+        <LibraryAddons />
+        <h3>Card template add-ons</h3>
         <ImportList items={addons} add={importAddon} remove={removeAddon} parse={parseCardAddon} label="Import Card Add-on…" />
       </section>}
     </div>

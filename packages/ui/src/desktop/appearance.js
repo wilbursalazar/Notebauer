@@ -1,3 +1,4 @@
+import { readInstalledThemes } from './theme-store.js';
 // Palette roles and retired names follow the shared Swift ThemeCatalog.
 export const BUILTIN_THEMES = [
   ['system', 'System'], ['pencil', 'Pencil'], ['paper', 'Paper'], ['fog', 'Fog'],
@@ -58,21 +59,27 @@ export function readThemePacks(storage) {
 }
 
 export const importedThemeId = (pack, theme) => `pack:${pack.id}:${theme.id}`;
-export const appearanceOptions = packs => BUILTIN_THEMES.concat(packs.flatMap(pack =>
-  pack.themes.map(theme => [importedThemeId(pack, theme), theme.name])));
+const storedInstalled = () => { try { return globalThis.localStorage ? readInstalledThemes(globalThis.localStorage) : []; } catch { return []; } };
 
-export function resolveAppearance(value, packs = []) {
+/** System, the built-in themes, themes installed from files or the Library (Swift's), then older theme packs. */
+export const appearanceOptions = (packs, installed = storedInstalled()) => BUILTIN_THEMES
+  .concat(installed.map(theme => [theme.id, theme.name]))
+  .concat(packs.flatMap(pack => pack.themes.map(theme => [importedThemeId(pack, theme), theme.name])));
+
+export function resolveAppearance(value, packs = [], installed = storedInstalled()) {
   const id = Object.hasOwn(aliases, value) ? aliases[value] : value;
-  return appearanceOptions(packs).some(([key]) => key === id) ? id : 'system';
+  return appearanceOptions(packs, installed).some(([key]) => key === id) ? id : 'system';
 }
 
-export function applyAppearance(root, selected, accent, packs) {
-  const appearance = resolveAppearance(selected, packs);
+export function applyAppearance(root, selected, accent, packs, installed = storedInstalled()) {
+  const appearance = resolveAppearance(selected, packs, installed);
   root.dataset.appearance = appearance;
   for (const property of Object.values(colorRoles)) root.style.removeProperty(property);
   delete root.dataset.packTone;
   const [, packId, themeId] = appearance.split(':');
-  const theme = packs.find(pack => pack.id === packId)?.themes.find(theme => theme.id === themeId);
+  const file = installed.find(item => item.id === appearance);
+  const theme = file ? { dark: file.appearance === 'dark', colors: file.colors }
+    : packs.find(pack => pack.id === packId)?.themes.find(theme => theme.id === themeId);
   if (theme) {
     const colors = {
       gradientEnd: theme.colors.background,

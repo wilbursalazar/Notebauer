@@ -1,6 +1,8 @@
 // The desktop interface's backend: the calls it made to Tauri (`invoke`, `listen` and window
 // methods), answered by the shared core and the platform layer. Commands not ported yet reject
 // with a clear message instead of failing silently.
+import { checkedLibraryTheme, decodeCatalog, encodeThemeFile, installTheme, themeFileFor, themeFilename } from '@notebauer/core/themes.ts';
+import { localThemeStore, readInstalledThemes } from './theme-store.js';
 import { Session } from '@notebauer/core/session.ts';
 import { Boards } from '@notebauer/core/boards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
@@ -361,6 +363,20 @@ const commands = {
     return created;
   },
   open_external_card_link: ({ value }) => bridge().openExternal(externalUrl(value)),
+  // Themes and the notebauer Library (Swift's InstalledThemes and CommunityLibrary).
+  library_catalog: async () => decodeCatalog(await bridge().library(null)),
+  async library_install_theme({ entry }) {
+    const file = checkedLibraryTheme(entry, await bridge().library(entry.file));
+    await installTheme(localThemeStore(localStorage), encodeThemeFile(file));
+    return file;
+  },
+  install_theme_file: ({ text }) => installTheme(localThemeStore(localStorage), text),
+  remove_theme: ({ id }) => localThemeStore(localStorage).remove(id),
+  async export_theme({ appearance }) {
+    const file = themeFileFor(appearance, readInstalledThemes(localStorage));
+    if (!file) throw new Error('Choose a theme to export.');
+    return bridge().exportTheme(encodeThemeFile(file), themeFilename(file));
+  },
   reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
 };
 

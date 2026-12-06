@@ -903,6 +903,47 @@ if (!process.versions.electron) {
       if (!zoteroReader) console.log('zotero reader:', { zoteroCard, postedItem, log: zoteroLog.map(entry => `${entry.method} ${entry.path}`), notes: zoteroNotes.slice(0, 600), zoteroReopened, zoteroEdited, patchedFields, zoteroBook, bookItem, status: await run('document.querySelector(".reader-status")?.textContent ?? document.querySelector(".status")?.textContent ?? null') });
       await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
       zoteroReaderServer.close();
+      // Themes (Settings ▸ Themes, Swift's ThemesLibraryTab): a .notebauer-theme file installs, Use
+      // applies its colours, Export writes the file as Swift does; the live notebauer Library lists its
+      // themes and one installs from it (skipped, and said so, when offline).
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("#settings-tab-4"))', 'Settings for themes');
+      await run('document.querySelector("#settings-tab-4").click(); 0');
+      await waitFor('[...document.querySelectorAll("button")].some(b => b.textContent === "Install from File…")', 'the Themes tab');
+      const oliveTheme = '{ "format": 1, "id": "olive-paper", "name": "Olive Paper", "author": "Someone", "description": "Warm paper, olive links", "version": "1.0.0", "license": "CC-BY-4.0", "appearance": "light", "colors": { "background": "#F3F0E6", "gradientEnd": "#ECE7DA", "text": "#2E2D22", "accent": "#5F6A1E", "onAccent": "#F7F5EE" } }';
+      await run(`(() => { const input = [...document.querySelectorAll('input[type=file]')].find(e => e.accept.includes('notebauer-theme'));
+        const transfer = new DataTransfer(); transfer.items.add(new File([${JSON.stringify(oliveTheme)}], 'Olive Paper.notebauer-theme'));
+        input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
+      await waitFor('[...document.querySelectorAll(".theme-row strong")].some(e => e.textContent === "Olive Paper")', 'the installed theme');
+      await run('[...document.querySelectorAll(".theme-row")].find(e => e.textContent.includes("Olive Paper")).querySelector("button").click(); 0');
+      await waitFor('document.documentElement.dataset.appearance === "olive-paper"', 'the theme in use');
+      const themeApplied = await run('document.documentElement.style.getPropertyValue("--paper") === "#F3F0E6" && document.documentElement.style.getPropertyValue("--accent") === "#5F6A1E"');
+      const exportedTheme = path.join(profile, 'Exported.notebauer-theme');
+      require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: exportedTheme });
+      await run('[...document.querySelectorAll("button")].find(b => b.textContent === "Export Current Theme…").click(); 0');
+      for (let i = 0; i < 40 && !require('node:fs').existsSync(exportedTheme); i++) await wait(100);
+      const themeExported = require('node:fs').existsSync(exportedTheme) && readFileSync(exportedTheme, 'utf8').startsWith('{\n  "appearance" : "light",\n  "author" : "Someone",\n  "colors" : {\n    "accent" : "#5F6A1E",')
+        && readFileSync(exportedTheme, 'utf8').endsWith('"version" : "1.0.0"\n}\n');
+      let libraryTheme = 'offline';
+      try {
+        await waitFor('[...document.querySelectorAll(".theme-row strong")].filter(e => e.textContent === "Pencil").length === 1 || /⚠︎/.test(document.querySelector(".chrome-settings-panel [role=status]")?.textContent ?? "")', 'the Library', 150);
+        const listed = await run('JSON.stringify([...document.querySelectorAll(".theme-row")].map(e => [e.querySelector("strong").textContent, e.querySelector(".theme-row-actions")?.textContent ?? ""]))');
+        const rows = JSON.parse(listed);
+        const install = rows.find(([, action]) => action === 'Install');
+        if (rows.some(([name, action]) => name === 'Pencil' && action === 'Included') && install) {
+          await run(`[...document.querySelectorAll(".theme-row")].find(e => e.querySelector("strong").textContent === ${JSON.stringify(install[0])} && e.textContent.includes("Install")).querySelector(".theme-row-actions button").click(); 0`);
+          await waitFor(`[...document.querySelectorAll(".theme-row")].filter(e => e.querySelector("strong").textContent === ${JSON.stringify(install[0])}).some(e => e.querySelector(".theme-row-actions")?.textContent === "Installed")`, 'the Library theme to install', 150);
+          libraryTheme = install[0];
+        } else console.log('library rows:', listed, await run('document.querySelector(".chrome-settings-panel [role=status]")?.textContent'));
+      } catch (error) { console.log('library:', error.message); }
+      if (process.env.NOTEBAUER_SMOKE_THEME_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_THEME_SHOT, (await page.capturePage()).toPNG());
+      await run('document.querySelector("#settings-tab-0").click(); 0');
+      await run(`(() => { const select = [...document.querySelectorAll('.chrome-settings-panel select')].find(e => [...e.options].some(o => o.value === 'olive-paper'));
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'system'); select.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
+      await waitFor('document.documentElement.dataset.appearance === "system" && !document.documentElement.style.getPropertyValue("--paper")', 'System again');
+      const themes = themeApplied && themeExported && libraryTheme !== null;
+      if (!themes || libraryTheme === 'offline') console.log('themes:', { themeApplied, themeExported, libraryTheme });
+      await run('document.querySelector("dialog[open]")?.close(); 0');
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
@@ -989,8 +1030,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && titleFollows && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, titleFollows, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      const ok = savedOK && recovered && !previewProblem && createdOK && titleFollows && themes && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, titleFollows, themes, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
       console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {

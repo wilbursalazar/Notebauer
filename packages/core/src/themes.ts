@@ -1,0 +1,273 @@
+// Themes as Swift has them (ThemeCatalog.swift, ThemeFile.swift, CommunityLibrary.swift): the six
+// built-in themes, the shareable `.notebauer-theme` file with the Library's checks, retired names, and
+// the notebauer Library's catalog and install links. Pure logic: where installed themes are kept is
+// the platform's business (see ThemeStore).
+import { swiftJSON } from './swift-json.ts';
+
+export interface ThemeColors {
+  background: string; gradientEnd: string; text: string; accent: string; onAccent: string;
+  sidebar?: string; heading?: string; symbols?: string; selection?: string;
+}
+export interface ThemeFile {
+  format: number; id: string; name: string; author: string; description: string;
+  version: string; license: string; appearance: 'light' | 'dark' | string; colors: ThemeColors;
+}
+export interface Theme { id: string; title: string; dark: boolean; colors: ThemeColors }
+
+export const THEME_EXTENSION = 'notebauer-theme';
+export const THEME_FORMAT = 1;
+export const THEME_LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MIT'];
+
+const theme = (id: string, title: string, dark: boolean, colors: ThemeColors): Theme => ({ id, title, dark, colors });
+export const BUILTIN_LIGHT: Theme[] = [
+  theme('pencil', 'Pencil', false, { background: '#F1F0ED', gradientEnd: '#E7E5E0', text: '#343238', accent: '#963D60', onAccent: '#FAF7F8' }),
+  theme('paper', 'Paper', false, { background: '#F4F0E8', gradientEnd: '#EFEADF', text: '#2F2B26', accent: '#3E5C82', onAccent: '#F7F4EE',
+    sidebar: '#EAE4D8', heading: '#2A2621', symbols: '#9A9184', selection: '#D9E1EC' }),
+  theme('fog', 'Fog', false, { background: '#ECEFEA', gradientEnd: '#E6EAE3', text: '#26302A', accent: '#3D6A4C', onAccent: '#F2F4F0',
+    sidebar: '#E0E5DE', heading: '#223027', symbols: '#8A968C', selection: '#D3E2D6' }),
+];
+export const BUILTIN_DARK: Theme[] = [
+  theme('midnight', 'Midnight', true, { background: '#0A0A0E', gradientEnd: '#1B152C', text: '#F4F2FA', accent: '#BEA8FF', onAccent: '#0A0A0E' }),
+  theme('inkwell', 'Slate', true, { background: '#22212B', gradientEnd: '#22212B', text: '#E5E0ED', accent: '#B5ADF2', onAccent: '#22212B',
+    sidebar: '#2F2C3B', heading: '#D3CAE8', symbols: '#9690A8', selection: '#48415F' }),
+  theme('harbor', 'Harbor', true, { background: '#182026', gradientEnd: '#1C252C', text: '#D6DEE6', accent: '#6CB8BE', onAccent: '#182026',
+    sidebar: '#212B33', heading: '#C8DCE4', symbols: '#6F7F8C', selection: '#2C4650' }),
+];
+export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
+
+/** Names a shared theme may not use: the built-ins, retired names that map to them, and "system". */
+export const RESERVED_THEME_IDS = new Set([...BUILTIN_THEMES.map(item => item.id),
+  'system', 'light', 'dark', 'porcelain', 'dawn', 'sage', 'charcoal', 'slate', 'corinth', 'cossack', 'aizome',
+  'terracotta', 'lapis', 'madder', 'ink-gold', 'graphite', 'deep-teal', 'umber-sky', 'notebauer']);
+
+const SUMMARIES: Record<string, string> = {
+  pencil: 'Neutral paper, dark ink and a muted berry accent',
+  paper: 'Warm off-white paper with ink-blue links',
+  fog: 'Sage-tinted grey with green links',
+  midnight: 'Near-black easing into violet, with crisp white text',
+  inkwell: 'Violet-grey paper, pale ink and lavender links',
+  harbor: 'Deep blue-grey with teal links: cool but soft at night',
+};
+
+const RETIRED: Record<string, string> = {
+  light: 'paper', porcelain: 'paper', dawn: 'paper', sage: 'fog', dark: 'midnight', charcoal: 'harbor', slate: 'harbor',
+  corinth: 'pencil', cossack: 'pencil', aizome: 'pencil', terracotta: 'pencil', lapis: 'pencil', madder: 'pencil',
+  'ink-gold': 'inkwell', graphite: 'inkwell', 'deep-teal': 'inkwell', 'umber-sky': 'inkwell',
+};
+
+/** The stored choice with retired names mapped forward; unknown (or uninstalled) is "system". */
+export function resolveTheme(stored: string, installed: ThemeFile[] = []): string {
+  if (Object.hasOwn(RETIRED, stored)) return RETIRED[stored];
+  if (BUILTIN_THEMES.some(item => item.id === stored)) return stored;
+  return installed.some(item => item.id === stored) ? stored : 'system';
+}
+
+/** Built-in and installed themes, light then dark (Swift's ThemeCatalog.light and .dark). */
+export function themeCatalog(installed: ThemeFile[] = []) {
+  const extra = installed.map(file => theme(file.id, file.name, file.appearance === 'dark', file.colors));
+  return { light: [...BUILTIN_LIGHT, ...extra.filter(item => !item.dark)], dark: [...BUILTIN_DARK, ...extra.filter(item => item.dark)] };
+}
+
+export function themeSummary(id: string, installed: ThemeFile[] = []): string {
+  return SUMMARIES[id] ?? installed.find(item => item.id === id)?.description ?? '';
+}
+
+/** Any theme, built-in or installed, as a shareable file (Slate exports under its visible name). */
+export function themeFileFor(stored: string, installed: ThemeFile[] = []): ThemeFile | null {
+  const id = resolveTheme(stored, installed);
+  const own = installed.find(item => item.id === id);
+  if (own) return own;
+  const builtIn = BUILTIN_THEMES.find(item => item.id === id);
+  if (!builtIn) return null;
+  return { format: THEME_FORMAT, id: id === 'inkwell' ? 'slate' : id, name: builtIn.title, author: 'notebauer', description: SUMMARIES[id],
+    version: '1.0.0', license: 'CC0-1.0', appearance: builtIn.dark ? 'dark' : 'light', colors: { ...builtIn.colors } };
+}
+
+export class ThemeFileError extends Error {
+  problems: string[];
+  constructor(problems: string[]) { super(problems.join('\n')); this.problems = problems; }
+}
+
+const KEYS: Array<keyof ThemeFile> = ['format', 'id', 'name', 'author', 'description', 'version', 'license', 'appearance', 'colors'];
+const COLOR_KEYS: Array<keyof ThemeColors> = ['background', 'gradientEnd', 'text', 'accent', 'onAccent', 'sidebar', 'heading', 'symbols', 'selection'];
+const REQUIRED_COLORS = new Set(['background', 'gradientEnd', 'text', 'accent', 'onAccent']);
+
+/** Reads a theme file's text (Swift's ThemeFile.decode: at most 16 KB, every field of the right kind). */
+export function decodeThemeFile(text: string): ThemeFile {
+  if (new TextEncoder().encode(text).length > 16_384) throw new ThemeFileError(['The file is too large to be a theme.']);
+  let value: any;
+  try { value = JSON.parse(text); } catch { throw new ThemeFileError(["This isn't a notebauer theme file (not valid JSON)."]); }
+  const fail = (detail: string) => new ThemeFileError([`This isn't a notebauer theme file (${detail}).`]);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw fail('not valid JSON');
+  for (const key of KEYS) {
+    if (key === 'format' && value.format === undefined) continue; // Swift's default
+    if (!(key in value) || value[key] === null) throw fail(`missing "${key}"`);
+  }
+  if (value.format !== undefined && !Number.isInteger(value.format)) throw fail('"format" has the wrong kind of value');
+  for (const key of KEYS.slice(1, -1)) if (typeof value[key] !== 'string') throw fail(`"${key}" has the wrong kind of value`);
+  if (typeof value.colors !== 'object' || Array.isArray(value.colors)) throw fail('"colors" has the wrong kind of value');
+  const colors: Record<string, string> = {};
+  for (const key of COLOR_KEYS) {
+    const color = value.colors[key];
+    if (color === undefined || color === null) {
+      if (REQUIRED_COLORS.has(key)) throw fail(`missing "${key}"`);
+      continue;
+    }
+    if (typeof color !== 'string') throw fail(`"colors.${key}" has the wrong kind of value`);
+    colors[key] = color;
+  }
+  return { format: value.format ?? THEME_FORMAT, id: value.id, name: value.name, author: value.author, description: value.description,
+    version: value.version, license: value.license, appearance: value.appearance, colors: colors as unknown as ThemeColors };
+}
+
+/** The file as Swift writes it: pretty-printed, sorted keys, slashes unescaped, a final newline. */
+export function encodeThemeFile(file: ThemeFile): string {
+  return `${swiftJSON(file, '', false)}\n`;
+}
+
+/** "Olive Paper.notebauer-theme". */
+export function themeFilename(file: ThemeFile): string {
+  const cleaned = file.name.split(/[/\\:?*"<>|]/).join(' ').trim();
+  return `${cleaned || file.id}.${THEME_EXTENSION}`;
+}
+
+export const validThemeId = (id: string) => /^[a-z][a-z0-9-]{1,39}$/.test(id);
+export const hexColor = (value: string): number | null => (/^#[0-9A-Fa-f]{6}$/.test(value) ? parseInt(value.slice(1), 16) : null);
+export function luminance(hex: number) {
+  const channel = (byte: number) => { const v = (byte & 0xff) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * channel(hex >> 16) + 0.7152 * channel(hex >> 8) + 0.0722 * channel(hex);
+}
+export function contrast(a: number, b: number) {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+/** Everything wrong with a theme, in plain words (the Library robot's rules). Empty means it's fine. */
+export function themeProblems(file: ThemeFile, reserved: Set<string> = RESERVED_THEME_IDS): string[] {
+  const found: string[] = [];
+  if (file.format !== THEME_FORMAT) found.push(`Format ${file.format} isn't supported (use ${THEME_FORMAT}).`);
+  if (!validThemeId(file.id)) found.push(`The id "${file.id}" must be 2–40 lowercase letters, digits or dashes, starting with a letter.`);
+  else if (reserved.has(file.id)) found.push(`The id "${file.id}" belongs to a built-in theme; choose another.`);
+  const name = file.name.trim();
+  if (!name || [...name].length > 40) found.push('The name must be 1–40 characters.');
+  if (!file.author.trim() || [...file.author].length > 60) found.push('The author must be 1–60 characters.');
+  if ([...file.description].length > 200) found.push('The description must be at most 200 characters.');
+  if (!/^\d+\.\d+(\.\d+)?$/.test(file.version)) found.push('The version must look like 1.0 or 1.0.0.');
+  if (!THEME_LICENSES.includes(file.license)) found.push(`The licence must be one of ${THEME_LICENSES.join(', ')}.`);
+  if (file.appearance !== 'light' && file.appearance !== 'dark') found.push('Appearance must be "light" or "dark".');
+  for (const key of COLOR_KEYS) {
+    const value = file.colors[key];
+    if (value !== undefined && hexColor(value) === null) found.push(`${key} "${value}" must be a colour like #2F80ED.`);
+  }
+  const [background, text, accent, onAccent] = [file.colors.background, file.colors.text, file.colors.accent, file.colors.onAccent].map(hexColor);
+  if (background === null || text === null || accent === null || onAccent === null) return found;
+  const one = (value: number) => (Math.round(value * 10) / 10).toFixed(1);
+  if (contrast(text, background) < 4.5) found.push(`Text is too faint on the background (contrast ${one(contrast(text, background))}, needs 4.5).`);
+  if (contrast(accent, background) < 3) found.push(`The accent is too faint on the background (contrast ${one(contrast(accent, background))}, needs 3).`);
+  if (contrast(onAccent, accent) < 3) found.push(`onAccent is too faint on the accent (contrast ${one(contrast(onAccent, accent))}, needs 3).`);
+  const heading = file.colors.heading ? hexColor(file.colors.heading) : null;
+  if (heading !== null && contrast(heading, background) < 4.5) found.push('Headings are too faint on the background (needs contrast 4.5).');
+  const light = luminance(background);
+  if (file.appearance === 'light' && (background === 0xffffff || light < 0.4)) found.push("A light theme's background must be light, and not pure white.");
+  if (file.appearance === 'dark' && light > 0.2) found.push("A dark theme's background must be dark.");
+  return found;
+}
+
+/** Checks a theme file's text for installing (Swift's InstalledThemes.install, before writing). */
+export function checkedThemeFile(text: string): ThemeFile {
+  const file = decodeThemeFile(text);
+  const problems = themeProblems(file);
+  if (problems.length) throw new ThemeFileError(problems);
+  return file;
+}
+
+/**
+ * Installed themes, kept by the platform (Swift: Application Support/<app>/Themes/<id>.notebauer-theme).
+ * The desktop keeps the same files in its user data folder; mobile keeps them in app storage.
+ */
+export interface ThemeStore {
+  list(): Promise<string[]>; // file texts
+  write(id: string, text: string): Promise<void>;
+  remove(id: string): Promise<void>;
+}
+
+/** Every valid installed theme, sorted by name, one per id (Swift's InstalledThemes.all). */
+export async function installedThemes(store: ThemeStore): Promise<ThemeFile[]> {
+  const themes: ThemeFile[] = [];
+  for (const text of await store.list()) {
+    try { const file = decodeThemeFile(text); if (!themeProblems(file).length) themes.push(file); } catch { /* skipped, as Swift does */ }
+  }
+  themes.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const seen = new Set<string>();
+  return themes.filter(item => !seen.has(item.id) && seen.add(item.id));
+}
+
+export async function installTheme(store: ThemeStore, text: string): Promise<ThemeFile> {
+  const file = checkedThemeFile(text);
+  await store.write(file.id, encodeThemeFile(file));
+  return file;
+}
+
+// ---- the notebauer Library (CommunityLibrary.swift) ----
+
+export const LIBRARY_REPOSITORY = 'wilbursalazar/notebauer-library';
+export const LIBRARY_BASE = `https://raw.githubusercontent.com/${LIBRARY_REPOSITORY}/main/`;
+export const LIBRARY_CATALOG = `${LIBRARY_BASE}catalog.json`;
+export const LIBRARY_WEBSITE = 'https://notebauer.com/library.html';
+
+export interface LibraryCatalog {
+  format: number; updated?: string;
+  themes: Array<{ theme: ThemeFile; file: string; builtIn: boolean }>;
+  addons: Array<{ id: string; name: string; summary: string; details?: string; status: string; minimumVersion?: string }>;
+  decks: Array<{ id: string; name: string; author: string; description: string; license: string; cards: number; folder: string }>;
+}
+
+export function decodeCatalog(text: string): LibraryCatalog {
+  const value = JSON.parse(text);
+  if (!Number.isInteger(value?.format) || !Array.isArray(value.themes) || !Array.isArray(value.addons) || !Array.isArray(value.decks)) {
+    throw new Error("The library's catalog couldn't be read.");
+  }
+  const themes = value.themes.map((entry: any) => {
+    if (typeof entry?.file !== 'string' || typeof entry.builtIn !== 'boolean') throw new Error("The library's catalog couldn't be read.");
+    return { theme: decodeThemeFile(JSON.stringify(entry.theme)), file: entry.file, builtIn: entry.builtIn };
+  });
+  const addons = value.addons.map((entry: any) => {
+    if (!['id', 'name', 'summary', 'status'].every(key => typeof entry?.[key] === 'string')) throw new Error("The library's catalog couldn't be read.");
+    return { id: entry.id, name: entry.name, summary: entry.summary, details: entry.details, status: entry.status, minimumVersion: entry.minimumVersion };
+  });
+  const decks = value.decks.map((entry: any) => {
+    if (!['id', 'name', 'author', 'description', 'license', 'folder'].every(key => typeof entry?.[key] === 'string') || !Number.isInteger(entry.cards)) {
+      throw new Error("The library's catalog couldn't be read.");
+    }
+    return { id: entry.id, name: entry.name, author: entry.author, description: entry.description, license: entry.license, cards: entry.cards, folder: entry.folder };
+  });
+  return { format: value.format, updated: value.updated, themes, addons, decks };
+}
+
+/** Only files inside the library may be fetched: no other hosts, no "..". */
+export function libraryFileURL(path: string): string | null {
+  const parts = path.split('/');
+  if (!path || path.startsWith('/') || parts.some(part => !part || part === '.' || part === '..') || !/^[A-Za-z0-9._/-]+$/.test(path)) return null;
+  return LIBRARY_BASE + path;
+}
+
+export type LibraryRequest = { kind: 'theme' | 'addon' | 'deck'; id: string };
+
+/** What an Install button on the website asks for: notebauer://install?theme=olive-paper (one thing). */
+export function libraryRequest(link: string): LibraryRequest | null {
+  let url: URL;
+  try { url = new URL(link); } catch { return null; }
+  if (url.protocol.toLowerCase() !== 'notebauer:' || url.host.toLowerCase() !== 'install') return null;
+  const items = [...url.searchParams.entries()];
+  if (items.length !== 1) return null;
+  const [name, id] = items[0];
+  if (!validThemeId(id) || !['theme', 'addon', 'deck'].includes(name)) return null;
+  return { kind: name as LibraryRequest['kind'], id };
+}
+
+/** A downloaded library theme, checked again here and matched to its listing. */
+export function checkedLibraryTheme(entry: { theme: ThemeFile }, text: string): ThemeFile {
+  const file = decodeThemeFile(text);
+  if (file.id !== entry.theme.id) throw new Error("The downloaded file doesn't match the library's listing.");
+  return checkedThemeFile(text);
+}

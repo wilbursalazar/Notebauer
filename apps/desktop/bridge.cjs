@@ -1,10 +1,10 @@
 // Main-process side of the universal app's platform layer. The renderer runs the shared core and
 // reaches the vault only through these file primitives, confined to a folder the user chose.
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, shell } = require('electron');
 const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat, stat } = require('node:fs/promises');
 const path = require('node:path');
-const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, readZip } = require('./.build/node-fs.cjs');
+const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
@@ -494,6 +494,28 @@ function register(isTrusted) {
     const staging = `${chosen}.${process.pid}.tmp`;
     await writeFile(staging, pdf, { flag: 'wx' });
     try { await rename(staging, chosen); } catch (error) { await rm(staging, { force: true }); throw error; }
+    return true;
+  });
+  // The notebauer Library (Swift's CommunityLibrary): its catalog, or one file inside it; nothing else.
+  handle('universal:library', async (_event, file) => {
+    const url = file == null ? LIBRARY_CATALOG : libraryFileURL(String(file));
+    if (!url) throw new Error("The library listed a file in a place notebauer won't download from.");
+    const response = await net.fetch(url, { headers: { 'User-Agent': 'notebauer' }, cache: 'no-store' });
+    if (!response.ok) throw new Error(`The library couldn't be reached (error ${response.status}).`);
+    const text = await response.text();
+    if (text.length > 2 * 1024 * 1024) throw new Error("The library's answer was too large.");
+    return text;
+  });
+  // Export Current Theme…: a .notebauer-theme file wherever the user chooses.
+  handle('universal:export-theme', async (event, text, name) => {
+    if (typeof text !== 'string' || text.length > 16_384) throw new Error('There is no theme to export.');
+    const suggestion = `${path.basename(String(name || 'Theme')).replace(/\.notebauer-theme$/i, '') || 'Theme'}.${THEME_EXTENSION}`;
+    const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Export Theme', defaultPath: suggestion, filters: [{ name: 'notebauer theme', extensions: [THEME_EXTENSION] }],
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    });
+    if (result.canceled || !result.filePath) return false;
+    await writeFile(path.extname(result.filePath) ? result.filePath : `${result.filePath}.${THEME_EXTENSION}`, text);
     return true;
   });
   handle('universal:open-external', async (_event, value) => {
