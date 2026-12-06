@@ -670,7 +670,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     }
   }
 
-  function layout(item) {
+  function itemStyle(item) {
     if (!board.freeform) return undefined;
     return { left: item.position[0], top: item.position[1], zIndex: (item.layer ?? 0) + 1 };
   }
@@ -681,7 +681,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
     const label = card?.title ?? 'Missing card · ' + pin.path;
     return <article key={pin.id} className={insideStack ? 'stack-card' : `board-card${pin.annotation ? ' board-annotation' : ''}`}
       data-board-item={!insideStack && board.freeform ? pin.id : undefined}
-      style={insideStack ? undefined : layout(pin)} draggable={(insideStack || !board.freeform) && !blocked}
+      style={insideStack ? undefined : itemStyle(pin)} draggable={(insideStack || !board.freeform) && !blocked}
       onDragStart={event => {
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData(dragType, pin.id);
@@ -878,7 +878,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
               blocked={blocked} edit={link => nameForm('link-edit', link)} />
           </>}
           {(board.freeform ? board.pins.filter(pin => !piles.some(pile => pile.id === pin.pileID)) : board.pins).map(pin => pinView(pin))}
-          {board.freeform ? piles.map(pile => <section className="board-card stack" key={pile.id} style={layout(pile)} data-board-item={pile.id}>
+          {board.freeform ? piles.map(pile => <section className="board-card stack" key={pile.id} style={itemStyle(pile)} data-board-item={pile.id}>
             <h3 className="board-grip" onContextMenu={board.manuscript ? undefined : event => stackMenu(event, pile)} onPointerDown={event => {
               if (event.target === event.currentTarget) startMove(event, pile);
             }}>
