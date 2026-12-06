@@ -14,6 +14,8 @@ export interface Citation { author: string; title: string; year: string; url?: s
 export interface Highlight {
   id: string; kind: 'text' | 'area'; pageIndex: number; pageLabel: string; text: string;
   rects: [[number, number], [number, number]][]; color: string; created: string; note: string;
+  /** EPUB only: where the passage is ("epubcfi(/6/4!/4/2,/1:0,/1:20)"); pageIndex is the chapter. */
+  cfi?: string;
 }
 export type ReaderChange =
   | { action: 'citation'; citation: Citation }
@@ -24,12 +26,16 @@ export type ReaderChange =
 type Entry = Record<string, any>;
 interface Notes { settings: { pdfs: Record<string, Entry> } & Record<string, unknown>; before: string | null }
 
-const pdfName = (name: string) => visible(name) && name.toLowerCase().endsWith('.pdf');
+/** Files the Reader opens (Swift's ReaderLinks.isReadable): PDFs and EPUBs. */
+export const isReadable = (name: string) => /\.(pdf|epub)$/i.test(name);
+export const isBook = (name: string) => /\.epub$/i.test(name);
+const readableName = (name: string) => visible(name) && isReadable(name);
+const CFI = /^epubcfi\(\/6\/\d+(\[[^\]]*\])?!.+\)$/;
 
-/** Checks a vault PDF path (Rust's pdf_path): a regular .pdf file inside the vault. */
+/** Checks a vault PDF or EPUB path (Rust's pdf_path): a regular file inside the vault. */
 export async function checkPdf(fs: FileSystem, id: string): Promise<void> {
   const message = 'Invalid vault PDF path.';
-  if (!id.toLowerCase().endsWith('.pdf')) throw new Error(message);
+  if (!isReadable(id)) throw new Error(message);
   checkPath(id, message);
   if ((await fs.stat(id))?.kind !== 'file') throw new Error(message);
 }
@@ -59,7 +65,7 @@ export async function writeNotes(fs: FileSystem, notes: Notes): Promise<void> {
   notes.before = text;
 }
 
-/** Every visible PDF in the vault with its highlight count. */
+/** Every visible PDF and EPUB in the vault with its highlight count (Swift's VaultPDFs.list). */
 export async function listMedia(fs: FileSystem): Promise<{ path: string; highlights: number }[]> {
   const { settings } = await readNotes(fs);
   const files: { path: string; highlights: number }[] = [];
@@ -70,7 +76,7 @@ export async function listMedia(fs: FileSystem): Promise<{ path: string; highlig
       if (!visible(entry.name)) continue;
       const id = folder ? `${folder}/${entry.name}` : entry.name;
       if (entry.kind === 'directory') await walk(id);
-      else if (entry.kind === 'file' && pdfName(entry.name)) {
+      else if (entry.kind === 'file' && readableName(entry.name)) {
         const highlights = settings.pdfs[id]?.highlights;
         files.push({ path: id, highlights: Array.isArray(highlights) ? highlights.length : 0 });
       }
@@ -99,18 +105,21 @@ export async function updateReader(fs: FileSystem, id: string, change: ReaderCha
     if (change.action === 'add') {
       const mark = change.highlight;
       const rects = Array.isArray(mark?.rects) ? mark.rects : [];
-      const validKind = mark.kind === 'text' ? String(mark.text ?? '').trim() !== '' && rects.length > 0
+      const book = isBook(id);
+      // A book's passage is placed by its CFI, with no rectangles; a PDF's by its rectangles.
+      const validKind = book ? mark.kind === 'text' && String(mark.text ?? '').trim() !== '' && !rects.length && CFI.test(String(mark.cfi ?? ''))
+        : mark.kind === 'text' ? String(mark.text ?? '').trim() !== '' && rects.length > 0
         : mark.kind === 'area' ? rects.length === 1 && rects[0][1].every(size => size > 8) : false;
       const validRects = rects.every(rect => rect.flat().every(Number.isFinite) && rect[1].every(size => size > 0));
       if (!UUID.test(String(mark.id)) || !validKind || !validRects || !READER_COLORS.includes(mark.color)
         || highlights.some(item => item?.id === mark.id) || !Number.isInteger(mark.pageIndex) || mark.pageIndex < 0) {
-        throw new Error('Select text on a PDF page to highlight it.');
+        throw new Error(book ? 'Select text in the book to highlight it.' : 'Select text on a PDF page to highlight it.');
       }
       // Swift reads dates as ISO 8601 without fractional seconds.
       const created = new Date(mark.created);
       highlights.push({
         id: mark.id, kind: mark.kind, pageIndex: mark.pageIndex, pageLabel: String(mark.pageLabel ?? ''), text: String(mark.text ?? ''),
-        rects, color: mark.color, note: String(mark.note ?? ''),
+        rects, color: mark.color, note: String(mark.note ?? ''), ...(book ? { cfi: String(mark.cfi) } : {}),
         created: (Number.isNaN(created.getTime()) ? new Date() : created).toISOString().replace(/\.\d{3}Z$/, 'Z'),
       });
     } else if (change.action === 'edit') {
@@ -174,7 +183,9 @@ export function cardBody(id: string, highlight: Entry, citation: Citation, kind:
   const cite = [author || null, bookTitle].filter(Boolean).join(', ');
   const pageLabel = String(highlight.pageLabel ?? '').replaceAll('[', '\\[').replaceAll(']', '\\]');
   if (!Number.isInteger(highlight.pageIndex) || highlight.pageIndex < 0) throw new Error("The highlight's page is invalid.");
-  const footnote = `[^1]: ${cite}${year ? ` (${year})` : ''}, [${pageLabel}](/${encodeLink(id)}#page=${highlight.pageIndex + 1}&highlight=${highlight.id ?? ''}).\n`;
+  // Swift's ReaderLinks.vaultLink: books link back by chapter, PDFs by page.
+  const key = isBook(id) ? 'chapter' : 'page';
+  const footnote = `[^1]: ${cite}${year ? ` (${year})` : ''}, [${pageLabel}](/${encodeLink(id)}#${key}=${highlight.pageIndex + 1}&highlight=${highlight.id ?? ''}).\n`;
   const note = String(highlight.note ?? '').trim();
   const response = note ? `${note}\n` : '\n';
   if (kind === 'research') return `# ${title}\n\n## Quotation\n\n${body}\n\n## Response\n\n${response}\n${footnote}`;
