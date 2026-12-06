@@ -427,3 +427,30 @@
   inset: auto 8px -1px; height: 2px; background: var(--accent); display: block; pointer-events: none; }
 .manuscript-folder-rows button[data-manuscript-insert="before"]::after,
 #cards.library-cards .library-card-row[data-manuscript-insert="before"]::after { top: -1px; bottom: auto; }
+
+/* The book in the Reader (Swift's BookReaderView): contents, the chapter frame, the chapter bar. */
+.book-pages { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(150px, 210px) 1fr; height: 100%; }
+.book-pages.book-no-contents { grid-template-columns: 1fr; }
+.book-contents { overflow-y: auto; border-right: 1px solid var(--line); padding: 8px 6px; font-size: 12px; }
+.book-contents h3 { margin: 2px 6px 6px; font: 600 11px system-ui, sans-serif; color: color-mix(in srgb, var(--ink) 60%, transparent); }
+.book-contents ul { list-style: none; margin: 0; padding: 0; }
+.book-contents button { width: 100%; min-height: 0; padding: 3px 6px; border: 0; background: none; color: inherit; text-align: left;
+  font: inherit; border-radius: 5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.book-contents button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.book-contents button[aria-current] { color: var(--accent); font-weight: 600; }
+.book-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.book-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--paper); }
+.book-chapter-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px; font-size: 11px;
+  border-top: 1px solid var(--line); }
+.book-chapter-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--ink) 60%, transparent); }
+.book-chapter-bar button { min-height: 0; padding: 2px 6px; font-size: 11px; border: 0; background: none; color: inherit; }
+.reader-document:has(> .book-pages) { grid-template-rows: minmax(0, 1fr); }
+.reader-toolbar { flex-wrap: wrap; row-gap: 4px; }
+.book-pages { grid-template-columns: minmax(110px, min(210px, 30%)) minmax(0, 1fr); }
+.book-text-menu-anchor { position: relative; }
+.book-text-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; display: grid; gap: 8px; padding: 10px; min-width: 220px;
+  background: var(--surface); color: var(--ink); border: .5px solid var(--menu-edge, var(--line)); border-radius: 10px;
+  box-shadow: 0 10px 30px color-mix(in srgb, black 22%, transparent); font-size: 12px; }
+.book-text-menu label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.book-text-menu .actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.reader-toolbar h2 { min-width: min(10em, 100%); }

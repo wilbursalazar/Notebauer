@@ -19,6 +19,7 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'notebauer', privileges: { stand
 function serveApp(request) {
   const url = new URL(request.url);
   const resource = url.pathname.slice(1);
+  if (url.hostname === 'book') return bridge.serveBook(request);
   if (url.hostname !== 'app' || !ASSET.test(resource)) return new Response('Not found', { status: 404 });
   return net.fetch(pathToFileURL(path.join(dist, resource)).href);
 }

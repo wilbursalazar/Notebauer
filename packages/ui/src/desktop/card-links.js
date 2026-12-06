@@ -22,7 +22,7 @@ export function pdfLink(value, wiki, source) {
   let path;
   try { path = wiki && !anchored ? raw : decodeURIComponent(raw); }
   catch { return null; }
-  if (!/\.pdf$/i.test(path)) return null;
+  if (!/\.(pdf|epub)$/i.test(path)) return null;
 
   const parts = (anchored ? path.slice(1) : path).split('/');
   if (/[\\:\p{Cc}]/u.test(path) || parts.includes('') || ((wiki || anchored) && parts.includes('..'))) {
@@ -36,7 +36,8 @@ export function pdfLink(value, wiki, source) {
     } else if (part !== '.') resolved.push(part);
   }
   const params = new URLSearchParams(hash < 0 ? '' : value.slice(hash + 1));
-  const page = Number(params.get('page'));
+  // Swift's ReaderLinks: PDFs link by page, books by chapter (both 1-based).
+  const page = Number(params.get('page') ?? params.get('chapter'));
   return { id: resolved.join('/'), page: Number.isSafeInteger(page) && page > 0 ? page : undefined, highlight: params.get('highlight') };
 }
 

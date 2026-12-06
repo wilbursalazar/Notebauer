@@ -171,6 +171,6 @@ export function locationLabel(book: EPUBBook, page: number | null, entry: number
   if (page != null && book.pages[page]) return book.pages[page].label;
   if (entry != null && book.toc[entry]) return `“${book.toc[entry].title}”`;
   // No marker inside the chapter: the last heading in an earlier chapter, else the chapter number.
-  const earlier = book.toc.findLast(item => item.chapter < chapter);
+  const earlier = [...book.toc].reverse().find(item => item.chapter < chapter);
   return earlier ? `“${earlier.title}”` : `ch. ${chapter + 1}`;
 }

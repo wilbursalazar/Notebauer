@@ -670,11 +670,14 @@ if (!process.versions.electron) {
       const inserted = await saveDiagramCard(() => diagramBlocks().length === 1);
       const first = inserted ? diagramBlocks()[0] : null;
       // Put the cursor inside the block and edit it.
-      await run(`(() => { const content = document.querySelector('.cm-content'); content.focus();
-        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT); let node;
-        while ((node = walker.nextNode()) && !node.data.includes('kaster-diagram'));
-        const range = document.createRange(); range.setStart(node, node.data.indexOf('kaster-diagram') + 3); range.collapse(true);
-        getSelection().removeAllRanges(); getSelection().addRange(range); })(); 0`);
+      // The caret sits just after the block (Apply put it there); arrow keys move it into the block.
+      window.focus();
+      await run('document.querySelector(".cm-content").focus(); 0');
+      for (let i = 0; i < 4; i++) {
+        page.sendInputEvent({ type: 'keyDown', keyCode: 'Up' });
+        page.sendInputEvent({ type: 'keyUp', keyCode: 'Up' });
+        await wait(40);
+      }
       await wait(200);
       await openDiagram();
       const reopened = await run(`JSON.stringify([document.querySelector('dialog.diagram-editor select').value, ...[...document.querySelectorAll('dialog.diagram-editor textarea')].map(e => e.value)])`);
@@ -687,6 +690,76 @@ if (!process.versions.electron) {
         && reopened === JSON.stringify(['Venn diagram', 'Faith', 'History', 'Reason']) && replaced && diagramBlocks().length === 1
         && diagramBlocks()[0].block.includes('text("Tradition")');
       if (!diagram) console.log('diagram:', { diagramStart, inserted, first, reopened, replaced, diagramText });
+      // Books (Swift's EPUBBook and BookReaderView): Add… copies an EPUB into Attachments and opens it
+      // with the citation suggested from the book; a passage selected in the chapter becomes a Quick
+      // card citing the printed page with a #chapter link; the CFI goes to .kaster-reader.json and finds
+      // the passage again; the contents move between chapters.
+      const zipOf = files => {
+        const { crc32, deflateRawSync } = require('node:zlib');
+        const locals = [], centrals = []; let offset = 0;
+        for (const [name, text] of Object.entries(files)) {
+          const data = Buffer.from(text), stored = name === 'mimetype', body = stored ? data : deflateRawSync(data), nameBytes = Buffer.from(name);
+          const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6); local.writeUInt16LE(stored ? 0 : 8, 8);
+          local.writeUInt32LE(crc32(data) >>> 0, 14); local.writeUInt32LE(body.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(nameBytes.length, 26);
+          const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(0x0800, 8); central.writeUInt16LE(stored ? 0 : 8, 10);
+          central.writeUInt32LE(crc32(data) >>> 0, 16); central.writeUInt32LE(body.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(nameBytes.length, 28); central.writeUInt32LE(offset, 42);
+          locals.push(local, nameBytes, body); centrals.push(central, nameBytes); offset += 30 + nameBytes.length + body.length;
+        }
+        const directory = Buffer.concat(centrals), end = Buffer.alloc(22);
+        end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+        return Buffer.concat([...locals, directory, end]);
+      };
+      const bookSource = path.join(profile, 'Smart Notes.epub');
+      writeFileSync(bookSource, zipOf({
+        mimetype: 'application/epub+zip',
+        'META-INF/container.xml': '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+        'OEBPS/content.opf': '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>How to Take Smart Notes</dc:title><dc:creator>Sönke Ahrens</dc:creator><dc:date>2017-02-24</dc:date></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="text/one.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/two%20b.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>',
+        'OEBPS/nav.xhtml': '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="text/one.xhtml">Introduction</a><ol><li><a href="text/one.xhtml#slip">The Slip Box</a></li></ol></li><li><a href="text/two%20b.xhtml">Everything You Need to Know</a></li></ol></nav><nav epub:type="page-list"><ol><li><a href="text/one.xhtml#p1">1</a></li><li><a href="text/one.xhtml#p2">2</a></li><li><a href="text/two%20b.xhtml#p3">3</a></li></ol></nav></body></html>',
+        'OEBPS/text/one.xhtml': '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title></head><body><span id="p1"/><h1>Introduction</h1><p>Writing is thinking.</p><span id="p2"/><h2 id="slip">The Slip Box</h2><p>Luhmann kept two boxes.</p></body></html>',
+        'OEBPS/text/two b.xhtml': '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Two</title></head><body><span id="p3"/><h1>Everything</h1><p>Notes.</p></body></html>',
+      }));
+      require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [bookSource] });
+      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Media')).click(); 0`);
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Add PDFs…" && !e.disabled)', 'the Add PDFs button for a book');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Add PDFs…").click(); 0');
+      await waitFor('Boolean(document.querySelector("form.reader-citation input"))', 'the book citation form');
+      const bookCitation = await run(`JSON.stringify([document.querySelector('form.reader-citation h2').textContent, ...[...document.querySelectorAll('form.reader-citation input')].map(e => e.value)])`);
+      await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
+      await waitFor('[...document.querySelectorAll(".book-contents button")].some(e => e.textContent === "The Slip Box")', 'the book contents');
+      const bookFrame = async () => {
+        for (let i = 0; i < 100; i++) {
+          const frame = page.mainFrame.framesInSubtree.find(item => item.url.startsWith('notebauer://book/'));
+          if (frame && await frame.executeJavaScript('Boolean(window.notebauer) && document.readyState === "complete"').catch(() => false)) return frame;
+          await wait(100);
+        }
+        return null;
+      };
+      let frame = await bookFrame();
+      // Select "kept two boxes" the way a reader would, and let the page report it.
+      await frame?.executeJavaScript(`(() => { const p = [...document.querySelectorAll('p')].find(e => e.textContent.includes('Luhmann')); const text = p.firstChild;
+        const range = document.createRange(); range.setStart(text, 8); range.setEnd(text, 22); getSelection().removeAllRanges(); getSelection().addRange(range);
+        document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 5, clientY: 5 })); })(); 0`);
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card for the book passage');
+      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      const bookCardPath = path.join(vault, 'Quick', 'kept two boxes.md');
+      for (let i = 0; i < 80 && !require('node:fs').existsSync(bookCardPath); i++) await wait(100);
+      const bookCard = require('node:fs').existsSync(bookCardPath) ? readFileSync(bookCardPath, 'utf8') : '';
+      const bookNotes = readFileSync(readerFile, 'utf8');
+      const bookCfi = /"Attachments\\\/Smart Notes\.epub"[\s\S]*?"cfi" : "([^"]+)"/.exec(bookNotes)?.[1]?.replaceAll('\\/', '/');
+      // The saved CFI finds the same words again in the page (Swift's BookScreen test).
+      const refound = bookCfi && await frame?.executeJavaScript(`notebauer.rangeFor(${JSON.stringify(bookCfi)})?.toString() ?? null`);
+      if (process.env.NOTEBAUER_BOOK_SHOT) { await wait(500); writeFileSync(process.env.NOTEBAUER_BOOK_SHOT, (await page.capturePage()).toPNG()); }
+      await run(`[...document.querySelectorAll('.book-contents button')].find(e => e.textContent === 'Everything You Need to Know').click(); 0`);
+      await waitFor('document.querySelector(".book-chapter-bar span")?.textContent === "Everything You Need to Know"', 'the second chapter');
+      for (let i = 0; i < 50 && !page.mainFrame.framesInSubtree.some(item => item.url.includes('two%20b.xhtml')); i++) await wait(100);
+      frame = await bookFrame();
+      const secondChapter = frame ? await frame.executeJavaScript('document.body.textContent.includes("Notes.")') : false;
+      const books = bookCitation === JSON.stringify(['How should cards cite this book?', 'Ahrens', 'How to Take Smart Notes', '2017'])
+        && require('node:fs').existsSync(path.join(vault, 'Attachments', 'Smart Notes.epub'))
+        && bookCard.includes('> kept two boxes[^1]') && /\[\^1\]: Ahrens, \*How to Take Smart Notes\* \(2017\), \[2\]\(\/Attachments\/Smart%20Notes\.epub#chapter=1&highlight=[0-9A-F-]{36}\)\.\n$/.test(bookCard)
+        && /^epubcfi\(\/6\/2!/.test(bookCfi ?? '') && refound === 'kept two boxes' && secondChapter;
+      if (!books) console.log('books:', { bookCitation, bookCard, bookCfi, refound, secondChapter, status: await run('document.querySelector(".reader-status")?.textContent ?? null') });
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
@@ -773,9 +846,9 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = savedOK && recovered && !previewProblem && createdOK && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardSent && quickCapture && goToCard && diagram && books && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, recovered, previewProblem, createdOK, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

@@ -117,3 +117,30 @@ test('Add PDFs copies into Attachments and links PDFs already inside', async () 
     assert.equal(await readFile(path.join(outside, 'Paper.pdf'), 'utf8'), 'new', 'the original stays');
   } finally { await rm(base, { recursive: true, force: true }); }
 });
+
+test('a book highlight is placed by CFI and its card links back by chapter (Swift Tests/Book)', async () => {
+  const highlight = { id: 'H1', kind: 'text', pageIndex: 1, pageLabel: '“Commentary on Matthew”', text: 'book of the genealogy',
+    rects: [], note: 'Matthew opens like Genesis.', cfi: 'epubcfi(/6/4!/4/6,/1:4,/1:25)' };
+  const citation = { author: 'Hahn and Mitch', title: 'Ignatius Catholic Study Bible', year: '2018' };
+  assert.equal(cardBody('Attachments/Bible.epub', highlight, citation, 'quick', 'book of the genealogy', null),
+    '# book of the genealogy\n\n> book of the genealogy[^1]\n\nMatthew opens like Genesis.\n\n[^1]: Hahn and Mitch, *Ignatius Catholic Study Bible* (2018), [“Commentary on Matthew”](/Attachments/Bible.epub#chapter=2&highlight=H1).\n');
+  assert.ok(cardBody('Attachments/Bible.epub', highlight, citation, 'research', 'x', null).includes('## Response\n\nMatthew opens like Genesis.\n\n[^1]:'));
+  assert.ok(!cardBody('Attachments/Bible.epub', { ...highlight, note: '  ' }, citation, 'quick', 'x', null).includes('  \n'), 'a blank note adds nothing');
+
+  const { root, deps } = await fixture('book-highlight');
+  try {
+    await mkdir(path.join(root, 'Attachments'));
+    await writeFile(path.join(root, 'Attachments', 'Bible.epub'), 'PK');
+    await writeFile(path.join(root, 'Attachments', 'Lim.pdf'), '%PDF');
+    const id = '9B1DEB4D-3B7D-4BAD-9BDD-2B0D7B3DCB6D';
+    const mark = { ...highlight, id, color: '#ffd400', created: '2026-12-06T10:00:00Z' };
+    await assert.rejects(updateReader(deps.vault.fs, 'Attachments/Bible.epub', { action: 'add', highlight: { ...mark, cfi: undefined } as any }), /Select text in the book/);
+    await assert.rejects(updateReader(deps.vault.fs, 'Attachments/Bible.epub', { action: 'add', highlight: { ...mark, rects: [[[0, 0], [10, 10]]] } as any }));
+    const entry = await updateReader(deps.vault.fs, 'Attachments/Bible.epub', { action: 'add', highlight: mark as any });
+    assert.equal(entry.highlights[0].cfi, 'epubcfi(/6/4!/4/6,/1:4,/1:25)');
+    assert.match(await readFile(path.join(root, '.kaster-reader.json'), 'utf8'), /"cfi" : "epubcfi\(\\\/6\\\/4!\\\/4\\\/6,\\\/1:4,\\\/1:25\)"/);
+    assert.deepEqual((await listMedia(deps.vault.fs)).map(item => item.path).sort(), ['Attachments/Bible.epub', 'Attachments/Lim.pdf']);
+    const { card } = await makeReaderCard(deps, 'Attachments/Bible.epub', id, 'quick', null, null);
+    assert.match(await readFile(path.join(root, card.id), 'utf8'), /\(\/Attachments\/Bible\.epub#chapter=2&highlight=9B1DEB4D/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -2,9 +2,9 @@
 // reaches the vault only through these file primitives, confined to a folder the user chose.
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const { watch } = require('node:fs');
-const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat } = require('node:fs/promises');
+const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat, stat } = require('node:fs/promises');
 const path = require('node:path');
-const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH } = require('./.build/node-fs.cjs');
+const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, readZip } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
@@ -246,6 +246,37 @@ function attach(window, label = 'main') {
   window.webContents.on('render-process-gone', () => closeHandlers.delete(contentsId));
 }
 
+const books = new Map(); // token -> { archive, script }
+const BOOK_TYPES = { xhtml: 'application/xhtml+xml', html: 'text/html', htm: 'text/html', css: 'text/css', js: 'text/javascript', svg: 'image/svg+xml',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', otf: 'font/otf', ttf: 'font/ttf', woff: 'font/woff',
+  woff2: 'font/woff2', xml: 'application/xml', opf: 'application/xml', ncx: 'application/xml', mp3: 'audio/mpeg', mp4: 'video/mp4' };
+/** Serves notebauer://book/<token>/<path in the archive>; chapters (HTML) carry the reader script. */
+async function serveBook(request) {
+  const url = new URL(request.url);
+  const [, token, ...rest] = url.pathname.split('/');
+  const book = books.get(token);
+  const headers = {
+    'Access-Control-Allow-Origin': '*',
+    // Nothing from the network: a book is read offline, as in Swift.
+    'Content-Security-Policy': "default-src notebauer: data: blob: 'unsafe-inline'; script-src notebauer: 'unsafe-inline'",
+  };
+  if (!book) return new Response('Not found', { status: 404, headers });
+  if (rest.join('/') === '__notebauer-book.js') return new Response(book.script, { headers: { ...headers, 'Content-Type': 'text/javascript' } });
+  let entry;
+  try { entry = decodeURIComponent(rest.join('/')); } catch { return new Response('Not found', { status: 404, headers }); }
+  if (!book.archive.has(entry)) return new Response('Not found', { status: 404, headers });
+  let data = await book.archive.read(entry);
+  const extension = entry.split('.').pop().toLowerCase();
+  const type = BOOK_TYPES[extension] ?? 'application/octet-stream';
+  if (type === 'application/xhtml+xml' || type === 'text/html') {
+    const text = new TextDecoder().decode(data);
+    const tag = `<script src="/${token}/__notebauer-book.js"></script>`;
+    const at = text.search(/<\/body\s*>/i);
+    data = new TextEncoder().encode(at >= 0 ? text.slice(0, at) + tag + text.slice(at) : text + tag);
+  }
+  return new Response(data, { headers: { ...headers, 'Content-Type': type } });
+}
+
 function register(isTrusted) {
   const handle = (channel, action) => ipcMain.handle(channel, async (event, ...args) => {
     if (!isTrusted(event)) return { error: 'Unknown vault request.' };
@@ -426,13 +457,28 @@ function register(isTrusted) {
     await moveIntoVault(fs.location, plan.imported);
     return { ...plan, message: importMessage(plan.imported, plan.skipped) };
   });
+  // Books (Swift's EPUBBook): a vault EPUB is opened in memory and served at notebauer://book/<token>/,
+  // its own origin, so a book's scripts can't reach the app. Chapters get the reader script.
+  handle('universal:book-open', async (_event, token, id, script) => {
+    const fs = vaults.get(token);
+    if (!fs) throw new Error('The vault is no longer open.');
+    if (typeof id !== 'string' || !/\.epub$/i.test(id) || id.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('Invalid vault EPUB path.');
+    const root = await realpath(fs.location);
+    const file = await realpath(path.join(root, ...id.split('/')));
+    if (!file.startsWith(root + path.sep)) throw new Error('Invalid vault EPUB path.');
+    const info = await stat(file);
+    const key = require('node:crypto').createHash('sha256').update(`${file}|${info.size}|${info.mtimeMs}`).digest('hex').slice(0, 24);
+    if (!books.has(key)) books.set(key, { archive: readZip(new Uint8Array(await readFile(file))), script: String(script ?? '') });
+    while (books.size > 8) books.delete(books.keys().next().value);
+    return `notebauer://book/${key}/`;
+  });
   // Add PDFs (reader.rs reader_import): copies into Attachments; PDFs already inside are linked.
   handle('universal:import-pdfs', async (event, token) => {
     const fs = vaults.get(token);
     if (!fs) throw new Error('The vault is no longer open.');
     const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
       title: 'Add PDFs', defaultPath: path.join(fs.location, 'Attachments'),
-      properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF', extensions: ['pdf'] }],
+      properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF or EPUB', extensions: ['pdf', 'epub'] }],
     });
     if (result.canceled) return [];
     return copyPdfsIntoVault(fs.location, result.filePaths);
@@ -458,4 +504,4 @@ function register(isTrusted) {
   });
 }
 
-module.exports = { register, attach, scheduleSnapshots, requestQuit };
+module.exports = { register, attach, scheduleSnapshots, requestQuit, serveBook };

@@ -4,6 +4,8 @@ import { loadPdfLibrary } from './preview.jsx';
 import { Glyph } from './icons.jsx';
 import ReaderPages, { markRect, pdfRect } from './reader-pages.jsx';
 import ReaderHighlightMenu from './reader-highlight-menu.jsx';
+import BookPages from './book-pages.jsx';
+import { locationLabel } from '@notebauer/core/epub.ts';
 import { inFolder } from './board-folders.js';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 
@@ -12,7 +14,9 @@ const cardModes = [['quick', 'Quick Card'], ['research', 'Research Card'], ['zet
 const cardModeKey = 'reader-card-mode';
 const pathOrder = new Intl.Collator(undefined, { numeric: true });
 const filename = path => path.split('/').at(-1);
-const bookTitle = path => filename(path).replace(/\.pdf$/i, '');
+const bookTitle = path => filename(path).replace(/\.(pdf|epub)$/i, '');
+const isBookFile = path => /\.epub$/i.test(path);
+const bookSetting = (key, fallback) => localStorage.getItem(`book-${key}`) ?? fallback;
 
 export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeading, active, open, busy, rename, reveal }) {
   const [files, setFiles] = useState([]);
@@ -76,16 +80,16 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeadi
   </>;
 }
 
-function CitationForm({ id, save, close, busy }) {
+function CitationForm({ id, save, close, busy, suggested }) {
   return <form className="reader-citation" onSubmit={event => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     void save({ action: 'citation', citation: Object.fromEntries(data) });
   }}>
-    <h2>How should cards cite this PDF?</h2>
-    <label>Author <input name="author" autoFocus /></label>
-    <label>Title <input name="title" defaultValue={bookTitle(id)} /></label>
-    <label>Year <input name="year" /></label>
+    <h2>How should cards cite this {isBookFile(id) ? 'book' : 'PDF'}?</h2>
+    <label>Author <input name="author" autoFocus defaultValue={suggested?.author ?? ''} /></label>
+    <label>Title <input name="title" defaultValue={suggested?.title || bookTitle(id)} /></label>
+    <label>Year <input name="year" defaultValue={suggested?.year ?? ''} /></label>
     <div className="actions">
       <button type="button" onClick={close}>Cancel</button>
       <button className="primary" disabled={busy}>Open</button>
@@ -144,9 +148,25 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   const [figureMode, setFigureMode] = useState(false);
   const [figureBox, setFigureBox] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('Opening PDF…');
+  const isBook = isBookFile(id);
+  const bookView = useRef(null);
+  const [bookInfo, setBookInfo] = useState(null);
+  const [textMenu, setTextMenu] = useState(false);
+  const [positions, setPositions] = useState({});
+  const [bookSettings, setBookSettings] = useState(() => ({
+    mode: bookSetting('layout', 'scroll'), face: bookSetting('face', 'serif'), width: bookSetting('width', 'medium'),
+    scale: Number(bookSetting('scale', '1')) || 1, contents: bookSetting('contents', 'true') === 'true',
+  }));
+  const changeBook = change => setBookSettings(current => {
+    const next = { ...current, ...change };
+    for (const [key, value] of Object.entries(change)) localStorage.setItem(`book-${key === 'mode' ? 'layout' : key}`, String(value));
+    return next;
+  });
+  const [status, setStatus] = useState(isBook ? 'Opening book…' : 'Opening PDF…');
   const top = mark => (mark.rects?.[0]?.[0]?.[1] ?? 0) + (mark.rects?.[0]?.[1]?.[1] ?? 0);
-  const highlights = [...(record?.highlights ?? [])].sort((a, b) => a.pageIndex - b.pageIndex || top(b) - top(a));
+  // Book order: by chapter, then by position in it (Swift's ReaderModel).
+  const highlights = [...(record?.highlights ?? [])].sort((a, b) => a.pageIndex - b.pageIndex
+    || (isBook ? (positions[a.id] ?? 0) - (positions[b.id] ?? 0) : top(b) - top(a)));
   const focused = highlights.find(mark => mark.id === activeMark);
   const passageMark = passage?.highlight ? highlights.find(mark => mark.id === passage.highlight) : null;
   const label = index => labels?.[index - 1] ?? String(index);
@@ -176,15 +196,27 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       setRecord(entry ?? {});
       if (source.highlight) {
         const mark = entry?.highlights?.find(item => item.id === source.highlight);
-        if (mark) setJump({ page: mark.pageIndex + 1, rect: mark.rects?.[0] });
+        if (mark && !isBookFile(id)) setJump({ page: mark.pageIndex + 1, rect: mark.rects?.[0] });
       }
       setStatus('');
     }, error => { if (mounted.current) setStatus(String(error)); });
     return () => { mounted.current = false; };
   }, [vaultKey, id, source.highlight]);
 
+  // A book loads at once: its citation is suggested from the book itself (Swift's suggestedCitation).
   useEffect(() => {
-    if (!record?.citation) return;
+    if (!isBook) return;
+    let disposed = false;
+    invoke('book_open', { vaultKey, id }).then(info => {
+      if (disposed) return;
+      setBookInfo(info);
+      setStatus('');
+    }, error => { if (!disposed) setStatus(String(error)); });
+    return () => { disposed = true; };
+  }, [vaultKey, id]);
+
+  useEffect(() => {
+    if (!record?.citation || isBook) return;
     let disposed = false;
     let task;
     async function load() {
@@ -219,6 +251,14 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     }, error => { if (current) setStatus(String(error)); });
     return () => { current = false; };
   }, [showCardStrip, vaultKey, id, record, libraryCards]);
+
+  useEffect(() => {
+    if (!isBook || !bookInfo || !record?.citation) return;
+    const wanted = destination ?? source;
+    const mark = record.highlights?.find(item => item.id === wanted?.highlight);
+    if (mark) { setActiveMark(mark.id); requestAnimationFrame(() => bookView.current?.reveal(mark)); }
+    else if (wanted?.page && destination) bookView.current?.go(wanted.page - 1);
+  }, [destination, bookInfo, Boolean(record?.citation)]);
 
   useEffect(() => {
     if (!destination || !documentPdf) return;
@@ -262,14 +302,21 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     }
   }
 
-  async function addHighlight(kind, { page, text, rects }, makeCard, capture = { color, note }) {
+  async function addHighlight(kind, selection, makeCard, capture = { color, note }) {
     const id = crypto.randomUUID().toUpperCase();
-    const highlight = {
-      id, kind, pageIndex: page - 1, pageLabel: label(page), text, rects, color: capture.color, note: capture.note.trim(),
-      created: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    const { page, text, rects } = selection;
+    const created = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    // A book passage: its chapter, its CFI, and the printed page or heading before it (Swift's BookController).
+    const highlight = isBook ? {
+      id, kind: 'text', pageIndex: selection.chapter, pageLabel: locationLabel(bookInfo.book, selection.page ?? null, selection.toc ?? null, selection.chapter),
+      text: text.trim(), rects: [], cfi: selection.cfi, color: capture.color, note: capture.note.trim(), created,
+    } : {
+      id, kind, pageIndex: page - 1, pageLabel: label(page), text, rects, color: capture.color, note: capture.note.trim(), created,
     };
+    if (isBook) setPositions(current => ({ ...current, [id]: selection.offset ?? 0 }));
     if (await save({ action: 'add', highlight }) && mounted.current) {
       document.getSelection()?.removeAllRanges();
+      bookView.current?.clearSelection();
       setSelected(null);
       setNote('');
       setPassage(null);
@@ -401,6 +448,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   function showMark(mark) {
     setPassage(null);
     setActiveMark(mark.id);
+    if (isBook) { bookView.current?.reveal(mark); return; }
     setJump({ page: mark.pageIndex + 1, rect: mark.rects?.[0] });
   }
 
@@ -414,10 +462,12 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   }
 
   const title = record?.citation?.title || bookTitle(id);
-  const location = { id, page, highlight: focused?.pageIndex + 1 === page ? activeMark : null };
+  const loaded = isBook ? Boolean(bookInfo) : Boolean(documentPdf);
+  const shownPage = isBook ? (bookView.current?.chapter ?? 0) + 1 : page;
+  const location = { id, page: shownPage, highlight: focused?.pageIndex + 1 === shownPage ? activeMark : null };
 
   async function detachWindow(position) {
-    if (pending.current || !documentPdf) return;
+    if (pending.current || !loaded) return;
     pending.current = true;
     setBusy(true);
     try { await detach(location, title, position); }
@@ -428,7 +478,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     }
   }
 
-  return <aside className={`reader${expanded ? ' reader-expanded' : ''}${returnToEditor ? ' reader-window' : ''}`} aria-label="PDF Reader"
+  return <aside className={`reader${expanded ? ' reader-expanded' : ''}${returnToEditor ? ' reader-window' : ''}`} aria-label={isBook ? 'Book Reader' : 'PDF Reader'}
     onKeyDown={event => {
       const key = event.key.toLowerCase();
       if (key === 'escape' && passage) {
@@ -448,10 +498,10 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       }
     }}>
     <header className="reader-toolbar">
-      <h2 className={detach && documentPdf ? 'reader-tear-off' : undefined}
-        title={detach && documentPdf ? 'Drag the title to open the PDF in its own window' : title}
+      <h2 className={detach && loaded ? 'reader-tear-off' : undefined}
+        title={detach && loaded ? `Drag the title to open the ${isBook ? 'book' : 'PDF'} in its own window` : title}
         onPointerDown={event => {
-          if (!detach || busy || !documentPdf || event.button !== 0) return;
+          if (!detach || busy || !loaded || event.button !== 0) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           titleDrag.current = event.clientY;
         }}
@@ -461,21 +511,50 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
           titleDrag.current = null;
           if (start !== null && Math.abs(event.clientY - start) > 34) void detachWindow([event.screenX, event.screenY]);
         }}>{title}</h2>
-      {detach && <button disabled={busy || !documentPdf} onClick={() => detachWindow()}>Open in New Window</button>}
-      <button aria-pressed={figureMode} disabled={busy || !documentPdf} title="Drag a box around a figure or table"
+      {detach && <button disabled={busy || !loaded} onClick={() => detachWindow()}>Open in New Window</button>}
+      {isBook && bookInfo && <>
+        <button aria-pressed={bookSettings.contents} title={bookSettings.contents ? 'Hide the contents' : 'Show the contents'}
+          onClick={() => changeBook({ contents: !bookSettings.contents })}>Contents</button>
+        <div className="segments" role="group" aria-label="Layout" title="Scroll through each chapter, or turn pages (arrow keys, space, swipe)">
+          <button aria-pressed={bookSettings.mode === 'scroll'} onClick={() => changeBook({ mode: 'scroll' })}>Scroll</button>
+          <button aria-pressed={bookSettings.mode === 'pages'} onClick={() => changeBook({ mode: 'pages' })}>Pages</button>
+        </div>
+        <div className="book-text-menu-anchor">
+          <button aria-expanded={textMenu} title="Font, width and text size" onClick={() => setTextMenu(open => !open)}>Aa</button>
+          {textMenu && <div className="book-text-menu" role="dialog" aria-label="Book text">
+            <label>Font <select aria-label="Book font" value={bookSettings.face} onChange={event => changeBook({ face: event.target.value })}>
+              <option value="serif">Serif</option><option value="sans">Sans Serif</option>
+            </select></label>
+            <label>Width <select aria-label="Book width" value={bookSettings.width} onChange={event => changeBook({ width: event.target.value })}>
+              <option value="narrow">Narrow</option><option value="medium">Medium</option><option value="wide">Wide</option>
+            </select></label>
+            <div className="actions">
+              <button onClick={() => changeBook({ scale: Math.max(0.7, +(bookSettings.scale - 0.1).toFixed(1)) })}>Smaller Text</button>
+              <button onClick={() => changeBook({ scale: Math.min(2, +(bookSettings.scale + 0.1).toFixed(1)) })}>Larger Text</button>
+              <button onClick={() => changeBook({ scale: 1 })}>Actual Size</button>
+            </div>
+          </div>}
+        </div>
+      </>}
+      {!isBook && <button aria-pressed={figureMode} disabled={busy || !documentPdf} title="Drag a box around a figure or table"
         onClick={() => {
           document.getSelection()?.removeAllRanges();
           setSelected(null);
           setPassage(null);
           setFigureMode(value => !value);
-        }}>Figure Tool</button>
-      {returnToEditor ? <button disabled={busy || !documentPdf} onClick={() => returnToEditor(location)}>Move to Main Window</button> :
+        }}>Figure Tool</button>}
+      {returnToEditor ? <button disabled={busy || !loaded} onClick={() => returnToEditor(location)}>Move to Main Window</button> :
         <button onClick={toggleExpanded}>{expanded ? 'Read Beside Card' : 'Expand Reader'}</button>}
       <button onClick={close}>Close Reader</button>
     </header>
-    {record && !record.citation ? <CitationForm id={id} save={save} close={close} busy={busy} /> :
+    {record && !record.citation ? (!isBook || bookInfo ? <CitationForm id={id} save={save} close={close} busy={busy} suggested={bookInfo?.suggested} /> : null) :
       <div className={`reader-content${showCardStrip ? ' reader-with-cards' : ''}`}>
         <div className="reader-document">
+          {isBook ? bookInfo && <BookPages ref={bookView} id={id} base={bookInfo.base} book={bookInfo.book}
+            startChapter={(() => { const mark = record?.highlights?.find(item => item.id === source.highlight); return mark ? mark.pageIndex : source.page ? source.page - 1 : undefined; })()}
+            marks={highlights} activeMark={activeMark} settings={bookSettings} showContents={bookSettings.contents}
+            onSelect={selectPassage} onPassage={openPassage} onDismiss={() => setPassage(null)}
+            onOffsets={offsets => setPositions(current => ({ ...current, ...offsets }))} onError={setStatus} /> : <>
           <div className="reader-pages">
             <button aria-label="Previous PDF page" disabled={!documentPdf || page <= 1} onClick={() => navigate(page - 1)}><Glyph name="back" size={12} /></button>
             <span aria-label="PDF page counter">{label(page)} / {documentPdf?.numPages ?? '…'}</span>
@@ -493,6 +572,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             marks={highlights} activeMark={activeMark} onPage={displayedPage} onSelect={selectPassage} onError={setStatus}
             onPassage={openPassage} onDismiss={() => setPassage(null)}
             figure={{ enabled: figureMode, start: startFigure, move: moveFigure, end: endFigure, box: figureBox }} />}
+          </>}
           {passage && (passageMark || passage.selection) && <ReaderHighlightMenu
             key={passage.highlight ?? (passage.withNote ? 'note' : 'selection')}
             anchor={passage.anchor} colors={colors} mark={passageMark} withNote={passage.withNote}

@@ -60,6 +60,8 @@ test('PDF links preserve page and highlight and resolve relative paths inside th
     id: 'Media/A Book.pdf', page: 3, highlight: 'xyz',
   });
   assert.equal(pdfLink('/Media/A%20Book.pdf#page=1', false, source).id, 'Media/A Book.pdf');
+  // Book links (Swift's ReaderLinks.vaultLink): by chapter.
+  assert.deepEqual(pdfLink('/Attachments/Bible.epub#chapter=2&highlight=H1', false, source), { id: 'Attachments/Bible.epub', page: 2, highlight: 'H1' });
   assert.equal(pdfLink('A Book.pdf', true, source).id, 'A Book.pdf');
   assert.equal(pdfLink('https://example.com/A.pdf', false, source), null);
   assert.throws(() => pdfLink('../../Private.pdf', false, source), /leaves the selected vault/);

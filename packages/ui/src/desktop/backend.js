@@ -19,6 +19,8 @@ import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibrari
 import { createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
 import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
 import { checkPdf, listMedia, makeReaderCard, readerCardLinks, readNotes, updateReader } from '@notebauer/core/reader.ts';
+import { openBook, suggestedCitation } from '@notebauer/core/epub.ts';
+import bookFrame from '../shared/book-frame.js?raw';
 import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
 import typstLayout from '@notebauer/core/typst-layout.typ?raw';
@@ -463,6 +465,16 @@ function readerCommands() {
       const { fs } = active(vaultKey).vault;
       await checkPdf(fs, id);
       return fs.readBytes(id);
+    },
+    // A vault EPUB (Swift's EPUBBook): its contents and citation from the core, its chapters served by
+    // the platform at `base` (Electron: notebauer://book/<token>/).
+    async book_open({ vaultKey, id }) {
+      const { fs } = active(vaultKey).vault;
+      await checkPdf(fs, id);
+      if (typeof bridge().openBook !== 'function') throw new Error('Reading books is available on desktop.');
+      const { book } = await openBook(await fs.readBytes(id), id.split('/').pop());
+      const base = await bridge().openBook(fs.token, id, bookFrame);
+      return { book, base, suggested: suggestedCitation(book) };
     },
     async reader_update({ vaultKey, id, change }) {
       const { fs } = active(vaultKey).vault;

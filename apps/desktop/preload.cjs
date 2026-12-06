@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     saveAs: (token, folder, suggestion, from) => request('universal:save-as', token, folder, suggestion, from),
     openMarkdown: token => request('universal:open-markdown', token),
     importPdfs: token => request('universal:import-pdfs', token),
+    openBook: (token, id, script) => request('universal:book-open', token, id, script),
     zotero: (path, params) => request('universal:zotero', path, params),
     clipperCode: enable => request('universal:clipper-code', enable),
     takeCapture: () => request('universal:take-capture'),

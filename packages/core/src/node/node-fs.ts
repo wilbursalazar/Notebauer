@@ -187,7 +187,7 @@ export async function copyPdfsIntoVault(folder: string, paths: string[]): Promis
     for (const chosen of paths) {
       const source = await realpath(chosen);
       const name = path.basename(source);
-      if (!name || name.startsWith('.') || /[\\:]/.test(name) || !name.toLowerCase().endsWith('.pdf')) continue;
+      if (!name || name.startsWith('.') || /[\\:]/.test(name) || !/\.(pdf|epub)$/i.test(name)) continue;
       if (source.startsWith(root + path.sep)) {
         const id = path.relative(root, source).split(path.sep).join('/');
         checkPath(id, 'Invalid vault PDF path.');
