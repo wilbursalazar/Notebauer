@@ -803,7 +803,7 @@ function foldDecorations(state) {
 const foldedBlocks = StateField.define({
   create: foldDecorations,
   update: (value, transaction) => (transaction.docChanged ? foldDecorations(transaction.state) : value),
-  provide: field => [EditorView.decorations.from(field), EditorView.atomicRanges.from(field)],
+  provide: field => [EditorView.decorations.from(field), EditorView.atomicRanges.of(view => view.state.field(field))],
 });
 
 // MARK: Images

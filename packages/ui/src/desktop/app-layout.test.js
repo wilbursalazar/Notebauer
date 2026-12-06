@@ -87,6 +87,15 @@ test('interface zoom and Exposition text zoom use the Swift stops independently'
   assert.equal(read().expositionTextSize, 1.5);
 });
 
+test('the card-size setting defaults to Warn and accepts only Off, Warn or Stop', async () => {
+  const { interfacePreferences } = await import('./app-layout.js');
+  const read = value => interfacePreferences({ getItem: key => key === 'card-overflow' ? value : null }).cardOverflow;
+  assert.equal(read(null), 'warn');
+  assert.equal(read('stop'), 'stop');
+  assert.equal(read('off'), 'off');
+  assert.equal(read('sometimes'), 'warn');
+});
+
 test('the Exposition outline keeps nesting levels, ignores code and metadata, and numbers repeats', async () => {
   const { manuscriptOutline } = await import('./app-layout.js');
   const text = ['---', 'title: x', '# not a heading', '---', '# Chapter One', 'Text', '## See [[Clement|him]] ##', '```', '# code', '```', '### Detail', '#### Evidence', '#NoSpace', '# Chapter One'].join('\n');

@@ -29,7 +29,7 @@ const inspectorTabs = ['preview', 'backlinks', 'info'];
 const clampZoom = zoom => Math.min(4, Math.max(0.5, zoom));
 
 export default function CardPreview({ card, getText, schedule, enabled = true, portrait, setPortrait, fontSize, setFontSize, color, busy,
-  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision, compact }) {
+  layout, changeLayout, document: isDocument, documentOnly, changeDocument, vaultKey, cards, openCard, followLink, linkRevision, compact, watchPages = false, onPages }) {
   const [pdf, setPdf] = useState(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
@@ -44,19 +44,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   const [created, setCreated] = useState(null);
   const stage = useRef(null);
   const sheet = useRef(null);
-  const root = useRef(null);
-  // Wide enough (the pane below the writing), the preview stays on screen with Backlinks and Info
-  // beside it; narrow, they share one set of tabs as before.
-  const [split, setSplit] = useState(false);
-  useLayoutEffect(() => {
-    const node = root.current;
-    if (!compact || !node || typeof ResizeObserver !== 'function') { setSplit(false); return; }
-    const observer = new ResizeObserver(([entry]) => setSplit(entry.target.getBoundingClientRect().width >= 540));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [compact]);
-  const showPreview = split || tab === 'preview';
-  const sideTab = split && tab === 'preview' ? 'backlinks' : tab;
+  const showPreview = tab === 'preview';
+  const sideTab = tab;
   // Edits reach both the preview and the word counts; each registers its own refresh here.
   const previewTick = useRef(null);
   const infoTick = useRef(null);
@@ -66,6 +55,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   }, [schedule]);
   const zoomLevel = useRef(1);
   const zoomAnchor = useRef(null);
+  const pages = useRef(onPages);
+  pages.current = onPages;
   const follow = useRef(followLink);
   follow.current = followLink;
 
@@ -152,7 +143,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   }, [enabled, sideTab, card, getText]);
 
   useEffect(() => {
-    if (!card || !enabled || !showPreview) { setPdf(null); return; }
+    if (!card || !enabled || !(showPreview || watchPages)) { setPdf(null); pages.current?.(0); return; }
     let timer;
     let inFlight = false;
     let pending = false;
@@ -180,6 +171,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         current = next;
         next = null;
         setPdf(document);
+        pages.current?.(isDocument ? 0 : document.numPages);
         setPage(page => Math.min(page, document.numPages));
         setStatus('');
       } catch (error) {
@@ -204,7 +196,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       clearTimeout(timer);
       void current?.destroy().catch(() => {});
     };
-  }, [card?.id, portrait, fontSize, color, layout, isDocument, getText, enabled, showPreview]);
+  }, [card?.id, portrait, fontSize, color, layout, isDocument, getText, enabled, showPreview, watchPages]);
 
   useEffect(() => {
     if (!pdf || !showPreview) return;
@@ -261,7 +253,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       observer.disconnect();
       running?.cancel();
     };
-  }, [pdf, page, showPreview, split, isDocument, compact, zoom]);
+  }, [pdf, page, showPreview, isDocument, compact, zoom]);
 
   function chooseTab(next) {
     setTab(next);
@@ -293,36 +285,6 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
   ];
 
-  const previewControls = <div className="preview-controls">
-      {!compact && <OutputStyle document={isDocument} change={changeDocument} disabled={!card || documentOnly || busy} />}
-      {!isDocument && <>
-      <select aria-label="Card orientation" value={portrait ? 'portrait' : 'landscape'} disabled={!card || busy} onChange={event => setPortrait(event.target.value === 'portrait')}>
-        <option value="landscape">Landscape · 5 × 3</option>
-        <option value="portrait">Portrait · 3 × 5</option>
-      </select>
-      <select aria-label="Preview text size" value={fontSize} disabled={!card || busy} onChange={event => setFontSize(Number(event.target.value))}>
-        {cardFontSizes.map(size => <option key={size} value={size}>{size} pt</option>)}
-      </select>
-      </>}
-      {compact && pdf && <span className="preview-page-count">{pdf.numPages} {isDocument ? pdf.numPages === 1 ? 'page' : 'pages' : pdf.numPages === 1 ? 'card' : 'cards'}</span>}
-      {pdf && <span className="preview-zoom" role="group" aria-label="Preview navigation and zoom">
-        {pdf.numPages > 1 && <>
-          <button type="button" aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}><Glyph name="back" size={11} /></button>
-          <span className="preview-page">{page}/{pdf.numPages}</span>
-          <button type="button" aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><Glyph name="forward" size={11} /></button>
-        </>}
-        <button type="button" aria-label="Zoom out preview" title="Zoom out" disabled={zoom <= 0.5} onClick={() => zoomTo(zoom / 1.2)}><Glyph name="minus" size={11} /></button>
-        <button type="button" className="preview-zoom-level" aria-label="Fit preview" title="Fit preview" onClick={() => zoomTo(1)}>{Math.round(zoom * 100)}%</button>
-        <button type="button" aria-label="Zoom in preview" title="Zoom in" disabled={zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}><Glyph name="plus" size={11} /></button>
-      </span>}
-    </div>;
-  const previewBody = <>
-    {!compact && <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />}
-    <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
-      {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
-    </div>
-    <p id="preview-status" role="status">{card ? status : ''}</p>
-  </>;
   const backlinks = <div className="card-backlinks">
       {linkError ? <p role="status">{linkError}</p> : !card?.id || card.external ? <p>Save the card in the vault to see its links.</p> : links && <>
         <h3>Linked from</h3>
@@ -338,29 +300,45 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         {info.tags.length ? <ul>{info.tags.map(tag => <li key={tag}>{tag}</li>)}</ul> : <p>None</p>}
       </>}
     </div>;
-  const backlinksLabel = `Backlinks${compact || links ? ` (${links?.incoming.length ?? 0})` : ''}`;
+  const count = value => <span className="inspector-count">{value}</span>;
+  const tabButton = (key, icon, label, badge) => <button type="button" role="tab" className="inspector-tab"
+    aria-selected={tab === key} aria-pressed={tab === key} onClick={() => chooseTab(key)}>
+    <Glyph name={icon} size={12} />{label}{badge != null && count(badge)}</button>;
 
-  if (split) return <aside ref={root} className="print-preview compact-inspector split-inspector" aria-label="Card inspector">
-    <section className="inspector-side" aria-label={sideTab === 'info' ? 'Card info' : 'Card backlinks'}>
-      <div className="preview-header inspector-tabs">
-        <button aria-pressed={sideTab === 'backlinks'} onClick={() => chooseTab('backlinks')}>{backlinksLabel}</button>
-        <button aria-pressed={sideTab === 'info'} onClick={() => chooseTab('info')}>Info</button>
-      </div>
-      {sideTab === 'info' ? details : backlinks}
-    </section>
-    <section className="inspector-preview" aria-label="Print preview">
-      <div className="preview-header inspector-tabs"><span className="inspector-title">Preview</span>{previewControls}</div>
-      {previewBody}
-    </section>
-  </aside>;
-
-  return <aside ref={root} className={`print-preview${compact ? ' compact-inspector' : ''}`} aria-label={tab === 'preview' ? 'Print preview' : tab === 'backlinks' ? 'Card backlinks' : 'Card info'}>
-    <div className="preview-header inspector-tabs">
-      <button aria-pressed={tab === 'preview'} onClick={() => chooseTab('preview')}>Preview</button>
-      <button aria-pressed={tab === 'backlinks'} onClick={() => chooseTab('backlinks')}>{backlinksLabel}</button>
-      <button aria-pressed={tab === 'info'} onClick={() => chooseTab('info')}>Info</button>
-    {tab === 'preview' && previewControls}
+  // The pane under the card (Preview · Backlinks · Metadata): one view at a
+  // time; the preview shows the printed card on a mat, zoom on its right edge, pages along the bottom.
+  return <aside className={`print-preview${compact ? ' compact-inspector' : ''} card-inspector`} aria-label={tab === 'preview' ? 'Print preview' : tab === 'backlinks' ? 'Card backlinks' : 'Card metadata'}>
+    <div className="preview-header inspector-tabs" role="tablist">
+      {tabButton('preview', 'eye', 'Preview')}
+      {tabButton('backlinks', 'link', 'Backlinks', card?.id && links ? links.incoming.length : null)}
+      {tabButton('info', 'inspector', 'Metadata')}
     </div>
-    {tab === 'preview' ? previewBody : tab === 'backlinks' ? backlinks : details}
+    {tab === 'preview' ? <>
+    {!compact && <OutputStyle document={isDocument} change={changeDocument} disabled={!card || documentOnly || busy} />}
+    {!compact && <CardFormatting layout={layout} change={changeLayout} disabled={!card || busy} document={isDocument} />}
+    <div className="preview-mat">
+      <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
+        {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
+      </div>
+      <div className="preview-tools" role="group" aria-label="Preview zoom and card">
+        <button type="button" aria-label="Zoom in preview" title="Zoom in" disabled={!pdf || zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}><Glyph name="plus" size={12} /></button>
+        <button type="button" aria-label="Zoom out preview" title="Zoom out" disabled={!pdf || zoom <= 0.5} onClick={() => zoomTo(zoom / 1.2)}><Glyph name="minus" size={12} /></button>
+        <button type="button" className="preview-zoom-level" aria-label="Fit preview" title={`Fit (${Math.round(zoom * 100)}%)`} disabled={!pdf} onClick={() => zoomTo(1)}><Glyph name="fullscreen" size={12} /></button>
+      </div>
+      {!isDocument && <div className="preview-card-tools" role="group" aria-label="Card shape">
+          <button type="button" aria-label="Card orientation" title={portrait ? 'Portrait 3 × 5 (click for landscape)' : 'Landscape 5 × 3 (click for portrait)'}
+            disabled={!card || busy} onClick={() => setPortrait(!portrait)}><span className={`preview-orientation${portrait ? ' portrait' : ''}`} /></button>
+          <select aria-label="Preview text size" title="Text size" value={fontSize} disabled={!card || busy} onChange={event => setFontSize(Number(event.target.value))}>
+            {cardFontSizes.map(size => <option key={size} value={size}>{size}</option>)}
+          </select>
+      </div>}
+      {pdf && pdf.numPages > 1 && <div className="preview-pages" role="group" aria-label="Preview pages">
+        <button type="button" aria-label="Previous preview page" disabled={page <= 1} onClick={() => setPage(page - 1)}><Glyph name="back" size={10} /></button>
+        <span className="preview-page">{page}/{pdf.numPages} {isDocument ? 'pages' : 'cards'}</span>
+        <button type="button" aria-label="Next preview page" disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}><Glyph name="forward" size={10} /></button>
+      </div>}
+    </div>
+    <p id="preview-status" role="status">{card ? status : ''}</p>
+    </> : tab === 'backlinks' ? backlinks : details}
   </aside>;
 }

@@ -71,10 +71,13 @@ if (!process.versions.electron) {
     const errors = [];
     const page = window.webContents;
     page.on('console-message', event => { if (event.level === 'error' || event.level === 'warning') errors.push(event.message); });
+    if (process.env.SMOKE_TRACE) page.on("console-message", event => { if (/is not a function|STACK/.test(event.message)) console.error("TRACE", event.message, event.sourceId, event.lineNumber, new Date().toISOString()); });
         const run = code => page.executeJavaScript(code);
     const progress = label => process.env.NOTEBAUER_SMOKE_PROGRESS && require('node:fs').appendFileSync(process.env.NOTEBAUER_SMOKE_PROGRESS, `${label}\n`);
+    let traced = false;
     const waitFor = async (code, label, tries = 100) => {
       progress(label);
+      if (process.env.SMOKE_TRACE) { console.error('STEP', label, new Date().toISOString()); if (!traced) traced = await run('window.onerror = (m, c, l, co, e) => { console.error("STACK " + c + " " + (e && e.stack)); return false; }; true').catch(() => false); }
       for (let i = 0; i < tries; i++) { if (await run(code).catch(() => false)) return; await wait(100); }
       if (process.env.SMOKE_DEBUG) writeFileSync(process.env.SMOKE_DEBUG, (await page.capturePage()).toPNG());
       throw new Error(`Timed out waiting for ${label}`);
@@ -94,7 +97,7 @@ if (!process.versions.electron) {
       await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
-      await waitFor('document.body.innerText.includes("Backlinks (2)")', 'the backlinks from Places and the Index subject');
+      await waitFor('[...document.querySelectorAll(".inspector-tab")].some(e => /^Backlinks\\s*2$/.test(e.textContent.trim()))', 'the backlinks from Places and the Index subject');
       await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
       await page.insertText(' Added in the smoke test.');
       const file = path.join(vault, 'Zettel', '21 Memory palaces.md');
@@ -1177,6 +1180,30 @@ if (!process.versions.electron) {
       writeFileSync(path.join(vault, 'Quick', 'Outside.md'), '# Written outside\n\nFrom another app.\n');
       await waitFor('document.body.innerText.includes("Written outside")', 'the outside card to appear');
       await wait(300);
+      // Card size (Settings ▸ Editor): with "Stop at the card's edge", text that runs past one printed
+      // card shows the notice with a New linked card offer, and further typing is refused.
+      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Written outside')).click(); 0`);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("From another app.")', 'the outside card to open');
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("#settings-tab-1"))', 'Settings for the editor');
+      await run('document.querySelector("#settings-tab-1").click(); 0');
+      await waitFor('[...document.querySelectorAll(".chrome-settings-panel select")].some(e => [...e.options].some(o => o.value === "stop"))', 'the card-size setting');
+      await run(`(() => { const select = [...document.querySelectorAll('.chrome-settings-panel select')].find(e => [...e.options].some(o => o.value === 'stop'));
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'stop'); select.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
+      await run('document.querySelector("dialog[open]")?.close(); 0');
+      await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
+      await page.insertText(' ' + 'Words keep coming until the card can hold no more of them. '.repeat(60));
+      let overflowNotice = false;
+      for (let i = 0; i < 80 && !overflowNotice; i++) { overflowNotice = await run('Boolean(document.querySelector(".card-overflow-notice"))'); if (!overflowNotice) await wait(100); }
+      const fullLength = await run('document.querySelector(".cm-content").textContent.length');
+      await page.insertText('REFUSED');
+      await wait(300);
+      const cardSize = overflowNotice && /card is full/.test(await run('document.querySelector(".card-overflow-notice")?.textContent ?? ""'))
+        && await run('document.querySelector(".card-overflow-notice button")?.textContent') === 'New linked card'
+        && await run('document.querySelector(".cm-content").textContent.length') === fullLength
+        && !(await run('document.querySelector(".cm-content").textContent.includes("REFUSED")'));
+      if (!cardSize) console.log('card size:', { overflowNotice, notice: await run('document.querySelector(".card-overflow-notice")?.textContent ?? null') });
+      await run('localStorage.setItem("card-overflow", "warn"); 0');
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
       // Unsaved writing keeps the window open: a new card that can't be saved (its folders are
       // read-only) asks before closing, and declining keeps the window and the text.
@@ -1233,8 +1260,8 @@ if (!process.versions.electron) {
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = savedOK && blocksOK && railCustomized && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      const ok = savedOK && blocksOK && railCustomized && cardSize && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
       console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {

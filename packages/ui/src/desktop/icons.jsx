@@ -50,6 +50,9 @@ const paths = {
   pin: 'M7.5 3.5h5m-4 0v4L6 10.5v1h8v-1l-2.5-3v-4M10 11.5V17',
   minus: 'M4.5 10h11', grip: 'M8 5h.01M12 5h.01M8 10h.01M12 10h.01M8 15h.01M12 15h.01',
   openBeside: frame + 'M10 4v12M13.5 8.25v3.5M11.75 10h3.5',
+  // The pane under the card: frame, divider, a line of text below.
+  eye: 'M2.75 10S5.5 4.75 10 4.75 17.25 10 17.25 10 14.5 15.25 10 15.25 2.75 10 2.75 10ZM12.25 10a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z',
+  bottomPane: frame + 'M3 11h14M6 13.5h6',
   previewPane: frame + 'M11.5 4v12M13.75 7.5h1.25M13.75 10h1.25M13.75 12.5h1.25',
   hideLibrary: left + 'M13.5 8l-2 2 2 2',
   showLibrary: left + 'M11.5 8l2 2-2 2',

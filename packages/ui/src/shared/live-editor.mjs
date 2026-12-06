@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirr
 import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { Compartment, EditorSelection, EditorState, Facet, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin } from '@codemirror/view';
 import { blocks, slashCompletion } from './blocks-editor.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
@@ -475,6 +475,16 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
   const metadata = new Compartment();
   const writingScroll = new Compartment();
   const selectionToolbar = new Compartment();
+  // Card-size hard stop: while on, typing and pasting that lengthen the text are refused (deleting is not).
+  const growth = new Compartment();
+  // Typed text is swallowed through the input handler (so the view puts the DOM back itself); pasting
+  // and dropping are cancelled. Replacing a selection with shorter text still goes through.
+  const refuseGrowth = [
+    EditorView.inputHandler.of((view, from, to, text) => text.length > to - from),
+    Prec.highest(keymap.of([{ key: 'Enter', run: () => true }, { key: 'Shift-Enter', run: () => true }])),
+    EditorView.domEventHandlers({ paste: event => { event.preventDefault(); return true; }, drop: event => { event.preventDefault(); return true; } }),
+  ];
+  let growthBlocked = false;
   let source = initialSource;
   let disabled = false;
   let synchronizing = false;
@@ -489,7 +499,7 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     writingScroll.of(typewriter ? scrollPastEnd() : []),
     EditorView.cspNonce.of(nonce), EditorView.lineWrapping, history(),
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
-    formatDismissed, selectionToolbar.of(toolbarExtension()),
+    formatDismissed, selectionToolbar.of(toolbarExtension()), growth.of([]),
     EditorView.domEventHandlers({
       contextmenu(event, view) {
         const { from, to, empty } = view.state.selection.main;
@@ -653,6 +663,11 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
       if (typewriter === value) return;
       typewriter = value;
       view.dispatch({ effects: writingScroll.reconfigure(value ? scrollPastEnd() : []) });
+    },
+    setGrowthBlocked(value) {
+      if (value === growthBlocked) return;
+      growthBlocked = value;
+      view.dispatch({ effects: growth.reconfigure(value ? refuseGrowth : []) });
     },
     setDisabled(value) {
       if (value === disabled) return;

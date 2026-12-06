@@ -127,6 +127,8 @@ export const ZOOM_OPTIONS = INTERFACE_ZOOM.map(scale => [scale, `${Math.round(sc
 export const EXPOSITION_FONTS = [['sans', 'Clean sans'], ['serif', 'Classic serif']];
 export const EXPOSITION_WIDTHS = [['narrow', 'Narrow'], ['medium', 'Medium'], ['wide', 'Wide']];
 export const EXPOSITION_SPACING = [['tight', 'Tight'], ['comfortable', 'Comfortable'], ['airy', 'Airy']];
+// When the text no longer fits one printed card: say nothing, offer a new card, or stop typing.
+export const CARD_OVERFLOW = [['off', 'Off'], ['warn', 'Warn and offer a new card'], ['stop', 'Stop at the card\u2019s edge']];
 export const ZETTEL_ID_STYLES = [['luhmann', 'Luhmann'], ['date', 'DD-MM-YY'], ['minute', 'DD-MM-YY-HHmm']];
 export const COLOUR_MARKS = [['bar', 'Bar along the top'], ['dot', 'Dot']];
 
@@ -159,6 +161,7 @@ export function interfacePreferences(storage) {
     researchColors: storage.getItem('research-colour-labels') !== 'false',
     colourMark: valid(COLOUR_MARKS, storage.getItem('colour-mark'), 'bar'),
     zettelIdStyle: valid(ZETTEL_ID_STYLES, storage.getItem('zettel-id-style'), 'luhmann'),
+    cardOverflow: valid(CARD_OVERFLOW, storage.getItem('card-overflow'), 'warn'),
     expositionFont: valid(EXPOSITION_FONTS, storage.getItem('exposition-font'), 'sans'),
     expositionWidth: valid(EXPOSITION_WIDTHS, storage.getItem('exposition-width'), 'medium'),
     expositionSpacing: valid(EXPOSITION_SPACING, storage.getItem('exposition-spacing'), 'comfortable'),

@@ -151,8 +151,8 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
     </div>
     {(onBeside || onInspector || overflow) && <div className="editor-tab-actions">
       {onBeside && <button type="button" disabled={busy} aria-label="Open Beside" title="Open Beside" onClick={onBeside}><ChromeIcon name="openBeside" size={16} /></button>}
-      {onInspector && <button type="button" className="editor-preview-toggle" disabled={busy} aria-label="Preview" aria-pressed={Boolean(inspectorVisible)}
-        title={inspectorVisible ? 'Hide Preview' : 'Show Preview'} onClick={onInspector}><ChromeIcon name="previewPane" size={16} /></button>}
+      {onInspector && <button type="button" className="editor-preview-toggle" disabled={busy} aria-label="Bottom Pane" aria-pressed={Boolean(inspectorVisible)}
+        title={inspectorVisible ? 'Hide Preview and Backlinks' : 'Show Preview and Backlinks'} onClick={onInspector}><ChromeIcon name="bottomPane" size={16} /></button>}
       {overflow && add}
     </div>}
   </div>;

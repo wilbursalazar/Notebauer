@@ -118,7 +118,7 @@ export function ManuscriptEditorRow({ hidden, outline, children }) {
   </div>;
 }
 
-function ManuscriptOutlinePane({ sections, current, select, moveSection, place, pinned, togglePinned, endPeek }) {
+export function ManuscriptOutlinePane({ sections, current, select, moveSection, place, pinned, togglePinned, endPeek, inSidebar = false }) {
   const [target, setTarget] = useState(null);
   const dropTarget = (section, key) => ({
     'data-drop-target': target === key || undefined,
@@ -146,8 +146,10 @@ function ManuscriptOutlinePane({ sections, current, select, moveSection, place, 
     },
   });
   return <nav className="manuscript-outline" aria-label="Outline" onPointerLeave={endPeek}>
-    <header><h2>Outline</h2><button type="button" aria-label={pinned ? 'Show the outline on hover' : 'Keep the outline visible'}
-      aria-pressed={pinned} onClick={togglePinned}><ChromeIcon name="sidebarLeft" size={12} /></button></header>
+    <header><h2>Outline</h2>{inSidebar
+      ? <button type="button" aria-label="Hide outline" title="Hide outline" onClick={togglePinned}><ChromeIcon name="sidebarLeft" size={12} /></button>
+      : <button type="button" aria-label={pinned ? 'Show the outline on hover' : 'Keep the outline visible'}
+      aria-pressed={pinned} onClick={togglePinned}><ChromeIcon name="sidebarLeft" size={12} /></button>}</header>
     {!sections.length && <p>Add a heading to start the outline.</p>}
     {sections.map(section => <button type="button" className="manuscript-outline-section" key={section.key}
       aria-current={section.key === current?.key ? 'location' : undefined} style={{ '--section-depth': section.level - 1 }}

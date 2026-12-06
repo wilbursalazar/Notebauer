@@ -38,7 +38,7 @@
 .chrome-exposition-switch::before { content: ""; position: absolute; left: -4px; top: 4px; bottom: 4px; width: 1px;
   background: color-mix(in srgb, var(--muted) 25%, transparent); }
 
-.chrome-color-dot { width: 14px; height: 14px; min-height: 0; padding: 0; border-radius: 50%; border: 0; cursor: default;
+.chrome-color-dot { width: 12px; height: 12px; min-height: 0; padding: 0; border-radius: 50%; border: 0; cursor: default;
   background: var(--label-color, var(--muted)); }
 .chrome-color-dot.none { background: transparent; border: 1.5px dashed var(--muted); }
 /* The Mac's system colours, as Swift's CardLabel uses them. */
@@ -57,7 +57,9 @@
 [data-colour-mark="bar"] .chrome-stack-card:has(> .card-label-mark) { padding-top: 11px; }
 .chrome-menu-swatch { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--label-color, transparent); }
 
-.chrome-tag-box { width: 110px; min-height: 0; height: 24px; padding: 2px 8px; font-size: 12px; border-radius: 6px; }
+/* The input never shrinks under its box (it used to spill under Promote when the ribbon was tight). */
+.chrome-tag-box { flex: none; width: 72px; min-width: 0; min-height: 0; height: 22px; padding: 1px 7px; font-size: 11.5px; border-radius: 5px; }
+.chrome-tags { flex: none; }
 .chrome-tags, .chrome-zettel-tools form, .chrome-zettel-details { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .chrome-first-tag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
 .chrome-tag-count { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -184,7 +186,7 @@
   .chrome-zettel-action > span { display: none; }
   .chrome-zettel-action { padding: 0 6px; }
   .chrome-zettel-id { width: 80px; }
-  .chrome-tags .chrome-tag-box { width: 64px; }
+  .chrome-tags .chrome-tag-box { width: 54px; }
   .chrome-first-tag { max-width: 52px; }
 }
 @container (max-width: 410px) {
@@ -486,3 +488,56 @@
 .chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-metadata-bar { background: transparent; border: 0; padding: 4px 26px 0; }
 .chrome-rail-button.rail-drop-before { box-shadow: inset 2px 0 var(--accent); }
 .chrome-layout.card-list-hidden .chrome-rail-button.rail-drop-before { box-shadow: inset 0 2px var(--accent); }
+
+/* Exposition: the outline in the left pane, under the icons, above the manuscripts. */
+.chrome-library > .sidebar-outline { flex: 1 1 55%; min-height: 120px; overflow: auto; display: flex; flex-direction: column;
+  border-right: 1px solid color-mix(in srgb, var(--ink) 5%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--ink) 6%, transparent); }
+.chrome-library > .sidebar-outline .manuscript-outline { flex: 1; width: auto; border: 0; background: transparent; }
+.chrome-library > .sidebar-outline ~ .chrome-list-column { flex: 1 1 45%; }
+.chrome-layout.card-list-hidden .chrome-library > .sidebar-outline { display: none; }
+
+/* Research cards use the column's full width; their tools float over the top-right corner on hover
+   (they used to keep an empty strip down the right of every card). */
+.chrome-stack li:has(> .chrome-stack-card) > .chrome-stack-card { flex: 1; min-width: 0; }
+.chrome-stack li > .chrome-stack-tool { position: absolute; top: 4px; margin: 0; z-index: 1; border-radius: 5px;
+  background: color-mix(in srgb, var(--paper) 85%, transparent); }
+.chrome-stack li > .chrome-stack-tool:nth-last-of-type(1) { right: 4px; }
+.chrome-stack li > .chrome-stack-tool:nth-last-of-type(2) { right: 24px; }
+.chrome-stack li > .chrome-stack-tool:nth-last-of-type(3) { right: 44px; }
+.chrome-stack li > .chrome-stack-tool:nth-last-of-type(4) { right: 64px; }
+
+/* The pane under the card: Preview (eye), Backlinks, Metadata as icon tabs, and the printed card on a
+   mat with zoom down its right edge and the card's shape and size in the bottom corner. */
+.card-inspector .inspector-tabs { display: flex; align-items: center; gap: 4px; flex: 0 0 38px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
+.card-inspector .inspector-tab { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--muted); font: 500 12px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; white-space: nowrap; }
+.card-inspector .inspector-tab:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.card-inspector .inspector-tab[aria-selected="true"] { color: var(--ink); font-weight: 600; }
+.card-inspector .inspector-tab .chrome-icon, .card-inspector .inspector-tab svg { opacity: .8; }
+.inspector-count { min-width: 16px; padding: 1px 5px; border-radius: 8px; font-size: 10px; font-weight: 600; text-align: center;
+  background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--muted); }
+.preview-mat { position: relative; flex: 1; min-height: 0; display: flex; margin-top: 10px; border-radius: 10px; overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 10%, var(--sidebar)); box-shadow: inset 0 1px 3px rgb(0 0 0 / .18); }
+.preview-mat > .preview-stage { flex: 1; min-width: 0; background: transparent !important; padding: 12px 40px 34px 12px !important; }
+.preview-mat .print-preview-sheet canvas { box-shadow: 0 1px 2px rgb(0 0 0 / .2), 0 8px 22px -6px rgb(0 0 0 / .35); }
+.preview-tools, .preview-card-tools { position: absolute; display: flex; border-radius: 7px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); background: color-mix(in srgb, var(--paper) 92%, transparent); }
+.preview-tools { top: 8px; right: 8px; flex-direction: column; }
+.preview-card-tools { right: 8px; bottom: 8px; }
+.preview-tools > button, .preview-card-tools > button, .preview-card-tools > select { width: 24px; height: 22px; min-height: 0; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 0; background: transparent; color: var(--ink); }
+.preview-tools > button + button { border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.preview-card-tools > select { width: 28px; border-left: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); font-size: 10px; text-align: center;
+  appearance: none; -webkit-appearance: none; }
+.preview-tools > button:hover:enabled, .preview-card-tools > button:hover:enabled { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.preview-orientation { display: block; width: 14px; height: 9px; border: 1.5px solid currentColor; border-radius: 2px; }
+.preview-orientation.portrait { width: 9px; height: 14px; }
+.preview-pages { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
+  padding: 3px 8px; border-radius: 10px; background: color-mix(in srgb, var(--paper) 88%, transparent); font-size: 10px; color: var(--muted); }
+.preview-pages button { width: 18px; height: 18px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; background: transparent; }
+
+/* Card-size setting: a quiet strip on the card when the text outgrows one printed card. */
+.card-overflow-notice { display: flex; align-items: center; gap: 10px; margin: 0 22px 6px; padding: 6px 10px; border-radius: 7px;
+  font-size: 12px; color: var(--ink); background: color-mix(in srgb, #ff9f0a 14%, transparent); border: 1px solid color-mix(in srgb, #ff9f0a 35%, transparent); }
+.card-overflow-notice > span { flex: 1; min-width: 0; }
+.card-overflow-notice > button { flex: none; min-height: 0; height: 22px; padding: 0 9px; border-radius: 5px; font-size: 11.5px; }

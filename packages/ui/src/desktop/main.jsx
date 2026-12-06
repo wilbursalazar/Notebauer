@@ -44,7 +44,7 @@ import { cardKind, isExposition, manuscriptFolderDetails, manuscriptName, smartC
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
-import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptResearch, saveResearchBoard, updateManuscriptResearch } from './exposition-panes.jsx';
+import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptOutlinePane, ManuscriptResearch, saveResearchBoard, updateManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
@@ -118,6 +118,8 @@ function Notebauer() {
   const [sideGroups, setSideGroups] = useState([]);
   const [focusedPane, setFocusedPane] = useState('primary');
   const [sidePreview, setSidePreview] = useState(false);
+  // Printed cards the open card fills (from the preview's typesetting), for the card-size setting.
+  const [cardPages, setCardPages] = useState(0);
   // The preview beside a lone card can be hidden like the sidebars (button or drag); remembered.
   const [previewHidden, setPreviewHidden] = useState(() => localStorage.getItem('preview-hidden') === 'true');
   const hideMainPreview = hidden => {
@@ -2174,6 +2176,10 @@ function Notebauer() {
   const search = searchView({ media, writing, searching, query });
   // Layout: the Exposition outline of the manuscript in the main editor (Swift's ExpositionOutline).
   const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
+  const watchCardSize = interfaceSettings.cardOverflow !== 'off' && !manuscriptOpen && !focusedSide && Boolean(card) && !card.external;
+  const cardOverflowing = watchCardSize && cardPages > 1;
+  useLayoutEffect(() => { editor.current.setGrowthBlocked(cardOverflowing && interfaceSettings.cardOverflow === 'stop'); },
+    [cardOverflowing, interfaceSettings.cardOverflow]);
   const outline = useMemo(() => manuscriptOpen && editor.current ? manuscriptOutline(editor.current.text()) : [],
     [manuscriptOpen, card, manuscriptRevision]); // eslint-disable-line react-hooks/exhaustive-deps
   const manuscriptPath = card?.manuscript && !card.external && cardsById.has(card.id) ? card.id : null;
@@ -3034,7 +3040,7 @@ function Notebauer() {
       zoom: 'interface-zoom', accent: 'accent-color', typewriter: 'typewriter-mode', expositionFont: 'exposition-font',
       expositionWidth: 'exposition-width', expositionSpacing: 'exposition-spacing', expositionTextSize: 'exposition-text-size',
       researchColors: 'research-colour-labels',
-      colourMark: 'colour-mark', zettelIdStyle: 'zettel-id-style',
+      colourMark: 'colour-mark', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
     }[key];
     if (setting) {
       localStorage.setItem(setting, key === 'accent' ? accentColor(value) : String(value));
@@ -3218,6 +3224,18 @@ function Notebauer() {
           items={cardTemplates.map(template => ({ label: template.title, run: () => beginDraft(template.kind, folder, template) }))} />}
       </CardTypeBar>;
 
+  // Exposition: the outline sits in the left pane under the icons (research is the right pane), so
+  // the writing has the middle to itself. With the sidebar hidden it stands beside the writing.
+  const outlineProps = {
+    sections: outline, current: currentSection, select: selectSection, moveSection: !busy ? moveManuscriptSection : null,
+    place: canEditStacks && !busy ? (key, payload) => placeResearchCards(key, payload, undefined, false, () => {
+      revealStack(key);
+      showManuscriptPane('stack');
+    }) : null,
+  };
+  const outlineInSidebar = manuscriptOpen && showOutline && libraryVisible && !focusWriting && !readerExpanded;
+  const hideOutline = () => { localStorage.setItem('exposition-outline-visible', 'false'); setShowOutline(false); };
+
   return <>
     {!focusWriting && <TitleBar libraryVisible={libraryVisible} onToggleLibrary={() => chrome.current.toggleLibrary()}
       zoom={interfaceSettings.zoom} workspace={expositionChrome ? cardRibbon : null}
@@ -3274,6 +3292,7 @@ function Notebauer() {
           onSettings={() => setSettingsOpen(true)}
           layout={railKeys} onLayout={changeRailKeys}
           onCustomize={(event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget })} />
+        {outlineInSidebar && <div className="sidebar-outline"><ManuscriptOutlinePane {...outlineProps} pinned inSidebar togglePinned={hideOutline} /></div>}
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader
@@ -3372,13 +3391,7 @@ function Notebauer() {
           <h1>{vault ? 'Select a card' : 'Open a vault'}</h1>
           {!vault && <button className="primary" onClick={chooseVault} disabled={busy}>Choose Folder</button>}
         </div>
-        <ManuscriptEditorRow hidden={!card} outline={manuscriptOpen && (!focusWriting || focusPinned) && showOutline ? {
-          sections: outline, current: currentSection, select: selectSection, moveSection: !busy ? moveManuscriptSection : null,
-          place: canEditStacks && !busy ? (key, payload) => placeResearchCards(key, payload, undefined, false, () => {
-            revealStack(key);
-            showManuscriptPane('stack');
-          }) : null,
-        } : null}>
+        <ManuscriptEditorRow hidden={!card} outline={!outlineInSidebar && manuscriptOpen && (!focusWriting || focusPinned) && showOutline ? outlineProps : null}>
         <div className="editor">
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
           <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />
@@ -3390,6 +3403,13 @@ function Notebauer() {
             <span className="card-sheet-number">{card.number ?? ''}</span>
             <span className="card-sheet-type">{card.zettel || card.draftKind === 'zettel' ? 'Zettel'
               : card.id?.split('/')[0]?.toLowerCase() === 'research' || card.draftKind === 'research' ? 'Research' : card.external ? 'File' : 'Quick'}</span>
+          </div>}
+          {cardOverflowing && <div className="card-overflow-notice" role="status">
+            <span>{interfaceSettings.cardOverflow === 'stop'
+              ? `The card is full (${cardPages} cards printed). Typing is paused; delete text or continue on a new card.`
+              : `This text runs onto ${cardPages} printed cards.`}</span>
+            <button type="button" disabled={busy} onClick={() => ribbonType === 'zettel' ? createRelatedZettel(true) : newLinkedIdea()}>
+              {ribbonType === 'zettel' ? 'Continue in a new Zettel' : 'New linked card'}</button>
           </div>}
           {((hasMetadata && !source) || (dirty && saveProblem)) && <div className="editor-metadata-bar">
             {hasMetadata && !source && <button type="button" disabled={busy} onClick={() => {
@@ -3464,7 +3484,7 @@ function Notebauer() {
           })}
           place={canEditStacks && !busy ? placeResearchCards : null} /> :
         <CardPreview key={outputEntry?.id ?? outputEntry?.draftKey ?? ''} card={outputEntry} getText={getOutputText}
-          compact
+          compact watchPages={watchCardSize} onPages={setCardPages}
           enabled={!sideGroups.length || sidePreview} schedule={previewSchedule} portrait={outputPortrait} setPortrait={changePortrait}
           fontSize={fontSize} setFontSize={changeFontSize} color={color} busy={busy} vaultKey={vault && recovery.current.key}
           layout={cardLayout} changeLayout={changeCardLayout} document={outputDocument} documentOnly={documentOnly}
