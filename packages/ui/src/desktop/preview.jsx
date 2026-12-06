@@ -143,14 +143,18 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       inFlight = true;
       pending = false;
       let next;
+      // The speed benchmark (apps/desktop/bench.cjs) reads where preview time goes.
+      const timing = window.notebauerBench ? { start: performance.now() } : null;
       try {
         const [data, { getDocument, worker }] = await Promise.all([
           invoke('preview_pdf', { id: card.id ?? '', text: getText(), portrait, fontSize, color, layout, document: isDocument, interactive: true }),
           loadPdfLibrary(),
         ]);
+        if (timing) timing.typeset = performance.now();
         if (disposed || pending) return;
-        next = getDocument({ worker, data: new Uint8Array(data) });
+        next = getDocument({ worker, data: new Uint8Array(data), disableFontFace: true });
         const document = await next.promise;
+        if (timing) { timing.parsed = performance.now(); window.notebauerBench.refresh = timing; }
         if (disposed || pending) return;
         void current?.destroy().catch(() => {});
         current = next;
@@ -216,6 +220,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         if (!stale && revision === requested) {
           const buttons = previewLinkButtons(annotations, viewport, (...args) => follow.current(...args));
           sheet.current.replaceChildren(canvas, ...buttons);
+          if (window.notebauerBench?.refresh) window.notebauerBench.refreshes.push({ ...window.notebauerBench.refresh, painted: performance.now() });
           const anchor = zoomAnchor.current;
           if (anchor) {
             const rect = canvas.getBoundingClientRect();
