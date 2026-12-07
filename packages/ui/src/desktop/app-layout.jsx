@@ -24,7 +24,9 @@ export function IconRail({ items, current, onSelect, onRefresh, onSettings, refr
     ...(onRefresh ? [{ key: 'refresh', title: 'Refresh Notes', icon: 'refresh', action: true, disabled: refreshDisabled }] : []),
     ...(onSettings ? [{ key: 'settings', title: 'Settings', icon: 'settings', action: true, always: true }] : [])];
   const byKey = new Map(all.map(item => [item.key, item]));
-  const shown = railLayout(layout, all.map(item => item.key)).map(key => byKey.get(key));
+  // Settings is always there, last; the rest are the person's choice.
+  const choosable = all.filter(item => item.key !== 'settings');
+  const shown = [...railLayout(layout, choosable.map(item => item.key)).map(key => byKey.get(key)), ...(byKey.has('settings') ? [byKey.get('settings')] : [])];
   function onKeyDown(event) {
     const live = buttons.current.filter(button => button && !button.disabled);
     const at = live.indexOf(document.activeElement);
@@ -42,9 +44,9 @@ export function IconRail({ items, current, onSelect, onRefresh, onSettings, refr
   function customize(event) {
     if (!onCustomize || !onLayout) return;
     event.preventDefault();
-    const keys = shown.map(item => item.key);
+    const keys = shown.map(item => item.key).filter(key => key !== 'settings');
     onCustomize(event, [
-      ...all.map(item => ({
+      ...choosable.map(item => ({
         label: `${keys.includes(item.key) ? '✓' : '\u2003'}  ${item.title}`,
         disabled: keys.includes(item.key) && keys.length === 1,
         run: () => onLayout(keys.includes(item.key) ? keys.filter(key => key !== item.key) : [...keys, item.key]),

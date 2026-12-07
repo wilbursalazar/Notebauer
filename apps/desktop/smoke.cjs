@@ -647,7 +647,7 @@ if (!process.versions.electron) {
       await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Bibliography"))', 'the icon menu');
       await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Bibliography")).click(); 0');
       await waitFor('Boolean(document.querySelector(\'.chrome-rail-button[aria-label^="Bibliography"]\'))', 'the Bibliography icon');
-      railCustomized = railDefault === 'All Cards|Favorites|Media|Index' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
+      railCustomized = railDefault === 'All Cards|Favorites|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
       if (!railCustomized) console.log('rail icons:', railDefault);
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Bibliography"]').click(); 0`);
       await waitFor('[...document.querySelectorAll("dialog.reference-sheet[open] button")].some(b => b.textContent === "Print Bibliography Cards" && !b.disabled)', 'the Bibliography sheet');
@@ -1219,6 +1219,7 @@ if (!process.versions.electron) {
       }
       await waitFor('document.activeElement?.classList.contains("cm-content")', 'the draft to take the cursor');
       await page.insertText('Cannot be saved');
+      progress('typed the unsaveable draft');
       await wait(2500);
       await run('window.smokeAsked = ""; window.confirm = message => { window.smokeAsked = message; return false; }; 0');
       window.close();
@@ -1235,6 +1236,7 @@ if (!process.versions.electron) {
       window.on('close', () => { closeAttempts++; });
       const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
       window.close();
+      progress('closing the window');
       const closedOK = await Promise.race([closed, wait(5000).then(() => false)]) && closeAttempts === 2;
       // After a restart, unsaved writing in a card outside the vault comes back in that card: the
       // recovery journal names the outside file, which reopens; the file itself waits for a save.
@@ -1242,6 +1244,7 @@ if (!process.versions.electron) {
       writeFileSync(path.join(profile, 'recovery', `${key}.json`), JSON.stringify({
         id: outsideNote, kind: null, external: true, baseline: outsideBefore, text: `${outsideBefore}\nRecovered outside.\n` }));
       writeFileSync(path.join(profile, 'universal-external.json'), JSON.stringify({ path: outsideNote }));
+      progress('restarted');
       const restarted = require('./windows.cjs').create('main');
       const again = restarted.webContents;
       const runAgain = code => again.executeJavaScript(code);
@@ -1257,6 +1260,7 @@ if (!process.versions.electron) {
       const quitWanted = new Promise(resolve => app.once('will-quit', event => { event.preventDefault(); resolve(true); }));
       await runAgain('window.confirm = () => true; 0').catch(() => {});
       require('./bridge.cjs').requestQuit();
+      progress('quit requested');
       const quits = await Promise.race([quitWanted, wait(8000).then(() => false)]) && restarted.isDestroyed();
       if (!quits) console.log('quit:', { destroyed: restarted.isDestroyed() });
       if (!restarted.isDestroyed()) restarted.destroy();
@@ -1264,6 +1268,7 @@ if (!process.versions.electron) {
       // vault card opened ("Written outside", from the card-size check) comes back on its own.
       require('node:fs').rmSync(path.join(profile, 'recovery', `${key}.json`), { force: true });
       require('node:fs').rmSync(path.join(profile, 'universal-external.json'), { force: true });
+      progress('third launch');
       const third = require('./windows.cjs').create('main');
       let lastReopened = false;
       for (let i = 0; i < 150 && !lastReopened; i++) {
@@ -1273,6 +1278,7 @@ if (!process.versions.electron) {
       if (!lastReopened) console.log('reopen:', (await third.webContents.executeJavaScript('document.body.innerText').catch(() => '')).slice(0, 300));
       third.destroy();
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
+      progress('reporting');
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
       const ok = savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
