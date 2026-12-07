@@ -1272,11 +1272,12 @@ if (!process.versions.electron) {
       const third = require('./windows.cjs').create('main');
       let lastReopened = false;
       for (let i = 0; i < 150 && !lastReopened; i++) {
-        lastReopened = await third.webContents.executeJavaScript('document.body.innerText.includes("Reopened Outside.md.") && Boolean(document.querySelector(".cm-content")?.textContent.includes("From another app."))').catch(() => false);
+        if (third.isDestroyed()) break;
+        lastReopened = await Promise.race([third.webContents.executeJavaScript('document.body.innerText.includes("Reopened Outside.md.") && Boolean(document.querySelector(".cm-content")?.textContent.includes("From another app."))').catch(() => false), wait(1000).then(() => false)]);
         if (!lastReopened) await wait(100);
       }
-      if (!lastReopened) console.log('reopen:', (await third.webContents.executeJavaScript('document.body.innerText').catch(() => '')).slice(0, 300));
-      third.destroy();
+      if (!lastReopened) console.log('reopen:', third.isDestroyed() ? 'window closed' : (await Promise.race([third.webContents.executeJavaScript('document.body.innerText').catch(() => ''), wait(1000).then(() => '(page not answering)')])).slice(0, 300));
+      if (!third.isDestroyed()) third.destroy();
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       progress('reporting');
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
