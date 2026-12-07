@@ -5,7 +5,7 @@ import { displayCardTitle } from './app-layout.js';
 const subjectOrder = new Intl.Collator(undefined, { numeric: true });
 const compareSubjects = (a, b) => subjectOrder.compare(a.title, b.title);
 
-export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubject, print, zoom }) {
+export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubject, print, zoom, convertRegister }) {
   const dialog = useRef(null);
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState(null);
@@ -27,6 +27,15 @@ export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubj
     if (index || !search) return rows;
     return rows?.filter(row => row.text.toLowerCase().includes(search) || row.cards.some(id => cards.get(id)?.title.toLowerCase().includes(search)));
   }, [query, index, rows, cards]);
+  // Register.md lines still waiting to become index cards (Swift's IndexView "Review…" row).
+  const [conversion, setConversion] = useState(null);
+  useEffect(() => {
+    if (!index || !convertRegister) return undefined;
+    let live = true;
+    invoke('register_conversion', { vaultKey }).then(plan => { if (live) setConversion(plan); }, () => {});
+    return () => { live = false; };
+  }, [index, vaultKey, cards, convertRegister]);
+  const keywords = conversion ? conversion.creates.length + conversion.merges.length : 0;
   const subjects = index ? [...cards.values()].filter(card => card.index_subject).sort(compareSubjects) : [];
   const rowsById = index && visible ? new Map(visible.map(row => [row.id, row])) : null;
   const orderedRows = rowsById ? subjects.map(card => rowsById.get(card.id)).filter(Boolean) : visible;
@@ -38,11 +47,19 @@ export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubj
       {print && <button type="button" disabled={index ? !subjects.length : !visible?.length}
         onClick={() => print(index ? subjects : visible.map(row => row.text))}>{index ? 'Print Index' : 'Print Bibliography Cards'}</button>}
     </div></header>
+    <p className="reference-about">{index
+      ? 'Each subject is an index card listing the cards about it. Printed, every entry shows its card number, so the Index finds cards in the paper box too. Add a card to a subject by right-clicking it in the sidebar.'
+      : 'Every source cited on a card, A–Z, with the cards that cite it. Zotero sources show their full entry in your citation style while Zotero is open.'}</p>
+    {keywords > 0 && <div className="reference-register" role="status">
+      <span>Register.md has {keywords} keyword{keywords === 1 ? '' : 's'}. Turn them into index cards so everything lives in the Index.</span>
+      <button type="button" onClick={() => convertRegister(conversion)}>Review…</button>
+    </div>}
     <input type="search" aria-label={index ? 'Filter subjects' : 'Search sources and cards'}
       placeholder={index ? 'Filter subjects' : 'Search sources and cards'} value={query} onChange={event => setQuery(event.target.value)} />
     <div className="reference-rows" aria-live="polite">
-      {error ? <p role="alert">{error}</p> : !orderedRows ? <p>Loading…</p> : !orderedRows.length ? <p>
-        {query ? 'No matches.' : index ? 'No subjects yet. Choose New Subject… or add a card to the Index.' : 'No sources cited on cards yet.'}
+      {error ? <p role="alert">{error}</p> : !orderedRows ? <p>Loading…</p> : !orderedRows.length ? <p className="reference-empty">
+        {index ? (query ? 'No matches.' : 'No subjects yet. Choose New Subject…, or right-click a card and choose Add to Index….')
+          : (query ? 'No sources match.' : 'No sources yet. Add one to a card with + Source, or type a citation in a footnote.')}
       </p> : index ? orderedRows.map(subject => <section key={subject.id}>
         <div className="reference-subject">
           <button type="button" onClick={() => openCard(subject.id)}>{cardName(subject.id)}</button><span>{subject.links.length}</span>

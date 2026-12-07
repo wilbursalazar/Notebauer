@@ -3010,6 +3010,25 @@ function Notebauer() {
     });
   }
 
+  /** Swift's convertRegister: shows what turning Register.md into index cards would do, then does it. */
+  function convertRegister(plan) {
+    const lines = [...plan.creates.map(subject => `• New: ${subject}`), ...plan.merges.map(merge => `• Added to existing: ${merge.subject}`)];
+    const list = lines.slice(0, 30).join('\n') + (lines.length > 30 ? '\n…' : '');
+    if (!window.confirm(`Turn the register into index cards?\n\n${list}\n\nNew index cards go in the Index folder. Register.md then moves to the Trash (restore it from there if needed).`)) return Promise.resolve(false);
+    return perform(async () => {
+      const vaultKey = recovery.current.key;
+      const count = lines.length;
+      const result = await editLibraryFiles(async saveDrafts => {
+        if (!(await saveDrafts([...plan.merges.map(merge => merge.id), 'Register.md']))) return null;
+        const { cards, updated } = await invoke('convert_register', { vaultKey, expected: plan.register });
+        return { cards, updated, deletedId: 'Register.md' };
+      });
+      if (!result) return false;
+      setStatus(`The register is now ${count} index card${count === 1 ? '' : 's'}.`);
+      return true;
+    });
+  }
+
   function printBibliography(entries) {
     return perform(async () => {
       if (await invoke('print_bibliography', { entries, portrait, fontSize, color, layout: cardLayout })) setStatus('Bibliography print job completed.');
@@ -3546,6 +3565,7 @@ function Notebauer() {
     {reference && vault && <ReferenceSheet key={reference} kind={reference} vaultKey={recovery.current.key} cards={cardsById} zoom={interfaceSettings.zoom}
       close={() => setReference(null)} newSubject={() => { setReference(null); setStatus(''); setIndexRequest({}); }}
       openCard={id => { setReference(null); const entry = cardsById.get(id); if (entry) void openCard(entry); }}
+      convertRegister={plan => { setReference(null); void convertRegister(plan); }}
       print={printSupported ? entries => { setReference(null); void (reference === 'index' ? printBatch(entries) : printBibliography(entries)); } : null} />}
     {indexRequest && <IndexSubjectSheet entry={indexRequest.entry} cards={cardsById} error={status} close={() => setIndexRequest(null)}
       save={saveIndexSubject} zoom={interfaceSettings.zoom} />}

@@ -10,6 +10,7 @@ import { Boards } from '@notebauer/core/boards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
 import { saveIndexSubject } from '@notebauer/core/subjects.ts';
+import { convertRegister, planRegister } from '@notebauer/core/register.ts';
 import { repairDuplicateUids } from '@notebauer/core/uid-repair.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
 import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.ts';
@@ -405,6 +406,19 @@ const commands = {
       { title, entry: entry ?? null, subject: subject ?? null, expected: expected ?? null });
     current.remember(saved.card.id, saved.text);
     return saved;
+  },
+  // The old keyword register (Register.md) as index cards: what would change, then the change (Swift's convertRegister).
+  async register_conversion({ vaultKey }) {
+    const current = active(vaultKey);
+    const plan = await planRegister(current.vault, current.index);
+    return plan && { creates: plan.creates.map(item => item.subject), merges: plan.merges.map(({ subject, id }) => ({ subject, id })), register: plan.register };
+  },
+  async convert_register({ vaultKey, expected }) {
+    const current = active(vaultKey);
+    const { created, merged } = await convertRegister(current.vault, current.drafts, current.index, expected);
+    const all = [...created, ...merged];
+    for (const { card, text } of all) current.remember(card.id, text);
+    return { cards: all.map(item => item.card), updated: all.map(({ card, text }) => ({ id: card.id, text })) };
   },
   async repair_duplicate_uids({ skip }) {
     const current = active();

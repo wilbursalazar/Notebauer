@@ -326,7 +326,13 @@
 .reference-sheet header, .reference-subject { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
 .reference-sheet h2, .reference-subject-dialog h2 { margin: 0; font: 700 20px system-ui, sans-serif; }
 .reference-sheet button, .reference-subject-dialog button { min-height: 25px; padding: 2px 8px; font-size: 12px; }
-.reference-rows { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 0 10px; }
+.reference-rows { flex: 1; min-height: 0; overflow: auto; padding: 0 2px; display: flex; flex-direction: column; }
+/* Swift's IndexView and Bibliography: a caption under the title; the empty message centred in the list's space. */
+.reference-register { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; font-size: 12px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.reference-register span { flex: 1; }
+.reference-about { margin: -4px 0 0; font-size: 11px; line-height: 1.35; color: var(--muted); }
+.reference-rows > p.reference-empty { margin: auto; padding: 0 16px; text-align: center; }
 .reference-rows p { color: var(--muted); }
 .reference-rows section { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .reference-rows section:last-child { border-bottom: 0; }
