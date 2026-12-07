@@ -1,3 +1,4 @@
+import { Glyph } from './icons.jsx';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
 export default function ReaderHighlightMenu({
@@ -41,13 +42,17 @@ export default function ReaderHighlightMenu({
           aria-pressed={mark ? mark.color?.toLowerCase() === color : undefined}
           title={name} onClick={() => onColor(color)} style={{ backgroundColor: color }} />)}
       </div>
-      <button type="button" disabled={busy} onClick={() => onCard(noteOpen ? note : '')}>
-        {hasCard ? 'Open Card' : 'Card'}
+      {/* Swift's HighlightMenu: Card with its label, then Note, Copy and Delete as icons with Swift's tooltips. */}
+      <button type="button" className="reader-highlight-card" disabled={busy} onClick={() => onCard(noteOpen ? note : '')}
+        title={hasCard ? 'Open the card made from this highlight' : 'Highlight and make a card (⌘E)'}>
+        <Glyph name="cards" size={13} />{hasCard ? 'Open Card' : 'Card'}
       </button>
-      <button type="button" disabled={busy} aria-expanded={noteOpen}
-        onClick={() => setNoteOpen(open => !open)}>Note</button>
-      <button type="button" onClick={onCopy}>Copy</button>
-      {mark && <button type="button" disabled={busy} onClick={onDelete}>Delete</button>}
+      <button type="button" className="reader-highlight-icon" disabled={busy} aria-expanded={noteOpen} aria-label="Note"
+        title="Add a note: it's kept with the highlight and written into the card"
+        onClick={() => setNoteOpen(open => !open)}><Glyph name="draft" size={14} /></button>
+      <button type="button" className="reader-highlight-icon" aria-label="Copy" title="Copy the passage" onClick={onCopy}><Glyph name="copy" size={14} /></button>
+      {mark && <button type="button" className="reader-highlight-icon" disabled={busy} aria-label="Delete" title="Delete this highlight (its card stays)"
+        onClick={onDelete}><Glyph name="trash" size={14} /></button>}
     </div>
     {noteOpen && <div className="reader-highlight-inline-note">
       <textarea autoFocus rows={1} value={note} placeholder="Your note on this passage"

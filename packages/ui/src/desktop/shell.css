@@ -502,3 +502,10 @@
 .boards-dialog .board-card:not(.stack):has(> input:checked) { outline: 3px solid var(--accent); outline-offset: 1px; }
 .boards-dialog .board-card:not(.stack) > .board-grip { position: absolute; top: 7px; right: 30px; z-index: 1; color: #8a8a8a; }
 .boards-dialog .board-card:not(.stack) > .board-face { background: #fff; }
+/* Swift's Reader labels its columns as quiet sidebar sections ("Highlights (0)", "Cards from this PDF (0)"). */
+.reader .reader-highlights-title, .reader .reader-source-cards h3 { font-size: 11px; font-weight: 600; color: var(--muted); letter-spacing: .01em; }
+.reader .reader-source-cards p { font-size: 11px; }
+/* Swift's HighlightMenu: plain buttons, a divider after the colours. */
+.reader-highlight-menu :is(.reader-highlight-card, .reader-highlight-icon) { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 3px 6px; border-radius: 5px; }
+.reader-highlight-menu :is(.reader-highlight-card, .reader-highlight-icon):hover:enabled { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.reader-highlight-menu .reader-highlight-colors { padding-right: 8px; margin-right: 2px; border-right: 1px solid var(--line); }
