@@ -52,6 +52,8 @@ Wilbur: "finish the desktop app to make it fully 1.0". Scope chosen: Swift parit
 
 **Boards Tree view compared (7 Dec):** Swift's CardTreeView has the title (regular weight) with a compact Theme picker on one row, the hint in grey, and the branches on a white sheet filling the window; the universal one had a bold title, a full-width theme box and no sheet. Now as Swift (`board-tree.jsx`, `shell.css`). The Swift compare copy gained a `boardtree` harness command. Empty board only (the compare vault's boards have no numbered Zettels); a populated tree not compared. Smoke and unit tests pass.
 
+**Desktop 1.0, still open (7 Dec):** the version number for the release (Wilbur said "1.0"; the app has been 2.1.0-prebeta.3, Swift is 1.14.2, and the update check only offers a higher number, so 1.0.0 would never reach pre-beta testers); publishing (a GitHub release, `latest.json`, the website's download links; the code repo is private, so public downloads need a public home, such as a release on the public `notebauer-site` repo); Windows run on a real PC; the Reader's expanded layout and menus compared with Swift; selecting several blocks at once (beyond Swift; after 1.0). Mobile known bug, not looked at: the keyboard bar on iPhone and iPad.
+
 ## Area 5: new features beyond Swift (Wilbur, 6 Dec 2026)
 
 Asked for on 6 December, confirmed on 7 December: they are part of the plan and follow Areas 1–4 unless Wilbur moves one up.
