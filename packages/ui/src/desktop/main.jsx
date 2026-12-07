@@ -3343,7 +3343,7 @@ function Notebauer() {
           rename={renameAttachment} reveal={libraryActions.reveal} /> :
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : browseParentLibraryFolder}>
-            {vault && <FolderBrowser key={vault.session} layout="list" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
+            {vault && <FolderBrowser key={vault.session} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
               storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
               onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.length} expositionCards={expositionCardsFolder}
               expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
