@@ -437,6 +437,7 @@ const commands = {
   snapshot_restore: ({ name }) => bridge().snapshots('restore', name),
   // Quick capture: the shortcut choice lives with the main process, which registers it.
   capture_shortcut: ({ choice } = {}) => (bridge().captureShortcut ? bridge().captureShortcut(choice) : null),
+  updates: ({ op, value } = {}) => (bridge().updates ? bridge().updates(op, value) : null),
   quick_capture: ({ title, thought }) => bridge().quickCapture(String(title ?? ''), String(thought ?? '')),
   browser_clipper_code: ({ enable } = {}) => (bridge().clipperCode ? bridge().clipperCode(enable ?? null) : null),
   take_capture: () => (bridge().takeCapture ? bridge().takeCapture() : null),

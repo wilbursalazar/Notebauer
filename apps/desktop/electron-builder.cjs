@@ -16,7 +16,7 @@ module.exports = {
   // The release's own profile folder (main.cjs copies the pre-beta profile into it once).
   extraMetadata: { notebauerProfile: 'Notebauer Desktop' },
   files: [
-    '*.cjs', ...tools.map(file => `!${file}`),
+    '*.cjs', '!*.test.cjs', ...tools.map(file => `!${file}`),
     'package.json',
     'assets/**',
     '.build/**',

@@ -353,6 +353,7 @@ function register(isTrusted) {
   });
   require('./windows.cjs').register(handle);
   require('./quick-capture.cjs').register(handle);
+  require('./updates.cjs').register(handle);
   handle('universal:choose', async event => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showOpenDialog(owner, { title: 'Open Notebauer Vault', properties: ['openDirectory', 'createDirectory'] });

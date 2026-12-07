@@ -22,7 +22,7 @@ const resources = path.join(appPath, 'Contents', 'Resources');
 const app = path.join(resources, 'app');
 mkdirSync(app);
 for (const file of readdirSync(here)) {
-  if (file.endsWith('.cjs') && !['smoke.cjs', 'bench.cjs', 'package-mac.cjs', 'package-other.cjs', 'mobile-check.cjs'].includes(file)) cpSync(path.join(here, file), path.join(app, file));
+  if (file.endsWith('.cjs') && !file.endsWith('.test.cjs') && !['smoke.cjs', 'bench.cjs', 'package-mac.cjs', 'package-other.cjs', 'mobile-check.cjs'].includes(file)) cpSync(path.join(here, file), path.join(app, file));
 }
 cpSync(path.join(here, 'assets'), path.join(app, 'assets'), { recursive: true });
 cpSync(path.join(here, '.build'), path.join(app, '.build'), { recursive: true });

@@ -55,6 +55,7 @@ app.whenReady().then(() => {
   capture.onChange(() => rebuildMenu?.());
   void capture.start({ globals: !process.env.NOTEBAUER_NO_GLOBALS });
   if (!process.env.NOTEBAUER_NO_GLOBALS) bridge.scheduleSnapshots();
+  require('./updates.cjs').start();
 });
 app.on('activate', () => { if (!windows.main()) createWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

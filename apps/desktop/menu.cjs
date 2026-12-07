@@ -22,6 +22,7 @@ function template(captureLabel, showCapture) {
   return [
     { role: 'appMenu', submenu: [
       { role: 'about' },
+      { label: 'Check for Updates…', click: () => void require('./updates.cjs').check({ manual: true }) },
       { type: 'separator' },
       key('Settings…', 'cmd+,'),
       { type: 'separator' },

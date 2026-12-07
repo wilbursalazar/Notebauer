@@ -38,6 +38,28 @@ function CaptureShortcutSetting() {
   </section>;
 }
 
+// Updates (Sparkle-style): release builds check notebauer.com once a day; Check Now asks at once.
+function UpdatesSetting() {
+  const [state, setState] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    invoke('updates').then(value => { if (active) setState(value); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  if (!state) return null;
+  return <section><h3>Updates</h3>
+    <label className="chrome-setting"><span>Check for updates automatically</span>
+      <input type="checkbox" checked={state.auto} onChange={event => void invoke('updates', { op: 'auto', value: event.target.checked }).then(setState)} /></label>
+    <div className="chrome-setting"><span>Version {state.version}</span>
+      <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { setState(await invoke('updates', { op: 'check' })); } finally { setBusy(false); } }}>
+        {busy ? 'Checking…' : 'Check Now'}</button></div>
+    <p className="chrome-setting-note">{state.release
+      ? 'Once a day Notebauer asks notebauer.com for the newest version number. Nothing else is sent.'
+      : 'This copy is a test build; it checks only when you choose Check Now.'}</p>
+  </section>;
+}
+
 // Swift's Settings ▸ Folders ▸ Snapshots: a compressed copy of the vault each day, the last 30 kept.
 const snapshotDate = (date, style) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined,
   style === 'complete' ? { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' } : { year: 'numeric', month: 'long', day: 'numeric' });
@@ -263,6 +285,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
           {select('zoom', 'Interface zoom', ZOOM_OPTIONS)}
         </section>
         <CaptureShortcutSetting />
+        <UpdatesSetting />
         <section><h3>Zotero</h3>{select('zoteroStyle', 'Citation style', zoteroStyles)}</section>
         <section><h3>Browser Clipper</h3>
           <label className="chrome-setting"><span>Accept clips from a paired browser</span>

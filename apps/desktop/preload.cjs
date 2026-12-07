@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     exportTheme: (text, name) => request('universal:export-theme', text, name),
     quickCapture: (title, thought) => request('universal:quick-capture', title, thought),
     captureShortcut: choice => request('universal:capture-shortcut', choice),
+    updates: (op, value) => request('universal:updates', op ?? 'read', value),
     snapshots: (op, name) => request('universal:snapshots', op, name),
     openExternal: url => request('universal:open-external', url),
     saveAs: (token, folder, suggestion, from) => request('universal:save-as', token, folder, suggestion, from),
