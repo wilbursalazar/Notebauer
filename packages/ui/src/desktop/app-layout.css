@@ -472,18 +472,12 @@
 .chrome-layout.card-list-hidden .chrome-rail-label { display: none; }
 .chrome-layout.card-list-hidden .chrome-library > .chrome-rail .chrome-rail-spacer { display: block; }
 
-/* The card being written looks like a card: a sheet with its number and type along the top and a
-   rule under them, set on the workspace with a margin (manuscripts keep the full writing area). */
+/* The card being written looks like a card: a sheet set on the workspace with a margin (manuscripts keep the full writing area). */
 .chrome-layout #writing-pane:not([data-manuscript]) .editor {
   --card-surface: color-mix(in srgb, var(--paper) 92%, var(--ink));
   margin: 14px 18px; gap: 0; border-radius: 8px; background: var(--card-surface); overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
   box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 6px 18px -8px rgb(0 0 0 / .25); }
-.card-sheet-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 32px 7px;
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  font: 600 11px/1.2 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; letter-spacing: .06em; color: var(--muted); }
-.card-sheet-number { font-variant-numeric: tabular-nums; color: var(--accent); }
-.card-sheet-type { text-transform: uppercase; font-size: 10px; }
 .chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-color-bar { position: static; height: 4px; }
 .chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-metadata-bar { background: transparent; border: 0; padding: 4px 26px 0; }
 .chrome-rail-button.rail-drop-before { box-shadow: inset 2px 0 var(--accent); }
@@ -537,7 +531,15 @@
 .preview-pages button { width: 18px; height: 18px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; background: transparent; }
 
 /* Card-size setting: a quiet strip on the card when the text outgrows one printed card. */
-.card-overflow-notice { display: flex; align-items: center; gap: 10px; margin: 0 22px 6px; padding: 6px 10px; border-radius: 7px;
+.card-overflow-notice { display: flex; align-items: center; gap: 10px; margin: 10px 18px 4px; padding: 6px 10px; border-radius: 7px;
   font-size: 12px; color: var(--ink); background: color-mix(in srgb, #ff9f0a 14%, transparent); border: 1px solid color-mix(in srgb, #ff9f0a 35%, transparent); }
 .card-overflow-notice > span { flex: 1; min-width: 0; }
 .card-overflow-notice > button { flex: none; min-height: 0; height: 22px; padding: 0 9px; border-radius: 5px; font-size: 11.5px; }
+/* "Quietly show the card count": a small badge in the card's top corner, nothing else. */
+.chrome-layout #writing-pane .editor { position: relative; }
+.card-overflow-note { position: absolute; top: 8px; right: 14px; z-index: 2; padding: 1px 7px; border-radius: 8px; font-size: 10.5px;
+  font-weight: 600; color: var(--muted); background: color-mix(in srgb, var(--ink) 8%, transparent); pointer-events: auto; }
+/* Section icons: one row, icons only (names in the tooltip). */
+.chrome-library > .chrome-rail { grid-template-columns: repeat(auto-fit, minmax(34px, 1fr)); padding: 6px 8px; }
+.chrome-library > .chrome-rail .chrome-rail-button, .chrome-library > .chrome-rail .chrome-rail-small { height: 30px; }
+.chrome-library > .chrome-rail .chrome-rail-label { display: none; }

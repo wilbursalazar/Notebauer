@@ -22,7 +22,8 @@ export function railItems({ counts = {}, media = true, index = false, bibliograp
  * Which rail icons show, in order. Search (in the title bar), Refresh (the vault is watched), Settings
  * (app menu), Unprinted and Bibliography are off unless the person adds them (right-click the icons).
  */
-export const RAIL_DEFAULT = ['all', 'recent', 'favorites', 'media', 'boards', 'index'];
+// Four by default (Wilbur: too many icons); Recent and Boards are a right-click away.
+export const RAIL_DEFAULT = ['all', 'favorites', 'media', 'index'];
 export function railLayout(stored, available) {
   const keys = Array.isArray(stored) ? stored.filter(key => typeof key === 'string') : RAIL_DEFAULT;
   const shown = keys.filter((key, index) => available.includes(key) && keys.indexOf(key) === index);
@@ -128,7 +129,7 @@ export const EXPOSITION_FONTS = [['sans', 'Clean sans'], ['serif', 'Classic seri
 export const EXPOSITION_WIDTHS = [['narrow', 'Narrow'], ['medium', 'Medium'], ['wide', 'Wide']];
 export const EXPOSITION_SPACING = [['tight', 'Tight'], ['comfortable', 'Comfortable'], ['airy', 'Airy']];
 // When the text no longer fits one printed card: say nothing, offer a new card, or stop typing.
-export const CARD_OVERFLOW = [['off', 'Off'], ['warn', 'Warn and offer a new card'], ['stop', 'Stop at the card\u2019s edge']];
+export const CARD_OVERFLOW = [['off', 'Off'], ['note', 'Quietly show the card count'], ['warn', 'Offer a new card'], ['stop', 'Stop at the card\u2019s edge']];
 export const ZETTEL_ID_STYLES = [['luhmann', 'Luhmann'], ['date', 'DD-MM-YY'], ['minute', 'DD-MM-YY-HHmm']];
 export const COLOUR_MARKS = [['bar', 'Bar along the top'], ['dot', 'Dot']];
 

@@ -93,6 +93,7 @@ test('the card-size setting defaults to Warn and accepts only Off, Warn or Stop'
   assert.equal(read(null), 'warn');
   assert.equal(read('stop'), 'stop');
   assert.equal(read('off'), 'off');
+  assert.equal(read('note'), 'note');
   assert.equal(read('sometimes'), 'warn');
 });
 

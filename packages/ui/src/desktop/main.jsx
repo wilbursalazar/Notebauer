@@ -39,8 +39,8 @@ import { inFolder, linkFolder, unlinkFolder } from './board-folders.js';
 import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
 import { bibliographyEdit, formatZoteroCitation, researchCitations, zoteroMarkdown } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
-import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, SortMenu, useBoardStacks, useLibraryLists } from './card-library.jsx';
-import { cardKind, isExposition, manuscriptFolderDetails, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, validSort } from './card-library.js';
+import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, useBoardStacks, useLibraryLists } from './card-library.jsx';
+import { cardKind, isExposition, manuscriptFolderDetails, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, SORTS, validSort } from './card-library.js';
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
@@ -3295,21 +3295,16 @@ function Notebauer() {
         {outlineInSidebar && <div className="sidebar-outline"><ManuscriptOutlinePane {...outlineProps} pinned inSidebar togglePinned={hideOutline} /></div>}
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
-        <LibraryHeader
-          icon={media ? 'media' : search.cardSearch ? 'search' : manuscriptList ? 'exposition' : shownFolder ? 'folder' : smartInfo?.icon === 'clock' || smartInfo?.icon === 'star' || smartInfo?.icon === 'printer' ? smartInfo.icon : 'cards'}
+        <LibraryHeader busy={busy}
           title={media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'All Cards' : 'Card Library')}
           newLabel={manuscriptList ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
-          tagPicker={!media && !manuscriptList && vaultThemes.length > 0 ? <ChromeMenu label="Filter by tag" icon="tag" bare disabled={busy}
-            items={vaultThemes.map(tag => ({ label: `#${tag}`, checked: searchQuery === `#${tag}`, run: () => {
-              chrome.current.search();
-              setQuery(`#${tag}`);
-            } }))} /> : null}
+          tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed) : null} printDisabled={busy || !listed.length}
-          sort={!manuscriptList && !media ? <SortMenu sort={librarySort} disabled={!vault} onSort={value => {
+          sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault ? value => {
             setLibrarySort(value);
             localStorage.setItem('library-sort', value);
-          }} /> : null} />
+          } : null} />
         {search.field && <div className="chrome-search-row">
           <input id="search" className="chrome-search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
@@ -3398,13 +3393,9 @@ function Notebauer() {
           {/* Swift's colour label along the top of the writing (Cardify.swift, MarkdownEditor overlay). */}
           {card && !manuscriptOpen && (ribbonEntry?.color ?? ribbonDraftFields.color) &&
             <div className="editor-color-bar" data-color={ribbonEntry?.color ?? ribbonDraftFields.color} aria-hidden="true" />}
-          {/* The card itself: its number and type along the top, as on the printed card. */}
-          {card && !manuscriptOpen && <div className="card-sheet-head" aria-hidden="true">
-            <span className="card-sheet-number">{card.number ?? ''}</span>
-            <span className="card-sheet-type">{card.zettel || card.draftKind === 'zettel' ? 'Zettel'
-              : card.id?.split('/')[0]?.toLowerCase() === 'research' || card.draftKind === 'research' ? 'Research' : card.external ? 'File' : 'Quick'}</span>
-          </div>}
-          {cardOverflowing && <div className="card-overflow-notice" role="status">
+          {cardOverflowing && interfaceSettings.cardOverflow === 'note' && <div className="card-overflow-note" role="status"
+            title="The text runs past one printed card">{cardPages} cards</div>}
+          {cardOverflowing && interfaceSettings.cardOverflow !== 'note' && <div className="card-overflow-notice" role="status">
             <span>{interfaceSettings.cardOverflow === 'stop'
               ? `The card is full (${cardPages} cards printed). Typing is paused; delete text or continue on a new card.`
               : `This text runs onto ${cardPages} printed cards.`}</span>

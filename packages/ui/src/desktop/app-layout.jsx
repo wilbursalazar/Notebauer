@@ -83,17 +83,21 @@ export function IconRail({ items, current, onSelect, onRefresh, onSettings, refr
   </nav>;
 }
 
-/** Swift's list header: the list's icon and title, then New, Print and the Sort menu. */
-export function LibraryHeader({ icon = 'cards', title, newLabel = 'New Card', onNew, onPrint, onAllCards, printDisabled = false, sort = null, tagPicker }) {
+/**
+ * The list header: its title, New, and one menu holding what used to be separate buttons (sort,
+ * print the list, filter by tag, back to All Cards).
+ */
+export function LibraryHeader({ title, newLabel = 'New Card', onNew, onPrint, onAllCards, printDisabled = false, sorts = [], sort, onSort, tags = [], onTag, busy = false }) {
+  const items = [
+    ...(onSort ? sorts.map(([key, label]) => ({ label: `Sort by ${label}`, checked: sort === key, run: () => onSort(key) })) : []),
+    ...(onPrint ? ['-', { label: 'Print Every Card in This List', disabled: printDisabled, run: onPrint }] : []),
+    ...(onTag && tags.length ? ['-', ...tags.map(tag => ({ label: `Show #${tag}`, run: () => onTag(tag) }))] : []),
+    ...(onAllCards ? ['-', { label: 'Show All Cards', run: onAllCards }] : []),
+  ].filter((item, index, all) => item !== '-' || (index > 0 && all[index - 1] !== '-'));
   return <div className="chrome-list-header">
-    <span className="chrome-list-icon"><ChromeIcon name={icon} /></span>
     <h2 className="chrome-list-title" title={title}>{title}</h2>
     {onNew && <button type="button" className="chrome-icon-button" title={newLabel} aria-label={newLabel} onClick={onNew}><ChromeIcon name="plus" /></button>}
-    {onAllCards && <button type="button" className="chrome-icon-button" title="Show All Cards" aria-label="Show All Cards" onClick={onAllCards}><ChromeIcon name="cards" size={16} /></button>}
-    {tagPicker}
-    {onPrint && <button type="button" className="chrome-icon-button" title="Print every card in this list" aria-label="Print every card in this list"
-      disabled={printDisabled} onClick={onPrint}><ChromeIcon name="printer" /></button>}
-    {sort}
+    {items.length > 0 && <ChromeMenu label="List options" icon="more" bare disabled={busy} items={items} />}
   </div>;
 }
 
