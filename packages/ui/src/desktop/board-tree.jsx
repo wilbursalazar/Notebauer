@@ -39,13 +39,15 @@ export default function BoardTree({ cards, disabled, open }) {
   }
 
   return <div className="board-panel board-tree">
+    {/* Swift's CardTreeView: the title and a compact Theme picker on one row, the hint, then the list on its own sheet. */}
     <div className="board-header"><h3>Board branches</h3>
-      <select aria-label="Theme" value={theme} disabled={disabled} onChange={event => setSelectedTheme(event.target.value)}>
-        <option value="">All themes</option>
-        {themes.map(tag => <option key={tag} value={tag}>#{tag}</option>)}
-      </select>
+      <label className="board-tree-theme-picker"><span>Theme</span>
+        <select aria-label="Theme" value={theme} disabled={disabled} onChange={event => setSelectedTheme(event.target.value)}>
+          <option value="">All themes</option>
+          {themes.map(tag => <option key={tag} value={tag}>#{tag}</option>)}
+        </select></label>
     </div>
-    {children.size ? <ul className="board-tree-list">{rows('')}</ul> :
-      <p>Add numbered Zettels to see their branches here.</p>}
+    {!children.size && <p className="board-tree-hint">Add numbered Zettels to see their branches here.</p>}
+    <div className="board-tree-sheet">{children.size ? <ul className="board-tree-list">{rows('')}</ul> : null}</div>
   </div>;
 }

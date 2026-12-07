@@ -247,6 +247,14 @@
 .board-zoom { display: flex; gap: 3px; align-items: center; }
 .board-zoom button { font-variant-numeric: tabular-nums; }
 .board-tree h3, .board-order h3 { margin: 0; font-size: 1.15rem; }
+.board-tree { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.board-tree h3 { font-size: 17px; font-weight: 400; }
+.board-tree-theme-picker { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.board-tree-theme-picker select { width: auto; max-width: 240px; }
+.board-tree-hint { margin: 2px 0 6px; color: var(--muted); font-size: 13px; }
+.board-tree-sheet { flex: 1; min-height: max(240px, calc(100vh - 210px)); margin-top: 6px; overflow: auto; padding: 4px 10px;
+  background: light-dark(#fff, color-mix(in srgb, var(--paper) 90%, var(--ink))); }
+.board-tree-sheet .board-tree-list { margin: 0; }
 .board-tree-list { margin: 12px 0 0; padding: 0; list-style: none; }
 .board-tree-row { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
 .board-annotation-form { display: grid; gap: 9px; }
