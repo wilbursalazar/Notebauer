@@ -530,8 +530,8 @@ if (!process.versions.electron) {
       if (!reader) console.log('reader:', { readerNotes: readerNotes.slice(0, 300), quickCards, readerCard });
       // Figure Tool: a box dragged on the page (real mouse input) becomes a figure card, its picture
       // saved in Attachments as "<title> p<page> figure.png".
-      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Figure Tool" && !e.disabled)', 'the Figure Tool');
-      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Figure Tool").click(); 0');
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.getAttribute("aria-label") === "Figure Tool" && !e.disabled)', 'the Figure Tool');
+      await run('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Figure Tool").click(); 0');
       await waitFor('Boolean(document.querySelector(".reader-sheet.reader-figure"))', 'figure mode');
       const sheetBox = await run('(() => { const b = document.querySelector(".reader-sheet.reader-figure").getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })()');
       const at = (fx, fy) => ({ x: Math.round(sheetBox[0] + sheetBox[2] * fx), y: Math.round(sheetBox[1] + sheetBox[3] * fy) });
@@ -576,7 +576,7 @@ if (!process.versions.electron) {
       await run(chooseIn('Card type', 'quick'));
       // Open in New Window: the PDF moves to a Reader window of its own (reading through the main
       // page's core), then Move to Main Window brings it back to the main Reader.
-      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Open in New Window").click(); 0');
+      await run('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Open in New Window").click(); 0');
       let readerChild = null;
       for (let i = 0; i < 100 && !(readerChild = [...appWindows].find(([label]) => label.startsWith('reader-'))?.[1]); i++) await wait(100);
       let readerChildText = false;
@@ -585,7 +585,7 @@ if (!process.versions.electron) {
         if (!readerChildText) await wait(100);
       }
       const readerChildClosed = readerChild ? new Promise(resolve => readerChild.once('closed', () => resolve(true))) : Promise.resolve(false);
-      await readerChild?.webContents.executeJavaScript('[...document.querySelectorAll("button")].find(e => e.textContent === "Move to Main Window").click(); 0').catch(() => {});
+      await readerChild?.webContents.executeJavaScript('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Move to Main Window").click(); 0').catch(() => {});
       const readerReturned = await Promise.race([readerChildClosed, wait(5000).then(() => false)]);
       let readerBack = false;
       for (let i = 0; readerReturned && i < 250 && !readerBack; i++) {
@@ -594,7 +594,7 @@ if (!process.versions.electron) {
       }
       const readerWindow = Boolean(readerChild) && readerChildText && readerReturned && readerBack;
       if (!readerWindow) console.log('reader window:', { child: Boolean(readerChild), readerChildText, readerReturned, readerBack });
-      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      await run('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Close Reader")?.click(); 0');
       // Rename the PDF from the Media list: the file moves, the card's highlight link and the Reader
       // record follow (Swift's renameReadable).
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Media"]').click(); 0`);
@@ -904,7 +904,7 @@ if (!process.versions.electron) {
         && bookCard.includes('> kept two boxes[^1]') && /\[\^1\]: Ahrens, \*How to Take Smart Notes\* \(2017\), \[2\]\(\/Attachments\/Smart%20Notes\.epub#chapter=1&highlight=[0-9A-F-]{36}\)\.\n$/.test(bookCard)
         && /^epubcfi\(\/6\/2!/.test(bookCfi ?? '') && refound === 'kept two boxes' && secondChapter;
       if (!books) console.log('books:', { bookCitation, bookCard, bookCfi, refound, secondChapter, status: await run('document.querySelector(".reader-status")?.textContent ?? null') });
-      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.getAttribute("aria-label") === "Close Reader")?.click(); 0');
       // Zotero reader (Swift's openZoteroReader): Read from Zotero opens the attachment from Zotero's
       // storage folder in the Reader; a highlight is saved into Zotero (after Zotero allows Notebauer),
       // the card cites the annotation itself, and that link opens the Reader again.
@@ -981,7 +981,7 @@ if (!process.versions.electron) {
       const posted = zoteroLog.find(entry => entry.method === 'POST' && entry.path === '/api/users/0/items');
       const postedItem = posted ? JSON.parse(posted.body)[0] : {};
       const keyFile = path.join(profile, 'zotero-local-key.json');
-      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.getAttribute("aria-label") === "Close Reader")?.click(); 0');
       // The card's page link opens the Reader again, at the annotation.
       await waitFor(`Boolean(document.querySelector('.cm-content [data-live-destination^="zotero://open-pdf"]'))`, 'the Zotero link in the card');
       const listsBefore = zoteroLog.filter(entry => entry.path === '/api/users/0/items/ATT56789/children').length;
@@ -1002,7 +1002,7 @@ if (!process.versions.electron) {
       await waitFor('![...document.querySelectorAll(".reader li span")].some(e => e.textContent.includes("Smoke passage"))', 'the deleted Zotero highlight to go');
       const zoteroEdited = patched?.path === '/api/users/0/items/ANNO0001' && patchedFields.annotationComment === 'Checked in Zotero.' && /^#[0-9a-f]{6}$/i.test(patchedFields.annotationColor ?? '')
         && zoteroLog.some(entry => entry.method === 'DELETE' && entry.path === '/api/users/0/items/ANNO0001' && entry.key === 'LOCALKEY1') && !annotations.some(item => item.key === 'ANNO0001');
-      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.getAttribute("aria-label") === "Close Reader")?.click(); 0');
       // An EPUB in Zotero: read in the book view, a passage saved to Zotero with its CFI.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', code: 'KeyR', metaKey: true, altKey: true, bubbles: true })); 0`);
       await waitFor('[...document.querySelectorAll(".zotero-results button")].some(e => e.textContent.includes("How to Take Smart Notes"))', 'the Zotero book to read');
@@ -1014,14 +1014,14 @@ if (!process.versions.electron) {
       await frame?.executeJavaScript(`(() => { const p = [...document.querySelectorAll('p')].find(e => e.textContent.includes('Luhmann')); const text = p.firstChild;
         const range = document.createRange(); range.setStart(text, 8); range.setEnd(text, 22); getSelection().removeAllRanges(); getSelection().addRange(range);
         document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 5, clientY: 5 })); })(); 0`);
-      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Highlight Selection" && !e.disabled)', 'Highlight for the Zotero book passage');
-      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Highlight Selection" && !e.disabled).click(); 0');
+      await waitFor('[...document.querySelectorAll("button")].some(e => e.getAttribute("aria-label") === "Highlight Selection" && !e.disabled)', 'Highlight for the Zotero book passage');
+      await run('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Highlight Selection" && !e.disabled).click(); 0');
       let bookPost = null;
       for (let i = 0; i < 50 && !bookPost; i++) { bookPost = zoteroLog.find(entry => entry.method === 'POST' && entry.body.includes('ATTBOOK1')); if (!bookPost) await wait(100); }
       const bookItem = bookPost ? JSON.parse(bookPost.body)[0] : {};
       const zoteroBook = bookItem.annotationType === 'highlight' && bookItem.annotationText === 'kept two boxes' && bookItem.annotationPageLabel === '2'
         && /^00000\|\d{8}$/.test(bookItem.annotationSortIndex ?? '') && /epubcfi\(\/6\/2!/.test(JSON.parse(bookItem.annotationPosition ?? '{}').value ?? '');
-      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.getAttribute("aria-label") === "Close Reader")?.click(); 0');
       const zoteroReader = /^> Smoke passage for the reader\.\[\^1\]$/m.test(zoteroCard)
         && zoteroCard.includes(`[^1]: [Lim, *The Notecard System*](zotero://select/library/items/ITEM1234), [1](${zoteroCardLink}).`)
         && zoteroLog.filter(entry => entry.path === '/api/local/authorize').length === 1
@@ -1030,7 +1030,7 @@ if (!process.versions.electron) {
         && /"zotero:ATT56789" : \{\n\s*"cards" : \{\n\s*"ANNO0001" : "Quick\\\/Smoke passage/.test(zoteroNotes)
         && require('node:fs').existsSync(keyFile) && JSON.parse(readFileSync(keyFile, 'utf8')).key === 'LOCALKEY1' && zoteroReopened && zoteroEdited && zoteroBook;
       if (!zoteroReader) console.log('zotero reader:', { zoteroCard, postedItem, log: zoteroLog.map(entry => `${entry.method} ${entry.path}`), notes: zoteroNotes.slice(0, 600), zoteroReopened, zoteroEdited, patchedFields, zoteroBook, bookItem, status: await run('document.querySelector(".reader-status")?.textContent ?? document.querySelector(".status")?.textContent ?? null') });
-      await run('[...document.querySelectorAll(".reader button")].find(e => e.textContent === "Close Reader")?.click(); 0');
+      await run('[...document.querySelectorAll(".reader button")].find(e => e.getAttribute("aria-label") === "Close Reader")?.click(); 0');
       zoteroReaderServer.close();
       // Themes (Settings ▸ Themes, Swift's ThemesLibraryTab): a .notebauer-theme file installs, Use
       // applies its colours, Export writes the file as Swift does; the live notebauer Library lists its

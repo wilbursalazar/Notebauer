@@ -517,8 +517,11 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
           const start = titleDrag.current;
           titleDrag.current = null;
           if (start !== null && Math.abs(event.clientY - start) > 34) void detachWindow([event.screenX, event.screenY]);
-        }}>{title}</h2>
-      {detach && <button disabled={busy || !loaded} onClick={() => detachWindow()}>Open in New Window</button>}
+        }}><Glyph name="research" size={14} />{title}</h2>
+      <button className="reader-icon" aria-label="Highlight Selection" title="Highlight the selection (⌘E makes a card)"
+        disabled={!selected || busy} onClick={() => add()}><Glyph name="mark" size={14} /></button>
+      <button className="reader-make-card" disabled={!selected || busy} onClick={() => add(true)}><Glyph name="cards" size={13} />Make Card</button>
+      {detach && <button className="reader-icon" aria-label="Open in New Window" title="Open in New Window" disabled={busy || !loaded} onClick={() => detachWindow()}><Glyph name="openBeside" size={14} /></button>}
       {isBook && bookInfo && <>
         <button aria-pressed={bookSettings.contents} title={bookSettings.contents ? 'Hide the contents' : 'Show the contents'}
           onClick={() => changeBook({ contents: !bookSettings.contents })}>Contents</button>
@@ -549,10 +552,10 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
           setSelected(null);
           setPassage(null);
           setFigureMode(value => !value);
-        }}>Figure Tool</button>}
-      {returnToEditor ? <button disabled={busy || !loaded} onClick={() => returnToEditor(location)}>Move to Main Window</button> :
-        toggleExpanded && <button onClick={toggleExpanded}>{expanded ? 'Read Beside Card' : 'Expand Reader'}</button>}
-      <button onClick={close}>Close Reader</button>
+        }} className="reader-icon" aria-label="Figure Tool"><Glyph name="rectangle" size={14} /></button>}
+      {returnToEditor ? <button className="reader-icon" aria-label="Move to Main Window" title="Move to Main Window" disabled={busy || !loaded} onClick={() => returnToEditor(location)}><Glyph name="back" size={14} /></button> :
+        toggleExpanded && <button className="reader-icon" aria-label={expanded ? 'Read Beside Card' : 'Expand Reader'} title={expanded ? 'Read Beside Card' : 'Expand Reader'} onClick={toggleExpanded}><Glyph name="fullscreen" size={14} /></button>}
+      <button className="reader-icon" aria-label="Close Reader" title="Close Reader" onClick={close}><Glyph name="close" size={14} /></button>
     </header>
     {record && !record.citation ? (!isBook || bookInfo ? <CitationForm id={id} save={save} close={close} busy={busy} suggested={bookInfo?.suggested} /> : null) :
       <div className={`reader-content${showCardStrip ? ' reader-with-cards' : ''}`}>
@@ -595,13 +598,12 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             onCopy={copyPassage} onDelete={() => removeMark(passageMark)} />}
         </div>
         <section className="reader-highlights" aria-label="Highlights">
+          <h3 className="reader-highlights-title">Highlights ({highlights.length})</h3>
           <div className="reader-capture">
-            <label>Color <select value={color} onChange={event => setColor(event.target.value)}>
+            <label title="Colour for new highlights"><span className="reader-color-dot" style={{ backgroundColor: color }} />
+              <select aria-label="Color" value={color} onChange={event => setColor(event.target.value)}>
               {colors.map(([name, hex]) => <option key={hex} value={hex}>{name}</option>)}
             </select></label>
-            <input placeholder="Note (optional)" aria-label="Highlight note" value={note} onChange={event => setNote(event.target.value)} />
-            <button disabled={!selected || busy} onClick={() => add()}>Highlight Selection</button>
-            <button disabled={!selected || busy} onClick={() => add(true)}>Make Card</button>
             <label>Card type <select value={cardMode} onChange={event => {
               setCardMode(event.target.value);
               localStorage.setItem(cardModeKey, event.target.value);
@@ -625,6 +627,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
               <button disabled={busy}>Create Card</button>
             </div>
           </form>}
+          {!highlights.length && <p className="reader-highlights-hint">Select text to highlight it, make a card, or add a note. Drag a box with the Figure Tool to keep a figure.</p>}
           <ul>{highlights.map(mark => <li key={mark.id}>
             <button title={mark.text} onClick={() => showMark(mark)}>
               <i className="reader-highlight-dot" style={{ backgroundColor: mark.color }} />
