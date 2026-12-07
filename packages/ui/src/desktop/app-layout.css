@@ -480,7 +480,8 @@
 
 /* The card being written looks like a card: a sheet set on the workspace with a margin (manuscripts keep the full writing area). */
 .chrome-layout #writing-pane:not([data-manuscript]) .editor {
-  --card-surface: color-mix(in srgb, var(--paper) 92%, var(--ink));
+  /* Lighter than the workspace in both appearances: mixing toward the ink made the light-mode card darker, like a hole. */
+  --card-surface: light-dark(var(--surface), color-mix(in srgb, var(--paper) 92%, var(--ink)));
   margin: 14px 18px; gap: 0; border-radius: 8px; background: var(--card-surface); overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
   box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 6px 18px -8px rgb(0 0 0 / .25); }

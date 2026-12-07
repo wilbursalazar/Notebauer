@@ -216,6 +216,16 @@ if (!process.versions.electron) {
       results.padPreview = await run(`(() => { const editor = document.querySelector('.m-editor').getBoundingClientRect(); const preview = document.querySelector('.m-preview').getBoundingClientRect();
         return document.querySelector('.m-card').getBoundingClientRect().width <= 760 ? preview.top >= editor.bottom - 1 : preview.left >= editor.right - 1; })()`);
       await shot('pad-card');
+      // Typing keeps the preview: it used to start over (blank, page 1) on every keystroke.
+      await caretInTitle('.m-card');
+      await run(`(() => { window.previewRestarted = false; const box = document.querySelector('.m-preview');
+        window.previewWatch = new MutationObserver(() => { if (box.textContent.includes('Typesetting') || !box.querySelector('canvas')) window.previewRestarted = true; });
+        window.previewWatch.observe(box, { subtree: true, childList: true, characterData: true }); return 0; })()`);
+      await type('!');
+      await wait(400);
+      results.previewKept = await run(`(() => { window.previewWatch.disconnect(); return !window.previewRestarted && Boolean(document.querySelector('.m-preview canvas')); })()`);
+      await run(`document.execCommand('delete'); 0`);
+      await wait(1200);
       // Long-press another card: Open Beside puts it next to this one.
       await run(`${row('Memory palaces')}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 500, clientY: 200 })); 0`);
       await waitFor(`[...document.querySelectorAll('.m-menu button')].some(e => e.textContent === 'Open Beside')`, 'Open Beside');
@@ -350,7 +360,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
+    const names = ['phoneList', 'phoneCard', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

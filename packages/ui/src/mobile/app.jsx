@@ -758,6 +758,8 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     return next;
   });
   const [portrait, setPortrait] = useState(false);
+  // Read once per open card: a fresh layout object on every render made the preview start over (blank, page 1) on each keystroke.
+  const [printing] = useState(() => ({ fontSize: savedFontSize(), color: localStorage.getItem('print-ink') === 'color', layout: savedCardLayout() }));
   const [printMenu, setPrintMenu] = useState(false);
   const getText = useCallback(() => editor.current?.text() ?? '', []);
   const placement = previewPlacement(width);
@@ -930,8 +932,8 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       <KeyboardBar editor={editor} host={host} />
       {preview && <div className="m-preview">
         <CardPreview card={card.id || card.draftKey ? card : null} getText={output.text} schedule={schedule} compact portrait={portrait}
-          setPortrait={setPortrait} fontSize={savedFontSize()} setFontSize={() => {}} color={localStorage.getItem('print-ink') === 'color'}
-          layout={savedCardLayout()} changeLayout={() => {}} vaultKey={library.key} followLink={(value, wiki) => followLink(value, wiki, state.current.id)} />
+          setPortrait={setPortrait} fontSize={printing.fontSize} setFontSize={() => {}} color={printing.color}
+          layout={printing.layout} changeLayout={() => {}} vaultKey={library.key} followLink={(value, wiki) => followLink(value, wiki, state.current.id)} />
       </div>}
     </div>
   </article>;
