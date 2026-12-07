@@ -5,8 +5,20 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const bridge = require('./bridge.cjs');
 
+// Release builds (electron-builder.cjs) name their own profile in package.json; checkouts and the
+// Preview test drives use the pre-beta one. A release's first launch starts from a copy of the
+// pre-beta profile, so testers keep their vault, settings and drafts.
+const PREVIEW_PROFILE = 'Notebauer Workspace Preview';
 if (!process.argv.some(arg => arg.startsWith('--user-data-dir='))) {
-  app.setPath('userData', path.join(app.getPath('appData'), 'Notebauer Workspace Preview'));
+  const profile = require('./package.json').notebauerProfile || PREVIEW_PROFILE;
+  const target = path.join(app.getPath('appData'), profile);
+  const fs = require('node:fs');
+  const preview = path.join(app.getPath('appData'), PREVIEW_PROFILE);
+  if (profile !== PREVIEW_PROFILE && !fs.existsSync(target) && fs.existsSync(preview)) {
+    try { fs.cpSync(preview, target, { recursive: true, filter: source => !/Singleton|\.lock$|LOCK$/.test(path.basename(source)) }); }
+    catch { /* start fresh */ }
+  }
+  app.setPath('userData', target);
 }
 
 // A packaged app (package-mac.cjs) carries the interface in ./ui; a checkout serves packages/ui/dist.
