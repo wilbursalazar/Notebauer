@@ -14,6 +14,7 @@ import { DetachedManuscriptResearch, ManuscriptChapterTabs, ManuscriptEditorRow,
 import { manuscriptSectionReference, manuscriptSections, moveCardsBetweenPiles, placeCards, planSectionMove,
   resolveManuscriptSection } from './exposition-stacks.js';
 import { isExposition, manuscriptName } from './card-library.js';
+import { PopupMenu } from './card-library.jsx';
 import { linkFolder } from './board-folders.js';
 import { insertCitation, manuscriptInsertion } from './manuscript-insertion.js';
 import { formatZoteroCitation, researchCitations } from './zotero-citations.js';
@@ -30,6 +31,7 @@ export default function EditorWindow() {
   const [busy, setBusy] = useState(false);
   const [printSupported, setPrintSupported] = useState(false);
   const [inspector, setInspector] = useState(false);
+  const [moreMenu, setMoreMenu] = useState(null);
   const [vaultKey, setVaultKey] = useState(null);
   const [linkRevision, setLinkRevision] = useState(0);
   const [portrait, setPortrait] = useState(false);
@@ -407,11 +409,14 @@ export default function EditorWindow() {
     if (section) selectSection(section);
   }
   const editor = card && <SideEditor tab={card} group="detached" active busy={busy} source={source} document={current.current}
-    actions={actions} saveLabel="Save" typewriter={expositionStyle.typewriter}
+    actions={actions} saveLabel="Save" window typewriter={expositionStyle.typewriter}
     onSelectionLine={manuscript ? trackManuscript : undefined} />;
 
+  // Swift's torn-off window: the tab sits in the title bar beside the window buttons (Mac), with
+  // "Move to Main Window" as the one visible action; Source, Export PDF and Print are in the ⋯ menu.
+  const mac = /Mac/i.test(navigator.platform);
   return <div className="detached-workspace" onKeyDown={shortcut}>
-    <header className="card-header detached-toolbar">
+    <header className="card-header detached-toolbar" data-mac-inset={mac || undefined}>
       <div className="card-heading detached-tab" draggable={Boolean(card && !busy)}
         title={card ? `${card.id}\nDrag to the main tab bar to return this ${manuscript ? 'manuscript' : 'card'}` : undefined}
         onDragStart={event => {
@@ -422,7 +427,6 @@ export default function EditorWindow() {
         <h1 id="card-title">{manuscript ? manuscriptName(card.id) : card?.title ?? 'Notebauer'}</h1>
       </div>
       <div className="actions">
-        <button disabled={!card || busy} onClick={() => setSource(value => !value)}>{source ? 'Live' : 'Source'}</button>
         {manuscript && <button type="button" className="chrome-icon-button" aria-label="Manuscript outline" aria-pressed={showOutline}
           title={showOutline ? 'Hide Outline' : 'Show Outline'} onClick={() => setShowOutline(value => !value)}>
           <ChromeIcon name="sidebarLeft" size={15} />
@@ -435,14 +439,21 @@ export default function EditorWindow() {
         <button type="button" className="chrome-icon-button" disabled={!card} aria-pressed={inspector}
           aria-label={inspector ? 'Hide Inspector' : 'Show Inspector'} title={inspector ? 'Hide Inspector' : 'Show Inspector'}
           onClick={() => setInspector(value => !value)}><ChromeIcon name="inspector" size={15} /></button>
-        <button disabled={!card || busy} onClick={() => output('export_pdf')}>Export PDF</button>
-        {printSupported && <button disabled={!card || busy} onClick={() => output('print_card')}>Print</button>}
+        <button type="button" className="chrome-icon-button" aria-label="More" title="More" aria-haspopup="menu" disabled={!card}
+          onClick={event => { const box = event.currentTarget.getBoundingClientRect(); setMoreMenu({ x: box.right - 200, y: box.bottom + 4 }); }}>
+          <ChromeIcon name="more" size={15} /></button>
         <button className="detached-return" aria-label="Move to Main Window" title="Move to Main Window"
           disabled={!card || busy} onClick={returnToMain}>
-          <ChromeIcon name="back" size={14} /><span>Move to Main Window</span>
+          <ChromeIcon name="rectangle" size={14} /><span>Move to Main Window</span>
         </button>
       </div>
     </header>
+    {moreMenu && <PopupMenu x={moreMenu.x} y={moreMenu.y} close={() => setMoreMenu(null)} items={[
+      { label: source ? 'Show Live Text' : 'Show Markdown Source', disabled: !card || busy, run: () => setSource(value => !value) },
+      '-',
+      { label: 'Export PDF…', disabled: !card || busy, run: () => output('export_pdf') },
+      ...(printSupported ? [{ label: 'Print…', disabled: !card || busy, run: () => output('print_card') }] : []),
+    ]} />}
     <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
       writingOnly={!researchVisible && !inspector}>
       <div className="writing-panes"><div className="writing-pane-slot">

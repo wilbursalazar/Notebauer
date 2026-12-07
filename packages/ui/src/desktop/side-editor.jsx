@@ -173,9 +173,12 @@ export function sideDocument(id, initial, actions) {
   };
 }
 
-export default function SideEditor({ tab, group, active, busy, source, typewriter = false, document, actions, saveLabel = 'Save beside card', onSelectionLine }) {
+export default function SideEditor({ tab, group, active, busy, source, typewriter = false, document, actions, saveLabel = 'Save beside card', onSelectionLine, window: inWindow = false }) {
   const parent = useRef(null);
   const [dirty, setDirty] = useState(false);
+  // In a card window (Swift's torn-off window): the Show Metadata bar on top, as in the main editor, and no Save footer.
+  const [hasMeta, setHasMeta] = useState(false);
+  const [showMeta, setShowMeta] = useState(() => localStorage.getItem('show-card-metadata') === 'true');
   const [status, setStatus] = useState('');
   const [blockMenu, setBlockMenu] = useState(null);
 
@@ -187,7 +190,7 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
       loadImage: location => imageUrl(tab.id, location),
       pickImage: () => (tab.external ? Promise.resolve(null) : pickImage(tab.id, setStatus)),
       nonce: '',
-      changed: (changes, snapshot) => document.change(group, changes, snapshot),
+      changed: (changes, snapshot) => { document.change(group, changes, snapshot); if (inWindow) setHasMeta(editor.hasMetadata()); },
       follow: (value, wiki) => actions.current.followLink(value, wiki, tab.id, group),
       candidates: () => actions.current.linkCandidates(),
       customizeSelectionToolbar: true,
@@ -198,20 +201,31 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
     const detach = document.attach(group, editor, (modified, message) => {
       setDirty(modified);
       setStatus(message);
+      if (inWindow) setHasMeta(editor.hasMetadata());
     });
+    if (inWindow) setHasMeta(editor.hasMetadata());
     return () => { detach(); editor.destroy(); };
   }, [tab.id, group, document, actions, onSelectionLine]);
 
   useLayoutEffect(() => { document.view(group)?.setDisabled(busy); }, [busy, document, group]);
   useLayoutEffect(() => { document.view(group)?.setSource(source); }, [source, document, group]);
   useLayoutEffect(() => { document.view(group)?.setTypewriter(typewriter); }, [typewriter, document, group]);
+  useLayoutEffect(() => { if (inWindow) document.view(group)?.setMetadataVisible?.(showMeta); }, [inWindow, showMeta, document, group, tab.id]);
+  const problem = status && !/^(Saved|Autosaved|Draft)$/.test(status) ? status : '';
 
   return <div className="side-card-editor" id={active ? `${group}-panel` : undefined} hidden={!active} aria-label={`Beside editor for ${tab.title}`}>
+    {inWindow && ((hasMeta && !source) || problem) && <div className="editor-metadata-bar">
+      {hasMeta && !source && <button type="button" disabled={busy} onClick={() => {
+        localStorage.setItem('show-card-metadata', String(!showMeta));
+        setShowMeta(!showMeta);
+      }}>{showMeta ? 'Hide Metadata' : 'Show Metadata'}</button>}
+      {problem && <span role="status">{problem}</span>}
+    </div>}
     <div className="side-card-body" ref={parent} />
-    <div className="side-card-footer">
+    {!inWindow && <div className="side-card-footer">
       <span role="status">{dirty && (!status || status === 'Saved' || status === 'Autosaved') ? 'Draft' : status}</span>
       <button disabled={!dirty || busy} onClick={() => document.save(true)}>{saveLabel}</button>
-    </div>
+    </div>}
     {blockMenu && <PopupMenu x={blockMenu.x} y={blockMenu.y} items={blockMenu.items} close={focus => {
       setBlockMenu(null);
       if (focus) blockMenu.trigger.focus();

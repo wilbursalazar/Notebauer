@@ -42,9 +42,12 @@
 .detached-toolbar .actions button:not(.chrome-icon-button) { padding-inline: 4px; }
 .detached-toolbar .chrome-icon-button { padding: 0; }
 .detached-toolbar .chrome-icon-button[aria-pressed="true"] { color: var(--accent); }
-.detached-return > svg { display: none; }
+.detached-return { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--accent); font-size: 12px; padding-inline: 6px; }
+.detached-return:hover:enabled { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* Mac: Swift's unified title bar; the window buttons sit at the left of this bar, which drags the window. */
+.detached-toolbar[data-mac-inset] { padding-left: 80px; -webkit-app-region: drag; }
+.detached-toolbar[data-mac-inset] :is(button, input, select, a, .detached-tab) { -webkit-app-region: no-drag; }
 @media (max-width: 520px) {
-  .detached-return > svg { display: block; }
   .detached-return > span { display: none; }
 }
 .detached-tab { display: flex; align-self: end; align-items: center; gap: 5px; padding-inline: 8px;
@@ -52,6 +55,8 @@
 .detached-tab > svg { flex: none; color: var(--muted); }
 .detached-tab #card-title { margin: 0; padding-inline: 0; border: 0; background: transparent; }
 .side-card-body .cm-editor { height: 100%; }
+/* Card windows: the main editor's margins (Swift's torn-off editor matches its main editor). */
+#writing-pane.detached-editor:not([data-manuscript]) .side-card-body .cm-content { padding: 20px 32px; }
 .beside-toolbar, .side-card-footer { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-block: 1px solid var(--line); }
 .beside-toolbar { flex-wrap: wrap; }
 .side-card-footer { justify-content: space-between; color: var(--muted); font-size: 11px; }

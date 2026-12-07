@@ -661,7 +661,7 @@ function readerCommands() {
       readers.set(label, { vaultKey, source: target, parentCard: launch.parentCard ?? null });
       const [x, y] = Array.isArray(launch.position) ? launch.position : [];
       try {
-        await bridge().openWindow(label, { title: launch.title, width: 840, height: 680, minWidth: 480, minHeight: 390,
+        await bridge().openWindow(label, { title: launch.title, width: 1000, height: 760, // Swift's Reader window minWidth: 480, minHeight: 390,
           ...(Number.isFinite(x) && Number.isFinite(y) ? { x, y } : {}) });
       } catch (error) {
         readers.delete(label);
@@ -818,7 +818,7 @@ function windowCommands() {
       editors.set(label, { vaultKey, id });
       const [x, y] = Array.isArray(position) ? position : [];
       try {
-        await bridge().openWindow(label, { title, width: 740, height: 640, minWidth: 420, minHeight: 360,
+        await bridge().openWindow(label, { title, width: 620, height: 640, minWidth: 420, minHeight: 360, // Swift's torn-off card size
           ...(Number.isFinite(x) && Number.isFinite(y) ? { x: x - 32, y: y - 18 } : {}) });
       } catch (error) {
         editors.delete(label);
