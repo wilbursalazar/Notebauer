@@ -21,8 +21,10 @@ try {
     .some(value => value?.toLowerCase().includes(wanted))) : devices[0];
   if (!device) throw new Error(`No connected device matches "${process.env.NOTEBAUER_DEVICE}".`);
   console.log(`Installing on ${device.deviceProperties?.name ?? device.identifier}`);
+  // Building for this device (not "any iOS device") lets Xcode add it to the team's profile the first time.
+  const udid = device.hardwareProperties?.udid;
   const derived = path.join(scratch, 'build');
-  run('xcodebuild', ['-project', 'ios/App/App.xcodeproj', '-scheme', 'App', '-configuration', 'Debug', '-destination', 'generic/platform=iOS',
+  run('xcodebuild', ['-project', 'ios/App/App.xcodeproj', '-scheme', 'App', '-configuration', 'Debug', '-destination', udid ? `platform=iOS,id=${udid}` : 'generic/platform=iOS',
     '-derivedDataPath', derived, '-allowProvisioningUpdates', `DEVELOPMENT_TEAM=${team}`, '-quiet', 'build']);
   const app = path.join(derived, 'Build', 'Products', 'Debug-iphoneos', 'App.app');
   run('xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.identifier, app]);
