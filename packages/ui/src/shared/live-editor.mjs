@@ -1,4 +1,4 @@
-import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentLess, indentMore, isolateHistory, redo, undo } from '@codemirror/commands';
 import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
@@ -320,6 +320,22 @@ function prefixLines(pattern, prefix) {
     return true;
   };
 }
+
+/** Formatting by name, for toolbars outside the editor (the phone's keyboard bar). */
+const cycleHeading = view => {
+  const line = view.state.doc.lineAt(view.state.selection.main.from);
+  const level = /^(#{1,6})[ \t]/.exec(line.text)?.[1].length ?? 0;
+  return heading(level >= 3 ? 0 : level + 1)(view);
+};
+export const NAMED_FORMATS = {
+  bold: wrap('**'), italic: wrap('*'), strike: wrap('~~'), highlight: wrap('=='), code: wrap('`'), link: wrap('[[', ']]'),
+  heading: cycleHeading,
+  bullet: prefixLines(/^[-+*] +(?!\[[ xX]\])/, () => '- '),
+  numbered: prefixLines(/^\d+\. +/, index => `${index + 1}. `),
+  task: prefixLines(/^[-+*] \[[ xX]\] +/, () => '- [ ] '),
+  quote: prefixLines(/^> ?/, () => '> '),
+  indent: indentMore, outdent: indentLess, undo, redo,
+};
 
 const inlineFormats = [
   { key: 'Mod-b', title: 'Bold', label: 'B', style: 'bold', run: wrap('**') },
@@ -675,6 +691,7 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
       view.dispatch({ effects: editable.reconfigure([EditorState.readOnly.of(value), EditorView.editable.of(!value)]) });
     },
     focus() { view.focus(); },
+    format(name) { const run = NAMED_FORMATS[name]; return run ? run(view) : false; },
     destroy() {
       window.removeEventListener(SELECTION_TOOLBAR_KEY, updateToolbar);
       window.removeEventListener('storage', updateToolbar);

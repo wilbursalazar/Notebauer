@@ -10,10 +10,13 @@ import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
-import { EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
+import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
 import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
 import PdfReader from '../desktop/reader.jsx';
+import { rowMeta } from '../desktop/card-library.js';
+import { imageUrl, mathImage, pickImage } from '../desktop/math-image.js';
+import { Glyph } from '../desktop/icons.jsx';
 import { matchWikiPdf } from '../desktop/card-links.js';
 import { appearanceOptions, applyAppearance, readThemePacks } from '../desktop/appearance.js';
 import { applySnippets } from '../desktop/snippet-styles.js';
@@ -251,16 +254,16 @@ export default function MobileApp() {
       <h2 className="m-section">Library</h2>
       <ul className="m-list m-inset">
         <li><button aria-current={selection.kind === 'all' ? 'true' : undefined} onClick={() => { setSelection({ kind: 'all' }); setScreen('cards'); }}>
-          <span className="m-glyph">▤</span>All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
-        <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><span className="m-glyph">❐</span>Read a PDF…</button></li>
+          <Glyph name="cards" className="m-glyph" />All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
+        <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><Glyph name="research" className="m-glyph" />Read a PDF…</button></li>
         <li><button aria-current={exposition ? 'true' : undefined} onClick={() => { setSelection({ kind: 'exposition' }); setScreen('cards'); }}>
-          <span className="m-glyph">≡</span>Exposition<span className="m-count">{manuscripts.length}</span></button></li>
+          <Glyph name="exposition" className="m-glyph" />Exposition<span className="m-count">{manuscripts.length}</span></button></li>
       </ul>
       <h2 className="m-section">Folders</h2>
       <ul className="m-list m-inset">
         {folders.map(item => <li key={item.path}><button style={{ paddingLeft: 14 + item.depth * 14 }}
           aria-current={folder === item.path ? 'true' : undefined} onClick={() => { setSelection({ kind: 'folder', path: item.path }); setScreen('cards'); }}>
-          <span className="m-glyph">▱</span>{item.name}</button></li>)}
+          <Glyph name="folderFill" className="m-glyph m-folder-glyph" />{item.name}</button></li>)}
       </ul>
     </div>
   </nav>;
@@ -399,10 +402,58 @@ function CardRow({ card, selected, width, open, trash, showMenu }) {
         if (outcome === 'trash') { setDx(0); trash(); } else setDx(outcome === 'reveal' ? -SWIPE_REVEAL : 0);
       }}
       onClick={() => { if (dx) setDx(0); else open(); }}>
-      <span className="m-row-title">{card.title}</span>
-      <span className="m-row-detail">{card.number && <span className="m-number">{card.number}</span>}{folder}</span>
+      <span className="m-row-heading">
+        {card.color && <span className="m-row-color" data-color={card.color} role="img" aria-label={`Colour label: ${card.color}`} />}
+        <span className="m-row-title">{displayCardTitle(card.title)}</span></span>
+      <span className="m-row-preview">{card.preview || 'No additional text'}</span>
+      <span className="m-row-detail">{rowMeta(card) || folder}</span>
     </button>
   </li>;
+}
+
+// Bear and Obsidian's keyboard bar: basic formatting above the iOS keyboard while a card is being edited.
+const KEYBOARD_TOOLS = [['undo', '↶', 'Undo'], ['redo', '↷', 'Redo'], ['heading', 'H', 'Heading'], ['bold', 'B', 'Bold'],
+  ['italic', 'I', 'Italic'], ['strike', 'S', 'Strikethrough'], ['highlight', '▍', 'Highlight'], ['bullet', '•', 'Bulleted List'],
+  ['numbered', '1.', 'Numbered List'], ['task', '☐', 'Checkbox'], ['quote', '❝', 'Quote'], ['link', '[[ ]]', 'Link to a Card'],
+  ['outdent', '⇤', 'Outdent'], ['indent', '⇥', 'Indent']];
+
+function KeyboardBar({ editor, host }) {
+  const [shown, setShown] = useState(false);
+  const [bottom, setBottom] = useState(0);
+  useEffect(() => {
+    const node = host.current;
+    if (!node) return undefined;
+    const check = () => setShown(node.contains(document.activeElement));
+    const focusIn = () => setShown(true);
+    const focusOut = () => setTimeout(check, 0);
+    const viewport = window.visualViewport;
+    // The keyboard shrinks the visual viewport; the bar sits on its bottom edge.
+    const place = () => { if (viewport) setBottom(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)); };
+    node.addEventListener('focusin', focusIn);
+    node.addEventListener('focusout', focusOut);
+    document.addEventListener('selectionchange', check); // a tap that moves the caret without a focus event
+    viewport?.addEventListener('resize', place);
+    viewport?.addEventListener('scroll', place);
+    place();
+    check(); // already focused (a new card opens with the caret in it)
+    return () => {
+      node.removeEventListener('focusin', focusIn);
+      node.removeEventListener('focusout', focusOut);
+      document.removeEventListener('selectionchange', check);
+      viewport?.removeEventListener('resize', place);
+      viewport?.removeEventListener('scroll', place);
+    };
+  }, [host]);
+  if (!shown) return null;
+  const keep = event => event.preventDefault(); // tapping a tool keeps the keyboard up
+  return <div className="m-keybar" role="toolbar" aria-label="Formatting" style={{ bottom }}>
+    <div className="m-keybar-tools">
+      {KEYBOARD_TOOLS.map(([name, label, title]) => <button key={name} type="button" className={`m-key m-key-${name}`} aria-label={title} title={title}
+        onPointerDown={keep} onClick={() => editor.current?.format(name)}>{label}</button>)}
+    </div>
+    <button type="button" className="m-key m-key-hide" aria-label="Hide Keyboard" title="Hide Keyboard" onPointerDown={keep}
+      onClick={() => document.activeElement?.blur?.()}>⌄</button>
+  </div>;
 }
 
 function ActionMenu({ at, items, close }) {
@@ -766,6 +817,10 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
         state.current.timer = setTimeout(() => void save(), SAVE_DELAY);
       },
       follow: (value, wiki) => { void save(); followLink(value, wiki, state.current.id); },
+      // Math, images and "/" Image as on the desktop (desktop/math-image.js, the same backend commands).
+      renderMath: mathImage,
+      loadImage: location => imageUrl(state.current.id, location),
+      pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : Promise.resolve(null)),
       candidates: () => (library.cards ?? []).flatMap(item => {
         const destination = item.id.replace(/\.md$/i, '');
         return /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
@@ -832,29 +887,29 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   });
 
   return <article className={`m-card${besides ? ' m-card-beside' : ''} m-preview-${placement}`} aria-label={title}>
-    <header className="m-bar">
-      {compact && <button className="m-back" onClick={() => { void save(); back(); }}>‹ Cards</button>}
+    {/* Bear-style: a back chevron, the text, and one menu for everything else. */}
+    <header className="m-bar m-bar-quiet">
+      {compact && <button className="m-icon m-chevron" aria-label="Back to Cards" onClick={() => { void save(); back(); }}>‹</button>}
       {cardOnly != null && <button className="m-icon" aria-label={cardOnly ? 'Show Sidebar' : 'Hide Sidebar'} title="Show or hide the sidebar (⌃⌘S)"
         aria-pressed={!cardOnly} onClick={toggleColumns}>▥</button>}
-      <h1>{title}</h1>
-      <div className="m-tools">
-        {number && !besides && <>
-          <button className="m-icon" aria-label="Continue" title="Continue: the next card at this level (⌘⌥↓)"
-            onClick={() => save().then(() => newRelated({ id: state.current.id, number }, true))}>⤓</button>
-          <button className="m-icon" aria-label="Branch" title="Branch: a card one level deeper (⌘⌥→)"
-            onClick={() => save().then(() => newRelated({ id: state.current.id, number }, false))}>↳</button>
-        </>}
-        <button className="m-icon" aria-label={preview ? 'Hide Preview' : 'Show Preview'} aria-pressed={preview} onClick={() => setPreview(value => !value)}>◫</button>
-        <button className="m-icon" aria-label="Print" aria-haspopup="menu" onClick={() => setPrintMenu(value => !value)}>⎙</button>
-        {besides && <button className="m-icon" aria-label="Close This Card" onClick={() => { void save(); close(); }}>✕</button>}
-      </div>
-      {printMenu && <ul className="m-menu m-menu-anchored" role="menu">
-        <li><button role="menuitem" onClick={printCard}>Print Card</button></li>
-        <li><button role="menuitem" onClick={savePdf}>Save PDF…</button></li>
-      </ul>}
+      <span className="m-bar-space" />
+      <button className="m-icon m-more" aria-label="More" aria-haspopup="menu" onClick={event => {
+        const box = event.currentTarget.getBoundingClientRect();
+        setPrintMenu({ x: box.right - 220, y: box.bottom + 4 });
+      }}>⋯</button>
+      {besides && <button className="m-icon" aria-label="Close This Card" onClick={() => { void save(); close(); }}>✕</button>}
     </header>
+    {printMenu && <ActionMenu at={printMenu} close={() => setPrintMenu(false)} items={[
+      ...(number && !besides ? [
+        ['Continue (next card)', () => { setPrintMenu(false); void save().then(() => newRelated({ id: state.current.id, number }, true)); }],
+        ['Branch (card below)', () => { setPrintMenu(false); void save().then(() => newRelated({ id: state.current.id, number }, false)); }]] : []),
+      [preview ? 'Hide Card Preview' : 'Show Card Preview', () => { setPrintMenu(false); setPreview(value => !value); }],
+      ['Print Card', () => { setPrintMenu(false); printCard(); }],
+      ['Save PDF…', () => { setPrintMenu(false); savePdf(); }],
+    ]} />}
     <div className="m-card-body">
       <div className="m-editor side-card-body" ref={host} />
+      <KeyboardBar editor={editor} host={host} />
       {preview && <div className="m-preview">
         <CardPreview card={card.id || card.draftKey ? card : null} getText={output.text} schedule={schedule} compact portrait={portrait}
           setPortrait={setPortrait} fontSize={savedFontSize()} setFontSize={() => {}} color={localStorage.getItem('print-ink') === 'color'}

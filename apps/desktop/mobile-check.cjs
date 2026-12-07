@@ -87,8 +87,11 @@ if (!process.versions.electron) {
       // Open a card, write in it, and it saves 0.9 s later (Swift's CardDetailView).
       await run(`${row('Memory palaces')}.click(); 0`);
       await waitFor(`document.querySelector('.cm-content')?.textContent.includes('Loci turn places')`, 'the card editor on iPhone');
-      results.phoneCard = await run(`Boolean(document.querySelector('.m-back')?.textContent.includes('Cards')) && document.querySelector('.m-card .m-bar h1').textContent === 'Memory palaces'`);
+      results.phoneCard = await run(`Boolean(document.querySelector('.m-card .m-chevron')) && document.querySelector('.m-card').getAttribute('aria-label') === 'Memory palaces' && !document.querySelector('.m-card .m-bar h1')`);
       await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
+      // The keyboard bar (Bear and Obsidian's): formatting tools while the card has the caret.
+      await waitFor(`Boolean(document.querySelector('.m-keybar'))`, 'the keyboard bar');
+      results.keyboardBar = await run(`['Undo', 'Bold', 'Italic', 'Heading', 'Bulleted List', 'Checkbox', 'Link to a Card', 'Hide Keyboard'].every(name => document.querySelector('.m-keybar [aria-label="' + name + '"]'))`);
       await page.insertText(' Written on the phone.');
       // Saved 0.9 s later. Its name ("21 Memory palaces") isn't the one its title gives, so, as on
       // the Mac, the save records the name as chosen and the file stays (Swift's filenamePolicy).
@@ -153,8 +156,8 @@ if (!process.versions.electron) {
           && /^---\n(?:[^\n]*\n)*kaster_filename: automatic\n---\n# Phone thought today$/.test(readFileSync(renamed, 'utf8'));
         if (!results.titleFollows) console.log('follow:', readdirSync(path.join(vault, 'Quick')), existsSync(renamed) && JSON.stringify(readFileSync(renamed, 'utf8')));
       }
-      if (!quick) console.log('new card:', readdirSync(path.join(vault, 'Quick')), await run(`JSON.stringify({ text: document.querySelector('.cm-content')?.textContent, n: document.querySelectorAll('.cm-content').length, status: document.querySelector('.m-status')?.textContent, screen: document.querySelector('.m-app').dataset.screen, title: document.querySelector('.m-card .m-bar h1')?.textContent })`));
-      await run(`document.querySelector('.m-back').click(); 0`);
+      if (!quick) console.log('new card:', readdirSync(path.join(vault, 'Quick')), await run(`JSON.stringify({ text: document.querySelector('.cm-content')?.textContent, n: document.querySelectorAll('.cm-content').length, status: document.querySelector('.m-status')?.textContent, screen: document.querySelector('.m-app').dataset.screen, title: document.querySelector('.m-card')?.getAttribute('aria-label') })`));
+      await run(`(document.querySelector('.m-card .m-chevron') ?? document.querySelector('.m-back')).click(); 0`);
       // Reader on iPhone: Library ▸ Read a PDF… lists the vault's PDFs; the PDF opens as a screen of
       // its own; the citation is asked once; a selected passage becomes a Quick card, as on the Mac.
       const sheet = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
@@ -221,7 +224,8 @@ if (!process.versions.electron) {
       await run(`document.querySelector('.m-card [aria-label="Show Sidebar"]').click(); 0`);
       await waitFor(`!document.querySelector('.m-columns').classList.contains('m-card-only')`, 'the columns again');
       // Continue: the next card at this level gets the next number (Swift's newZettel).
-      await run(`document.querySelector('.m-card [aria-label="Continue"]').click(); 0`);
+      await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
+      await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Continue (next card)').click(); 0`);
       await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('continues this card')`, 'the continued card');
       await wait(300);
       await caretInTitle('.m-card');
@@ -235,7 +239,7 @@ if (!process.versions.electron) {
       results.continueCard = /\ncard_id: "4"\n/.test(nextText) && nextText.includes('Related: [[3 Slip boxes]] — continues this card.');
       if (!results.continueCard) console.log('continue:', next, JSON.stringify(nextText));
       // Print Card through the shared print command.
-      await run(`document.querySelector('.m-card [aria-label="Print"]').click(); 0`);
+      await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
       await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Print Card').click(); 0`);
       for (let i = 0; i < 80 && !existsSync(printFile); i++) await wait(100);
       results.printed = existsSync(printFile) && readFileSync(printFile).subarray(0, 5).toString() === '%PDF-';
@@ -246,7 +250,7 @@ if (!process.versions.electron) {
       await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.includes('Eco on reading cards'))`, 'the Quick Open result');
       await shot('pad-quick-open');
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.includes('Eco on reading cards')).click(); 0`);
-      await waitFor(`document.querySelector('.m-card .m-bar h1')?.textContent === 'Eco on reading cards'`, 'the card from Quick Open');
+      await waitFor(`document.querySelector('.m-card')?.getAttribute('aria-label') === 'Eco on reading cards'`, 'the card from Quick Open');
       results.quickOpen = true;
       // Reader on iPad (⌘⌥R): beside the open card; Expand Reader gives it the whole column.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '®', code: 'KeyR', metaKey: true, altKey: true, bubbles: true })); 0`);
@@ -254,13 +258,13 @@ if (!process.versions.electron) {
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.startsWith('Reading list.pdf')).click(); 0`);
       await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Phone passage"))', 'the PDF beside the card', 250);
       const besideCard = await run(`Boolean(document.querySelector('.m-detail > .m-card')) && Boolean(document.querySelector('.m-detail > .m-reader'))
-        && document.querySelector('.m-card .m-bar h1')?.textContent === 'Eco on reading cards' && [...document.querySelectorAll('.reader-highlights li')].length >= 1`);
+        && document.querySelector('.m-card')?.getAttribute('aria-label') === 'Eco on reading cards' && [...document.querySelectorAll('.reader-highlights li')].length >= 1`);
       await shot('pad-reader-beside');
-      await run(`[...document.querySelectorAll('.reader-toolbar button')].find(e => e.textContent === 'Expand Reader').click(); 0`);
+      await run(`document.querySelector('.reader [aria-label="Expand Reader"]').click(); 0`);
       await waitFor(`!document.querySelector('.m-detail > .m-card') && Boolean(document.querySelector('.reader.reader-expanded'))`, 'the expanded Reader');
       await shot('pad-reader');
-      await run(`[...document.querySelectorAll('.reader-toolbar button')].find(e => e.textContent === 'Close Reader').click(); 0`);
-      await waitFor(`!document.querySelector('.m-reader') && document.querySelector('.m-card .m-bar h1')?.textContent === 'Eco on reading cards'`, 'the card after the Reader closes');
+      await run(`document.querySelector('.reader [aria-label="Close Reader"]').click(); 0`);
+      await waitFor(`!document.querySelector('.m-reader') && document.querySelector('.m-card')?.getAttribute('aria-label') === 'Eco on reading cards'`, 'the card after the Reader closes');
       results.padReader = besideCard;
       // A CSS snippet and a community add-on in the vault, for the Settings check below.
       mkdirSync(path.join(vault, '.notebauer', 'snippets'), { recursive: true });
@@ -342,7 +346,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
+    const names = ['phoneList', 'phoneCard', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
