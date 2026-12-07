@@ -34,6 +34,8 @@ export const BLOCK_CHOICES = [
   { kind: 'table', label: 'Table', keywords: 'table grid', icon: '▦' },
   { kind: 'habits', label: 'Habit tracker', keywords: 'habit tracker weekly week', icon: '✓' },
   { kind: 'image', label: 'Image', keywords: 'image picture photo figure', icon: '▣' },
+  // Opens the app's Insert or Edit Diagram sheet (flowchart, timeline, plane, Venn) at this line.
+  { kind: 'diagram', label: 'Diagram', keywords: 'diagram flowchart timeline venn chart plane', icon: '◇' },
 ];
 const LABELS = Object.fromEntries(BLOCK_CHOICES.map(choice => [choice.kind, choice.label]));
 
@@ -73,6 +75,7 @@ export function slashCompletion(context) {
     from, to: line.to, filter: false,
     options: BLOCK_CHOICES
       .filter(choice => choice.kind !== 'image' || imagePickers.has(context.view))
+      .filter(choice => choice.kind !== 'diagram' || diagramOpeners.has(context.view))
       .filter(choice => !match[2] || `${choice.label} ${choice.keywords}`.toLowerCase().split(/[\s-]+/).some(word => word.startsWith(match[2].toLowerCase())))
       .map((choice, index) => ({
         label: choice.label, type: 'notebauer-block', boost: -index, detail: choice.icon,
@@ -90,6 +93,13 @@ export function slashCompletion(context) {
           const before = apart(near(line.number - 1)) ? '\n' : '';
           const after = apart(near(line.number + 1)) ? '\n' : '';
           if (choice.kind === 'table') pendingCell = { row: -1, col: 0 }; // straight into the first cell
+          if (choice.kind === 'diagram') {
+            // The "/diagram" goes; the sheet inserts the diagram block at the caret when applied.
+            view.dispatch({ changes: { from: start, to: applyTo, insert: '' }, selection: { anchor: start },
+              annotations: pickedCompletion.of(completion), userEvent: 'input.complete' });
+            diagramOpeners.get(view)?.();
+            return;
+          }
           if (choice.kind === 'image') {
             // The "/image" goes; the picked file is copied into Attachments and its Markdown put here.
             view.dispatch({ changes: { from: start, to: applyTo, insert: '' }, selection: { anchor: start },
@@ -529,6 +539,8 @@ class HabitWidget extends WidgetType {
 
 /** Where focus goes when a table is drawn again after a change of shape (a row or column added). */
 let pendingCell = null;
+/** Each editor's diagram sheet (blocks({ openDiagram })); without one "/" offers no Diagram. */
+const diagramOpeners = new WeakMap();
 /** Each editor's way to pick an image (set by blocks({ pickImage })); without one "/" offers no Image. */
 const imagePickers = new WeakMap();
 
@@ -883,8 +895,9 @@ export function leaveEmptyItem(view) {
 }
 
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
-export function blocks({ blockMenu, renderMath, loadImage, pickImage } = {}) {
+export function blocks({ blockMenu, renderMath, loadImage, pickImage, openDiagram } = {}) {
   const picker = pickImage ? [ViewPlugin.define(view => { imagePickers.set(view, pickImage); return { destroy: () => imagePickers.delete(view) }; })] : [];
+  if (openDiagram) picker.push(ViewPlugin.define(view => { diagramOpeners.set(view, openDiagram); return { destroy: () => diagramOpeners.delete(view) }; }));
   return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu), foldedBlocks, ...picker,
     ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];
 }

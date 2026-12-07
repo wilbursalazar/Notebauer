@@ -200,6 +200,7 @@ function Notebauer() {
   const [interfaceSettings, setInterfaceSettings] = useState(() => interfacePreferences(localStorage));
   const [highlightCard, setHighlightCard] = useState(() => localStorage.getItem('reader-card-mode') ?? 'quick');
   const [hasMetadata, setHasMetadata] = useState(false);
+  const diagramOpener = useRef(null); // "/" then Diagram opens the diagram sheet
   const [showMetadata, setShowMetadata] = useState(() => localStorage.getItem('show-card-metadata') === 'true');
   const [manuscriptRevision, setManuscriptRevision] = useState(0);
   const [outlineCurrent, setOutlineCurrent] = useState(null);
@@ -297,6 +298,7 @@ function Notebauer() {
         if (activeCard.current?.external) { setStatus('Images can be added to cards inside the vault.'); return Promise.resolve(null); }
         return pickImage(activeCard.current?.id, setStatus);
       },
+      openDiagram: () => diagramOpener.current?.(),
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       selectionActions: selection => [
         ...(actions.current.passageActions?.(selection) ?? []),
@@ -504,6 +506,7 @@ function Notebauer() {
 
   // Swift's Insert or Edit Diagram…: edit the diagram block at the cursor, or insert a new one there.
   const [diagramRequest, setDiagramRequest] = useState(null);
+  diagramOpener.current = editDiagram;
   function editDiagram() {
     const target = findEditor();
     if (!outputEntry || busy || !target?.selectionRange) return;
