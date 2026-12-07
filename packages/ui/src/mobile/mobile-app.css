@@ -184,7 +184,8 @@
 .m-key-heading { font-weight: 700; }
 .m-key-link { font-size: 14px; }
 .m-key-hide { border-left: 0.5px solid var(--m-line); border-radius: 0; color: var(--m-accent); font-size: 22px; }
-.m-card:has(.m-keybar) .m-editor { padding-bottom: 56px; }
+.m-keybar.m-keybar-over-keyboard { padding-bottom: 0; } /* the keyboard covers the home indicator */
+.m-app:has(.m-keybar) .m-editor { padding-bottom: 56px; }
 
 /* Bear-style sidebar: flat rows on the sidebar colour, the current one a soft pill; no boxed groups. */
 .m-sidebar .m-inset { margin: 0 8px; background: none; border-radius: 0; overflow: visible; }

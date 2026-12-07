@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 // Notebauer on iPhone and iPad (Swift's iPad app: PadRootView, CardDetailView), on the shared core
 // through the same commands as the desktop (desktop/backend.js). iPad and wide windows get Swift's
 // three columns, Library │ Cards │ Card; iPhone gets the same pieces as a navigation stack with an
@@ -426,7 +427,7 @@ const KEYBOARD_TOOLS = [['undo', '↶', 'Undo'], ['redo', '↷', 'Redo'], ['head
 
 function KeyboardBar({ editor, host }) {
   const [shown, setShown] = useState(false);
-  const [bottom, setBottom] = useState(0);
+  const [place, setPlace] = useState({ bottom: 0, keyboard: false });
   useEffect(() => {
     const node = host.current;
     if (!node) return undefined;
@@ -434,33 +435,53 @@ function KeyboardBar({ editor, host }) {
     const focusIn = () => setShown(true);
     const focusOut = () => setTimeout(check, 0);
     const viewport = window.visualViewport;
-    // The keyboard shrinks the visual viewport; the bar sits on its bottom edge.
-    const place = () => { if (viewport) setBottom(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)); };
+    // With the Keyboard plugin's native resize (capacitor.config.json) the web view itself shrinks above
+    // the keyboard, so the bar sits at bottom 0; where only the visual viewport shrinks (Safari, older
+    // builds) it sits on that viewport's bottom edge. The tallest height seen is the no-keyboard height.
+    let tallest = Math.max(window.innerHeight, viewport?.height ?? 0);
+    let frame = 0;
+    const measure = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const height = viewport?.height ?? window.innerHeight;
+        tallest = Math.max(tallest, window.innerHeight, height);
+        const bottom = viewport ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)) : 0;
+        setPlace(previous => {
+          const next = { bottom, keyboard: tallest - height > 120 };
+          return previous.bottom === next.bottom && previous.keyboard === next.keyboard ? previous : next;
+        });
+      });
+    };
     node.addEventListener('focusin', focusIn);
     node.addEventListener('focusout', focusOut);
     document.addEventListener('selectionchange', check); // a tap that moves the caret without a focus event
-    viewport?.addEventListener('resize', place);
-    viewport?.addEventListener('scroll', place);
-    place();
+    viewport?.addEventListener('resize', measure);
+    viewport?.addEventListener('scroll', measure);
+    window.addEventListener('resize', measure);
+    measure();
     check(); // already focused (a new card opens with the caret in it)
     return () => {
+      cancelAnimationFrame(frame);
       node.removeEventListener('focusin', focusIn);
       node.removeEventListener('focusout', focusOut);
       document.removeEventListener('selectionchange', check);
-      viewport?.removeEventListener('resize', place);
-      viewport?.removeEventListener('scroll', place);
+      viewport?.removeEventListener('resize', measure);
+      viewport?.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
     };
   }, [host]);
   if (!shown) return null;
   const keep = event => event.preventDefault(); // tapping a tool keeps the keyboard up
-  return <div className="m-keybar" role="toolbar" aria-label="Formatting" style={{ bottom }}>
+  // In document.body: a transformed ancestor (the screen's slide-in, the edge swipe) would otherwise
+  // make "fixed" relative to it and float the bar away from the keyboard.
+  return createPortal(<div className={`m-keybar${place.keyboard ? ' m-keybar-over-keyboard' : ''}`} role="toolbar" aria-label="Formatting" style={{ bottom: place.bottom }}>
     <div className="m-keybar-tools">
       {KEYBOARD_TOOLS.map(([name, label, title]) => <button key={name} type="button" className={`m-key m-key-${name}`} aria-label={title} title={title}
         onPointerDown={keep} onClick={() => editor.current?.format(name)}>{label}</button>)}
     </div>
     <button type="button" className="m-key m-key-hide" aria-label="Hide Keyboard" title="Hide Keyboard" onPointerDown={keep}
       onClick={() => document.activeElement?.blur?.()}>⌄</button>
-  </div>;
+  </div>, document.querySelector('.m-app') ?? document.body);
 }
 
 function ActionMenu({ at, items, close }) {

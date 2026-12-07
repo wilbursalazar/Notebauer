@@ -11,6 +11,8 @@ import './mobile/workspace.css';
 if (Capacitor.isNativePlatform() && !localStorage.getItem('NOTEBAUER_WORKSPACE')) {
   const { capacitorBridge } = await import('./platform/capacitor-bridge.ts');
   window.notebauer = { universal: capacitorBridge };
+  // The formatting bar replaces iOS's own ‹ › Done bar above the keyboard (two bars stacked otherwise).
+  if (Capacitor.getPlatform() === 'ios') void import('@capacitor/keyboard').then(({ Keyboard }) => Keyboard.setAccessoryBarVisible({ isVisible: false })).catch(() => {});
 }
 // iPhone and iPad get the native mobile interface; NOTEBAUER_DESKTOP_LAYOUT keeps the desktop one
 // reachable there. In Electron, ?layout=phone or ?layout=tablet shows the mobile interface (tests).

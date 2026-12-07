@@ -1,5 +1,11 @@
 {
   "appId": "com.notebauer.universal.preview",
   "appName": "Notebauer Preview",
-  "webDir": "../../packages/ui/dist"
+  "webDir": "../../packages/ui/dist",
+  "plugins": {
+    "Keyboard": {
+      "resize": "native",
+      "resizeOnFullScreen": true
+    }
+  }
 }
