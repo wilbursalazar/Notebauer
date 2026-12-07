@@ -1102,7 +1102,7 @@ if (!process.versions.electron) {
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'system'); select.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
       await waitFor('document.documentElement.dataset.appearance === "system" && !document.documentElement.style.getPropertyValue("--paper")', 'System again');
       const themes = themeApplied && themeExported && libraryTheme !== null;
-      if (!themes || libraryTheme === 'offline') console.log('themes:', { themeApplied, themeExported, libraryTheme });
+      if (!themes || libraryTheme === 'offline') console.log('themes:', { themeApplied, themeExported, libraryTheme, exported: require('node:fs').existsSync(exportedTheme) ? JSON.stringify(readFileSync(exportedTheme, 'utf8').slice(0, 120)) : 'missing' });
       await run('document.querySelector("dialog[open]")?.close(); 0');
       // Community add-ons (Obsidian's model, run in a worker): an add-on in .notebauer/addons is listed;
       // once add-ons are turned on and it is switched on, its command (from ⌘⇧P) writes a card through
@@ -1256,13 +1256,6 @@ if (!process.versions.electron) {
       const externalTitle = await runAgain('document.querySelector(".editor-tab[data-current]")?.textContent ?? ""').catch(() => '');
       externalRecovered = externalRecovered && readFileSync(outsideNote, 'utf8') === outsideBefore && /Outside note/.test(externalTitle);
       if (!externalRecovered) console.log('external recovery:', { externalTitle, body: (await runAgain('document.body.innerText').catch(() => '')).slice(0, 300) });
-      // Quit (⌘Q) quits the app once the main window agrees to close (its recovered writing is confirmed).
-      const quitWanted = new Promise(resolve => app.once('will-quit', event => { event.preventDefault(); resolve(true); }));
-      await runAgain('window.confirm = () => true; 0').catch(() => {});
-      require('./bridge.cjs').requestQuit();
-      progress('quit requested');
-      const quits = await Promise.race([quitWanted, wait(8000).then(() => false)]) && restarted.isDestroyed();
-      if (!quits) console.log('quit:', { destroyed: restarted.isDestroyed() });
       if (!restarted.isDestroyed()) restarted.destroy();
       // Swift reopens the card that was open at the last close: with no draft to recover, the last
       // vault card opened ("Written outside", from the card-size check) comes back on its own.
@@ -1277,6 +1270,13 @@ if (!process.versions.electron) {
         if (!lastReopened) await wait(100);
       }
       if (!lastReopened) console.log('reopen:', third.isDestroyed() ? 'window closed' : (await Promise.race([third.webContents.executeJavaScript('document.body.innerText').catch(() => ''), wait(1000).then(() => '(page not answering)')])).slice(0, 300));
+      // Quit (⌘Q) quits the app once the main window agrees to close (nothing unsaved there).
+      const quitWanted = new Promise(resolve => app.once('will-quit', event => { event.preventDefault(); resolve(true); }));
+      await third.webContents.executeJavaScript('window.confirm = () => true; 0').catch(() => {});
+      require('./bridge.cjs').requestQuit();
+      progress('quit requested');
+      const quits = await Promise.race([quitWanted, wait(8000).then(() => false)]) && third.isDestroyed();
+      if (!quits) console.log('quit:', { destroyed: third.isDestroyed() });
       if (!third.isDestroyed()) third.destroy();
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       progress('reporting');
