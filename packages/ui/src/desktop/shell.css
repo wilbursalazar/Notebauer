@@ -181,7 +181,7 @@
 .boards-dialog.boards-window > .board-scroller { flex: 1; min-height: 0; }
 /* Swift's BoardView toolbar (controlSize small): picker + actions menu, segmented view, then source and canvas tools. */
 .boards-dialog .board-picker-row { display: flex; align-items: center; gap: 8px; }
-.boards-dialog .board-picker-row select { flex: 1; min-width: 0; height: 24px; min-height: 0; padding: 0 8px; font-size: 13px; }
+.boards-dialog .board-picker-row select { flex: 1; min-width: 0; max-width: none; /* Swift's picker spans the toolbar */ height: 24px; min-height: 0; padding: 0 8px; font-size: 13px; }
 .boards-dialog .board-controls .board-actions-button { display: inline-flex; align-items: center; gap: 4px; height: 24px; min-height: 0; padding: 0 8px;
   border-radius: 6px; background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--accent); }
 .boards-dialog .board-actions-button > svg:last-child { color: var(--ink); }
@@ -213,7 +213,7 @@
 .board-zoom-frame { position: relative; min-width: 100%; min-height: 100%; overflow: hidden; }
 .board-zoom-frame:has(.freeform) { background: var(--sidebar); }
 .board-zoom-layer { position: absolute; top: 0; left: 0; transform-origin: top left; }
-.board-zoom-layer:has(> #board-canvas.freeform) { padding: 44px 0 0 28px; }
+/* Swift draws freeform cards at their saved positions; the Tauri beta added a 28×44 margin here, dropped to follow Swift. */
 .boards-dialog .board-panel { padding: 16px; }
 .boards-dialog .board-picker { padding: 0; list-style: none; }
 .boards-dialog .board-picker button { width: 100%; text-align: left; }
