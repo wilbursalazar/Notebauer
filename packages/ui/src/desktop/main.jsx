@@ -69,6 +69,8 @@ if (typeof document !== 'undefined') {
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const SKIP_EXPOSITION_CONVERSION_WARNING = 'kasterSkipExpositionConversionWarning';
 const lastManuscriptKey = vaultKey => `last-manuscript:${vaultKey}`;
+// Swift's kasterOpenFiles: the card open when the app last closed, reopened at launch.
+const lastCardKey = vaultKey => `last-card:${vaultKey}`;
 const builtInTemplates = [
   { key: 'idea', kind: 'zettel', title: 'Idea' },
   { key: 'reading', kind: 'research', title: 'Reading' },
@@ -751,6 +753,7 @@ function Notebauer() {
     if (next?.id && next.manuscript && !next.external && oldId !== next.id && recovery.current.key) {
       localStorage.setItem(lastManuscriptKey(recovery.current.key), next.id);
     }
+    if (next?.id && !next.external && recovery.current.key) localStorage.setItem(lastCardKey(recovery.current.key), next.id);
     if (!next?.manuscript && next?.draftKind !== 'manuscript') setFocusWriting(false);
     if (oldId !== next?.id || activeCard.current?.draftKey !== next?.draftKey) {
       setOutlineCurrent(null);
@@ -994,6 +997,10 @@ function Notebauer() {
     readerPages.current.clear();
     saved.current = null;
     if (!sameVault) await restoreDraft(next.recovery, next.cards);
+    // As Swift does: with no recovered draft taking its place, the last card opens again.
+    const last = !sameVault && !activeCard.current && localStorage.getItem(lastCardKey(next.recovery_key));
+    const lastEntry = last && next.cards.find(entry => entry.id === last);
+    if (lastEntry && await loadCard(lastEntry).catch(() => false)) setStatus(`Reopened ${lastEntry.id.split('/').at(-1)}.`);
     const queued = watch.queued;
     watch.queued = queued.filter(change => change.session > next.session);
     queued.filter(change => change.session === next.session).forEach(applyVaultChanges);

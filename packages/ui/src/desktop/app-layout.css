@@ -478,7 +478,7 @@
   margin: 14px 18px; gap: 0; border-radius: 8px; background: var(--card-surface); overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
   box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 6px 18px -8px rgb(0 0 0 / .25); }
-.chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-color-bar { position: static; height: 4px; }
+.chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-color-bar { position: static; height: 2px; }
 .chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-metadata-bar { background: transparent; border: 0; padding: 4px 26px 0; }
 .chrome-rail-button.rail-drop-before { box-shadow: inset 2px 0 var(--accent); }
 .chrome-layout.card-list-hidden .chrome-rail-button.rail-drop-before { box-shadow: inset 0 2px var(--accent); }
@@ -543,3 +543,16 @@
 .chrome-library > .chrome-rail { grid-template-columns: repeat(auto-fit, minmax(34px, 1fr)); padding: 6px 8px; }
 .chrome-library > .chrome-rail .chrome-rail-button, .chrome-library > .chrome-rail .chrome-rail-small { height: 30px; }
 .chrome-library > .chrome-rail .chrome-rail-label { display: none; }
+
+/* Mac: the window buttons sit in the title bar, which drags the window; its controls don't. */
+.chrome-titlebar[data-mac-inset] { -webkit-app-region: drag; }
+.chrome-titlebar[data-mac-inset] :is(button, input, select, a, .chrome-menu, [role=menu]) { -webkit-app-region: no-drag; }
+.chrome-titlebar[data-mac-inset] .chrome-print { height: 24px; font-size: 13px; padding: 0 11px; }
+/* The Zettel tools never shrink under their contents (they overlapped Templates); when the ribbon
+   is tight, Continue and Branch drop their words first, then the ID box narrows. */
+.chrome-zettel-tools { flex: none; }
+@container (max-width: 900px) {
+  .chrome-zettel-action > span { display: none; }
+  .chrome-zettel-action { padding: 0 6px; }
+  .chrome-zettel-id { width: 72px; }
+}

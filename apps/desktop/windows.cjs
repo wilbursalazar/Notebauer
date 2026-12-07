@@ -19,6 +19,9 @@ function create(label, options = {}) {
     ...(options.title ? { title: options.title } : {}),
     center: Boolean(options.center),
     backgroundColor: '#f8f6f0',
+    // On the Mac the main window draws its own 38-point title bar with the window buttons inside it
+    // (Swift's unified toolbar), instead of the system title bar stacked above the app's own.
+    ...(process.platform === 'darwin' && label === 'main' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 12 } } : {}),
     ...(options.window ?? {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
