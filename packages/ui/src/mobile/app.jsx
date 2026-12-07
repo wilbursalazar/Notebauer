@@ -228,7 +228,14 @@ export default function MobileApp() {
       if (!event.metaKey || !library) return;
       const key = event.key.toLowerCase();
       if (key === 'k' && !event.altKey) { event.preventDefault(); setSheet('quick'); }
+      else if (key === 'n' && event.shiftKey && !event.altKey) { event.preventDefault(); void newCard('quick'); }
       else if (key === 'n' && !event.altKey) { event.preventDefault(); void newCard('zettel'); }
+      // ⌘F: search the card list (Bear); on iPhone the list comes forward first.
+      else if (key === 'f' && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        if (layout === 'compact') setScreen('cards'); else if (cardOnly) setCardOnly(false);
+        requestAnimationFrame(() => document.querySelector('.m-cards .m-search input')?.focus());
+      }
       else if (event.code === 'KeyR' && event.altKey) { event.preventDefault(); setSheet('pdfs'); }
       else if (key === 's' && event.ctrlKey && layout === 'regular') { event.preventDefault(); setCardOnly(value => !value); }
       else if (event.key === 'Escape') setSheet(null);
@@ -304,8 +311,8 @@ export default function MobileApp() {
       {beside && layout === 'regular' && <CardDetail key={`beside-${beside}`} entry={{ id: beside }} library={library} width={(cardOnly ? width : width - 600) / 2} besides
         close={() => setBeside(null)} setStatus={setStatus} followLink={followLink} />}
     </div>
-    : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">▭</div>
-      <h2>No Card Selected</h2><p className="m-secondary">Choose a card, press ⌘N for a new one, or ⌘K to find one.</p></div></div>;
+    : <div className="m-column m-detail m-unavailable"><div className="m-empty">
+      <p>No card open</p><p className="m-secondary">Choose one, or press ⌘N for a new card and ⌘K to find one.</p></div></div>;
 
   const placement = reading ? readerPlacement(layout, { cardOpen: Boolean(open), expanded: readerExpanded }) : null;
   const reader = reading && <div className="m-reader">
@@ -742,7 +749,14 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   const schedule = useRef(null);
   const [card, setCard] = useState(entry.id ? { id: entry.id } : { id: '', draftKey: 'draft' });
   const [text, setText] = useState('');
-  const [preview, setPreview] = useState(!besides && !(compact && width < 500));
+  // Off unless chosen (Bear-calm); the choice is remembered from the More menu.
+  const cardColor = (library.cards ?? []).find(item => item.id === card.id)?.color ?? null;
+  const [preview, setPreviewState] = useState(() => !besides && !(compact && width < 500) && localStorage.getItem('mobile-card-preview') === 'on');
+  const setPreview = update => setPreviewState(value => {
+    const next = typeof update === 'function' ? update(value) : update;
+    if (!besides) localStorage.setItem('mobile-card-preview', next ? 'on' : 'off');
+    return next;
+  });
   const [portrait, setPortrait] = useState(false);
   const [printMenu, setPrintMenu] = useState(false);
   const getText = useCallback(() => editor.current?.text() ?? '', []);
@@ -891,7 +905,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     <header className="m-bar m-bar-quiet">
       {compact && <button className="m-icon m-chevron" aria-label="Back to Cards" onClick={() => { void save(); back(); }}>‹</button>}
       {cardOnly != null && <button className="m-icon" aria-label={cardOnly ? 'Show Sidebar' : 'Hide Sidebar'} title="Show or hide the sidebar (⌃⌘S)"
-        aria-pressed={!cardOnly} onClick={toggleColumns}>▥</button>}
+        onClick={toggleColumns}><Glyph name={cardOnly ? 'showLibrary' : 'hideLibrary'} size={22} /></button>}
       <span className="m-bar-space" />
       <button className="m-icon m-more" aria-label="More" aria-haspopup="menu" onClick={event => {
         const box = event.currentTarget.getBoundingClientRect();
@@ -908,7 +922,11 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       ['Save PDF…', () => { setPrintMenu(false); savePdf(); }],
     ]} />}
     <div className="m-card-body">
-      <div className="m-editor side-card-body" ref={host} />
+      {/* On iPad the card sits as a card in the middle of the column, as on the desktop (a sheet with its colour bar). */}
+      <div className="m-card-sheet" data-color={cardColor ?? undefined}>
+        {cardColor && <div className="m-card-colorbar" aria-hidden="true" />}
+        <div className="m-editor side-card-body" ref={host} />
+      </div>
       <KeyboardBar editor={editor} host={host} />
       {preview && <div className="m-preview">
         <CardPreview card={card.id || card.draftKey ? card : null} getText={output.text} schedule={schedule} compact portrait={portrait}

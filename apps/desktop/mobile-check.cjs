@@ -206,6 +206,10 @@ if (!process.versions.electron) {
       await waitFor(`JSON.stringify([...document.querySelectorAll('.m-row-title')].map(e => e.textContent)) === JSON.stringify(['Slip boxes', 'Memory palaces'])`, 'the Zettel folder list');
       results.padFolder = true;
       await run(`${row('Slip boxes')}.click(); 0`);
+      // The card preview is off until chosen (Bear-calm); More ▸ Show Card Preview turns it on and is remembered.
+      await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Two boxes') && !document.querySelector('.m-preview')`, 'the card without its preview');
+      await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
+      await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Show Card Preview').click(); 0`);
       await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Two boxes') && Boolean(document.querySelector('.m-preview canvas'))`, 'the card with its preview beside it', 250);
       // Swift's CardDetailView puts the preview beside the card only when the card is wider than 760
       // points; with all three columns on a 1024-point iPad it goes below, as here.

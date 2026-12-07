@@ -11,8 +11,10 @@ const scratch = mkdtempSync(path.join(tmpdir(), 'notebauer-ios-'));
 try {
   run('xcrun', ['devicectl', 'list', 'devices', '--json-output', path.join(scratch, 'devices.json')], { stdio: 'ignore' });
   const devices = JSON.parse(readFileSync(path.join(scratch, 'devices.json'), 'utf8')).result.devices
-    .filter(device => device.connectionProperties?.tunnelState === 'connected' || device.connectionProperties?.transportType === 'wired');
-  if (!devices.length) throw new Error('Connect and unlock an iPhone or iPad, and tap Trust if asked.');
+    .filter(device => device.connectionProperties?.tunnelState === 'connected' || device.connectionProperties?.transportType === 'wired'
+      // Paired over Wi-Fi: devicectl opens the connection itself (the device must be awake and unlocked).
+      || (device.connectionProperties?.transportType === 'localNetwork' && device.connectionProperties?.pairingState === 'paired'));
+  if (!devices.length) throw new Error('Connect (or pair over Wi-Fi) and unlock an iPhone or iPad, and tap Trust if asked.');
   // NOTEBAUER_DEVICE picks one by name or model when several are connected (e.g. "iPhone").
   const wanted = process.env.NOTEBAUER_DEVICE?.toLowerCase();
   const device = wanted ? devices.find(each => [each.deviceProperties?.name, each.hardwareProperties?.marketingName, each.hardwareProperties?.deviceType]
