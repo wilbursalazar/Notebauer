@@ -1,5 +1,5 @@
 // Builds the iOS app, signs it with the Xcode team, and installs and opens it on the first
-// connected iPhone or iPad. Run: npm run ios:device -w @notebauer/mobile  (team: NOTEBAUER_TEAM)
+// connected iPhone or iPad. Run: npm run ios:device -w @notebauer/mobile  (team: NOTEBAUER_TEAM; device: NOTEBAUER_DEVICE)
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,11 @@ try {
   const devices = JSON.parse(readFileSync(path.join(scratch, 'devices.json'), 'utf8')).result.devices
     .filter(device => device.connectionProperties?.tunnelState === 'connected' || device.connectionProperties?.transportType === 'wired');
   if (!devices.length) throw new Error('Connect and unlock an iPhone or iPad, and tap Trust if asked.');
-  const device = devices[0];
+  // NOTEBAUER_DEVICE picks one by name or model when several are connected (e.g. "iPhone").
+  const wanted = process.env.NOTEBAUER_DEVICE?.toLowerCase();
+  const device = wanted ? devices.find(each => [each.deviceProperties?.name, each.hardwareProperties?.marketingName, each.hardwareProperties?.deviceType]
+    .some(value => value?.toLowerCase().includes(wanted))) : devices[0];
+  if (!device) throw new Error(`No connected device matches "${process.env.NOTEBAUER_DEVICE}".`);
   console.log(`Installing on ${device.deviceProperties?.name ?? device.identifier}`);
   const derived = path.join(scratch, 'build');
   run('xcodebuild', ['-project', 'ios/App/App.xcodeproj', '-scheme', 'App', '-configuration', 'Debug', '-destination', 'generic/platform=iOS',
