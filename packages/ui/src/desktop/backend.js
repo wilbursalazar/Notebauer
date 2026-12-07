@@ -68,13 +68,19 @@ async function defaultPaper() {
 
 /** Typesets cards with the shared layout; index subjects resolve against the open vault. */
 async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper, snippet }) {
+  const benchStart = performance.now();
   const page = snippet ? { kind: 'snippet', fontSize } : document ? { kind: 'document', ...(paper ? { paper: await defaultPaper() } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
   const jobCards = cards.map(({ id, text }) => ({ id, text, links: session ? session.index.indexLinks(id, text) : [] }));
   const lone = cards.length === 1 ? outside(cards[0].id) : null;
   const images = lone ? await stageImages(lone.vault.fs, [{ id: lone.name, text: cards[0].text }], Boolean(color), canvasGrayscaler)
     : session ? await stageImages(session.vault.fs, cards, Boolean(color), canvasGrayscaler) : undefined;
   const job = buildJob(jobCards, page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive), images });
-  return wasmTypesetter.compile(job);
+  const bench = globalThis.notebauerBench;
+  if (!bench?.phases) return wasmTypesetter.compile(job);
+  const built = performance.now();
+  const pdf = await wasmTypesetter.compile(job);
+  bench.phases.push({ prep: built - benchStart, compile: performance.now() - built });
+  return pdf;
 }
 
 /** Opens the system print dialog for a PDF; false when the person cancels. */

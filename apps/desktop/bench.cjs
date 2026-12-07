@@ -111,11 +111,13 @@ if (!process.versions.electron) {
         }
         return { ...stats(times.filter(t => t >= 0)), timeouts: times.filter(t => t < 0).length };
       };
-      await run('window.notebauerBench = { refreshes: [] }; 0');
+      await run('window.notebauerBench = { refreshes: [], phases: [] }; 0');
       const breakdown = async () => {
         const list = await run('window.notebauerBench.refreshes.splice(0)');
         const part = (from, to) => stats(list.map(item => item[to] - item[from]));
-        return list.length ? { typeset: part('start', 'typeset'), pdfLoad: part('typeset', 'parsed'), paint: part('parsed', 'painted') } : null;
+        const phases = await run('window.notebauerBench.phases.splice(0)');
+        const phase = key => stats(phases.map(item => item[key]));
+        return list.length ? { typeset: part('start', 'typeset'), prepare: phase('prep'), compile: phase('compile'), pdfLoad: part('typeset', 'parsed'), paint: part('parsed', 'painted') } : null;
       };
       const results = {};
       await open('Card 2');

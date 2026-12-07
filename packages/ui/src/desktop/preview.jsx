@@ -182,9 +182,12 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         void refresh();
       }
     };
+    // An edit starts typesetting at once when nothing is typesetting (the 12 ms debounce cost every
+    // preview 12 ms); during a typeset, edits only mark it stale and the newest text goes next.
     previewTick.current = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => { pending = true; void refresh(); }, 12);
+      pending = true;
+      if (!inFlight) timer = setTimeout(() => void refresh(), 0);
     };
     setPdf(null);
     if (card) setStatus('Typesetting…');
