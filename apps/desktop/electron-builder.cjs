@@ -14,7 +14,7 @@ module.exports = {
   copyright: 'Free software under the GNU GPL v3 or later',
   directories: { output: process.env.NOTEBAUER_RELEASE_DIR || path.join(__dirname, 'out', 'release'), buildResources: 'build-resources' },
   // The release's own profile folder (main.cjs copies the pre-beta profile into it once).
-  extraMetadata: { notebauerProfile: 'Notebauer Desktop' },
+  extraMetadata: { notebauerProfile: 'Notebauer Desktop', desktopName: 'notebauer.desktop' }, // desktopName: Linux docks group the window with its launcher
   files: [
     '*.cjs', '!*.test.cjs', ...tools.map(file => `!${file}`),
     'package.json',
@@ -58,10 +58,17 @@ module.exports = {
     synopsis: 'Index cards and a Zettelkasten, printed',
     description: 'Notebauer: write index cards and a Zettelkasten in plain Markdown, and print them.',
     maintainer: 'Notebauer',
+    syncDesktopName: true,
   },
   // The default AppImage launcher (appimage-12.0.1) needs libfuse2, and its arm64 build links a bare
   // libz.so that stock Ubuntu lacks, so it couldn't start there. 1.0.3 is the static type-2 runtime.
   toolsets: { appimage: '1.0.3' },
   appImage: { artifactName: 'Notebauer-${version}-linux-${arch}.AppImage' },
-  deb: { artifactName: 'notebauer_${version}_${arch}.deb' },
+  // electron-builder's default list, plus the two libraries Electron loads that it leaves out: a stock
+  // Ubuntu 24.04 install of the 2.1.0-prebeta.3 deb failed with "libasound.so.2: cannot open shared object".
+  deb: {
+    artifactName: 'notebauer_${version}_${arch}.deb',
+    depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0',
+      'libgbm1', 'libasound2t64 | libasound2'],
+  },
 };

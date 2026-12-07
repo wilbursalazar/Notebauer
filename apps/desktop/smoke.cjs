@@ -445,7 +445,10 @@ if (!process.versions.electron) {
       for (let i = 0; i < 50 && !windowMenu; i++) { windowMenu = await childRun('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent === "Duplicate") && !document.querySelector(".nb-block-menu")'); if (!windowMenu) await wait(100); }
       await childRun('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); 0');
       const windowBlocks = windowMath && windowMenu;
-      if (!windowBlocks) console.log('card window blocks:', { windowMath, windowMenu, windowGrip });
+      if (!windowBlocks) console.log('card window blocks:', { windowMath, windowMenu, windowGrip, windowLine,
+        under: await childRun(`(() => { const e = document.elementFromPoint(${windowLine[0]}, ${windowLine[1]}); return e ? e.className + ' / ' + e.parentElement?.className : null; })()`),
+        size: await childRun('[innerWidth, innerHeight]'), // with the display asleep no frames are drawn and hover never arrives
+        synthetic: await childRun(`(() => { const e = document.elementFromPoint(${windowLine[0]}, ${windowLine[1]}); e.dispatchEvent(new PointerEvent('pointermove', { clientX: ${windowLine[0]}, clientY: ${windowLine[1]}, bubbles: true })); const h = document.querySelector('.nb-block-handle'); return { handles: document.querySelectorAll('.nb-block-handle').length, hidden: h?.hidden, live: document.querySelector('.cm-editor')?.classList.contains('nb-live-mode'), readOnly: document.querySelector('.cm-content')?.getAttribute('contenteditable') }; })()`), visible: detached.isVisible(), focused: detached.isFocused() });
       const childTitle = detached.getTitle();
       const childClosed = new Promise(resolve => detached.once('closed', () => resolve(true)));
       // Move to Main Window: the card window closes and the card is back in the main editor.
