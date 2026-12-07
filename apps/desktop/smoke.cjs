@@ -64,6 +64,9 @@ if (!process.versions.electron) {
   process.env.NOTEBAUER_NO_GLOBALS = '1'; // no menu-bar item or system-wide shortcut during the test
   require('./main.cjs');
   app.on('window-all-closed', () => {}); // keep running so the test can report after the window closes
+  // Windows and Linux quit when the last window closes (main.cjs); the test closes the main window
+  // part way through, so it holds quitting until it reports (app.exit at the end isn't held).
+  if (process.platform !== 'darwin') app.on('will-quit', event => event.preventDefault());
 
   (async () => {
     let window;
