@@ -56,7 +56,7 @@
 .detached-tab #card-title { margin: 0; padding-inline: 0; border: 0; background: transparent; }
 .side-card-body .cm-editor { height: 100%; }
 /* Card windows: the main editor's margins (Swift's torn-off editor matches its main editor). */
-#writing-pane.detached-editor:not([data-manuscript]) .side-card-body .cm-content { padding: 20px 32px; }
+#writing-pane.detached-editor:not([data-manuscript]) .side-card-body .cm-content { padding: 20px 42px; }
 .beside-toolbar, .side-card-footer { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-block: 1px solid var(--line); }
 .beside-toolbar { flex-wrap: wrap; }
 .side-card-footer { justify-content: space-between; color: var(--muted); font-size: 11px; }

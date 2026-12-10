@@ -239,7 +239,7 @@
 .exposition-pane-tabs > button[aria-pressed="true"] {
   background: color-mix(in srgb, var(--accent) 9%, transparent); color: var(--ink);
 }
-.chrome-layout #live-editor .cm-content { padding: 20px 32px; }
+.chrome-layout #live-editor .cm-content { padding: 20px 42px; } /* room for the block handle beside the text */
 .chrome-layout #live-editor .cm-scroller { font: var(--editor-size)/1.48 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
 .chrome-layout #live-editor .nb-source-mode .cm-scroller { font-family: ui-monospace, monospace; }
 .chrome-layout #live-editor .nb-heading-1 { font-size: 1.53em; font-weight: 700; }

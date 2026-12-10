@@ -133,13 +133,20 @@ function blocksOf(view, cache) {
   return cache.blocks;
 }
 
+// Drawn icons, so the dots and the plus keep their proportions at any text size (the ⋮⋮ characters
+// were tiny beside large writing and their spacing depended on the font).
+const ICONS = {
+  '+': '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
+  grip: '<svg viewBox="0 0 16 16" aria-hidden="true">' + [5.5, 10.5].flatMap(x => [3.5, 8, 12.5].map(y =>
+    `<circle cx="${x}" cy="${y}" r="1.5" fill="currentColor"/>`)).join('') + '</svg>',
+};
 function button(className, label, text) {
   const element = document.createElement('button');
   element.type = 'button';
   element.className = className;
   element.setAttribute('aria-label', label);
   element.title = label;
-  element.textContent = text;
+  element.innerHTML = ICONS[text];
   element.tabIndex = -1;
   return element;
 }
@@ -197,7 +204,7 @@ const blockHandles = blockMenu => ViewPlugin.fromClass(class {
     this.dom.className = 'nb-block-handle';
     this.dom.hidden = true;
     this.add = button('nb-block-add', 'Add a block below', '+');
-    this.grip = button('nb-block-grip', 'Drag to move, click for block actions', '⋮⋮');
+    this.grip = button('nb-block-grip', 'Drag to move, click for block actions', 'grip');
     this.dom.append(this.add, this.grip);
     this.indicator = document.createElement('div');
     this.indicator.className = 'nb-block-drop';
@@ -237,12 +244,16 @@ const blockHandles = blockMenu => ViewPlugin.fromClass(class {
     const content = this.view.contentDOM.getBoundingClientRect();
     const padding = parseFloat(getComputedStyle(this.view.contentDOM).paddingLeft) || 0;
     const indent = block.depth ? this.view.defaultCharacterWidth * block.depth : 0;
-    const height = Math.min(coords.bottom - coords.top, 28) || this.view.defaultLineHeight;
+    // Sized from the writing's text size (not the block's: a heading keeps the same handle), centred on the first line.
+    const body = this.view.contentDOM.querySelector('.cm-line:not(.nb-heading)') ?? this.view.contentDOM;
+    const size = parseFloat(getComputedStyle(body).fontSize) || 16;
+    this.dom.style.fontSize = `${Math.min(Math.max(size, 13), 26)}px`;
+    const height = this.dom.offsetHeight;
     const width = this.dom.offsetWidth;
     const origin = this.origin(this.dom);
     this.dom.style.top = `${coords.top - origin.top + ((coords.bottom - coords.top) - height) / 2}px`;
-    this.dom.style.left = `${Math.max(content.left, content.left + padding + indent - width - 3) - origin.left}px`;
-    this.dom.style.height = `${height}px`;
+    const edge = this.view.dom.getBoundingClientRect().left + 2; // the handle may sit in the margin outside the text column
+    this.dom.style.left = `${Math.max(edge, content.left + padding + indent - width - size * 0.35) - origin.left}px`;
   }
 
   /** Screen position of left: 0, top: 0 for an absolutely placed element of the editor. */

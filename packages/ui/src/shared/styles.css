@@ -136,7 +136,7 @@ textarea, .preview {
 :is(#live-editor, .side-card-body) { display: flex; flex: 1; min-height: 0; min-width: 0; }
 :is(#live-editor, .side-card-body) .cm-editor { flex: 1; min-width: 0; color: inherit; outline: 0; }
 :is(#live-editor, .side-card-body) .cm-scroller { overflow: auto; font: var(--editor-size)/1.55 system-ui, sans-serif; }
-:is(#live-editor, .side-card-body) .cm-content { padding: 11px clamp(12px, 2vw, 23px); caret-color: var(--ink); }
+:is(#live-editor, .side-card-body) .cm-content { padding: 11px clamp(12px, 2vw, 23px) 11px 40px; caret-color: var(--ink); } /* left: room for the block handle */
 :is(#live-editor, .side-card-body) .cm-line { padding: 0; }
 :is(#live-editor, .side-card-body) .nb-source-mode .cm-scroller { font-family: ui-monospace, monospace; }
 :is(#live-editor, .side-card-body) .nb-heading { font-weight: 640; line-height: 1.42; color: var(--heading, var(--ink)); }
@@ -264,12 +264,16 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 
 /* Blocks (shared/blocks-editor.mjs): the hover handle, the drop line, to-do boxes, callouts, habit grid. */
 .nb-live-mode { position: relative; }
-.nb-block-handle { position: absolute; z-index: 5; display: flex; align-items: center; gap: 1px; }
+/* The block handle: + and the six-dot grip, sized in em from the writing's text size (set in place()). */
+.nb-block-handle { position: absolute; z-index: 5; display: flex; align-items: center; gap: .08em; animation: nb-handle-in .12s ease-out; }
 .nb-block-handle[hidden], .nb-block-drop[hidden] { display: none; }
-.nb-block-handle button { width: 14px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent;
-  color: color-mix(in srgb, var(--ink) 38%, transparent); font: 600 13px/1 system-ui, sans-serif; cursor: pointer; }
-.nb-block-handle button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
-.nb-block-grip { cursor: grab !important; letter-spacing: -3px; }
+@keyframes nb-handle-in { from { opacity: 0; } }
+.nb-block-handle button { display: grid; place-items: center; width: 1.1em; height: 1.35em; min-height: 0; padding: 0; border: 0; border-radius: .22em;
+  background: transparent; color: color-mix(in srgb, var(--ink) 34%, transparent); cursor: pointer;
+  transition: background-color .12s, color .12s; }
+.nb-block-handle button svg { width: .85em; height: .85em; display: block; }
+.nb-block-handle button:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: color-mix(in srgb, var(--ink) 80%, transparent); }
+.nb-block-grip { cursor: grab !important; }
 .nb-block-dragging, .nb-block-dragging * { cursor: grabbing !important; user-select: none; }
 .nb-block-drop { position: absolute; z-index: 5; height: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
 .nb-todo-box { width: 0.95em; height: 0.95em; margin: 0 0.45em 0 0.1em; vertical-align: -0.12em; accent-color: var(--accent); cursor: pointer; }
