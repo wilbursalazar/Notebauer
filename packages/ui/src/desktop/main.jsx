@@ -54,6 +54,8 @@ import { dropLinks, manuscriptParentShortcut, parentOf, readResearchDrag, reloca
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, readTemplateEdits, replaceDraftBody } from './card-addons.js';
 import './polish.css';
+import './map-view.css';
+import MapView from './map-view.jsx';
 
 // While anything scrolls, hover effects pause (html.nb-scrolling): rows sliding under a still pointer
 // would otherwise restyle on every frame. Passive and capturing, so it never holds up the scroll itself.
@@ -115,6 +117,10 @@ function Notebauer() {
   const readerSerial = useRef(0);
   const links = useRef({ follow: () => {}, candidates: () => [], title: () => null });
   const linkTitle = useMemo(linkTitleLookup, []);
+  // Maps (map-view.jsx) open in the writing area; the last map chosen is remembered.
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
+  const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
   const [vault, setVault] = useState(null);
   const [boardChanges, setBoardChanges] = useState(0);
   const [card, setCard] = useState(null);
@@ -141,7 +147,18 @@ function Notebauer() {
   const findInput = useRef(null);
   const [cardListVisible, setCardListVisible] = useState(true);
   // Which icons sit at the top of the sidebar, in order (right-click them to change; drag to reorder).
-  const [railKeys, setRailKeys] = useState(() => { try { return JSON.parse(localStorage.getItem('rail-icons')); } catch { return null; } });
+  const [railKeys, setRailKeys] = useState(() => {
+    let keys = null;
+    try { keys = JSON.parse(localStorage.getItem('rail-icons')); } catch { keys = null; }
+    // Maps became a main section (10 Dec): add it once to layouts saved before then; removing it later sticks.
+    if (Array.isArray(keys) && !keys.includes('boards') && !localStorage.getItem('rail-maps-added')) {
+      const at = keys.includes('favorites') ? keys.indexOf('favorites') + 1 : Math.min(2, keys.length);
+      keys = [...keys.slice(0, at), 'boards', ...keys.slice(at)];
+      localStorage.setItem('rail-icons', JSON.stringify(keys));
+    }
+    localStorage.setItem('rail-maps-added', '1');
+    return keys;
+  });
   const changeRailKeys = keys => { setRailKeys(keys); localStorage.setItem('rail-icons', JSON.stringify(keys)); };
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
@@ -3315,7 +3332,7 @@ function Notebauer() {
             else if (key === 'search') chrome.current.search();
             else if (key === 'boards') {
               trigger.focus({ preventScroll: true });
-              void openBoards();
+              setMapOpen(open => !open);
             }
             else if (key === 'index' || key === 'bibliography') void openReference(key);
             else chooseSmart(key);
@@ -3397,13 +3414,13 @@ function Notebauer() {
           aria-expanded={researchPeek} title="Show research while you write" onPointerEnter={() => peekResearch(true)}
           onPointerLeave={() => peekResearch(false)} onClick={() => peekResearch(true)}><ChromeIcon name="inspector" /></button>}
       </div></>}
-      {!expositionChrome && !readerExpanded && !focusWriting && cardRibbon}
+      {!expositionChrome && !readerExpanded && !focusWriting && !(mapOpen && vault) && cardRibbon}
       <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
         overlay={focusWriting && !focusPinned} peek={researchPeek}
         onCollapse={reading ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))
           : !manuscriptOpen ? (sideGroups.length ? (sidePreview ? () => setSidePreview(false) : null) : () => hideMainPreview(true)) : null}
         reader={Boolean(reading)} expanded={readerExpanded} zoom={interfaceSettings.zoom}
-        writingOnly={!reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
+        writingOnly={mapOpen || !reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
         hideBeside={manuscriptOpen && (focusWriting || expositionPane !== 'cards')}
         panes={[{ id: 'primary', title: card?.title ?? 'Writing', content:
@@ -3411,6 +3428,12 @@ function Notebauer() {
         data-manuscript={manuscriptOpen || undefined} data-exposition-font={interfaceSettings.expositionFont}
         data-exposition-width={interfaceSettings.expositionWidth} data-exposition-spacing={interfaceSettings.expositionSpacing}
         style={{ '--exposition-text-scale': interfaceSettings.expositionTextSize }}>
+        {mapOpen && vault && <MapView vaultKey={recovery.current.key} cards={vault.cards} boardId={mapBoard} chooseBoard={chooseMap}
+          busy={busy} portrait={portrait} close={() => setMapOpen(false)}
+          openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
+          onCreatedCard={entry => setVault(previous => previous && ({
+            ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
+        <div className="map-hidden-writing" style={{ display: mapOpen && vault ? 'none' : 'contents' }}>
         {vault && !expositionChrome && primaryTabs}
         <div className="empty" hidden={!!card}>
           <div className="blank-card" aria-hidden="true"><span /><span /><span /></div>
@@ -3469,6 +3492,7 @@ function Notebauer() {
           } : undefined} />
         </div>
         </ManuscriptEditorRow>
+        </div>
       </section> }, ...sideGroups.map(renderBesideGroup)]} />
       {reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}
         toggleExpanded={() => setReaderExpanded(value => !value)} close={closeReader} rememberPage={rememberReaderPage}

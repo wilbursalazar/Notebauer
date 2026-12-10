@@ -45,7 +45,7 @@ export function visible(name: string): boolean {
 }
 
 /** Notebauer's own metadata files, the only hidden names a path may end in. */
-export const METADATA_FILES = new Set(['.kaster-order', '.kaster-boards.json', '.kaster-reader.json']);
+export const METADATA_FILES = new Set(['.kaster-order', '.kaster-boards.json', '.kaster-reader.json', '.notebauer-maps.json']);
 
 /** The vault's settings folder (Obsidian's .obsidian): CSS snippets, add-ons and their settings. */
 export const CONFIG_FOLDER = '.notebauer';

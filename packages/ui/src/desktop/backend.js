@@ -7,6 +7,7 @@ import { ensureSnippetsFolder, listSnippets, setSnippetEnabled, snippetStyles } 
 import { Session } from '@notebauer/core/session.ts';
 import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
+import { MapNotes } from '@notebauer/core/maps.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
 import { saveIndexSubject } from '@notebauer/core/subjects.ts';
@@ -345,6 +346,8 @@ const commands = {
   },
   read_boards: ({ vaultKey }) => new Boards(active(vaultKey).vault.fs).library(),
   write_boards: ({ vaultKey, revision, boards }) => new Boards(active(vaultKey).vault.fs).write(revision ?? null, boards),
+  read_maps: ({ vaultKey }) => new MapNotes(active(vaultKey).vault.fs).read(),
+  write_maps: ({ vaultKey, revision, data }) => new MapNotes(active(vaultKey).vault.fs).write(revision ?? null, data),
   async refresh_vault({ session: id }) {
     const current = active();
     if (id !== undefined && id !== current.id) throw new Error('The active vault has changed.');

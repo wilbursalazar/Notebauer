@@ -18,7 +18,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     ]
 
     private static let bookmarkKey = "notebauerVaultBookmark"
-    private static let metadataFiles: Set<String> = [".kaster-order", ".kaster-boards.json", ".kaster-reader.json"]
+    private static let metadataFiles: Set<String> = [".kaster-order", ".kaster-boards.json", ".kaster-reader.json", ".notebauer-maps.json"]
     /// The settings folder (snippets, add-ons), allowed as a path's first part as in core's checkPath.
     private static let configFolder = ".notebauer"
     private let queue = DispatchQueue(label: "com.notebauer.vault", qos: .userInitiated)

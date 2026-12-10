@@ -617,3 +617,6 @@
 .link-peek-foot button { min-height: 0; padding: 3px 9px; border-radius: 6px; font-size: 11.5px; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
   background: transparent; color: var(--ink); white-space: nowrap; }
 .link-peek-foot button:hover { background: var(--accent); color: var(--on-accent, #fff); border-color: transparent; }
+
+/* The section icons always share one row, however many are shown (a grid with auto-fill wrapped the seventh). */
+.chrome-library > .chrome-rail { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }

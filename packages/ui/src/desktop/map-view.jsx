@@ -1,0 +1,652 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from './backend.js';
+import { cardPath } from './board-folders.js';
+import { readResearchDrag, researchDragEffect } from './library-file-ops.js';
+
+// Mind maps, in the main window. A map is a freeform board: cards (pins, in .kaster-boards.json, which
+// Notebauer Swift also shows) and quick ideas (text typed straight onto the map, in .notebauer-maps.json),
+// joined by connections that can carry a label. Everything is placed by hand on an open canvas.
+//
+//   double-click the canvas      a new idea, ready to type
+//   drag a card from the list    puts it on the map
+//   drag a node                  moves it (and the others chosen with it)
+//   drag the dot on a node       connects it; drop on empty canvas for a new connected idea
+//   double-click a card          opens it beside the map; double-click an idea or a label edits it
+//   drag the canvas, or scroll   moves around; pinch or ⌘-scroll zooms
+//   Delete                       takes the chosen things off the map (cards stay in the vault)
+
+const uuid = () => crypto.randomUUID().toUpperCase();
+const CARD_WIDTH = 220;
+const IDEA_WIDTH = 200;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2.5;
+const emptyExtras = () => ({ ideas: [], links: [] });
+
+export function newMapBoard(name) {
+  return { id: uuid(), name, pins: [], piles: [], freeform: true, snap: false, groups: [], links: [] };
+}
+
+/** Where a line from the centre of `a` towards the centre of `b` leaves `a`'s box. */
+function edgePoint(a, b) {
+  const ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
+  const dx = bx - ax, dy = by - ay;
+  if (!dx && !dy) return [ax, ay];
+  const scale = Math.min(dx ? (a.w / 2) / Math.abs(dx) : Infinity, dy ? (a.h / 2) / Math.abs(dy) : Infinity);
+  return [ax + dx * scale, ay + dy * scale];
+}
+
+export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
+  const [boards, setBoards] = useState(null);
+  const [extras, setExtras] = useState(null);
+  const revisions = useRef({ boards: null, maps: null });
+  const [problem, setProblem] = useState('');
+  const [view, setView] = useState({ x: 40, y: 40, zoom: 1 });
+  const [selection, setSelection] = useState([]);
+  const [editing, setEditing] = useState(null); // { kind: 'idea' | 'link', id }
+  const editingRef = useRef(null);
+  editingRef.current = editing;
+  const [sizes, setSizes] = useState({});
+  const [drag, setDrag] = useState(null); // live drag state: move, pan, connect, box
+  const [adding, setAdding] = useState(false);
+  const history = useRef({ undo: [], redo: [] });
+  const canvas = useRef(null);
+  const saveTimer = useRef(null);
+  const pending = useRef(null);
+
+  // ---- loading and saving ----
+  const load = useCallback(async () => {
+    try {
+      const [library, maps] = await Promise.all([invoke('read_boards', { vaultKey }), invoke('read_maps', { vaultKey })]);
+      revisions.current = { boards: library.revision, maps: maps.revision };
+      setBoards(library.boards);
+      setExtras(maps.data);
+      setProblem('');
+      return library.boards;
+    } catch (error) { setProblem(String(error?.message ?? error)); return null; }
+  }, [vaultKey]);
+  useEffect(() => { void load(); }, [load]);
+
+  const maps = useMemo(() => (boards ?? []).filter(board => board.freeform && board.sourceFolder == null && board.manuscript == null), [boards]);
+  const board = maps.find(item => item.id === boardId) ?? null;
+  useEffect(() => { if (boards && !board && maps.length) chooseBoard(maps[0].id); }, [boards, board, maps, chooseBoard]);
+  const mine = (board && extras?.maps[board.id]) ?? emptyExtras();
+
+  async function flush() {
+    const next = pending.current;
+    if (!next) return;
+    pending.current = null;
+    try {
+      if (next.boards) {
+        const saved = await invoke('write_boards', { vaultKey, boards: next.boards, revision: revisions.current.boards });
+        revisions.current.boards = saved.revision;
+      }
+      if (next.extras) {
+        const saved = await invoke('write_maps', { vaultKey, data: next.extras, revision: revisions.current.maps });
+        revisions.current.maps = saved.revision;
+      }
+      setProblem('');
+    } catch (error) {
+      setProblem(`${error?.message ?? error} The map was reloaded.`);
+      await load();
+    }
+  }
+  useEffect(() => () => { clearTimeout(saveTimer.current); void flush(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The latest boards and extras, updated as soon as a change is made, so changes made in quick
+  // succession (commit an idea, then branch from it) each start from the one before.
+  const latest = useRef({ boards: null, extras: null });
+  latest.current = { boards, extras };
+  const current = () => {
+    const { boards: allBoards, extras: allExtras } = latest.current;
+    const item = allBoards?.find(entry => entry.id === boardId) ?? null;
+    return { board: item, mine: (item && allExtras?.maps[item.id]) ?? emptyExtras(), allBoards, allExtras };
+  };
+
+  /** Applies a change to this map's board and extras, keeps it for undo, and saves shortly after. */
+  function change(update, { track = true } = {}) {
+    const { board, mine } = current();
+    if (!board) return;
+    const nextBoard = structuredClone(board);
+    const nextMine = structuredClone(mine);
+    update(nextBoard, nextMine);
+    const boardChanged = JSON.stringify(nextBoard) !== JSON.stringify(board);
+    const mineChanged = JSON.stringify(nextMine) !== JSON.stringify(mine);
+    if (!boardChanged && !mineChanged) return;
+    if (track) history.current = { undo: [...history.current.undo.slice(-99), { board, mine }], redo: [] };
+    commit(nextBoard, nextMine, boardChanged, mineChanged);
+  }
+  function commit(nextBoard, nextMine, boardChanged = true, mineChanged = true) {
+    const { allBoards, allExtras } = current();
+    const nextBoards = allBoards.map(item => item.id === nextBoard.id ? nextBoard : item);
+    const nextExtras = { version: 1, maps: { ...allExtras.maps, [nextBoard.id]: nextMine } };
+    latest.current = { boards: nextBoards, extras: nextExtras };
+    setBoards(nextBoards);
+    setExtras(nextExtras);
+    pending.current = {
+      boards: boardChanged || pending.current?.boards ? nextBoards : null,
+      extras: mineChanged || pending.current?.extras ? nextExtras : null,
+    };
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void flush(), 350);
+  }
+  function undo(redo = false) {
+    const { undo: back, redo: forward } = history.current;
+    const from = redo ? forward : back;
+    const step = from.at(-1);
+    const { board, mine } = current();
+    if (!step || !board) return;
+    const here = { board, mine };
+    history.current = redo ? { undo: [...back, here], redo: forward.slice(0, -1) } : { undo: back.slice(0, -1), redo: [...forward, here] };
+    commit(step.board, step.mine);
+    setSelection([]);
+  }
+
+  async function createMap() {
+    const name = uniqueName('Untitled Map');
+    const item = newMapBoard(name);
+    const nextBoards = [...(latest.current.boards ?? []), item];
+    latest.current = { ...latest.current, boards: nextBoards };
+    setBoards(nextBoards);
+    pending.current = { boards: nextBoards, extras: pending.current?.extras ?? null };
+    await flush();
+    chooseBoard(item.id);
+    setView({ x: 40, y: 40, zoom: 1 });
+    setRenaming(true);
+  }
+  function uniqueName(base) {
+    const names = new Set((boards ?? []).map(item => item.name));
+    let name = base, n = 2;
+    while (names.has(name)) name = `${base} ${n++}`;
+    return name;
+  }
+  const [renaming, setRenaming] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const renamingRef = useRef(false);
+  renamingRef.current = renaming;
+  function rename(name) {
+    if (!renamingRef.current) return;
+    renamingRef.current = false;
+    setRenaming(false);
+    const trimmed = name.trim();
+    if (trimmed && trimmed !== board.name) change(next => { next.name = trimmed; });
+  }
+  async function deleteMap() {
+    if (!board || !window.confirm(`Delete the map "${board.name}"? Its cards stay in the vault.`)) return;
+    const nextBoards = boards.filter(item => item.id !== board.id);
+    const { [board.id]: _gone, ...rest } = extras.maps;
+    setBoards(nextBoards);
+    setExtras({ version: 1, maps: rest });
+    pending.current = { boards: nextBoards, extras: { version: 1, maps: rest } };
+    await flush();
+    history.current = { undo: [], redo: [] };
+    const next = nextBoards.find(item => item.freeform && item.sourceFolder == null && item.manuscript == null);
+    chooseBoard(next?.id ?? null);
+  }
+
+  // ---- nodes ----
+  const byPath = useMemo(() => new Map((cards ?? []).map(card => [cardPath(card), card])), [cards]);
+  const byUid = useMemo(() => new Map((cards ?? []).filter(card => card.uid).map(card => [card.uid, card])), [cards]);
+  const nodes = useMemo(() => {
+    if (!board) return [];
+    const list = board.pins.filter(pin => !pin.pileID).map(pin => ({
+      kind: 'card', id: pin.id, x: pin.position[0], y: pin.position[1],
+      card: (pin.uid && byUid.get(pin.uid)) || byPath.get(pin.path) || null, path: pin.path, layer: pin.layer ?? 0,
+    }));
+    for (const idea of mine.ideas) if (idea.text.trim() || editing?.id === idea.id) list.push({ kind: 'idea', id: idea.id, x: idea.position[0], y: idea.position[1], text: idea.text, color: idea.color, layer: 0 });
+    return list;
+  }, [board, mine, byPath, byUid, editing]);
+  const nodeById = useMemo(() => new Map(nodes.map(node => [node.id, node])), [nodes]);
+  const box = node => {
+    const size = sizes[node.id] ?? { w: node.kind === 'card' ? CARD_WIDTH : IDEA_WIDTH, h: node.kind === 'card' ? 96 : 44 };
+    const moved = drag?.kind === 'move' && drag.ids.includes(node.id) ? drag.delta : [0, 0];
+    return { x: node.x + moved[0], y: node.y + moved[1], ...size };
+  };
+  const links = useMemo(() => board ? [
+    ...(board.links ?? []).map(link => ({ ...link, shared: true })),
+    ...mine.links.map(link => ({ ...link, shared: false })),
+  ].filter(link => nodeById.has(link.from) && nodeById.has(link.to)) : [], [board, mine, nodeById]);
+
+  const measured = useRef(new Map());
+  const observer = useMemo(() => typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
+    setSizes(previous => {
+      let next = previous;
+      for (const entry of entries) {
+        const id = entry.target.dataset.node;
+        const w = entry.target.offsetWidth, h = entry.target.offsetHeight;
+        if (previous[id]?.w !== w || previous[id]?.h !== h) { if (next === previous) next = { ...previous }; next[id] = { w, h }; }
+      }
+      return next;
+    });
+  }), []);
+  const nodeRef = id => element => {
+    const old = measured.current.get(id);
+    if (old === element) return;
+    if (old) observer?.unobserve(old);
+    if (element) { measured.current.set(id, element); observer?.observe(element); } else measured.current.delete(id);
+  };
+
+  // ---- coordinates ----
+  const toWorld = (clientX, clientY) => {
+    const rect = canvas.current.getBoundingClientRect();
+    return [(clientX - rect.left - view.x) / view.zoom, (clientY - rect.top - view.y) / view.zoom];
+  };
+  function zoomAt(factor, clientX, clientY) {
+    const rect = canvas.current.getBoundingClientRect();
+    setView(current => {
+      const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current.zoom * factor));
+      const px = (clientX ?? rect.left + rect.width / 2) - rect.left, py = (clientY ?? rect.top + rect.height / 2) - rect.top;
+      return { zoom, x: px - (px - current.x) * (zoom / current.zoom), y: py - (py - current.y) * (zoom / current.zoom) };
+    });
+  }
+  function fit() {
+    if (!nodes.length || !canvas.current) { setView({ x: 40, y: 40, zoom: 1 }); return; }
+    const boxes = nodes.map(box);
+    const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
+    const right = Math.max(...boxes.map(b => b.x + b.w)), bottom = Math.max(...boxes.map(b => b.y + b.h));
+    const rect = canvas.current.getBoundingClientRect();
+    const zoom = Math.min(1.2, Math.max(MIN_ZOOM, Math.min((rect.width - 80) / (right - left || 1), (rect.height - 80) / (bottom - top || 1))));
+    setView({ zoom, x: (rect.width - (right - left) * zoom) / 2 - left * zoom, y: (rect.height - (bottom - top) * zoom) / 2 - top * zoom });
+  }
+  const fitted = useRef(null);
+  useLayoutEffect(() => {
+    if (board && fitted.current !== board.id && Object.keys(sizes).length >= Math.min(nodes.length, 1)) { fitted.current = board.id; fit(); }
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element) return undefined;
+    const wheel = event => {
+      if (event.target.closest?.('textarea, input')) return;
+      event.preventDefault();
+      if (event.ctrlKey || event.metaKey) zoomAt(Math.exp(-event.deltaY * 0.0045), event.clientX, event.clientY);
+      else setView(current => ({ ...current, x: current.x - event.deltaX, y: current.y - event.deltaY }));
+    };
+    element.addEventListener('wheel', wheel, { passive: false });
+    return () => element.removeEventListener('wheel', wheel);
+  });
+
+  // ---- editing actions ----
+  function addIdea(position, text = '', linkFrom = null) {
+    const id = uuid();
+    change((_next, extra) => {
+      extra.ideas.push({ id, text, position });
+      if (linkFrom) extra.links.push({ id: uuid(), from: linkFrom, to: id });
+    });
+    setSelection([id]);
+    setEditing({ kind: 'idea', id });
+  }
+  function addCards(entries, at) {
+    const present = new Set(board.pins.map(pin => pin.path));
+    const fresh = entries.filter(entry => !present.has(cardPath(entry)));
+    if (!fresh.length) { setProblem(entries.length ? 'Already on this map.' : ''); return; }
+    const ids = [];
+    change(next => {
+      fresh.forEach((entry, index) => {
+        const id = uuid();
+        ids.push(id);
+        next.pins.push({ id, path: cardPath(entry), ...(entry.uid ? { uid: entry.uid } : {}),
+          position: [Math.round(at[0] + index * 24), Math.round(at[1] + index * 24)] });
+      });
+    });
+    setSelection(ids);
+  }
+  function connect(from, to) {
+    if (from === to || links.some(link => (link.from === from && link.to === to) || (link.from === to && link.to === from))) return;
+    const shared = nodeById.get(from)?.kind === 'card' && nodeById.get(to)?.kind === 'card';
+    const id = uuid();
+    change((next, extra) => { (shared ? (next.links ??= []) : extra.links).push({ id, from, to }); });
+    setSelection([id]);
+  }
+  function removeSelected() {
+    if (!selection.length) return;
+    const gone = new Set(selection);
+    change((next, extra) => {
+      next.pins = next.pins.filter(pin => !gone.has(pin.id));
+      extra.ideas = extra.ideas.filter(idea => !gone.has(idea.id));
+      const keep = link => !gone.has(link.id) && !gone.has(link.from) && !gone.has(link.to);
+      next.links = (next.links ?? []).filter(keep);
+      extra.links = extra.links.filter(keep);
+    });
+    setSelection([]);
+  }
+  function setIdeaText(id, text) {
+    if (editingRef.current?.id !== id) return; // already committed (Enter or Tab, then the blur)
+    editingRef.current = null;
+    setEditing(null);
+    const trimmed = text.trim();
+    if (!trimmed) {
+      change((_next, extra) => {
+        extra.ideas = extra.ideas.filter(idea => idea.id !== id);
+        extra.links = extra.links.filter(link => link.from !== id && link.to !== id);
+      });
+      return;
+    }
+    // Typing a new idea belongs to the step that made it, so one undo takes the whole idea away.
+    const fresh = !current().mine.ideas.find(item => item.id === id)?.text;
+    change((_next, extra) => { const idea = extra.ideas.find(item => item.id === id); if (idea) idea.text = trimmed; }, { track: !fresh });
+  }
+  function setLinkLabel(id, label) {
+    if (editingRef.current?.id !== id) return;
+    editingRef.current = null;
+    setEditing(null);
+    change((next, extra) => {
+      const link = [...(next.links ?? []), ...extra.links].find(item => item.id === id);
+      if (!link) return;
+      if (label.trim()) link.label = label.trim(); else delete link.label;
+    });
+  }
+  async function ideaToCard(id) {
+    const idea = mine.ideas.find(item => item.id === id);
+    if (!idea || busy) return;
+    try {
+      const [first, ...rest] = idea.text.split('\n');
+      const template = await invoke('begin_draft', { kind: 'quick', portrait });
+      const text = template.replace(/# $/, `# ${first.trim()}\n\n${rest.join('\n').trim()}\n`);
+      const result = await invoke('create_card', { kind: 'quick', text, vaultKey });
+      if (!result?.card) throw new Error('The card could not be made.');
+      onCreatedCard?.(result.card);
+      const entry = result.card;
+      // The idea becomes the card in the same place; its connections follow it (card-to-card ones move to the shared file).
+      change((next, extra) => {
+        next.pins.push({ id, path: cardPath(entry), ...(entry.uid ? { uid: entry.uid } : {}), position: idea.position });
+        extra.ideas = extra.ideas.filter(item => item.id !== id);
+        const kinds = new Map([...next.pins.map(pin => [pin.id, 'card']), ...extra.ideas.map(item => [item.id, 'idea'])]);
+        const moving = extra.links.filter(link => kinds.get(link.from) === 'card' && kinds.get(link.to) === 'card');
+        extra.links = extra.links.filter(link => !moving.includes(link));
+        (next.links ??= []).push(...moving);
+      });
+    } catch (error) { setProblem(String(error?.message ?? error)); }
+  }
+
+  // An idea left empty (editing moved elsewhere before anything was typed) doesn't stay on the map.
+  const lastEditing = useRef(null);
+  useEffect(() => {
+    const previous = lastEditing.current;
+    lastEditing.current = editing?.kind === 'idea' ? editing.id : null;
+    if (!previous || previous === lastEditing.current) return;
+    const { mine: now } = current();
+    if (now.ideas.some(idea => idea.id === previous && !idea.text.trim())) {
+      change((_next, extra) => {
+        extra.ideas = extra.ideas.filter(idea => idea.id !== previous);
+        extra.links = extra.links.filter(link => link.from !== previous && link.to !== previous);
+      }, { track: false });
+    }
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- pointer handling ----
+  function startNodeDrag(event, node) {
+    if (event.button !== 0 || editing?.id === node.id) return;
+    event.stopPropagation();
+    const additive = event.shiftKey || event.metaKey;
+    let ids = selection.includes(node.id) ? selection : [node.id];
+    if (additive) ids = selection.includes(node.id) ? selection.filter(id => id !== node.id) : [...selection, node.id];
+    setSelection(ids);
+    if (additive) return;
+    const start = [event.clientX, event.clientY];
+    setDrag({ kind: 'move', ids: ids.filter(id => nodeById.has(id)), start, delta: [0, 0], moved: false });
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  function startConnect(event, node) {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    const [x, y] = toWorld(event.clientX, event.clientY);
+    setDrag({ kind: 'connect', from: node.id, to: [x, y], over: null });
+    canvas.current.setPointerCapture?.(event.pointerId);
+  }
+  function startCanvas(event) {
+    if (event.button !== 0 || event.target !== event.currentTarget && !event.target.classList?.contains('map-world')) return;
+    setEditing(null);
+    if (event.shiftKey) {
+      const at = toWorld(event.clientX, event.clientY);
+      setDrag({ kind: 'box', from: at, to: at, base: selection });
+    } else {
+      setSelection([]);
+      setDrag({ kind: 'pan', start: [event.clientX, event.clientY], origin: [view.x, view.y] });
+    }
+    canvas.current.setPointerCapture?.(event.pointerId);
+  }
+  function move(event) {
+    if (!drag) return;
+    if (drag.kind === 'pan') {
+      setView(current => ({ ...current, x: drag.origin[0] + event.clientX - drag.start[0], y: drag.origin[1] + event.clientY - drag.start[1] }));
+    } else if (drag.kind === 'move') {
+      const delta = [(event.clientX - drag.start[0]) / view.zoom, (event.clientY - drag.start[1]) / view.zoom];
+      setDrag({ ...drag, delta, moved: drag.moved || Math.hypot(...delta) > 2 });
+    } else if (drag.kind === 'connect') {
+      const to = toWorld(event.clientX, event.clientY);
+      const target = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-node]')?.dataset.node ?? null;
+      setDrag({ ...drag, to, over: target !== drag.from ? target : null });
+    } else if (drag.kind === 'box') {
+      const to = toWorld(event.clientX, event.clientY);
+      const [x1, x2] = [Math.min(drag.from[0], to[0]), Math.max(drag.from[0], to[0])];
+      const [y1, y2] = [Math.min(drag.from[1], to[1]), Math.max(drag.from[1], to[1])];
+      const inside = nodes.filter(node => { const b = box(node); return b.x < x2 && b.x + b.w > x1 && b.y < y2 && b.y + b.h > y1; }).map(node => node.id);
+      setDrag({ ...drag, to });
+      setSelection([...new Set([...drag.base, ...inside])]);
+    }
+  }
+  function up(event) {
+    if (!drag) return;
+    const finished = drag;
+    setDrag(null);
+    if (finished.kind === 'move' && finished.moved) {
+      const [dx, dy] = finished.delta.map(Math.round);
+      change((next, extra) => {
+        for (const pin of next.pins) if (finished.ids.includes(pin.id)) { pin.position = [pin.position[0] + dx, pin.position[1] + dy]; pin.layer = undefined; }
+        for (const idea of extra.ideas) if (finished.ids.includes(idea.id)) idea.position = [idea.position[0] + dx, idea.position[1] + dy];
+      });
+    } else if (finished.kind === 'connect') {
+      if (finished.over) connect(finished.from, finished.over);
+      else {
+        const [x, y] = toWorld(event.clientX, event.clientY);
+        addIdea([Math.round(x - IDEA_WIDTH / 2), Math.round(y - 20)], '', finished.from);
+      }
+    }
+  }
+
+  // ---- keyboard ----
+  useEffect(() => {
+    const key = event => {
+      if (!canvas.current?.isConnected || event.target.closest?.('input, textarea, [contenteditable=true], .cm-editor, dialog')) return;
+      if (!canvas.current.closest('.map-view')?.contains(document.activeElement) && document.activeElement !== document.body) return;
+      const command = event.metaKey || event.ctrlKey;
+      if ((event.key === 'Backspace' || event.key === 'Delete') && selection.length) { event.preventDefault(); removeSelected(); }
+      else if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); }
+      else if (command && event.key.toLowerCase() === 'a') { event.preventDefault(); setSelection(nodes.map(node => node.id)); }
+      else if (event.key === 'Escape') setSelection([]);
+      else if (event.key === 'Enter' && selection.length === 1 && mine.ideas.some(idea => idea.id === selection[0])) {
+        event.preventDefault(); setEditing({ kind: 'idea', id: selection[0] });
+      } else if (event.key === 'Tab' && selection.length === 1 && nodeById.has(selection[0])) {
+        // Tab: a new idea branching off the chosen node, to its right.
+        event.preventDefault();
+        const b = box(nodeById.get(selection[0]));
+        const below = links.filter(link => link.from === selection[0]).length;
+        addIdea([Math.round(b.x + b.w + 70), Math.round(b.y + below * 64)], '', selection[0]);
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  // ---- drop cards from the library ----
+  function dragOver(event) {
+    if (!board || !researchDragEffect(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+  function drop(event) {
+    if (!board || !researchDragEffect(event.dataTransfer)) return;
+    event.preventDefault();
+    const ids = new Set(readResearchDrag(event.dataTransfer).ids);
+    const entries = (cards ?? []).filter(card => ids.has(card.id) && !card.manuscript);
+    const [x, y] = toWorld(event.clientX, event.clientY);
+    addCards(entries, [x - CARD_WIDTH / 2, y - 30]);
+  }
+
+  // ---- rendering ----
+  const selected = new Set(selection);
+  const single = selection.length === 1 ? selection[0] : null;
+  const singleIdea = single && mine.ideas.some(idea => idea.id === single) ? single : null;
+  const singleCard = single && nodeById.get(single)?.kind === 'card' ? nodeById.get(single) : null;
+  return (
+    <div className="map-view" tabIndex={-1}>
+      <header className="map-bar">
+        {renaming && board
+          ? <input className="map-name-input" ref={element => { if (element && !element.dataset.ready) { element.dataset.ready = '1'; element.focus(); element.select(); } }}
+              defaultValue={board.name} aria-label="Map name"
+              onBlur={event => rename(event.target.value)}
+              onKeyDown={event => { if (event.key === 'Enter') rename(event.currentTarget.value); if (event.key === 'Escape') setRenaming(false); }} />
+          : <select className="map-picker" aria-label="Map" value={board?.id ?? ''} disabled={!maps.length}
+              onChange={event => { chooseBoard(event.target.value); setSelection([]); history.current = { undo: [], redo: [] }; }}>
+              {!maps.length && <option value="">No maps yet</option>}
+              {maps.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>}
+        <button type="button" className="map-quiet" onClick={() => void createMap()} disabled={busy || !boards} title="New map">New Map</button>
+        {board && !renaming && <div className="map-more">
+          <button type="button" className="map-quiet" aria-label="More map actions" aria-expanded={moreOpen} onClick={() => setMoreOpen(open => !open)}>⋯</button>
+          {moreOpen && <div className="map-menu" role="menu" onPointerLeave={() => setMoreOpen(false)}>
+            <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setRenaming(true); }}>Rename Map…</button>
+            <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); void deleteMap(); }}>Delete Map…</button>
+          </div>}
+        </div>}
+        <span className="map-spacer" />
+        {singleIdea && <button type="button" className="map-quiet" onClick={() => void ideaToCard(singleIdea)} disabled={busy}>Make Card</button>}
+        {singleCard?.card && <button type="button" className="map-quiet" onClick={() => openCard(singleCard.card)}>Open Card</button>}
+        {selection.length > 0 && <button type="button" className="map-quiet" onClick={removeSelected} title="Take off the map (cards stay in the vault)">Remove</button>}
+        {board && <button type="button" className="map-quiet" onClick={() => setAdding(true)}>Add Card…</button>}
+        <div className="map-zoom" role="group" aria-label="Zoom">
+          <button type="button" onClick={() => zoomAt(1 / 1.2)} aria-label="Zoom out">−</button>
+          <button type="button" onClick={fit} title="Fit the map in view">{Math.round(view.zoom * 100)}%</button>
+          <button type="button" onClick={() => zoomAt(1.2)} aria-label="Zoom in">+</button>
+        </div>
+        <button type="button" className="map-close" onClick={close} aria-label="Close the map" title="Back to writing">Done</button>
+      </header>
+      {problem && <div className="map-problem" role="status">{problem}<button type="button" onClick={() => setProblem('')} aria-label="Dismiss">×</button></div>}
+      <div ref={canvas} className={`map-canvas${drag?.kind === 'pan' ? ' panning' : ''}${drag?.kind === 'connect' ? ' connecting' : ''}`}
+        style={{ '--map-zoom': view.zoom, backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${24 * view.zoom}px ${24 * view.zoom}px` }}
+        onPointerDown={startCanvas} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
+        onDoubleClick={event => {
+          if (!board || (event.target !== event.currentTarget && !event.target.classList?.contains('map-world'))) return;
+          const [x, y] = toWorld(event.clientX, event.clientY);
+          addIdea([Math.round(x - IDEA_WIDTH / 2), Math.round(y - 20)]);
+        }}
+        onDragOver={dragOver} onDrop={drop}>
+        {!boards && !problem && <div className="map-empty">Loading…</div>}
+        {boards && !board && <div className="map-empty">
+          <h2>Maps</h2><p>Lay cards and ideas out freely and connect them.</p>
+          <button type="button" className="primary" onClick={() => void createMap()} disabled={busy}>New Map</button>
+        </div>}
+        {board && !nodes.length && <div className="map-hint">Double-click anywhere for an idea, or drag cards here from the list.</div>}
+        {board && <div className="map-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+          <svg className="map-links" aria-hidden="true">
+            {links.map(link => {
+              const a = box(nodeById.get(link.from)), b = box(nodeById.get(link.to));
+              const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
+              return <g key={link.id} className={`map-link${selected.has(link.id) ? ' selected' : ''}`}>
+                <line x1={x1} y1={y1} x2={x2} y2={y2} />
+                <line className="map-link-hit" x1={x1} y1={y1} x2={x2} y2={y2}
+                  onPointerDown={event => { event.stopPropagation(); setSelection(event.shiftKey ? [...selection, link.id] : [link.id]); }}
+                  onDoubleClick={event => { event.stopPropagation(); setEditing({ kind: 'link', id: link.id }); }} />
+              </g>;
+            })}
+            {drag?.kind === 'connect' && (() => {
+              const a = box(nodeById.get(drag.from));
+              const target = drag.over ? box(nodeById.get(drag.over)) : { x: drag.to[0], y: drag.to[1], w: 0, h: 0 };
+              const [x1, y1] = edgePoint(a, target);
+              const [x2, y2] = drag.over ? edgePoint(target, a) : drag.to;
+              return <line className="map-link-draft" x1={x1} y1={y1} x2={x2} y2={y2} />;
+            })()}
+          </svg>
+          {links.map(link => {
+            const a = box(nodeById.get(link.from)), b = box(nodeById.get(link.to));
+            const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
+            const at = { left: (x1 + x2) / 2, top: (y1 + y2) / 2 };
+            if (editing?.kind === 'link' && editing.id === link.id) {
+              return <input key={link.id} className="map-link-label editing" style={at} autoFocus defaultValue={link.label ?? ''}
+                placeholder="Label" aria-label="Connection label" onPointerDown={event => event.stopPropagation()}
+                onBlur={event => setLinkLabel(link.id, event.target.value)}
+                onKeyDown={event => { if (event.key === 'Enter') setLinkLabel(link.id, event.currentTarget.value); if (event.key === 'Escape') setEditing(null); }} />;
+            }
+            return link.label ? <button key={link.id} type="button" className={`map-link-label${selected.has(link.id) ? ' selected' : ''}`} style={at}
+              onPointerDown={event => { event.stopPropagation(); setSelection([link.id]); }}
+              onDoubleClick={event => { event.stopPropagation(); setEditing({ kind: 'link', id: link.id }); }}>{link.label}</button> : null;
+          })}
+          {nodes.map(node => {
+            const b = box(node);
+            const classes = `map-node map-${node.kind}${selected.has(node.id) ? ' selected' : ''}${drag?.kind === 'connect' && drag.over === node.id ? ' target' : ''}${drag?.kind === 'move' && drag.ids.includes(node.id) && drag.moved ? ' moving' : ''}`;
+            return <div key={node.id} ref={nodeRef(node.id)} data-node={node.id} className={classes}
+              style={{ left: b.x, top: b.y }} data-color={node.card?.color ?? node.color ?? undefined}
+              onPointerDown={event => startNodeDrag(event, node)}
+              onDoubleClick={event => {
+                event.stopPropagation();
+                if (node.kind === 'card' && node.card) openCard(node.card);
+                else if (node.kind === 'idea') setEditing({ kind: 'idea', id: node.id });
+              }}>
+              {node.kind === 'card'
+                ? <><div className="map-card-title">{node.card?.title || node.path.split('/').at(-1)}</div>
+                    {node.card?.preview ? <div className="map-card-text">{node.card.preview}</div>
+                      : !node.card && <div className="map-card-text missing">Not in the vault</div>}</>
+                : editing?.kind === 'idea' && editing.id === node.id
+                  ? <textarea className="map-idea-input" autoFocus defaultValue={node.text} placeholder="Type an idea"
+                      aria-label="Idea" rows={Math.max(1, node.text.split('\n').length)}
+                      onPointerDown={event => event.stopPropagation()}
+                      onInput={event => { event.currentTarget.style.height = 'auto'; event.currentTarget.style.height = `${event.currentTarget.scrollHeight}px`; }}
+                      onBlur={event => setIdeaText(node.id, event.target.value)}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); setIdeaText(node.id, event.currentTarget.value); }
+                        if (event.key === 'Escape') { event.preventDefault(); if (!node.text) setIdeaText(node.id, ''); else setEditing(null); }
+                        if (event.key === 'Tab') { event.preventDefault(); setIdeaText(node.id, event.currentTarget.value); setTimeout(() => {
+                          const below = links.filter(link => link.from === node.id).length;
+                          addIdea([Math.round(b.x + b.w + 70), Math.round(b.y + below * 64)], '', node.id);
+                        }, 0); }
+                      }} />
+                  : <div className="map-idea-text">{node.text}</div>}
+              <span className="map-connector" title="Drag to connect" onPointerDown={event => startConnect(event, node)} />
+            </div>;
+          })}
+          {drag?.kind === 'box' && <div className="map-box" style={{
+            left: Math.min(drag.from[0], drag.to[0]), top: Math.min(drag.from[1], drag.to[1]),
+            width: Math.abs(drag.to[0] - drag.from[0]), height: Math.abs(drag.to[1] - drag.from[1]) }} />}
+        </div>}
+      </div>
+      {adding && <CardPicker cards={cards} close={() => setAdding(false)} choose={entry => {
+        setAdding(false);
+        const rect = canvas.current.getBoundingClientRect();
+        addCards([entry], toWorld(rect.left + rect.width / 2 - CARD_WIDTH / 2 * view.zoom, rect.top + rect.height / 2 - 40));
+      }} />}
+    </div>
+  );
+}
+
+function CardPicker({ cards, choose, close }) {
+  const [query, setQuery] = useState('');
+  const [index, setIndex] = useState(0);
+  const found = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (cards ?? []).filter(card => !card.manuscript && (!q || card.title.toLowerCase().includes(q) || card.id.toLowerCase().includes(q))).slice(0, 40);
+  }, [cards, query]);
+  return (
+    <div className="map-picker-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>
+      <div className="map-card-picker" role="dialog" aria-label="Add a card to the map">
+        <input autoFocus placeholder="Find a card" value={query} aria-label="Find a card"
+          onChange={event => { setQuery(event.target.value); setIndex(0); }}
+          onKeyDown={event => {
+            if (event.key === 'ArrowDown') { event.preventDefault(); setIndex(i => Math.min(i + 1, found.length - 1)); }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); setIndex(i => Math.max(i - 1, 0)); }
+            else if (event.key === 'Enter' && found[index]) choose(found[index]);
+            else if (event.key === 'Escape') close();
+          }} />
+        <ul>
+          {found.map((card, i) => {
+            const path = card.id.replace(/\.md$/i, '');
+            return <li key={card.id} aria-selected={i === index} onPointerEnter={() => setIndex(i)} onClick={() => choose(card)}>
+              <span>{card.title || path.split('/').at(-1)}</span><small>{path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''}</small>
+            </li>;
+          })}
+          {!found.length && <li className="empty">No cards match.</li>}
+        </ul>
+      </div>
+    </div>
+  );
+}
