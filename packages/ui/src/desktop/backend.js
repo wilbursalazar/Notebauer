@@ -8,6 +8,7 @@ import { Session } from '@notebauer/core/session.ts';
 import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
+import { createDebateCard, debateSnapshot, editDebateCard } from '@notebauer/core/debate-cards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
 import { saveIndexSubject } from '@notebauer/core/subjects.ts';
@@ -347,6 +348,20 @@ const commands = {
   read_boards: ({ vaultKey }) => new Boards(active(vaultKey).vault.fs).library(),
   write_boards: ({ vaultKey, revision, boards }) => new Boards(active(vaultKey).vault.fs).write(revision ?? null, boards),
   read_maps: ({ vaultKey }) => new MapNotes(active(vaultKey).vault.fs).read(),
+  // Debate add-on (core/debate-cards.ts): the argument map's cards, new debate cards, edits to their links.
+  debate_snapshot: async ({ vaultKey }) => { const { cards, unreadable } = await debateSnapshot(active(vaultKey).drafts); return { cards, unreadable }; },
+  async create_debate_card({ vaultKey, role, title, parent, stance, project, portrait }) {
+    const current = active(vaultKey);
+    const created = await createDebateCard(current.drafts, { role: role ?? null, title, parent, stance, project, portrait });
+    current.remember(created.card.id, created.text);
+    return created;
+  },
+  async edit_debate_card({ vaultKey, id, edit }) {
+    const current = active(vaultKey);
+    const text = await editDebateCard(current.drafts, id, edit);
+    current.remember(id, text);
+    return text;
+  },
   write_maps: ({ vaultKey, revision, data }) => new MapNotes(active(vaultKey).vault.fs).write(revision ?? null, data),
   async refresh_vault({ session: id }) {
     const current = active();

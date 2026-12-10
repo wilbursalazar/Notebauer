@@ -1,6 +1,7 @@
 // Settings ▸ Themes and ▸ Add-ons as Swift has them (LibrarySettings.swift): installed themes, the
 // notebauer Library's themes (Install / Update / Included), sharing a theme as a file; official add-ons
 // and shared decks listed from the Library.
+import { OFFICIAL_ADDONS, setAddonOn, useAddonOn } from './official-addons.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { readInstalledThemes } from './theme-store.js';
@@ -89,14 +90,21 @@ export function ThemesTab({ appearance, use }) {
 }
 
 /** Official add-ons and shared decks, as the Library lists them (Swift's AddonsLibraryTab). */
+function OfficialAddonRow({ addon }) {
+  const on = useAddonOn(addon.id);
+  return <label className="chrome-setting theme-row">
+    <span className="theme-row-text"><strong>{addon.name}</strong><small>{addon.summary}</small></span>
+    <input type="checkbox" role="switch" aria-label={`Use ${addon.name}`} checked={on} onChange={event => setAddonOn(addon.id, event.target.checked)} />
+  </label>;
+}
+
 export function LibraryAddons() {
   const [library] = useLibrary();
   return <>
     <h3>Official add-ons</h3>
     <p className="chrome-setting-note">Add-ons are features made by notebauer that stay out of the way until you switch them on. Shared decks and themes come from anyone.</p>
-    {library.loading && <p className="chrome-setting-note">Loading the Library…</p>}
-    {library.catalog && !library.catalog.addons.length && <p className="chrome-setting-note">No add-ons yet.</p>}
-    {library.catalog?.addons.map(addon => <div className="chrome-setting theme-row" key={addon.id}>
+    {OFFICIAL_ADDONS.map(addon => <OfficialAddonRow key={addon.id} addon={addon} />)}
+    {library.catalog?.addons.filter(addon => !OFFICIAL_ADDONS.some(item => item.id === addon.id)).map(addon => <div className="chrome-setting theme-row" key={addon.id}>
       <span className="theme-row-text"><strong>{addon.name}</strong><small>{addon.summary}</small></span>
       <small className="theme-tone">{addon.status === 'available' ? 'Included' : 'In development'}</small>
     </div>)}

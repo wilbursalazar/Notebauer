@@ -4,7 +4,7 @@ import { accentColor, readThemePacks, resolveAppearance } from './appearance.js'
 export { accentColor };
 
 /** Swift's railNodes, in order. Media, Index and Bibliography appear only when available. */
-export function railItems({ counts = {}, media = true, index = false, bibliography = false } = {}) {
+export function railItems({ counts = {}, media = true, index = false, bibliography = false, debate = false } = {}) {
   return [
     { key: 'all', title: 'All Cards', icon: 'cards', count: counts.all },
     { key: 'recent', title: 'Recent', icon: 'clock', count: counts.recent },
@@ -13,6 +13,7 @@ export function railItems({ counts = {}, media = true, index = false, bibliograp
     ...(media ? [{ key: 'media', title: 'Media', icon: 'media', count: counts.media }] : []),
     { key: 'search', title: 'Search', icon: 'search', detail: '⌥⌘F', action: true },
     { key: 'boards', title: 'Maps', icon: 'boards', action: true },
+    ...(debate ? [{ key: 'debate', title: 'Debate', icon: 'debate', action: true }] : []),
     ...(index ? [{ key: 'index', title: 'Index', icon: 'index', action: true }] : []),
     ...(bibliography ? [{ key: 'bibliography', title: 'Bibliography', icon: 'bibliography', action: true }] : []),
   ];
