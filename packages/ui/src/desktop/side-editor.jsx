@@ -193,6 +193,7 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
       changed: (changes, snapshot) => { document.change(group, changes, snapshot); if (inWindow) setHasMeta(editor.hasMetadata()); },
       follow: (value, wiki) => actions.current.followLink(value, wiki, tab.id, group),
       candidates: () => actions.current.linkCandidates(),
+      linkTitle: target => actions.current.linkTitle?.(target) ?? null,
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
       selectionActions: () => [{ title: 'Zotero source', run: () => actions.current.selectionZotero?.(tab.id, group) }],

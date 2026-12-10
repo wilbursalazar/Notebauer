@@ -3,7 +3,7 @@ import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
-import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin } from '@codemirror/view';
+import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin, WidgetType } from '@codemirror/view';
 import { blocks, slashCompletion } from './blocks-editor.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
@@ -136,9 +136,9 @@ function linkCompletion(candidates) {
       options.push({
         label: item.label,
         detail: item.detail,
-        type: 'text',
+        type: 'notebauer-card',
         apply(view, completion, start, end) {
-          const insert = `[[${item.destination}]]`;
+          const insert = item.insert ?? `[[${item.destination}]]`;
           view.dispatch({ changes: { from: start, to: end, insert }, selection: { anchor: start + insert.length },
             annotations: [pickedCompletion.of(completion), isolateHistory.of('full')], userEvent: 'input.complete' });
         },
@@ -147,6 +147,16 @@ function linkCompletion(candidates) {
     }
     return options.length ? { from, to, options, filter: false } : null;
   };
+}
+
+// Card links read as the card's title (no card number, no folder) unless the cursor is in them.
+// `linkTitle(target)` comes from the app: the card's title, or null when the link finds no single card.
+export const linkTitles = Facet.define({ combine: values => values.find(Boolean) ?? (() => null) });
+class LinkTitleWidget extends WidgetType {
+  constructor(title) { super(); this.title = title; }
+  eq(other) { return other.title === this.title; }
+  toDOM() { const span = document.createElement('span'); span.className = 'nb-link-title'; span.textContent = this.title; return span; }
+  ignoreEvent() { return false; }
 }
 
 function createDecorations(view, active) {
@@ -193,8 +203,14 @@ function createDecorations(view, active) {
       } else if (name === 'ListMark') {
         ranges.push(tag.range(from, to));
       } else if (name === 'WikiLink') {
-        const target = state.sliceDoc(from + 2, to - 2).split('|', 1)[0];
+        const inner = state.sliceDoc(from + 2, to - 2);
+        const target = inner.split('|', 1)[0];
         ranges.push(styledLink(target, true, from, to).range(from, to));
+        if (!inner.includes('|') && !inner.includes('#') && !isEditing(from, to)) {
+          const title = state.facet(linkTitles)(target)?.replace(/(?<!\.)\.$/, '');
+          const shown = from + 2 + target.lastIndexOf('/') + 1;
+          if (title && title !== state.sliceDoc(shown, to - 2)) ranges.push(Decoration.replace({ widget: new LinkTitleWidget(title) }).range(shown, to - 2));
+        }
       } else if (name === 'Link') {
         const syntax = node.node;
         const url = syntax.getChild('URL');
@@ -483,7 +499,7 @@ const formatKeys = [
   } },
 ];
 
-export function create(parent, { nonce, changed, follow, candidates, initialSource = false, selectionActions, selectionContext, onSelectionLine,
+export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine,
   customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram }) {
   const live = liveMode({ blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
@@ -546,6 +562,7 @@ export function create(parent, { nonce, changed, follow, candidates, initialSour
     }),
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
+    linkTitles.of(linkTitle ?? null),
     autocompletion({ override: [linkCompletion(candidates), slashCompletion], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 16 }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);

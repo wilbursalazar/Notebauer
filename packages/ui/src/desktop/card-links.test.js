@@ -82,3 +82,18 @@ test('Zotero page links open the Reader at the annotation (Swift ReaderLinks)', 
   assert.equal(zoteroReaderLink('zotero://select/library/items/ITEM1234'), null);
   assert.equal(zoteroReaderLink('https://example.com/zotero://open-pdf/library/items/A'), null);
 });
+
+test('the link picker lists titles with their folder and writes the shortest link', async () => {
+  const { linkPickerItems, linkTitleLookup } = await import('./card-links.js');
+  const cards = [
+    { id: 'Zettel/1-cumulative vs suspensive sentence.md', title: 'cumulative vs suspensive sentence.' },
+    { id: 'Inbox/Faith.md', title: 'Faith' }, { id: 'Research/Faith.md', title: 'Faith (notes)' },
+  ];
+  const [first, inbox] = linkPickerItems(cards);
+  assert.deepEqual([first.label, first.detail, first.destination], ['cumulative vs suspensive sentence.', 'Zettel', '1-cumulative vs suspensive sentence']);
+  assert.equal(inbox.destination, 'Inbox/Faith'); // two cards named Faith: the folder tells them apart
+  const title = linkTitleLookup();
+  assert.equal(title(cards, '1-cumulative vs suspensive sentence'), 'cumulative vs suspensive sentence.');
+  assert.equal(title(cards, 'Faith'), null);
+  assert.equal(title(cards, 'Research/Faith'), 'Faith (notes)');
+});

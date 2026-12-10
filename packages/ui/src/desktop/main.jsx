@@ -29,7 +29,7 @@ import FolderBrowser from './folder-browser.jsx';
 import EditorTabs from './editor-tabs.jsx';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
-import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
+import { cardLink, headingLine, linkPickerItems, linkTitleLookup, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
@@ -112,7 +112,8 @@ function Notebauer() {
   const previewSchedule = useRef(null);
   const readerPages = useRef(new Map());
   const readerSerial = useRef(0);
-  const links = useRef({ follow: () => {}, candidates: () => [] });
+  const links = useRef({ follow: () => {}, candidates: () => [], title: () => null });
+  const linkTitle = useMemo(linkTitleLookup, []);
   const [vault, setVault] = useState(null);
   const [boardChanges, setBoardChanges] = useState(0);
   const [card, setCard] = useState(null);
@@ -289,6 +290,7 @@ function Notebauer() {
       },
       follow: (...args) => links.current.follow(...args),
       candidates: () => links.current.candidates(),
+      linkTitle: target => links.current.title(target),
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
       renderMath: mathImage,
@@ -1963,6 +1965,7 @@ function Notebauer() {
     showReaderCard,
     answerBoardWindow,
     linkCandidates: () => links.current.candidates(),
+    linkTitle: target => links.current.title(target),
     followLink: (...args) => links.current.follow(...args),
     passageActions,
     selectionZotero(id, groupId) {
@@ -3085,10 +3088,8 @@ function Notebauer() {
     else if (printFolder) printBatch(printable.filter(entry => entry.id.startsWith(printFolder + '/')));
   }
   links.current = {
-    candidates: () => (vault?.cards ?? []).flatMap(entry => {
-      const destination = entry.id.replace(/\.md$/i, '');
-      return /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
-    }),
+    candidates: () => linkPickerItems(vault?.cards ?? []),
+    title: target => linkTitle(vault?.cards ?? [], target),
     follow(value, wiki, sourceSide, sourcePane) {
       if (busy) return;
       const source = sourceSide ?? (activeCard.current?.external ? null : activeCard.current?.id);

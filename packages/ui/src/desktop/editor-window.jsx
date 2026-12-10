@@ -3,7 +3,7 @@ import { invoke } from './backend.js';
 import { listen } from './backend.js';
 import { getCurrentWebviewWindow } from './backend.js';
 import SideEditor, { sideDocument } from './side-editor.jsx';
-import { cardLink, headingLine } from './card-links.js';
+import { cardLink, headingLine, linkPickerItems, linkTitleLookup } from './card-links.js';
 import { savedCardLayout } from './card-formatting.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
@@ -46,6 +46,9 @@ export default function EditorWindow() {
   const [showOutline, setShowOutline] = useState(true);
   const [showResearch, setShowResearch] = useState(true);
   const [vaultCards, setVaultCards] = useState(null);
+  const cardsForLinks = useRef(null);
+  cardsForLinks.current = vaultCards;
+  const titleOf = useMemo(linkTitleLookup, []);
   const [researchReveal, setResearchReveal] = useState(null);
   const [boardRevision, setBoardRevision] = useState(0);
   const [citationChoice, setCitationChoice] = useState(null);
@@ -91,7 +94,8 @@ export default function EditorWindow() {
     },
     sideRefreshed: (_id, raw) => setPortrait(paperOrientation(raw)),
     schedulePreviewFor: () => previewSchedule.current?.(),
-    linkCandidates: () => [],
+    linkCandidates: () => linkPickerItems(cardsForLinks.current ?? []),
+    linkTitle: target => titleOf(cardsForLinks.current ?? [], target),
     selectionZotero() {
       const view = current.current?.view('detached');
       if (view && !working.current) setZoteroTarget({ view, expected: view.snapshot() });

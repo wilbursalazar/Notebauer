@@ -299,6 +299,13 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 :is(#live-editor, .side-card-body) .cm-tooltip-autocomplete > ul { font: 13px/1.35 system-ui, sans-serif; min-width: 200px; }
 :is(#live-editor, .side-card-body) .cm-tooltip-autocomplete > ul > li { padding: 3px 10px; display: flex; align-items: center; }
 .cm-completionIcon-notebauer-block { display: none; }
+.cm-completionIcon-notebauer-card { display: none; }
+/* Card links: the title, with its folder small and quiet at the right. */
+:is(#live-editor, .side-card-body) .cm-tooltip-autocomplete li:has(.cm-completionIcon-notebauer-card) { gap: 12px; padding: 4px 10px; }
+:is(#live-editor, .side-card-body) .cm-tooltip-autocomplete li:has(.cm-completionIcon-notebauer-card) .cm-completionLabel {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(#live-editor, .side-card-body) .cm-tooltip-autocomplete li:has(.cm-completionIcon-notebauer-card) .cm-completionDetail {
+  margin: 0; font-style: normal; font-size: 11px; opacity: .5; white-space: nowrap; }
 :is(#live-editor, .side-card-body) .cm-tooltip-autocomplete li:has(.cm-completionIcon-notebauer-block) .cm-completionDetail {
   order: -1; width: 24px; margin: 0 6px 0 0; font-style: normal; font-weight: 600; text-align: center; opacity: .6; }
 /* Table blocks: an editable grid; + bars on the right and below add a column or a row. */

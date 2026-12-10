@@ -147,3 +147,39 @@ export function zoteroReaderLink(value) {
   return { library: match[2] ?? 'personal', attachment: match[3], page: Number.isSafeInteger(page) && page > 0 ? page : null,
     highlight: annotation && /^[A-Za-z0-9]{1,32}$/.test(annotation) ? annotation : null };
 }
+
+/** The [[ link picker's rows: the card's title, its folder beside it, and the shortest link that finds it
+ * ([[Name]], or the folder only when two cards share a name; a Markdown link for names [[ ]] can't hold). */
+export function linkPickerItems(cards) {
+  return cards.map(entry => {
+    const path = entry.id.replace(/\.md$/i, '');
+    const link = cardLink(entry.id, cards);
+    const wiki = /^\[\[(.*)\]\]$/.exec(link);
+    const name = path.split('/').at(-1);
+    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const label = entry.title?.trim() || name;
+    return { label, detail: folder, search: `${label} ${path}`.normalize('NFC').toLowerCase(),
+      destination: wiki ? wiki[1] : path, insert: wiki ? null : link };
+  });
+}
+
+/** A lookup from a [[link]] target to its card's title: by name, or by folder path when one is given.
+ * null when no single card matches. Rebuilt only when the card list changes. */
+export function linkTitleLookup() {
+  let index = { cards: null };
+  return (cards, target) => {
+    if (index.cards !== cards) {
+      const byName = new Map(), byPath = new Map();
+      for (const entry of cards ?? []) {
+        const path = entry.id.replace(/\.md$/i, '').normalize('NFC').toLowerCase();
+        const title = entry.title?.trim();
+        byPath.set(path, title);
+        const name = path.split('/').at(-1);
+        byName.set(name, byName.has(name) ? null : title);
+      }
+      index = { cards, byName, byPath };
+    }
+    const key = target.trim().replace(/^\//, '').replace(/\.md$/i, '').normalize('NFC').toLowerCase();
+    return (key.includes('/') ? index.byPath.get(key) : index.byName.get(key)) || null;
+  };
+}
