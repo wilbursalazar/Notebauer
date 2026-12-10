@@ -12,15 +12,36 @@ const { setTimeout: wait } = require('node:timers/promises');
 if (!process.versions.electron) {
   const { spawnSync } = require('node:child_process');
   const profile = mkdtempSync(path.join(tmpdir(), 'notebauer-universal-smoke-'));
+  // The smoke windows appear on the real screen and take focus, so someone typing or moving the mouse
+  // during a run sends real input into them (a stray letter in a card, a hover in the wrong place).
+  // On macOS, say so when a run fails after real input, so it isn't read as an app bug.
+  const idleSeconds = () => {
+    if (process.platform !== 'darwin') return Infinity;
+    const out = spawnSync('ioreg', ['-c', 'IOHIDSystem'], { encoding: 'utf8' }).stdout ?? '';
+    const match = out.match(/"HIDIdleTime" = (\d+)/);
+    return match ? Number(match[1]) / 1e9 : Infinity;
+  };
+  const started = Date.now();
   try {
     const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', timeout: 150000 });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
+    if (process.exitCode && idleSeconds() < (Date.now() - started) / 1000) {
+      console.log('Note: the keyboard or mouse was used during this run; its windows take real input. Rerun without touching the Mac before treating this as an app bug.');
+    }
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }
 } else {
   const { app, BrowserWindow } = require('electron');
+  // Keep real input out of the test windows, so someone working on the Mac during a run doesn't type into
+  // them: they never become the key window and ignore the real mouse. The test drives them with
+  // executeJavaScript, insertText and sendInputEvent, which don't need OS focus.
+  // NOTEBAUER_SMOKE_FOCUS=1 restores normal windows.
+  if (process.env.NOTEBAUER_SMOKE_FOCUS !== '1') app.on('browser-window-created', (_event, win) => {
+    win.setFocusable(false);
+    win.setIgnoreMouseEvents(true);
+  });
   const profile = process.argv.find(arg => arg.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length);
   assert.ok(profile && path.basename(profile).startsWith('notebauer-universal-smoke-'));
   app.setPath('userData', profile);
@@ -433,6 +454,8 @@ if (!process.versions.electron) {
       let windowMath = false;
       for (let i = 0; i < 150 && !windowMath; i++) { windowMath = await childRun('Boolean(document.querySelector(".nb-math-block .nb-math-image[style*=mask]")) && !document.querySelector(".nb-math-error")'); if (!windowMath) await wait(100); }
       const windowLine = await childRun(`(() => { const line = [...document.querySelectorAll('.cm-line')].find(e => e.textContent === 'Window end'); line.scrollIntoView({ block: 'center' }); const box = line.getBoundingClientRect(); return [Math.round(box.left + 40), Math.round(box.top + box.height / 2)]; })()`);
+      // Real pointer events only reach a focusable window: let this one take focus for the hover and click.
+      detached.setFocusable(true); detached.setIgnoreMouseEvents(false);
       detached.show(); detached.focus();
       await wait(200);
       child.sendInputEvent({ type: 'mouseMove', x: windowLine[0] + 2, y: windowLine[1] });
@@ -444,6 +467,7 @@ if (!process.versions.electron) {
       let windowMenu = false;
       for (let i = 0; i < 50 && !windowMenu; i++) { windowMenu = await childRun('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent === "Duplicate") && !document.querySelector(".nb-block-menu")'); if (!windowMenu) await wait(100); }
       await childRun('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); 0');
+      if (process.env.NOTEBAUER_SMOKE_FOCUS !== '1') { detached.setFocusable(false); detached.setIgnoreMouseEvents(true); }
       const windowBlocks = windowMath && windowMenu;
       if (!windowBlocks) console.log('card window blocks:', { windowMath, windowMenu, windowGrip, windowLine,
         under: await childRun(`(() => { const e = document.elementFromPoint(${windowLine[0]}, ${windowLine[1]}); return e ? e.className + ' / ' + e.parentElement?.className : null; })()`),
