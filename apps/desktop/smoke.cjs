@@ -704,12 +704,20 @@ if (!process.versions.electron) {
       // Open Card from the Boards window: the card opens in the main editor; the Boards window stays.
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Places')).click(); 0`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("for the method")', 'Places before opening from Boards');
-      await boardsWindow?.webContents.executeJavaScript(`[...document.querySelectorAll('.board-card > button')].find(b => b.textContent.trim() === 'Mind palaces').click(); 0`).catch(() => {});
+      // As Swift: a click chooses the card without opening it; a double-click opens it.
+      const boardCard = `[...document.querySelectorAll('.board-card > button')].find(b => b.textContent.trim() === 'Mind palaces')`;
+      await boardsWindow?.webContents.executeJavaScript(`${boardCard}.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); 0`).catch(() => {});
+      await wait(400);
+      const boardClickChose = await boardsWindow?.webContents.executeJavaScript(`${boardCard}.getAttribute('aria-pressed') === 'true'`).catch(() => false)
+        && !(await run('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")'));
+      if (!boardClickChose) console.log('board click: should choose the card without opening it');
+      await boardsWindow?.webContents.executeJavaScript(`${boardCard}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); 0`).catch(() => {});
       let boardOpened = false;
       for (let i = 0; i < 60 && !boardOpened; i++) {
         boardOpened = await run('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")');
         if (!boardOpened) await wait(100);
       }
+      boardOpened = boardOpened && boardClickChose;
       // Use in Manuscript from the Boards window: the stack's cards go to a section of the
       // manuscript, sent through the main window (board_window.rs's send action).
       const boardPage = code => boardsWindow?.webContents.executeJavaScript(code).catch(error => `failed: ${error.message}`);

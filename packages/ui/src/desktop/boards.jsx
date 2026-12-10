@@ -718,12 +718,22 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
         onPointerDown={event => startMove(event, pin)}
         aria-label="Drag to move"><Glyph name="grip" size={14} /></span>}
       {selectionToggle(pin, label)}
-      <button className="board-card-title" disabled={!card || blocked} title={card ? 'Open the card (⌘-click to choose it)' : undefined}
+      <button className="board-card-title" disabled={!card || blocked} aria-pressed={selection.includes(pin.id)}
+        title={card ? 'Double-click to open the card (⌘- or Shift-click to choose several)' : undefined}
         onClick={event => {
-          // ⌘-click chooses cards, as Swift's chosen pins; a plain click opens the card.
-          if (event.metaKey || event.ctrlKey) { setSelection(values => values.includes(pin.id) ? values.filter(id => id !== pin.id) : [...values, pin.id]); return; }
-          openPinnedCard(card);
-        }}>{label}</button>
+          // As Swift's BoardView: a click chooses the card (Swift also raises it; not here, since saving the board
+          // mid-click would disable the button and lose the double-click),
+          // ⌘- or Shift-click adds it to the cards chosen together, a double-click opens it. A tap on a
+          // touch screen, or Enter / Space (a click with no pointer), opens it, since there's no double-tap here.
+          if (event.detail === 0 || event.nativeEvent?.pointerType === 'touch') { openPinnedCard(card); return; }
+          if (event.metaKey || event.ctrlKey || event.shiftKey) {
+            setSelection(values => values.includes(pin.id) ? values.filter(id => id !== pin.id) : [...values, pin.id]);
+            return;
+          }
+          if (event.detail > 1) return;
+          setSelection([pin.id]);
+        }}
+        onDoubleClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey) openPinnedCard(card); }}>{label}</button>
       {!insideStack && board.freeform && connectHandle(pin, label)}
       {card && !insideStack && (pin.annotation ? <BoardAnnotation card={card} />
         : <BoardFace card={card} portrait={portrait} fontSize={fontSize} color={color} layout={layout} />)}
