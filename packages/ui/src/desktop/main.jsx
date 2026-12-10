@@ -46,6 +46,7 @@ import { cardInfo } from './card-info.js';
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
 import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptOutlinePane, ManuscriptResearch, saveResearchBoard, updateManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
+import LinkPeek from './link-peek.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
 import { accentColor, changeStoredZoom, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
@@ -3521,6 +3522,8 @@ function Notebauer() {
       liveStatus={dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}
       getText={() => outputEntry ? getOutputText() : ''} version={`${outputEntry?.id ?? outputEntry?.draftKey ?? ''}|${dirty}|${status}`}
       saved={!dirty} />}
+    <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
+      onOpen={entry => { if (!busy) openBeside(entry, null); }} />
     <SettingsDialog open={settingsOpen} close={() => setSettingsOpen(false)} arrangements={arrangements} themePacks={themePacks}
       importPack={pack => updateThemePacks([...themePacks.filter(item => item.id !== pack.id), pack], importedThemeId(pack, pack.themes[0]))}
       removePack={id => updateThemePacks(themePacks.filter(pack => pack.id !== id),
