@@ -4,14 +4,11 @@ import { Icon } from './library-icons.jsx';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 import { DRAG_TYPE, folderDrop, parentOf, readCardDrag, writeStackDrag } from './library-file-ops.js';
 import './card-library.css';
-import { startPaneDrag } from './pane-drag.js';
 
 // The Library's folder tree, after Swift's NativeLibraryList: a "Folders" heading, rows that fold,
 // and keyboard movement like an AppKit outline (arrows select, Right/Left open and close).
 
-const HEIGHT_KEY = 'library-folder-height';
 const EXPANDED_KEY = 'library-expanded-folders';
-const clampHeight = value => Math.min(600, Math.max(80, Number.isFinite(value) ? value : 230));
 
 function readStored(key, fallback) {
   try {
@@ -33,7 +30,6 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
   const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
   const [expanded, setExpanded] = useState(() => new Set(readStored(expandedKey, [])));
-  const [height, setHeight] = useState(() => clampHeight(readStored(HEIGHT_KEY, 230)));
   const [focusPath, setFocusPath] = useState(null);
   const tree = useRef(null);
   const hoveringFolder = useRef(null);
@@ -244,27 +240,6 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     if (target && target !== row) select(target);
   }
 
-  function startResize(event) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const from = height;
-    startPaneDrag(event, {
-      axis: 'y',
-      onMove: delta => setHeight(clampHeight(from + delta)),
-      onEnd: delta => writeStored(HEIGHT_KEY, clampHeight(from + delta)),
-    });
-  }
-
-  function resizeWithKeys(event) {
-    const step = event.shiftKey ? 40 : 10;
-    const delta = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
-    if (!delta) return;
-    event.preventDefault();
-    const next = clampHeight(height + delta);
-    setHeight(next);
-    writeStored(HEIGHT_KEY, next);
-  }
-
   // Finder-style (layout="list"): the open folder's path and its subfolders sit atop the card list, in the
   // same scroll. All Cards is the top; a folder row opens like a folder in Finder, and the back button or ⌘↑ goes up.
   if (layout === 'list') {
@@ -340,7 +315,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   }
 
   return <>
-    <nav className="folder-browser library-folders" aria-label="Folders" hidden={hidden} style={{ height }}
+    <nav className="folder-browser library-folders" aria-label="Folders" hidden={hidden}
       onContextMenu={event => {
         if (!actions) return;
         event.preventDefault();
@@ -387,9 +362,6 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
         })}
       </ul>
     </nav>
-    <div className="library-folder-resize" role="separator" aria-orientation="horizontal" aria-label="Resize folders"
-      aria-valuemin={80} aria-valuemax={600} aria-valuenow={Math.round(height)} tabIndex={0} hidden={hidden}
-      onPointerDown={startResize} onKeyDown={resizeWithKeys} />
     {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} close={focusRow => {
       const path = menu.path;
       setMenu(null);

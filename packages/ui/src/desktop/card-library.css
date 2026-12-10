@@ -26,7 +26,8 @@
 .library-sort-check { display: grid; place-items: center; width: 18px; font-size: 12px; }
 
 /* ---- Folder tree ---- */
-.folder-browser.library-folders { max-height: none; padding: 0 0 6px; border-block-end: 0; overflow: auto; }
+/* Folders and cards scroll together in the list column: one scroll bar (10 Dec). */
+.folder-browser.library-folders { max-height: none; height: auto; padding: 0 0 6px; border-block-end: 1px solid color-mix(in srgb, var(--ink) 6%, transparent); margin-block-end: 4px; overflow: visible; }
 .library-folders h3 { margin: 6px 14px 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .library-folders ul { list-style: none; margin: 0; padding: 0; }
 .library-folder { position: relative; display: flex; align-items: center; gap: 6px; height: 28px; margin: 1px 6px;
@@ -44,10 +45,6 @@
 .library-folder[data-place] .library-folder-icon { color: light-dark(#0071db, #1594ff); }
 .library-folder[data-place] .library-folder-name { font-weight: 500; }
 .library-folder-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.library-folder-resize { flex: none; height: 7px; margin-top: -3px; position: relative; z-index: 1; cursor: row-resize; touch-action: none; outline: none; }
-.library-folder-resize::before { content: ""; position: absolute; left: 0; right: 0; top: 3px; height: 1px; background: var(--line); }
-.library-folder-resize:is(:hover, :active, :focus-visible)::before { height: 2px; top: 2.5px; background: color-mix(in srgb, var(--accent) 50%, transparent); }
-.library-folder-resize[hidden] { display: none; }
 
 /* ---- Card list ---- */
 #cards.library-cards { box-sizing: border-box; min-height: 100%; padding: 4px 0 8px; outline: none; }
