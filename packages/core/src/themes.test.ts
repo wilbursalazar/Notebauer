@@ -95,3 +95,20 @@ test('the Library catalog and its links', () => {
   assert.throws(() => checkedLibraryTheme(catalog.themes[0], olive.replace('olive-paper', 'other-paper')));
   assert.equal(checkedLibraryTheme(catalog.themes[0], olive).id, 'olive-paper');
 });
+
+// Swift's ThemeCatalog.swift is the reference for the six themes they share. Skipped where the Swift repo isn't checked out.
+const SWIFT_CATALOG = `${process.env.HOME}/Developer/Kaster/Sources/Core/ThemeCatalog.swift`;
+test('the six built-in themes have exactly Swift’s colours', { skip: !(await import('node:fs')).existsSync(SWIFT_CATALOG) && 'no Swift checkout' }, async () => {
+  const swift = (await import('node:fs')).readFileSync(SWIFT_CATALOG, 'utf8');
+  const shared = BUILTIN_THEMES.filter(theme => theme.id !== 'vespers');
+  assert.equal(shared.length, 6);
+  for (const theme of shared) {
+    const block = new RegExp(`Theme\\(id: "${theme.id}"[\\s\\S]*?\\)\\),`).exec(swift)?.[0];
+    assert.ok(block, `${theme.id} is in Swift's catalog`);
+    const swiftColours = Object.fromEntries([...block.matchAll(/(\w+): 0x([0-9A-Fa-f]{6})/g)].map(([, key, hex]) => [key, `#${hex.toUpperCase()}`]));
+    const ours = Object.fromEntries(Object.entries((theme as any).colors ?? {}).filter(([, v]) => typeof v === 'string' && /^#[0-9A-Fa-f]{6}$/.test(v as string))
+      .map(([key, v]) => [key, (v as string).toUpperCase()]));
+    assert.deepEqual(ours, swiftColours, theme.id);
+    assert.equal(/dark: true/.test(block), (theme as any).dark ?? (theme as any).colors?.dark, `${theme.id} light/dark`);
+  }
+});
