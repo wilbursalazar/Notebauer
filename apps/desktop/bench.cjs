@@ -67,7 +67,8 @@ if (!process.versions.electron) {
         await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('All')); all?.click(); })(); 0`);
         await waitFor(`[...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith(${JSON.stringify(title)}))`, title);
         await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith(${JSON.stringify(title)})).click(); 0`);
-        await waitFor(`document.querySelector('.cm-content')?.textContent.includes(${JSON.stringify(title)})`, `${title} to open`);
+        // Scrolled to the top first: CodeMirror only draws what's in view, and a long card may open scrolled down.
+        await waitFor(`(() => { const scroller = document.querySelector('.cm-scroller'); if (scroller) scroller.scrollTop = 0; return document.querySelector('.cm-content')?.textContent.includes(${JSON.stringify(title)}); })()`, `${title} to open`);
         await waitFor('[...document.querySelectorAll(".preview-stage canvas")].some(c => c.width > 100)', 'the first preview');
         await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })(); 0`);
         await wait(500);
