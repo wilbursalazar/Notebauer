@@ -1,9 +1,9 @@
 // The desktop interface's backend: the calls it made to Tauri (`invoke`, `listen` and window
 // methods), answered by the shared core and the platform layer. Commands not ported yet reject
 // with a clear message instead of failing silently.
-import { checkedLibraryTheme, decodeCatalog, encodeThemeFile, installTheme, themeFileFor, themeFilename } from '@notebauer/core/themes.ts';
+import { checkedLibraryTheme, decodeCatalog, encodeThemeFile, installTheme, themeFileFor, themeFilename, themeSnippets, themeSnippetStyles } from '@notebauer/core/themes.ts';
 import { localThemeStore, readInstalledThemes } from './theme-store.js';
-import { ensureSnippetsFolder, listSnippets, setSnippetEnabled, snippetStyles } from '@notebauer/core/snippets.ts';
+import { disabledThemeSnippets, ensureSnippetsFolder, listSnippets, setSnippetEnabled, setThemeSnippetEnabled, snippetStyles } from '@notebauer/core/snippets.ts';
 import { Session } from '@notebauer/core/session.ts';
 import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
@@ -97,9 +97,11 @@ async function print(pdf) {
 
 let stopChanges = null;
 
-// Every window (main, cards, boards, readers) shows the vault's enabled snippets.
+// Every window (main, cards, boards, readers) shows the vault's enabled snippets, then the snippets that come
+// with themes (each only matches its own theme; the ones switched off are left out).
 async function broadcastSnippets(current) {
-  const styles = snippetStyles(await listSnippets(current.vault.fs));
+  const styles = [...snippetStyles(await listSnippets(current.vault.fs)),
+    ...themeSnippetStyles(readInstalledThemes(localStorage), await disabledThemeSnippets(current.vault.fs))];
   if (current !== session) return styles;
   emit('snippets-changed', styles);
   if (bridge().emitTo) void bridge().emitTo('*', 'snippets-changed', styles).catch(() => {});
@@ -552,11 +554,21 @@ const commands = {
   async library_install_theme({ entry }) {
     const file = checkedLibraryTheme(entry, await bridge().library(entry.file));
     await installTheme(localThemeStore(localStorage), encodeThemeFile(file));
+    if (session) await broadcastSnippets(session);
     return file;
   },
   // CSS snippets (Obsidian's): .notebauer/snippets/*.css in the vault, switched on in appearance.json.
   snippets_list: () => listSnippets(active().vault.fs),
-  snippet_styles: async () => snippetStyles(await listSnippets(active().vault.fs)),
+  snippet_styles: async () => [...snippetStyles(await listSnippets(active().vault.fs)),
+    ...themeSnippetStyles(readInstalledThemes(localStorage), await disabledThemeSnippets(active().vault.fs))],
+  async theme_snippets_list() {
+    const off = new Set(session ? await disabledThemeSnippets(active().vault.fs) : []);
+    return themeSnippets(readInstalledThemes(localStorage)).map(({ css, ...entry }) => ({ ...entry, enabled: !off.has(entry.key) }));
+  },
+  async theme_snippet_enable({ key, on }) {
+    await setThemeSnippetEnabled(active().vault.fs, key, Boolean(on));
+    await broadcastSnippets(active());
+  },
   async snippet_enable({ name, on }) {
     const enabled = await setSnippetEnabled(active().vault.fs, name, Boolean(on));
     await broadcastSnippets(active());
@@ -577,8 +589,15 @@ const commands = {
   async addons_open_folder() {
     await bridge().reveal(active().vault.fs.token, await addons.openFolder());
   },
-  install_theme_file: ({ text }) => installTheme(localThemeStore(localStorage), text),
-  remove_theme: ({ id }) => localThemeStore(localStorage).remove(id),
+  async install_theme_file({ text }) {
+    const file = await installTheme(localThemeStore(localStorage), text);
+    if (session) await broadcastSnippets(session);
+    return file;
+  },
+  async remove_theme({ id }) {
+    await localThemeStore(localStorage).remove(id);
+    if (session) await broadcastSnippets(session);
+  },
   async export_theme({ appearance }) {
     const file = themeFileFor(appearance, readInstalledThemes(localStorage));
     if (!file) throw new Error('Choose a theme to export.');

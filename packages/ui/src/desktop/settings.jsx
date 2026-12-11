@@ -338,7 +338,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       {tab === 3 && vaultPath && onRestored && <SnapshotsSetting vaultName={vaultName} onBeforeRestore={onBeforeRestore} onRestored={onRestored} />}
       {tab === 4 && <>
         <ThemesTab appearance={values.appearance} use={id => change('appearance', id)} />
-        {vaultPath && <SnippetsSection />}
+        {vaultPath && <SnippetsSection appearance={values.appearance} />}
         {themePacks.length > 0 && <section><h3>Theme packs (from the 2.0 beta)</h3>
           <ImportList items={themePacks} add={importPack} remove={removePack} parse={parseThemePack} label="Import Theme Pack…" />
         </section>}

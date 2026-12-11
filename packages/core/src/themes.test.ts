@@ -129,3 +129,33 @@ test('the 11 Dec themes: Rome replaces Paper, and every built-in is in the CSS a
     if (t.dark) assert.ok(css.includes(`[data-appearance="${t.id}"], [data-`) || css.includes(`[data-appearance="${t.id}"],`), `${t.id} uses dark controls`);
   }
 });
+
+test('themes carry their own snippets: built-ins match the Library, installed ones are kept to their theme, any can be switched off', async () => {
+  const { themeSnippets, themeSnippetStyles, decodeThemeFile, encodeThemeFile, themeProblems } = await import('./themes.ts');
+  const { BUILTIN_THEME_SNIPPETS } = await import('./theme-snippets.ts');
+  const fs = await import('node:fs');
+  assert.deepEqual(Object.keys(BUILTIN_THEME_SNIPPETS).sort(), ['tokyo-night', 'vespers']);
+  for (const [theme, list] of Object.entries(BUILTIN_THEME_SNIPPETS)) {
+    assert.equal(list.length, 2, theme);
+    for (const snippet of list) {
+      assert.ok(snippet.css.split('{').slice(1).every(() => true));
+      for (const rule of snippet.css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{/g) ?? [])
+        assert.match(rule.trim(), new RegExp(`^:root\\[data-appearance="${theme}"\\]`), `${theme}/${snippet.name} stays in its theme: ${rule.trim()}`);
+      const library = `${process.env.HOME}/Developer/notebauer-library/snippets/${snippet.file}`;
+      if (fs.existsSync(library)) assert.equal(snippet.css, fs.readFileSync(library, 'utf8'), `${snippet.file} matches the Library`);
+    }
+  }
+  // Exported built-ins carry them; a file with snippets reads back the same and passes the rules.
+  const vespers = themeFileFor('vespers')!;
+  assert.equal(vespers.snippets?.length, 2);
+  assert.deepEqual(themeProblems(vespers, new Set()), []);
+  assert.deepEqual(decodeThemeFile(encodeThemeFile(vespers)).snippets, vespers.snippets);
+  assert.deepEqual(themeProblems({ ...vespers, id: 'x-y', snippets: [{ name: 'Web', css: '@import url("https://example.com/a.css");' }] }, new Set()),
+    ['The snippet "Web" loads something from the web; snippets must be self-contained.']);
+  // Installed themes' snippets are scoped to that theme; switched-off ones are left out.
+  const olive = { ...vespers, id: 'olive', name: 'Olive', snippets: [{ name: 'Leaves', css: '.nb-tag { color: green; }' }] };
+  assert.deepEqual(themeSnippets([olive]).map(entry => entry.key), ['vespers/Candlelight', 'vespers/Illumination', 'tokyo-night/Neon', 'tokyo-night/Rain', 'olive/Leaves']);
+  const styles = themeSnippetStyles([olive], ['tokyo-night/Rain']);
+  assert.deepEqual(styles.map(style => style.name), ['theme:vespers/Candlelight', 'theme:vespers/Illumination', 'theme:tokyo-night/Neon', 'theme:olive/Leaves']);
+  assert.match(styles.at(-1)!.css, /^@scope \(:root\[data-appearance="olive"\]\) \{\n\.nb-tag/);
+});

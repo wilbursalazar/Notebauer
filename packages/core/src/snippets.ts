@@ -61,3 +61,18 @@ export function snippetStyles(snippets: Snippet[]): Array<{ name: string; css: s
   return snippets.filter(item => item.enabled && !item.problem).map(item => ({ name: item.name, css: item.css }));
 }
 
+
+/** Theme snippets switched off, as "theme/Name" (kept with the other snippet settings, so devices agree). */
+export async function disabledThemeSnippets(fs: FileSystem): Promise<string[]> {
+  const settings = await readSettings(fs);
+  return Array.isArray(settings.disabledThemeSnippets) ? settings.disabledThemeSnippets.filter((item): item is string => typeof item === 'string') : [];
+}
+
+export async function setThemeSnippetEnabled(fs: FileSystem, key: string, on: boolean): Promise<string[]> {
+  const settings = await readSettings(fs);
+  const current = await disabledThemeSnippets(fs);
+  const next = on ? current.filter(item => item !== key) : [...new Set([...current, key])];
+  if (!(await fs.stat(CONFIG_FOLDER))) await fs.mkdir(CONFIG_FOLDER);
+  await fs.writeText(APPEARANCE_FILE, JSON.stringify({ ...settings, disabledThemeSnippets: next }, null, 2) + '\n');
+  return next;
+}

@@ -119,13 +119,22 @@ export function LibraryAddons() {
 }
 
 /** Settings ▸ Themes ▸ CSS snippets: the vault's .notebauer/snippets, each switched on or off. */
-export function SnippetsSection() {
+export function SnippetsSection({ appearance }) {
   const [snippets, setSnippets] = useState(null);
+  const [themed, setThemed] = useState([]);
   const [message, setMessage] = useState('');
   const load = async () => {
-    try { setSnippets(await invoke('snippets_list')); }
+    try { setSnippets(await invoke('snippets_list')); setThemed(await invoke('theme_snippets_list')); }
     catch (error) { setMessage(String(error.message ?? error).replace(/^Error: /, '')); setSnippets([]); }
   };
+  const toggleThemed = async (entry, on) => {
+    try { await invoke('theme_snippet_enable', { key: entry.key, on }); await load(); }
+    catch (error) { setMessage(String(error.message ?? error).replace(/^Error: /, '')); }
+  };
+  // The chosen theme's snippets first; each theme's switches sit under its name.
+  const groups = [...new Set(themed.map(entry => entry.theme))]
+    .sort((a, b) => (b === appearance) - (a === appearance))
+    .map(theme => ({ theme, name: themed.find(entry => entry.theme === theme).themeName, entries: themed.filter(entry => entry.theme === theme) }));
   useEffect(() => { void load(); }, []);
   const toggle = async (snippet, on) => {
     try {
@@ -133,7 +142,18 @@ export function SnippetsSection() {
       await load();
     } catch (error) { setMessage(String(error.message ?? error).replace(/^Error: /, '')); }
   };
-  return <section>
+  return <><section>
+    <h3 className="theme-library-heading">Theme snippets</h3>
+    <p className="chrome-setting-note">These come with their theme and show only while it is your theme.</p>
+    {groups.map(group => <div key={group.theme} className="theme-snippet-group">
+      <h4>{group.name}{group.theme === appearance && <small> · in use</small>}</h4>
+      {group.entries.map(entry => <label className="chrome-setting" key={entry.key}>
+        <span className="theme-row-text"><strong>{entry.name}</strong>{entry.description && <small>{entry.description}</small>}</span>
+        <input type="checkbox" role="switch" aria-label={`Use ${group.name} ${entry.name}`} checked={entry.enabled} onChange={event => toggleThemed(entry, event.target.checked)} />
+      </label>)}
+    </div>)}
+  </section>
+  <section>
     <h3 className="theme-library-heading">CSS snippets
       <button type="button" className="link-button" onClick={async () => { await load(); await invoke('snippets_reload'); setMessage('Reloaded the snippets.'); }}>Reload</button>
       <button type="button" className="link-button" onClick={() => invoke('snippets_open_folder').then(load, error => setMessage(String(error.message ?? error)))}>Open Snippets Folder</button></h3>
@@ -143,7 +163,7 @@ export function SnippetsSection() {
       <input type="checkbox" role="switch" aria-label={`Use ${snippet.name}`} checked={snippet.enabled} disabled={Boolean(snippet.problem)} onChange={event => toggle(snippet, event.target.checked)} />
     </label>)}
     {message && <p className="chrome-setting-note" role="status">{message}</p>}
-  </section>;
+  </section></>;
 }
 
 /** Settings ▸ Add-ons: the vault's community add-ons, off until the person turns them on. */

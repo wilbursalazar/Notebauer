@@ -238,3 +238,4 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
 .editor-tab-actions button { width: 26px; height: 24px; min-height: 24px; border-radius: 6px; }
 .editor-tab-actions .editor-preview-toggle[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .editor-tab-actions .editor-preview-toggle[aria-pressed="true"]:hover:enabled { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.theme-snippet-group h4 { margin: 12px 0 2px; font-size: 13px; } .theme-snippet-group h4 small { color: var(--muted); font-weight: 400; }

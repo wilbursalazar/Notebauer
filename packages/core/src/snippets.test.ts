@@ -38,3 +38,23 @@ test('snippets are listed, switched on in appearance.json, and stay out of the c
     await assert.rejects(fs.readText('Folder/.notebauer/x.css'));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('switching a theme snippet off is remembered in appearance.json beside the other snippet settings', async () => {
+  const { mkdtemp, readFile, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { nodeFileSystem } = await import('./node/node-fs.ts');
+  const { setSnippetEnabled, setThemeSnippetEnabled, disabledThemeSnippets } = await import('./snippets.ts');
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-theme-snippets-'));
+  try {
+    const fs = await nodeFileSystem(root, async () => {});
+    assert.deepEqual(await disabledThemeSnippets(fs), []);
+    await setSnippetEnabled(fs, 'mine', true);
+    await setThemeSnippetEnabled(fs, 'vespers/Illumination', false);
+    assert.deepEqual(await disabledThemeSnippets(fs), ['vespers/Illumination']);
+    const saved = JSON.parse(await readFile(path.join(root, '.notebauer', 'appearance.json'), 'utf8'));
+    assert.deepEqual(saved, { enabledCssSnippets: ['mine'], disabledThemeSnippets: ['vespers/Illumination'] });
+    await setThemeSnippetEnabled(fs, 'vespers/Illumination', true);
+    assert.deepEqual(await disabledThemeSnippets(fs), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

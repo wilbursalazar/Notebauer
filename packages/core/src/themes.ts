@@ -3,15 +3,21 @@
 // the notebauer Library's catalog and install links. Pure logic: where installed themes are kept is
 // the platform's business (see ThemeStore).
 import { swiftJSON } from './swift-json.ts';
+import { BUILTIN_THEME_SNIPPETS } from './theme-snippets.ts';
 
 export interface ThemeColors {
   background: string; gradientEnd: string; text: string; accent: string; onAccent: string;
   sidebar?: string; heading?: string; symbols?: string; selection?: string;
 }
+/** CSS that travels with a theme and applies only while it is chosen (on unless switched off in Settings). */
+export interface ThemeSnippet { name: string; description?: string; css: string; file?: string }
 export interface ThemeFile {
   format: number; id: string; name: string; author: string; description: string;
   version: string; license: string; appearance: 'light' | 'dark' | string; colors: ThemeColors;
+  snippets?: ThemeSnippet[];
 }
+export const MAX_THEME_SNIPPETS = 6;
+export const MAX_THEME_SNIPPET_BYTES = 48 * 1024;
 export interface Theme { id: string; title: string; dark: boolean; colors: ThemeColors }
 
 export const THEME_EXTENSION = 'notebauer-theme';
@@ -103,7 +109,8 @@ export function themeFileFor(stored: string, installed: ThemeFile[] = []): Theme
   const builtIn = BUILTIN_THEMES.find(item => item.id === id);
   if (!builtIn) return null;
   return { format: THEME_FORMAT, id: id === 'inkwell' ? 'slate' : id, name: builtIn.title, author: 'notebauer', description: SUMMARIES[id],
-    version: '1.0.0', license: 'CC0-1.0', appearance: builtIn.dark ? 'dark' : 'light', colors: { ...builtIn.colors } };
+    version: '1.0.0', license: 'CC0-1.0', appearance: builtIn.dark ? 'dark' : 'light', colors: { ...builtIn.colors },
+    ...(BUILTIN_THEME_SNIPPETS[id] ? { snippets: BUILTIN_THEME_SNIPPETS[id].map(({ name, description, css }) => ({ name, description, css })) } : {}) };
 }
 
 export class ThemeFileError extends Error {
@@ -117,7 +124,9 @@ const REQUIRED_COLORS = new Set(['background', 'gradientEnd', 'text', 'accent', 
 
 /** Reads a theme file's text (Swift's ThemeFile.decode: at most 16 KB, every field of the right kind). */
 export function decodeThemeFile(text: string): ThemeFile {
-  if (new TextEncoder().encode(text).length > 16_384) throw new ThemeFileError(['The file is too large to be a theme.']);
+  // Swift's limit is 16 KB; a theme carrying snippets may be larger.
+  const size = new TextEncoder().encode(text).length;
+  if (size > 16_384 && (size > 320 * 1024 || !text.includes('"snippets"'))) throw new ThemeFileError(['The file is too large to be a theme.']);
   let value: any;
   try { value = JSON.parse(text); } catch { throw new ThemeFileError(["This isn't a notebauer theme file (not valid JSON)."]); }
   const fail = (detail: string) => new ThemeFileError([`This isn't a notebauer theme file (${detail}).`]);
@@ -139,8 +148,18 @@ export function decodeThemeFile(text: string): ThemeFile {
     if (typeof color !== 'string') throw fail(`"colors.${key}" has the wrong kind of value`);
     colors[key] = color;
   }
+  let snippets: ThemeSnippet[] | undefined;
+  if (value.snippets !== undefined && value.snippets !== null) {
+    if (!Array.isArray(value.snippets)) throw fail('"snippets" has the wrong kind of value');
+    snippets = value.snippets.map((item: any, index: number) => {
+      if (!item || typeof item !== 'object' || typeof item.name !== 'string' || typeof item.css !== 'string'
+        || (item.description !== undefined && typeof item.description !== 'string')) throw fail(`snippet ${index + 1} needs a "name" and "css"`);
+      return { name: item.name, css: item.css, ...(item.description ? { description: item.description } : {}) };
+    });
+  }
   return { format: value.format ?? THEME_FORMAT, id: value.id, name: value.name, author: value.author, description: value.description,
-    version: value.version, license: value.license, appearance: value.appearance, colors: colors as unknown as ThemeColors };
+    version: value.version, license: value.license, appearance: value.appearance, colors: colors as unknown as ThemeColors,
+    ...(snippets?.length ? { snippets } : {}) };
 }
 
 /** The file as Swift writes it: pretty-printed, sorted keys, slashes unescaped, a final newline. */
@@ -181,6 +200,18 @@ export function themeProblems(file: ThemeFile, reserved: Set<string> = RESERVED_
   for (const key of COLOR_KEYS) {
     const value = file.colors[key];
     if (value !== undefined && hexColor(value) === null) found.push(`${key} "${value}" must be a colour like #2F80ED.`);
+  }
+  const snippets = file.snippets ?? [];
+  if (snippets.length > MAX_THEME_SNIPPETS) found.push(`A theme can carry at most ${MAX_THEME_SNIPPETS} snippets.`);
+  const names = new Set<string>();
+  for (const snippet of snippets) {
+    const name = snippet.name.trim();
+    if (!name || [...name].length > 40) found.push('Each snippet needs a name of 1–40 characters.');
+    else if (names.has(name.toLowerCase())) found.push(`Two snippets are called "${name}".`);
+    names.add(name.toLowerCase());
+    if (new TextEncoder().encode(snippet.css).length > MAX_THEME_SNIPPET_BYTES) found.push(`The snippet "${name}" is larger than 48 KB.`);
+    if (/@import|url\(\s*['"]?\s*(https?:|\/\/)/i.test(snippet.css)) found.push(`The snippet "${name}" loads something from the web; snippets must be self-contained.`);
+    if ([...(snippet.description ?? '')].length > 200) found.push(`The description of "${name}" must be at most 200 characters.`);
   }
   const [background, text, accent, onAccent] = [file.colors.background, file.colors.text, file.colors.accent, file.colors.onAccent].map(hexColor);
   if (background === null || text === null || accent === null || onAccent === null) return found;
@@ -293,4 +324,22 @@ export function checkedLibraryTheme(entry: { theme: ThemeFile }, text: string): 
   const file = decodeThemeFile(text);
   if (file.id !== entry.theme.id) throw new Error("The downloaded file doesn't match the library's listing.");
   return checkedThemeFile(text);
+}
+
+/** Every snippet that comes with a theme (built-in, then installed), keyed "theme/Name" for switching off. */
+export function themeSnippets(installed: ThemeFile[] = []) {
+  const entries: Array<{ key: string; theme: string; themeName: string; name: string; description: string; css: string; builtIn: boolean }> = [];
+  for (const builtIn of BUILTIN_THEMES) for (const snippet of BUILTIN_THEME_SNIPPETS[builtIn.id] ?? [])
+    entries.push({ key: `${builtIn.id}/${snippet.name}`, theme: builtIn.id, themeName: builtIn.title, name: snippet.name, description: snippet.description ?? '', css: snippet.css, builtIn: true });
+  for (const file of installed) for (const snippet of file.snippets ?? [])
+    entries.push({ key: `${file.id}/${snippet.name}`, theme: file.id, themeName: file.name, name: snippet.name, description: snippet.description ?? '',
+      // An installed theme's CSS is kept to its own theme, whatever its selectors say.
+      css: `@scope (:root[data-appearance="${file.id}"]) {\n${snippet.css}\n}`, builtIn: false });
+  return entries;
+}
+
+/** The theme snippets to apply: all of them except those switched off (each only matches its own theme). */
+export function themeSnippetStyles(installed: ThemeFile[], disabled: string[]): Array<{ name: string; css: string }> {
+  const off = new Set(disabled);
+  return themeSnippets(installed).filter(entry => !off.has(entry.key)).map(entry => ({ name: `theme:${entry.key}`, css: entry.css }));
 }
