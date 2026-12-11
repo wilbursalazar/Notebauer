@@ -22,8 +22,8 @@ const theme = (id: string, title: string, dark: boolean, colors: ThemeColors): T
 export const BUILTIN_LIGHT: Theme[] = [
   theme('pencil', 'Pencil', false, { background: '#F1F0ED', gradientEnd: '#E7E5E0', text: '#343238', accent: '#963D60', onAccent: '#FAF7F8' }),
   // notebauer's own (not in Swift 1.14), from 11 Dec: Rome replaced Paper; Cairo and Oxford; each with a night version.
-  theme('rome', 'Rome', false, { background: '#F3EEE4', gradientEnd: '#ECE2D0', text: '#2E2823', accent: '#9C3B28', onAccent: '#FBF6EE',
-    sidebar: '#E9E0CF', heading: '#3B2A20', symbols: '#A3907A', selection: '#EED6CB' }),
+  theme('rome', 'Rome', false, { background: '#F3EEE4', gradientEnd: '#ECE2D0', text: '#2E2823', accent: '#3E5C82', onAccent: '#F7F4EE',
+    sidebar: '#E9E0CF', heading: '#3B2A20', symbols: '#A3907A', selection: '#D9E1EC' }),
   theme('fog', 'Fog', false, { background: '#ECEFEA', gradientEnd: '#E6EAE3', text: '#26302A', accent: '#3D6A4C', onAccent: '#F2F4F0',
     sidebar: '#E0E5DE', heading: '#223027', symbols: '#8A968C', selection: '#D3E2D6' }),
   theme('cairo', 'Cairo', false, { background: '#F3EBD6', gradientEnd: '#EADCBA', text: '#2A2517', accent: '#1F4E8C', onAccent: '#F7F1E1',
@@ -62,7 +62,7 @@ const SUMMARIES: Record<string, string> = {
   midnight: 'Near-black easing into violet, with crisp white text',
   inkwell: 'Violet-grey paper, pale ink and lavender links',
   harbor: 'Deep blue-grey with teal links: cool but soft at night',
-  rome: 'Travertine and warm marble, Pompeian-red links, ink the colour of old bronze',
+  rome: 'Travertine and warm marble, ink-blue links, ink the colour of old bronze',
   cairo: 'Papyrus and desert sand, lapis-blue links, headings in dark ochre',
   oxford: 'Cool college stone, Oxford-blue ink and links, a faint parchment warmth',
   'rome-night': 'The Forum after dark: umber stone into wine, lamplit text, terracotta links',
