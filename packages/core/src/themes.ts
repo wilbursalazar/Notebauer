@@ -32,6 +32,9 @@ export const BUILTIN_DARK: Theme[] = [
     sidebar: '#2F2C3B', heading: '#D3CAE8', symbols: '#9690A8', selection: '#48415F' }),
   theme('harbor', 'Harbor', true, { background: '#182026', gradientEnd: '#1C252C', text: '#D6DEE6', accent: '#6CB8BE', onAccent: '#182026',
     sidebar: '#212B33', heading: '#C8DCE4', symbols: '#6F7F8C', selection: '#2C4650' }),
+  // notebauer's own (not in Swift 1.14): evening prayer, indigo dusk into plum, candle-gold accents.
+  theme('vespers', 'Vespers', true, { background: '#14121C', gradientEnd: '#251A2C', text: '#E7DFD0', accent: '#D9A85E', onAccent: '#1A1420',
+    sidebar: '#100E17', heading: '#F0D9A8', symbols: '#8C7FA6', selection: '#3A2D48' }),
 ];
 export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
 
@@ -47,6 +50,7 @@ const SUMMARIES: Record<string, string> = {
   midnight: 'Near-black easing into violet, with crisp white text',
   inkwell: 'Violet-grey paper, pale ink and lavender links',
   harbor: 'Deep blue-grey with teal links: cool but soft at night',
+  vespers: 'Evening prayer: indigo dusk deepening into plum, parchment text, candle-gold links and headings',
 };
 
 const RETIRED: Record<string, string> = {

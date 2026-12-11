@@ -2,7 +2,7 @@ import { readInstalledThemes } from './theme-store.js';
 // Palette roles and retired names follow the shared Swift ThemeCatalog.
 export const BUILTIN_THEMES = [
   ['system', 'System'], ['pencil', 'Pencil'], ['paper', 'Paper'], ['fog', 'Fog'],
-  ['midnight', 'Midnight'], ['inkwell', 'Slate'], ['harbor', 'Harbor'],
+  ['midnight', 'Midnight'], ['inkwell', 'Slate'], ['harbor', 'Harbor'], ['vespers', 'Vespers'],
 ];
 
 const aliases = {
