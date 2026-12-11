@@ -115,7 +115,10 @@ const LEARNING = { again: 1, hard: 6, good: 10 };
 const RELEARNING = { again: 5, hard: 10 };
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
-const w = FSRS_WEIGHTS;
+
+/** Scheduler settings: FSRS weights (defaults, or trained on your reviews) and the recall to aim for. */
+export interface FsrsParams { w: number[]; retention: number }
+export const DEFAULT_PARAMS: FsrsParams = { w: FSRS_WEIGHTS, retention: DESIRED_RETENTION };
 
 export function newSchedule(now: number): Schedule {
   return { state: 'new', due: now, stability: 0, difficulty: 0, reps: 0, lapses: 0, last: null, step: 0 };
@@ -131,60 +134,62 @@ export function intervalFor(stability: number, retention = DESIRED_RETENTION): n
   return clamp(Math.round(days), 1, MAX_INTERVAL);
 }
 
-const initialStability = (rating: Rating) => Math.max(w[rating - 1], 0.1);
-const initialDifficulty = (rating: Rating) => clamp(w[4] - Math.exp(w[5] * (rating - 1)) + 1, 1, 10);
-
-function nextDifficulty(d: number, rating: Rating): number {
+// FSRS-5's memory model. Exported for the optimizer.
+export const initialStability = (w: number[], rating: Rating) => Math.max(w[rating - 1], 0.1);
+export const initialDifficulty = (w: number[], rating: Rating) => clamp(w[4] - Math.exp(w[5] * (rating - 1)) + 1, 1, 10);
+export function nextDifficulty(w: number[], d: number, rating: Rating): number {
   const delta = -w[6] * (rating - 3);
   const damped = d + delta * (10 - d) / 9;
-  return clamp(w[7] * initialDifficulty(4) + (1 - w[7]) * damped, 1, 10);
+  return clamp(w[7] * initialDifficulty(w, 4) + (1 - w[7]) * damped, 1, 10);
 }
-function recallStability(d: number, s: number, r: number, rating: Rating): number {
+export function recallStability(w: number[], d: number, s: number, r: number, rating: Rating): number {
   const hard = rating === 2 ? w[15] : 1, easy = rating === 4 ? w[16] : 1;
   return s * (Math.exp(w[8]) * (11 - d) * Math.pow(s, -w[9]) * (Math.exp(w[10] * (1 - r)) - 1) * hard * easy + 1);
 }
-function forgetStability(d: number, s: number, r: number): number {
+export function forgetStability(w: number[], d: number, s: number, r: number): number {
   return Math.min(s, w[11] * Math.pow(d, -w[12]) * (Math.pow(s + 1, w[13]) - 1) * Math.exp(w[14] * (1 - r)));
 }
-const shortTermStability = (s: number, rating: Rating) => s * Math.exp(w[17] * (rating - 3 + w[18]));
+export const shortTermStability = (w: number[], s: number, rating: Rating) => s * Math.exp(w[17] * (rating - 3 + w[18]));
 
 /** The schedule after answering `rating` at `now`. */
-export function review(previous: Schedule, rating: Rating, now: number): Schedule {
+export function review(previous: Schedule, rating: Rating, now: number, params: FsrsParams = DEFAULT_PARAMS): Schedule {
+  const { w, retention } = params;
   const s0 = previous;
   const elapsed = s0.last == null ? 0 : Math.max(0, (now - s0.last) / DAY);
   const next: Schedule = { ...s0, reps: s0.reps + 1, last: now };
   const minutes = (m: number) => now + m * MINUTE;
   const days = (d: number) => now + d * DAY;
+  const interval = (s: number) => intervalFor(s, retention);
 
   if (s0.state === 'new') {
-    next.stability = initialStability(rating);
-    next.difficulty = initialDifficulty(rating);
-    if (rating === 4) return { ...next, state: 'review', due: days(intervalFor(next.stability)), step: 0 };
+    next.stability = initialStability(w, rating);
+    next.difficulty = initialDifficulty(w, rating);
+    if (rating === 4) return { ...next, state: 'review', due: days(interval(next.stability)), step: 0 };
     return { ...next, state: 'learning', step: 0, due: minutes(rating === 1 ? LEARNING.again : rating === 2 ? LEARNING.hard : LEARNING.good) };
   }
 
   if (s0.state === 'learning' || s0.state === 'relearning') {
-    next.difficulty = nextDifficulty(s0.difficulty, rating);
-    next.stability = elapsed < 1 ? shortTermStability(s0.stability, rating)
-      : recallStability(s0.difficulty, s0.stability, retrievability(elapsed, s0.stability), rating);
+    next.difficulty = nextDifficulty(w, s0.difficulty, rating);
+    next.stability = elapsed < 1 ? shortTermStability(w, s0.stability, rating)
+      : recallStability(w, s0.difficulty, s0.stability, retrievability(elapsed, s0.stability), rating);
     if (rating === 1) return { ...next, step: 0, due: minutes(s0.state === 'learning' ? LEARNING.again : RELEARNING.again) };
     if (rating === 2) return { ...next, due: minutes(s0.state === 'learning' ? LEARNING.hard : RELEARNING.hard) };
-    const good = intervalFor(next.stability);
-    return { ...next, state: 'review', step: 0, due: days(rating === 4 ? Math.max(good, intervalFor(s0.stability) + 1, 2) : good) };
+    const good = interval(next.stability);
+    return { ...next, state: 'review', step: 0, due: days(rating === 4 ? Math.max(good, interval(s0.stability) + 1, 2) : good) };
   }
 
   // Review.
   const r = retrievability(elapsed, s0.stability);
-  next.difficulty = nextDifficulty(s0.difficulty, rating);
+  next.difficulty = nextDifficulty(w, s0.difficulty, rating);
   if (rating === 1) {
-    next.stability = forgetStability(s0.difficulty, s0.stability, r);
+    next.stability = forgetStability(w, s0.difficulty, s0.stability, r);
     return { ...next, state: 'relearning', lapses: s0.lapses + 1, step: 0, due: minutes(RELEARNING.hard) };
   }
-  const sHard = recallStability(s0.difficulty, s0.stability, r, 2);
-  const sGood = recallStability(s0.difficulty, s0.stability, r, 3);
-  const sEasy = recallStability(s0.difficulty, s0.stability, r, 4);
+  const sHard = recallStability(w, s0.difficulty, s0.stability, r, 2);
+  const sGood = recallStability(w, s0.difficulty, s0.stability, r, 3);
+  const sEasy = recallStability(w, s0.difficulty, s0.stability, r, 4);
   // Intervals always grow Hard < Good < Easy.
-  let hard = intervalFor(sHard), good = intervalFor(sGood), easy = intervalFor(sEasy);
+  let hard = interval(sHard), good = interval(sGood), easy = interval(sEasy);
   hard = Math.min(hard, good);
   good = Math.max(good, hard + 1);
   easy = Math.max(easy, good + 1);
@@ -193,9 +198,9 @@ export function review(previous: Schedule, rating: Rating, now: number): Schedul
 }
 
 /** The wait each answer would give, for the rating buttons ("1m", "10m", "3d", "2mo"). */
-export function previewIntervals(schedule: Schedule, now: number): Record<Rating, string> {
+export function previewIntervals(schedule: Schedule, now: number, params: FsrsParams = DEFAULT_PARAMS): Record<Rating, string> {
   const out = {} as Record<Rating, string>;
-  for (const rating of [1, 2, 3, 4] as Rating[]) out[rating] = formatWait(review(schedule, rating, now).due - now);
+  for (const rating of [1, 2, 3, 4] as Rating[]) out[rating] = formatWait(review(schedule, rating, now, params).due - now);
   return out;
 }
 
@@ -213,9 +218,36 @@ export function formatWait(ms: number): string {
 // ---------- the review file ----------
 
 export const FLASHCARDS_FILE = '.notebauer/flashcards.json';
-export interface FlashcardData { version: 1; newPerDay: number; items: Record<string, Schedule>; log: ReviewLog[] }
+/** Weights trained on this vault's reviews (see fsrs-optimizer.ts), with how well they fit. */
+export interface TrainedParams { w: number[]; trainedAt: number; reviews: number; logLoss: number; logLossDefault: number; rmse: number; rmseDefault: number }
+export interface FlashcardData {
+  version: 1; newPerDay: number; items: Record<string, Schedule>; log: ReviewLog[];
+  /** Recall to aim for, 0.70 to 0.97 (Anki's "desired retention"). */
+  retention: number;
+  trained: TrainedParams | null;
+  /** Decks made with New Deck that may not have cards yet. */
+  decks: string[];
+}
 
-export function emptyFlashcardData(): FlashcardData { return { version: 1, newPerDay: 20, items: {}, log: [] }; }
+export function emptyFlashcardData(): FlashcardData {
+  return { version: 1, newPerDay: 20, items: {}, log: [], retention: DESIRED_RETENTION, trained: null, decks: [] };
+}
+
+/** The scheduler settings this vault uses: its trained weights if any, and its desired retention. */
+export function paramsOf(data: FlashcardData): FsrsParams {
+  return { w: data.trained?.w ?? FSRS_WEIGHTS, retention: data.retention };
+}
+
+/** A deck name tidied the way decks are shown: trimmed, no empty or leading/trailing "/" parts. */
+export function cleanDeckName(name: string): string {
+  return name.split('/').map(part => part.trim().replace(/\s+/g, ' ')).filter(Boolean).join('/');
+}
+
+export function addDeck(data: FlashcardData, name: string): FlashcardData {
+  const deck = cleanDeckName(name);
+  if (!deck || data.decks.some(d => d.toLowerCase() === deck.toLowerCase())) return data;
+  return { ...data, decks: [...data.decks, deck].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })) };
+}
 
 export function normalizeFlashcardData(value: unknown): FlashcardData {
   const data = emptyFlashcardData();
@@ -231,13 +263,20 @@ export function normalizeFlashcardData(value: unknown): FlashcardData {
   }
   if (Array.isArray(raw.log)) data.log = raw.log.filter(entry => entry && typeof entry.id === 'string' && Number.isFinite(entry.at)
     && [1, 2, 3, 4].includes(entry.rating)).slice(-20000);
+  if (Number.isFinite(raw.retention) && raw.retention! >= 0.7 && raw.retention! <= 0.97) data.retention = raw.retention!;
+  const t = raw.trained;
+  if (t && Array.isArray(t.w) && t.w.length === FSRS_WEIGHTS.length && t.w.every(Number.isFinite) && Number.isFinite(t.trainedAt)) {
+    data.trained = { w: t.w, trainedAt: t.trainedAt, reviews: t.reviews | 0, logLoss: +t.logLoss || 0, logLossDefault: +t.logLossDefault || 0,
+      rmse: +t.rmse || 0, rmseDefault: +t.rmseDefault || 0 };
+  }
+  if (Array.isArray(raw.decks)) for (const d of raw.decks) if (typeof d === 'string') Object.assign(data, addDeck(data, d));
   return data;
 }
 
 /** Records an answer: the item's new schedule and a log line. Returns new data (input unchanged). */
 export function answer(data: FlashcardData, id: string, rating: Rating, now: number): FlashcardData {
   const before = data.items[id] ?? newSchedule(now);
-  const after = review(before, rating, now);
+  const after = review(before, rating, now, paramsOf(data));
   return { ...data, items: { ...data.items, [id]: after },
     log: [...data.log, { id, at: now, rating, state: before.state, interval: Math.round((after.due - now) / MINUTE) }].slice(-20000) };
 }
@@ -286,6 +325,7 @@ function spread(queue: ReviewItem[]): ReviewItem[] {
 export function deckCounts(items: ReviewItem[], data: FlashcardData, now: number): DeckCounts[] {
   const tomorrow = startOfDay(now) + DAY;
   const decks = new Map<string, DeckCounts>();
+  for (const deck of data.decks ?? []) decks.set(deck, { deck, total: 0, fresh: 0, learning: 0, due: 0 });
   for (const item of items) {
     const counts = decks.get(item.deck) ?? { deck: item.deck, total: 0, fresh: 0, learning: 0, due: 0 };
     counts.total++;

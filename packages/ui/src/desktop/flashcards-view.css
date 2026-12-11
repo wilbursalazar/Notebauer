@@ -103,3 +103,52 @@
 .flash-setting input { width: 80px; padding: 4px 8px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); background: transparent; color: var(--ink); }
 @container (max-width: 640px) { .flash-tiles { grid-template-columns: 1fr 1fr; } .flash-ratings { grid-template-columns: repeat(2, 1fr); } }
 .flash-view { container-type: inline-size; }
+
+/* Deck list: selection (mouse or d-pad) and New Deck */
+.flash-decks tr.selected td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.flash-deck-tools { max-width: 760px; margin: 10px auto 0; display: flex; }
+.flash-new-deck { display: flex; gap: 6px; align-items: center; flex: 1; }
+.flash-new-deck input { flex: 1; max-width: 340px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 6px; background: var(--paper, transparent); color: var(--ink); }
+.flash-start .flash-actions { justify-content: center; margin-top: 12px; }
+.flash-pad.on { color: var(--flash-due); }
+.flash-pad span { margin-right: 4px; }
+
+/* A deck's cards */
+.flash-browse { flex: 1; overflow: auto; padding: 16px 24px; }
+.flash-browse-bar { display: flex; align-items: center; gap: 6px; max-width: 980px; margin: 0 auto 12px; flex-wrap: wrap; }
+.flash-browse-bar h2 { margin: 0 0 0 4px; font-size: 17px; }
+.flash-browse-bar input[type="search"] { width: 180px; padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 6px; background: transparent; color: var(--ink); }
+.flash-browse > .flash-note, .flash-browse > .flash-empty { max-width: 980px; margin: 10px auto; }
+.flash-card-list { width: 100%; max-width: 980px; margin: 0 auto; border-collapse: collapse; }
+.flash-card-list th { padding: 6px 10px; text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.flash-card-list td { padding: 7px 10px; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); vertical-align: top; }
+.flash-card-list tbody tr { cursor: pointer; }
+.flash-card-list tbody tr:hover td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.flash-card-list td small { display: block; color: var(--muted); max-width: 52ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flash-card-list td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--flash-learning); }
+.flash-state { font-size: 11px; font-weight: 600; text-transform: capitalize; }
+.flash-state.new { color: var(--flash-new); }
+.flash-state.learning { color: var(--flash-learning); }
+.flash-state.young { color: light-dark(#7a6a2f, #e0c97f); }
+.flash-state.mature { color: var(--flash-due); }
+
+/* Memory model */
+.flash-memory { margin-top: 18px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
+.flash-memory input[type="range"] { width: 180px; vertical-align: middle; margin: 0 8px; accent-color: var(--accent); }
+.flash-fit { margin: 8px 0; }
+.flash-calibration { position: relative; width: 180px; height: 120px; margin: 8px 0 12px; border-left: 1px solid var(--muted); border-bottom: 1px solid var(--muted);
+  background: linear-gradient(to bottom right, transparent calc(50% - 1px), color-mix(in srgb, var(--ink) 18%, transparent) 50%, transparent calc(50% + 1px)); }
+.flash-calibration span { position: absolute; width: 7px; height: 7px; margin: 0 0 -3.5px -3.5px; border-radius: 50%; background: var(--accent); }
+
+/* Connect a controller */
+.flash-pairing-backdrop { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, #000 28%, transparent); z-index: 5; }
+.flash-pairing { width: min(460px, 90%); padding: 20px 22px; border-radius: 12px; background: var(--surface, var(--paper, Canvas)); color: var(--ink); box-shadow: 0 18px 50px rgb(0 0 0 / .3); }
+.flash-pairing h2 { margin: 0 0 10px; font-size: 17px; }
+.flash-pairing ol { padding-left: 20px; line-height: 1.5; }
+.flash-pairing .flash-actions { justify-content: flex-end; }
+.flash-browse-bar select { width: auto !important; flex: 0 0 auto; padding: 3px 6px; }
+.flash-browse-bar input[type="search"] { flex: 0 0 auto; }
+.flash-browse-bar { flex-wrap: nowrap; }
+.flash-calibration::before { content: 'predicted →'; position: absolute; right: 0; bottom: -17px; font-size: 10px; color: var(--muted); }
+.flash-calibration::after { content: 'remembered ↑'; position: absolute; left: 4px; top: -2px; font-size: 10px; color: var(--muted); }
+.flash-memory > .flash-calibration { margin-bottom: 24px; }

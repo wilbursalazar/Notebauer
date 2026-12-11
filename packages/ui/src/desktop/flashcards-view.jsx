@@ -3,14 +3,31 @@
 // core/flashcards.ts for the format. Answers are saved to .notebauer/flashcards.json as you go.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  answer as recordAnswer, compareTyped, deckCounts, flashcardStats, itemSides, newSchedule, previewIntervals, reviewItems,
-  studyQueue, typedAnswer,
+  addDeck, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, flashcardStats, itemSides, newSchedule, paramsOf,
+  previewIntervals, reviewItems, studyQueue, typedAnswer,
 } from '@notebauer/core/flashcards.ts';
+import { MIN_REVIEWS } from '@notebauer/core/fsrs-optimizer.ts';
 import { invoke } from './backend.js';
+import { BUTTON, rumble, useController, useGamepadButtons } from './gamepad.js';
 
 const RATINGS = [[1, 'Again'], [2, 'Hard'], [3, 'Good'], [4, 'Easy']];
 const TYPES = [['basic', 'Basic'], ['reverse', 'Basic and reversed'], ['typed', 'Type the answer'], ['cloze', 'Cloze']];
 const LEARN_AHEAD = 20 * 60_000;
+const GLYPHS = { 1: '□', 2: '△', 3: '✕', 4: '○' }; // Sony face buttons for Again, Hard, Good, Easy
+const RETRAIN_AFTER = 400; // reviews since the last training before it trains again by itself
+const inDeck = (cardDeck, deck) => deck == null || cardDeck === deck || cardDeck.startsWith(`${deck}/`);
+
+/** Trains FSRS on the review log in a worker; resolves with { data, report }. */
+function trainInWorker(data) {
+  return new Promise((resolve, reject) => {
+    let worker;
+    try { worker = new Worker(new URL('./fsrs-worker.js', import.meta.url), { type: 'module' }); }
+    catch (error) { reject(error); return; }
+    worker.onmessage = event => { worker.terminate(); event.data.ok ? resolve(event.data) : reject(new Error(event.data.error)); };
+    worker.onerror = event => { worker.terminate(); reject(new Error(event.message || 'Training failed.')); };
+    worker.postMessage({ data: { log: data.log, trained: data.trained }, now: Date.now() });
+  });
+}
 
 // ---- a small, safe Markdown renderer for card faces ----
 function inlineParts(text, key = 'i') {
@@ -50,7 +67,10 @@ export function CardFace({ text }) {
 export default function FlashcardsView({ vaultKey, close, openCard, onCreatedCard, busy, portrait }) {
   const [snapshot, setSnapshot] = useState(null);
   const [problem, setProblem] = useState('');
-  const [mode, setMode] = useState('decks'); // decks | study | add | stats
+  const [mode, setMode] = useState('decks'); // decks | browse | study | add | stats
+  const [pairing, setPairing] = useState(false);
+  const [training, setTraining] = useState(null); // null | 'running' | { report } | { error }
+  const controller = useController();
   const [deck, setDeck] = useState(null); // the deck being studied (null: all)
   const [now, setNow] = useState(() => Date.now());
   const saving = useRef(Promise.resolve());
@@ -87,22 +107,48 @@ export default function FlashcardsView({ vaultKey, close, openCard, onCreatedCar
     });
   }, [vaultKey]);
 
+  // The new data is worked out now, not in a state updater: React may run updaters after the save starts,
+  // which once saved the data from before the change.
   const update = useCallback((change) => {
-    setSnapshot(previous => {
-      const next = { ...previous, data: change(previous.data) };
-      latest.current = next;
-      return next;
-    });
+    const base = latest.current;
+    if (!base) return;
+    const next = { ...base, data: change(base.data) };
+    latest.current = next;
+    setSnapshot(next);
     persist(change);
   }, [persist]);
 
   const study = which => { setDeck(which); setNow(Date.now()); setMode('study'); };
+  const browse = which => { setDeck(which); setMode('browse'); };
+
+  const train = useCallback(async () => {
+    const data = latest.current?.data;
+    if (!data) return;
+    setTraining('running');
+    try {
+      const result = await trainInWorker(data);
+      update(current => ({ ...current, trained: result.data.trained }));
+      localStorage.setItem(`fsrs-checked:${vaultKey}`, JSON.stringify({ at: Date.now(), log: data.log.length }));
+      setTraining({ report: result.report });
+    } catch (error) { setTraining({ error: String(error?.message ?? error) }); }
+  }, [update, vaultKey]);
+  // Trains again by itself once enough new reviews have come in (Anki asks you to; this just does it).
+  useEffect(() => {
+    const data = snapshot?.data;
+    if (!data || training === 'running' || data.log.length < MIN_REVIEWS) return;
+    let checked = { log: 0 };
+    try { checked = JSON.parse(localStorage.getItem(`fsrs-checked:${vaultKey}`) ?? '{"log":0}'); } catch { /* retrain */ }
+    if (data.log.length - (checked.log ?? 0) >= RETRAIN_AFTER || (data.log.length < checked.log)) void train();
+  }, [snapshot?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <section className="flash-view" aria-label="Flashcards">
     <header className="flash-bar">
       <span className="flash-title">Flashcards</span>
       {mode !== 'decks' && <button type="button" className="flash-quiet" onClick={() => { setMode('decks'); setNow(Date.now()); }}>Decks</button>}
       <span className="flash-spacer" />
+      <button type="button" className={`flash-quiet flash-pad${controller ? ' on' : ''}`} onClick={() => setPairing(true)} title={controller ? `${controller} connected` : 'Connect a controller'}>
+        <span aria-hidden="true">🎮</span>{controller ?? 'Controller'}</button>
+      <button type="button" className="flash-quiet" onClick={() => browse(null)} disabled={!snapshot} aria-pressed={mode === 'browse' && deck == null}>Browse</button>
       <button type="button" className="flash-quiet" onClick={() => setMode('add')} disabled={!snapshot || busy} aria-pressed={mode === 'add'}>Add Card</button>
       <button type="button" className="flash-quiet" onClick={() => setMode('stats')} disabled={!snapshot} aria-pressed={mode === 'stats'}>Stats</button>
       <button type="button" className="flash-done" onClick={close} title="Back to writing">Done</button>
@@ -113,15 +159,43 @@ export default function FlashcardsView({ vaultKey, close, openCard, onCreatedCar
           update={update} openCard={path => openCard(path)} finish={() => { setMode('decks'); setNow(Date.now()); }} />
       : mode === 'add' ? <AddCard snapshot={snapshot} counts={counts} busy={busy} portrait={portrait} preferred={deck}
           created={async created => { onCreatedCard?.(created.card); await load(); }} setProblem={setProblem} vaultKey={vaultKey} />
-      : mode === 'stats' ? <Stats items={items} data={snapshot.data} now={now}
-          setNewPerDay={value => update(data => ({ ...data, newPerDay: value }))} />
-      : <Decks counts={counts} study={study} add={() => setMode('add')} vaultKey={vaultKey} setProblem={setProblem}
-          cards={snapshot.cards} />}
+      : mode === 'stats' ? <Stats items={items} data={snapshot.data} now={now} training={training} train={() => void train()}
+          setNewPerDay={value => update(data => ({ ...data, newPerDay: value }))}
+          setRetention={value => update(data => ({ ...data, retention: value }))} />
+      : mode === 'browse' ? <Browse deck={deck} cards={snapshot.cards} data={snapshot.data} now={now} openCard={openCard}
+          study={() => study(deck)} add={() => setMode('add')} back={() => setMode('decks')} />
+      : <Decks counts={counts} study={study} browse={browse} add={() => setMode('add')} vaultKey={vaultKey} setProblem={setProblem}
+          cards={snapshot.cards} newDeck={name => update(data => addDeck(data, name))} />}
+    {pairing && <Pairing name={controller} close={() => setPairing(false)} />}
   </section>;
 }
 
-function Decks({ counts, study, add, vaultKey, cards, setProblem }) {
+function Decks({ counts, study, browse, add, vaultKey, cards, setProblem, newDeck }) {
   const [printing, setPrinting] = useState(null);
+  const [naming, setNaming] = useState(null); // the New Deck name being typed
+  const [selected, setSelected] = useState(0);
+  useGamepadButtons(button => {
+    if (!counts.length) { if (button === BUTTON.cross) add(); return; }
+    if (button === BUTTON.down) setSelected(i => Math.min(counts.length - 1, i + 1));
+    else if (button === BUTTON.up) setSelected(i => Math.max(0, i - 1));
+    else if (button === BUTTON.cross) study(counts[Math.min(selected, counts.length - 1)].deck);
+    else if (button === BUTTON.triangle) browse(counts[Math.min(selected, counts.length - 1)].deck);
+    else if (button === BUTTON.options && counts.length > 1) study(null);
+  }, naming == null);
+  const create = event => {
+    event.preventDefault();
+    const name = cleanDeckName(naming ?? '');
+    if (name) newDeck(name);
+    setNaming(null);
+  };
+  const deckForm = naming != null
+    ? <form className="flash-new-deck" onSubmit={create}>
+        <input autoFocus value={naming} onChange={event => setNaming(event.target.value)} placeholder="Deck name (Parent/Child makes a subdeck)"
+          onKeyDown={event => { if (event.key === 'Escape') setNaming(null); }} aria-label="New deck name" />
+        <button type="submit" className="flash-primary small" disabled={!cleanDeckName(naming)}>Create</button>
+        <button type="button" className="flash-quiet" onClick={() => setNaming(null)}>Cancel</button>
+      </form>
+    : <button type="button" className="flash-quiet" onClick={() => setNaming('')}>New Deck…</button>;
   const total = counts.reduce((sum, row) => ({ fresh: sum.fresh + row.fresh, learning: sum.learning + row.learning, due: sum.due + row.due }), { fresh: 0, learning: 0, due: 0 });
   const print = async row => {
     setPrinting(row.deck);
@@ -133,22 +207,24 @@ function Decks({ counts, study, add, vaultKey, cards, setProblem }) {
     <h2>Your first flashcard</h2>
     <p>Any card becomes a flashcard when it has a back. Write the question, a line with <code>%% back %%</code>, then the answer;
       or hide words for a cloze card like <code>{'{{c1::325}}'}</code>. Its folder is its deck, or set <code>deck:</code> in its frontmatter.</p>
-    <button type="button" className="flash-primary" onClick={add}>Add a Card</button>
+    <div className="flash-actions"><button type="button" className="flash-primary" onClick={add}>Add a Card</button>{deckForm}</div>
   </div>;
   return <div className="flash-decks">
     <table>
       <thead><tr><th>Deck</th><th title="New cards waiting">New</th><th title="Being learned today">Learning</th><th title="Reviews due today">Due</th><th /></tr></thead>
       <tbody>
-        {counts.map(row => <tr key={row.deck}>
-          <td><button type="button" className="flash-deck-name" onClick={() => study(row.deck)}>{row.deck}</button><small>{row.total} {row.total === 1 ? 'card' : 'cards'}</small></td>
+        {counts.map((row, index) => <tr key={row.deck} className={index === selected ? 'selected' : undefined} onMouseEnter={() => setSelected(index)}>
+          <td><button type="button" className="flash-deck-name" onClick={() => browse(row.deck)} title="See the cards in this deck">{row.deck}</button><small>{row.total} {row.total === 1 ? 'card' : 'cards'}</small></td>
           <td className="flash-new">{row.fresh}</td><td className="flash-learning">{row.learning}</td><td className="flash-due">{row.due}</td>
           <td className="flash-row-actions">
+            <button type="button" className="flash-quiet" onClick={() => browse(row.deck)}>Cards</button>
             <button type="button" className="flash-quiet" onClick={() => void print(row)} disabled={printing !== null} title="Print questions and answers double-sided (flip on the short edge)">{printing === row.deck ? 'Printing…' : 'Print'}</button>
             <button type="button" className="flash-primary small" onClick={() => study(row.deck)}>Study</button>
           </td>
         </tr>)}
       </tbody>
     </table>
+    <div className="flash-deck-tools">{deckForm}</div>
     {counts.length > 1 && <div className="flash-all">
       <span><b className="flash-new">{total.fresh}</b> new · <b className="flash-learning">{total.learning}</b> learning · <b className="flash-due">{total.due}</b> due</span>
       <button type="button" className="flash-primary" onClick={() => study(null)}>Study All</button>
@@ -180,7 +256,8 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish }) {
   const card = current ? cardsByPath.get(current.path) : null;
   const sides = card ? itemSides(card, current) : null;
   const schedule = current ? data.items[current.id] ?? newSchedule(clock) : null;
-  const waits = schedule ? previewIntervals(schedule, Date.now()) : null;
+  const waits = schedule ? previewIntervals(schedule, Date.now(), paramsOf(data)) : null;
+  const controller = useController();
   const expected = card && current.kind === 'typed' ? typedAnswer(card) : '';
   const verdict = shown && expected ? compareTyped(typed, expected) : null;
 
@@ -193,6 +270,7 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish }) {
     setHistory(list => [...list.slice(-49), { id: current.id, before }]);
     update(d => recordAnswer(d, current.id, rating, Date.now()));
     setClock(Date.now());
+    if (rating === 1) rumble('again');
   };
   const undo = () => {
     const last = history.at(-1);
@@ -224,6 +302,18 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish }) {
     return () => window.removeEventListener('keydown', keys);
   });
 
+  useGamepadButtons(button => {
+    if (!current) { if (button === BUTTON.cross || button === BUTTON.options) finish(); else if (button === BUTTON.l1) undo(); return; }
+    if (button === BUTTON.l1) { undo(); return; }
+    if (button === BUTTON.options) { finish(); return; }
+    if (button === BUTTON.touchpad) { openCard(card.path); return; }
+    if (!shown) { if ([BUTTON.cross, BUTTON.r1, BUTTON.down, BUTTON.right].includes(button)) { setShown(true); rumble('tap'); } return; }
+    const rating = { [BUTTON.square]: 1, [BUTTON.left]: 1, [BUTTON.triangle]: 2, [BUTTON.cross]: 3, [BUTTON.right]: 3, [BUTTON.r1]: 3, [BUTTON.circle]: 4 }[button];
+    if (rating) rate(rating);
+  });
+  const doneOnce = useRef(false);
+  useEffect(() => { if (!current && history.length && !waiting && !doneOnce.current) { doneOnce.current = true; rumble('done'); } }, [current, waiting, history.length]);
+
   if (!current) {
     return <div className="flash-finished">
       <h2>{waiting ? 'Waiting for the next card' : 'Done for today'}</h2>
@@ -248,10 +338,10 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish }) {
       </>}
     </article>
     <footer className="flash-controls">
-      {!shown ? <button type="button" className="flash-primary wide" onClick={() => setShown(true)}>Show Answer <kbd>Space</kbd></button>
+      {!shown ? <button type="button" className="flash-primary wide" onClick={() => setShown(true)}>Show Answer <kbd>{controller ? '✕' : 'Space'}</kbd></button>
         : <div className="flash-ratings" role="group" aria-label="How well did you remember?">
             {RATINGS.map(([rating, name]) => <button key={rating} type="button" className="flash-rate" data-rating={rating} onClick={() => rate(rating)}>
-              <small>{waits[rating]}</small><span>{name}</span><kbd>{rating}</kbd>
+              <small>{waits[rating]}</small><span>{name}</span><kbd>{controller ? GLYPHS[rating] : rating}</kbd>
             </button>)}
           </div>}
       <div className="flash-minor">
@@ -263,6 +353,7 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish }) {
 }
 
 function AddCard({ snapshot, counts, busy, portrait, preferred, created, setProblem, vaultKey }) {
+  // counts already include decks made with New Deck.
   const decks = useMemo(() => [...new Set([...counts.map(row => row.deck), ...snapshot.folders])].sort((a, b) => a.localeCompare(b)), [counts, snapshot]);
   const [deck, setDeck] = useState(preferred ?? counts[0]?.deck ?? 'Flashcards');
   const [newDeck, setNewDeck] = useState(!decks.length);
@@ -323,7 +414,7 @@ function AddCard({ snapshot, counts, busy, portrait, preferred, created, setProb
   </form>;
 }
 
-function Stats({ items, data, now, setNewPerDay }) {
+function Stats({ items, data, now, setNewPerDay, setRetention, training, train }) {
   const stats = useMemo(() => flashcardStats(items, data, now), [items, data, now]);
   const peak = Math.max(1, ...stats.byDay.map(day => day.count));
   const ahead = Math.max(1, ...stats.forecast);
@@ -346,6 +437,116 @@ function Stats({ items, data, now, setNewPerDay }) {
     <label className="flash-setting">New cards a day
       <input type="number" min="0" max="9999" value={data.newPerDay} onChange={event => { const value = Math.round(Number(event.target.value)); if (Number.isFinite(value) && value >= 0 && value <= 9999) setNewPerDay(value); }} />
     </label>
-    <p className="flash-note">Scheduled with FSRS-5 for 90% recall. History is kept in the vault’s .notebauer/flashcards.json.</p>
+    <Memory data={data} training={training} train={train} setRetention={setRetention} />
+    <p className="flash-note">Scheduled with FSRS-5. History is kept in the vault’s .notebauer/flashcards.json.</p>
+  </div>;
+}
+
+/** FSRS settings: desired retention, and weights trained on your own reviews with how well they predict you. */
+function Memory({ data, training, train, setRetention }) {
+  const trained = data.trained;
+  const report = training && typeof training === 'object' && training.report;
+  const pct = value => `${(value * 100).toFixed(1)}%`;
+  const better = trained && trained.rmseDefault > 0 ? 1 - trained.rmse / trained.rmseDefault : 0;
+  return <div className="flash-memory">
+    <h3>Memory model</h3>
+    <label className="flash-setting">Aim to remember
+      <input type="range" min="0.7" max="0.97" step="0.01" value={data.retention} onChange={event => setRetention(Number(event.target.value))} />
+      <b>{Math.round(data.retention * 100)}%</b>
+    </label>
+    <p className="flash-note">Higher means more reviews, shorter waits. 85–92% suits most people.</p>
+    {trained
+      ? <p className="flash-fit">Trained on <b>{trained.reviews.toLocaleString()}</b> of your reviews ({new Date(trained.trainedAt).toLocaleDateString()}).
+          Prediction error <b>{pct(trained.rmse)}</b> vs <b>{pct(trained.rmseDefault)}</b> with the defaults{better > 0 ? ` (${Math.round(better * 100)}% better)` : ''}.</p>
+      : <p className="flash-fit">Using FSRS’s default weights. {data.log.length < MIN_REVIEWS ? `It learns your memory after about ${MIN_REVIEWS} reviews spaced a day or more apart.` : 'Train it on your reviews to fit your memory.'}</p>}
+    {report && !report.adopted && <p className="flash-note">{report.reason}</p>}
+    {report?.calibration?.length > 0 && <div className="flash-calibration" role="img" aria-label="Predicted versus actual recall: dots on the line mean the predictions match what happened">
+      {report.calibration.filter(bin => bin.count >= 5).map((bin, i) => <span key={i} title={`Predicted ${pct(bin.predicted)}, remembered ${pct(bin.actual)} (${bin.count} reviews)`}
+        style={{ left: `${bin.predicted * 100}%`, bottom: `${bin.actual * 100}%` }} />)}
+    </div>}
+    {training && typeof training === 'object' && training.error && <p className="flash-problem">{training.error}</p>}
+    <button type="button" className="flash-quiet" onClick={train} disabled={training === 'running' || data.log.length < 2}>
+      {training === 'running' ? 'Training…' : trained ? 'Train Again' : 'Train on My Reviews'}</button>
+  </div>;
+}
+
+/** The cards in a deck (and its subdecks), with where each stands. Click one to edit it. */
+function Browse({ deck, cards, data, now, openCard, study, add, back }) {
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('due');
+  const rows = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return cards.filter(card => inDeck(card.deck, deck))
+      .filter(card => !needle || `${card.title}\n${card.front}\n${card.back}`.toLowerCase().includes(needle))
+      .map(card => {
+        const schedules = reviewItems(card).map(item => data.items[item.id]).filter(Boolean);
+        const started = schedules.filter(item => item.state !== 'new');
+        const due = started.length ? Math.min(...started.map(item => item.due)) : null;
+        const state = !started.length ? 'new' : started.some(item => item.state === 'learning' || item.state === 'relearning') ? 'learning'
+          : started.every(item => item.stability >= 21) ? 'mature' : 'young';
+        return { card, due, state, sides: reviewItems(card).length, lapses: started.reduce((sum, item) => sum + item.lapses, 0),
+          stability: started.length ? Math.min(...started.map(item => item.stability)) : 0 };
+      })
+      .sort((a, b) => sort === 'name' ? a.card.title.localeCompare(b.card.title)
+        : sort === 'lapses' ? b.lapses - a.lapses
+        : (a.due ?? Infinity) - (b.due ?? Infinity) || a.card.title.localeCompare(b.card.title));
+  }, [cards, deck, data, query, sort]);
+  const when = due => {
+    if (due == null) return 'New';
+    const days = Math.round((due - now) / 86_400_000);
+    if (due <= now) return 'Due now';
+    if (days < 1) return 'Today';
+    return days === 1 ? 'Tomorrow' : days < 60 ? `In ${days} days` : new Date(due).toLocaleDateString();
+  };
+  const firstLine = text => text.replace(/^#+\s*/, '').split('\n').find(line => line.trim())?.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '[$1]') ?? '';
+  useGamepadButtons(button => { if (button === BUTTON.circle || button === BUTTON.options) back(); else if (button === BUTTON.cross) study(); });
+  return <div className="flash-browse">
+    <div className="flash-browse-bar">
+      <button type="button" className="flash-quiet" onClick={back}>‹ Decks</button>
+      <h2>{deck ?? 'All cards'}</h2>
+      <span className="flash-spacer" />
+      <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search cards" aria-label="Search cards" />
+      <select value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort by">
+        <option value="due">By due date</option><option value="name">By name</option><option value="lapses">Most forgotten</option>
+      </select>
+      <button type="button" className="flash-quiet" onClick={add}>Add Card</button>
+      <button type="button" className="flash-primary small" onClick={study} disabled={!rows.length}>Study</button>
+    </div>
+    {!rows.length ? <p className="flash-empty">{query ? 'No cards match.' : 'No cards in this deck yet. Add one, or move cards into its folder.'}</p>
+      : <table className="flash-card-list">
+        <thead><tr><th>Card</th>{deck == null && <th>Deck</th>}<th>Type</th><th>Next</th><th title="Times forgotten">Lapses</th></tr></thead>
+        <tbody>{rows.map(({ card, due, state, sides, lapses }) => <tr key={card.path} onClick={() => openCard(card.path)} title="Open this card">
+          <td><b>{firstLine(card.title)}</b>{card.back ? <small>→ {firstLine(card.back)}</small>
+            : firstLine(card.front) !== firstLine(card.title) ? <small>{firstLine(card.front)}</small> : null}</td>
+          {deck == null && <td>{card.deck}</td>}
+          <td>{TYPES.find(([value]) => value === card.type)?.[1] ?? card.type}{sides > 1 ? <small>{sides} sides</small> : null}</td>
+          <td><span className={`flash-state ${state}`}>{state}</span>{due != null && <small>{when(due)}</small>}</td>
+          <td>{lapses || ''}</td>
+        </tr>)}</tbody>
+      </table>}
+    <p className="flash-note">{rows.length} {rows.length === 1 ? 'card' : 'cards'}{deck ? ` in ${deck}` : ''}.</p>
+  </div>;
+}
+
+/** Connecting a controller: the system pairs it over Bluetooth; this shows how and when it's ready. */
+function Pairing({ name, close }) {
+  const mac = navigator.platform?.startsWith('Mac'), windows = navigator.platform?.startsWith('Win');
+  useEffect(() => { const keys = event => { if (event.key === 'Escape') close(); }; window.addEventListener('keydown', keys); return () => window.removeEventListener('keydown', keys); }, [close]);
+  useGamepadButtons(button => { if (button === BUTTON.circle || button === BUTTON.cross) close(); });
+  return <div className="flash-pairing-backdrop" onClick={event => { if (event.target === event.currentTarget) close(); }}>
+    <div className="flash-pairing" role="dialog" aria-label="Connect a controller">
+      <h2>{name ? `${name} is connected` : 'Connect a controller'}</h2>
+      {name ? <p>Study with it: <b>✕</b> shows the answer, then <b>□</b> Again, <b>△</b> Hard, <b>✕</b> Good, <b>○</b> Easy. <b>L1</b> undoes, the touchpad edits the card, <b>Options</b> goes back to your decks. On the deck list, the d-pad chooses a deck, <b>✕</b> studies it and <b>△</b> shows its cards.</p>
+        : <ol>
+            <li>Turn on pairing: on a <b>DualSense</b> hold <b>Create</b> and the <b>PS</b> button; on a <b>DualShock 4</b> hold <b>Share</b> and <b>PS</b>, until the light flashes quickly.</li>
+            <li>Choose it in {mac ? 'System Settings ▸ Bluetooth' : windows ? 'Settings ▸ Bluetooth & devices ▸ Add device' : 'your Bluetooth settings'} (it appears as “DualSense Wireless Controller” or “Wireless Controller”).</li>
+            <li>Press any button. notebauer finds it on its own; a USB-C cable works too.</li>
+          </ol>}
+      <div className="flash-actions">
+        {!name && <button type="button" className="flash-quiet" onClick={() => void invoke('open_bluetooth_settings').catch(() => {})}>Open Bluetooth Settings</button>}
+        <button type="button" className="flash-primary" onClick={close}>{name ? 'Done' : 'Close'}</button>
+      </div>
+      <p className="flash-note">{name ? 'It rumbles when you forget a card.' : 'Waiting for a controller…'}</p>
+    </div>
   </div>;
 }

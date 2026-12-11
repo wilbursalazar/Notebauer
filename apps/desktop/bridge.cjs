@@ -526,6 +526,15 @@ function register(isTrusted) {
     if (!web && !zotero) throw new Error('This link type is not supported.');
     await shell.openExternal(url.href);
   });
+  // Controllers pair in the system's Bluetooth settings; this opens them (Flashcards ▸ Controller).
+  handle('universal:open-bluetooth-settings', async () => {
+    if (process.platform === 'darwin') return void await shell.openExternal('x-apple.systempreferences:com.apple.BluetoothSettings');
+    if (process.platform === 'win32') return void await shell.openExternal('ms-settings:bluetooth');
+    const { spawn } = require('node:child_process');
+    for (const [command, args] of [['gnome-control-center', ['bluetooth']], ['blueman-manager', []], ['systemsettings', ['kcm_bluetooth']]]) {
+      try { const child = spawn(command, args, { detached: true, stdio: 'ignore' }); child.on('error', () => {}); child.unref(); return; } catch { /* next */ }
+    }
+  });
   handle('universal:dropped', async (event, paths) => {
     if (!Array.isArray(paths) || paths.some(value => typeof value !== 'string' || !path.isAbsolute(value))) throw new Error('Invalid drop.');
     drops.set(event.sender.id, paths);

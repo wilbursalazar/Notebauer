@@ -898,12 +898,27 @@ if (!process.versions.electron) {
         require('node:fs').rmSync(printFile, { force: true });
         await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'Decks').click(); 0`);
         await waitFor(`[...document.querySelectorAll('.flash-decks tr')].some(row => row.textContent.includes('Smoke Deck'))`, 'the deck list');
-        await run(`[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelector('.flash-quiet').click(); 0`);
+        await run(`[...[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelectorAll('.flash-quiet')].find(b => b.textContent.trim() === 'Print').click(); 0`);
         for (let i = 0; i < 100 && !require('node:fs').existsSync(printFile); i++) await wait(100);
         const deckPDF = require('node:fs').existsSync(printFile) ? readFileSync(printFile).toString('latin1') : '';
+        // New Deck: saved in the review file and listed with no cards yet.
+        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'New Deck…').click(); 0`);
+        await waitFor('Boolean(document.querySelector(".flash-new-deck input"))', 'the New Deck field');
+        await run(`(() => { const input = document.querySelector('.flash-new-deck input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ' Smoke / Empty '); input.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
+        await run(`document.querySelector('.flash-new-deck').requestSubmit(); 0`);
+        await waitFor(`[...document.querySelectorAll('.flash-deck-name')].some(b => b.textContent === 'Smoke/Empty')`, 'the new deck');
+        let decks = null;
+        for (let i = 0; i < 40 && !decks?.includes('Smoke/Empty'); i++) { try { decks = JSON.parse(readFileSync(reviews, 'utf8')).decks; } catch { decks = null; } await wait(100); }
+        // A deck's cards: the name opens the list with the card, its answer and its state.
+        await run(`[...document.querySelectorAll('.flash-deck-name')].find(b => b.textContent === 'Smoke Deck').click(); 0`);
+        await waitFor('Boolean(document.querySelector(".flash-card-list"))', 'the deck\'s cards');
+        const listed = await run(`document.querySelector('.flash-card-list').innerText`);
+        // The Flashcard card type is offered in New Card while the add-on is on.
+        const offered = await run(`[...document.querySelectorAll('select#card-type option')].some(o => o.value === 'flashcard' && o.parentElement.label === 'Card types')`);
         flashcardsOK = /\n%% back %%\n\nSmoke answer\n$/.test(card) && Boolean(uid) && saved?.log.length === 1 && saved.items[`${uid}#forward`]?.state === 'learning'
-          && deckPDF.startsWith('%PDF-') && (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length === 2;
-        if (!flashcardsOK) console.log('flashcards:', JSON.stringify({ card, saved, pages: (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length }));
+          && deckPDF.startsWith('%PDF-') && (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length === 2
+          && Boolean(decks?.includes('Smoke/Empty')) && /Smoke question/.test(listed) && /→ Smoke answer/.test(listed) && /learning/i.test(listed) && offered === true;
+        if (!flashcardsOK) console.log('flashcards:', JSON.stringify({ card, saved, decks, listed, offered, pages: (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length }));
       } catch (error) { console.log('flashcards:', String(error)); }
       await run(`document.querySelector('.flash-done')?.click(); localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       let debateOK = false;

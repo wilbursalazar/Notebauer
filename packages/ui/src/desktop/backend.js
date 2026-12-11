@@ -531,6 +531,7 @@ const commands = {
     return created;
   },
   open_external_card_link: ({ value }) => bridge().openExternal(externalUrl(value)),
+  open_bluetooth_settings: () => bridge().openBluetoothSettings(),
   // Themes and the notebauer Library (Swift's InstalledThemes and CommunityLibrary).
   library_catalog: async () => decodeCatalog(await bridge().library(null)),
   async library_install_theme({ entry }) {

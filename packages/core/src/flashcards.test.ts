@@ -157,3 +157,35 @@ test('flashcards on disk: new cards in their deck folder, the review file guarde
     assert.notEqual(amo.key, amo.path, 'new flashcards carry a uid');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('New Deck names are tidied, kept sorted and not duplicated; empty decks are listed', async () => {
+  const { addDeck, cleanDeckName, deckCounts, emptyFlashcardData } = await import('./flashcards.ts');
+  assert.equal(cleanDeckName('  Spanish //  Verbs  / '), 'Spanish/Verbs');
+  let data = addDeck(emptyFlashcardData(), 'Spanish / Verbs');
+  data = addDeck(data, 'spanish/verbs');
+  data = addDeck(data, 'Greek');
+  data = addDeck(data, '   ');
+  assert.deepEqual(data.decks, ['Greek', 'Spanish/Verbs']);
+  assert.deepEqual(deckCounts([], data, Date.now()).map(row => [row.deck, row.total]), [['Greek', 0], ['Spanish/Verbs', 0]]);
+});
+
+test('trained weights and desired retention are saved, validated and used for scheduling', async () => {
+  const { answer, emptyFlashcardData, normalizeFlashcardData, paramsOf, FSRS_WEIGHTS, DESIRED_RETENTION } = await import('./flashcards.ts');
+  const w = FSRS_WEIGHTS.map((x, i) => i === 2 ? 1.0 : x);
+  const saved = normalizeFlashcardData(JSON.parse(JSON.stringify({ ...emptyFlashcardData(), retention: 0.85, decks: ['B', 'A'],
+    trained: { w, trainedAt: 1, reviews: 500, logLoss: 0.3, logLossDefault: 0.35, rmse: 0.03, rmseDefault: 0.06 } })));
+  assert.equal(saved.retention, 0.85);
+  assert.deepEqual(saved.decks, ['A', 'B']);
+  assert.deepEqual(paramsOf(saved).w, w);
+  // Bad values fall back to the defaults.
+  const bad = normalizeFlashcardData({ retention: 2, trained: { w: [1, 2], trainedAt: 1 } });
+  assert.equal(bad.retention, DESIRED_RETENTION);
+  assert.equal(bad.trained, null);
+  // A Good answer on a new card uses the trained initial stability (1.0 instead of 3.17).
+  const now = Date.UTC(2026, 0, 1);
+  assert.equal(answer(saved, 'x#forward', 3, now).items['x#forward'].stability, 1.0);
+  // Lower desired retention means longer waits.
+  const review = { state: 'review' as const, due: now, stability: 10, difficulty: 5, reps: 3, lapses: 0, last: now - 10 * 86_400_000, step: 0 };
+  const at = (retention: number) => answer({ ...saved, retention, items: { r: review } }, 'r', 3, now).items.r.due;
+  assert.ok(at(0.8) > at(0.95));
+});

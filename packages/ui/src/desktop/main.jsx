@@ -84,6 +84,8 @@ const builtInTemplates = [
   { key: 'reading', kind: 'research', title: 'Reading' },
   { key: 'index', kind: 'quick', title: 'Index' },
 ];
+// Flashcards add-on: a card whose title is the question and whose answer follows %% back %% (an Anki "Basic" note).
+const flashcardTemplate = { key: 'flashcard', kind: 'quick', title: 'Flashcard', markdown: '# \n\n%% back %%\n\n' };
 
 function readFolderLabels(key) {
   try {
@@ -236,10 +238,10 @@ function Notebauer() {
   const [community, setCommunity] = useState({ commands: [], templates: [] });
   const [addonPicker, setAddonPicker] = useState(false);
   const cardTemplates = useMemo(() => {
-    const all = [...builtInTemplates, ...addonTemplates(cardAddons),
+    const all = [...builtInTemplates, ...(flashcardsOn ? [flashcardTemplate] : []), ...addonTemplates(cardAddons),
       ...community.templates.map(template => ({ key: template.key, kind: template.kind, title: template.name, markdown: template.markdown }))];
     return all.filter((template, index) => all.findIndex(other => other.key === template.key) === index);
-  }, [cardAddons, community]);
+  }, [cardAddons, community, flashcardsOn]);
   // Community add-ons tell the window what they add (commands, card templates) and what to show.
   useEffect(() => {
     let disposed = false;
@@ -3771,9 +3773,10 @@ function Notebauer() {
             <option value="research">Research</option>
             <option value="zettel">Zettel</option>
             <option value="quick">Quick</option>
+            {flashcardsOn && <option value="flashcard">Flashcard</option>}
           </optgroup>
           <optgroup label="Templates">
-            {cardTemplates.map(template => <option key={template.key} value={template.key}>{template.title}</option>)}
+            {cardTemplates.filter(template => template.key !== 'flashcard').map(template => <option key={template.key} value={template.key}>{template.title}</option>)}
           </optgroup>
         </select>
         <div className="actions"><button value="cancel">Cancel</button><button className="primary">Create Draft</button></div>

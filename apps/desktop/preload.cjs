@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     updates: (op, value) => request('universal:updates', op ?? 'read', value),
     snapshots: (op, name) => request('universal:snapshots', op, name),
     openExternal: url => request('universal:open-external', url),
+    openBluetoothSettings: () => request('universal:open-bluetooth-settings'),
     saveAs: (token, folder, suggestion, from) => request('universal:save-as', token, folder, suggestion, from),
     openMarkdown: token => request('universal:open-markdown', token),
     importPdfs: token => request('universal:import-pdfs', token),
