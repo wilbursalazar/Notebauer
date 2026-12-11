@@ -15,6 +15,42 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(NotebauerPrintPlugin())
         bridge?.registerPluginInstance(NotebauerVaultPlugin())
     }
+
+    /// The app's shortcuts, as iPadOS lists them while ⌘ is held on a hardware keyboard. Each one is
+    /// replayed to the page as the keydown the web interface already handles, so there is one handler.
+    private static let shortcuts: [(title: String, input: String, flags: UIKeyModifierFlags, key: String, code: String)] = [
+        ("New Card", "n", .command, "n", "KeyN"),
+        ("New Quick Card", "n", [.command, .shift], "N", "KeyN"),
+        ("Open Quickly", "k", .command, "k", "KeyK"),
+        ("Search Cards", "f", .command, "f", "KeyF"),
+        ("Read a PDF", "r", [.command, .alternate], "r", "KeyR"),
+        ("Show or Hide Sidebar", "s", [.command, .control], "s", "KeyS"),
+        ("Save", "s", .command, "s", "KeyS"),
+        ("Print Card", "p", .command, "p", "KeyP"),
+        ("Show or Hide Card Preview", "p", [.command, .alternate], "p", "KeyP"),
+        ("Continue Card", UIKeyCommand.inputDownArrow, [.command, .alternate], "ArrowDown", "ArrowDown"),
+        ("Branch Card", UIKeyCommand.inputRightArrow, [.command, .alternate], "ArrowRight", "ArrowRight"),
+    ]
+
+    override var keyCommands: [UIKeyCommand]? {
+        Self.shortcuts.enumerated().map { index, shortcut in
+            let command = UIKeyCommand(title: shortcut.title, action: #selector(replayShortcut(_:)), input: shortcut.input,
+                                       modifierFlags: shortcut.flags, propertyList: index)
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+    }
+
+    @objc private func replayShortcut(_ command: UIKeyCommand) {
+        guard let index = command.propertyList as? Int, Self.shortcuts.indices.contains(index) else { return }
+        let shortcut = Self.shortcuts[index]
+        let script = """
+        (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '\(shortcut.key)', code: '\(shortcut.code)', \
+        metaKey: true, shiftKey: \(shortcut.flags.contains(.shift)), altKey: \(shortcut.flags.contains(.alternate)), \
+        ctrlKey: \(shortcut.flags.contains(.control)), bubbles: true, cancelable: true }));
+        """
+        webView?.evaluateJavaScript(script)
+    }
 }
 
 @objc(NotebauerPrintPlugin)

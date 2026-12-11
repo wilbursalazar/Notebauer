@@ -267,8 +267,16 @@ if (!process.versions.electron) {
       await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Print Card').click(); 0`);
       for (let i = 0; i < 80 && !existsSync(printFile); i++) await wait(100);
       results.printed = existsSync(printFile) && readFileSync(printFile).subarray(0, 5).toString() === '%PDF-';
+      // iPad hardware keyboard: the native key commands (CapacitorView.swift) replay each shortcut as this keydown,
+      // sent to the focused element. ⌃⌘S hides and shows the side columns; ⌘K (below) opens Quick Open.
+      const nativeKey = (key, code, flags = {}) => run(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', code: '${code}', metaKey: true, shiftKey: ${Boolean(flags.shift)}, altKey: ${Boolean(flags.alt)}, ctrlKey: ${Boolean(flags.ctrl)}, bubbles: true, cancelable: true })); 0`);
+      await nativeKey('s', 'KeyS', { ctrl: true });
+      await waitFor(`document.querySelector('.m-columns').classList.contains('m-card-only')`, 'the sidebar hidden by ⌃⌘S');
+      await nativeKey('s', 'KeyS', { ctrl: true });
+      await waitFor(`!document.querySelector('.m-columns').classList.contains('m-card-only')`, 'the sidebar shown by ⌃⌘S');
+      results.keyCommands = true;
       // Quick Open (⌘K).
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true })); 0`);
+      await nativeKey('k', 'KeyK');
       await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Find a card"]'))`, 'Quick Open');
       await run(`(() => { const input = document.querySelector('.m-sheet input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'eco'); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.includes('Eco on reading cards'))`, 'the Quick Open result');
@@ -370,7 +378,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'besides', 'continueCard', 'printed', 'quickOpen', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
+    const names = ['phoneList', 'phoneCard', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
