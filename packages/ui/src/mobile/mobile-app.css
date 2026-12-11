@@ -25,6 +25,12 @@
 .m-columns { flex: 1; display: grid; grid-template-columns: 260px 340px 1fr; min-height: 0; transition: grid-template-columns 0.2s cubic-bezier(0, 0.55, 0.45, 1); }
 .m-columns.m-card-only { grid-template-columns: 0 0 1fr; }
 .m-card-only > .m-sidebar, .m-card-only > .m-cards { overflow: hidden; visibility: hidden; }
+.m-columns.m-no-library { grid-template-columns: 0 320px 1fr; }
+.m-no-library > .m-sidebar { overflow: hidden; visibility: hidden; }
+.m-columns.m-library-over { position: relative; grid-template-columns: 0 320px 1fr; }
+.m-library-over > .m-cards { grid-column: 2; } .m-library-over > .m-detail { grid-column: 3; }
+.m-library-over > .m-sidebar { position: absolute; inset: 0 auto 0 0; width: 300px; z-index: 6; box-shadow: 0 0 40px rgba(0, 0, 0, 0.28); animation: m-slide-in 0.2s cubic-bezier(0, 0.55, 0.45, 1); }
+@keyframes m-slide-in { from { transform: translateX(-100%); } to { transform: none; } }
 .m-column { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--m-bg); }
 .m-cards { background: var(--m-panel); border-left: 1px solid var(--m-line); border-right: 1px solid var(--m-line); }
 .m-detail { flex-direction: row; background: var(--m-panel); }
@@ -221,3 +227,23 @@
 .m-regular .m-card-sheet .cm-content { max-width: none; }
 .m-card-colorbar { flex: none; height: 3px; background: var(--label-color); opacity: .85; }
 .m-compact .m-card-colorbar { display: none; }
+
+/* iOS large titles (iPhone): the big title scrolls with the list; the bar's small title appears once it has gone. */
+.m-large-title { display: none; }
+.m-compact .m-large-title { display: flex; align-items: baseline; gap: 10px; margin: 2px 16px 4px; font-size: 32px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; }
+.m-large-count { font-size: 15px; font-weight: 400; color: var(--m-secondary); letter-spacing: 0; }
+.m-compact .m-sidebar .m-bar h1, .m-compact .m-cards .m-bar h1 { font-size: 17px; font-weight: 600; text-align: center; opacity: 0; transition: opacity 0.15s; }
+.m-compact .m-bar-scrolled h1 { opacity: 1 !important; }
+.m-compact .m-sidebar .m-bar, .m-compact .m-cards .m-bar { box-shadow: none; border-bottom-color: transparent; }
+.m-compact .m-bar-scrolled { box-shadow: 0 0.5px 0 var(--m-line) !important; -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.m-compact .m-sidebar .m-bar { justify-content: flex-end; }
+.m-compact .m-sidebar .m-bar h1 { position: absolute; left: 60px; right: 60px; }
+.m-compact .m-cards .m-search { position: sticky; top: 0; z-index: 1; background: var(--m-bg); }
+.m-icon svg { display: block; margin: auto; }
+.m-compact .m-sidebar .m-bar:not(.m-bar-scrolled), .m-compact .m-cards .m-bar:not(.m-bar-scrolled) { background: var(--m-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* iPad with a trackpad or mouse: quiet hover states, as iPadOS's pointer highlights. */
+@media (hover: hover) and (pointer: fine) {
+  .m-regular .m-inset button:hover:not([aria-current='true']) { background: color-mix(in srgb, var(--m-text, currentColor) 6%, transparent); }
+  .m-regular .m-row-main:hover { background: color-mix(in srgb, var(--m-text, currentColor) 4%, var(--m-panel)); }
+  .m-icon:hover, .m-back:hover { background: color-mix(in srgb, var(--m-accent) 12%, transparent) !important; }
+}

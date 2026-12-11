@@ -202,7 +202,17 @@ if (!process.versions.electron) {
       // iPad: 1024 × 768, Swift's three columns.
       window.setContentSize(1024, 768);
       await waitFor(`document.querySelector('.m-app').classList.contains('m-regular') && Boolean(document.querySelector('.m-sidebar'))`, 'the iPad columns');
+      // iPad at 834 points (11-inch upright, or Split View): the Library folds behind "‹ Library", and choosing a folder folds it again.
+      window.setContentSize(834, 1100);
+      await waitFor(`document.querySelector('.m-columns')?.classList.contains('m-no-library') && document.querySelector('.m-sidebar').getBoundingClientRect().width === 0`, 'the folded Library');
+      await run(`[...document.querySelectorAll('.m-cards .m-back')].find(e => e.textContent.includes('Library')).click(); 0`);
+      await waitFor(`document.querySelector('.m-columns').classList.contains('m-library-over') && document.querySelector('.m-sidebar').getBoundingClientRect().width > 200 && document.querySelector('.m-detail').getBoundingClientRect().width > 450`, 'the Library over the list, the card unchanged');
+      await shot('pad-narrow-library');
       await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Zettel')).click(); 0`);
+      await waitFor(`document.querySelector('.m-columns').classList.contains('m-no-library')`, 'the Library folded after choosing');
+      results.padNarrow = true;
+      window.setContentSize(1024, 768);
+      await waitFor(`!document.querySelector('.m-columns').classList.contains('m-no-library') && !document.querySelector('.m-cards .m-back')`, 'three columns again');
       await waitFor(`JSON.stringify([...document.querySelectorAll('.m-row-title')].map(e => e.textContent)) === JSON.stringify(['Slip boxes', 'Memory palaces'])`, 'the Zettel folder list');
       results.padFolder = true;
       await run(`${row('Slip boxes')}.click(); 0`);

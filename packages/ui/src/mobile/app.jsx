@@ -40,6 +40,13 @@ function useWidth() {
 }
 
 /** A long press (or a right click / two-finger click) opens a menu at the finger. */
+/** iOS large titles: the big title scrolls with the list; once it has gone, the bar shows the small one. */
+function useScrolledPast() {
+  const [past, setPast] = useState(false);
+  const onScroll = useCallback(event => setPast(event.currentTarget.scrollTop > 34), []);
+  return [past, onScroll];
+}
+
 function useLongPress(open) {
   const timer = useRef(null);
   const start = useRef(null);
@@ -61,8 +68,11 @@ function useLongPress(open) {
 }
 
 export default function MobileApp() {
+  const [sidebarPast, sidebarScroll] = useScrolledPast();
+  const [listPast, listScroll] = useScrolledPast();
   const width = useWidth();
   const layout = layoutFor(width);
+  const narrowPad = layout === 'regular' && width < 1000;
   const [library, setLibrary] = useState(undefined); // undefined: opening; null: no vault yet
   const [problem, setProblem] = useState('');
   const [selection, setSelection] = useState({ kind: 'all' });
@@ -72,6 +82,8 @@ export default function MobileApp() {
   const [beside, setBesideCard] = useState(null);
   // iPad: all three columns, or the card alone (Swift's NavigationSplitView column visibility).
   const [cardOnly, setCardOnly] = useState(false);
+  // iPad in Split View or the 11-inch upright: the Library folds away behind a "‹ Library" button.
+  const [libraryShown, setLibraryShown] = useState(false);
   const setBeside = id => { setBesideCard(id); if (id) setCardOnly(true); };
   const [screen, setScreen] = useState('cards'); // iPhone's stack
   const [sheet, setSheet] = useState(null); // 'quick' | 'new' | 'settings' | 'pdfs'
@@ -256,9 +268,10 @@ export default function MobileApp() {
     </main>;
   }
 
-  const sidebar = <nav className="m-column m-sidebar" aria-label="Library">
-    <header className="m-bar"><h1>Notebauer</h1><button className="m-icon" aria-label="Settings" onClick={() => setSheet('settings')}>⚙︎</button></header>
-    <div className="m-scroll">
+  const sidebar = <nav className="m-column m-sidebar" aria-label="Library" onClick={event => { if (narrowPad && event.target.closest('li button')) setLibraryShown(false); }}>
+    <header className={`m-bar${sidebarPast ? ' m-bar-scrolled' : ''}`}><h1>Notebauer</h1><button className="m-icon" aria-label="Settings" onClick={() => setSheet('settings')}><Glyph name="settings" size={22} /></button></header>
+    <div className="m-scroll" onScroll={sidebarScroll}>
+      <h2 className="m-large-title" aria-hidden="true">Notebauer</h2>
       <h2 className="m-section">Library</h2>
       <ul className="m-list m-inset">
         <li><button aria-current={selection.kind === 'all' ? 'true' : undefined} onClick={() => { setSelection({ kind: 'all' }); setScreen('cards'); }}>
@@ -278,9 +291,9 @@ export default function MobileApp() {
 
   const manuscriptsList = <section className="m-column m-cards" aria-label="Exposition">
     <header className="m-bar">
-      {layout === 'compact' && <button className="m-back" onClick={() => setScreen('library')}>‹ Library</button>}
+      {(layout === 'compact' || (narrowPad && !libraryShown)) && <button className="m-back" onClick={() => (layout === 'compact' ? setScreen('library') : setLibraryShown(true))}>‹ Library</button>}
       <h1>Exposition</h1>
-      <button className="m-icon" aria-label="New Manuscript" title="New Manuscript" onClick={newManuscript}>✎</button>
+      <button className="m-icon" aria-label="New Manuscript" title="New Manuscript" onClick={newManuscript}><Glyph name="compose" size={22} /></button>
     </header>
     <ul className="m-list m-rows m-scroll">
       {manuscripts.map(item => <li key={item.id} className="m-row"><button className="m-row-main m-manuscript-row" aria-selected={writing?.id === item.id ? 'true' : undefined} onClick={() => openManuscript(item.id)}>
@@ -291,17 +304,20 @@ export default function MobileApp() {
   </section>;
 
   const list = exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
-    <header className="m-bar">
-      {layout === 'compact' && <button className="m-back" onClick={() => setScreen('library')}>‹ Library</button>}
+    <header className={`m-bar${listPast ? ' m-bar-scrolled' : ''}`}>
+      {(layout === 'compact' || (narrowPad && !libraryShown)) && <button className="m-back" onClick={() => (layout === 'compact' ? setScreen('library') : setLibraryShown(true))}>‹ Library</button>}
       <h1>{listTitle(folder)}</h1>
-      <button className="m-icon" aria-label="New Card" onClick={() => setSheet('new')}>✎</button>
+      <button className="m-icon" aria-label="New Card" title="New Card" onClick={() => setSheet('new')}><Glyph name="compose" size={22} /></button>
     </header>
+    <div className="m-scroll" onScroll={listScroll}>
+    <h2 className="m-large-title" aria-hidden="true">{listTitle(folder)}<span className="m-large-count">{cards.length} {cards.length === 1 ? 'card' : 'cards'}</span></h2>
     <div className="m-search"><input type="search" placeholder="Search cards" aria-label="Search cards" value={query} onChange={event => setQuery(event.target.value)} /></div>
-    <ul className="m-list m-rows m-scroll">
+    <ul className="m-list m-rows">
       {cards.map(card => <CardRow key={card.id} card={card} selected={open?.id === card.id} width={width}
         open={() => openCard(card.id)} trash={() => trash(card)} showMenu={at => setMenu({ card, at })} />)}
       {!cards.length && <li className="m-empty">{query ? 'No cards match.' : 'No cards here yet.'}</li>}
     </ul>
+    </div>
   </section>;
 
   const detail = open
@@ -337,7 +353,8 @@ export default function MobileApp() {
 
   return <main className={`m-app m-${layout}`} data-screen={screen}>
     {layout === 'regular'
-      ? <div className={`m-columns${cardOnly && !exposition && (open || reading) ? ' m-card-only' : ''}`}>{sidebar}{list}{regularDetail}</div>
+      ? <div className={`m-columns${cardOnly && !exposition && (open || reading) ? ' m-card-only' : narrowPad ? (libraryShown ? ' m-library-over' : ' m-no-library') : ''}`}
+        onPointerDown={event => { if (narrowPad && libraryShown && !event.target.closest('.m-sidebar')) setLibraryShown(false); }}>{sidebar}{list}{regularDetail}</div>
       : <EdgeStack screen={screen} width={width} back={compactBack}>
         {screen === 'reader' && reading ? <div className="m-column m-detail">
           <header className="m-bar"><button className="m-back" onClick={closeReader}>‹ {reading.from === 'card' && open ? 'Card' : reading.from === 'library' ? 'Library' : 'Cards'}</button><h1>{reading.id.split('/').pop().replace(/\.pdf$/i, '')}</h1><span className="m-icon" /></header>
