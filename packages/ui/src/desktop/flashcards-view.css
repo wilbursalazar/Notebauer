@@ -111,7 +111,8 @@
 .flash-new-deck input { flex: 1; max-width: 340px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); border-radius: 6px; background: var(--paper, transparent); color: var(--ink); }
 .flash-start .flash-actions { justify-content: center; margin-top: 12px; }
 .flash-pad.on { color: var(--flash-due); }
-.flash-pad span { margin-right: 4px; }
+.flash-pad { display: inline-flex; align-items: center; padding: 4px 8px !important; }
+.flash-pad svg { display: block; }
 
 /* A deck's cards */
 .flash-browse { flex: 1; overflow: auto; padding: 16px 24px; }

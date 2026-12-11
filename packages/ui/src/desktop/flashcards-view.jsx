@@ -54,6 +54,14 @@ function MathImage({ markdown, display }) {
   </Tag>;
 }
 
+// Links on a card face: a click follows them like the editor does; resting on one shows the app's link preview (LinkPeek).
+const OpenLink = React.createContext(null);
+function FaceLink({ target, wiki, children }) {
+  const open = React.useContext(OpenLink);
+  return <a href="#" className="flash-wiki flash-link" data-live-destination={target} data-live-wiki={String(wiki)}
+    onClick={event => { event.preventDefault(); event.stopPropagation(); open?.(target, wiki, event.currentTarget.closest('[data-live-source]')?.dataset.liveSource ?? null); }}>{children}</a>;
+}
+
 function inlineParts(text, key = 'i') {
   const out = [];
   const pattern = /((?<![$\\\w])\$(?=[^\s$])[^$\n]+?(?<=[^\s\\$])\$(?![$\w])|\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`|==[^=]+==|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
@@ -66,8 +74,8 @@ function inlineParts(text, key = 'i') {
     else if (token.startsWith('**') || token.startsWith('__')) out.push(<strong key={k}>{inlineParts(token.slice(2, -2), k)}</strong>);
     else if (token.startsWith('`')) out.push(<code key={k}>{token.slice(1, -1)}</code>);
     else if (token.startsWith('==')) out.push(<mark key={k}>{inlineParts(token.slice(2, -2), k)}</mark>);
-    else if (token.startsWith('[[')) out.push(<span key={k} className="flash-wiki">{token.slice(2, -2).split('|').at(-1)}</span>);
-    else if (token.startsWith('[')) out.push(<span key={k} className="flash-wiki">{token.slice(1, token.indexOf(']'))}</span>);
+    else if (token.startsWith('[[')) { const [target, label] = token.slice(2, -2).split('|'); out.push(<FaceLink key={k} target={target.trim()} wiki>{(label ?? target).trim()}</FaceLink>); }
+    else if (token.startsWith('[')) { const close = token.indexOf(']('); out.push(<FaceLink key={k} target={token.slice(close + 2, -1).trim()} wiki={false}>{inlineParts(token.slice(1, close), k)}</FaceLink>); }
     else out.push(<em key={k}>{inlineParts(token.slice(1, -1), k)}</em>);
     last = match.index + token.length;
   }
@@ -75,9 +83,9 @@ function inlineParts(text, key = 'i') {
   return out;
 }
 
-export function CardFace({ text }) {
+export function CardFace({ text, source }) {
   const blocks = String(text ?? '').trim().split(/\n{2,}/);
-  return <div className="flash-face">{blocks.map((block, index) => {
+  return <div className="flash-face" data-live-source={source ?? undefined}>{blocks.map((block, index) => {
     if (/^\$\$[\s\S]+\$\$$/.test(block.trim())) return <MathImage key={index} markdown={block.trim()} display />;
     const heading = /^(#{1,6})\s+(.*)$/s.exec(block);
     if (heading) return React.createElement(`h${Math.min(4, heading[1].length + 1)}`, { key: index }, inlineParts(heading[2]));
@@ -90,7 +98,7 @@ export function CardFace({ text }) {
   })}</div>;
 }
 
-export default function FlashcardsView({ vaultKey, close, openCard, onCreatedCard, busy, portrait }) {
+export default function FlashcardsView({ vaultKey, close, openCard, openLink, onCreatedCard, busy, portrait }) {
   const [snapshot, setSnapshot] = useState(null);
   const [problem, setProblem] = useState('');
   const [mode, setMode] = useState('decks'); // decks | browse | study | add | stats
@@ -198,13 +206,17 @@ export default function FlashcardsView({ vaultKey, close, openCard, onCreatedCar
     if (data.log.length - (checked.log ?? 0) >= RETRAIN_AFTER || (data.log.length < checked.log)) void train();
   }, [snapshot?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <section className="flash-view" aria-label="Flashcards">
+  return <OpenLink.Provider value={openLink ?? null}><section className="flash-view" aria-label="Flashcards">
     <header className="flash-bar">
       <span className="flash-title">Flashcards</span>
       {mode !== 'decks' && <button type="button" className="flash-quiet" onClick={() => { setMode('decks'); setNow(Date.now()); }}>Decks</button>}
       <span className="flash-spacer" />
-      <button type="button" className={`flash-quiet flash-pad${controller ? ' on' : ''}`} onClick={() => setPairing(true)} title={controller ? `${controller} connected` : 'Connect a controller'}>
-        <span aria-hidden="true">🎮</span>{controller ?? 'Controller'}</button>
+      <button type="button" className={`flash-quiet flash-pad${controller ? ' on' : ''}`} onClick={() => setPairing(true)} title={controller ? `${controller} connected` : 'Connect a controller'}
+        aria-label={controller ? `${controller} connected` : 'Connect a controller'}>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 3.6l.9 4.6a2.6 2.6 0 0 1-4.5 2.2L15.2 15H8.8l-2.1 2.4a2.6 2.6 0 0 1-4.5-2.2l.9-4.6A4.5 4.5 0 0 1 7.5 7Z" />
+          <path d="M8 9.8v3M6.5 11.3h3" /><circle cx="15.6" cy="10.6" r=".5" fill="currentColor" /><circle cx="17.2" cy="12.2" r=".5" fill="currentColor" />
+        </svg></button>
       <button type="button" className="flash-quiet" onClick={() => browse(null)} disabled={!snapshot} aria-pressed={mode === 'browse' && deck == null}>Browse</button>
       <button type="button" className="flash-quiet" onClick={() => setMode('add')} disabled={!snapshot || busy} aria-pressed={mode === 'add'}>Add Card</button>
       <button type="button" className="flash-quiet" onClick={() => setMode('stats')} disabled={!snapshot} aria-pressed={mode === 'stats'}>Stats</button>
@@ -226,7 +238,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, onCreatedCar
           cards={snapshot.cards} newDeck={name => update(data => addDeck(data, name))} renameDeck={renameDeck}
           deleteDeck={name => update(data => removeEmptyDeck(data, name))} />}
     {pairing && <Pairing name={controller} close={() => setPairing(false)} />}
-  </section>;
+  </section></OpenLink.Provider>;
 }
 
 function Decks({ counts, study, browse, add, vaultKey, cards, setProblem, newDeck, renameDeck, deleteDeck }) {
@@ -485,13 +497,13 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish }) {
   return <div className="flash-study" data-kind={current.kind}>
     <div className="flash-progress"><span>{deck ?? 'All decks'}</span><span>{left} left</span></div>
     <article className="flash-card" aria-live="polite">
-      <div className="flash-question"><CardFace text={sides.question} /></div>
+      <div className="flash-question"><CardFace text={sides.question} source={current.path} /></div>
       {current.kind === 'typed' && <input ref={input} className="flash-typed" value={typed} readOnly={shown} placeholder="Type the answer, then press Return"
         onChange={event => setTyped(event.target.value)} aria-label="Your answer" />}
       {shown && <>
         <hr />
         {verdict && <p className={`flash-verdict ${verdict}`}>{verdict === 'exact' ? '✓ Correct' : verdict === 'close' ? `Almost: ${expected}` : `The answer: ${expected}`}</p>}
-        <div className="flash-answer"><CardFace text={current.kind === 'cloze' ? sides.answer : sides.answer} /></div>
+        <div className="flash-answer"><CardFace text={sides.answer} source={current.path} /></div>
       </>}
     </article>
     <footer className="flash-controls">

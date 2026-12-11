@@ -3500,7 +3500,20 @@ function Notebauer() {
             ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
         {flashcardsOpen && flashcardsOn && vault && <FlashcardsView vaultKey={recovery.current.key}
           busy={busy} portrait={portrait} close={() => setFlashcardsOpen(false)}
-          openCard={path => { const entry = cardsById.get(path); if (entry && !busy) openBeside(entry, null, undefined, undefined, true); }}
+          // Flashcards covers the main editor, so the main card itself opens as a mirror beside instead of focusing behind it.
+          openCard={path => { const entry = cardsById.get(path); if (entry && !busy) openBeside(entry, null, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, true); }}
+          openLink={(value, wiki, source) => {
+            // A link on a flashcard follows like one in the editor, read from the flashcard's own place in the vault.
+            if (busy) return;
+            try {
+              if (!wiki && /^[a-z][a-z\d+.-]*:/i.test(value.trim())) { void invoke('open_external_card_link', { value }).catch(error => setStatus(String(error))); return; }
+              const pdf = pdfLink(value, wiki, source);
+              if (pdf) { void (wiki ? openWikiPdf(pdf) : openPdf(pdf)); return; }
+              const { entry, heading, newTitle } = resolveCardLink(value, wiki, source, vault?.cards ?? []);
+              if (entry) openBeside(entry, heading, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, true);
+              else if (newTitle) void openMissingWikiCard(newTitle);
+            } catch (error) { setStatus(error.message); }
+          }}
           onCreatedCard={entry => setVault(previous => previous && ({
             ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
         <div className="map-hidden-writing" style={{ display: canvasOpen ? 'none' : 'contents' }}>

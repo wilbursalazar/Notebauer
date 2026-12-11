@@ -28,7 +28,9 @@ export default function LinkPeek({ cards, sourceId, onOpen }) {
       if (!link) { hideSoon(); return; }
       if (event.buttons) return;
       timer.current = setTimeout(() => {
-        const { cards: all, sourceId: source } = state.current;
+        const { cards: all } = state.current;
+        // Links outside the editor (a flashcard's face) say which card they belong to.
+        const source = link.closest('[data-live-source]')?.dataset.liveSource ?? state.current.sourceId;
         // A link being typed in has no destination attribute (live mode shows it raw), so it never peeks.
         if (!link.isConnected) return;
         let entry = null;
