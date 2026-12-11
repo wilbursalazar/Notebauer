@@ -173,7 +173,7 @@ export function sideDocument(id, initial, actions) {
   };
 }
 
-export default function SideEditor({ tab, group, active, busy, source, typewriter = false, document, actions, saveLabel = 'Save beside card', onSelectionLine, window: inWindow = false }) {
+export default function SideEditor({ tab, group, active, busy, source, color = null, typewriter = false, document, actions, saveLabel = 'Save beside card', onSelectionLine, window: inWindow = false }) {
   const parent = useRef(null);
   const [dirty, setDirty] = useState(false);
   // In a card window (Swift's torn-off window): the Show Metadata bar on top, as in the main editor, and no Save footer.
@@ -222,6 +222,7 @@ export default function SideEditor({ tab, group, active, busy, source, typewrite
       }}>{showMeta ? 'Hide Metadata' : 'Show Metadata'}</button>}
       {problem && <span role="status">{problem}</span>}
     </div>}
+    {color && <div className="editor-color-bar side-color-bar" data-color={color} aria-hidden="true" />}
     <div className="side-card-body" ref={parent} />
     {!inWindow && <div className="side-card-footer">
       <span role="status">{dirty && (!status || status === 'Saved' || status === 'Autosaved') ? 'Draft' : status}</span>

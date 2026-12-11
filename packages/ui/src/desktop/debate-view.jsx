@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { DebateHierarchy, debateDisplayName, debateProjects, parseDebate } from '@notebauer/core/debate.ts';
-import { ChromeIcon } from './icons.jsx';
+import { ChromeIcon } from './app-layout.jsx';
 
 const KIND = { project: 'Resolution', aff: 'AFF', def: 'DEF', evidence: 'Evidence', objection: 'Objection', argument: 'Argument', reply: 'Reply' };
 const SHORT = { project: 'RES', aff: 'AFF', def: 'DEF', evidence: 'EV', objection: 'OB', argument: 'AR', reply: 'RE' };

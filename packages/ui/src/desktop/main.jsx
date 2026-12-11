@@ -2783,6 +2783,9 @@ function Notebauer() {
     : ribbonEntry && (cardKind(ribbonEntry) ?? (ribbonEntry.zettel ? 'zettel' : 'quick'));
   const ribbonDraftText = ribbonEntry && !ribbonEntry.id ? editor.current?.text() : null;
   const ribbonDraftFields = ribbonDraftText != null ? draftFields(ribbonDraftText) : {};
+  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault) });
+  const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
+    : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
   const ribbonTags = ribbonDraftText != null ? cardInfo(ribbonDraftText).tags : ribbonEntry?.tags ?? [];
   const promotionParents = useMemo(() => (vault?.cards ?? []).filter(entry => entry.zettel)
     .sort((a, b) => printOrder.compare(a.number, b.number)), [vault?.cards]);
@@ -3165,7 +3168,7 @@ function Notebauer() {
         <button disabled={busy} onClick={() => makeMain(active, id)}>Make Main</button>
         <button disabled={busy} onClick={toggleEditorSource}>{source ? 'Live' : 'Source'}</button>
       </div>
-      {tabs.map(tab => <SideEditor key={tab.id} tab={tab} group={id} active={tab.id === selected}
+      {tabs.map(tab => <SideEditor key={tab.id} tab={tab} group={id} active={tab.id === selected} color={cardsById.get(tab.id)?.color ?? null}
         busy={busy} source={source} typewriter={interfaceSettings.typewriter} document={sideEditors.current.get(tab.id)} actions={actions} />)}
     </section> };
   }
@@ -3322,7 +3325,7 @@ function Notebauer() {
     {expositionChrome && vault && primaryTabs}
     <main data-colour-mark={interfaceSettings.colourMark} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
       <aside id="card-library" className="library chrome-library" aria-label="Card library" hidden={readerExpanded || !libraryVisible || focusWriting}>
-        <IconRail items={railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault) })}
+        <IconRail items={railList}
           current={media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null)}
           onRefresh={refreshNotes} refreshDisabled={!vault || busy || refreshing} navigationDisabled={!vault || busy}
           onSelect={(key, trigger) => {
@@ -3445,8 +3448,8 @@ function Notebauer() {
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
           <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />
           {/* Swift's colour label along the top of the writing (Cardify.swift, MarkdownEditor overlay). */}
-          {card && !manuscriptOpen && (ribbonEntry?.color ?? ribbonDraftFields.color) &&
-            <div className="editor-color-bar" data-color={ribbonEntry?.color ?? ribbonDraftFields.color} aria-hidden="true" />}
+          {/* The main card's own colour, whichever pane has focus (the ribbon follows focus; this bar doesn't). */}
+          {card && !manuscriptOpen && mainColor && <div className="editor-color-bar" data-color={mainColor} aria-hidden="true" />}
           {cardOverflowing && interfaceSettings.cardOverflow === 'note' && <div className="card-overflow-note" role="status"
             title="The text runs past one printed card">{cardPages} cards</div>}
           {cardOverflowing && interfaceSettings.cardOverflow !== 'note' && <div className="card-overflow-notice" role="status">
@@ -3549,6 +3552,7 @@ function Notebauer() {
     <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
       onOpen={entry => { if (!busy) openBeside(entry, null); }} />
     <SettingsDialog open={settingsOpen} close={() => setSettingsOpen(false)} arrangements={arrangements} themePacks={themePacks}
+      railChoices={railList} railKeys={railKeys} onRailKeys={changeRailKeys}
       importPack={pack => updateThemePacks([...themePacks.filter(item => item.id !== pack.id), pack], importedThemeId(pack, pack.themes[0]))}
       removePack={id => updateThemePacks(themePacks.filter(pack => pack.id !== id),
         preferences.appearance.startsWith(`pack:${id}:`) ? 'system' : preferences.appearance)}

@@ -112,8 +112,8 @@ export function LibraryAddons() {
     {library.catalog?.decks.length
       ? <>{library.catalog.decks.map(deck => <div className="chrome-setting theme-row" key={deck.id}>
         <span className="theme-row-text"><strong>{deck.name}</strong><small>{deck.cards} cards · by {deck.author}</small></span></div>)}
-        <p className="chrome-setting-note">Decks install once the Study add-on is ready.</p></>
-      : <p className="chrome-setting-note">Shared study decks arrive with the Study add-on.</p>}
+        <p className="chrome-setting-note">Decks install once the Flashcards add-on is ready.</p></>
+      : <p className="chrome-setting-note">Shared study decks arrive with the Flashcards add-on.</p>}
     {library.problem && <p className="chrome-setting-note" role="status">⚠︎ {library.problem}</p>}
   </>;
 }

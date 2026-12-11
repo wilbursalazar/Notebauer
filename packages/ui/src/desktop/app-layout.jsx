@@ -419,3 +419,38 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
       onDragOver={event => over(event, 'end')} onDrop={event => drop(event, null)}>Drop cards here</p>)}
   </section>;
 }
+
+/** Settings ▸ General ▸ Sidebar icons: show or hide each icon and put them in order (the same layout
+ * the rail's right-click menu and drag change). Settings stays, last. */
+export function RailIconsSetting({ items, layout, onLayout }) {
+  const all = [...items, { key: 'refresh', title: 'Refresh Notes', icon: 'refresh' }];
+  const byKey = new Map(all.map(item => [item.key, item]));
+  const shown = railLayout(layout, all.map(item => item.key));
+  const hidden = all.filter(item => !shown.includes(item.key));
+  const move = (key, step) => {
+    const keys = [...shown];
+    const at = keys.indexOf(key), to = at + step;
+    if (to < 0 || to >= keys.length) return;
+    [keys[at], keys[to]] = [keys[to], keys[at]];
+    onLayout(keys);
+  };
+  const row = (item, on, index) => <li key={item.key} className="rail-icons-row" data-on={on || undefined}>
+    <ChromeIcon name={item.icon} size={15} />
+    <span className="rail-icons-name">{item.title}</span>
+    {on && <span className="rail-icons-order">
+      <button type="button" className="chrome-icon-button" aria-label={`Move ${item.title} up`} disabled={index === 0} onClick={() => move(item.key, -1)}><span className="rail-icons-up"><ChromeIcon name="chevron" size={12} /></span></button>
+      <button type="button" className="chrome-icon-button" aria-label={`Move ${item.title} down`} disabled={index === shown.length - 1} onClick={() => move(item.key, 1)}><ChromeIcon name="chevron" size={12} /></button>
+    </span>}
+    <input type="checkbox" role="switch" aria-label={`Show ${item.title}`} checked={on} disabled={on && shown.length === 1}
+      onChange={() => onLayout(on ? shown.filter(key => key !== item.key) : [...shown, item.key])} />
+  </li>;
+  return <section className="rail-icons-setting"><h3 className="theme-library-heading">Sidebar icons
+    <button type="button" className="link-button" onClick={() => onLayout(RAIL_DEFAULT)}>Reset</button></h3>
+    <p className="chrome-setting-note">Choose which icons sit above the card list, and their order. You can also drag them in the sidebar.</p>
+    <ul className="rail-icons-list">
+      {shown.map((key, index) => byKey.get(key) && row(byKey.get(key), true, index))}
+      {hidden.map(item => row(item, false, -1))}
+      <li className="rail-icons-row" data-on><ChromeIcon name="settings" size={15} /><span className="rail-icons-name">Settings</span><small className="chrome-setting-note">Always shown</small></li>
+    </ul>
+  </section>;
+}

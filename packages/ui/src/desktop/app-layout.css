@@ -620,3 +620,14 @@
 
 /* The section icons always share one row, however many are shown (a grid with auto-fill wrapped the seventh). */
 .chrome-library > .chrome-rail { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+
+/* Settings ▸ General ▸ Sidebar icons */
+.rail-icons-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.rail-icons-row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border-radius: 8px; color: var(--muted); }
+.rail-icons-row[data-on] { color: var(--ink); }
+.rail-icons-row:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.rail-icons-name { flex: 1; min-width: 0; }
+.rail-icons-order { display: inline-flex; gap: 2px; opacity: 0; transition: opacity 120ms ease-out; }
+.rail-icons-row:hover .rail-icons-order, .rail-icons-order:focus-within { opacity: 1; }
+.rail-icons-order .chrome-icon-button { width: 22px; height: 22px; min-height: 0; padding: 0; display: grid; place-items: center; }
+.rail-icons-up { display: inline-flex; transform: rotate(180deg); }

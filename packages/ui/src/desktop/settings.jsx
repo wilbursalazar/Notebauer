@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
-import { ChromeIcon } from './app-layout.jsx';
+import { ChromeIcon, RailIconsSetting } from './app-layout.jsx';
 import { themePositions } from './card-formatting.jsx';
 import { accentColor, CARD_OVERFLOW, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
 import { appearanceOptions, parseThemePack } from './appearance.js';
@@ -241,7 +241,7 @@ function ImportList({ items, add, remove, parse, label }) {
 }
 
 export default function SettingsDialog({ open, close, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel, onBeforeRestore, onRestored,
-  themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper }) {
+  themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper, railChoices, railKeys, onRailKeys }) {
   const dialog = useRef(null);
   const [tab, setTab] = useState(0);
   useEffect(() => {
@@ -284,6 +284,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
           {toggle('dotGrid', 'Dot grid on cards')}
           {select('zoom', 'Interface zoom', ZOOM_OPTIONS)}
         </section>
+        {railChoices && <RailIconsSetting items={railChoices} layout={railKeys} onLayout={onRailKeys} />}
         <CaptureShortcutSetting />
         <UpdatesSetting />
         <section><h3>Zotero</h3>{select('zoteroStyle', 'Citation style', zoteroStyles)}</section>

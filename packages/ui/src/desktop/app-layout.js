@@ -12,7 +12,7 @@ export function railItems({ counts = {}, media = true, index = false, bibliograp
     { key: 'unprinted', title: 'Unprinted', icon: 'printer', count: counts.unprinted },
     ...(media ? [{ key: 'media', title: 'Media', icon: 'media', count: counts.media }] : []),
     { key: 'search', title: 'Search', icon: 'search', detail: '⌥⌘F', action: true },
-    { key: 'boards', title: 'Maps', icon: 'boards', action: true },
+    { key: 'boards', title: 'Maps', icon: 'mindmap', action: true },
     ...(debate ? [{ key: 'debate', title: 'Debate', icon: 'debate', action: true }] : []),
     ...(index ? [{ key: 'index', title: 'Index', icon: 'index', action: true }] : []),
     ...(bibliography ? [{ key: 'bibliography', title: 'Bibliography', icon: 'bibliography', action: true }] : []),

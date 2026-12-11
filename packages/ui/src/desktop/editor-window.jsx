@@ -412,7 +412,7 @@ export default function EditorWindow() {
     const section = manuscriptOutline(next.text).find(item => item.line === next.line);
     if (section) selectSection(section);
   }
-  const editor = card && <SideEditor tab={card} group="detached" active busy={busy} source={source} document={current.current}
+  const editor = card && <SideEditor tab={card} group="detached" active busy={busy} color={vaultCards?.find(entry => entry.id === card.id)?.color ?? null} source={source} document={current.current}
     actions={actions} saveLabel="Save" window typewriter={expositionStyle.typewriter}
     onSelectionLine={manuscript ? trackManuscript : undefined} />;
 
