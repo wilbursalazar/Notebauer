@@ -2,7 +2,7 @@
 
 | Files | Source |
 | --- | --- |
-| `Resources/Icon.png`, `Resources/AppIcon.icns` | Notebauer’s wizard hat and index cards were drawn as original Core Graphics paths in [make-app-icon.swift](../scripts/make-app-icon.swift). The source uses geometric shapes and fixed colors without image or font inputs. The PNG was resized to the standard macOS iconset sizes (16, 32, 128, 256 and 512 points, at 1× and 2×) with `sips` and packaged with `iconutil -c icns`. This replaces the previous wizard artwork. |
+| `Resources/AppIcon.svg`, `Resources/Icon.png`, `Resources/AppIcon.icns` | The stacked-card N was redrawn as simple vector geometry from the project owner's supplied Notebauer logo reference. The app icon uses no embedded images or font files. [make-app-icon.sh](../scripts/make-app-icon.sh) renders the SVG master and packages the macOS icon. |
 | `app-hero.jpg` | Capture of Notebauer displaying the bundled Four Card Methods vault, with “Luhmann’s slip box” open. Recaptured from the app for the Notebauer rename. |
 | `app-exposition.jpg` | Capture of Notebauer’s Exposition pane with the project’s demonstration manuscript “Building a chapter from cards” and its reference cards. Introduced with the feature in `9868aac`. |
 | `card-luhmann-addresses.png`, `card-luhmann-branching.png`, `card-eco-reading.png`, `card-commonplace-themes.png` | Notebauer renders of the bundled cards “Fixed addresses,” “Branching inside the sequence,” “Eco on reading cards,” and “Themes sort the box.” Their text, citations and Typst drawing code are in [Four Card Methods](../Examples/Four%20Card%20Methods). The three renders containing the former app name were regenerated from the updated cards. |

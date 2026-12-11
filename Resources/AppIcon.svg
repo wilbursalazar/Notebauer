@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Notebauer app icon">
+  <title>Notebauer app icon</title>
+  <rect x="10" y="10" width="108" height="108" rx="24" fill="#442B3F"/>
+  <rect x="46" y="29" width="52" height="55" rx="7" fill="#FCF6EC"/>
+  <rect x="32" y="38" width="57" height="56" rx="7" fill="#FCF6EC" stroke="#442B3F" stroke-width="5"/>
+  <path fill="#442B3F" d="M43 48H51.5L71 68.5V49.5Q71 48 72.5 48H78.5Q80 48 80 49.5V83Q80 84 79 84H71.5L51 63V82.5Q51 84 49.5 84H44.5Q43 84 43 82.5Z"/>
+</svg>

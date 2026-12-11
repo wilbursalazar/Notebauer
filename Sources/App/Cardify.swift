@@ -285,6 +285,9 @@ struct ContentView: View {
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Layout: move the Preview")
                 // Card actions only; files, folders and settings are in the menu bar and Settings.
                 Menu {
+                    // Writes Card.pdf next to Card.md; also File ▸ Save PDF (⇧⌘E).
+                    Button(action: savePDFBesideCard) { Label("Save PDF", systemImage: "square.and.arrow.down") }
+                    Divider()
                     Button("New Linked Idea from Current…") { ideaFromCurrent() }.disabled(cardMode != "markdown")
                     Button("Insert or Edit Diagram…", action: editDiagram).disabled(cardMode != "markdown" || activeLinkedTab != nil)
                     Button("Clip a Web Page…") { research = ResearchClip() }
