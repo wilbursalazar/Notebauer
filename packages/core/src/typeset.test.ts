@@ -64,3 +64,12 @@ test('builds a card job with options, ids and the theme header', () => {
   assert.equal(job.files['card-0.md'], '# Memory\n\n Loci.');
   assert.equal(job.gray, false);
 });
+
+test('a math snippet measures its ink, so a fraction below the line is not cut off; cards keep normal line edges', async () => {
+  const snippet = buildJob([{ id: '', text: '$x = (-b) / (2 a)$' }], { kind: 'snippet', fontSize: 16 }, false, DEFAULT_LAYOUT, 'LAYOUT', 'PLOT');
+  assert.match(snippet.files['layout-options.typ'], /#let card-snippet = true/);
+  const card = buildJob([{ id: 'a.md', text: 'x' }], { kind: 'card', portrait: false, fontSize: 12 }, true, DEFAULT_LAYOUT, 'LAYOUT', 'PLOT');
+  assert.match(card.files['layout-options.typ'], /#let card-snippet = false/);
+  const layout = (await import('node:fs')).readFileSync(new URL('./typst-layout.typ', import.meta.url), 'utf8');
+  assert.match(layout, /#set text\(top-edge: "bounds", bottom-edge: "bounds"\) if card-snippet/);
+});

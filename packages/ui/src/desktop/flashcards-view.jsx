@@ -8,6 +8,7 @@ import {
 } from '@notebauer/core/flashcards.ts';
 import { MIN_REVIEWS } from '@notebauer/core/fsrs-optimizer.ts';
 import { invoke } from './backend.js';
+import { mathImage } from './math-image.js';
 import { BUTTON, rumble, useController, useGamepadButtons } from './gamepad.js';
 
 const RATINGS = [[1, 'Again'], [2, 'Hard'], [3, 'Good'], [4, 'Easy']];
@@ -30,15 +31,39 @@ function trainInWorker(data) {
 }
 
 // ---- a small, safe Markdown renderer for card faces ----
+// Math is drawn by the same Typst engine as the editor and the printed card (mathImage), in the theme's ink.
+const drawnMath = new Map();
+function MathImage({ markdown, display }) {
+  const [drawn, setDrawn] = useState(null);
+  useEffect(() => {
+    let pending = drawnMath.get(markdown);
+    if (!pending) {
+      pending = mathImage(markdown).catch(error => ({ error: String(error?.message ?? error) }));
+      drawnMath.set(markdown, pending);
+      if (drawnMath.size > 300) drawnMath.delete(drawnMath.keys().next().value);
+    }
+    let live = true;
+    void pending.then(result => { if (live) setDrawn(result); });
+    return () => { live = false; };
+  }, [markdown]);
+  const Tag = display ? 'div' : 'span';
+  if (drawn?.error) return <Tag className={`${display ? 'nb-math-block' : 'nb-math-inline'} nb-math-error`} title={drawn.error}><span className="nb-math-image">{markdown}</span></Tag>;
+  const style = drawn ? { width: `${drawn.width / 16}em`, height: `${drawn.height / 16}em`, maskImage: `url("${drawn.url}")`, WebkitMaskImage: `url("${drawn.url}")` } : undefined;
+  return <Tag className={`${display ? 'nb-math-block flash-math-block' : 'nb-math-inline'}${drawn ? '' : ' nb-math-loading'}`} data-math={markdown}>
+    <span className="nb-math-image" style={style} role="img" aria-label={markdown} />
+  </Tag>;
+}
+
 function inlineParts(text, key = 'i') {
   const out = [];
-  const pattern = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`|==[^=]+==|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
+  const pattern = /((?<![$\\\w])\$(?=[^\s$])[^$\n]+?(?<=[^\s\\$])\$(?![$\w])|\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|_[^_\s][^_]*_|`[^`]+`|==[^=]+==|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\))/g;
   let last = 0, n = 0;
   for (const match of text.matchAll(pattern)) {
     if (match.index > last) out.push(text.slice(last, match.index));
     const token = match[0];
     const k = `${key}-${n++}`;
-    if (token.startsWith('**') || token.startsWith('__')) out.push(<strong key={k}>{inlineParts(token.slice(2, -2), k)}</strong>);
+    if (token.startsWith('$')) out.push(<MathImage key={k} markdown={token} />);
+    else if (token.startsWith('**') || token.startsWith('__')) out.push(<strong key={k}>{inlineParts(token.slice(2, -2), k)}</strong>);
     else if (token.startsWith('`')) out.push(<code key={k}>{token.slice(1, -1)}</code>);
     else if (token.startsWith('==')) out.push(<mark key={k}>{inlineParts(token.slice(2, -2), k)}</mark>);
     else if (token.startsWith('[[')) out.push(<span key={k} className="flash-wiki">{token.slice(2, -2).split('|').at(-1)}</span>);
@@ -53,6 +78,7 @@ function inlineParts(text, key = 'i') {
 export function CardFace({ text }) {
   const blocks = String(text ?? '').trim().split(/\n{2,}/);
   return <div className="flash-face">{blocks.map((block, index) => {
+    if (/^\$\$[\s\S]+\$\$$/.test(block.trim())) return <MathImage key={index} markdown={block.trim()} display />;
     const heading = /^(#{1,6})\s+(.*)$/s.exec(block);
     if (heading) return React.createElement(`h${Math.min(4, heading[1].length + 1)}`, { key: index }, inlineParts(heading[2]));
     const lines = block.split('\n');

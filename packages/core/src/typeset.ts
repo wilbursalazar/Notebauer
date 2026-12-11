@@ -230,6 +230,7 @@ export function buildJob(cards: JobCard[], page: Page, color: boolean, layout: C
 #let card-size = ${fontSize}pt
 #let card-flow = (${flow})
 #let card-hyphenate = ${layout.hyphenate}
+#let card-snippet = ${page.kind === 'snippet'}
 #let accent = ${color ? 'rgb("#6b40c2")' : 'cmyk(0%, 0%, 0%, 100%)'}
 #let marker = ${color ? 'rgb("#fff3a0")' : 'cmyk(0%, 0%, 0%, 18%)'}
 `;

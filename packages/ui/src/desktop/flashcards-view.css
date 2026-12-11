@@ -152,3 +152,6 @@
 .flash-calibration::before { content: 'predicted →'; position: absolute; right: 0; bottom: -17px; font-size: 10px; color: var(--muted); }
 .flash-calibration::after { content: 'remembered ↑'; position: absolute; left: 4px; top: -2px; font-size: 10px; color: var(--muted); }
 .flash-memory > .flash-calibration { margin-bottom: 24px; }
+/* Math on card faces: the editor's mask images (theme ink), display equations centred on their own line. */
+.flash-face .flash-math-block { margin: .3em 0 .7em; text-align: center; }
+.flash-face .nb-math-inline { vertical-align: -.2em; margin: 0 .08em; }

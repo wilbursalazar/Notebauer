@@ -1,7 +1,7 @@
 #import "@preview/cmarker:0.1.10"
 #import "@preview/mitex:0.2.7": mitex
 #import "@preview/physica:0.9.8"
-#import "layout-options.typ": card-page, card-background, card-size, card-flow, card-hyphenate, graphics, accent, marker
+#import "layout-options.typ": card-page, card-background, card-size, card-flow, card-hyphenate, card-snippet, graphics, accent, marker
 #let kphysics = {
   let d = dictionary(physica)
   for name in ("div", "Re", "Im", "TT") { let _ = d.remove(name) }
@@ -17,6 +17,8 @@
 #set document(title: none)
 #set page(..card-page, background: card-background)
 #set text(font: ("Libertinus Serif", "New Computer Modern"), size: card-size, lang: "en", hyphenate: card-hyphenate, fill: ink)
+// A math snippet (the editor's and Flashcards' equations) is as tall as its ink, so fractions and roots below the line aren't cut off.
+#set text(top-edge: "bounds", bottom-edge: "bounds") if card-snippet
 #set line(stroke: 0.5pt + ink)
 #show highlight: set highlight(fill: marker)
 #set par(leading: 0.55em, spacing: 0.8em, ..card-flow)
