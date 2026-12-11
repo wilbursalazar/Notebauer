@@ -1,5 +1,5 @@
-// Themes as Swift has them (ThemeCatalog.swift, ThemeFile.swift, CommunityLibrary.swift): the six
-// built-in themes, the shareable `.notebauer-theme` file with the Library's checks, retired names, and
+// Themes as Swift has them (ThemeCatalog.swift, ThemeFile.swift, CommunityLibrary.swift): the built-in
+// themes (five shared with Swift, the rest notebauer's own), the shareable `.notebauer-theme` file with the Library's checks, retired names, and
 // the notebauer Library's catalog and install links. Pure logic: where installed themes are kept is
 // the platform's business (see ThemeStore).
 import { swiftJSON } from './swift-json.ts';
@@ -21,10 +21,15 @@ export const THEME_LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MIT'];
 const theme = (id: string, title: string, dark: boolean, colors: ThemeColors): Theme => ({ id, title, dark, colors });
 export const BUILTIN_LIGHT: Theme[] = [
   theme('pencil', 'Pencil', false, { background: '#F1F0ED', gradientEnd: '#E7E5E0', text: '#343238', accent: '#963D60', onAccent: '#FAF7F8' }),
-  theme('paper', 'Paper', false, { background: '#F4F0E8', gradientEnd: '#EFEADF', text: '#2F2B26', accent: '#3E5C82', onAccent: '#F7F4EE',
-    sidebar: '#EAE4D8', heading: '#2A2621', symbols: '#9A9184', selection: '#D9E1EC' }),
+  // notebauer's own (not in Swift 1.14), from 11 Dec: Rome replaced Paper; Cairo and Oxford; each with a night version.
+  theme('rome', 'Rome', false, { background: '#F3EEE4', gradientEnd: '#ECE2D0', text: '#2E2823', accent: '#9C3B28', onAccent: '#FBF6EE',
+    sidebar: '#E9E0CF', heading: '#3B2A20', symbols: '#A3907A', selection: '#EED6CB' }),
   theme('fog', 'Fog', false, { background: '#ECEFEA', gradientEnd: '#E6EAE3', text: '#26302A', accent: '#3D6A4C', onAccent: '#F2F4F0',
     sidebar: '#E0E5DE', heading: '#223027', symbols: '#8A968C', selection: '#D3E2D6' }),
+  theme('cairo', 'Cairo', false, { background: '#F3EBD6', gradientEnd: '#EADCBA', text: '#2A2517', accent: '#1F4E8C', onAccent: '#F7F1E1',
+    sidebar: '#E8DCBE', heading: '#4A3511', symbols: '#A2916A', selection: '#D3DDEC' }),
+  theme('oxford', 'Oxford', false, { background: '#F1F0EB', gradientEnd: '#E6E5DE', text: '#1E2330', accent: '#1B3A6B', onAccent: '#F3F4F7',
+    sidebar: '#E5E3DB', heading: '#0F1F3D', symbols: '#8B8E97', selection: '#D4DCEA' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
   theme('midnight', 'Midnight', true, { background: '#0A0A0E', gradientEnd: '#1B152C', text: '#F4F2FA', accent: '#BEA8FF', onAccent: '#0A0A0E' }),
@@ -35,26 +40,40 @@ export const BUILTIN_DARK: Theme[] = [
   // notebauer's own (not in Swift 1.14): evening prayer, indigo dusk into plum, candle-gold accents.
   theme('vespers', 'Vespers', true, { background: '#14121C', gradientEnd: '#251A2C', text: '#E7DFD0', accent: '#D9A85E', onAccent: '#1A1420',
     sidebar: '#100E17', heading: '#F0D9A8', symbols: '#8C7FA6', selection: '#3A2D48' }),
+  theme('rome-night', 'Rome Night', true, { background: '#1B1614', gradientEnd: '#2A1A1B', text: '#EBDFCE', accent: '#E08A68', onAccent: '#1B1614',
+    sidebar: '#14100F', heading: '#F1D2B6', symbols: '#8F7D6D', selection: '#4A2D27' }),
+  theme('cairo-night', 'Cairo Night', true, { background: '#111723', gradientEnd: '#1C1C26', text: '#ECE2C6', accent: '#4FB8AE', onAccent: '#111723',
+    sidebar: '#0D121C', heading: '#E4C57C', symbols: '#7E889E', selection: '#26405A' }),
+  theme('oxford-night', 'Oxford Night', true, { background: '#0E1526', gradientEnd: '#16213A', text: '#E2E5EE', accent: '#9DB8E8', onAccent: '#0E1526',
+    sidebar: '#0A1020', heading: '#DCC9A0', symbols: '#6E7C99', selection: '#29395C' }),
+  theme('tokyo-night', 'Tokyo Night', true, { background: '#1A1B26', gradientEnd: '#1F2335', text: '#C0CAF5', accent: '#7AA2F7', onAccent: '#1A1B26',
+    sidebar: '#16161E', heading: '#BB9AF7', symbols: '#565F89', selection: '#283457' }),
 ];
 export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
 
 /** Names a shared theme may not use: the built-ins, retired names that map to them, and "system". */
 export const RESERVED_THEME_IDS = new Set([...BUILTIN_THEMES.map(item => item.id),
-  'system', 'light', 'dark', 'porcelain', 'dawn', 'sage', 'charcoal', 'slate', 'corinth', 'cossack', 'aizome',
+  'system', 'light', 'dark', 'paper', 'porcelain', 'dawn', 'sage', 'charcoal', 'slate', 'corinth', 'cossack', 'aizome',
   'terracotta', 'lapis', 'madder', 'ink-gold', 'graphite', 'deep-teal', 'umber-sky', 'notebauer']);
 
 const SUMMARIES: Record<string, string> = {
   pencil: 'Neutral paper, dark ink and a muted berry accent',
-  paper: 'Warm off-white paper with ink-blue links',
   fog: 'Sage-tinted grey with green links',
   midnight: 'Near-black easing into violet, with crisp white text',
   inkwell: 'Violet-grey paper, pale ink and lavender links',
   harbor: 'Deep blue-grey with teal links: cool but soft at night',
+  rome: 'Travertine and warm marble, Pompeian-red links, ink the colour of old bronze',
+  cairo: 'Papyrus and desert sand, lapis-blue links, headings in dark ochre',
+  oxford: 'Cool college stone, Oxford-blue ink and links, a faint parchment warmth',
+  'rome-night': 'The Forum after dark: umber stone into wine, lamplit text, terracotta links',
+  'cairo-night': 'Night over the desert: deep lapis sky, sand-coloured text, turquoise links and gold headings',
+  'oxford-night': 'Oxford blue at midnight, pale stone text, sky-blue links and honey-stone headings',
+  'tokyo-night': 'City lights after rain: deep navy, soft periwinkle text, electric-blue links and violet headings',
   vespers: 'Evening prayer: indigo dusk deepening into plum, parchment text, candle-gold links and headings',
 };
 
 const RETIRED: Record<string, string> = {
-  light: 'paper', porcelain: 'paper', dawn: 'paper', sage: 'fog', dark: 'midnight', charcoal: 'harbor', slate: 'harbor',
+  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', sage: 'fog', dark: 'midnight', charcoal: 'harbor', slate: 'harbor',
   corinth: 'pencil', cossack: 'pencil', aizome: 'pencil', terracotta: 'pencil', lapis: 'pencil', madder: 'pencil',
   'ink-gold': 'inkwell', graphite: 'inkwell', 'deep-teal': 'inkwell', 'umber-sky': 'inkwell',
 };

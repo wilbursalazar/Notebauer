@@ -337,6 +337,25 @@ function prefixLines(pattern, prefix) {
   };
 }
 
+/** Anki's cloze shortcut: wrap the selection as {{cN::…}}, N one past the highest in the card (or, with
+ * `same`, the highest itself, for several gaps revealed together). With nothing selected the gap is empty and
+ * the cursor goes inside it. Pure, for tests: returns the change and where the selection ends up. */
+export function clozeEdit(text, from, to, same = false) {
+  const numbers = [...text.matchAll(/\{\{c(\d+)::/g)].map(match => Number(match[1]));
+  const highest = numbers.length ? Math.max(...numbers) : 0;
+  const n = same ? Math.max(highest, 1) : highest + 1;
+  const open = `{{c${n}::`, inner = text.slice(from, to);
+  return { from, to, insert: `${open}${inner}}}`, anchor: from + open.length, head: from + open.length + inner.length };
+}
+const cloze = same => view => {
+  if (view.state.readOnly) return false;
+  const { from, to } = view.state.selection.main;
+  const edit = clozeEdit(view.state.doc.toString(), from, to, same);
+  view.dispatch({ changes: { from: edit.from, to: edit.to, insert: edit.insert },
+    selection: { anchor: edit.anchor, head: edit.head }, annotations: isolateHistory.of('full'), userEvent: 'input.format' });
+  return true;
+};
+
 /** Formatting by name, for toolbars outside the editor (the phone's keyboard bar). */
 const cycleHeading = view => {
   const line = view.state.doc.lineAt(view.state.selection.main.from);
@@ -350,7 +369,7 @@ export const NAMED_FORMATS = {
   numbered: prefixLines(/^\d+\. +/, index => `${index + 1}. `),
   task: prefixLines(/^[-+*] \[[ xX]\] +/, () => '- [ ] '),
   quote: prefixLines(/^> ?/, () => '> '),
-  indent: indentMore, outdent: indentLess, undo, redo,
+  indent: indentMore, outdent: indentLess, undo, redo, cloze: cloze(false),
 };
 
 const inlineFormats = [
@@ -371,6 +390,7 @@ const blockFormats = [
   { title: 'Code block', run: wrap('\n```\n', '\n```\n') },
 ];
 const moreInlineFormats = [
+  { title: 'Cloze', run: cloze(false) },
   { title: 'Superscript', run: wrap('<sup>', '</sup>') },
   { title: 'Subscript', run: wrap('<sub>', '</sub>') },
   { title: 'Small Caps', run: wrap('<sc>', '</sc>') },
@@ -483,6 +503,7 @@ const selectionTools = (extraActions, options, icon) => showTooltip.compute(['se
 
 const formatKeys = [
   ...inlineFormats.filter(item => item.key).map(({ key, run }) => ({ key, run })),
+  { key: 'Mod-Shift-c', run: cloze(false) }, { key: 'Mod-Alt-Shift-c', run: cloze(true) },
   { key: 'Mod-1', run: heading(1) }, { key: 'Mod-2', run: heading(2) },
   { key: 'Mod-3', run: heading(3) }, { key: 'Mod-Alt-0', run: heading(0) },
   { key: 'Mod-a', run: view => {

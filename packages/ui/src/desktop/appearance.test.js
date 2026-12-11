@@ -16,7 +16,9 @@ test('Swift theme names migrate and imported palettes survive alongside built-in
   assert.deepEqual(appearanceOptions(packs).at(-1), ['pack:field-notes:pine', 'Pine']);
   assert.equal(resolveAppearance('pack:field-notes:pine', packs), 'pack:field-notes:pine');
   assert.equal(resolveAppearance('pack:field-notes:pine'), 'system');
-  assert.equal(resolveAppearance('dawn'), 'paper');
+  assert.equal(resolveAppearance('dawn'), 'rome');
+  assert.equal(resolveAppearance('paper'), 'rome');  // Paper retired for Rome on 11 Dec
+  assert.equal(resolveAppearance('tokyo-night'), 'tokyo-night');
   assert.equal(resolveAppearance('slate'), 'harbor');
   assert.throws(() => parseThemePack({ ...pack, themes: [...pack.themes, ...pack.themes] }), /unique ID/);
   assert.throws(() => parseThemePack({

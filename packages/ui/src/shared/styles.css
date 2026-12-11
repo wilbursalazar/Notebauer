@@ -18,9 +18,11 @@
 }
 
 :root[data-appearance="pencil"] { --paper: #f1f0ed; --gradient: #e7e5e0; --sidebar: #e7e5e0; --ink: #343238; --accent: #963d60; --on-accent: #faf7f8; --selection: #ead9df; }
-:root[data-appearance="paper"] { --heading: #2a2621; --symbols: #9a9184; }
+:root[data-appearance="rome"] { --paper: #f3eee4; --gradient: #ece2d0; --sidebar: #e9e0cf; --ink: #2e2823; --accent: #9c3b28; --on-accent: #fbf6ee; --selection: #eed6cb; --heading: #3b2a20; --symbols: #a3907a; }
+:root[data-appearance="cairo"] { --paper: #f3ebd6; --gradient: #eadcba; --sidebar: #e8dcbe; --ink: #2a2517; --accent: #1f4e8c; --on-accent: #f7f1e1; --selection: #d3ddec; --heading: #4a3511; --symbols: #a2916a; }
+:root[data-appearance="oxford"] { --paper: #f1f0eb; --gradient: #e6e5de; --sidebar: #e5e3db; --ink: #1e2330; --accent: #1b3a6b; --on-accent: #f3f4f7; --selection: #d4dcea; --heading: #0f1f3d; --symbols: #8b8e97; }
 :root[data-appearance="fog"] { --paper: #ecefea; --gradient: #e6eae3; --sidebar: #e0e5de; --ink: #26302a; --accent: #3d6a4c; --on-accent: #f2f4f0; --selection: #d3e2d6; --heading: #223027; --symbols: #8a968c; }
-:root:is([data-appearance="midnight"], [data-appearance="inkwell"], [data-appearance="harbor"], [data-appearance="vespers"], [data-pack-tone="dark"]) {
+:root:is([data-appearance="midnight"], [data-appearance="inkwell"], [data-appearance="harbor"], [data-appearance="vespers"], [data-appearance="rome-night"], [data-appearance="cairo-night"], [data-appearance="oxford-night"], [data-appearance="tokyo-night"], [data-pack-tone="dark"]) {
   color-scheme: dark;
   --surface: color-mix(in srgb, var(--paper) 93%, white);
   --danger: #ffb1a9;
@@ -29,6 +31,10 @@
 :root[data-appearance="inkwell"] { --paper: #22212b; --gradient: #22212b; --sidebar: #2f2c3b; --ink: #e5e0ed; --accent: #b5adf2; --on-accent: #22212b; --selection: #48415f; --heading: #d3cae8; --symbols: #9690a8; }
 :root[data-appearance="harbor"] { --paper: #182026; --gradient: #1c252c; --sidebar: #212b33; --ink: #d6dee6; --accent: #6cb8be; --on-accent: #182026; --selection: #2c4650; --heading: #c8dce4; --symbols: #6f7f8c; }
 :root[data-appearance="vespers"] { --paper: #14121c; --gradient: #251a2c; --sidebar: #100e17; --ink: #e7dfd0; --accent: #d9a85e; --on-accent: #1a1420; --selection: #3a2d48; --heading: #f0d9a8; --symbols: #8c7fa6; }
+:root[data-appearance="rome-night"] { --paper: #1b1614; --gradient: #2a1a1b; --sidebar: #14100f; --ink: #ebdfce; --accent: #e08a68; --on-accent: #1b1614; --selection: #4a2d27; --heading: #f1d2b6; --symbols: #8f7d6d; }
+:root[data-appearance="cairo-night"] { --paper: #111723; --gradient: #1c1c26; --sidebar: #0d121c; --ink: #ece2c6; --accent: #4fb8ae; --on-accent: #111723; --selection: #26405a; --heading: #e4c57c; --symbols: #7e889e; }
+:root[data-appearance="oxford-night"] { --paper: #0e1526; --gradient: #16213a; --sidebar: #0a1020; --ink: #e2e5ee; --accent: #9db8e8; --on-accent: #0e1526; --selection: #29395c; --heading: #dcc9a0; --symbols: #6e7c99; }
+:root[data-appearance="tokyo-night"] { --paper: #1a1b26; --gradient: #1f2335; --sidebar: #16161e; --ink: #c0caf5; --accent: #7aa2f7; --on-accent: #1a1b26; --selection: #283457; --heading: #bb9af7; --symbols: #565f89; }
 :root[data-pack-tone] { --selection: color-mix(in srgb, var(--accent) 26%, var(--paper)); }
 /* Swift's System appearance: the Mac's window colours with the Notebauer purple (AppearancePreference.notebauerPurple,
    lighter in dark mode) and its lavender selection (notebauerSelection). */

@@ -12,7 +12,7 @@
   --menu-shadow: 0 0 0 .5px color-mix(in srgb, black 6%, transparent), 0 4px 10px color-mix(in srgb, black 8%, transparent),
     0 14px 36px color-mix(in srgb, black 14%, transparent);
 }
-:root:is([data-appearance="midnight"], [data-appearance="inkwell"], [data-appearance="harbor"], [data-appearance="vespers"], [data-pack-tone="dark"]) {
+:root:is([data-appearance="midnight"], [data-appearance="inkwell"], [data-appearance="harbor"], [data-appearance="vespers"], [data-appearance="rome-night"], [data-appearance="cairo-night"], [data-appearance="oxford-night"], [data-appearance="tokyo-night"], [data-pack-tone="dark"]) {
   --menu-material: color-mix(in srgb, var(--surface) 84%, transparent);
   --menu-edge: color-mix(in srgb, white 14%, transparent);
   --menu-shadow: 0 0 0 .5px black, 0 14px 36px color-mix(in srgb, black 45%, transparent);

@@ -96,12 +96,12 @@ test('the Library catalog and its links', () => {
   assert.equal(checkedLibraryTheme(catalog.themes[0], olive).id, 'olive-paper');
 });
 
-// Swift's ThemeCatalog.swift is the reference for the six themes they share. Skipped where the Swift repo isn't checked out.
+// Swift's ThemeCatalog.swift is the reference for the five themes they share (Paper was retired for Rome on 11 Dec). Skipped where the Swift repo isn't checked out.
 const SWIFT_CATALOG = `${process.env.HOME}/Developer/Kaster/Sources/Core/ThemeCatalog.swift`;
-test('the six built-in themes have exactly Swift’s colours', { skip: !(await import('node:fs')).existsSync(SWIFT_CATALOG) && 'no Swift checkout' }, async () => {
+test('the five built-in themes shared with Swift have exactly its colours', { skip: !(await import('node:fs')).existsSync(SWIFT_CATALOG) && 'no Swift checkout' }, async () => {
   const swift = (await import('node:fs')).readFileSync(SWIFT_CATALOG, 'utf8');
-  const shared = BUILTIN_THEMES.filter(theme => theme.id !== 'vespers');
-  assert.equal(shared.length, 6);
+  const shared = BUILTIN_THEMES.filter(theme => ['pencil', 'fog', 'midnight', 'inkwell', 'harbor'].includes(theme.id));
+  assert.equal(shared.length, 5);
   for (const theme of shared) {
     const block = new RegExp(`Theme\\(id: "${theme.id}"[\\s\\S]*?\\)\\),`).exec(swift)?.[0];
     assert.ok(block, `${theme.id} is in Swift's catalog`);
@@ -110,5 +110,22 @@ test('the six built-in themes have exactly Swift’s colours', { skip: !(await i
       .map(([key, v]) => [key, (v as string).toUpperCase()]));
     assert.deepEqual(ours, swiftColours, theme.id);
     assert.equal(/dark: true/.test(block), (theme as any).dark ?? (theme as any).colors?.dark, `${theme.id} light/dark`);
+  }
+});
+
+test('the 11 Dec themes: Rome replaces Paper, and every built-in is in the CSS and the Settings list', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../../ui/src/shared/styles.css', import.meta.url), 'utf8');
+  const menu = fs.readFileSync(new URL('../../ui/src/desktop/appearance.js', import.meta.url), 'utf8');
+  for (const id of ['rome', 'rome-night', 'cairo', 'cairo-night', 'oxford', 'oxford-night', 'tokyo-night']) assert.ok(BUILTIN_THEMES.some(t => t.id === id), id);
+  assert.ok(!BUILTIN_THEMES.some(t => t.id === 'paper'));
+  assert.equal(resolveTheme('paper'), 'rome');
+  assert.equal(resolveTheme('light'), 'rome');
+  for (const t of BUILTIN_THEMES) {
+    const rule = new RegExp(`:root\\[data-appearance="${t.id}"\\] \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+    if (!['pencil', 'midnight'].includes(t.id)) assert.match(rule, new RegExp(`--paper: ${t.colors.background.toLowerCase()};`), `${t.id} CSS background`);
+    assert.match(rule, new RegExp(`--accent: ${t.colors.accent.toLowerCase()};`), `${t.id} CSS accent`);
+    assert.ok(menu.includes(`['${t.id}', '${t.title}']`), `${t.id} in Settings`);
+    if (t.dark) assert.ok(css.includes(`[data-appearance="${t.id}"], [data-`) || css.includes(`[data-appearance="${t.id}"],`), `${t.id} uses dark controls`);
   }
 });
