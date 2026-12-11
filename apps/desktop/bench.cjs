@@ -1,5 +1,5 @@
 // Speed benchmark (Area 2 targets: keystroke under 2 ms median, preview under 60 ms), measured the
-// way the Tauri beta measured it (tauri/PARITY.md): a generated 501-card vault, synthetic input in
+// way the Tauri beta measured it (docs/TAURI-PARITY.md): a generated 501-card vault, synthetic input in
 // the edited pane, and the time from an edit until the preview shows it.
 //   keystroke: one character inserted through the browser's editing path (execCommand insertText),
 //              timed until CodeMirror has read it into its state (DOM observer flushed), median of 200.
