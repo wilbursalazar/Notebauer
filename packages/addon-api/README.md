@@ -28,3 +28,18 @@ module.exports = {
 You can also call `notebauer` at the top level of `main.js` without `module.exports`.
 
 Run a command with ⌘⇧P (Add-on Commands) or from its button in Settings ▸ Add-ons.
+
+## Events
+
+`nb.events.on(name, callback)` returns a function that stops listening. Paths are relative to the vault.
+
+| Event | Payload | When |
+| --- | --- | --- |
+| `card-saved` | `{ path }` | A card is saved in notebauer. |
+| `card-created` | `{ path }` | A new card is written (New Card, Quick Capture, templates). |
+| `card-moved` | `{ from, to }` | A card is renamed or moved to another folder. |
+| `card-deleted` | `{ path }` | A card is moved to the Trash. |
+
+## Stability
+
+Version 1 is stable: calls and events may be added, never changed or removed. A test in `packages/core` (`addons.test.ts`) fails if `notebauer.d.ts` and what the worker actually offers ever differ.

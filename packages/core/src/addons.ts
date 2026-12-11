@@ -11,6 +11,9 @@ export const ENABLED_ADDONS_FILE = `${CONFIG_FOLDER}/community-addons.json`;
 export const ADDON_API_VERSION = 1;
 export const MAX_ADDON_CODE = 2 * 1024 * 1024;
 export const MAX_ADDON_DATA = 1024 * 1024;
+/** The events an add-on can listen for (notebauer.events.on). Version 1 may add names, never remove them. */
+export const ADDON_EVENTS = ['card-saved', 'card-created', 'card-moved', 'card-deleted'] as const;
+export type AddonEvent = typeof ADDON_EVENTS[number];
 
 export interface AddonManifest {
   id: string;
@@ -324,8 +327,9 @@ export class AddonHost {
     });
   }
 
-  /** Tells the add-on about something that happened ("card-saved", "card-opened", "vault-changed"). */
+  /** Tells the add-on about something that happened (one of ADDON_EVENTS; other names are ignored). */
   emit(name: string, payload: unknown) {
+    if (!(ADDON_EVENTS as readonly string[]).includes(name)) return;
     if (!this.stopped) this.port.postMessage({ type: 'event', name, payload });
   }
 

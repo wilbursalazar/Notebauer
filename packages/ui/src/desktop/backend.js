@@ -285,6 +285,7 @@ const commands = {
       const created = await current.drafts.createCard(draftKind(kind), text, folder ?? null,
         { parent: parent ?? null, continuation: Boolean(continuation), proposed: proposedNumber ?? null });
       current.remember(created.card.id, created.text);
+      addons.emit('card-created', { path: created.card.id });
       return created;
     } catch (error) {
       if (error instanceof InputError) return null;
@@ -320,9 +321,16 @@ const commands = {
   },
   create_folder: ({ parent, name }) => active().drafts.createFolder(parent ?? '', name),
   create_manuscript_folder: ({ parent, name }) => active().drafts.createManuscriptFolder(parent ?? '', name),
-  relocate: ({ request, expected, dryRun, preparedIds }) =>
-    active().relocator.relocate(request, expected ?? {}, Boolean(dryRun), preparedIds ?? null),
-  trash_card: ({ id, expected }) => active().relocator.trash(id, expected ?? null),
+  async relocate({ request, expected, dryRun, preparedIds }) {
+    const result = await active().relocator.relocate(request, expected ?? {}, Boolean(dryRun), preparedIds ?? null);
+    if (!dryRun) for (const move of result.moved ?? []) if (/\.md$/i.test(move.to)) addons.emit('card-moved', { from: move.from, to: move.to });
+    return result;
+  },
+  async trash_card({ id, expected }) {
+    const trashed = await active().relocator.trash(id, expected ?? null);
+    addons.emit('card-deleted', { path: id });
+    return trashed;
+  },
   save_manual_order: ({ ids, expected }) => active().relocator.saveManualOrder(ids, expected ?? {}),
   read_manuscript_order: ({ vaultKey, folder }) => active(vaultKey).relocator.manuscriptOrder(folder),
   save_manuscript_order: ({ vaultKey, folder, names, expected }) =>

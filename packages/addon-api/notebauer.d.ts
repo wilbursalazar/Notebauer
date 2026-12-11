@@ -33,8 +33,15 @@ export interface Notebauer {
     notice(message: string): Promise<null>;
   };
   readonly events: {
-    /** "card-saved" ({ path }) when a card is saved in notebauer. Returns a function that stops listening. */
+    /** Each returns a function that stops listening. Paths are relative to the vault. */
+    /** "card-saved" ({ path }): a card was saved in notebauer. */
     on(name: 'card-saved', callback: (card: { path: string }) => void | Promise<void>): () => void;
+    /** "card-created" ({ path }): a new card was written (New Card, Quick Capture, templates). */
+    on(name: 'card-created', callback: (card: { path: string }) => void | Promise<void>): () => void;
+    /** "card-moved" ({ from, to }): a card was renamed or moved to another folder. */
+    on(name: 'card-moved', callback: (move: { from: string; to: string }) => void | Promise<void>): () => void;
+    /** "card-deleted" ({ path }): a card was moved to the Trash. */
+    on(name: 'card-deleted', callback: (card: { path: string }) => void | Promise<void>): () => void;
   };
 }
 

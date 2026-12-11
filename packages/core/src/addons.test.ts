@@ -172,3 +172,56 @@ test('the host refuses any call outside the API', async () => {
     assert.deepEqual(sent, [{ type: 'result', id: 7, error: '“fs.remove” is not part of the add-on API.' }]);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('the published API types (packages/addon-api/notebauer.d.ts) match what the worker really offers', async () => {
+  const { ADDON_PRELUDE, ADDON_EVENTS } = await import('./addons.ts');
+  // Run the prelude with a stand-in worker global and capture the `notebauer` object add-ons get.
+  const self: Record<string, any> = { postMessage() {} };
+  vm.runInNewContext(ADDON_PRELUDE, { self, Promise, Map, Set, Object, String, TypeError, Error });
+  let api: any = null;
+  await self.__notebauerStart((given: unknown) => { api = given; });
+  const surface = (value: any) => Object.fromEntries(Object.entries(value).filter(([, v]) => typeof v === 'object')
+    .map(([name, group]) => [name, Object.keys(group as object).sort()]));
+  const actual = surface(api);
+
+  const dts = await readFile(new URL('../../addon-api/notebauer.d.ts', import.meta.url), 'utf8');
+  const body = dts.slice(dts.indexOf('export interface Notebauer {'), dts.indexOf('export interface AddonModule'));
+  const declared: Record<string, string[]> = {};
+  for (const match of body.matchAll(/readonly (\w+): \{([\s\S]*?)\n  \};/g)) {
+    declared[match[1]] = [...new Set([...match[2].matchAll(/^\s{4}(\w+)\(/gm)].map(m => m[1]))].sort();
+  }
+  assert.deepEqual(declared, actual);
+  assert.equal(api.apiVersion, 1);
+  assert.match(body, /readonly apiVersion: 1;/);
+  // Every event the host can send is declared, and nothing else.
+  const events = [...body.matchAll(/on\(name: '([a-z-]+)'/g)].map(m => m[1]).sort();
+  assert.deepEqual(events, [...ADDON_EVENTS].sort());
+});
+
+test('add-ons hear card-created, card-moved and card-deleted; unknown event names are not sent', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-addon-events-'));
+  try {
+    await mkdir(path.join(root, '.notebauer/addons/word-count'), { recursive: true });
+    const notices: string[] = [];
+    const code = `module.exports = {
+      async onload(nb) {
+        for (const name of ['card-created', 'card-moved', 'card-deleted', 'made-up'])
+          nb.events.on(name, async value => { await nb.ui.notice(name + ' ' + JSON.stringify(value)); });
+      },
+    };`;
+    const provided = await services(root, notices); // before the worker starts, so 'loaded' isn't missed
+    const host = new AddonHost(parseManifest(manifest(), 'word-count'), vmWorker(code), provided);
+    assert.equal(await host.start(), true);
+    host.emit('card-created', { path: 'New.md' });
+    host.emit('card-moved', { from: 'New.md', to: 'Inbox/New.md' });
+    host.emit('card-deleted', { path: 'Inbox/New.md' });
+    host.emit('made-up', { path: 'x' });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    assert.deepEqual(notices, [
+      'Word Count: card-created {"path":"New.md"}',
+      'Word Count: card-moved {"from":"New.md","to":"Inbox/New.md"}',
+      'Word Count: card-deleted {"path":"Inbox/New.md"}',
+    ]);
+    await host.stop();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
