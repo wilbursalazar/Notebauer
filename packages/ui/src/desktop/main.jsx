@@ -49,13 +49,16 @@ import SettingsDialog from './settings.jsx';
 import LinkPeek from './link-peek.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
-import { accentColor, changeStoredZoom, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, railItems, readPreferences, searchView, sectionAtLine, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
+import { accentColor, changeStoredZoom, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, RAIL_DEFAULT, railItems, readPreferences, searchView, sectionAtLine, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
 import { dropLinks, manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, readTemplateEdits, replaceDraftBody } from './card-addons.js';
 import './polish.css';
 import './map-view.css';
 import MapView from './map-view.jsx';
+import DebateView from './debate-view.jsx';
+import './debate-view.css';
+import { useAddonOn } from './official-addons.js';
 
 // While anything scrolls, hover effects pause (html.nb-scrolling): rows sliding under a still pointer
 // would otherwise restyle on every frame. Passive and capturing, so it never holds up the scroll itself.
@@ -118,7 +121,12 @@ function Notebauer() {
   const links = useRef({ follow: () => {}, candidates: () => [], title: () => null });
   const linkTitle = useMemo(linkTitleLookup, []);
   // Maps (map-view.jsx) open in the writing area; the last map chosen is remembered.
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapOpen, setMapOpenState] = useState(false);
+  const [debateOpen, setDebateOpenState] = useState(false);
+  const debateOn = useAddonOn('debate');
+  // Maps and Debate share the writing area: opening one closes the other.
+  const setMapOpen = useCallback(next => { setMapOpenState(open => { const value = typeof next === 'function' ? next(open) : next; if (value) setDebateOpenState(false); return value; }); }, []);
+  const setDebateOpen = useCallback(next => { setDebateOpenState(open => { const value = typeof next === 'function' ? next(open) : next; if (value) setMapOpenState(false); return value; }); }, []);
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
   const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
   const [vault, setVault] = useState(null);
@@ -160,6 +168,20 @@ function Notebauer() {
     return keys;
   });
   const changeRailKeys = keys => { setRailKeys(keys); localStorage.setItem('rail-icons', JSON.stringify(keys)); };
+  // Switching an official add-on on puts its icon in the sidebar once; switching it off takes it away.
+  useEffect(() => {
+    if (!debateOn) { localStorage.removeItem('rail-debate-added'); return; }
+    if (localStorage.getItem('rail-debate-added')) return;
+    localStorage.setItem('rail-debate-added', '1');
+    setRailKeys(keys => {
+      const base = Array.isArray(keys) ? keys : RAIL_DEFAULT;
+      if (base.includes('debate')) return keys;
+      const at = base.includes('boards') ? base.indexOf('boards') + 1 : base.length;
+      const next = [...base.slice(0, at), 'debate', ...base.slice(at)];
+      localStorage.setItem('rail-icons', JSON.stringify(next));
+      return next;
+    });
+  }, [debateOn]);
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
   const [clipperCode, setClipperCode] = useState(null);
@@ -2783,7 +2805,8 @@ function Notebauer() {
     : ribbonEntry && (cardKind(ribbonEntry) ?? (ribbonEntry.zettel ? 'zettel' : 'quick'));
   const ribbonDraftText = ribbonEntry && !ribbonEntry.id ? editor.current?.text() : null;
   const ribbonDraftFields = ribbonDraftText != null ? draftFields(ribbonDraftText) : {};
-  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault) });
+  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn });
+  const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn));
   const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
     : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
   const ribbonTags = ribbonDraftText != null ? cardInfo(ribbonDraftText).tags : ribbonEntry?.tags ?? [];
@@ -3337,6 +3360,10 @@ function Notebauer() {
               trigger.focus({ preventScroll: true });
               setMapOpen(open => !open);
             }
+            else if (key === 'debate') {
+              trigger.focus({ preventScroll: true });
+              setDebateOpen(open => !open);
+            }
             else if (key === 'index' || key === 'bibliography') void openReference(key);
             else chooseSmart(key);
           }}
@@ -3417,13 +3444,13 @@ function Notebauer() {
           aria-expanded={researchPeek} title="Show research while you write" onPointerEnter={() => peekResearch(true)}
           onPointerLeave={() => peekResearch(false)} onClick={() => peekResearch(true)}><ChromeIcon name="inspector" /></button>}
       </div></>}
-      {!expositionChrome && !readerExpanded && !focusWriting && !(mapOpen && vault) && cardRibbon}
+      {!expositionChrome && !readerExpanded && !focusWriting && !canvasOpen && cardRibbon}
       <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
         overlay={focusWriting && !focusPinned} peek={researchPeek}
         onCollapse={reading ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))
           : !manuscriptOpen ? (sideGroups.length ? (sidePreview ? () => setSidePreview(false) : null) : () => hideMainPreview(true)) : null}
         reader={Boolean(reading)} expanded={readerExpanded} zoom={interfaceSettings.zoom}
-        writingOnly={mapOpen || !reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
+        writingOnly={canvasOpen || !reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
         hideBeside={manuscriptOpen && (focusWriting || expositionPane !== 'cards')}
         panes={[{ id: 'primary', title: card?.title ?? 'Writing', content:
@@ -3436,7 +3463,12 @@ function Notebauer() {
           openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
           onCreatedCard={entry => setVault(previous => previous && ({
             ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
-        <div className="map-hidden-writing" style={{ display: mapOpen && vault ? 'none' : 'contents' }}>
+        {debateOpen && debateOn && vault && !mapOpen && <DebateView vaultKey={recovery.current.key} cards={vault.cards}
+          busy={busy} portrait={portrait} close={() => setDebateOpen(false)}
+          openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
+          onCreatedCard={entry => setVault(previous => previous && ({
+            ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
+        <div className="map-hidden-writing" style={{ display: canvasOpen ? 'none' : 'contents' }}>
         {vault && !expositionChrome && primaryTabs}
         <div className="empty" hidden={!!card}>
           <div className="blank-card" aria-hidden="true"><span /><span /><span /></div>

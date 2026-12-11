@@ -169,7 +169,7 @@ function TitlePrompt({ label, placeholder, create, cancel }) {
   const [title, setTitle] = useState('');
   return <form className="debate-prompt" onSubmit={event => { event.preventDefault(); if (title.trim()) create(title.trim()); }}>
     <input autoFocus aria-label={label} placeholder={placeholder} value={title} onChange={event => setTitle(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancel(); } }} />
+      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancel(); } if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); if (title.trim()) create(title.trim()); } }} />
     <button type="button" className="debate-quiet" onClick={cancel}>Cancel</button>
     <button type="submit" className="debate-primary" disabled={!title.trim()}>Create</button>
   </form>;
