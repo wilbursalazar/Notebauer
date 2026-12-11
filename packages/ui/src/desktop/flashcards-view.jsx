@@ -3,8 +3,8 @@
 // core/flashcards.ts for the format. Answers are saved to .notebauer/flashcards.json as you go.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addDeck, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, flashcardStats, itemSides, newSchedule, paramsOf,
-  previewIntervals, reviewItems, studyQueue, typedAnswer,
+  addDeck, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, deckInside, deckRenameProblem, deckTree, flashcardStats,
+  itemSides, newSchedule, paramsOf, planDeckRename, previewIntervals, removeEmptyDeck, renamedDeck, reviewItems, studyQueue, typedAnswer,
 } from '@notebauer/core/flashcards.ts';
 import { MIN_REVIEWS } from '@notebauer/core/fsrs-optimizer.ts';
 import { invoke } from './backend.js';
@@ -147,6 +147,37 @@ export default function FlashcardsView({ vaultKey, close, openCard, onCreatedCar
   const study = which => { setDeck(which); setNow(Date.now()); setMode('study'); };
   const browse = which => { setDeck(which); setMode('browse'); };
 
+  // Renaming, nesting and merging decks: each card's `deck:` line is rewritten (files don't move), then the empty-decks list.
+  const renameDeck = useCallback(async (from, to) => {
+    const problem = deckRenameProblem(from, to);
+    if (problem) { setProblem(problem); return false; }
+    const target = cleanDeckName(to);
+    const current = latest.current;
+    if (!current || target === from) return true;
+    const exists = deckTree(deckCounts((current.cards ?? []).flatMap(reviewItems), current.data, Date.now())).some(row => row.deck === target);
+    if (exists && !window.confirm(`“${target}” already exists. Put the cards of “${from}” into it?`)) return false;
+    const { moves } = planDeckRename(current.cards, current.data, from, target);
+    try {
+      if (moves.length) {
+        const result = await invoke('move_flashcards', { vaultKey, moves });
+        if (result.skipped?.length) setProblem(`${result.skipped.length} ${result.skipped.length === 1 ? 'card' : 'cards'} changed on disk and kept their deck: ${result.skipped.join(', ')}`);
+      }
+      update(data => planDeckRename(current.cards, data, from, target).data);
+      if (deck === from || deck?.startsWith(`${from}/`)) setDeck(renamedDeck(deck, from, target));
+      await load();
+      return true;
+    } catch (error) { setProblem(`Couldn’t rename the deck: ${error?.message ?? error}`); return false; }
+  }, [vaultKey, update, load, deck]);
+  const moveCards = useCallback(async (paths, to) => {
+    const target = cleanDeckName(to);
+    if (!target || !paths.length) return;
+    try {
+      const result = await invoke('move_flashcards', { vaultKey, moves: paths.map(path => ({ path, deck: target })) });
+      if (result.skipped?.length) setProblem(`${result.skipped.length} ${result.skipped.length === 1 ? 'card' : 'cards'} changed on disk and stayed put.`);
+      await load();
+    } catch (error) { setProblem(`Couldn’t move the cards: ${error?.message ?? error}`); }
+  }, [vaultKey, load]);
+
   const train = useCallback(async () => {
     const data = latest.current?.data;
     if (!data) return;
@@ -189,43 +220,85 @@ export default function FlashcardsView({ vaultKey, close, openCard, onCreatedCar
           setNewPerDay={value => update(data => ({ ...data, newPerDay: value }))}
           setRetention={value => update(data => ({ ...data, retention: value }))} />
       : mode === 'browse' ? <Browse deck={deck} cards={snapshot.cards} data={snapshot.data} now={now} openCard={openCard}
+          decks={deckTree(counts).map(row => row.deck)} moveCards={moveCards}
           study={() => study(deck)} add={() => setMode('add')} back={() => setMode('decks')} />
       : <Decks counts={counts} study={study} browse={browse} add={() => setMode('add')} vaultKey={vaultKey} setProblem={setProblem}
-          cards={snapshot.cards} newDeck={name => update(data => addDeck(data, name))} />}
+          cards={snapshot.cards} newDeck={name => update(data => addDeck(data, name))} renameDeck={renameDeck}
+          deleteDeck={name => update(data => removeEmptyDeck(data, name))} />}
     {pairing && <Pairing name={controller} close={() => setPairing(false)} />}
   </section>;
 }
 
-function Decks({ counts, study, browse, add, vaultKey, cards, setProblem, newDeck }) {
+function Decks({ counts, study, browse, add, vaultKey, cards, setProblem, newDeck, renameDeck, deleteDeck }) {
   const [printing, setPrinting] = useState(null);
-  const [naming, setNaming] = useState(null); // the New Deck name being typed
+  const [naming, setNaming] = useState(null); // { parent, text }: a new deck being named (parent null: top level)
+  const [renaming, setRenaming] = useState(null); // { deck, text }
+  const [menu, setMenu] = useState(null); // the deck whose ⋯ menu is open
+  const [dragging, setDragging] = useState(null);
+  const [dropOn, setDropOn] = useState(null); // a deck, or '' for the top level
+  const [collapsed, setCollapsed] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('flash-collapsed') ?? '[]')); } catch { return new Set(); } });
+  const tree = useMemo(() => deckTree(counts), [counts]);
+  const hidden = deck => { for (let parent = deck.includes('/') ? deck.slice(0, deck.lastIndexOf('/')) : null; parent; parent = parent.includes('/') ? parent.slice(0, parent.lastIndexOf('/')) : null) if (collapsed.has(parent)) return true; return false; };
+  const rows = tree.filter(row => !hidden(row.deck));
   const [selected, setSelected] = useState(0);
+  const editing = naming != null || renaming != null;
+  const toggle = deck => setCollapsed(previous => {
+    const next = new Set(previous);
+    if (next.has(deck)) next.delete(deck); else next.add(deck);
+    localStorage.setItem('flash-collapsed', JSON.stringify([...next]));
+    return next;
+  });
   useGamepadButtons(button => {
-    if (!counts.length) { if (button === BUTTON.cross) add(); return; }
-    if (button === BUTTON.down) setSelected(i => Math.min(counts.length - 1, i + 1));
+    if (!rows.length) { if (button === BUTTON.cross) add(); return; }
+    if (button === BUTTON.down) setSelected(i => Math.min(rows.length - 1, i + 1));
     else if (button === BUTTON.up) setSelected(i => Math.max(0, i - 1));
-    else if (button === BUTTON.cross) study(counts[Math.min(selected, counts.length - 1)].deck);
-    else if (button === BUTTON.triangle) browse(counts[Math.min(selected, counts.length - 1)].deck);
-    else if (button === BUTTON.options && counts.length > 1) study(null);
-  }, naming == null);
+    else if (button === BUTTON.cross) study(rows[Math.min(selected, rows.length - 1)].deck);
+    else if (button === BUTTON.triangle) browse(rows[Math.min(selected, rows.length - 1)].deck);
+    else if (button === BUTTON.options && rows.length > 1) study(null);
+  }, !editing);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const close = event => { if (!event.target.closest?.('.flash-deck-menu, .flash-deck-more')) setMenu(null); };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [menu]);
   const create = event => {
     event.preventDefault();
-    const name = cleanDeckName(naming ?? '');
-    if (name) newDeck(name);
+    const name = cleanDeckName(naming?.text ?? '');
+    if (name) {
+      const full = naming.parent ? `${naming.parent}/${name}` : name;
+      newDeck(full);
+      if (naming.parent && collapsed.has(naming.parent)) toggle(naming.parent);
+    }
     setNaming(null);
   };
-  const deckForm = naming != null
-    ? <form className="flash-new-deck" onSubmit={create}>
-        <input autoFocus value={naming} onChange={event => setNaming(event.target.value)} placeholder="Deck name (Parent/Child makes a subdeck)"
-          onKeyDown={event => { if (event.key === 'Escape') setNaming(null); }} aria-label="New deck name" />
-        <button type="submit" className="flash-primary small" disabled={!cleanDeckName(naming)}>Create</button>
-        <button type="button" className="flash-quiet" onClick={() => setNaming(null)}>Cancel</button>
-      </form>
-    : <button type="button" className="flash-quiet" onClick={() => setNaming('')}>New Deck…</button>;
+  const commitRename = event => {
+    event?.preventDefault();
+    if (!renaming) return;
+    const { deck, text } = renaming;
+    const parent = deck.includes('/') ? deck.slice(0, deck.lastIndexOf('/')) : null;
+    const name = cleanDeckName(text);
+    setRenaming(null);
+    if (!name || name === deck.slice(deck.lastIndexOf('/') + 1)) return;
+    void renameDeck(deck, parent ? `${parent}/${name}` : name);
+  };
+  const moveInto = (deck, parent) => {
+    if (parent === deck || (parent && parent.startsWith(`${deck}/`))) return;
+    const target = deckInside(deck, parent || null);
+    if (target !== deck) void renameDeck(deck, target);
+  };
+  const nameForm = parent => <form className="flash-new-deck" onSubmit={create}>
+    {parent && <span className="flash-deck-prefix">{parent} /</span>}
+    <input autoFocus value={naming.text} onChange={event => setNaming({ ...naming, text: event.target.value })}
+      placeholder={parent ? 'Subdeck name' : 'Deck name'} onKeyDown={event => { if (event.key === 'Escape') setNaming(null); }}
+      aria-label={parent ? `New subdeck of ${parent}` : 'New deck name'} />
+    <button type="submit" className="flash-primary small" disabled={!cleanDeckName(naming.text)}>Create</button>
+    <button type="button" className="flash-quiet" onClick={() => setNaming(null)}>Cancel</button>
+  </form>;
   const total = counts.reduce((sum, row) => ({ fresh: sum.fresh + row.fresh, learning: sum.learning + row.learning, due: sum.due + row.due }), { fresh: 0, learning: 0, due: 0 });
   const print = async row => {
     setPrinting(row.deck);
-    try { await invoke('print_flashcards', { vaultKey, paths: cards.filter(card => card.deck === row.deck).map(card => card.path) }); }
+    try { await invoke('print_flashcards', { vaultKey, paths: cards.filter(card => inDeck(card.deck, row.deck)).map(card => card.path) }); }
     catch (error) { setProblem(`Couldn’t print the deck: ${error?.message ?? error}`); }
     finally { setPrinting(null); }
   };
@@ -233,24 +306,82 @@ function Decks({ counts, study, browse, add, vaultKey, cards, setProblem, newDec
     <h2>Your first flashcard</h2>
     <p>Any card becomes a flashcard when it has a back. Write the question, a line with <code>%% back %%</code>, then the answer;
       or hide words for a cloze card like <code>{'{{c1::325}}'}</code>. Its folder is its deck, or set <code>deck:</code> in its frontmatter.</p>
-    <div className="flash-actions"><button type="button" className="flash-primary" onClick={add}>Add a Card</button>{deckForm}</div>
+    <div className="flash-actions"><button type="button" className="flash-primary" onClick={add}>Add a Card</button>
+      {naming && !naming.parent ? nameForm(null) : <button type="button" className="flash-quiet" onClick={() => setNaming({ parent: null, text: '' })}>+ New Deck</button>}</div>
   </div>;
+  const dragProps = deck => ({
+    onDragOver: event => { if (!dragging || dragging === deck || deck.startsWith(`${dragging}/`)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropOn(deck); },
+    onDragLeave: () => setDropOn(on => on === deck ? null : on),
+    onDrop: event => { event.preventDefault(); const from = dragging; setDragging(null); setDropOn(null); if (from) moveInto(from, deck); },
+  });
   return <div className="flash-decks">
+    <div className="flash-deck-bar">
+      {naming && !naming.parent ? nameForm(null)
+        : <button type="button" className="flash-quiet flash-new-deck-button" onClick={() => setNaming({ parent: null, text: '' })}>+ New Deck</button>}
+      <span className="flash-hint">Drag a deck onto another to put it inside · double-click a name to rename · ⋯ for more</span>
+    </div>
     <table>
       <thead><tr><th>Deck</th><th title="New cards waiting">New</th><th title="Being learned today">Learning</th><th title="Reviews due today">Due</th><th /></tr></thead>
       <tbody>
-        {counts.map((row, index) => <tr key={row.deck} className={index === selected ? 'selected' : undefined} onMouseEnter={() => setSelected(index)}>
-          <td><button type="button" className="flash-deck-name" onClick={() => browse(row.deck)} title="See the cards in this deck">{row.deck}</button><small>{row.total} {row.total === 1 ? 'card' : 'cards'}</small></td>
-          <td className="flash-new">{row.fresh}</td><td className="flash-learning">{row.learning}</td><td className="flash-due">{row.due}</td>
-          <td className="flash-row-actions">
-            <button type="button" className="flash-quiet" onClick={() => browse(row.deck)}>Cards</button>
-            <button type="button" className="flash-quiet" onClick={() => void print(row)} disabled={printing !== null} title="Print questions and answers double-sided (flip on the short edge)">{printing === row.deck ? 'Printing…' : 'Print'}</button>
-            <button type="button" className="flash-primary small" onClick={() => study(row.deck)}>Study</button>
-          </td>
-        </tr>)}
+        {rows.flatMap((row, index) => {
+          const own = row.deck;
+          const isDefault = own === 'Default';
+          const line = <tr key={own} className={[index === selected && 'selected', dropOn === own && 'drop-target', dragging === own && 'dragging'].filter(Boolean).join(' ') || undefined}
+            onMouseEnter={() => setSelected(index)} draggable={!isDefault && renaming?.deck !== own}
+            onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', own); setDragging(own); }}
+            onDragEnd={() => { setDragging(null); setDropOn(null); }} {...dragProps(own)}>
+            <td style={{ paddingLeft: `${10 + row.depth * 22}px` }}>
+              {row.children ? <button type="button" className="flash-disclosure" aria-expanded={!collapsed.has(own)} onClick={() => toggle(own)}
+                title={collapsed.has(own) ? 'Show subdecks' : 'Hide subdecks'}>{collapsed.has(own) ? '▸' : '▾'}</button> : <span className="flash-disclosure" />}
+              {renaming?.deck === own
+                ? <form className="flash-rename" onSubmit={commitRename}>
+                    <input autoFocus value={renaming.text} onChange={event => setRenaming({ ...renaming, text: event.target.value })}
+                      onFocus={event => event.target.select()} onBlur={() => commitRename()} aria-label={`Rename ${own}`}
+                      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setRenaming(null); } }} />
+                  </form>
+                : <button type="button" className="flash-deck-name" onClick={() => browse(own)}
+                    onDoubleClick={event => { event.preventDefault(); if (!isDefault) setRenaming({ deck: own, text: row.name }); }}
+                    title={isDefault ? 'See the cards in this deck' : 'See the cards · double-click to rename'}>{row.name}</button>}
+              <small>{row.total} {row.total === 1 ? 'card' : 'cards'}</small>
+            </td>
+            <td className="flash-new">{row.fresh}</td><td className="flash-learning">{row.learning}</td><td className="flash-due">{row.due}</td>
+            <td className="flash-row-actions">
+              <button type="button" className="flash-quiet" onClick={() => browse(own)}>Cards</button>
+              <button type="button" className="flash-primary small" onClick={() => study(own)}>Study</button>
+              <span className="flash-deck-more-wrap">
+                <button type="button" className="flash-quiet flash-deck-more" aria-label={`More for ${own}`} aria-expanded={menu === own}
+                  onClick={() => setMenu(menu === own ? null : own)}>⋯</button>
+                {menu === own && <div className="flash-deck-menu" role="menu">
+                  <button type="button" role="menuitem" disabled={isDefault} onClick={() => { setMenu(null); setRenaming({ deck: own, text: row.name }); }}>Rename…</button>
+                  <button type="button" role="menuitem" onClick={() => { setMenu(null); setNaming({ parent: own, text: '' }); if (collapsed.has(own)) toggle(own); }}>New Subdeck…</button>
+                  <label className="flash-deck-move">Move into
+                    <select value="" disabled={isDefault} onChange={event => { setMenu(null); moveInto(own, event.target.value === '\u0000top' ? null : event.target.value); }}>
+                      <option value="" disabled>Choose a deck…</option>
+                      {row.parent && <option value={'\u0000top'}>Top level</option>}
+                      {tree.filter(other => other.deck !== own && !other.deck.startsWith(`${own}/`) && other.deck !== row.parent && other.deck !== 'Default')
+                        .map(other => <option key={other.deck} value={other.deck}>{other.deck.replaceAll('/', ' / ')}</option>)}
+                    </select>
+                  </label>
+                  <button type="button" role="menuitem" onClick={() => { setMenu(null); void print(row); }} disabled={printing !== null || !row.total}
+                    title="Print questions and answers double-sided (flip on the short edge)">{printing === own ? 'Printing…' : 'Print…'}</button>
+                  <button type="button" role="menuitem" className="flash-danger" disabled={row.total > 0 || isDefault}
+                    title={row.total ? 'Only an empty deck can be deleted. Move its cards to another deck first.' : 'Remove this empty deck'}
+                    onClick={() => { setMenu(null); deleteDeck(own); }}>Delete Deck</button>
+                </div>}
+              </span>
+            </td>
+          </tr>;
+          const sub = naming?.parent === own
+            ? [<tr key={`${own}\u0000new`} className="flash-new-row"><td colSpan={5} style={{ paddingLeft: `${10 + (row.depth + 1) * 22}px` }}>{nameForm(own)}</td></tr>]
+            : [];
+          return [line, ...sub];
+        })}
       </tbody>
     </table>
-    <div className="flash-deck-tools">{deckForm}</div>
+    {dragging && dragging.includes('/') && <div className={`flash-top-drop${dropOn === '' ? ' drop-target' : ''}`}
+      onDragOver={event => { event.preventDefault(); setDropOn(''); }} onDragLeave={() => setDropOn(on => on === '' ? null : on)}
+      onDrop={event => { event.preventDefault(); const from = dragging; setDragging(null); setDropOn(null); moveInto(from, null); }}>
+      Drop here to make it a top-level deck</div>}
     {counts.length > 1 && <div className="flash-all">
       <span><b className="flash-new">{total.fresh}</b> new · <b className="flash-learning">{total.learning}</b> learning · <b className="flash-due">{total.due}</b> due</span>
       <button type="button" className="flash-primary" onClick={() => study(null)}>Study All</button>
@@ -497,8 +628,12 @@ function Memory({ data, training, train, setRetention }) {
 }
 
 /** The cards in a deck (and its subdecks), with where each stands. Click one to edit it. */
-function Browse({ deck, cards, data, now, openCard, study, add, back }) {
+function Browse({ deck, cards, data, now, openCard, study, add, back, decks, moveCards }) {
   const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState(() => new Set()); // paths ticked for Move to Deck
+  const [newName, setNewName] = useState(null);
+  const pick = (path, on) => setPicked(previous => { const next = new Set(previous); if (on) next.add(path); else next.delete(path); return next; });
+  const move = async target => { await moveCards([...picked], target); setPicked(new Set()); setNewName(null); };
   const [sort, setSort] = useState('due');
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -538,10 +673,31 @@ function Browse({ deck, cards, data, now, openCard, study, add, back }) {
       <button type="button" className="flash-quiet" onClick={add}>Add Card</button>
       <button type="button" className="flash-primary small" onClick={study} disabled={!rows.length}>Study</button>
     </div>
-    {!rows.length ? <p className="flash-empty">{query ? 'No cards match.' : 'No cards in this deck yet. Add one, or move cards into its folder.'}</p>
+    {picked.size > 0 && <div className="flash-move-bar">
+      <b>{picked.size} {picked.size === 1 ? 'card' : 'cards'} selected</b>
+      {newName == null
+        ? <label>Move to deck <select value="" onChange={event => event.target.value === '\u0000new' ? setNewName('') : void move(event.target.value)} aria-label="Move to deck">
+            <option value="" disabled>Choose…</option>
+            {decks.filter(name => name !== 'Default').map(name => <option key={name} value={name}>{name.replaceAll('/', ' / ')}</option>)}
+            <option value="Default">Default (top of the vault)</option>
+            <option value={'\u0000new'}>New Deck…</option>
+          </select></label>
+        : <form className="flash-new-deck" onSubmit={event => { event.preventDefault(); if (cleanDeckName(newName)) void move(newName); }}>
+            <input autoFocus value={newName} onChange={event => setNewName(event.target.value)} placeholder="New deck name" aria-label="New deck name"
+              onKeyDown={event => { if (event.key === 'Escape') setNewName(null); }} />
+            <button type="submit" className="flash-primary small" disabled={!cleanDeckName(newName)}>Move</button>
+            <button type="button" className="flash-quiet" onClick={() => setNewName(null)}>Cancel</button>
+          </form>}
+      <button type="button" className="flash-quiet" onClick={() => setPicked(new Set())}>Clear</button>
+    </div>}
+    {!rows.length ? <p className="flash-empty">{query ? 'No cards match.' : 'No cards in this deck yet. Add one here, or tick cards in another deck and use Move to Deck.'}</p>
       : <table className="flash-card-list">
-        <thead><tr><th>Card</th>{deck == null && <th>Deck</th>}<th>Type</th><th>Next</th><th title="Times forgotten">Lapses</th></tr></thead>
-        <tbody>{rows.map(({ card, due, state, sides, lapses }) => <tr key={card.path} onClick={() => openCard(card.path)} title="Open this card">
+        <thead><tr><th className="flash-pick"><input type="checkbox" aria-label="Select all"
+          checked={rows.length > 0 && rows.every(row => picked.has(row.card.path))}
+          onChange={event => setPicked(event.target.checked ? new Set(rows.map(row => row.card.path)) : new Set())} /></th><th>Card</th>{deck == null && <th>Deck</th>}<th>Type</th><th>Next</th><th title="Times forgotten">Lapses</th></tr></thead>
+        <tbody>{rows.map(({ card, due, state, sides, lapses }) => <tr key={card.path} onClick={() => openCard(card.path)} title="Open this card" className={picked.has(card.path) ? 'picked' : undefined}>
+          <td className="flash-pick" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${card.title}`}
+            checked={picked.has(card.path)} onChange={event => pick(card.path, event.target.checked)} /></td>
           <td><b>{firstLine(card.title)}</b>{card.back ? <small>→ {firstLine(card.back)}</small>
             : firstLine(card.front) !== firstLine(card.title) ? <small>{firstLine(card.front)}</small> : null}</td>
           {deck == null && <td>{card.deck}</td>}

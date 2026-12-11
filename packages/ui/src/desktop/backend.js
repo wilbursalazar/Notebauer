@@ -9,7 +9,7 @@ import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
 import { createDebateCard, debateSnapshot, editDebateCard } from '@notebauer/core/debate-cards.ts';
-import { createFlashcard, flashcardSnapshot, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
+import { createFlashcard, flashcardSnapshot, moveFlashcards, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
 import { itemSides, reviewItems } from '@notebauer/core/flashcards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
@@ -375,6 +375,13 @@ const commands = {
     current.remember(created.card.id, created.text);
     await report(current, [created.card.id], true);
     return created;
+  },
+  async move_flashcards({ vaultKey, moves }) {
+    const current = active(vaultKey);
+    const { written, skipped } = await moveFlashcards(current.drafts, moves);
+    for (const { id, text } of written) current.remember(id, text);
+    if (written.length) await report(current, written.map(item => item.id), true);
+    return { moved: written.length, skipped };
   },
   // Each question and its answer on facing sides: print double-sided, flipping on the short edge.
   async print_flashcards({ vaultKey, paths, fontSize, color, layout }) {

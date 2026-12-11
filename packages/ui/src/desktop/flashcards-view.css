@@ -155,3 +155,33 @@
 /* Math on card faces: the editor's mask images (theme ink), display equations centred on their own line. */
 .flash-face .flash-math-block { margin: .3em 0 .7em; text-align: center; }
 .flash-face .nb-math-inline { vertical-align: -.2em; margin: 0 .08em; }
+
+/* Organising decks: the tree, rename in place, the ⋯ menu, dragging one deck into another, moving ticked cards. */
+.flash-deck-bar { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; flex-wrap: wrap; }
+.flash-new-deck-button { font-weight: 600; color: var(--accent) !important; }
+.flash-hint { color: var(--muted); font-size: 12px; }
+.flash-disclosure { display: inline-block; width: 18px; border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; font-size: 11px; text-align: center; }
+.flash-decks tr[draggable="true"] { cursor: grab; }
+.flash-decks tr.dragging { opacity: .45; }
+.flash-decks tr.drop-target td { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 1px 0 var(--accent), inset 0 -1px 0 var(--accent); }
+.flash-rename { display: inline; }
+.flash-rename input { font: inherit; font-weight: 600; padding: 2px 6px; border: 1px solid var(--accent); border-radius: 5px; background: var(--surface); color: var(--ink); width: 14em; }
+.flash-deck-prefix { color: var(--muted); margin-right: 6px; }
+.flash-new-row td { padding-top: 4px; padding-bottom: 8px; }
+.flash-deck-more-wrap { position: relative; display: inline-block; }
+.flash-deck-more { font-size: 16px; line-height: 1; padding: 2px 8px !important; }
+.flash-deck-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 200px; display: flex; flex-direction: column; padding: 5px;
+  background: var(--menu-material, var(--surface)); backdrop-filter: blur(20px); border-radius: 8px; box-shadow: var(--menu-shadow, 0 8px 24px rgb(0 0 0 / .18)); border: 1px solid var(--menu-edge, var(--line)); text-align: left; }
+.flash-deck-menu button { border: 0; background: none; text-align: left; padding: 5px 10px; border-radius: 5px; color: var(--ink); font: 13px system-ui, sans-serif; cursor: pointer; }
+.flash-deck-menu button:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+.flash-deck-menu button:disabled { color: var(--muted); cursor: default; }
+.flash-deck-menu .flash-danger:not(:disabled) { color: var(--danger); }
+.flash-deck-move { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font: 13px system-ui, sans-serif; color: var(--ink); }
+.flash-deck-move select { flex: 1; min-width: 0; width: auto !important; }
+.flash-top-drop { margin: 8px 0; padding: 10px; border: 1.5px dashed var(--line); border-radius: 8px; text-align: center; color: var(--muted); }
+.flash-top-drop.drop-target { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.flash-move-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin: 0 0 10px; border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.flash-move-bar select { width: auto !important; margin-left: 6px; }
+.flash-card-list .flash-pick { width: 28px; text-align: center; }
+.flash-card-list tr.picked td { background: color-mix(in srgb, var(--accent) 8%, transparent); }

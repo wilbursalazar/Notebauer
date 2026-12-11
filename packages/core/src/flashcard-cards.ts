@@ -3,7 +3,7 @@
 import type { Drafts } from './drafts.ts';
 import {
   emptyFlashcardData, FLASHCARDS_FILE, flashcardTemplate, normalizeFlashcardData, parseFlashcard,
-  type Flashcard, type FlashcardData, type FlashcardType,
+  type Flashcard, type FlashcardData, type FlashcardType, withDeck,
 } from './flashcards.ts';
 import { CONFIG_FOLDER } from './fs.ts';
 import { HEADER } from './text.ts';
@@ -59,4 +59,19 @@ export async function createFlashcard(drafts: Drafts, request: NewFlashcard) {
   const name = front.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '$1').replace(/[#*_`>\[\]\\/:?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[. ]+$/, '') || 'Flashcard';
   const card = await drafts.publish(folder, name, text, true, false);
   return { card, text };
+}
+
+/** Puts cards in new decks by editing each one's `deck:` line (files stay where they are). Returns what was written;
+ *  a card that changed on disk meanwhile is left alone and listed in `skipped`. */
+export async function moveFlashcards(drafts: Drafts, moves: Array<{ path: string; deck: string }>) {
+  const written: Array<{ id: string; text: string }> = [];
+  const skipped: string[] = [];
+  for (const { path, deck } of moves) {
+    try {
+      const text = await drafts.vault.read(path);
+      const next = withDeck(path, text, deck);
+      if (next !== text) written.push({ id: path, text: await drafts.vault.save(path, text, next) });
+    } catch { skipped.push(path); }
+  }
+  return { written, skipped };
 }

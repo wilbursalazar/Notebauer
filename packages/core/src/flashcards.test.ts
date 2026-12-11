@@ -189,3 +189,67 @@ test('trained weights and desired retention are saved, validated and used for sc
   const at = (retention: number) => answer({ ...saved, retention, items: { r: review } }, 'r', 3, now).items.r.due;
   assert.ok(at(0.8) > at(0.95));
 });
+
+test('organising decks edits only the deck line: rename, nest, merge, and the folder default needs no line', async () => {
+  const { withDeck, planDeckRename, deckRenameProblem, deckInside, deckTree, removeEmptyDeck, parseFlashcard, emptyFlashcardData } = await import('./flashcards.ts');
+  // Setting a deck adds or replaces the line; the folder's own deck removes it.
+  const plain = 'Q?\n\n%% back %%\n\nA\n';
+  assert.equal(withDeck('Spanish/q.md', plain, 'Spanish'), plain);
+  const tagged = withDeck('Spanish/q.md', plain, 'Languages/Spanish');
+  assert.equal(tagged, '---\ndeck: Languages/Spanish\n---\nQ?\n\n%% back %%\n\nA\n');
+  const fm = "---\ncard_id: '7'\ndeck: Old\n---\nQ?\n\n%% back %%\n\nA\n";
+  assert.equal(withDeck('Spanish/q.md', fm, 'New Deck'), "---\ncard_id: '7'\ndeck: New Deck\n---\nQ?\n\n%% back %%\n\nA\n");
+  assert.equal(withDeck('Spanish/q.md', fm, 'Spanish'), "---\ncard_id: '7'\n---\nQ?\n\n%% back %%\n\nA\n");
+  assert.equal(withDeck('q.md', fm, 'Default'), "---\ncard_id: '7'\n---\nQ?\n\n%% back %%\n\nA\n");
+  assert.equal(parseFlashcard('x/q.md', withDeck('x/q.md', plain, 'Math: Calculus'))!.deck, 'Math: Calculus');
+  // Renaming carries subdecks and the empty decks list; other decks stay.
+  const cards = [['Spanish/a.md', plain], ['Spanish/Verbs/b.md', plain], ['Math/c.md', plain]].map(([p, t]) => parseFlashcard(p, t)!);
+  const data = { ...emptyFlashcardData(), decks: ['Spanish/Empty'] };
+  const plan = planDeckRename(cards, data, 'Spanish', 'Languages/Spanish');
+  assert.deepEqual(plan.moves, [{ path: 'Spanish/a.md', deck: 'Languages/Spanish' }, { path: 'Spanish/Verbs/b.md', deck: 'Languages/Spanish/Verbs' }]);
+  assert.deepEqual(plan.data.decks, ['Languages/Spanish/Empty']);
+  assert.equal(deckInside('Spanish/Verbs', 'Languages'), 'Languages/Verbs');
+  assert.equal(deckInside('Languages/Verbs', null), 'Verbs');
+  assert.equal(deckRenameProblem('Spanish', 'Spanish/Inner'), 'A deck can’t go inside itself.');
+  assert.equal(deckRenameProblem('Spanish', ' / '), 'Give the deck a name.');
+  assert.equal(deckRenameProblem('Spanish', 'Math'), null); // merging is allowed
+  // The tree: parents appear and total their subdecks, children follow their parent.
+  const tree = deckTree([{ deck: 'Spanish/Verbs', total: 2, fresh: 2, learning: 0, due: 0 }, { deck: 'Spanish', total: 1, fresh: 0, learning: 0, due: 1 },
+    { deck: 'Spanish Lit', total: 1, fresh: 1, learning: 0, due: 0 }, { deck: 'Math/Calc/Limits', total: 1, fresh: 0, learning: 1, due: 0 }]);
+  assert.deepEqual(tree.map(r => `${'  '.repeat(r.depth)}${r.name} ${r.total}`), ['Math 1', '  Calc 1', '    Limits 1', 'Spanish 3', '  Verbs 2', 'Spanish Lit 1']);
+  assert.equal(tree.find(r => r.deck === 'Spanish')!.due, 1);
+  assert.deepEqual(removeEmptyDeck({ ...emptyFlashcardData(), decks: ['A', 'A/B', 'AB'] }, 'A').decks, ['AB']);
+});
+
+test('moving flashcards to another deck rewrites only their deck line and keeps their review history', async () => {
+  const { mkdtemp, readFile, rm, writeFile, mkdir } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { nodeFileSystem } = await import('./node/node-fs.ts');
+  const { Vault } = await import('./vault.ts');
+  const { Drafts } = await import('./drafts.ts');
+  const { flashcardSnapshot, moveFlashcards } = await import('./flashcard-cards.ts');
+  const { planDeckRename } = await import('./flashcards.ts');
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-decks-'));
+  try {
+    await mkdir(path.join(root, 'Spanish', 'Verbs'), { recursive: true });
+    await writeFile(path.join(root, 'Spanish', 'hola.md'), 'hola\n\n%% back %%\n\nhello\n');
+    await writeFile(path.join(root, 'Spanish', 'Verbs', 'ser.md'), "---\ncard_id: '3'\n---\nser\n\n%% back %%\n\nto be\n");
+    const fs = await nodeFileSystem(root, async () => {});
+    const drafts = new Drafts(new Vault(fs));
+    let snapshot = await flashcardSnapshot(drafts);
+    const before = snapshot.cards.map(card => reviewItems(card)[0].id).sort();
+    const plan = planDeckRename(snapshot.cards, snapshot.data, 'Spanish', 'Languages/Spanish');
+    const result = await moveFlashcards(drafts, plan.moves);
+    assert.equal(result.written.length, 2);
+    assert.deepEqual(result.skipped, []);
+    assert.equal(await readFile(path.join(root, 'Spanish', 'hola.md'), 'utf8'), '---\ndeck: Languages/Spanish\n---\nhola\n\n%% back %%\n\nhello\n');
+    assert.equal(await readFile(path.join(root, 'Spanish', 'Verbs', 'ser.md'), 'utf8'), "---\ncard_id: '3'\ndeck: Languages/Spanish/Verbs\n---\nser\n\n%% back %%\n\nto be\n");
+    snapshot = await flashcardSnapshot(drafts);
+    assert.deepEqual(snapshot.cards.map(card => card.deck).sort(), ['Languages/Spanish', 'Languages/Spanish/Verbs']);
+    assert.deepEqual(snapshot.cards.map(card => reviewItems(card)[0].id).sort(), before, 'same review ids: history kept');
+    // Back to the folder's own deck: the line goes away again.
+    await moveFlashcards(drafts, [{ path: 'Spanish/hola.md', deck: 'Spanish' }]);
+    assert.equal(await readFile(path.join(root, 'Spanish', 'hola.md'), 'utf8'), 'hola\n\n%% back %%\n\nhello\n');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

@@ -3,7 +3,7 @@
 // cloze deletions ({{c1::answer}} or {{c1::answer::hint}}). Its deck is the `deck:` frontmatter
 // value, else its folder. `flashcard: reverse` also asks back → front; `flashcard: typed` asks for the
 // answer to be typed. Review history lives in `.notebauer/flashcards.json`, never in the cards.
-import { authoredTitle, body, metadata } from './text.ts';
+import { authoredTitle, body, HEADER, metadata } from './text.ts';
 
 // ---------- parsing ----------
 
@@ -366,4 +366,105 @@ export function flashcardStats(items: ReviewItem[], data: FlashcardData, now: nu
   const byDay = Array.from({ length: 30 }, (_, i) => ({ day: i - 29, count: 0 }));
   for (const entry of log) { const d = dayOf(entry.at); if (d > -30 && d <= 0) byDay[d + 29].count++; }
   return { reviewedToday, streak, retention30, mature, young, fresh, forecast, byDay };
+}
+
+// ---- Organising decks: rename, nest, move cards ----
+// A card's deck is its `deck:` line, or else its folder. Organising decks only edits that line (files never
+// move, so links and review history stay put); a card that lands in its own folder's deck loses the line.
+
+/** The deck a card gets from its folder alone. */
+export function folderDeck(path: string): string {
+  const slash = path.lastIndexOf('/');
+  return slash > 0 ? path.slice(0, slash) : 'Default';
+}
+
+const yamlValue = (value: string) => /^[\wÀ-￿][\wÀ-￿ ./()&'-]*$/.test(value) && !/\s$/.test(value) ? value : JSON.stringify(value);
+
+/** The card's text with its deck set; no `deck:` line when the folder already gives that deck. */
+export function withDeck(path: string, text: string, deck: string): string {
+  const wanted = cleanDeckName(deck) || 'Default';
+  const keep = wanted !== folderDeck(path);
+  const found = HEADER.exec(text);
+  if (!found) return keep ? `---\ndeck: ${yamlValue(wanted)}\n---\n${text}` : text;
+  const block = found[0];
+  const newline = block.includes('\r\n') ? '\r\n' : '\n';
+  const close = /(\r?\n)(---|\.\.\.)[ \t]*(\r?\n|$)$/.exec(block)!;
+  const inner = block.slice(0, close.index).split(/\r?\n/).filter(line => !/^deck:/.test(line));
+  if (keep) inner.push(`deck: ${yamlValue(wanted)}`);
+  else if (inner.every(line => /^(---)?\s*$/.test(line))) return text.slice(block.length); // nothing left in the header
+  return `${inner.join(newline)}${block.slice(close.index)}${text.slice(block.length)}`;
+}
+
+/** What a deck becomes when `from` is renamed (or moved) to `to`: itself, or its subdecks along with it. */
+export function renamedDeck(deck: string, from: string, to: string): string | null {
+  if (deck === from) return to;
+  return deck.startsWith(`${from}/`) ? `${to}${deck.slice(from.length)}` : null;
+}
+
+/** Why a deck can't be renamed to `to`, or null when it can. Renaming onto another deck merges them. */
+export function deckRenameProblem(from: string, to: string): string | null {
+  const clean = cleanDeckName(to);
+  if (!clean) return 'Give the deck a name.';
+  if (from === 'Default') return 'Default holds the cards at the top of the vault; it can’t be renamed.';
+  if (clean === from) return null;
+  if (clean.startsWith(`${from}/`)) return 'A deck can’t go inside itself.';
+  return null;
+}
+
+/** The card edits (path → new deck) and new review data for renaming or moving `from` to `to`, subdecks included. */
+export function planDeckRename(cards: Flashcard[], data: FlashcardData, from: string, to: string) {
+  const target = cleanDeckName(to);
+  const moves: Array<{ path: string; deck: string }> = [];
+  for (const card of cards) {
+    const next = renamedDeck(card.deck, from, target);
+    if (next !== null && next !== card.deck) moves.push({ path: card.path, deck: next });
+  }
+  const decks = data.decks.map(deck => renamedDeck(deck, from, target) ?? deck);
+  const next = decks.reduce((acc, deck) => addDeck(acc, deck), { ...data, decks: [] as string[] });
+  return { moves, data: next };
+}
+
+/** The deck as it would be named inside `parent` (null: at the top). */
+export function deckInside(deck: string, parent: string | null): string {
+  const leaf = deck.slice(deck.lastIndexOf('/') + 1);
+  return parent ? `${parent}/${leaf}` : leaf;
+}
+
+export interface DeckRow extends DeckCounts { name: string; depth: number; parent: string | null; children: number }
+
+/** The decks as a tree: every level of "A/B/C" gets a row, a parent's counts include its subdecks. */
+export function deckTree(counts: DeckCounts[]): DeckRow[] {
+  const rows = new Map<string, DeckRow>();
+  const row = (deck: string): DeckRow => {
+    let found = rows.get(deck);
+    if (!found) {
+      const slash = deck.lastIndexOf('/');
+      const parent = slash > 0 ? deck.slice(0, slash) : null;
+      found = { deck, name: deck.slice(slash + 1), depth: deck.split('/').length - 1, parent, children: 0, total: 0, fresh: 0, learning: 0, due: 0 };
+      rows.set(deck, found);
+      if (parent) row(parent).children++;
+    }
+    return found;
+  };
+  for (const count of counts) {
+    row(count.deck);
+    for (let deck: string | null = count.deck; deck; deck = rows.get(deck)!.parent) {
+      const target = rows.get(deck)!;
+      target.total += count.total; target.fresh += count.fresh; target.learning += count.learning; target.due += count.due;
+    }
+  }
+  const order = (a: DeckRow, b: DeckRow) => {
+    const x = a.deck.split('/'), y = b.deck.split('/');
+    for (let i = 0; i < Math.min(x.length, y.length); i++) {
+      const c = x[i].localeCompare(y[i], undefined, { sensitivity: 'base', numeric: true });
+      if (c) return c;
+    }
+    return x.length - y.length;
+  };
+  return [...rows.values()].sort(order);
+}
+
+/** Removes an empty deck (one with no cards in it or its subdecks). */
+export function removeEmptyDeck(data: FlashcardData, deck: string): FlashcardData {
+  return { ...data, decks: data.decks.filter(name => name !== deck && !name.startsWith(`${deck}/`)) };
 }
