@@ -17,6 +17,7 @@ import { repairDuplicateUids } from '@notebauer/core/uid-repair.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
 import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.ts';
 import { pdfPageSize } from './print-pages.js';
+import { mapPrintJob } from './map-print.js';
 import { IMAGE_FORMATS, locateAsset, stageImages } from '@notebauer/core/assets.ts';
 import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
@@ -225,6 +226,11 @@ const commands = {
   math_pdf: ({ text, fontSize }) => typeset([{ id: '', text }], { snippet: true, fontSize, color: false }),
   preview_pdf: ({ id, text, portrait, fontSize, color, layout, document, interactive }) =>
     typeset([{ id, text }], { portrait, fontSize, color, layout, document, interactive }),
+  // A mind map, drawn as SVG by the map view, on one page of the printer's paper.
+  async print_map({ drawing, name }) {
+    if (!drawing?.svg) throw new Error('There is nothing on this map to print.');
+    return print(await wasmTypesetter.compile(mapPrintJob(drawing, name, await defaultPaper())));
+  },
   async print_card({ id, text, portrait, fontSize, color, layout, document }) {
     const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });
     return print(pdf);
