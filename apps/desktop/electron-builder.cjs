@@ -35,6 +35,11 @@ module.exports = {
     hardenedRuntime: false,
     extendInfo: { NSHumanReadableCopyright: 'Free software under the GNU GPL v3 or later' },
   },
+  // Open With ▸ notebauer for Markdown and HTML, never the default app for them.
+  fileAssociations: [
+    { ext: ['md', 'markdown'], name: 'Markdown document', role: 'Editor', rank: 'Alternate' },
+    { ext: ['html', 'htm'], name: 'HTML document', role: 'Viewer', rank: 'Alternate' },
+  ],
   dmg: { title: 'Notebauer ${version}', artifactName: 'Notebauer-${version}-mac-${arch}.dmg' },
   win: {
     target: [{ target: 'nsis', arch: ['x64', 'arm64'] }],

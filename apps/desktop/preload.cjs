@@ -82,6 +82,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     },
     closeConfirmed: () => request('universal:close-confirmed'),
     importDropped: (token, folder) => request('universal:import-dropped', token, folder),
+    takeSent: token => request('universal:take-sent', token),
     onDrop(handler) { dropHandler = handler; },
     onChanged(handler) {
       const listener = (_event, change) => handler(change);

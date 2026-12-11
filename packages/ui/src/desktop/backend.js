@@ -18,6 +18,7 @@ import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts
 import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.ts';
 import { pdfPageSize } from './print-pages.js';
 import { mapPrintJob } from './map-print.js';
+import { htmlToMarkdown } from './html-markdown.js';
 import { IMAGE_FORMATS, locateAsset, stageImages } from '@notebauer/core/assets.ts';
 import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
@@ -376,6 +377,35 @@ const commands = {
     return null;
   },
   can_print: () => typeof bridge().print === 'function',
+  // Send to notebauer (Finder): a vault file opens; other Markdown, text and HTML files are copied
+  // into the vault's top folder as new cards (HTML turned into Markdown). The originals stay put.
+  async take_sent_files() {
+    if (typeof bridge().takeSent !== 'function') return { ids: [], message: '' };
+    const current = active();
+    const items = await bridge().takeSent(current.vault.fs.token);
+    const ids = [], added = [], skipped = [];
+    for (const item of items) {
+      if (item.inside) { ids.push(item.inside); continue; }
+      if (item.skipped) { skipped.push(item.skipped); continue; }
+      let text = item.text.replace(/^\uFEFF/, '');
+      let stem = item.name.replace(/\.[^.]+$/, '');
+      if (item.html) {
+        const converted = htmlToMarkdown(new DOMParser().parseFromString(text, 'text/html'));
+        text = converted.markdown;
+        stem = suggestedCardName(text).replace(/\.md$/, '') || stem;
+      }
+      stem = stem.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'Untitled';
+      let id = `${stem}.md`;
+      for (let n = 2; await current.vault.fs.stat(id); n++) id = `${stem} ${n}.md`;
+      await current.vault.fs.writeText(id, text, { createOnly: true });
+      ids.push(id); added.push(id);
+    }
+    if (added.length) await report(current, added, false);
+    const count = n => `${n} ${n === 1 ? 'card' : 'cards'}`;
+    const message = [added.length ? `Sent ${count(added.length)} to notebauer.` : '',
+      skipped.length ? `Not sent (only Markdown, text and HTML files): ${skipped.slice(0, 3).join(', ')}.` : ''].filter(Boolean).join(' ');
+    return { ids, message };
+  },
   // Finder drops: the preload reports them; the interface hears 'notebauer-file-drop'.
   enable_file_drops() {
     if (typeof bridge().onDrop !== 'function') return false;

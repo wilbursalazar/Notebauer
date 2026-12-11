@@ -184,6 +184,7 @@ function Notebauer() {
   }, [debateOn]);
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
+  const [sentSignal, signalSent] = useState(1);
   const [clipperCode, setClipperCode] = useState(null);
   const takingCapture = useRef(false);
   const [dirty, setDirty] = useState(false);
@@ -382,6 +383,7 @@ function Notebauer() {
     for (const [event, handle] of [
       ['notebauer-settings', () => setSettingsOpen(true)],
       ['notebauer-capture-ready', () => signalCapture(value => value + 1)],
+      ['notebauer-files-sent', () => signalSent(value => value + 1)],
       ['board-window-action', payload => actions.current.answerBoardWindow(payload)],
       ['editor-window-return', payload => actions.current.returnDetachedEditor(payload)],
       ['editor-window-link', ({ id, vaultKey, value, wiki }) => {
@@ -2429,6 +2431,17 @@ function Notebauer() {
       .finally(() => { repairingUids.current = false; });
   }, [vault?.cards]); // eslint-disable-line react-hooks/exhaustive-deps
   const pendingImport = useRef(null);
+  // Send to notebauer (Finder): files handed to the app come in once a vault is open; the first opens.
+  const takingSent = useRef(false);
+  useEffect(() => {
+    if (!vault || takingSent.current) return;
+    takingSent.current = true;
+    void invoke('take_sent_files').then(result => {
+      if (!result?.ids.length && !result?.message) return;
+      if (result.message) setStatus(result.message);
+      if (result.ids.length) { pendingImport.current = result.ids[0]; void refreshNotes(); }
+    }, error => setStatus(`Could not bring the file in: ${error}`)).finally(() => { takingSent.current = false; });
+  }, [sentSignal, Boolean(vault)]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const entry = pendingImport.current && cardsById.get(pendingImport.current);
     if (!entry) return;

@@ -4,6 +4,7 @@ const { app, BrowserWindow, net, protocol, shell } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const bridge = require('./bridge.cjs');
+const sent = require('./sent-files.cjs'); // listens for Finder's open-file before 'ready'
 
 // Release builds (electron-builder.cjs) name their own profile in package.json; checkouts and the
 // Preview test drives use the pre-beta one. A release's first launch starts from a copy of the
@@ -50,12 +51,19 @@ app.whenReady().then(() => {
     return Boolean(label) && event.senderFrame === event.sender.mainFrame;
   });
   createWindow();
+  sent.onSent(() => {
+    const main = windows.main() ?? createWindow();
+    if (main.isMinimized()) main.restore();
+    main.show();
+    main.webContents.send('universal:event', { name: 'notebauer-files-sent', payload: null });
+  });
   const capture = require('./quick-capture.cjs');
   const rebuildMenu = require('./menu.cjs').install({ captureLabel: capture.currentLabel, showCapture: () => capture.show() });
   capture.onChange(() => rebuildMenu?.());
   void capture.start({ globals: !process.env.NOTEBAUER_NO_GLOBALS });
   if (!process.env.NOTEBAUER_NO_GLOBALS) bridge.scheduleSnapshots();
   require('./updates.cjs').start();
+  require('./finder-service.cjs').install();
 });
 app.on('activate', () => { if (!windows.main()) createWindow(); });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });

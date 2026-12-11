@@ -595,6 +595,12 @@ function register(isTrusted) {
     main.focus();
     main.webContents.send('universal:event', { name: 'notebauer-capture-ready', payload: null });
   });
+  // Send to notebauer: the files Finder handed the app (sent-files.cjs), for the open vault.
+  handle('universal:take-sent', async (_event, token) => {
+    const fs = vaults.get(token);
+    if (!fs) throw new Error('The vault is no longer open.');
+    return require('./sent-files.cjs').take(fs.location);
+  });
   handle('universal:clipper-code', async (_event, enable) => clipper.clipperCode(typeof enable === 'boolean' ? enable : undefined));
   handle('universal:take-capture', async () => clipper.takeCapture());
   handle('universal:zotero', async (_event, apiPath, params) => zoteroGet(apiPath, params));

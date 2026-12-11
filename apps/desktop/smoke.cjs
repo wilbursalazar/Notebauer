@@ -843,6 +843,26 @@ if (!process.versions.electron) {
       await waitFor('!document.querySelector(".map-view")', 'the map to close');
       // Debate add-on: switched on, its icon appears; a resolution, an AFF point and an objection under it
       // are made from the map and filed as Swift does (Debate/AFF-01-OB-01 Title.md, linked by plain lines).
+      // Send to notebauer: Finder hands the app a Markdown and an HTML file from outside the vault (as
+      // the Quick Action or Open With does); both are copied in as cards (HTML as Markdown), the
+      // originals stay, and the first opens.
+      let sentOK = false;
+      try {
+        const outside = mkdtempSync(path.join(tmpdir(), 'notebauer-sent-'));
+        const sentNote = path.join(outside, 'Sent note.md'), sentPage = path.join(outside, 'page.html');
+        writeFileSync(sentNote, '# Sent note\n\nFrom Finder.\n');
+        writeFileSync(sentPage, '<html><head><title>Evening Prayer</title><script>x()</script></head><body><h2>Vespers</h2><p>Sung at <em>lamp-lighting</em>.</p><ul><li>Psalms</li></ul></body></html>');
+        app.emit('open-file', { preventDefault() {} }, sentNote);
+        app.emit('open-file', { preventDefault() {} }, sentPage);
+        for (let i = 0; i < 80 && !require('node:fs').existsSync(path.join(vault, 'Evening Prayer.md')); i++) await wait(100);
+        await waitFor(`document.querySelector('#live-editor')?.innerText.includes('From Finder.')`, 'the sent note to open');
+        const page = readFileSync(path.join(vault, 'Evening Prayer.md'), 'utf8');
+        sentOK = readFileSync(path.join(vault, 'Sent note.md'), 'utf8') === '# Sent note\n\nFrom Finder.\n'
+          && page === '# Evening Prayer\n\n## Vespers\n\nSung at *lamp-lighting*.\n\n- Psalms\n'
+          && require('node:fs').existsSync(sentNote) && require('node:fs').existsSync(sentPage);
+        if (!sentOK) console.log('sent:', JSON.stringify(page));
+        rmSync(outside, { recursive: true, force: true });
+      } catch (error) { console.log('sent:', String(error)); }
       let debateOK = false;
       try {
         await run(`localStorage.setItem('addon-on:debate', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
@@ -1450,9 +1470,9 @@ if (!process.versions.electron) {
       progress('reporting');
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = debateOK && mapsOK && mapPrinted && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, debateOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, debateOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = sentOK && debateOK && mapsOK && mapPrinted && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, debateOK, sentOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, debateOK, sentOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
