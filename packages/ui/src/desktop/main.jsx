@@ -58,6 +58,8 @@ import './map-view.css';
 import MapView from './map-view.jsx';
 import DebateView from './debate-view.jsx';
 import './debate-view.css';
+import FlashcardsView from './flashcards-view.jsx';
+import './flashcards-view.css';
 import { useAddonOn } from './official-addons.js';
 
 // While anything scrolls, hover effects pause (html.nb-scrolling): rows sliding under a still pointer
@@ -121,12 +123,18 @@ function Notebauer() {
   const links = useRef({ follow: () => {}, candidates: () => [], title: () => null });
   const linkTitle = useMemo(linkTitleLookup, []);
   // Maps (map-view.jsx) open in the writing area; the last map chosen is remembered.
-  const [mapOpen, setMapOpenState] = useState(false);
-  const [debateOpen, setDebateOpenState] = useState(false);
+  // Maps, Debate and Flashcards share the writing area: opening one closes the others.
+  const [canvas, setCanvas] = useState(null); // 'map' | 'debate' | 'flashcards' | null
   const debateOn = useAddonOn('debate');
-  // Maps and Debate share the writing area: opening one closes the other.
-  const setMapOpen = useCallback(next => { setMapOpenState(open => { const value = typeof next === 'function' ? next(open) : next; if (value) setDebateOpenState(false); return value; }); }, []);
-  const setDebateOpen = useCallback(next => { setDebateOpenState(open => { const value = typeof next === 'function' ? next(open) : next; if (value) setMapOpenState(false); return value; }); }, []);
+  const flashcardsOn = useAddonOn('flashcards');
+  const canvasSetter = key => next => setCanvas(open => {
+    const value = typeof next === 'function' ? next(open === key) : next;
+    return value ? key : open === key ? null : open;
+  });
+  const setMapOpen = useCallback(canvasSetter('map'), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const setDebateOpen = useCallback(canvasSetter('debate'), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const setFlashcardsOpen = useCallback(canvasSetter('flashcards'), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards';
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
   const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
   const [vault, setVault] = useState(null);
@@ -169,19 +177,22 @@ function Notebauer() {
   });
   const changeRailKeys = keys => { setRailKeys(keys); localStorage.setItem('rail-icons', JSON.stringify(keys)); };
   // Switching an official add-on on puts its icon in the sidebar once; switching it off takes it away.
-  useEffect(() => {
-    if (!debateOn) { localStorage.removeItem('rail-debate-added'); return; }
-    if (localStorage.getItem('rail-debate-added')) return;
-    localStorage.setItem('rail-debate-added', '1');
+  const showAddonIcon = (id, on) => {
+    if (!on) { localStorage.removeItem(`rail-${id}-added`); return; }
+    if (localStorage.getItem(`rail-${id}-added`)) return;
+    localStorage.setItem(`rail-${id}-added`, '1');
     setRailKeys(keys => {
       const base = Array.isArray(keys) ? keys : RAIL_DEFAULT;
-      if (base.includes('debate')) return keys;
-      const at = base.includes('boards') ? base.indexOf('boards') + 1 : base.length;
-      const next = [...base.slice(0, at), 'debate', ...base.slice(at)];
+      if (base.includes(id)) return keys;
+      const after = ['flashcards', 'debate', 'boards'].find(key => key !== id && base.includes(key));
+      const at = after ? base.indexOf(after) + 1 : base.length;
+      const next = [...base.slice(0, at), id, ...base.slice(at)];
       localStorage.setItem('rail-icons', JSON.stringify(next));
       return next;
     });
-  }, [debateOn]);
+  };
+  useEffect(() => showAddonIcon('debate', debateOn), [debateOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => showAddonIcon('flashcards', flashcardsOn), [flashcardsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
   const [sentSignal, signalSent] = useState(1);
@@ -2818,8 +2829,8 @@ function Notebauer() {
     : ribbonEntry && (cardKind(ribbonEntry) ?? (ribbonEntry.zettel ? 'zettel' : 'quick'));
   const ribbonDraftText = ribbonEntry && !ribbonEntry.id ? editor.current?.text() : null;
   const ribbonDraftFields = ribbonDraftText != null ? draftFields(ribbonDraftText) : {};
-  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn });
-  const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn));
+  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: flashcardsOn });
+  const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || (flashcardsOpen && flashcardsOn));
   const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
     : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
   const ribbonTags = ribbonDraftText != null ? cardInfo(ribbonDraftText).tags : ribbonEntry?.tags ?? [];
@@ -3377,6 +3388,10 @@ function Notebauer() {
               trigger.focus({ preventScroll: true });
               setDebateOpen(open => !open);
             }
+            else if (key === 'flashcards') {
+              trigger.focus({ preventScroll: true });
+              setFlashcardsOpen(open => !open);
+            }
             else if (key === 'index' || key === 'bibliography') void openReference(key);
             else chooseSmart(key);
           }}
@@ -3479,6 +3494,11 @@ function Notebauer() {
         {debateOpen && debateOn && vault && !mapOpen && <DebateView vaultKey={recovery.current.key} cards={vault.cards}
           busy={busy} portrait={portrait} close={() => setDebateOpen(false)}
           openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
+          onCreatedCard={entry => setVault(previous => previous && ({
+            ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
+        {flashcardsOpen && flashcardsOn && vault && <FlashcardsView vaultKey={recovery.current.key}
+          busy={busy} portrait={portrait} close={() => setFlashcardsOpen(false)}
+          openCard={path => { const entry = cardsById.get(path); if (entry && !busy) openBeside(entry, null, undefined, undefined, true); }}
           onCreatedCard={entry => setVault(previous => previous && ({
             ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
         <div className="map-hidden-writing" style={{ display: canvasOpen ? 'none' : 'contents' }}>

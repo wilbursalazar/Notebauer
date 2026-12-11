@@ -9,6 +9,8 @@ import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
 import { createDebateCard, debateSnapshot, editDebateCard } from '@notebauer/core/debate-cards.ts';
+import { createFlashcard, flashcardSnapshot, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
+import { itemSides, reviewItems } from '@notebauer/core/flashcards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
 import { saveIndexSubject } from '@notebauer/core/subjects.ts';
@@ -356,6 +358,31 @@ const commands = {
   write_boards: ({ vaultKey, revision, boards }) => new Boards(active(vaultKey).vault.fs).write(revision ?? null, boards),
   read_maps: ({ vaultKey }) => new MapNotes(active(vaultKey).vault.fs).read(),
   // Debate add-on (core/debate-cards.ts): the argument map's cards, new debate cards, edits to their links.
+  // Flashcards add-on: the vault's flashcards and review file, answers saved, new cards, printing.
+  flashcards_snapshot: ({ vaultKey }) => flashcardSnapshot(active(vaultKey).drafts),
+  write_flashcards: ({ vaultKey, revision, data }) => writeFlashcardData(active(vaultKey).drafts, revision ?? null, data),
+  async create_flashcard({ vaultKey, deck, type, front, back, portrait }) {
+    const current = active(vaultKey);
+    const created = await createFlashcard(current.drafts, { deck, type, front, back, portrait });
+    current.remember(created.card.id, created.text);
+    await report(current, [created.card.id], true);
+    return created;
+  },
+  // Each question and its answer on facing sides: print double-sided, flipping on the short edge.
+  async print_flashcards({ vaultKey, paths, fontSize, color, layout }) {
+    const current = active(vaultKey);
+    const { cards } = await flashcardSnapshot(current.drafts);
+    const pages = [];
+    for (const card of cards.filter(card => paths.includes(card.path))) {
+      for (const item of reviewItems(card)) {
+        const { question, answer } = itemSides(card, item);
+        pages.push({ id: card.path, text: `${question}\n` }, { id: card.path, text: `${answer}\n` });
+      }
+    }
+    if (!pages.length) throw new Error('There are no flashcards to print.');
+    const done = await print(await typeset(pages, { portrait: false, fontSize, color, layout }));
+    return { printed: done ? pages.length / 2 : 0, cancelled: !done };
+  },
   debate_snapshot: async ({ vaultKey }) => { const { cards, unreadable } = await debateSnapshot(active(vaultKey).drafts); return { cards, unreadable }; },
   async create_debate_card({ vaultKey, role, title, parent, stance, project, portrait }) {
     const current = active(vaultKey);

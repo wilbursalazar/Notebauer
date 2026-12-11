@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 export const OFFICIAL_ADDONS = [
   { id: 'debate', name: 'Debate',
     summary: 'Build an argument map: a resolution, AFF and DEF points, and the objections, evidence and replies under each.' },
+  { id: 'flashcards', name: 'Flashcards',
+    summary: 'Spaced repetition like Anki on your own cards: decks, front and back, reverse, typed answers and cloze, scheduled with FSRS, with stats and double-sided printing.' },
 ];
 
 const key = id => `addon-on:${id}`;

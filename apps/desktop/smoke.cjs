@@ -863,6 +863,49 @@ if (!process.versions.electron) {
         if (!sentOK) console.log('sent:', JSON.stringify(page));
         rmSync(outside, { recursive: true, force: true });
       } catch (error) { console.log('sent:', String(error)); }
+      // Flashcards add-on: switched on, a card is added from the form, studied (Show Answer, Good), the
+      // answer saved in .notebauer/flashcards.json, and the deck printed question/answer on facing pages.
+      let flashcardsOK = false;
+      try {
+        await run(`localStorage.setItem('addon-on:flashcards', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
+        await waitFor(`[...document.querySelectorAll('.chrome-rail-button')].some(b => b.title === 'Flashcards')`, 'the Flashcards icon');
+        await run(`[...document.querySelectorAll('.chrome-rail-button')].find(b => b.title === 'Flashcards').click(); 0`);
+        await waitFor(`[...document.querySelectorAll('.flash-view button')].some(b => b.textContent.trim() === 'Add Card' && !b.disabled)`, 'the Flashcards view');
+        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'Add Card').click(); 0`);
+        await waitFor('Boolean(document.querySelector(".flash-add textarea"))', 'the add form');
+        await run(`(() => { const set = (el, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, v); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); };
+          const deck = document.querySelector('.flash-add label select, .flash-add label input');
+          if (deck.tagName === 'SELECT') set(deck, ':new'); })(); 0`);
+        await wait(100);
+        await run(`(() => { const set = (el, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
+          set(document.querySelector('.flash-add label input'), 'Smoke Deck');
+          const [front, back] = document.querySelectorAll('.flash-add textarea'); set(front, 'Smoke question'); set(back, 'Smoke answer'); })(); 0`);
+        await wait(100);
+        await run(`document.querySelector('.flash-add').requestSubmit(); 0`);
+        for (let i = 0; i < 60 && !require('node:fs').existsSync(path.join(vault, 'Smoke Deck', 'Smoke question.md')); i++) await wait(100);
+        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'Decks').click(); 0`);
+        await waitFor(`[...document.querySelectorAll('.flash-deck-name')].some(b => b.textContent === 'Smoke Deck')`, 'the deck');
+        await run(`[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelector('.flash-primary').click(); 0`);
+        await waitFor(`document.querySelector('.flash-question')?.innerText.includes('Smoke question')`, 'the question');
+        await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); 0`);
+        await waitFor(`document.querySelector('.flash-answer')?.innerText.includes('Smoke answer')`, 'the answer');
+        await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true })); 0`);
+        const reviews = path.join(vault, '.notebauer', 'flashcards.json');
+        let saved = null;
+        for (let i = 0; i < 60 && !saved?.log?.length; i++) { try { saved = JSON.parse(readFileSync(reviews, 'utf8')); } catch { saved = null; } await wait(100); }
+        const card = readFileSync(path.join(vault, 'Smoke Deck', 'Smoke question.md'), 'utf8');
+        const uid = /^uid: (.+)$/m.exec(card)?.[1];
+        require('node:fs').rmSync(printFile, { force: true });
+        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'Decks').click(); 0`);
+        await waitFor(`[...document.querySelectorAll('.flash-decks tr')].some(row => row.textContent.includes('Smoke Deck'))`, 'the deck list');
+        await run(`[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelector('.flash-quiet').click(); 0`);
+        for (let i = 0; i < 100 && !require('node:fs').existsSync(printFile); i++) await wait(100);
+        const deckPDF = require('node:fs').existsSync(printFile) ? readFileSync(printFile).toString('latin1') : '';
+        flashcardsOK = /\n%% back %%\n\nSmoke answer\n$/.test(card) && Boolean(uid) && saved?.log.length === 1 && saved.items[`${uid}#forward`]?.state === 'learning'
+          && deckPDF.startsWith('%PDF-') && (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length === 2;
+        if (!flashcardsOK) console.log('flashcards:', JSON.stringify({ card, saved, pages: (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length }));
+      } catch (error) { console.log('flashcards:', String(error)); }
+      await run(`document.querySelector('.flash-done')?.click(); localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       let debateOK = false;
       try {
         await run(`localStorage.setItem('addon-on:debate', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
@@ -1470,9 +1513,9 @@ if (!process.versions.electron) {
       progress('reporting');
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = sentOK && debateOK && mapsOK && mapPrinted && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, debateOK, sentOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, debateOK, sentOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

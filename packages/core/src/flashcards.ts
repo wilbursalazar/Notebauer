@@ -1,0 +1,329 @@
+// Flashcards add-on: spaced repetition on ordinary cards, scheduled with FSRS (the algorithm modern
+// Anki uses). A card is a flashcard when it has a back (a `%% back %%` line, everything after it) or
+// cloze deletions ({{c1::answer}} or {{c1::answer::hint}}). Its deck is the `deck:` frontmatter
+// value, else its folder. `flashcard: reverse` also asks back → front; `flashcard: typed` asks for the
+// answer to be typed. Review history lives in `.notebauer/flashcards.json`, never in the cards.
+import { authoredTitle, body, metadata } from './text.ts';
+
+// ---------- parsing ----------
+
+export type FlashcardType = 'basic' | 'reverse' | 'typed' | 'cloze';
+export interface Flashcard { path: string; key: string; title: string; deck: string; type: FlashcardType; front: string; back: string; clozes: number[] }
+/** One thing to review: a side of a card, or one cloze number. */
+export interface ReviewItem { id: string; path: string; deck: string; kind: 'forward' | 'reverse' | 'typed' | 'cloze'; cloze: number | null }
+
+const BACK = /^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/im;
+const CLOZE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
+
+/** The deck a card belongs to: its `deck:` value, else its folder (top-level cards: "Default"). */
+export function deckOf(path: string, text: string): string {
+  const named = metadata(text, 'deck:')?.trim();
+  if (named) return named;
+  const slash = path.lastIndexOf('/');
+  return slash > 0 ? path.slice(0, slash) : 'Default';
+}
+
+/** The card as a flashcard, or null when it has neither a back nor clozes. */
+export function parseFlashcard(path: string, text: string): Flashcard | null {
+  const content = body(text);
+  const split = BACK.exec(content);
+  const clozes = [...new Set([...content.matchAll(CLOZE)].map(match => Number(match[1])))].filter(n => n > 0).sort((a, b) => a - b);
+  if (!split && !clozes.length) return null;
+  const front = (split ? content.slice(0, split.index) : content).trim();
+  const back = split ? content.slice(split.index + split[0].length).trim() : '';
+  const declared = metadata(text, 'flashcard:')?.trim().toLowerCase();
+  const type: FlashcardType = clozes.length && !split ? 'cloze'
+    : declared === 'reverse' || declared === 'typed' ? declared : clozes.length ? 'cloze' : 'basic';
+  const title = authoredTitle(text, false) ?? path.split('/').at(-1)!.replace(/\.md$/i, '');
+  // Review records follow the card's uid (kept through renames and moves), else its path.
+  const key = metadata(text, 'uid:')?.trim() || path;
+  return { path, key, title, deck: deckOf(path, text), type, front, back, clozes };
+}
+
+export function reviewItems(card: Flashcard): ReviewItem[] {
+  const item = (suffix: string, kind: ReviewItem['kind'], cloze: number | null = null): ReviewItem =>
+    ({ id: `${card.key}#${suffix}`, path: card.path, deck: card.deck, kind, cloze });
+  if (card.type === 'cloze') return card.clozes.map(n => item(`c${n}`, 'cloze', n));
+  if (card.type === 'reverse') return [item('forward', 'forward'), item('reverse', 'reverse')];
+  if (card.type === 'typed') return [item('typed', 'typed')];
+  return [item('forward', 'forward')];
+}
+
+/** What to show for an item: the question, and the answer revealed under it. */
+export function itemSides(card: Flashcard, item: ReviewItem): { question: string; answer: string } {
+  if (item.kind === 'cloze') {
+    const text = card.front;
+    const question = text.replace(CLOZE, (_all, n, answer, hint) => Number(n) === item.cloze ? `[${hint?.trim() || '…'}]` : answer);
+    const answer = text.replace(CLOZE, (_all, n, answer) => Number(n) === item.cloze ? `**${answer}**` : answer);
+    return { question, answer: card.back ? `${answer}\n\n${card.back}` : answer };
+  }
+  if (item.kind === 'reverse') return { question: card.back, answer: card.front };
+  return { question: card.front, answer: card.back };
+}
+
+/** The expected typed answer: the back without Markdown marks, first line. */
+export function typedAnswer(card: Flashcard): string {
+  return card.back.split('\n').find(line => line.trim())?.replace(/[*_`~=#>]/g, '').trim() ?? '';
+}
+
+/** How close a typed answer is: exact (ignoring case, spacing and punctuation at the ends), close, or wrong. */
+export function compareTyped(given: string, expected: string): 'exact' | 'close' | 'wrong' {
+  const clean = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').replace(/^[\s.,;:!?"'“”‘’]+|[\s.,;:!?"'“”‘’]+$/g, '');
+  const a = clean(given), b = clean(expected);
+  if (a === b) return 'exact';
+  if (!a || !b) return 'wrong';
+  return editDistance(a, b) <= Math.max(1, Math.floor(b.length / 6)) ? 'close' : 'wrong';
+}
+
+function editDistance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    previous = row;
+  }
+  return previous[b.length];
+}
+
+/** A new flashcard's text (frontmatter comes from the drafts layer). */
+export function flashcardTemplate(type: FlashcardType, front = '', back = ''): string {
+  if (type === 'cloze') return `${front || 'The {{c1::answer}} goes here.'}\n`;
+  return `${front || 'Question'}\n\n%% back %%\n\n${back || 'Answer'}\n`;
+}
+
+// ---------- scheduling (FSRS-5) ----------
+
+export type Rating = 1 | 2 | 3 | 4; // Again, Hard, Good, Easy
+export type ItemState = 'new' | 'learning' | 'review' | 'relearning';
+export interface Schedule {
+  state: ItemState; due: number; stability: number; difficulty: number;
+  reps: number; lapses: number; last: number | null; step: number;
+}
+export interface ReviewLog { id: string; at: number; rating: Rating; state: ItemState; interval: number }
+
+/** FSRS-5's published default parameters. */
+export const FSRS_WEIGHTS = [0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575, 0.1192, 1.01925,
+  1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655, 0.6621];
+const DECAY = -0.5;
+const FACTOR = 19 / 81;
+const DAY = 86_400_000;
+const MINUTE = 60_000;
+export const DESIRED_RETENTION = 0.9;
+const MAX_INTERVAL = 36_500;
+// Learning steps in minutes: new and relearning cards come back the same day before graduating.
+const LEARNING = { again: 1, hard: 6, good: 10 };
+const RELEARNING = { again: 5, hard: 10 };
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+const w = FSRS_WEIGHTS;
+
+export function newSchedule(now: number): Schedule {
+  return { state: 'new', due: now, stability: 0, difficulty: 0, reps: 0, lapses: 0, last: null, step: 0 };
+}
+
+export function retrievability(elapsedDays: number, stability: number): number {
+  return stability > 0 ? Math.pow(1 + FACTOR * elapsedDays / stability, DECAY) : 0;
+}
+
+/** Days until recall falls to the desired retention (1 day at least). */
+export function intervalFor(stability: number, retention = DESIRED_RETENTION): number {
+  const days = stability / FACTOR * (Math.pow(retention, 1 / DECAY) - 1);
+  return clamp(Math.round(days), 1, MAX_INTERVAL);
+}
+
+const initialStability = (rating: Rating) => Math.max(w[rating - 1], 0.1);
+const initialDifficulty = (rating: Rating) => clamp(w[4] - Math.exp(w[5] * (rating - 1)) + 1, 1, 10);
+
+function nextDifficulty(d: number, rating: Rating): number {
+  const delta = -w[6] * (rating - 3);
+  const damped = d + delta * (10 - d) / 9;
+  return clamp(w[7] * initialDifficulty(4) + (1 - w[7]) * damped, 1, 10);
+}
+function recallStability(d: number, s: number, r: number, rating: Rating): number {
+  const hard = rating === 2 ? w[15] : 1, easy = rating === 4 ? w[16] : 1;
+  return s * (Math.exp(w[8]) * (11 - d) * Math.pow(s, -w[9]) * (Math.exp(w[10] * (1 - r)) - 1) * hard * easy + 1);
+}
+function forgetStability(d: number, s: number, r: number): number {
+  return Math.min(s, w[11] * Math.pow(d, -w[12]) * (Math.pow(s + 1, w[13]) - 1) * Math.exp(w[14] * (1 - r)));
+}
+const shortTermStability = (s: number, rating: Rating) => s * Math.exp(w[17] * (rating - 3 + w[18]));
+
+/** The schedule after answering `rating` at `now`. */
+export function review(previous: Schedule, rating: Rating, now: number): Schedule {
+  const s0 = previous;
+  const elapsed = s0.last == null ? 0 : Math.max(0, (now - s0.last) / DAY);
+  const next: Schedule = { ...s0, reps: s0.reps + 1, last: now };
+  const minutes = (m: number) => now + m * MINUTE;
+  const days = (d: number) => now + d * DAY;
+
+  if (s0.state === 'new') {
+    next.stability = initialStability(rating);
+    next.difficulty = initialDifficulty(rating);
+    if (rating === 4) return { ...next, state: 'review', due: days(intervalFor(next.stability)), step: 0 };
+    return { ...next, state: 'learning', step: 0, due: minutes(rating === 1 ? LEARNING.again : rating === 2 ? LEARNING.hard : LEARNING.good) };
+  }
+
+  if (s0.state === 'learning' || s0.state === 'relearning') {
+    next.difficulty = nextDifficulty(s0.difficulty, rating);
+    next.stability = elapsed < 1 ? shortTermStability(s0.stability, rating)
+      : recallStability(s0.difficulty, s0.stability, retrievability(elapsed, s0.stability), rating);
+    if (rating === 1) return { ...next, step: 0, due: minutes(s0.state === 'learning' ? LEARNING.again : RELEARNING.again) };
+    if (rating === 2) return { ...next, due: minutes(s0.state === 'learning' ? LEARNING.hard : RELEARNING.hard) };
+    const good = intervalFor(next.stability);
+    return { ...next, state: 'review', step: 0, due: days(rating === 4 ? Math.max(good, intervalFor(s0.stability) + 1, 2) : good) };
+  }
+
+  // Review.
+  const r = retrievability(elapsed, s0.stability);
+  next.difficulty = nextDifficulty(s0.difficulty, rating);
+  if (rating === 1) {
+    next.stability = forgetStability(s0.difficulty, s0.stability, r);
+    return { ...next, state: 'relearning', lapses: s0.lapses + 1, step: 0, due: minutes(RELEARNING.hard) };
+  }
+  const sHard = recallStability(s0.difficulty, s0.stability, r, 2);
+  const sGood = recallStability(s0.difficulty, s0.stability, r, 3);
+  const sEasy = recallStability(s0.difficulty, s0.stability, r, 4);
+  // Intervals always grow Hard < Good < Easy.
+  let hard = intervalFor(sHard), good = intervalFor(sGood), easy = intervalFor(sEasy);
+  hard = Math.min(hard, good);
+  good = Math.max(good, hard + 1);
+  easy = Math.max(easy, good + 1);
+  next.stability = rating === 2 ? sHard : rating === 3 ? sGood : sEasy;
+  return { ...next, state: 'review', due: days(rating === 2 ? hard : rating === 3 ? good : easy) };
+}
+
+/** The wait each answer would give, for the rating buttons ("1m", "10m", "3d", "2mo"). */
+export function previewIntervals(schedule: Schedule, now: number): Record<Rating, string> {
+  const out = {} as Record<Rating, string>;
+  for (const rating of [1, 2, 3, 4] as Rating[]) out[rating] = formatWait(review(schedule, rating, now).due - now);
+  return out;
+}
+
+export function formatWait(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / MINUTE));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.round(ms / DAY);
+  if (days < 31) return `${days}d`;
+  if (days < 365) return `${Math.round(days / 30.4)}mo`;
+  return `${(days / 365).toFixed(days < 3650 ? 1 : 0)}y`;
+}
+
+// ---------- the review file ----------
+
+export const FLASHCARDS_FILE = '.notebauer/flashcards.json';
+export interface FlashcardData { version: 1; newPerDay: number; items: Record<string, Schedule>; log: ReviewLog[] }
+
+export function emptyFlashcardData(): FlashcardData { return { version: 1, newPerDay: 20, items: {}, log: [] }; }
+
+export function normalizeFlashcardData(value: unknown): FlashcardData {
+  const data = emptyFlashcardData();
+  const raw = value as Partial<FlashcardData> | null;
+  if (!raw || typeof raw !== 'object') return data;
+  if (Number.isInteger(raw.newPerDay) && raw.newPerDay! >= 0 && raw.newPerDay! <= 9999) data.newPerDay = raw.newPerDay!;
+  const states = new Set(['new', 'learning', 'review', 'relearning']);
+  for (const [id, item] of Object.entries(raw.items ?? {})) {
+    if (item && states.has(item.state) && [item.due, item.stability, item.difficulty, item.reps, item.lapses].every(Number.isFinite)) {
+      data.items[id] = { state: item.state, due: item.due, stability: item.stability, difficulty: item.difficulty,
+        reps: item.reps, lapses: item.lapses, last: Number.isFinite(item.last) ? item.last : null, step: Number.isFinite(item.step) ? item.step : 0 };
+    }
+  }
+  if (Array.isArray(raw.log)) data.log = raw.log.filter(entry => entry && typeof entry.id === 'string' && Number.isFinite(entry.at)
+    && [1, 2, 3, 4].includes(entry.rating)).slice(-20000);
+  return data;
+}
+
+/** Records an answer: the item's new schedule and a log line. Returns new data (input unchanged). */
+export function answer(data: FlashcardData, id: string, rating: Rating, now: number): FlashcardData {
+  const before = data.items[id] ?? newSchedule(now);
+  const after = review(before, rating, now);
+  return { ...data, items: { ...data.items, [id]: after },
+    log: [...data.log, { id, at: now, rating, state: before.state, interval: Math.round((after.due - now) / MINUTE) }].slice(-20000) };
+}
+
+/** Moves review records with a card that was renamed or moved (ids are path#side). */
+export function renameFlashcard(data: FlashcardData, from: string, to: string): FlashcardData {
+  const items: Record<string, Schedule> = {};
+  for (const [id, item] of Object.entries(data.items)) items[id.startsWith(`${from}#`) ? `${to}${id.slice(from.length)}` : id] = item;
+  return { ...data, items, log: data.log.map(entry => entry.id.startsWith(`${from}#`) ? { ...entry, id: `${to}${entry.id.slice(from.length)}` } : entry) };
+}
+
+// ---------- queues and stats ----------
+
+const startOfDay = (now: number) => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+export interface DeckCounts { deck: string; total: number; fresh: number; learning: number; due: number }
+
+/** What's waiting today, in Anki's order: learning first, then due reviews, then new cards up to the day's limit. */
+export function studyQueue(items: ReviewItem[], data: FlashcardData, now: number, deck: string | null = null): ReviewItem[] {
+  const today = startOfDay(now), tomorrow = today + DAY;
+  const chosen = deck == null ? items : items.filter(item => item.deck === deck || item.deck.startsWith(`${deck}/`));
+  const newToday = new Set(data.log.filter(entry => entry.at >= today && entry.state === 'new').map(entry => entry.id)).size;
+  let newLeft = Math.max(0, data.newPerDay - newToday);
+  const learning: ReviewItem[] = [], due: ReviewItem[] = [], fresh: ReviewItem[] = [];
+  for (const item of chosen) {
+    const schedule = data.items[item.id];
+    if (!schedule || schedule.state === 'new') { if (newLeft > 0) { fresh.push(item); newLeft--; } continue; }
+    if ((schedule.state === 'learning' || schedule.state === 'relearning') && schedule.due < tomorrow) learning.push(item);
+    else if (schedule.state === 'review' && schedule.due < tomorrow) due.push(item);
+  }
+  const by = (a: ReviewItem, b: ReviewItem) => data.items[a.id].due - data.items[b.id].due;
+  // A card's sides are spread apart: never two of the same card back to back when it can be avoided.
+  return spread([...learning.sort(by), ...due.sort(by), ...fresh]);
+}
+
+function spread(queue: ReviewItem[]): ReviewItem[] {
+  const out: ReviewItem[] = [];
+  const rest = [...queue];
+  while (rest.length) {
+    const index = rest.findIndex(item => item.path !== out.at(-1)?.path);
+    out.push(...rest.splice(index < 0 ? 0 : index, 1));
+  }
+  return out;
+}
+
+export function deckCounts(items: ReviewItem[], data: FlashcardData, now: number): DeckCounts[] {
+  const tomorrow = startOfDay(now) + DAY;
+  const decks = new Map<string, DeckCounts>();
+  for (const item of items) {
+    const counts = decks.get(item.deck) ?? { deck: item.deck, total: 0, fresh: 0, learning: 0, due: 0 };
+    counts.total++;
+    const schedule = data.items[item.id];
+    if (!schedule || schedule.state === 'new') counts.fresh++;
+    else if (schedule.due < tomorrow) { if (schedule.state === 'review') counts.due++; else counts.learning++; }
+    decks.set(item.deck, counts);
+  }
+  return [...decks.values()].sort((a, b) => a.deck.localeCompare(b.deck, undefined, { sensitivity: 'base' }));
+}
+
+export interface FlashcardStats {
+  reviewedToday: number; streak: number; retention30: number | null; mature: number; young: number; fresh: number;
+  forecast: number[]; // reviews due on each of the next 7 days (today first)
+  byDay: { day: number; count: number }[]; // the last 30 days
+}
+
+export function flashcardStats(items: ReviewItem[], data: FlashcardData, now: number): FlashcardStats {
+  const today = startOfDay(now);
+  const ids = new Set(items.map(item => item.id));
+  const log = data.log.filter(entry => ids.has(entry.id));
+  const dayOf = (at: number) => Math.floor((startOfDay(at) - today) / DAY);
+  const reviewedToday = log.filter(entry => entry.at >= today).length;
+  const days = new Set(log.map(entry => dayOf(entry.at)));
+  let streak = 0;
+  for (let d = days.has(0) ? 0 : -1; days.has(d); d--) streak++;
+  const recent = log.filter(entry => entry.at >= today - 30 * DAY && entry.state === 'review');
+  const retention30 = recent.length ? recent.filter(entry => entry.rating > 1).length / recent.length : null;
+  let mature = 0, young = 0, fresh = 0;
+  const forecast = Array(7).fill(0);
+  for (const item of items) {
+    const schedule = data.items[item.id];
+    if (!schedule || schedule.state === 'new') { fresh++; continue; }
+    if (schedule.state === 'review' && schedule.stability >= 21) mature++; else young++;
+    const day = Math.max(0, dayOf(schedule.due));
+    if (day < 7) forecast[day]++;
+  }
+  const byDay = Array.from({ length: 30 }, (_, i) => ({ day: i - 29, count: 0 }));
+  for (const entry of log) { const d = dayOf(entry.at); if (d > -30 && d <= 0) byDay[d + 29].count++; }
+  return { reviewedToday, streak, retention30, mature, young, fresh, forecast, byDay };
+}
