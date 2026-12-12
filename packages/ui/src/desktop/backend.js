@@ -41,6 +41,8 @@ import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
 import typstLayout from '@notebauer/core/typst-layout.typ?raw';
 import darkPlot from '@notebauer/core/dark-plot.typ?raw';
 
+import { addonCapabilities, removeAddon } from './addon-access.js';
+
 const bridge = () => {
   const universal = window.notebauer?.universal;
   if (!universal) throw new Error('This build needs the Notebauer desktop shell.');
@@ -186,8 +188,8 @@ const addons = addonRuntime({
       },
       notice: (addon, message) => emit('addon-notice', { addon: addon.name, message }),
       prompt(addon, label, choices, signal) { owner(); return addonPrompt(addon, label, choices, signal); },
-      file: (addon, action, payload) => bridge().addonFile(owner().vault.fs.token, addon.id, action, payload),
-      networkGet: (addon, url) => bridge().addonNetworkGet(owner().vault.fs.token, addon.id, url),
+      file: bridge().addonFile ? (addon, action, payload) => bridge().addonFile(owner().vault.fs.token, addon.id, action, payload) : undefined,
+      networkGet: bridge().addonNetworkGet ? (addon, url) => bridge().addonNetworkGet(owner().vault.fs.token, addon.id, url) : undefined,
     };
   },
   changed: contributions => emit('addons-changed', contributions),
@@ -648,7 +650,7 @@ const commands = {
     await bridge().reveal(fs.token, await ensureSnippetsFolder(fs));
   },
   // Community add-ons (Obsidian's model, run in workers): .notebauer/addons/<id>, community-addons.json.
-  addons_state: () => addons.state(),
+  addons_state: async () => ({ ...await addons.state(), capabilities: addonCapabilities(bridge()) }),
   addon_catalog: async () => decodeAddonCatalog(await bridge().addonDownload(null)),
   async addon_install({ release, previous }) {
     if (installingAddon) throw new Error('Another add-on is being installed.');
@@ -667,11 +669,7 @@ const commands = {
   addons_reload: () => addons.reload(),
   addon_run: ({ id }) => addons.run(id),
   addon_token: ({ id, value }) => bridge().addonToken(active().vault.fs.token, id, value),
-  async addon_remove({ id }) {
-    const token = active().vault.fs.token;
-    await addons.remove(id);
-    if (['readwise', 'instapaper', 'notion-excel'].includes(id)) await bridge().addonToken(token, id, null);
-  },
+  addon_remove: ({ id }) => removeAddon(addons, bridge(), active().vault.fs.token, id),
   async addons_open_folder() {
     await bridge().reveal(active().vault.fs.token, await addons.openFolder());
   },

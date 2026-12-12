@@ -14,7 +14,7 @@ import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
 import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
-import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
+import { addonAccessText, applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
 import PdfReader from '../desktop/reader.jsx';
 import { rowMeta } from '../desktop/card-library.js';
 import { imageUrl, mathImage, pickImage } from '../desktop/math-image.js';
@@ -803,7 +803,7 @@ function AddonSettings() {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
   const [removing, setRemoving] = useState(null);
-  const load = () => invoke('addons_state').then(setState, error => setMessage(problemText(error)));
+  const load = () => invoke('addons_state').then(value => { setState(value); setMessage(''); }, error => setMessage(problemText(error)));
   useEffect(() => { void load(); }, []);
   const act = (command, args) => invoke(command, args).then(load, error => setMessage(problemText(error)));
   return <>
@@ -812,7 +812,9 @@ function AddonSettings() {
       <li><label className="m-row-static">Community add-ons<input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} /></label></li>
       {state?.addons.map(addon => <React.Fragment key={addon.manifest.id}>
         <li><label className="m-row-static">
-          <span>{addon.manifest.name}{addon.problem && <span className="m-secondary"> {addon.problem}</span>}</span>
+          <span>{addon.manifest.name}
+            {addon.manifest.permissions && <span className="m-row-detail">{addonAccessText(addon.manifest.permissions, state.capabilities)}</span>}
+            {addon.problem && <span className="m-secondary"> {addon.problem}</span>}</span>
           <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
             disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)} onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} /></label></li>
         {addon.commands.map(command => <li key={command.id}><button onClick={() => act('addon_run', { id: command.id })}>{command.name}</button></li>)}
@@ -823,7 +825,7 @@ function AddonSettings() {
           : <button className="m-destructive" aria-label={`Remove ${addon.manifest.name}`} onClick={() => setRemoving(addon.manifest.id)}>Remove {addon.manifest.name}…</button>}</li>
       </React.Fragment>)}
     </ul>
-    <p className="m-footnote">{message || 'Add-ons are code written by others. Each runs apart from notebauer, with no network, and can only read and write your cards and its own settings. Put them in Notebauer ▸ Add-ons in your notes folder.'}</p>
+    <p className="m-footnote">{message || 'Only enable add-ons you trust. They can read and change cards and save settings. Review any extra permissions listed above before enabling. Put them in Notebauer ▸ Add-ons in your notes folder.'}</p>
   </>;
 }
 

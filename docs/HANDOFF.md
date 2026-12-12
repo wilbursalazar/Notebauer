@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Mobile add-on permissions, December 12
+
+After 217673e, mobile settings list requested domains, credentials and file operations and mark unsupported services. The shared backend now lets the core handle unavailable network and file access. Removing an account add-on without a credential store no longer fails after moving it to Trash. Desktop still clears credentials after successful removal.
+
+204 core, 131 UI and 19 desktop tests passed. Mobile and desktop web builds passed. Native mobile file and network brokers remain to implement and device-test. Existing mobile printing issue remains separate. The isolated Lab preview stays at 9bbb9a7.
+
 ## Direct Notion import, December 12
 
 Isolated `advanced-addons` after `9bbb9a7`. The running Add-ons Lab preview remains at that earlier commit with a separate temporary profile and sample vault. It has the six add-ons and ten commands, without the new Notion command.

@@ -98,3 +98,19 @@ export function manuscriptList(cards) {
     })
     .sort((a, b) => collator.compare(a.id, b.id));
 }
+
+const fileActions = {
+  openCsv: 'Open CSV', saveCsv: 'Save CSV', openXlsx: 'Open Excel', saveXlsx: 'Save Excel',
+  openDocument: 'Open documents', saveDocument: 'Save documents',
+};
+
+export function addonAccessText(permissions, capabilities) {
+  const requests = [];
+  function add(kind, label) {
+    requests.push(label + (capabilities[kind] ? '' : ' (unavailable on this device)'));
+  }
+  if (permissions?.network?.length) add('network', 'HTTPS to ' + permissions.network.join(', '));
+  if (permissions?.credential) add('credential', 'Use saved credentials for ' + permissions.credential);
+  if (permissions?.files?.length) add('files', permissions.files.map(action => fileActions[action]).join(', '));
+  return requests.join(' · ');
+}
