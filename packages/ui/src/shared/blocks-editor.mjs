@@ -236,7 +236,8 @@ function button(className, label, text) {
   element.className = className;
   element.setAttribute('aria-label', label);
   element.title = label;
-  element.innerHTML = ICONS[text];
+  // Drawn icons for the block handle; every other button (the habit grid's) keeps its own text.
+  if (ICONS[text]) element.innerHTML = ICONS[text]; else element.textContent = text;
   element.tabIndex = -1;
   return element;
 }

@@ -229,7 +229,17 @@ if (!process.versions.electron) {
           && !(await run('document.querySelector(".cm-content").textContent.includes("Inside the toggle")'));
       }
       if (!toggleOK) console.log('toggle:', JSON.stringify(readFileSync(file, 'utf8').slice(-120)));
-      const blocksOK = slashMenuOK && listBlocksOK && tableOK && mathOK && inlineImageOK && pickedImageOK && toggleOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
+      // A habit tracker is drawn as a grid whose buttons carry their own text (12 Dec: every button read
+      // "undefined" after the block handle's icons came in), and a click on Monday ticks it in the file.
+      await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; const end = view.state.doc.length; const insert = '\\n\\n| Habit | Mon | Tue | Wed | Thu | Fri | Sat | Sun |\\n| --- | --- | --- | --- | --- | --- | --- | --- |\\n| Smoke habit |  |  |  |  |  |  |  |\\n\\nAfter habits'; view.dispatch({ changes: { from: end, insert }, selection: { anchor: end + insert.length } }); })()`);
+      await waitFor('Boolean(document.querySelector(".nb-habits .nb-habit-day"))', 'the habit grid');
+      const habitButtons = await run('[...document.querySelectorAll(".nb-habits button")].map(b => b.textContent)');
+      await run('document.querySelector(".nb-habits .nb-habit-day").click(); 0');
+      for (let i = 0; i < 60 && !readFileSync(file, 'utf8').includes('| Smoke habit | X |'); i++) await wait(100);
+      const habitsOK = habitButtons.length === 9 && !habitButtons.some(text => /undefined/.test(text)) && habitButtons.at(-1) === '+ Add habit'
+        && readFileSync(file, 'utf8').includes('| Smoke habit | X |');
+      if (!habitsOK) console.log('habits:', JSON.stringify(habitButtons), JSON.stringify(readFileSync(file, 'utf8').slice(-160)));
+      const blocksOK = slashMenuOK && listBlocksOK && tableOK && mathOK && inlineImageOK && pickedImageOK && toggleOK && habitsOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
       if (!mathOK) console.log('math:', await run('document.querySelector(".nb-math-error")?.title'));
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.
