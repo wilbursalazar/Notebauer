@@ -179,7 +179,8 @@ function AddonPermissions({ manifest }) {
       openCsv: 'open CSV', saveCsv: 'save CSV', openDocument: 'import with Pandoc', saveDocument: 'export with Pandoc',
     })[action]).join(', ')}</small>}
     {manifest.permissions?.network?.length > 0 && <small>Requested network hosts: {manifest.permissions.network.join(', ')}</small>}
-    {manifest.permissions?.credential && <small>Can request private Readwise exports with your saved token.</small>}
+    {manifest.permissions?.credential === 'readwise' && <small>Can request private Readwise exports with your saved token.</small>}
+    {manifest.permissions?.credential === 'instapaper' && <small>Can request private Instapaper bookmarks with your saved token.</small>}
   </>;
 }
 
@@ -271,16 +272,16 @@ export function CommunityAddons() {
           disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)}
           onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} />
       </label>
-      {addon.manifest.permissions?.credential === 'readwise' && <form className="chrome-setting-note" onSubmit={event => {
+      {addon.manifest.permissions?.credential && <form className="chrome-setting-note" onSubmit={event => {
         event.preventDefault();
-        const input = event.currentTarget.elements.namedItem('readwise');
+        const input = event.currentTarget.elements.namedItem(addon.manifest.id);
         const value = input.value.trim();
         input.value = '';
-        void act('readwise_token', { value }, 'Saved the Readwise token for this vault on this device.');
+        void act('addon_token', { id: addon.manifest.id, value }, `Saved the ${addon.manifest.name} token for this vault on this device.`);
       }}>
-        <label>Readwise access token <input name="readwise" type="password" autoComplete="off" required maxLength={512} /></label>
+        <label>{addon.manifest.id === 'readwise' ? 'Readwise' : 'Instapaper'} access token <input name={addon.manifest.id} type="password" autoComplete="off" required maxLength={512} /></label>
         <button type="submit">Save token</button>
-        <button type="button" onClick={() => act('readwise_token', { value: null }, 'Removed the Readwise token.')}>Forget token</button>
+        <button type="button" onClick={() => act('addon_token', { id: addon.manifest.id, value: null }, `Removed the ${addon.manifest.name} token.`)}>Forget token</button>
       </form>}
       <p className="chrome-setting-note addon-remove">{removing === addon.manifest.id ? <>
         <span>Move {addon.manifest.name} to the Trash?</span>

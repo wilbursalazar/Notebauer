@@ -1,5 +1,15 @@
 # Notebauer core workspace handoff
 
+## Instapaper checkpoint, December 12
+
+Isolated `advanced-addons` after `31399e0`. The catalog builder now packages six add-ons. For a disposable desktop vault, copy `addons/instapaper` into `Notebauer/Add-ons/`. Save a personal access token from Instapaper Applications in Settings → Add-ons, enable Instapaper and run **Sync Instapaper bookmarks**. Approve each page of up to 25 changes. The desktop host attaches the bearer token only to the v2 bookmark list endpoint. Readwise keeps its existing storage location and token scheme.
+
+This is manual, one-way bookmark metadata sync. All bookmarks initially, then changes or a full refresh. Remote deletions leave local cards intact. A checksum on each generated card protects local edits. The v2 vault.replace call checks the previously read text again at save time. The sync timestamp advances after all pages succeed. An interrupted run may have created cards and can be retried. Use a full refresh after changing accounts. Article bodies and highlights are outside this bookmark import.
+
+Verified both builds, 203 core, 128 UI and 16 desktop tests. Temporary Electron profiles exercised credential settings, initial and incremental imports, removal of tokens and Readwise regression with simulated storage and responses. No live account or real keyring was used. Production and the website remain unchanged.
+
+Next work includes mobile capabilities, Excel and Notion workflows, real-service and cross-platform checks, plus earlier test gaps. Catalog deployment still requires approval.
+
 ## Add-on catalog checkpoint, December 12
 
 Isolated `advanced-addons` after `6168d61`. Settings → Add-ons → Browse opens the website catalog on demand and shows permissions. Install leaves the add-on disabled. Check for updates refreshes the catalog. Turn an add-on off to update, then enable it manually. Updates preserve data.json, reject manually installed or locally changed code, and restore the previous code if the manifest write fails.

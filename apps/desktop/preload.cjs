@@ -57,7 +57,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     exportPdf: (pdf, name) => request('universal:export-pdf', pdf, name),
     addonDownload: (id, version) => request('universal:addon-download', id, version),
     library: file => request('universal:library', file ?? null),
-    readwiseToken: (token, value) => request('universal:readwise-token', token, value),
+    addonToken: (token, id, value) => request('universal:addon-token', token, id, value),
     addonFile: (token, id, action, payload) => request('universal:addon-file', token, id, action, payload),
     addonNetworkGet: (token, id, url) => request('universal:addon-network-get', token, id, url),
     exportTheme: (text, name) => request('universal:export-theme', text, name),

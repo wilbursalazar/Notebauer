@@ -21,7 +21,7 @@ const manifest = (fields: Record<string, unknown> = {}) => JSON.stringify({ id: 
 function vmWorker(code: string, version = 1): AddonPort {
   const port: AddonPort = { postMessage: () => {}, onmessage: null, terminate: () => { dead = true; } };
   let dead = false;
-  const context: Record<string, any> = vm.createContext({ setTimeout, console: { log() {} } });
+  const context: Record<string, any> = vm.createContext({ setTimeout, crypto, TextEncoder, console: { log() {} } });
   context.self = context;
   context.postMessage = (message: unknown) => { const data = structuredClone(message); setImmediate(() => { if (!dead) port.onmessage?.({ data }); }); };
   port.postMessage = message => { const data = structuredClone(message); setImmediate(() => { if (!dead) context.onmessage?.({ data }); }); };
@@ -39,7 +39,7 @@ async function services(root: string, notices: string[]): Promise<AddonServices>
     async listCards() { return (await vault.list()).map((card: any) => ({ path: card.id, title: card.title })); },
     readCard: id => vault.read(id),
     async createCard(id, text) { if (await fs.stat(id)) throw new Error('That card already exists.'); await fs.writeText(id, text); index.update(describe(id, text, null), text); return id; },
-    async modifyCard(id, text) { await vault.save(id, await vault.read(id), text); return id; },
+    async modifyCard(id, text, expected) { await vault.save(id, expected ?? await vault.read(id), text); return id; },
     notice: (addon, message) => notices.push(`${addon.name}: ${message}`),
   };
 }
@@ -244,7 +244,7 @@ test('v2 parses editor tables while legacy workers retain v1', async () => {
     const worker = vmWorker(`
       module.exports.onload = async nb => {
         if (nb.apiVersion === 1) {
-          if ('query' in nb.vault || 'files' in nb || 'tables' in nb || 'network' in nb || 'prompt' in nb.ui) throw Error('Unexpected v2 API');
+          if ('replace' in nb.vault || 'query' in nb.vault || 'files' in nb || 'tables' in nb || 'network' in nb || 'prompt' in nb.ui) throw Error('Unexpected v2 API');
           return nb.ui.notice('legacy');
         }
         const table = await nb.tables.parse('| A | B |\\n| --- | ---: |\\n| x | 42 |');
@@ -486,6 +486,54 @@ test('Pandoc worker imports a new card and exports the selected card as ODT', as
     await host.run('pandoc:import');
     await host.run('pandoc:export');
     assert.deepEqual(calls, [['openDocument', undefined], ['saveDocument', { markdown: '# Notes\n\nText.', format: 'odt' }]], notices.join(', '));
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Instapaper advances by changes plus deletions, retries and protects changed cards', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-instapaper-'));
+  const notices: string[] = [];
+  const backend = await services(root, notices);
+  const file = (name: string) => readFile(new URL('../../../addons/instapaper/' + name, import.meta.url), 'utf8');
+  const info = parseManifest(await file('manifest.json'), 'instapaper');
+  await mkdir(path.join(root, 'Notebauer/Add-ons/instapaper'), { recursive: true });
+  const urls: URL[] = [];
+  const responses = [
+    { bookmarks: [{ id: 2, title: 'First' }], deleted_ids: Array.from({ length: 24 }, (_, i) => i + 100), total: 26 },
+    { bookmarks: [{ id: 3, title: 'Second' }], total: 26 },
+    null,
+    { bookmarks: [{ id: 2, title: 'Updated' }, { id: 3, title: 'Replaced' }], deleted_ids: [22], total: 3 },
+    { bookmarks: [{ id: 2, title: 'Stale' }], total: 1 },
+  ];
+  backend.prompt = async () => 0;
+  backend.networkGet = async (_, url) => {
+    urls.push(new URL(url));
+    const response = responses.shift();
+    return { status: response ? 200 : 503, text: JSON.stringify(response), contentType: 'application/json' };
+  };
+  const host = new AddonHost(info, vmWorker(await file('main.js'), 2), backend);
+  const sync = () => host.run('instapaper:sync');
+  try {
+    assert.ok(await host.start());
+    await sync();
+    assert.equal(urls[1]?.searchParams.get('offset'), '25', notices.join(', '));
+    await backend.fs.writeText('Instapaper 3.md', (await backend.readCard('Instapaper 3.md')) + 'Local notes');
+    await sync();
+    await sync();
+    assert.notEqual(urls[2].searchParams.get('since'), '1');
+    assert.equal(urls[2].searchParams.get('since'), urls[3].searchParams.get('since'));
+    assert.match(await backend.readCard('Instapaper 2.md'), /^# Updated/);
+    assert.match(await backend.readCard('Instapaper 3.md'), /Local notes$/);
+    const save = backend.modifyCard;
+    backend.modifyCard = async (id, text, expected) => {
+      await backend.fs.writeText(id, '# Concurrent edit');
+      return save(id, text, expected);
+    };
+    await sync();
+    assert.equal(await backend.readCard('Instapaper 2.md'), '# Concurrent edit');
+    assert.match(notices.at(-1)!, /changed on disk/);
   } finally {
     await host.stop();
     await rm(root, { recursive: true, force: true });

@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const { mkdtemp, rm, readdir, readFile, copyFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
-const { readwiseExport, readwiseToken } = require('./addon-credentials.cjs');
+const { readwiseExport, instapaperList, addonToken } = require('./addon-credentials.cjs');
 
 test('only the declared Readwise export endpoint can receive authorization', () => {
   const manifest = { id: 'readwise', permissions: { credential: 'readwise' } };
@@ -25,8 +25,8 @@ test('tokens stay scoped to a vault and can be replaced or forgotten even if the
     encryptStringAsync: async text => Buffer.from(text).reverse(),
     decryptStringAsync: async bytes => ({ result: bytes.reverse().toString() }),
   };
-  const first = readwiseToken(root, '/one', storage, 'linux');
-  const second = readwiseToken(root, '/two', storage, 'linux');
+  const first = addonToken(root, '/one', storage, 'readwise', 'linux');
+  const second = addonToken(root, '/two', storage, 'readwise', 'linux');
   await assert.rejects(first.save('bad\nvalue'), /Invalid/);
   await first.save('sample-token');
   const folder = path.join(root, 'addon-credentials');
@@ -39,6 +39,12 @@ test('tokens stay scoped to a vault and can be replaced or forgotten even if the
   const other = (await readdir(folder)).find(file => file !== name);
   await copyFile(path.join(folder, name), path.join(folder, other));
   await assert.rejects(second.authorization(), /Save your/);
+  const ip = addonToken(root, '/one', storage, 'instapaper', 'linux');
+  await assert.rejects(ip.authorization(), /Instapaper/);
+  await ip.save('synthetic-token');
+  assert.equal(await ip.authorization(), 'Bearer synthetic-token');
+  assert.equal(await first.authorization(), 'Token replacement');
+  await ip.clear();
   storage.getSelectedStorageBackend = () => 'basic_text';
   await assert.rejects(first.save('insecure'), /unavailable/);
   await assert.rejects(first.authorization(), /unavailable/);
@@ -46,4 +52,16 @@ test('tokens stay scoped to a vault and can be replaced or forgotten even if the
   await assert.rejects(first.save('locked'), /unavailable/);
   await first.clear();
   assert.deepEqual(await readdir(folder), [other]);
+});
+
+test('Instapaper credentials apply only to approved bookmark lists', () => {
+  const manifest = { id: 'instapaper', permissions: { credential: 'instapaper' } };
+  const url = new URL('https://www.instapaper.com/api/2/bookmarks?since=1&limit=25&offset=0');
+  assert.equal(instapaperList(manifest, url), true);
+  assert.equal(instapaperList({ ...manifest, id: 'other' }, url), false);
+  assert.equal(readwiseExport(manifest, url), false);
+  for (const target of [url.href.replace('www.instapaper.com', 'readwise.io'), url.href + '&tag=other',
+    url.href.replace('bookmarks', 'bookmarks/1'), url.href.replace('offset=0', 'offset=-5')]) {
+    assert.throws(() => instapaperList(manifest, new URL(target)), /limited/);
+  }
 });

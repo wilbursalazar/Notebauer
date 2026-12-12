@@ -11,10 +11,21 @@ function readwiseExport(manifest, url) {
   return true;
 }
 
-function readwiseToken(profile, vault, storage, platform = process.platform) {
-  const scope = createHash('sha256').update(vault).digest('hex');
+function instapaperList(manifest, url) {
+  if (manifest.id !== 'instapaper' || manifest.permissions?.credential !== 'instapaper') return false;
+  if (url.origin !== 'https://www.instapaper.com' || url.pathname !== '/api/2/bookmarks' ||
+      !/^\?since=[1-9]\d{0,10}&limit=25&offset=\d{1,10}$/.test(url.search)) {
+    throw new Error('Instapaper access is limited to bookmark sync.');
+  }
+  return true;
+}
+
+function addonToken(profile, vault, storage, service, platform = process.platform) {
+  if (service !== 'readwise' && service !== 'instapaper') throw new Error('Unknown credential service.');
+  const name = service === 'readwise' ? 'Readwise' : 'Instapaper';
+  const scope = createHash('sha256').update(service === 'readwise' ? vault : service + '\0' + vault).digest('hex');
   const folder = path.join(profile, 'addon-credentials');
-  const file = path.join(folder, 'readwise-' + scope);
+  const file = path.join(folder, service + '-' + scope);
   async function check() {
     if (!await storage.isAsyncEncryptionAvailable() ||
         (platform === 'linux' && ['basic_text', 'unknown'].includes(storage.getSelectedStorageBackend()))) {
@@ -23,7 +34,7 @@ function readwiseToken(profile, vault, storage, platform = process.platform) {
   }
   return {
     async save(token) {
-      if (typeof token !== 'string' || !/^[A-Za-z0-9._~-]{1,512}$/.test(token)) throw new Error('Invalid Readwise token.');
+      if (typeof token !== 'string' || !/^[A-Za-z0-9._~+/-]{1,512}={0,2}$/.test(token)) throw new Error('Invalid ' + name + ' token.');
       await check();
       const encrypted = await storage.encryptStringAsync(JSON.stringify({ scope, token }));
       await mkdir(folder, { recursive: true, mode: 0o700 });
@@ -39,11 +50,11 @@ function readwiseToken(profile, vault, storage, platform = process.platform) {
         const { result } = await storage.decryptStringAsync(await readFile(file));
         const saved = JSON.parse(result);
         if (saved.scope !== scope || !saved.token) throw new Error();
-        return 'Token ' + saved.token;
-      } catch { throw new Error('Save your Readwise token in Settings → Add-ons first.'); }
+        return (service === 'readwise' ? 'Token ' : 'Bearer ') + saved.token;
+      } catch { throw new Error('Save your ' + name + ' token in Settings → Add-ons first.'); }
     },
     clear: () => rm(file, { force: true }),
   };
 }
 
-module.exports = { readwiseExport, readwiseToken };
+module.exports = { readwiseExport, instapaperList, addonToken };

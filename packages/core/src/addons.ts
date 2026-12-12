@@ -27,7 +27,7 @@ export interface AddonManifest {
   apiVersion: number;
   description: string;
   author: string;
-  permissions?: { network?: string[]; credential?: 'readwise'; files?: ('openCsv' | 'saveCsv' | 'openDocument' | 'saveDocument')[] };
+  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper'; files?: ('openCsv' | 'saveCsv' | 'openDocument' | 'saveDocument')[] };
 }
 
 export interface InstalledAddon { manifest: AddonManifest; enabled: boolean; problem?: string }
@@ -60,6 +60,11 @@ export function parseManifest(source: string, folder: string): AddonManifest {
       files.some(action => !['openCsv', 'saveCsv', 'openDocument', 'saveDocument'].includes(action)))) throw new AddonError('Invalid file permissions.');
   const access = files ? { files } : {};
   if (permissions.credential !== undefined) {
+    if (permissions.credential === 'instapaper') {
+      if (id !== 'instapaper' || !Array.isArray(permissions.network) || permissions.network.length !== 1 ||
+          permissions.network[0] !== 'www.instapaper.com') throw new AddonError('Instapaper requires its own ID and only www.instapaper.com.');
+      return { ...identity, permissions: { ...access, network: ['www.instapaper.com'], credential: 'instapaper' } };
+    }
     if (permissions.credential !== 'readwise' || id !== 'readwise' || !Array.isArray(permissions.network) ||
         permissions.network.length !== 1 || permissions.network[0] !== 'readwise.io') {
       throw new AddonError('Readwise credentials require the readwise add-on and only readwise.io.');
@@ -175,7 +180,10 @@ const workerPrelude = String.raw`(apiVersion => {
     }),
     templates: Object.freeze({ add: template => call('templates.add', template) }),
     vault: Object.freeze({
-      ...(apiVersion === 2 ? { query: (filters = {}) => call('vault.query', filters) } : {}),
+      ...(apiVersion === 2 ? {
+        query: (filters = {}) => call('vault.query', filters),
+        replace: (path, expected, text) => call('vault.replace', path, expected, text),
+      } : {}),
       list: () => call('vault.list'),
       read: path => call('vault.read', path),
       create: (path, text) => call('vault.create', path, text),
@@ -251,7 +259,7 @@ export interface AddonServices {
   listCards(): Promise<Array<{ path: string; title: string }>>;
   readCard(path: string): Promise<string>;
   createCard(path: string, text: string): Promise<string>;
-  modifyCard(path: string, text: string): Promise<string>;
+  modifyCard(path: string, text: string, expected?: string): Promise<string>;
   notice(addon: AddonManifest, message: string): void;
   prompt?(addon: AddonManifest, label: string, choices: string[] | undefined, signal: AbortSignal): Promise<string | number | null>;
   file?(addon: AddonManifest, action: string, payload: unknown): Promise<string[][] | string | true | null>;
@@ -391,6 +399,9 @@ export class AddonHost {
         return services.readCard(args[0]);
       }
       case 'vault.create': return services.createCard(cardPath(args[0]), String(args[1] ?? ''));
+      case 'vault.replace':
+        if (manifest.apiVersion !== 2 || typeof args[1] !== 'string' || typeof args[2] !== 'string') throw new AddonError('Provide expected and new content in API 2.');
+        return services.modifyCard(cardPath(args[0]), args[2], args[1]);
       case 'vault.modify': return services.modifyCard(cardPath(args[0]), String(args[1] ?? ''));
       case 'data.load': {
         if (!(await services.fs.stat(this.dataPath))) return null;

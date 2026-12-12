@@ -59,7 +59,7 @@ export interface AddonManifest {
   /** 1 (the default). */
   apiVersion?: 1 | 2;
   /** API v2 only. Exact HTTPS hostnames the add-on can ask to contact. */
-  permissions?: { network?: string[]; credential?: 'readwise'; files?: ('openCsv' | 'saveCsv' | 'openDocument' | 'saveDocument')[] };
+  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper'; files?: ('openCsv' | 'saveCsv' | 'openDocument' | 'saveDocument')[] };
   description?: string;
   author?: string;
 }
@@ -67,6 +67,8 @@ export interface AddonManifest {
 export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
   readonly apiVersion: 2;
   readonly vault: Notebauer['vault'] & {
+    /** Write only if the card on disk still matches the text previously read. */
+    replace(path: string, expected: string, text: string): Promise<string>;
     /** Match title or path, Markdown content, folder subtree, kind and all tags. Limit defaults to 50 (maximum 100). */
     query(filters?: {
       match?: string; body?: string; folder?: string; kind?: string; tags?: string[]; offset?: number; limit?: number;

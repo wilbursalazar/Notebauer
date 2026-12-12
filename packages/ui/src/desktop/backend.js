@@ -172,14 +172,14 @@ const addons = addonRuntime({
         if (await fs.stat(id)) throw new Error(`“${id}” already exists.`);
         const folder = id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '';
         if (folder && !(await fs.stat(folder))) throw new Error(`There is no folder “${folder}”.`);
-        await fs.writeText(id, text);
+        await fs.writeText(id, text, { createOnly: true });
         current.remember(id, text);
         void report(current, [id], false);
         return id;
       },
-      async modifyCard(id, text) {
+      async modifyCard(id, text, expected) {
         const current = owner();
-        const written = await current.vault.save(id, await current.vault.read(id), text);
+        const written = await current.vault.save(id, expected ?? await current.vault.read(id), text);
         current.remember(id, written);
         void report(current, [id], false);
         return id;
@@ -666,11 +666,11 @@ const commands = {
   addon_enable: ({ id, on }) => addons.enable(id, Boolean(on)),
   addons_reload: () => addons.reload(),
   addon_run: ({ id }) => addons.run(id),
-  readwise_token: ({ value }) => bridge().readwiseToken(active().vault.fs.token, value),
+  addon_token: ({ id, value }) => bridge().addonToken(active().vault.fs.token, id, value),
   async addon_remove({ id }) {
     const token = active().vault.fs.token;
     await addons.remove(id);
-    if (id === 'readwise') await bridge().readwiseToken(token, null);
+    if (id === 'readwise' || id === 'instapaper') await bridge().addonToken(token, id, null);
   },
   async addons_open_folder() {
     await bridge().reveal(active().vault.fs.token, await addons.openFolder());
