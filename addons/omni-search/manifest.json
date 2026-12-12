@@ -1,0 +1,7 @@
+{
+  "id": "omni-search",
+  "name": "Omni Search",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Search saved cards and manuscripts by phrase, tag, folder or type. Browse ranked matches and surrounding lines offline."
+}
