@@ -1,0 +1,680 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		01442283136088046393C7E6 /* VaultSnapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BA86AB1EFD4C4D80715B1E1 /* VaultSnapshots.swift */; };
+		0179DC357B2C793E9FD3DBB7 /* QuickCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71756313281649D3C95EED86 /* QuickCapture.swift */; };
+		0508FE116735B57CCC14AA3F /* DraftReattach.swift in Sources */ = {isa = PBXBuildFile; fileRef = F021B7EC32227A278C03A5AF /* DraftReattach.swift */; };
+		0A7E0E1749A37ABAC980BFE3 /* PadSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 620E78E09CD360749182BB97 /* PadSettings.swift */; };
+		0F43A693030567976C72963A /* CardMutations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24C9FFCEF04FB8A55A6156DA /* CardMutations.swift */; };
+		1209FB849CB73E55DA8D9695 /* CardifyNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC6B375600041FB7ABF0F2BC /* CardifyNote.swift */; };
+		1636556E31098D7F2818E0CF /* KasterVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C43D1E1F311DCEBEC27C43A /* KasterVault.swift */; };
+		173A9144BACE9514E9B98DEB /* EmbeddedTypst.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5452D8005A46B03C58D64D6E /* EmbeddedTypst.swift */; };
+		1A4A2A7BF1AD728A035400D1 /* FootnoteSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D78F77AE1D9BC1924E954F0 /* FootnoteSources.swift */; };
+		1C8B92448977121FB6FD05B8 /* KasterIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F29E033E7F1278DC7D535B6 /* KasterIndex.swift */; };
+		1D6838352BD110DD99361967 /* CardLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA673AC03068EA0F9945D713 /* CardLibrary.swift */; };
+		1E44DEA92B3D7B6A001CBCC9 /* PadExposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = C26320941EDFE0CBB8099375 /* PadExposition.swift */; };
+		227F91AD595322614CA90036 /* CardTree.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C7B5AA93399D2AD67E2A808 /* CardTree.swift */; };
+		2430949C1AC72B4C66AF3B5D /* CardHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1912CB6C8DD20DB39B7ED140 /* CardHistory.swift */; };
+		31B62D271A86656B4C8F0886 /* FastText.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1840CBC575BFF04C105820F /* FastText.swift */; };
+		3211A1896B9B02ED268FB734 /* CardDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAFA138574D4E5115C4D960E /* CardDetailView.swift */; };
+		3253F1CC432632C7DE7D7DEA /* HabitTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 800A0C585437AD148ABE5E7F /* HabitTracker.swift */; };
+		35ABBBA0B7BAFB6509BACCF4 /* CardDiagram.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFAE5098996FB3571FFF877 /* CardDiagram.swift */; };
+		35CBB62F843B9576FFC32639 /* DebateNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8AC498F9B7B66FB2AC8EA15 /* DebateNotes.swift */; };
+		4E834A34578318FD46FBA756 /* VaultImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07432271FB57D863F1BCDD0D /* VaultImport.swift */; };
+		5018DC351D3448FA09B65C20 /* KasterPadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83A90E1C1E0EB4609FA566D2 /* KasterPadApp.swift */; };
+		5159289B7AD84DC63BF8669D /* AttachmentRename.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CA84CFE9D0F0EE9AD5D2A1D /* AttachmentRename.swift */; };
+		52D75E08EEA0958DF9F28C5F /* NoteEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B549FB0B1F2F6E3D9170D55 /* NoteEditing.swift */; };
+		53DF22FA430EAEF7A833ABD5 /* ReaderModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDA8F453BA265DB68D259107 /* ReaderModel.swift */; };
+		5672357B6FDB06B3D50A136A /* CardLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F902022C7ABA3D928C609A0 /* CardLinks.swift */; };
+		589D85D193971FB8FDB77AA8 /* SidebarFileActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A24C2EF0B828B72D28D10AF /* SidebarFileActions.swift */; };
+		5A38C16D8C61B624EA2E14C3 /* PadReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 946C04E70FAF888D9D8B0C53 /* PadReader.swift */; };
+		5BA57042DB6FFD24EC05B6F6 /* Zettelkasten.swift in Sources */ = {isa = PBXBuildFile; fileRef = C127FBA7E53FF3A5F6499992 /* Zettelkasten.swift */; };
+		5DF564AE6B18BD40F30D515E /* RegisterService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 538C1BD71099284E46DD6DCC /* RegisterService.swift */; };
+		6296F51C881DBABB8EC57A72 /* DebateIDs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 877ED6AC3A2BBEBDE89E0AE1 /* DebateIDs.swift */; };
+		62B00386F1C295604A0557F7 /* CardSyntax.swift in Sources */ = {isa = PBXBuildFile; fileRef = E707F09D43A0B2AE69DD7CF3 /* CardSyntax.swift */; };
+		63A59257469560A36DE9E5A4 /* TodoList.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE726293DFA6C461DEB49A4C /* TodoList.swift */; };
+		652FFCE074483BAA568F5493 /* EPUBBook.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6A432B29ECD0A73759DDCC7 /* EPUBBook.swift */; };
+		709F0321B2CAF2B93B461229 /* SidebarFolders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0508F587139D0C0ACA176A32 /* SidebarFolders.swift */; };
+		74AA898EE2656A3B4D1B76C3 /* LinkNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82704D9719D155DF8DABCBA5 /* LinkNavigation.swift */; };
+		76B65C41F70D7B6E142A76F0 /* VaultAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = B94D45210E594EC8C35822F9 /* VaultAccess.swift */; };
+		77896C0BA97B1F583175AE89 /* KasterLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 547A9E96009B1E62DFECA5C7 /* KasterLibrary.swift */; };
+		784BF0DD0EF670684F017E43 /* Outline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 069A11FF2674C9A9477225BF /* Outline.swift */; };
+		821E8ABDFDDDF350D38D4D24 /* DebateHierarchy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1648B33B35A8D26BE0ECF796 /* DebateHierarchy.swift */; };
+		86D41F8B740F5BB439517772 /* InlineTemplates.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6AE09CC67FC97D332C7AA7E /* InlineTemplates.swift */; };
+		87314105D2EA5BBC13E39990 /* KeywordRegister.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6188935A8C5388ADE74061B5 /* KeywordRegister.swift */; };
+		8AEB72FE0492668B02B29489 /* PadTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65A59292E5A062712F49EFF0 /* PadTheme.swift */; };
+		8B94585A95CCCAF1AC2DB7C6 /* PadEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = CBB8ACB0A33EA8A553FA20B3 /* PadEditor.swift */; };
+		8DDA045337DF0E25100E5029 /* PadWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = C85A8A0B9BCA22EEF185454A /* PadWorkspace.swift */; };
+		8FC8FB9890B2A18CB6E79C1B /* CuratedIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0E5966C8BB01CEB0DF31E6A /* CuratedIndex.swift */; };
+		9080F3A848EE0F0510160AA9 /* ManuscriptStacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF932F6131186A4D1BDC2A3B /* ManuscriptStacks.swift */; };
+		97831FBBD7FEC4F8BC0D4EDC /* UIDRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CD89396555A5831CAF3F587 /* UIDRepair.swift */; };
+		9B94449F60DC05CCF9673B57 /* BranchIDs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A0522CD2A7CBF67C7C7014A /* BranchIDs.swift */; };
+		9C6AC2CD6BD8EC7EF8A1FC36 /* CardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C1545A31DD3FF330DC2E2E /* CardStore.swift */; };
+		A72C1D32544867155F45253B /* CardNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DE5B15997BACA1FD36B0A90 /* CardNavigation.swift */; };
+		A787FEF84D5B3623237B3EB6 /* BesidePanes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6232DBB5C49BF99C1C4C0707 /* BesidePanes.swift */; };
+		AC3696CC05CFBC6ECD52D963 /* ThemeCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17A2A9964794938BF56E2D4C /* ThemeCatalog.swift */; };
+		B2AAA4DDADA7A808E501C0D0 /* KasterTypesetter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91CD157FCA0BDA7C3358C8C9 /* KasterTypesetter.swift */; };
+		B2D6A9A41F1338FD05B8921C /* MarkdownRendering.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4921493280C59DDA8EB512D2 /* MarkdownRendering.swift */; };
+		B7F6AD30EA2A9D4C959E77E3 /* KasterTypst.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = C0B9C5D831BE54D239CCB3A4 /* KasterTypst.xcframework */; };
+		B9E86B7969E5DAC123BE1721 /* ZoteroService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51C9329088BA79D1A4CEA8FF /* ZoteroService.swift */; };
+		BE4248E21AB94135DF6C6597 /* FolderWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C9C2881AD7517AC801CD72E /* FolderWatch.swift */; };
+		BEA001C1E287F7900010D0D4 /* EditorTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0084AC264899C469B49BF84B /* EditorTypography.swift */; };
+		C221D5F5D9122FBFAEB4B3F5 /* Platform.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35D9B871E576001C0775C0CB /* Platform.swift */; };
+		C2EE8FD12CFB14AEE78A0191 /* Exposition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254AD243EA000B1987D0FDDE /* Exposition.swift */; };
+		CD0F7D233B4E10894A522415 /* CardIDService.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAFA97B7051972E326B9D0FE /* CardIDService.swift */; };
+		CD1FC9D777DC8E81C4C9CDEE /* IDModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96EAEFCB8ACBB85E1AE99CDE /* IDModes.swift */; };
+		D40FDE1D78D2AFCF5FEEEFAD /* EditorDrafts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A06238DD7844F5B06C38175 /* EditorDrafts.swift */; };
+		D8128AC1916295E415503020 /* VaultChanges.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92C635D3898FE807B74AE799 /* VaultChanges.swift */; };
+		DDEC34106BECA93FADBD9AEA /* CardGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36801D139523DEC1B7618050 /* CardGraph.swift */; };
+		DF2EAF42AC671342312F7C72 /* NamedBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = C978AEA4DA2D84D6C1972D88 /* NamedBoard.swift */; };
+		EAB5F7BAD496003588CA107F /* PadRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F87DD8C57455B1EBA875EFDE /* PadRootView.swift */; };
+		F1EDCE5FA9E1C784B88E97E4 /* DebateTemplates.swift in Sources */ = {isa = PBXBuildFile; fileRef = E12EF94741615BDD8862D009 /* DebateTemplates.swift */; };
+		F241A63930050B6A662EBA16 /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99E2B32F21B546E4FC4415FB /* Reader.swift */; };
+		F3ECEDFD224AA78A60EBC35C /* Zotero.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83C15567F7AE580D2ED03B30 /* Zotero.swift */; };
+		F88FB2A44FFD4D13BFE48C8E /* ZipArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B5E7C24853433E243EBA8A /* ZipArchive.swift */; };
+		FB2B89E0A1D83F19081F91B4 /* PDFLinkSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 461A5D4BD87B8185BA5043AE /* PDFLinkSupport.swift */; };
+		FEBC07B2348C7E25F4FF7EB9 /* WorkflowPreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B4E713F08464148E6D508FB /* WorkflowPreference.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0084AC264899C469B49BF84B /* EditorTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTypography.swift; sourceTree = "<group>"; };
+		0508F587139D0C0ACA176A32 /* SidebarFolders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarFolders.swift; sourceTree = "<group>"; };
+		069A11FF2674C9A9477225BF /* Outline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Outline.swift; sourceTree = "<group>"; };
+		07432271FB57D863F1BCDD0D /* VaultImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultImport.swift; sourceTree = "<group>"; };
+		0DFAE5098996FB3571FFF877 /* CardDiagram.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardDiagram.swift; sourceTree = "<group>"; };
+		1648B33B35A8D26BE0ECF796 /* DebateHierarchy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebateHierarchy.swift; sourceTree = "<group>"; };
+		17A2A9964794938BF56E2D4C /* ThemeCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeCatalog.swift; sourceTree = "<group>"; };
+		1912CB6C8DD20DB39B7ED140 /* CardHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardHistory.swift; sourceTree = "<group>"; };
+		1A0522CD2A7CBF67C7C7014A /* BranchIDs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BranchIDs.swift; sourceTree = "<group>"; };
+		1CA84CFE9D0F0EE9AD5D2A1D /* AttachmentRename.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentRename.swift; sourceTree = "<group>"; };
+		1D78F77AE1D9BC1924E954F0 /* FootnoteSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FootnoteSources.swift; sourceTree = "<group>"; };
+		1DE5B15997BACA1FD36B0A90 /* CardNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardNavigation.swift; sourceTree = "<group>"; };
+		24C9FFCEF04FB8A55A6156DA /* CardMutations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardMutations.swift; sourceTree = "<group>"; };
+		254AD243EA000B1987D0FDDE /* Exposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Exposition.swift; sourceTree = "<group>"; };
+		2A24C2EF0B828B72D28D10AF /* SidebarFileActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarFileActions.swift; sourceTree = "<group>"; };
+		2B549FB0B1F2F6E3D9170D55 /* NoteEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteEditing.swift; sourceTree = "<group>"; };
+		2BA86AB1EFD4C4D80715B1E1 /* VaultSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSnapshots.swift; sourceTree = "<group>"; };
+		2C9C2881AD7517AC801CD72E /* FolderWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatch.swift; sourceTree = "<group>"; };
+		2CD89396555A5831CAF3F587 /* UIDRepair.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIDRepair.swift; sourceTree = "<group>"; };
+		35D9B871E576001C0775C0CB /* Platform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Platform.swift; sourceTree = "<group>"; };
+		36801D139523DEC1B7618050 /* CardGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardGraph.swift; sourceTree = "<group>"; };
+		3B4E713F08464148E6D508FB /* WorkflowPreference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowPreference.swift; sourceTree = "<group>"; };
+		461A5D4BD87B8185BA5043AE /* PDFLinkSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFLinkSupport.swift; sourceTree = "<group>"; };
+		4921493280C59DDA8EB512D2 /* MarkdownRendering.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownRendering.swift; sourceTree = "<group>"; };
+		4F902022C7ABA3D928C609A0 /* CardLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardLinks.swift; sourceTree = "<group>"; };
+		51C9329088BA79D1A4CEA8FF /* ZoteroService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoteroService.swift; sourceTree = "<group>"; };
+		538C1BD71099284E46DD6DCC /* RegisterService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegisterService.swift; sourceTree = "<group>"; };
+		5452D8005A46B03C58D64D6E /* EmbeddedTypst.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedTypst.swift; sourceTree = "<group>"; };
+		547A9E96009B1E62DFECA5C7 /* KasterLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KasterLibrary.swift; sourceTree = "<group>"; };
+		5B24D4485A5BDC22F5D4D9FE /* Kaster.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Kaster.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6188935A8C5388ADE74061B5 /* KeywordRegister.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeywordRegister.swift; sourceTree = "<group>"; };
+		620E78E09CD360749182BB97 /* PadSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadSettings.swift; sourceTree = "<group>"; };
+		6232DBB5C49BF99C1C4C0707 /* BesidePanes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BesidePanes.swift; sourceTree = "<group>"; };
+		65A59292E5A062712F49EFF0 /* PadTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadTheme.swift; sourceTree = "<group>"; };
+		6A06238DD7844F5B06C38175 /* EditorDrafts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorDrafts.swift; sourceTree = "<group>"; };
+		6C7B5AA93399D2AD67E2A808 /* CardTree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardTree.swift; sourceTree = "<group>"; };
+		71756313281649D3C95EED86 /* QuickCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCapture.swift; sourceTree = "<group>"; };
+		7F29E033E7F1278DC7D535B6 /* KasterIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KasterIndex.swift; sourceTree = "<group>"; };
+		800A0C585437AD148ABE5E7F /* HabitTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitTracker.swift; sourceTree = "<group>"; };
+		80C1545A31DD3FF330DC2E2E /* CardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardStore.swift; sourceTree = "<group>"; };
+		82704D9719D155DF8DABCBA5 /* LinkNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkNavigation.swift; sourceTree = "<group>"; };
+		83A90E1C1E0EB4609FA566D2 /* KasterPadApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KasterPadApp.swift; sourceTree = "<group>"; };
+		83C15567F7AE580D2ED03B30 /* Zotero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Zotero.swift; sourceTree = "<group>"; };
+		877ED6AC3A2BBEBDE89E0AE1 /* DebateIDs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebateIDs.swift; sourceTree = "<group>"; };
+		8C43D1E1F311DCEBEC27C43A /* KasterVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KasterVault.swift; sourceTree = "<group>"; };
+		91CD157FCA0BDA7C3358C8C9 /* KasterTypesetter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KasterTypesetter.swift; sourceTree = "<group>"; };
+		92C635D3898FE807B74AE799 /* VaultChanges.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultChanges.swift; sourceTree = "<group>"; };
+		946C04E70FAF888D9D8B0C53 /* PadReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadReader.swift; sourceTree = "<group>"; };
+		96EAEFCB8ACBB85E1AE99CDE /* IDModes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IDModes.swift; sourceTree = "<group>"; };
+		99E2B32F21B546E4FC4415FB /* Reader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reader.swift; sourceTree = "<group>"; };
+		AF932F6131186A4D1BDC2A3B /* ManuscriptStacks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManuscriptStacks.swift; sourceTree = "<group>"; };
+		B94D45210E594EC8C35822F9 /* VaultAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultAccess.swift; sourceTree = "<group>"; };
+		BC6B375600041FB7ABF0F2BC /* CardifyNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardifyNote.swift; sourceTree = "<group>"; };
+		C0B9C5D831BE54D239CCB3A4 /* KasterTypst.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = KasterTypst.xcframework; path = "../../../../../Volumes/Extreme SSD/99. Kaster Build/KasterTypst.xcframework"; sourceTree = "<group>"; };
+		C0E5966C8BB01CEB0DF31E6A /* CuratedIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CuratedIndex.swift; sourceTree = "<group>"; };
+		C127FBA7E53FF3A5F6499992 /* Zettelkasten.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Zettelkasten.swift; sourceTree = "<group>"; };
+		C26320941EDFE0CBB8099375 /* PadExposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadExposition.swift; sourceTree = "<group>"; };
+		C7B5E7C24853433E243EBA8A /* ZipArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipArchive.swift; sourceTree = "<group>"; };
+		C85A8A0B9BCA22EEF185454A /* PadWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadWorkspace.swift; sourceTree = "<group>"; };
+		C8AC498F9B7B66FB2AC8EA15 /* DebateNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebateNotes.swift; sourceTree = "<group>"; };
+		C978AEA4DA2D84D6C1972D88 /* NamedBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NamedBoard.swift; sourceTree = "<group>"; };
+		CBB8ACB0A33EA8A553FA20B3 /* PadEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadEditor.swift; sourceTree = "<group>"; };
+		D1840CBC575BFF04C105820F /* FastText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FastText.swift; sourceTree = "<group>"; };
+		D6A432B29ECD0A73759DDCC7 /* EPUBBook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EPUBBook.swift; sourceTree = "<group>"; };
+		DE726293DFA6C461DEB49A4C /* TodoList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoList.swift; sourceTree = "<group>"; };
+		E12EF94741615BDD8862D009 /* DebateTemplates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebateTemplates.swift; sourceTree = "<group>"; };
+		E707F09D43A0B2AE69DD7CF3 /* CardSyntax.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardSyntax.swift; sourceTree = "<group>"; };
+		EA673AC03068EA0F9945D713 /* CardLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardLibrary.swift; sourceTree = "<group>"; };
+		EAFA97B7051972E326B9D0FE /* CardIDService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardIDService.swift; sourceTree = "<group>"; };
+		EDA8F453BA265DB68D259107 /* ReaderModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderModel.swift; sourceTree = "<group>"; };
+		F021B7EC32227A278C03A5AF /* DraftReattach.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DraftReattach.swift; sourceTree = "<group>"; };
+		F6AE09CC67FC97D332C7AA7E /* InlineTemplates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineTemplates.swift; sourceTree = "<group>"; };
+		F87DD8C57455B1EBA875EFDE /* PadRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadRootView.swift; sourceTree = "<group>"; };
+		FAFA138574D4E5115C4D960E /* CardDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardDetailView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		8C3EF41EA241D9DB39A525D3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B7F6AD30EA2A9D4C959E77E3 /* KasterTypst.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		111F7F3FAEAC45766FBA6B43 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				3BA68F6FC015864D26D90DC3 /* Core */,
+				E34935068FA9DB973DC0958B /* iPad */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		18B0DE28ADDC044F0AA89E24 = {
+			isa = PBXGroup;
+			children = (
+				6BCF235640DD12C150D43265 /* Kaster */,
+				345396F86D81138487120265 /* Frameworks */,
+				89C7DC59E60CD30BB01AA914 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		345396F86D81138487120265 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				C0B9C5D831BE54D239CCB3A4 /* KasterTypst.xcframework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		3BA68F6FC015864D26D90DC3 /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				1CA84CFE9D0F0EE9AD5D2A1D /* AttachmentRename.swift */,
+				6232DBB5C49BF99C1C4C0707 /* BesidePanes.swift */,
+				1A0522CD2A7CBF67C7C7014A /* BranchIDs.swift */,
+				0DFAE5098996FB3571FFF877 /* CardDiagram.swift */,
+				36801D139523DEC1B7618050 /* CardGraph.swift */,
+				1912CB6C8DD20DB39B7ED140 /* CardHistory.swift */,
+				EAFA97B7051972E326B9D0FE /* CardIDService.swift */,
+				BC6B375600041FB7ABF0F2BC /* CardifyNote.swift */,
+				EA673AC03068EA0F9945D713 /* CardLibrary.swift */,
+				4F902022C7ABA3D928C609A0 /* CardLinks.swift */,
+				24C9FFCEF04FB8A55A6156DA /* CardMutations.swift */,
+				1DE5B15997BACA1FD36B0A90 /* CardNavigation.swift */,
+				80C1545A31DD3FF330DC2E2E /* CardStore.swift */,
+				E707F09D43A0B2AE69DD7CF3 /* CardSyntax.swift */,
+				6C7B5AA93399D2AD67E2A808 /* CardTree.swift */,
+				C0E5966C8BB01CEB0DF31E6A /* CuratedIndex.swift */,
+				1648B33B35A8D26BE0ECF796 /* DebateHierarchy.swift */,
+				877ED6AC3A2BBEBDE89E0AE1 /* DebateIDs.swift */,
+				C8AC498F9B7B66FB2AC8EA15 /* DebateNotes.swift */,
+				E12EF94741615BDD8862D009 /* DebateTemplates.swift */,
+				F021B7EC32227A278C03A5AF /* DraftReattach.swift */,
+				6A06238DD7844F5B06C38175 /* EditorDrafts.swift */,
+				0084AC264899C469B49BF84B /* EditorTypography.swift */,
+				5452D8005A46B03C58D64D6E /* EmbeddedTypst.swift */,
+				D6A432B29ECD0A73759DDCC7 /* EPUBBook.swift */,
+				254AD243EA000B1987D0FDDE /* Exposition.swift */,
+				D1840CBC575BFF04C105820F /* FastText.swift */,
+				2C9C2881AD7517AC801CD72E /* FolderWatch.swift */,
+				1D78F77AE1D9BC1924E954F0 /* FootnoteSources.swift */,
+				800A0C585437AD148ABE5E7F /* HabitTracker.swift */,
+				96EAEFCB8ACBB85E1AE99CDE /* IDModes.swift */,
+				F6AE09CC67FC97D332C7AA7E /* InlineTemplates.swift */,
+				7F29E033E7F1278DC7D535B6 /* KasterIndex.swift */,
+				547A9E96009B1E62DFECA5C7 /* KasterLibrary.swift */,
+				91CD157FCA0BDA7C3358C8C9 /* KasterTypesetter.swift */,
+				8C43D1E1F311DCEBEC27C43A /* KasterVault.swift */,
+				6188935A8C5388ADE74061B5 /* KeywordRegister.swift */,
+				82704D9719D155DF8DABCBA5 /* LinkNavigation.swift */,
+				AF932F6131186A4D1BDC2A3B /* ManuscriptStacks.swift */,
+				4921493280C59DDA8EB512D2 /* MarkdownRendering.swift */,
+				C978AEA4DA2D84D6C1972D88 /* NamedBoard.swift */,
+				2B549FB0B1F2F6E3D9170D55 /* NoteEditing.swift */,
+				069A11FF2674C9A9477225BF /* Outline.swift */,
+				461A5D4BD87B8185BA5043AE /* PDFLinkSupport.swift */,
+				35D9B871E576001C0775C0CB /* Platform.swift */,
+				71756313281649D3C95EED86 /* QuickCapture.swift */,
+				99E2B32F21B546E4FC4415FB /* Reader.swift */,
+				EDA8F453BA265DB68D259107 /* ReaderModel.swift */,
+				538C1BD71099284E46DD6DCC /* RegisterService.swift */,
+				2A24C2EF0B828B72D28D10AF /* SidebarFileActions.swift */,
+				0508F587139D0C0ACA176A32 /* SidebarFolders.swift */,
+				17A2A9964794938BF56E2D4C /* ThemeCatalog.swift */,
+				DE726293DFA6C461DEB49A4C /* TodoList.swift */,
+				2CD89396555A5831CAF3F587 /* UIDRepair.swift */,
+				92C635D3898FE807B74AE799 /* VaultChanges.swift */,
+				07432271FB57D863F1BCDD0D /* VaultImport.swift */,
+				2BA86AB1EFD4C4D80715B1E1 /* VaultSnapshots.swift */,
+				3B4E713F08464148E6D508FB /* WorkflowPreference.swift */,
+				C127FBA7E53FF3A5F6499992 /* Zettelkasten.swift */,
+				C7B5E7C24853433E243EBA8A /* ZipArchive.swift */,
+				83C15567F7AE580D2ED03B30 /* Zotero.swift */,
+				51C9329088BA79D1A4CEA8FF /* ZoteroService.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		6BCF235640DD12C150D43265 /* Kaster */ = {
+			isa = PBXGroup;
+			children = (
+				111F7F3FAEAC45766FBA6B43 /* Sources */,
+			);
+			name = Kaster;
+			path = ..;
+			sourceTree = "<group>";
+		};
+		89C7DC59E60CD30BB01AA914 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5B24D4485A5BDC22F5D4D9FE /* Kaster.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E34935068FA9DB973DC0958B /* iPad */ = {
+			isa = PBXGroup;
+			children = (
+				FAFA138574D4E5115C4D960E /* CardDetailView.swift */,
+				83A90E1C1E0EB4609FA566D2 /* KasterPadApp.swift */,
+				CBB8ACB0A33EA8A553FA20B3 /* PadEditor.swift */,
+				C26320941EDFE0CBB8099375 /* PadExposition.swift */,
+				946C04E70FAF888D9D8B0C53 /* PadReader.swift */,
+				F87DD8C57455B1EBA875EFDE /* PadRootView.swift */,
+				620E78E09CD360749182BB97 /* PadSettings.swift */,
+				65A59292E5A062712F49EFF0 /* PadTheme.swift */,
+				C85A8A0B9BCA22EEF185454A /* PadWorkspace.swift */,
+				B94D45210E594EC8C35822F9 /* VaultAccess.swift */,
+			);
+			path = iPad;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		9FBFA8E99F4F92D41A846D04 /* KasterPad */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = BCE0D913920C4A9F52B68FCD /* Build configuration list for PBXNativeTarget "KasterPad" */;
+			buildPhases = (
+				B839AA457391FF546EC968F5 /* Sources */,
+				8C3EF41EA241D9DB39A525D3 /* Frameworks */,
+				F93F7523EBE51F476DE5FD09 /* Bundle Typst packages */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KasterPad;
+			packageProductDependencies = (
+			);
+			productName = KasterPad;
+			productReference = 5B24D4485A5BDC22F5D4D9FE /* Kaster.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		377C0E10738D116767923706 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					9FBFA8E99F4F92D41A846D04 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = D2CA151C51665CCA55800F62 /* Build configuration list for PBXProject "KasterPad" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 18B0DE28ADDC044F0AA89E24;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 89C7DC59E60CD30BB01AA914 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9FBFA8E99F4F92D41A846D04 /* KasterPad */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		F93F7523EBE51F476DE5FD09 /* Bundle Typst packages */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Bundle Typst packages";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "DEST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/typst\"\nmkdir -p \"$DEST\"\nrsync -a --delete --exclude \"._*\" \"${SRCROOT}/../Resources/Typst/packages\" \"$DEST/\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		B839AA457391FF546EC968F5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5159289B7AD84DC63BF8669D /* AttachmentRename.swift in Sources */,
+				A787FEF84D5B3623237B3EB6 /* BesidePanes.swift in Sources */,
+				9B94449F60DC05CCF9673B57 /* BranchIDs.swift in Sources */,
+				3211A1896B9B02ED268FB734 /* CardDetailView.swift in Sources */,
+				35ABBBA0B7BAFB6509BACCF4 /* CardDiagram.swift in Sources */,
+				DDEC34106BECA93FADBD9AEA /* CardGraph.swift in Sources */,
+				2430949C1AC72B4C66AF3B5D /* CardHistory.swift in Sources */,
+				CD0F7D233B4E10894A522415 /* CardIDService.swift in Sources */,
+				1D6838352BD110DD99361967 /* CardLibrary.swift in Sources */,
+				5672357B6FDB06B3D50A136A /* CardLinks.swift in Sources */,
+				0F43A693030567976C72963A /* CardMutations.swift in Sources */,
+				A72C1D32544867155F45253B /* CardNavigation.swift in Sources */,
+				9C6AC2CD6BD8EC7EF8A1FC36 /* CardStore.swift in Sources */,
+				62B00386F1C295604A0557F7 /* CardSyntax.swift in Sources */,
+				227F91AD595322614CA90036 /* CardTree.swift in Sources */,
+				1209FB849CB73E55DA8D9695 /* CardifyNote.swift in Sources */,
+				8FC8FB9890B2A18CB6E79C1B /* CuratedIndex.swift in Sources */,
+				821E8ABDFDDDF350D38D4D24 /* DebateHierarchy.swift in Sources */,
+				6296F51C881DBABB8EC57A72 /* DebateIDs.swift in Sources */,
+				35CBB62F843B9576FFC32639 /* DebateNotes.swift in Sources */,
+				F1EDCE5FA9E1C784B88E97E4 /* DebateTemplates.swift in Sources */,
+				0508FE116735B57CCC14AA3F /* DraftReattach.swift in Sources */,
+				652FFCE074483BAA568F5493 /* EPUBBook.swift in Sources */,
+				D40FDE1D78D2AFCF5FEEEFAD /* EditorDrafts.swift in Sources */,
+				BEA001C1E287F7900010D0D4 /* EditorTypography.swift in Sources */,
+				173A9144BACE9514E9B98DEB /* EmbeddedTypst.swift in Sources */,
+				C2EE8FD12CFB14AEE78A0191 /* Exposition.swift in Sources */,
+				31B62D271A86656B4C8F0886 /* FastText.swift in Sources */,
+				BE4248E21AB94135DF6C6597 /* FolderWatch.swift in Sources */,
+				1A4A2A7BF1AD728A035400D1 /* FootnoteSources.swift in Sources */,
+				3253F1CC432632C7DE7D7DEA /* HabitTracker.swift in Sources */,
+				CD1FC9D777DC8E81C4C9CDEE /* IDModes.swift in Sources */,
+				86D41F8B740F5BB439517772 /* InlineTemplates.swift in Sources */,
+				1C8B92448977121FB6FD05B8 /* KasterIndex.swift in Sources */,
+				77896C0BA97B1F583175AE89 /* KasterLibrary.swift in Sources */,
+				5018DC351D3448FA09B65C20 /* KasterPadApp.swift in Sources */,
+				B2AAA4DDADA7A808E501C0D0 /* KasterTypesetter.swift in Sources */,
+				1636556E31098D7F2818E0CF /* KasterVault.swift in Sources */,
+				87314105D2EA5BBC13E39990 /* KeywordRegister.swift in Sources */,
+				74AA898EE2656A3B4D1B76C3 /* LinkNavigation.swift in Sources */,
+				9080F3A848EE0F0510160AA9 /* ManuscriptStacks.swift in Sources */,
+				B2D6A9A41F1338FD05B8921C /* MarkdownRendering.swift in Sources */,
+				DF2EAF42AC671342312F7C72 /* NamedBoard.swift in Sources */,
+				52D75E08EEA0958DF9F28C5F /* NoteEditing.swift in Sources */,
+				784BF0DD0EF670684F017E43 /* Outline.swift in Sources */,
+				FB2B89E0A1D83F19081F91B4 /* PDFLinkSupport.swift in Sources */,
+				8B94585A95CCCAF1AC2DB7C6 /* PadEditor.swift in Sources */,
+				1E44DEA92B3D7B6A001CBCC9 /* PadExposition.swift in Sources */,
+				5A38C16D8C61B624EA2E14C3 /* PadReader.swift in Sources */,
+				EAB5F7BAD496003588CA107F /* PadRootView.swift in Sources */,
+				0A7E0E1749A37ABAC980BFE3 /* PadSettings.swift in Sources */,
+				8AEB72FE0492668B02B29489 /* PadTheme.swift in Sources */,
+				8DDA045337DF0E25100E5029 /* PadWorkspace.swift in Sources */,
+				C221D5F5D9122FBFAEB4B3F5 /* Platform.swift in Sources */,
+				0179DC357B2C793E9FD3DBB7 /* QuickCapture.swift in Sources */,
+				F241A63930050B6A662EBA16 /* Reader.swift in Sources */,
+				53DF22FA430EAEF7A833ABD5 /* ReaderModel.swift in Sources */,
+				5DF564AE6B18BD40F30D515E /* RegisterService.swift in Sources */,
+				589D85D193971FB8FDB77AA8 /* SidebarFileActions.swift in Sources */,
+				709F0321B2CAF2B93B461229 /* SidebarFolders.swift in Sources */,
+				AC3696CC05CFBC6ECD52D963 /* ThemeCatalog.swift in Sources */,
+				63A59257469560A36DE9E5A4 /* TodoList.swift in Sources */,
+				97831FBBD7FEC4F8BC0D4EDC /* UIDRepair.swift in Sources */,
+				76B65C41F70D7B6E142A76F0 /* VaultAccess.swift in Sources */,
+				D8128AC1916295E415503020 /* VaultChanges.swift in Sources */,
+				4E834A34578318FD46FBA756 /* VaultImport.swift in Sources */,
+				01442283136088046393C7E6 /* VaultSnapshots.swift in Sources */,
+				FEBC07B2348C7E25F4FF7EB9 /* WorkflowPreference.swift in Sources */,
+				5BA57042DB6FFD24EC05B6F6 /* Zettelkasten.swift in Sources */,
+				F88FB2A44FFD4D13BFE48C8E /* ZipArchive.swift in Sources */,
+				F3ECEDFD224AA78A60EBC35C /* Zotero.swift in Sources */,
+				B9E86B7969E5DAC123BE1721 /* ZoteroService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		4A7AB7C47934654C98AD640F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		C455752072A852BF5452EDC6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = "";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"/Volumes/Extreme SSD/99. Kaster Build\"",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Kaster;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wilbursalazar.kaster.ipad;
+				PRODUCT_NAME = Kaster;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) KASTER_IPAD";
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		C7E35ABB46D81D3BFCB486CA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.1;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		E6BF925BFF9723CCBF82C178 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = "";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"/Volumes/Extreme SSD/99. Kaster Build\"",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Kaster;
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wilbursalazar.kaster.ipad;
+				PRODUCT_NAME = Kaster;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) KASTER_IPAD";
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		BCE0D913920C4A9F52B68FCD /* Build configuration list for PBXNativeTarget "KasterPad" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E6BF925BFF9723CCBF82C178 /* Debug */,
+				C455752072A852BF5452EDC6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D2CA151C51665CCA55800F62 /* Build configuration list for PBXProject "KasterPad" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C7E35ABB46D81D3BFCB486CA /* Debug */,
+				4A7AB7C47934654C98AD640F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 377C0E10738D116767923706 /* Project object */;
+}
