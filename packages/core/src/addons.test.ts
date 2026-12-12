@@ -170,6 +170,9 @@ test('the host refuses any call outside the API', async () => {
     port.onmessage?.({ data: { type: 'call', id: 7, method: 'fs.remove', args: ['Alpha.md'] } });
     await new Promise(resolve => setTimeout(resolve, 10));
     assert.deepEqual(sent, [{ type: 'result', id: 7, error: '“fs.remove” is not part of the add-on API.' }]);
+    port.onmessage?.({ data: { type: 'call', id: 8, method: 'network.get', args: ['https://example.com/'] } });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(sent.at(-1), { type: 'result', id: 8, error: 'Network access requires API 2.' });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -235,7 +238,7 @@ test('v2 parses editor tables while legacy workers retain v1', async () => {
     const worker = vmWorker(`
       module.exports.onload = async nb => {
         if (nb.apiVersion === 1) {
-          if ('tables' in nb) throw Error('Unexpected v2 API');
+          if ('tables' in nb || 'network' in nb) throw Error('Unexpected v2 API');
           return nb.ui.notice('legacy');
         }
         const table = await nb.tables.parse('| A | B |\\n| --- | ---: |\\n| x | 42 |');
@@ -251,5 +254,60 @@ test('v2 parses editor tables while legacy workers retain v1', async () => {
       await host.stop();
       await rm(root, { recursive: true, force: true });
     }
+  }
+});
+
+test('v2 manifests declare exact HTTPS hosts and v1 ignores the declarations', () => {
+  const network = ['EN.Wikipedia.org', 'en.wikipedia.org', 'openlibrary.org'];
+  assert.deepEqual(parseManifest(manifest({ apiVersion: 2, permissions: { network } }), 'word-count').permissions,
+    { network: ['en.wikipedia.org', 'openlibrary.org'] });
+  assert.equal(parseManifest(manifest({ permissions: { network } }), 'word-count').permissions, undefined);
+  for (const host of ['*.wikipedia.org', 'localhost', 'vault.local', '192.0.2.5', 'https://example.com', 'example.com:443', 'example.com.']) {
+    assert.throws(() => parseManifest(manifest({ apiVersion: 2, permissions: { network: [host] } }), 'word-count'), /exact public hostnames/);
+  }
+  assert.throws(() => parseManifest(manifest({ apiVersion: 2, permissions: { network: 'example.com' } }), 'word-count'), /list of at most 16/);
+});
+
+test('v2 workers send only declared public HTTPS requests to the host transport', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-addon-network-'));
+  const notices: string[] = [];
+  const seen: string[] = [];
+  const backend = await services(root, notices);
+  backend.networkGet = async (addon, url) => {
+    assert.equal(addon.id, 'word-count');
+    seen.push(url);
+    return { status: 200, contentType: 'application/json', text: '{"count":42}' };
+  };
+  const info = parseManifest(manifest({ apiVersion: 2, permissions: { network: ['openlibrary.org'] } }), 'word-count');
+  const worker = vmWorker(`
+    module.exports.onload = async nb => {
+      for (const input of ['https://other.openlibrary.org/', 'http://openlibrary.org/',
+        'https://openlibrary.org:8443/', 'https://me:password@openlibrary.org/',
+        'https://openlibrary.org@127.0.0.1/', 'https://[::1]/', 'https://openlibrary.org./']) {
+        let refused = false;
+        try { await nb.network.get(input); } catch { refused = true; }
+        if (!refused) throw Error('Expected policy refusal');
+      }
+      const pending = nb.network.get('https://OPENLIBRARY.org/search.json?q=a#section');
+      let refused = false;
+      try { await nb.network.get('https://openlibrary.org/'); } catch { refused = true; }
+      if (!refused) throw Error('Expected concurrent request refusal');
+      const response = await pending;
+      await nb.ui.notice(response.status + ' ' + JSON.parse(response.text).count);
+    };
+  `, 2);
+  const transport = backend.networkGet;
+  backend.networkGet = async (...args) => {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    return transport(...args);
+  };
+  const host = new AddonHost(info, worker, backend);
+  try {
+    assert.equal(await host.start(), true, host.problems.join(', '));
+    assert.deepEqual(seen, ['https://openlibrary.org/search.json?q=a']);
+    assert.deepEqual(notices, ['Word Count: 200 42']);
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
   }
 });

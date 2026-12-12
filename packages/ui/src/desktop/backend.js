@@ -180,6 +180,7 @@ const addons = addonRuntime({
         return id;
       },
       notice: (addon, message) => emit('addon-notice', { addon: addon.name, message }),
+      networkGet: (addon, url) => bridge().addonNetworkGet(owner().vault.fs.token, addon.id, url),
     };
   },
   changed: contributions => emit('addons-changed', contributions),

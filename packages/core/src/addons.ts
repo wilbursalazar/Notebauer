@@ -2,9 +2,10 @@
 // `manifest.json` and a `main.js`, and is switched on in Settings ▸ Add-ons; which are on is kept in
 // `.notebauer/community-addons.json` (Obsidian's community-plugins.json). Unlike Obsidian, an add-on
 // never runs inside the app's window: its code runs in a worker with no window, no Node, no Electron
-// and no network (the window's security policy covers its workers), and reaches the app only through
+// and no direct network (the window's security policy covers its workers), and reaches the app only through
 // the calls AddonHost answers. API version 1 is stable: calls are only ever added to it.
 import { parseTable } from './blocks.ts';
+import { addonNetworkHosts, addonNetworkURL, type AddonNetworkResponse } from './addon-network.ts';
 import { CONFIG_FOLDER, NOTEBAUER_FOLDER, type FileSystem } from './fs.ts';
 
 export const ADDONS_FOLDER = `${NOTEBAUER_FOLDER}/Add-ons`;
@@ -25,6 +26,7 @@ export interface AddonManifest {
   apiVersion: number;
   description: string;
   author: string;
+  permissions?: { network?: string[] };
 }
 
 export interface InstalledAddon { manifest: AddonManifest; enabled: boolean; problem?: string }
@@ -48,7 +50,13 @@ export function parseManifest(source: string, folder: string): AddonManifest {
   if (!/^\d+(\.\d+){0,3}([-+][0-9A-Za-z.-]+)?$/.test(version)) throw new AddonError('The version must look like 1.0.0.');
   const apiVersion = value.apiVersion ?? 1;
   if (apiVersion !== 1 && apiVersion !== ADDON_API_VERSION) throw new AddonError(`This add-on needs add-on API ${String(apiVersion)}; this app has ${ADDON_API_VERSION}.`);
-  return { id, name, version, apiVersion, description: text(value.description, 400), author: text(value.author, 80) };
+  const identity = { id, name, version, apiVersion, description: text(value.description, 400), author: text(value.author, 80) };
+  if (apiVersion !== 2 || value.permissions === undefined) return identity;
+  const permissions = value.permissions as Record<string, unknown>;
+  if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) throw new AddonError('Permissions must be an object.');
+  if (permissions.network === undefined) return identity;
+  try { return { ...identity, permissions: { network: addonNetworkHosts(permissions.network) } }; }
+  catch (error) { throw new AddonError((error as Error).message); }
 }
 
 async function enabledIds(fs: FileSystem): Promise<string[]> {
@@ -138,6 +146,7 @@ const workerPrelude = String.raw`(apiVersion => {
     apiVersion,
     ...(apiVersion === 2 ? {
       tables: Object.freeze({ parse: markdown => call('tables.parse', markdown) }),
+      network: Object.freeze({ get: url => call('network.get', url) }),
     } : {}),
     commands: Object.freeze({
       add(command) {
@@ -223,6 +232,7 @@ export interface AddonServices {
   createCard(path: string, text: string): Promise<string>;
   modifyCard(path: string, text: string): Promise<string>;
   notice(addon: AddonManifest, message: string): void;
+  networkGet?(addon: AddonManifest, url: string): Promise<AddonNetworkResponse>;
 }
 
 export interface AddonCommand { id: string; addon: string; name: string }
@@ -253,6 +263,8 @@ export class AddonHost {
   private loadedResolve!: (ok: boolean) => void;
   readonly loaded = new Promise<boolean>(resolve => { this.loadedResolve = resolve; });
   private stopped = false;
+  private stopping = false;
+  private requesting = false;
 
   readonly manifest: AddonManifest;
   private readonly port: AddonPort;
@@ -319,6 +331,16 @@ export class AddonHost {
         }
         return parseTable(markdown);
       }
+      case 'network.get': {
+        if (manifest.apiVersion !== 2) throw new AddonError('Network access requires API 2.');
+        if (this.stopping || this.stopped) throw new AddonError('The add-on is stopping.');
+        const url = addonNetworkURL(args[0], manifest.permissions?.network ?? []);
+        if (!services.networkGet) throw new AddonError('Add-on networking is unavailable on this platform.');
+        if (this.requesting) throw new AddonError('Wait for the current add-on request to finish.');
+        this.requesting = true;
+        try { return await services.networkGet(manifest, url.href); }
+        finally { this.requesting = false; }
+      }
       case 'vault.list': return services.listCards();
       case 'vault.read': {
         if (typeof args[0] !== 'string' || args[0].split('/')[0] === NOTEBAUER_FOLDER || args[0].split('/').some(part => part.startsWith('.'))) throw new AddonError('That path is not a card in the vault.');
@@ -367,7 +389,8 @@ export class AddonHost {
 
   /** Lets the add-on run its onunload (for up to a second), then ends the worker. */
   async stop(grace = 1000) {
-    if (this.stopped) return;
+    if (this.stopped || this.stopping) return;
+    this.stopping = true;
     const ticket = -1;
     await new Promise<void>(resolve => {
       const timer = setTimeout(resolve, grace);

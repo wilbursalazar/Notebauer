@@ -6,6 +6,8 @@ const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtem
 const path = require('node:path');
 const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION } = require('./.build/node-fs.cjs');
 const http = require('node:http');
+const { ADDONS_FOLDER, ENABLED_ADDONS_FILE, parseManifest, addonNetworkURL } = require('./.build/node-fs.cjs');
+const { getAddonPage } = require('./addon-network.cjs');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
 // reports the load state (Electron's bundled viewer, checked with Electron 45).
@@ -151,6 +153,8 @@ async function zoteroAttachmentFile(attachment) {
 }
 
 const vaults = new Map(); // token -> FileSystem
+const activeAddonVaults = new WeakMap(); // webContents -> active vault token
+const addonRequests = new WeakMap(); // webContents -> pending approval or request
 // Paths of the last Finder drop per window, recorded by the preload (the page cannot add to it).
 const drops = new Map(); // webContents id -> string[]
 let nextToken = 1;
@@ -270,6 +274,8 @@ async function open(folder, remember, sender) {
   const fs = await nodeFileSystem(folder, absolute => shell.trashItem(absolute));
   const token = nextToken++;
   vaults.set(token, fs);
+  addonRequests.get(sender)?.abort();
+  activeAddonVaults.set(sender, token);
   const watchError = startWatching(token, fs.location, sender);
   if (remember) {
     await mkdir(path.dirname(lastVaultFile()), { recursive: true });
@@ -293,7 +299,8 @@ const confirmed = new Set(); // window ids allowed to close
 
 /** Lets the page check for unsaved work before its window closes (Tauri's onCloseRequested). */
 function attach(window, label = 'main') {
-  const contentsId = window.webContents.id;
+  const contents = window.webContents;
+  const contentsId = contents.id;
   window.on('close', event => {
     if (confirmed.has(window.id) || !closeHandlers.has(contentsId) || window.webContents.isDestroyed()) return;
     event.preventDefault();
@@ -303,6 +310,8 @@ function attach(window, label = 'main') {
     confirmed.delete(window.id);
     closeHandlers.delete(contentsId);
     drops.delete(contentsId);
+    addonRequests.get(contents)?.abort();
+    activeAddonVaults.delete(contents);
     const external = externals.get(contentsId);
     if (external) { vaults.delete(external); externals.delete(contentsId); }
     if (label === 'main') {
@@ -354,6 +363,39 @@ function register(isTrusted) {
   require('./windows.cjs').register(handle);
   require('./quick-capture.cjs').register(handle);
   require('./updates.cjs').register(handle);
+  handle('universal:addon-network-get', async (event, token, id, input) => {
+    const sender = event.sender;
+    const fs = vaults.get(token);
+    if (!fs || activeAddonVaults.get(sender) !== token) throw new Error('The vault is no longer open.');
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,47}$/.test(id)) throw new Error('Invalid add-on ID.');
+    if (addonRequests.has(sender)) throw new Error('Finish the current add-on request first.');
+    const controller = new AbortController();
+    addonRequests.set(sender, controller);
+    const inspect = async () => {
+      const enabled = JSON.parse(await fs.readText(ENABLED_ADDONS_FILE));
+      if (!Array.isArray(enabled) || !enabled.includes(id)) throw new Error('The add-on is off.');
+      const manifest = parseManifest(await fs.readText(`${ADDONS_FOLDER}/${id}/manifest.json`), id);
+      if (manifest.apiVersion !== 2) throw new Error('Network access requires API 2.');
+      return { manifest, url: addonNetworkURL(input, manifest.permissions?.network ?? []) };
+    };
+    try {
+      const { manifest, url } = await inspect();
+      controller.signal.throwIfAborted();
+      const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(sender), {
+        type: 'question', title: 'Add-on network request',
+        message: `Allow a connection to ${url.hostname}?`,
+        detail: `${manifest.name.replace(/[\p{Cc}\p{Cf}]/gu, '')} (${id}) can send information to this host in the request URL. This choice applies to one request.`,
+        buttons: ['Don’t Allow', 'Allow Once'], defaultId: 0, cancelId: 0, noLink: true,
+      });
+      if (answer.response !== 1) throw new Error('Network access was declined.');
+      const checked = await inspect();
+      if (JSON.stringify(checked.manifest) !== JSON.stringify(manifest)) throw new Error('The add-on permissions changed. Try again.');
+      controller.signal.throwIfAborted();
+      return await getAddonPage(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
+    } finally {
+      addonRequests.delete(sender);
+    }
+  });
   handle('universal:choose', async event => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showOpenDialog(owner, { title: 'Open Notebauer Vault', properties: ['openDirectory', 'createDirectory'] });

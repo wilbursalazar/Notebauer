@@ -31,10 +31,12 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
   const announce = () => changed(contributions());
 
   async function start(manifest) {
+    const opened = fs;
     failures.delete(manifest.id);
     try {
-      const code = await readAddonCode(fs, manifest.id);
-      const host = new AddonHost(manifest, makeWorker(addonScript(code, manifest.apiVersion)), services(fs), announce);
+      const code = await readAddonCode(opened, manifest.id);
+      if (fs !== opened || !allowed()) return;
+      const host = new AddonHost(manifest, makeWorker(addonScript(code, manifest.apiVersion)), services(opened), announce);
       hosts.set(manifest.id, host);
       if (!(await host.start())) {
         failures.set(manifest.id, host.problems.join(' ') || 'It did not load.');
@@ -63,7 +65,10 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
       fs = nextFs;
       failures.clear();
       if (!fs || !allowed()) return;
-      for (const addon of await listAddons(fs)) if (addon.enabled && !addon.problem) await start(addon.manifest);
+      for (const addon of await listAddons(nextFs)) {
+        if (fs !== nextFs || !allowed()) return;
+        if (addon.enabled && !addon.problem) await start(addon.manifest);
+      }
     },
     async allow(on) {
       storage?.setItem(COMMUNITY_ADDONS_KEY, on ? 'on' : 'off');

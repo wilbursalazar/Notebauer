@@ -1,5 +1,5 @@
 // notebauer add-on API, versions 1 and 2. An add-on's main.js runs in a worker with `notebauer` and
-// `module` in scope. There is no DOM, no Node, no network and no other script loading.
+// `module` in scope. There is no DOM, no Node, no direct network and no other script loading.
 // Version 1 is stable: calls may be added, never changed or removed.
 
 export interface Notebauer {
@@ -58,12 +58,18 @@ export interface AddonManifest {
   version: string;
   /** 1 (the default). */
   apiVersion?: 1 | 2;
+  /** API v2 only. Exact HTTPS hostnames the add-on can ask to contact. */
+  permissions?: { network?: string[] };
   description?: string;
   author?: string;
 }
 
 export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
   readonly apiVersion: 2;
+  readonly network: {
+    /** Requests permission for one public HTTPS GET. Resolves for HTTP errors such as 404. */
+    get(url: string): Promise<{ status: number; contentType: string; text: string }>;
+  };
   readonly tables: {
     parse(markdown: string): Promise<{
       header: string[];

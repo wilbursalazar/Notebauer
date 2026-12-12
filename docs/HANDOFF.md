@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Advanced add-ons checkpoint, December 12
+
+The isolated `advanced-addons` branch continues from `dedf0a7`. API v2 add-ons can declare exact hosts and request a desktop HTTPS read. The desktop dialog grants one request at a time. The broker checks public DNS results before connecting, uses the checked address, and limits response size and duration. API v1 keeps its existing surface.
+
+The production build, 194 core tests, 128 UI tests, and 7 desktop unit tests passed. A temporary Electron vault verified the approval dialog and worker behavior with a simulated response. A separate live HTTPS request returned 200. Six of seven typesetting tests passed. The offline mobile-print fixture also fails at `dedf0a7` with an unresolved Typst import.
+
+Next work includes native credential storage, the authenticated request flow, and the settings and command UI needed for the first service add-ons. Mobile add-on execution and transport, file access, structured data and queries, and package installation and updates are pending.
+
 ## Ownership as of Dec 5 2026: Claude owns the universal workspace
 
 At Wilbur's request, Claude takes over the Electron and Capacitor workspace (`universal/`, `electron/`) from Codex's `c4e3d0f`. The work is on branch `claude/universal`, and the plan is in [universal/PLAN.md](../universal/PLAN.md). Tauri is retired and kept as reference only. Codex: please don't commit to `codex/notebauer-universal` or `universal/` without coordinating here first.

@@ -189,7 +189,7 @@ export function CommunityAddons() {
       <button type="button" className="link-button" onClick={() => act('addons_open_folder', {})}>Open Add-ons Folder</button></h3>
     <label className="chrome-setting">
       <span className="theme-row-text"><strong>Turn on community add-ons</strong>
-        <small>Add-ons are code written by others. Each runs apart from notebauer, with no network, and can only read and write your cards and its own settings.</small></span>
+        <small>Add-ons are code written by others. They can read and write cards and keep their own settings. Network requests to declared hosts require your approval.</small></span>
       <input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} />
     </label>
     {state && !state.addons.length && <p className="chrome-setting-note">Put each add-on in its own folder in your vault's Notebauer ▸ Add-ons folder (a manifest.json and a main.js); switch each on here.</p>}
@@ -197,6 +197,7 @@ export function CommunityAddons() {
       <label className="chrome-setting">
         <span className="theme-row-text"><strong>{addon.manifest.name}</strong>
           <small>{[addon.manifest.version && `Version ${addon.manifest.version}`, addon.manifest.author && `by ${addon.manifest.author}`].filter(Boolean).join(' ')}{addon.manifest.description ? ` — ${addon.manifest.description}` : ''}</small>
+          {addon.manifest.permissions?.network?.length > 0 && <small>Requested network hosts: {addon.manifest.permissions.network.join(', ')}</small>}
           {addon.problem && <small className="addon-problem">{addon.problem}</small>}</span>
         <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
           disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)}
