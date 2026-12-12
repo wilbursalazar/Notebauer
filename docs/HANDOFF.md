@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Offline desktop installation, December 12
+
+After 28703cb, desktop Settings → Add-ons → Install from folder lets users pick one package from Desktop/Add ons and review permissions before installing. The picker reads only manifest.json and main.js at the selected root. Folder ID and any supplied SHA-256 must match. A computed checksum protects the reviewed copy but does not authenticate its author. The existing installer keeps packages off, preserves settings during updates and refuses to overwrite manual edits.
+
+206 core, 143 UI and 19 desktop tests passed. Desktop and mobile builds passed. Electron installed all six folders in a temporary vault without catalog requests and manually enabled Wikipedia. A separate catalog fixture verified updates and preserved settings. The user opted for Desktop copies instead of website publication. Leave the website untouched. The running Lab remains at 9bbb9a7 and does not include this installer.
+
 ## iOS account imports, December 12
 
 After 2730770, iOS settings can save or forget device-only Keychain tokens per service and vault path. Each authenticated API v2 call requires an active command, declared credential, fixed endpoint and one-time approval. Readwise supports highlight exports, Instapaper bookmark changes, and Notion a single Markdown page. The native layer attaches credentials.

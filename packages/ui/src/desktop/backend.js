@@ -654,15 +654,15 @@ const commands = {
     await bridge().reveal(fs.token, await ensureSnippetsFolder(fs));
   },
   // Community add-ons (Obsidian's model, run in workers): .notebauer/addons/<id>, community-addons.json.
-  addons_state: async () => ({ ...await addons.state(), capabilities: addonCapabilities(bridge()) }),
+  addons_state: async () => ({ vaultKey: active().key, ...await addons.state(), capabilities: addonCapabilities(bridge()) }),
   addon_catalog: async () => decodeAddonCatalog(await bridge().addonDownload(null)),
-  async addon_install({ release, previous }) {
+  async addon_install({ release, previous, localCode, vaultKey }) {
     if (installingAddon) throw new Error('Another add-on is being installed.');
-    const current = active();
+    const current = active(vaultKey);
     const { id, version } = release.manifest;
     installingAddon = true;
     try {
-      const code = await bridge().addonDownload(id, version);
+      const code = localCode ?? await bridge().addonDownload(id, version);
       if (active() !== current) throw new Error('The vault changed. Reopen the catalog.');
       await installAddon(current.vault.fs, release, code, previous);
     } finally { installingAddon = false; }

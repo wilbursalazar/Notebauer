@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { nodeFileSystem } from './node/node-fs.ts';
 import { ADDONS_FOLDER, listAddons, setAddonEnabled } from './addons.ts';
-import { addonDigest, decodeAddonCatalog, installAddon, newerAddon } from './addon-catalog.ts';
+import { addonDigest, decodeAddonCatalog, installAddon, newerAddon, readAddonFolder } from './addon-catalog.ts';
 
 const code = 'module.exports = {};';
 const manifest = { id: 'example', name: 'Example', version: '1.0.0', apiVersion: 2, permissions: { files: ['openCsv'] } };
@@ -54,4 +54,22 @@ test('catalog installs stay off, preserve data, roll back failures and protect l
   assert.equal(await fs.readText(folder + '/data.json'), '{"setting":1}');
   assert.deepEqual(await listAddons(fs), [{ manifest: next.manifest, enabled: false }]);
   await assert.rejects(installAddon(fs, first, code, '1.1.0'), /Refresh/);
+});
+
+test('local folder review reads just the package, checks its ID and verifies a supplied digest', async () => {
+  const entry = (path: string, text: string) => ({
+    webkitRelativePath: path, size: text.length, arrayBuffer: async () => new TextEncoder().encode(text).buffer,
+  });
+  const info = entry('example/manifest.json', JSON.stringify(manifest));
+  const script = entry('example/main.js', code);
+  const data = { ...script, webkitRelativePath: 'example/data.json', arrayBuffer: async () => assert.fail('read settings') };
+  const reviewed = await readAddonFolder([data, script, info]);
+  assert.equal(reviewed.code, code);
+  assert.equal(reviewed.release.sha256, await addonDigest(code));
+  assert.deepEqual(reviewed.release.manifest.permissions, manifest.permissions);
+  await assert.rejects(readAddonFolder([info]), /Choose one/);
+  await assert.rejects(readAddonFolder([info, entry('other/main.js', code)]), /Choose one/);
+  await assert.rejects(readAddonFolder([info, { ...script, size: 2097153 }]), /too large/);
+  await assert.rejects(readAddonFolder([script, entry('example/manifest.json', JSON.stringify({ ...manifest, id: 'other' }))]), /folder/);
+  await assert.rejects(readAddonFolder([script, entry('example/manifest.json', JSON.stringify({ ...manifest, sha256: '0'.repeat(64) }))]), /checksum/);
 });

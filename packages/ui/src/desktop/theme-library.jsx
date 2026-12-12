@@ -1,7 +1,7 @@
 // Settings ▸ Themes and ▸ Add-ons as Swift has them (LibrarySettings.swift): installed themes, the
 // notebauer Library's themes (Install / Update / Included), sharing a theme as a file; official add-ons
 // and shared decks listed from the Library.
-import { newerAddon } from '@notebauer/core/addon-catalog.ts';
+import { newerAddon, readAddonFolder } from '@notebauer/core/addon-catalog.ts';
 import { OFFICIAL_ADDONS, setAddonOn, useAddonOn } from './official-addons.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke, listen } from './backend.js';
@@ -185,10 +185,10 @@ function AddonPermissions({ manifest }) {
   </>;
 }
 
-function AddonBrowser({ installed, reload, close }) {
+function AddonBrowser({ installed, reload, close, folder, vaultKey }) {
   const dialog = useRef(null);
-  const [catalog, setCatalog] = useState(null);
-  const [busy, setBusy] = useState(true);
+  const [catalog, setCatalog] = useState(folder ? [folder.release] : null);
+  const [busy, setBusy] = useState(!folder);
   const [message, setMessage] = useState('');
   const refresh = async () => {
     setBusy(true);
@@ -199,29 +199,30 @@ function AddonBrowser({ installed, reload, close }) {
   };
   useEffect(() => {
     dialog.current.showModal();
-    void refresh();
+    if (!folder) void refresh();
   }, []);
   const install = async (release, previous) => {
     setBusy(true);
     setMessage('');
     try {
-      await invoke('addon_install', { release, previous });
+      await invoke('addon_install', { release, previous, localCode: folder?.code, vaultKey });
       await reload();
       setMessage(`Installed ${release.manifest.name}. Turn it on in Add-ons when ready.`);
     } catch (error) { setMessage(error.message); }
     finally { setBusy(false); }
   };
-  return <dialog ref={dialog} className="reference-subject-dialog" aria-label="Browse add-ons"
+  return <dialog ref={dialog} className="reference-subject-dialog" aria-label={folder ? 'Review local add-on' : 'Browse add-ons'}
     onCancel={event => { event.stopPropagation(); if (busy) event.preventDefault(); }}
     onClose={event => { event.stopPropagation(); close(); }}>
-    <h2>Browse add-ons</h2>
-    <p className="chrome-setting-note">From notebauer.com. Add-ons can read and edit cards when enabled. Switch an add-on off before updating it.</p>
+    <h2>{folder ? 'Review local add-on' : 'Browse add-ons'}</h2>
+    <p className="chrome-setting-note">{folder ? 'Only install local code you trust.' : 'From notebauer.com.'} Add-ons can read and edit cards when enabled. Switch an add-on off before updating it.</p>
     {catalog?.map(release => {
       const { manifest } = release;
       const local = installed.find(item => item.manifest.id === manifest.id);
       const update = local && newerAddon(manifest.version, local.manifest.version);
       return <div key={manifest.id} className="chrome-setting">
         <span className="theme-row-text"><strong>{manifest.name} · {manifest.version}</strong>
+          {folder && <small>{manifest.id} · API {manifest.apiVersion}</small>}
           <small>{manifest.description}</small>
           <AddonPermissions manifest={manifest} />
         </span>
@@ -233,7 +234,7 @@ function AddonBrowser({ installed, reload, close }) {
     })}
     <p role="status" className="chrome-setting-note">{busy ? 'Working…' : message || (catalog?.length === 0 ? 'No add-ons available.' : '')}</p>
     <footer>
-      <button type="button" disabled={busy} onClick={refresh}>Check for updates</button>
+      {!folder && <button type="button" disabled={busy} onClick={refresh}>Check for updates</button>}
       <button type="button" disabled={busy} onClick={() => dialog.current.close()}>Done</button>
     </footer>
   </dialog>;
@@ -241,7 +242,8 @@ function AddonBrowser({ installed, reload, close }) {
 
 /** Settings ▸ Add-ons: the vault's community add-ons, off until the person turns them on. */
 export function CommunityAddons() {
-  const [browsing, setBrowsing] = useState(false);
+  const [browsing, setBrowsing] = useState(null);
+  const picker = useRef(null);
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
   const [removing, setRemoving] = useState(null);
@@ -252,9 +254,18 @@ export function CommunityAddons() {
     try { await invoke(command, args); await load(); if (done) setMessage(done); } catch (error) { fail(error); }
   };
   return <section>
-    {browsing && state && <AddonBrowser installed={state.addons} reload={load} close={() => setBrowsing(false)} />}
+    {browsing && state && <AddonBrowser installed={state.addons} reload={load} folder={browsing.folder} vaultKey={browsing.vaultKey} close={() => setBrowsing(null)} />}
     <h3 className="theme-library-heading">Community add-ons
-      <button type="button" className="link-button" disabled={!state} onClick={() => setBrowsing(true)}>Browse</button>
+      <button type="button" className="link-button" disabled={!state} onClick={() => setBrowsing({ vaultKey: state.vaultKey })}>Browse</button>
+      <button type="button" className="link-button" disabled={!state} onClick={() => picker.current.click()}>Install from folder…</button>
+      <input hidden type="file" webkitdirectory="" ref={picker} onChange={async event => {
+        const files = Array.from(event.currentTarget.files);
+        event.currentTarget.value = '';
+        if (!files.length) return;
+        setMessage('');
+        try { setBrowsing({ folder: await readAddonFolder(files), vaultKey: state.vaultKey }); }
+        catch (error) { fail(error); }
+      }} />
       <button type="button" className="link-button" onClick={() => act('addons_reload', {}, 'Reloaded the add-ons.')}>Reload</button>
       <button type="button" className="link-button" onClick={() => act('addons_open_folder', {})}>Open Add-ons Folder</button></h3>
     <label className="chrome-setting">

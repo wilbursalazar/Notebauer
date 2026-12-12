@@ -30,6 +30,32 @@ export async function addonDigest(code: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** Read just the two package files, never neighboring settings or nested add-ons. */
+export async function readAddonFolder(files: Iterable<{
+  webkitRelativePath: string; size: number; arrayBuffer(): Promise<ArrayBuffer>;
+}>) {
+  const entries = Array.from(files);
+  const find = (name: string) => entries.find(file => {
+    const parts = file.webkitRelativePath.split('/');
+    return parts.length === 2 && parts[1] === name;
+  });
+  const info = find('manifest.json'), script = find('main.js');
+  const folder = info?.webkitRelativePath.split('/')[0];
+  if (!info || !script || !folder || script.webkitRelativePath !== folder + '/main.js') {
+    throw new Error('Choose one add-on folder containing manifest.json and main.js.');
+  }
+  if (info.size > 65536 || script.size > MAX_ADDON_CODE) throw new Error('The add-on manifest or script is too large.');
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const source = decoder.decode(await info.arrayBuffer());
+  const manifest = parseManifest(source, folder);
+  const code = decoder.decode(await script.arrayBuffer());
+  const sha256 = await addonDigest(code);
+  const expected = JSON.parse(source).sha256;
+  if (expected !== undefined && expected !== sha256) throw new Error('The script does not match the manifest checksum.');
+  const [release] = decodeAddonCatalog(JSON.stringify({ format: 1, addons: [{ manifest, sha256 }] }));
+  return { release, code };
+}
+
 export async function installAddon(fs: FileSystem, release: AddonRelease, code: string, previous: string | null) {
   const { manifest, sha256 } = decodeAddonCatalog(JSON.stringify({ format: 1, addons: [release] }))[0];
   const { id, version } = manifest;
