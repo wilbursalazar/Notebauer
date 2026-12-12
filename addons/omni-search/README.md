@@ -1,6 +1,6 @@
-# Omni Search 1.0
+# Enhanced Search 1.1
 
-Install this folder in a Notebauer build with add-on API v2. Enable Omni Search. Open the command palette with Command Shift P on Mac or Control Shift P on Windows and Linux, then run **Omni Search**.
+Install this folder in a Notebauer build with add-on API v2. Enable Enhanced Search. Open the command palette with Command Shift P on Mac or Control Shift P on Windows and Linux, then run **Enhanced Search**.
 
 ## Examples
 
@@ -15,6 +15,8 @@ Install this folder in a Notebauer build with add-on API v2. Enable Omni Search.
 Use double quotes for a literal substring. Search ignores case and normalizes Unicode. Unquoted words of at least four letters or digits allow one insertion, deletion, substitution or adjacent swap in a title or filename word. Approximate matches carry ≈ and follow exact matches. Body matching is literal. Combine multiple tags to require all of them. Use one folder and one kind filter. Kinds include quick, research, zettel, bibliography and manuscript.
 
 ## Review and save
+
+Use **Refine search** to add terms or filters and **Undo refinement** to return to earlier results. From a line’s context, choose **Read from here** to page through the saved text.
 
 The first list shows up to ten results per page. Select a result and continue to browse matching lines. Select a line to see nearby context. **Find in this card** runs a new literal search within that result. Select **Save full line with source link** to capture the chosen line or **Save this page as a linked card** to save a shortlist. Only these commands create cards. No original is edited. Unusual paths with link delimiters are printed as plain text. Saved result links become real backlinks.
 

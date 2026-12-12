@@ -98,14 +98,38 @@ function passages(text, terms, inFile = false) {
   return { lines, matches };
 }
 
+async function readFrom(nb, lines, at) {
+  const rows = [];
+  let start = 0;
+  for (const [i, line] of lines.entries()) {
+    if (i === at) start = rows.length;
+    const chars = Array.from(line.trim());
+    for (let j = 0; j < chars.length; j += 140) {
+      rows.push('L' + (i + 1) + (j ? ' … ' : ' · ') + chars.slice(j, j + 140).join(''));
+    }
+  }
+  for (;;) {
+    const page = rows.slice(start, start + 10);
+    const actions = ['Back to passages'];
+    if (start) actions.unshift('Earlier text');
+    if (start + page.length < rows.length) actions.unshift('Later text');
+    const pick = await nb.ui.prompt('Reading · ' + page[0].split(' ')[0], [...page, ...actions]);
+    if (pick === null || pick < page.length) return;
+    const action = actions[pick - page.length];
+    if (action === 'Earlier text') start = Math.max(0, start - 10);
+    else if (action === 'Later text') start += 10;
+    else return;
+  }
+}
+
 async function preview(nb, card, terms) {
   const text = await nb.vault.read(card.path);
   let { lines, matches } = passages(text, terms);
-  if (!matches.length) matches = lines.map((snippet, at) => ({ at, snippet })).filter(item => item.snippet.trim());
+  if (!matches.length) matches = lines.map((snippet, at) => ({ at, snippet })).filter(item => clip(item.snippet.trim(), 280));
   let start = 0;
   for (;;) {
     const page = matches.slice(start, start + 46);
-    const labels = page.map(item => 'L' + (item.at + 1) + ' · ' + item.snippet.trim());
+    const labels = page.map(item => 'L' + (item.at + 1) + ' · ' + clip(item.snippet.trim(), 280));
     labels.push('Back to results', 'Find in this card');
     if (start) labels.push('Previous passages');
     if (start + page.length < matches.length) labels.push('Next passages');
@@ -124,10 +148,11 @@ async function preview(nb, card, terms) {
     const { at, snippet } = page[pick];
     const context = [];
     for (let i = Math.max(0, at - 2); i <= Math.min(lines.length - 1, at + 2); i++) {
-      if (lines[i].trim()) context.push((i === at ? '› ' : '') + 'L' + (i + 1) + ' · ' + (i === at ? snippet : lines[i].trim()));
+      if (lines[i].trim()) context.push((i === at ? '› ' : '') + 'L' + (i + 1) + ' · ' + (i === at ? snippet : clip(lines[i].trim(), 280)));
     }
-    const choice = await nb.ui.prompt('Context around line ' + (at + 1), [...context, 'Save full line with source link', 'Back to results']);
+    const choice = await nb.ui.prompt('Context around line ' + (at + 1), [...context, 'Save full line with source link', 'Back to results', 'Read from here']);
     if (choice === null || choice === context.length + 1) return;
+    if (choice === context.length + 2) await readFrom(nb, lines, at);
     if (choice === context.length) {
       await save(nb, [{ card, snippet: 'L' + (at + 1) + ' · ' + lines[at].trim() }]);
       return;
@@ -150,16 +175,22 @@ async function save(nb, page) {
 
 module.exports.onload = nb => nb.commands.add({
   id: 'search',
-  name: 'Omni Search',
+  name: 'Enhanced Search',
   async callback() {
     try {
+      const history = [];
       for (;;) {
-        const input = await nb.ui.prompt('Search · "exact phrase"  -exclude  #tag  folder:Research  kind:manuscript');
+        const input = history.at(-1) ?? await nb.ui.prompt('Search · "exact phrase"  -exclude  #tag  folder:Research  kind:manuscript');
         if (!input) return;
+        if (!history.length) history.push(input);
         const parsed = parse(input);
         const results = await search(nb, parsed);
         if (!results.length) {
-          if (await nb.ui.prompt('No matches found', ['New search', 'Done']) === 0) continue;
+          const options = ['New search', 'Done'];
+          if (history.length > 1) options.unshift('Undo refinement');
+          const choice = options[await nb.ui.prompt('No matches found', options)];
+          if (choice === 'Undo refinement') { history.pop(); continue; }
+          if (choice === 'New search') { history.length = 0; continue; }
           return;
         }
         let start = 0;
@@ -172,7 +203,8 @@ module.exports.onload = nb => nb.commands.add({
           }));
           const labels = page.map(({ card, approximate, snippet }) => (approximate ? '≈ ' : '') +
             clip(card.title, 55) + ' · ' + clip(card.path, 75) + (snippet ? ' — ' + clip(snippet, 145) : ''));
-          const actions = ['New search', 'Save this page as a linked card', 'Done'];
+          const actions = ['Refine search', 'New search', 'Save this page as a linked card', 'Done'];
+          if (history.length > 1) actions.unshift('Undo refinement');
           if (start) actions.unshift('Previous results');
           if (start + page.length < results.length) actions.unshift('Next results');
           const index = await nb.ui.prompt((start + 1) + '–' + (start + page.length) + ' of ' + results.length + ' · ' + input,
@@ -180,7 +212,16 @@ module.exports.onload = nb => nb.commands.add({
           if (index === null) return;
           if (index < page.length) { await preview(nb, page[index].card, parsed.terms); continue; }
           const action = actions[index - page.length];
-          if (action === 'New search') break;
+          if (action === 'New search') { history.length = 0; break; }
+          if (action === 'Undo refinement') { history.pop(); break; }
+          if (action === 'Refine search') {
+            const extra = await nb.ui.prompt('Add terms, exclusions or filters');
+            if (!extra?.trim()) continue;
+            const next = input + ' ' + extra.trim();
+            try { parse(next); } catch (error) { await nb.ui.notice(error.message); continue; }
+            history.push(next);
+            break;
+          }
           if (action === 'Next results') start += 10;
           else if (action === 'Previous results') start -= 10;
           else if (action === 'Save this page as a linked card') return await save(nb, page);

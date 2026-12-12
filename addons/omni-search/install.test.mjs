@@ -116,6 +116,17 @@ test('rank, filter, preview and save search results through the installer', asyn
     assert.ok(writes[1].includes('a'.repeat(350) + ' comet'));
     assert.equal(wikiLinks(writes[1]).length, 1);
     assert.equal(parseFlashcard('Excerpt.md', writes[1]), null);
+    await run('gravity', action('Refine search'), 'kind:manuscript', action('Refine search'), 'absentword',
+      action('Undo refinement'), action('Undo refinement'), null);
+    assert.match(dialogs[1].label, /1–1 of 1/);
+    assert.match(dialogs[2].label, /No matches/);
+    assert.deepEqual(dialogs[3], dialogs[1]);
+    assert.deepEqual(dialogs[4], dialogs[0]);
+    put('Long.md', '# Long\nmatchpoint' + 'x'.repeat(1500) + ' ending');
+    await run('matchpoint', 0, 0, action('Read from here'), action('Later text'), action('Earlier text'),
+      action('Back to passages'), null, null);
+    assert.ok(dialogs[4].options.some(row => row.includes('ending')));
+    assert.deepEqual(dialogs[3], dialogs[5]);
     texts.delete('Manuscripts/Book.md');
     await run('gravity kind:manuscript');
     assert.match(notices.pop(), /Source moved/);
