@@ -9,6 +9,38 @@ module.exports.onload = async nb => {
     }
   }
 
+  await nb.commands.add({
+    id: 'import-notion',
+    name: 'Import a Notion page',
+    async callback() {
+      try {
+        const input = await nb.ui.prompt('Notion page link or page ID');
+        if (!input) return;
+        const link = /^https:\/\/(?:[a-z0-9-]+\.)*notion\.(?:so|site|com)\/([^?#]+)(?:[?#].*)?$/i.exec(input);
+        const candidate = link ? link[1].replace(/\/$/, '').split('/').pop() : input;
+        const id = /(?:^|-)([a-f0-9]{8})-?([a-f0-9]{4})-?([a-f0-9]{4})-?([a-f0-9]{4})-?([a-f0-9]{12})$/i.exec(candidate);
+        if (!id || (!link && id.index !== 0)) return nb.ui.notice('Enter a Notion page link or its full ID.');
+        const pageId = id.slice(1).join('-').toLowerCase();
+        const url = 'https://api.notion.com/v1/pages/' + pageId + '/markdown';
+        const response = await nb.network.get(url);
+        if ([401, 403, 404].includes(response.status)) return nb.ui.notice('Check the Notion token and share this page with its connection.');
+        if (response.status !== 200) return nb.ui.notice('Notion import failed (HTTP ' + response.status + ').');
+        const page = JSON.parse(response.text);
+        if (page.object !== 'page_markdown' || page.id !== pageId || typeof page.markdown !== 'string' ||
+            page.truncated !== false || page.unknown_block_ids?.length || /<unknown\b/i.test(page.markdown)) {
+          return nb.ui.notice('Notion returned incomplete content. Check page access or import a smaller page.');
+        }
+        const title = await nb.ui.prompt('Title for the new card');
+        if (!title) return;
+        const source = 'https://www.notion.so/' + pageId.replaceAll('-', '');
+        const heading = title.replace(/[\\`*_{}[\]<>!|~$]/g, '\\$&');
+        const path = await nb.vault.create('Notion ' + pageId + '.md',
+          '# ' + heading + '\n\n' + page.markdown.trim() + '\n\n[Open in Notion](' + source + ')\n');
+        await nb.ui.notice('Created ' + path);
+      } catch (error) { await nb.ui.notice(error.message); }
+    },
+  });
+
   for (const excel of [false, true]) {
     await nb.commands.add({
       id: excel ? 'import-excel' : 'import',

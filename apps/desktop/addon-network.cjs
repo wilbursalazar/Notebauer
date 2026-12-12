@@ -28,7 +28,8 @@ function getAddonPage(url, { resolve = lookup, request = get, authorization, sig
   return new Promise((result, reject) => {
     const connection = request(url, {
       signal, agent: false, autoSelectFamily: false,
-      headers: { 'User-Agent': 'Notebauer-Addons/2 (https://notebauer.com)', 'Accept-Encoding': 'identity', ...(authorization ? { Authorization: authorization } : {}) },
+      headers: { 'User-Agent': 'Notebauer-Addons/2 (https://notebauer.com)', 'Accept-Encoding': 'identity', ...(authorization ? { Authorization: authorization } : {}),
+        ...(authorization && url.origin === 'https://api.notion.com' ? { 'Notion-Version': '2026-12-01' } : {}) },
       lookup(host, _options, done) {
         // Validate the addresses used by this socket. TLS still uses the hostname in the URL.
         resolve(host, { all: true }).then(addresses => {

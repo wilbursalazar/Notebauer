@@ -27,7 +27,7 @@ export interface AddonManifest {
   apiVersion: number;
   description: string;
   author: string;
-  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper'; files?: ('openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument')[] };
+  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper' | 'notion'; files?: ('openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument')[] };
 }
 
 export interface InstalledAddon { manifest: AddonManifest; enabled: boolean; problem?: string }
@@ -60,6 +60,11 @@ export function parseManifest(source: string, folder: string): AddonManifest {
       files.some(action => !['openCsv', 'saveCsv', 'openXlsx', 'saveXlsx', 'openDocument', 'saveDocument'].includes(action)))) throw new AddonError('Invalid file permissions.');
   const access = files ? { files } : {};
   if (permissions.credential !== undefined) {
+    if (permissions.credential === 'notion') {
+      if (id !== 'notion-excel' || !Array.isArray(permissions.network) || permissions.network.length !== 1 ||
+          permissions.network[0] !== 'api.notion.com') throw new AddonError('Notion requires the notion-excel ID and only api.notion.com.');
+      return { ...identity, permissions: { ...access, network: ['api.notion.com'], credential: 'notion' } };
+    }
     if (permissions.credential === 'instapaper') {
       if (id !== 'instapaper' || !Array.isArray(permissions.network) || permissions.network.length !== 1 ||
           permissions.network[0] !== 'www.instapaper.com') throw new AddonError('Instapaper requires its own ID and only www.instapaper.com.');

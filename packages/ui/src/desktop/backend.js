@@ -670,7 +670,7 @@ const commands = {
   async addon_remove({ id }) {
     const token = active().vault.fs.token;
     await addons.remove(id);
-    if (id === 'readwise' || id === 'instapaper') await bridge().addonToken(token, id, null);
+    if (['readwise', 'instapaper', 'notion-excel'].includes(id)) await bridge().addonToken(token, id, null);
   },
   async addons_open_folder() {
     await bridge().reveal(active().vault.fs.token, await addons.openFolder());

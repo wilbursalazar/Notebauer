@@ -179,6 +179,7 @@ function AddonPermissions({ manifest }) {
       openCsv: 'open CSV', saveCsv: 'save CSV', openXlsx: 'open Excel', saveXlsx: 'save Excel', openDocument: 'import with Pandoc', saveDocument: 'export with Pandoc',
     })[action]).join(', ')}</small>}
     {manifest.permissions?.network?.length > 0 && <small>Requested network hosts: {manifest.permissions.network.join(', ')}</small>}
+    {manifest.permissions?.credential === 'notion' && <small>Can request individual Notion pages with your saved token.</small>}
     {manifest.permissions?.credential === 'readwise' && <small>Can request private Readwise exports with your saved token.</small>}
     {manifest.permissions?.credential === 'instapaper' && <small>Can request private Instapaper bookmarks with your saved token.</small>}
   </>;
@@ -279,7 +280,7 @@ export function CommunityAddons() {
         input.value = '';
         void act('addon_token', { id: addon.manifest.id, value }, `Saved the ${addon.manifest.name} token for this vault on this device.`);
       }}>
-        <label>{addon.manifest.id === 'readwise' ? 'Readwise' : 'Instapaper'} access token <input name={addon.manifest.id} type="password" autoComplete="off" required maxLength={512} /></label>
+        <label>{{ readwise: 'Readwise', instapaper: 'Instapaper', notion: 'Notion' }[addon.manifest.permissions.credential]} access token <input name={addon.manifest.id} type="password" autoComplete="off" required maxLength={512} /></label>
         <button type="submit">Save token</button>
         <button type="button" onClick={() => act('addon_token', { id: addon.manifest.id, value: null }, `Removed the ${addon.manifest.name} token.`)}>Forget token</button>
       </form>}

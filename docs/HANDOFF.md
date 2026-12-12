@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Direct Notion import, December 12
+
+Isolated `advanced-addons` after `9bbb9a7`. The running Add-ons Lab preview remains at that earlier commit with a separate temporary profile and sample vault. It has the six add-ons and ten commands, without the new Notion command.
+
+Notion / Excel 1.2.0 adds **Import a Notion page**. Save a Notion connection token in Settings → Add-ons and grant the connection read access to a page. Paste a Notion page link or ID, approve the specific page read and choose a card title. The host uses only the page Markdown endpoint on api.notion.com with Notion-Version 2026-12-01. The worker receives page content and no token. Links are reduced to the page ID before sending. Incomplete responses are rejected and existing cards are preserved. This is a one-time import of Notion Markdown. Linked files are not copied and Notion-specific markup may render differently. CSV and XLSX work without credentials.
+
+Both builds passed, along with 204 core, 128 UI and 19 desktop tests. The catalog builder packaged six add-ons. Separate Electron fixtures verified Notion import, stored-token removal, Readwise, Instapaper, Excel and CSV. Service data and keyrings were simulated. Live credentials, mobile capabilities, cross-platform checks and earlier verification gaps remain open. No website deployment or production integration.
+
 ## Excel workbook checkpoint, December 12
 
 Isolated `advanced-addons` after `7992c28`. Notion / Excel 1.1.0 retains CSV and adds **Import Excel worksheet** and **Export a table to Excel**. Run npm ci and rebuild the desktop bridge to include the workbook worker. API v2 separates openXlsx and saveXlsx permissions. The add-on receives all nonempty sheets from a chosen workbook, then asks which one to import. Export creates a new single-sheet workbook of literal text cells. Formulas, styles and original cell types are not preserved.

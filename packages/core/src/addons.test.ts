@@ -539,3 +539,44 @@ test('Instapaper advances by changes plus deletions, retries and protects change
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('Notion imports complete pages only, discards link parameters and protects previous imports', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-notion-'));
+  const notices: string[] = [];
+  const backend = await services(root, notices);
+  const file = (name: string) => readFile(new URL('../../../addons/notion-excel/' + name, import.meta.url), 'utf8');
+  const info = parseManifest(await file('manifest.json'), 'notion-excel');
+  assert.throws(() => parseManifest(manifest({ apiVersion: 2, permissions: info.permissions }), 'word-count'), /Notion/);
+  const id = '12345678-1234-1234-1234-123456789abc';
+  const compact = id.replaceAll('-', '');
+  const link = 'https://www.notion.so/team/Notes-' + compact + '?share=private#block';
+  const answers = [null, 'https://example.com/' + compact, id, id, id, id, link, 'Notes', compact, 'Replacement'];
+  backend.prompt = async () => answers.shift() ?? null;
+  const urls: string[] = [];
+  const pages = [null, { truncated: true }, { unknown_block_ids: ['missing'] }, { id: 'other' }, {}, {}];
+  backend.networkGet = async (_, url) => {
+    urls.push(url);
+    const page = pages.shift();
+    return { status: page ? 200 : 403, contentType: 'application/json',
+      text: JSON.stringify({ object: 'page_markdown', id, markdown: 'Body **text**', truncated: false, ...page }) };
+  };
+  const host = new AddonHost(info, vmWorker(await file('main.js'), 2), backend);
+  const run = () => host.run('notion-excel:import-notion');
+  try {
+    assert.ok(await host.start());
+    await run();
+    await run();
+    assert.equal(urls.length, 0);
+    for (let i = 0; i < 4; i++) await run();
+    assert.deepEqual(await backend.listCards(), []);
+    await run();
+    await run();
+    assert.equal(urls.length, 6);
+    assert.ok(urls.every(url => url === 'https://api.notion.com/v1/pages/' + id + '/markdown'));
+    assert.equal(await backend.readCard('Notion ' + id + '.md'), '# Notes\n\nBody **text**\n\n[Open in Notion](https://www.notion.so/' + compact + ')\n');
+    assert.match(notices.at(-1)!, /already exists/);
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});

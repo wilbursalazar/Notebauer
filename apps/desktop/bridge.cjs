@@ -7,7 +7,7 @@ const path = require('node:path');
 const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 const { ADDONS_FOLDER, ENABLED_ADDONS_FILE, parseManifest, addonNetworkURL } = require('./.build/node-fs.cjs');
-const { readwiseExport, instapaperList, addonToken } = require('./addon-credentials.cjs');
+const { readwiseExport, instapaperList, notionPage, addonToken } = require('./addon-credentials.cjs');
 const { getAddonPage } = require('./addon-network.cjs');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
@@ -405,23 +405,26 @@ function register(isTrusted) {
       return { manifest, url: addonNetworkURL(input, manifest.permissions?.network ?? []) };
     };
     const { manifest, url } = await network();
-    const authenticated = readwiseExport(manifest, url) || instapaperList(manifest, url);
+    let privateRequest;
+    if (notionPage(manifest, url)) {
+      privateRequest = `Notion / Excel will receive the contents of page ${url.pathname.split('/')[3]} using your saved Notion token. Allow this page once?`;
+    } else if (instapaperList(manifest, url)) {
+      privateRequest = 'The Instapaper add-on will receive up to 25 private bookmark changes using your saved token. Allow this page?';
+    } else if (readwiseExport(manifest, url)) {
+      privateRequest = 'The readwise add-on will receive private highlights and notes using your saved token. Allow this export request once?';
+    }
     controller.signal.throwIfAborted();
     const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(sender), {
       type: 'question', title: 'Add-on network request',
       message: `Allow a connection to ${url.hostname}?`,
-      detail: authenticated
-        ? id === 'instapaper'
-          ? 'The Instapaper add-on will receive up to 25 private bookmark changes using your saved token. Allow this page?'
-          : 'The readwise add-on will receive private highlights and notes using your saved token. Allow this export request once?'
-        : `${manifest.name.replace(/[\p{Cc}\p{Cf}]/gu, '')} (${id}) can send information to this host in the request URL. This choice applies to one request.`,
+      detail: privateRequest ?? `${manifest.name.replace(/[\p{Cc}\p{Cf}]/gu, '')} (${id}) can send information to this host in the request URL. This choice applies to one request.`,
       buttons: ['Don’t Allow', 'Allow Once'], defaultId: 0, cancelId: 0, noLink: true,
     });
     if (answer.response !== 1) throw new Error('Network access was declined.');
     const checked = await network();
     if (JSON.stringify(checked.manifest) !== JSON.stringify(manifest)) throw new Error('The add-on permissions changed. Try again.');
     controller.signal.throwIfAborted();
-    const authorization = authenticated ? await credentials(fs, id).authorization() : undefined;
+    const authorization = privateRequest ? await credentials(fs, id).authorization() : undefined;
     controller.signal.throwIfAborted();
     return await getAddonPage(url, { authorization, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
   }));

@@ -20,9 +20,18 @@ function instapaperList(manifest, url) {
   return true;
 }
 
+function notionPage(manifest, url) {
+  if (manifest.id !== 'notion-excel' || manifest.permissions?.credential !== 'notion') return false;
+  if (url.origin !== 'https://api.notion.com' || url.search ||
+      !/^\/v1\/pages\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/markdown$/.test(url.pathname)) {
+    throw new Error('Notion access is limited to reading a page as Markdown.');
+  }
+  return true;
+}
+
 function addonToken(profile, vault, storage, service, platform = process.platform) {
-  if (service !== 'readwise' && service !== 'instapaper') throw new Error('Unknown credential service.');
-  const name = service === 'readwise' ? 'Readwise' : 'Instapaper';
+  if (!['readwise', 'instapaper', 'notion-excel'].includes(service)) throw new Error('Unknown credential service.');
+  const name = { readwise: 'Readwise', instapaper: 'Instapaper', 'notion-excel': 'Notion' }[service];
   const scope = createHash('sha256').update(service === 'readwise' ? vault : service + '\0' + vault).digest('hex');
   const folder = path.join(profile, 'addon-credentials');
   const file = path.join(folder, service + '-' + scope);
@@ -57,4 +66,4 @@ function addonToken(profile, vault, storage, service, platform = process.platfor
   };
 }
 
-module.exports = { readwiseExport, instapaperList, addonToken };
+module.exports = { readwiseExport, instapaperList, notionPage, addonToken };

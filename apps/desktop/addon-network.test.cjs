@@ -71,3 +71,18 @@ test('native authorization travels in a header and stays out of the request URL'
   });
   assert.equal(result.text, '{}');
 });
+
+test('Notion page reads use a fixed API version and bearer token', async () => {
+  const endpoint = new URL('https://api.notion.com/v1/pages/12345678-1234-1234-1234-123456789abc/markdown');
+  await getAddonPage(endpoint, {
+    authorization: 'Bearer synthetic',
+    request(target, options, connected) {
+      assert.equal(options.headers['Notion-Version'], '2026-12-01');
+      assert.equal(options.headers.Authorization, 'Bearer synthetic');
+      const response = Object.assign(new PassThrough(), { statusCode: 200, headers: {} });
+      connected(response);
+      response.end('{}');
+      return new EventEmitter();
+    },
+  });
+});

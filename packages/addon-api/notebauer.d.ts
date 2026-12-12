@@ -59,7 +59,7 @@ export interface AddonManifest {
   /** 1 (the default). */
   apiVersion?: 1 | 2;
   /** API v2 only. Exact HTTPS hostnames the add-on can ask to contact. */
-  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper'; files?: ('openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument')[] };
+  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper' | 'notion'; files?: ('openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument')[] };
   description?: string;
   author?: string;
 }
