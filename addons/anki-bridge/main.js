@@ -150,34 +150,58 @@ async function importCards(nb) {
   if (/^#separator:/i.test(rows[0][0]) && rows[0].slice(1).every(cell => !cell)) return importCollection(nb, rows);
   const mode = await nb.ui.prompt('Map CSV columns', ['Front, back, optional tags (no header)', 'Choose columns by header']);
   if (mode === null) return;
+  await mapColumns(nb, rows, mode === 1, false);
+}
+
+async function mapColumns(nb, rows, hasHeader, fromText) {
   let front = 0, back = 1, tags = 2;
-  if (mode === 1) {
+  if (hasHeader) {
     const labels = rows.shift().map((name, i) => (i + 1) + ' · ' + name);
-    front = await choose(nb, 'Front or cloze text', labels);
+    front = await choose(nb, fromText ? 'Question column' : 'Front or cloze text', labels);
     if (front === null) return;
-    back = await choose(nb, 'Back or cloze extra', labels);
+    back = await choose(nb, fromText ? 'Answer column' : 'Back or cloze extra', labels);
     if (back === null) return;
     const selected = await choose(nb, 'Anki tags', ['No tags', ...labels]);
     if (selected === null) return;
     tags = selected - 1;
     if (front === back || tags === front || tags === back) return nb.ui.notice('Choose a different column for each field.');
   } else if (rows[0].length > 3) return nb.ui.notice('Use a header to map more than three columns.');
-  await createNotes(nb, rows, front, back, tags, false);
+  await createNotes(nb, rows, front, back, tags, fromText);
 }
 
-async function sourceLines(nb, highlights) {
-  const match = await nb.ui.prompt(highlights ? 'Find a note with ==highlights== by title or path' : 'Find a note with Q: and A: lines by title or path');
+async function sourceText(nb, body, description) {
+  const match = await nb.ui.prompt('Find a note with ' + description + ' by title or path');
   if (!match) return;
   const paths = [];
   for (let offset = 0; ; offset += 100) {
-    const page = await nb.vault.query({ match, body: highlights ? '==' : 'Q:', offset, limit: 100 });
+    const page = await nb.vault.query({ match, body, offset, limit: 100 });
     paths.push(...page.cards.map(card => card.path));
     if (!page.hasMore) break;
   }
-  if (!paths.length) return nb.ui.notice(highlights ? 'No matching notes with ==highlights==.' : 'No matching notes with Q: lines.');
+  if (!paths.length) return nb.ui.notice('No matching notes with ' + description + '.');
   const index = await choose(nb, 'Choose a source note', paths);
-  if (index === null) return;
-  const text = (await nb.vault.read(paths[index])).replace(headerPattern, '');
+  if (index !== null) return nb.vault.read(paths[index]);
+}
+
+async function fromTable(nb) {
+  const text = await sourceText(nb, '|', 'a table');
+  if (!text) return;
+  const blocks = await nb.tables.blocks(text);
+  if (!blocks.length) return nb.ui.notice('No Markdown tables found in this note.');
+  const selected = blocks.length === 1 ? 0 : await choose(nb, 'Choose a table',
+    blocks.map((block, i) => (i + 1) + ' · ' + block.split('\n')[0]));
+  if (selected === null) return;
+  const table = await nb.tables.parse(blocks[selected]);
+  if (!table?.rows.length || table.header.length < 2) return nb.ui.notice('Choose a table with two or more columns and at least one row.');
+  const rows = [table.header, ...table.rows].map(row => row.map(cell => cell.replace(/\\\|/g, '|')));
+  await mapColumns(nb, rows, true, true);
+}
+
+async function sourceLines(nb, blanks) {
+  const source = blanks ? await sourceText(nb, '{{hide:', '{{hide:answer}} markers')
+    : await sourceText(nb, 'Q:', 'Q: and A: lines');
+  if (!source) return;
+  const text = source.replace(headerPattern, '');
   const lines = [];
   let fence = '';
   for (const line of text.split(/\r?\n/)) {
@@ -204,24 +228,24 @@ async function fromNote(nb) {
   await createNotes(nb, rows, 0, 1, -1, true);
 }
 
-async function fromHighlights(nb) {
+async function fromBlanks(nb) {
   const lines = await sourceLines(nb, true);
   if (!lines) return;
   const fronts = [];
   let multiple = false;
   for (const line of lines) {
-    if (!line || /^(?: {4}|\t)|\x60|\\==|===|\{\{|\}\}/.test(line)) continue;
+    if (!line || /^(?: {4}|\t)|\x60|\\\{\{|\{\{c\d+::/.test(line)) continue;
     let count = 0;
-    const front = line.trim().replace(/==([^=\r\n]+)==/g, (match, answer) => {
-      const parts = answer.split('::').map(part => part.trim());
-      if (parts.length > 2 || parts.some(part => !part || /[{}]/.test(part))) return match;
+    const front = line.trim().replace(/\{\{hide:([^{}]*)\}\}/g, (match, answer) => {
+      const parts = answer.split('|').map(part => part.trim());
+      if (parts.length > 2 || parts.some(part => !part || part.includes('::'))) return match;
       return '{{c' + ++count + '::' + parts.join('::') + '}}';
     });
-    if (!count || front.includes('==')) continue;
+    if (!count || front.includes('{{hide:')) continue;
     if (count > 1) multiple = true;
     fronts.push(front);
   }
-  if (!fronts.length) return nb.ui.notice('Mark answers like ==Paris== or ==Paris::city== on a line of text.');
+  if (!fronts.length) return nb.ui.notice('Mark answers like {{hide:Paris}} or {{hide:Paris|city}} on a line of text.');
   const mode = multiple ? await nb.ui.prompt('How should multiple answers on one line be tested?',
     ['One at a time', 'Hide together']) : 0;
   if (mode === null) return;
@@ -331,7 +355,8 @@ module.exports.onload = async nb => {
     ['import', 'Import Anki notes from CSV', importCards],
     ['export', 'Export flashcards to Anki CSV', exportCards],
     ['from-note', 'Make flashcards from Q: and A: lines', fromNote],
-    ['highlights', 'Make cloze cards from ==highlights==', fromHighlights],
+    ['highlights', 'Make cloze cards from {{hide:answer}}', fromBlanks],
+    ['table', 'Make flashcards from a table', fromTable],
     ['audit', 'Check decks for duplicates and incomplete cards', audit],
   ]) {
     await nb.commands.add({ id, name, async callback() {

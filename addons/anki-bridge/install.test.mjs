@@ -163,12 +163,13 @@ test('transfer all four Anki types, protect existing cards and audit decks', asy
     assert.equal(installedCards.length, before + 2);
 
     const reading = [
-      '---', 'title: ==metadata==', '---',
-      'The capital of ==France== is ==Paris::city==.',
-      'The river is the ==Seine==.',
-      '~~~js', '==example==', '~~~',
-      '    ==indented==', '\x60==inline==\x60', '==   ==', '==one== and ==unfinished',
-      '==broken::==', '\\==escaped==', '{{c1::old}} and ==new==',
+      '---', 'title: {{hide:metadata}}', '---',
+      'Just ==highlighted text==.',
+      'The capital of {{hide:France}} is {{hide:Paris|city}}.',
+      'The ==river== is the {{hide:Seine}}.',
+      '~~~js', '{{hide:example}}', '~~~',
+      '    {{hide:indented}}', '\x60{{hide:inline}}\x60', '{{hide:   }}', '{{hide:one}} and {{hide:unfinished',
+      '{{hide:broken|}}', '\\{{hide:escaped}}', '{{c1::old}} and {{hide:new}}',
     ].join('\r\n');
     await put('Geography.md', reading);
     const start = installedCards.length;
@@ -180,7 +181,7 @@ test('transfer all four Anki types, protect existing cards and audit decks', asy
     const separate = installedCards.slice(start).map(({path, text}) => parseFlashcard(path, text));
     assert.deepEqual(separate[0].clozes, [1, 2]);
     assert.equal(itemSides(separate[0], reviewItems(separate[0])[1]).question, 'The capital of France is [city].');
-    assert.equal(separate[1].front, 'The river is the {{c1::Seine}}.');
+    assert.equal(separate[1].front, 'The ==river== is the {{c1::Seine}}.');
     await run('highlights', 'Geography', 0, 0, 'Maps');
     assert.match(notices.pop(), /2 duplicate/);
     await run('highlights', 'Geography', 0, 1, 'Together', 0);
@@ -188,7 +189,11 @@ test('transfer all four Anki types, protect existing cards and audit decks', asy
     assert.deepEqual(together.clozes, [1]);
     assert.equal(itemSides(together, reviewItems(together)[0]).question, 'The capital of […] is [city].');
     assert.equal(await fs.readText('Geography.md'), reading);
-    await put('Examples.md', '~~~\n==hidden==\n~~~');
+    await put('Ordinary.md', 'Just ==highlighted text==.');
+    await run('highlights', 'Ordinary');
+    assert.match(notices.pop(), /No matching/);
+    assert.equal(parseFlashcard('Plain.md', '{{hide:word}} and ==normal=='), null);
+    await put('Examples.md', '~~~\n{{hide:hidden}}\n~~~');
     await run('highlights', 'Examples', 0);
     assert.match(notices.pop(), /Mark answers/);
     for (const deck of ['Maps', 'Together']) {
@@ -210,6 +215,27 @@ test('transfer all four Anki types, protect existing cards and audit decks', asy
       }
     }
 
+
+    const study = [
+      '| Skip | Example |', '| --- | --- |', '| 1 | 2 |', '',
+      '| Subject | Answer | Term |', '| --- | --- | --- |',
+      '| physics | A\\|B | Wave |', '| physics | Duplicate | Wave |', '| physics | | Blank |',
+    ].join('\n');
+    await put('Physics.md', study);
+    const initial = installedCards.length;
+    await run('table', 'Physics', 0, null);
+    await run('table', 'Physics', 0, 1, 2, 2, 0);
+    assert.match(notices.pop(), /different column/);
+    assert.equal(installedCards.length, initial);
+    await run('table', 'Physics', 0, 1, 2, 1, 1, 1, 'Sciences', 0);
+    assert.equal(installedCards.length, initial + 1, notices.join());
+    const rowCard = installedCards.at(-1);
+    const parsed = parseFlashcard(rowCard.path, rowCard.text);
+    assert.equal(parsed.front, 'Wave');
+    assert.equal(parsed.back, 'A|B');
+    assert.equal(parsed.type, 'reverse');
+    assert.match(rowCard.text, /anki_tags: "physics"/);
+    assert.equal(await fs.readText('Physics.md'), study);
   } finally {
     await host.stop();
   }

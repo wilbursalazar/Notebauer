@@ -2,20 +2,28 @@
 
 Install this folder in an API v2 build, enable it, then open the command palette with Command Shift P on Mac or Control Shift P elsewhere. All commands run locally. The only requested file permissions are opening and saving CSV.
 
-## Turn highlights into cloze cards (version 1.2)
+## Make cloze cards with explicit blanks (version 1.3)
 
-Write a sentence in a normal note. Mark each answer with double equals signs. An optional hint follows two colons.
+Mark an answer with `{{hide:answer}}`. To include a hint, put it after a vertical bar.
 
-    The capital of ==France== is ==Paris::city==.
+    The capital of {{hide:France}} is {{hide:Paris|city}}.
 
-Run **Make cloze cards from ==highlights==**, find the saved note, and choose a deck. When a line has multiple answers, choose how to study them.
+Run **Make cloze cards from {{hide:answer}}**, find the saved note, and choose a deck. When a line has multiple answers, choose how to study them.
 
 - **One at a time** produces two review cards for this sentence. One asks for France and the other asks for Paris with the hint “city”.
 - **Hide together** tests both blanks on one review card.
 
 Review the counts before saving. Each eligible line becomes one new cloze note. Repeating the command with the same mode and deck skips matching fronts. Your source stays intact. The markers are literal text and do not require special editor styling.
 
-Use one sentence per line. Frontmatter, fenced code, indentation of four spaces or a tab, lines with backticks, escaped markers, malformed pairs and existing cloze syntax are skipped. Keep equals signs and braces outside the answers. This command reads the whole chosen note. To limit the selection, put the sentences in their own note.
+Use one sentence per line. Frontmatter, fenced code, indentation of four spaces or a tab, lines with backticks, escaped markers, malformed pairs and existing cloze syntax are skipped. Keep braces, vertical bars and double colons outside the answer text. This command reads the whole chosen note. To limit the selection, put the sentences in their own note.
+
+### Updating from 1.2
+
+Ordinary `==highlights==` are ignored. Mark only the answers you want to study. Existing flashcards and highlights stay intact. The new marker alone does not register the source as a native flashcard. The command creates separate cards with native cloze syntax after confirmation.
+
+## Make flashcards from a table
+
+Run **Make flashcards from a table**, find a saved note and choose the table. Choose separate question and answer columns, plus an optional Anki tags column. Select Basic, reversed or typed, then enter the deck name. Check the counts before confirming. Incomplete rows and matching prompts in the same deck and type are skipped. Your original table stays intact.
 
 ## Export flashcards to Anki CSV
 
@@ -66,9 +74,11 @@ This is file exchange. It does not open Anki profiles, synchronize reviews, read
 
 The local installer test uses the real index, CSV codec and Notebauer flashcard parser. It covers all four note types, tag mapping, cloze hints, incomplete cards, duplicate imports, pagination, cancellation, Q&A, disk errors and retry. Run `node --test addons/anki-bridge/install.test.mjs`. For the optional backend test set ANKI_TEST_PYTHON to a Python environment with Anki installed. It imports generated files into a temporary collection and checks four notes and six cards. Both passed locally. The optional test also exported the four notes back from Anki, converted tabs to CSV and verified their fronts, backs and types through the Notebauer parser. The interactive Anki import screen and mobile UI have not been tested.
 
-The 1.2 installer test checks both highlight modes, duplicate prevention, cancellation, source preservation and code exclusion. The optional Anki test imports both generated CSVs into a temporary collection and checks the cloze numbers, hint text and actual review card counts.
+The 1.3 installer test checks ordinary highlight isolation, table column mapping, both blank modes, duplicate prevention, cancellation, source preservation and code exclusion. The optional Anki test imports both generated CSVs into a temporary collection and checks the cloze numbers, hint text and actual review card counts.
 
 ## Priority
+
+[Anki users request table conversion](https://forums.ankiweb.net/t/flashcards-from-tables/34061). Reusing Notebauer’s table parser avoids a CSV detour and adds no permissions. Explicit blank markers take priority over automatic highlight conversion because the native editor already uses double equals signs for highlighting.
 
 [Obsidian Spaced Repetition](https://github.com/st3v3nmw/obsidian-spaced-repetition/blob/main/README.md) and [Obsidian to Anki](https://github.com/ObsidianToAnki/Obsidian_to_Anki/wiki/Cloze-Paragraph-style) support highlight-based clozes. [Anki users discuss shared cloze numbers](https://forums.ankiweb.net/t/is-there-a-way-to-make-cloze-deletions-invisible/54928). This workflow ranks ahead of additional file formats because it saves manual rewriting, reuses the local index and needs no further permissions or dependencies.
 
