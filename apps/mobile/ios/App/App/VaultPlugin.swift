@@ -130,7 +130,10 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
                 call.reject(failure.message, failure.code)
             } catch {
                 let missing = Self.isMissing(error)
-                call.reject(missing ? "The file does not exist." : error.localizedDescription, missing ? "ENOENT" : nil)
+                // Name the step and the vault path, so a refusal from iOS ("you don't have permission") says which file.
+                let path = (args.first as? String).map { $0.isEmpty ? "the vault folder" : $0 } ?? ""
+                let detail = (error as NSError).domain + " \((error as NSError).code)"
+                call.reject(missing ? "The file does not exist." : "\(error.localizedDescription) [\(op) \(path); \(detail)]", missing ? "ENOENT" : nil)
             }
         }
     }
