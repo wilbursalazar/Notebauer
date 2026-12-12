@@ -59,7 +59,7 @@ export interface AddonManifest {
   /** 1 (the default). */
   apiVersion?: 1 | 2;
   /** API v2 only. Exact HTTPS hostnames the add-on can ask to contact. */
-  permissions?: { network?: string[]; credential?: 'readwise'; files?: ('openCsv' | 'saveCsv')[] };
+  permissions?: { network?: string[]; credential?: 'readwise'; files?: ('openCsv' | 'saveCsv' | 'openDocument' | 'saveDocument')[] };
   description?: string;
   author?: string;
 }
@@ -80,6 +80,10 @@ export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
     openCsv(): Promise<string[][] | null>;
     /** Save to a new user-selected file. Cancel returns null. */
     saveCsv(rows: string[][]): Promise<true | null>;
+    /** Convert a user-selected DOCX or ODT to Markdown with local Pandoc. */
+    openDocument(): Promise<string | null>;
+    /** Convert Markdown to a new document at a user-selected destination. */
+    saveDocument(markdown: string, format: 'docx' | 'odt'): Promise<true | null>;
   };
   readonly tables: {
     blocks(markdown: string): Promise<string[]>;

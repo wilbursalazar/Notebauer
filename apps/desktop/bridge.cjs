@@ -390,13 +390,13 @@ function register(isTrusted) {
     try { return await run(sender, controller, inspect); }
     finally { addonRequests.delete(sender); }
   }
-  handle('universal:addon-csv', (event, token, id, action, rows) => addonRequest(event, token, id, async (sender, controller, inspect) => {
+  handle('universal:addon-file', (event, token, id, action, payload) => addonRequest(event, token, id, async (sender, controller, inspect) => {
     const check = async () => {
       const manifest = await inspect();
       if (!manifest.permissions?.files?.includes(action)) throw new Error('File access was not declared.');
     };
     await check();
-    return require('./addon-csv.cjs').chooseCsv(dialog, BrowserWindow.fromWebContents(sender), id, action, rows, check);
+    return require('./addon-files.cjs').chooseFile(dialog, BrowserWindow.fromWebContents(sender), id, action, payload, check, controller.signal);
   }));
   handle('universal:addon-network-get', (event, token, id, input) => addonRequest(event, token, id, async (sender, controller, inspect) => {
     const fs = vaults.get(token);

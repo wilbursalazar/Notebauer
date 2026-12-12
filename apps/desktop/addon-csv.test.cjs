@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { tmpdir } = require('node:os');
-const { chooseCsv, parseCsv, encodeCsv } = require('./addon-csv.cjs');
+const { chooseFile } = require('./addon-files.cjs');
+const { parseCsv, encodeCsv } = require('./addon-csv.cjs');
 
 test('CSV handles quoted delimiters, doubled quotes, CRLF, blank cells, Unicode and multiline values', () => {
   const rows = [['A', 'B', 'C'], ['a,b', 'x"y', ''], ['漢', 'two\nlines', '']];
@@ -22,7 +23,7 @@ test('CSV dialogs recheck permissions, hide paths, reject oversized input and ne
   const file = path.join(root, 'example.csv');
   const rows = [['Header'], ['Café']];
   const dialog = { showSaveDialog: async () => ({ filePath: file }), showOpenDialog: async () => ({ filePaths: [file] }) };
-  const call = (action, check = async () => {}) => chooseCsv(dialog, null, 'test', action, rows, check);
+  const call = (action, check = async () => {}) => chooseFile(dialog, null, 'test', action, rows, check);
   await assert.rejects(call('saveCsv', async () => { throw Error('Revoked'); }), /Revoked/);
   assert.equal(await call('saveCsv'), true);
   assert.deepEqual(await call('openCsv'), rows);

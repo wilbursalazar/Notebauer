@@ -436,7 +436,7 @@ test('CSV add-on exchanges a selected table and requires separate save permissio
   const answers = ['Inventory', 'Inventory', 0, 0, 'Inventory', 0, 0];
   backend.prompt = async () => answers.shift() ?? null;
   const saves: unknown[] = [];
-  backend.csv = async (_, action, rows) => {
+  backend.file = async (_, action, rows) => {
     if (action === 'openCsv') return [['Item', 'Stock'], ['A|B', '2'], ['C\nD', '3']];
     saves.push(rows);
     return true;
@@ -457,6 +457,31 @@ test('CSV add-on exchanges a selected table and requires separate save permissio
   } finally {
     await host.stop();
     await reader.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Pandoc worker imports a new card and exports the selected card as ODT', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-pandoc-'));
+  const notices: string[] = [];
+  const backend = await services(root, notices);
+  const file = (name: string) => readFile(new URL('../../../addons/pandoc/' + name, import.meta.url), 'utf8');
+  const info = parseManifest(await file('manifest.json'), 'pandoc');
+  const answers = ['Notes', 'Notes', 0, 1];
+  backend.prompt = async () => answers.shift() ?? null;
+  const calls: unknown[] = [];
+  backend.file = async (_, action, payload) => {
+    calls.push([action, payload]);
+    return action === 'openDocument' ? 'Text.' : true;
+  };
+  const host = new AddonHost(info, vmWorker(await file('main.js'), 2), backend);
+  try {
+    assert.ok(await host.start());
+    await host.run('pandoc:import');
+    await host.run('pandoc:export');
+    assert.deepEqual(calls, [['openDocument', undefined], ['saveDocument', { markdown: '# Notes\n\nText.', format: 'odt' }]], notices.join(', '));
+  } finally {
+    await host.stop();
     await rm(root, { recursive: true, force: true });
   }
 });

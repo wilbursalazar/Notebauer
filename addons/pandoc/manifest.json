@@ -1,0 +1,8 @@
+{
+  "id": "pandoc",
+  "name": "Pandoc",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Import Word and OpenDocument files as cards or export cards to DOCX and ODT. Requires local Pandoc. Embedded images are not transferred.",
+  "permissions": { "files": ["openDocument", "saveDocument"] }
+}

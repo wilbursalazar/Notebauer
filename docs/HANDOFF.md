@@ -1,5 +1,15 @@
 # Notebauer core workspace handoff
 
+## Pandoc checkpoint, December 12
+
+Isolated `advanced-addons` after `c8f6251`. With Pandoc installed in a standard location, copy `addons/pandoc` under a disposable vault’s `Notebauer/Add-ons/` and enable it. **Export card with Pandoc** searches cards by title or path and writes a new DOCX or ODT. **Import Word or OpenDocument** converts a selected file to a new Markdown card. Embedded images and full page layout are outside this conversion.
+
+API v2 uses separate `permissions.files` entries for `openDocument` and `saveDocument`. The shared desktop file dialog handler checks permissions again before writing or returning converted text. The worker cannot set converter paths or options. Pandoc runs with fixed formats, sandbox mode, stdin/stdout, a 15-second timeout and an 8 MiB output limit. Input limits are 8 MiB for documents and 1 MiB for Markdown.
+
+Verified on macOS with Pandoc 3.14. Both builds passed with 199 core, 128 UI and 15 desktop tests. DOCX and ODT round trips preserved headings, accented text and emphasis. Disposable Electron profiles exercised DOCX and CSV round trips with automated file dialogs. Windows and Linux conversion remain unverified. Prior mobile printing issue remains open.
+
+Next work includes structured data and queries, Instapaper, mobile support, installation and updates, native Excel and Notion integrations, plus prior verification gaps. No production integration.
+
 ## CSV exchange checkpoint, December 12
 
 Isolated `advanced-addons` after `6e13c52`. Copy `addons/notion-excel` into a disposable vault's `Notebauer/Add-ons/`. Enable Notion / Excel in Settings. **Import CSV as a table** creates a new Markdown card. **Export a table to CSV** searches cards by title or path, then lets you pick one table and a new output file.

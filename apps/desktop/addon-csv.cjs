@@ -1,6 +1,3 @@
-const { open, writeFile } = require('node:fs/promises');
-const { extname } = require('node:path');
-
 const limit = 1024 * 1024;
 function parseCsv(text) {
   const rows = [];
@@ -65,41 +62,4 @@ function encodeCsv(rows) {
   return output;
 }
 
-async function chooseCsv(dialog, owner, id, action, rows, check) {
-  const saving = action === 'saveCsv';
-  if (!saving && action !== 'openCsv') throw new Error('Unknown CSV action.');
-  const output = saving ? encodeCsv(rows) : null;
-  const options = { title: saving ? 'Save CSV from ' + id : 'Share CSV with ' + id,
-    filters: [{ name: 'CSV', extensions: ['csv'] }] };
-  const result = saving ? await dialog.showSaveDialog(owner, { ...options, defaultPath: 'Table.csv' })
-    : await dialog.showOpenDialog(owner, { ...options, properties: ['openFile'] });
-  if (result.canceled) return null;
-  const file = saving ? result.filePath : result.filePaths[0];
-  if (extname(file).toLowerCase() !== '.csv') throw new Error('Choose a .csv file.');
-  await check();
-  if (saving) {
-    try { await writeFile(file, output, { flag: 'wx', mode: 0o600 }); }
-    catch (error) { throw new Error(error.code === 'EEXIST' ? 'Choose a new CSV filename.' : 'Could not save CSV.'); }
-    return true;
-  }
-  const bytes = Buffer.alloc(limit + 1);
-  let length = 0;
-  try {
-    const handle = await open(file, 'r');
-    try {
-      if (!(await handle.stat()).isFile()) throw new Error();
-      while (length < bytes.length) {
-        const { bytesRead } = await handle.read(bytes, length, bytes.length - length);
-        if (!bytesRead) break;
-        length += bytesRead;
-      }
-    } finally { await handle.close(); }
-  } catch { throw new Error('Could not read CSV.'); }
-  if (length > limit) throw new Error('CSV exceeds 1 MB.');
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length));
-  if (text.includes('\0')) throw new Error('Choose a UTF-8 CSV file.');
-  await check();
-  return parseCsv(text);
-}
-
-module.exports = { chooseCsv, parseCsv, encodeCsv };
+module.exports = { parseCsv, encodeCsv };

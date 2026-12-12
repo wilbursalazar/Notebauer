@@ -197,7 +197,9 @@ export function CommunityAddons() {
       <label className="chrome-setting">
         <span className="theme-row-text"><strong>{addon.manifest.name}</strong>
           <small>{[addon.manifest.version && `Version ${addon.manifest.version}`, addon.manifest.author && `by ${addon.manifest.author}`].filter(Boolean).join(' ')}{addon.manifest.description ? ` — ${addon.manifest.description}` : ''}</small>
-          {addon.manifest.permissions?.files && <small>CSV files you choose: {addon.manifest.permissions.files.map(action => action === 'openCsv' ? 'open' : 'save').join(', ')}</small>}
+          {addon.manifest.permissions?.files && <small>Files you choose: {addon.manifest.permissions.files.map(action => ({
+            openCsv: 'open CSV', saveCsv: 'save CSV', openDocument: 'import with Pandoc', saveDocument: 'export with Pandoc',
+          })[action]).join(', ')}</small>}
           {addon.manifest.permissions?.network?.length > 0 && <small>Requested network hosts: {addon.manifest.permissions.network.join(', ')}</small>}
           {addon.problem && <small className="addon-problem">{addon.problem}</small>}</span>
         <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
