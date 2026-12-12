@@ -9,6 +9,7 @@ import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
 import { savedHeaderEdit } from '../desktop/saved-header.js';
 import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
+import { haptics } from './haptics.js';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
 import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
@@ -56,7 +57,7 @@ function useLongPress(open) {
       if (event.pointerType === 'mouse') return;
       start.current = { x: event.clientX, y: event.clientY };
       cancel();
-      timer.current = setTimeout(() => { timer.current = null; open({ x: start.current.x, y: start.current.y }); }, 480);
+      timer.current = setTimeout(() => { timer.current = null; haptics.press(); open({ x: start.current.x, y: start.current.y }); }, 480);
     },
     onPointerMove: event => {
       if (start.current && Math.hypot(event.clientX - start.current.x, event.clientY - start.current.y) > 10) cancel();
@@ -416,7 +417,12 @@ function CardRow({ card, selected, width, open, trash, showMenu }) {
         if (!current) return;
         const moveX = event.clientX - current.x;
         if (!current.moved && Math.abs(moveX) > 12 && Math.abs(moveX) > Math.abs(event.clientY - current.y)) current.moved = true;
-        if (current.moved) setDx(Math.min(0, current.base + moveX));
+        if (current.moved) {
+          const next = Math.min(0, current.base + moveX);
+          // One tap as the row crosses the point where letting go trashes it (either way).
+          if ((swipeOutcome(next, width) === 'trash') !== (swipeOutcome(offset.current, width) === 'trash')) haptics.tick();
+          setDx(next);
+        }
       }}
       onPointerUp={event => {
         press.onPointerUp(event);

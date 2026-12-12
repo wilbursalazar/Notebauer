@@ -25,6 +25,7 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(NotebauerPrintPlugin())
         bridge?.registerPluginInstance(NotebauerVaultPlugin())
+        bridge?.registerPluginInstance(NotebauerHapticsPlugin())
         // A long press on a link in a card selects or opens the app's own menu, not Safari's preview.
         webView?.allowsLinkPreview = false
     }
@@ -139,5 +140,42 @@ private class NotebauerPrintPlugin: CAPPlugin, CAPBridgedPlugin, UIPrintInteract
                 else { call.reject("No app could open this link.") }
             }
         }
+    }
+}
+
+/// The taps of feedback a native app gives: a menu opening under the finger, a swipe crossing the
+/// point of no return, something done. UIKit's feedback generators, as Mail and Notes use them.
+@objc(NotebauerHapticsPlugin)
+private class NotebauerHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "NotebauerHapticsPlugin"
+    let jsName = "NotebauerHaptics"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "impact", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "selection", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "notify", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func impact(_ call: CAPPluginCall) {
+        let style: UIImpactFeedbackGenerator.FeedbackStyle = switch call.getString("style") {
+        case "light": .light
+        case "rigid": .rigid
+        case "soft": .soft
+        case "heavy": .heavy
+        default: .medium
+        }
+        DispatchQueue.main.async { UIImpactFeedbackGenerator(style: style).impactOccurred(); call.resolve() }
+    }
+
+    @objc func selection(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { UISelectionFeedbackGenerator().selectionChanged(); call.resolve() }
+    }
+
+    @objc func notify(_ call: CAPPluginCall) {
+        let type: UINotificationFeedbackGenerator.FeedbackType = switch call.getString("type") {
+        case "warning": .warning
+        case "error": .error
+        default: .success
+        }
+        DispatchQueue.main.async { UINotificationFeedbackGenerator().notificationOccurred(type); call.resolve() }
     }
 }

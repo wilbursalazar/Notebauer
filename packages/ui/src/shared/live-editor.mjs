@@ -554,7 +554,9 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
     // On iPhone and iPad the keyboard's own help: capitals after a full stop, autocorrect, inline
     // predictions and Writing Tools (CodeMirror turns them off by default). Source mode keeps them off.
-    nativeTyping ? EditorView.contentAttributes.of({ autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true' }) : [],
+    nativeTyping ? [EditorView.contentAttributes.of({ autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true' }),
+      // The caret stays clear of the formatting bar above the keyboard (about 52 points) as you type.
+      EditorView.scrollMargins.of(() => ({ top: 12, bottom: 72 }))] : [],
     formatDismissed, selectionToolbar.of(toolbarExtension()), growth.of([]),
     EditorView.domEventHandlers({
       contextmenu(event, view) {

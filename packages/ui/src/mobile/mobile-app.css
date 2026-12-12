@@ -251,3 +251,9 @@
 /* Settings ▸ Add-ons: removing one asks first; it goes to the Trash. */
 .m-destructive { color: var(--m-destructive); }
 .m-row-static .m-destructive, .m-row-static button { margin-left: 12px; }
+
+/* Touch screens (no hover): no room kept for the block handle, so the text has even margins, as in
+   Notes and Bear. With a trackpad or Pencil hover (iPad) the handle and its room come back. */
+@media (hover: none) {
+  .m-app .m-card .m-editor .cm-content { padding-left: 0; padding-right: 0; }
+}

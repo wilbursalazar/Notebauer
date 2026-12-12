@@ -224,6 +224,8 @@ const blockHandles = blockMenu => ViewPlugin.fromClass(class {
 
   hover(event) {
     if (this.dragging || !this.usable()) return;
+    // A finger has no hover: the handle is for a mouse, trackpad or Pencil hovering (iPad).
+    if (event.pointerType === 'touch') { this.dom.hidden = true; return; }
     if (this.dom.contains(event.target)) return;
     const content = this.view.contentDOM.getBoundingClientRect();
     if (event.clientY < content.top || event.clientY > content.bottom) { this.dom.hidden = true; return; }
