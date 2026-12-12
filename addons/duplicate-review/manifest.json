@@ -1,0 +1,7 @@
+{
+  "id": "duplicate-review",
+  "name": "Duplicate Review",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Compare cards with matching titles in a new review card. Originals stay unchanged."
+}

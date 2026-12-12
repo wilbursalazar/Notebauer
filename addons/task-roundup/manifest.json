@@ -1,0 +1,7 @@
+{
+  "id": "task-roundup",
+  "name": "Task Roundup",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Collect unchecked Markdown tasks in a new card grouped by source."
+}
