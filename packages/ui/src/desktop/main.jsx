@@ -3315,9 +3315,9 @@ function Notebauer() {
             <ChromeIcon name="chevron" size={10} />
           </button>}
         {outputEntry && !manuscriptOpen && ribbonType === 'research' && !outputEntry.external &&
-          <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}>Cite Zotero…</button>}
+          <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}><ChromeIcon name="cite" /><span>Cite Zotero…</span></button>}
         {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
-          title="New Research card from this or the most recent Zotero source" onClick={sameBook}>Same Book…</button>}
+          title="New Research card from this or the most recent Zotero source" onClick={sameBook}><ChromeIcon name="bibliography" /><span>Same Book…</span></button>}
         {ribbonColor}
         {ribbonType === 'zettel' ? <ZettelControls key={`zettel:${ribbonKey}`} number={ribbonDraftFields.number ?? ribbonEntry.number}
           busy={busy} onBranch={() => createRelatedZettel(false)} onContinue={() => createRelatedZettel(true)}

@@ -18,7 +18,7 @@
 .chrome-list-icon { color: var(--muted); display: flex; }
 .chrome-list-title { flex: 1; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chrome-icon-button { display: grid; place-items: center; width: 24px; height: 22px; min-height: 0; padding: 0;
+.chrome-icon-button { display: grid; place-items: center; width: 24px; height: 24px; min-height: 0; padding: 0;
   border: 0; border-radius: 5px; background: transparent; color: var(--ink); }
 .chrome-icon-button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .chrome-icon-button:disabled { opacity: .4; }
@@ -30,7 +30,7 @@
    a hairline sets Exposition apart. */
 .chrome-types { display: inline-flex; align-items: center; gap: 0; flex: none; padding: 2px; border-radius: 8px;
   background: color-mix(in srgb, var(--muted) 12%, transparent); }
-.chrome-type { display: inline-flex; align-items: center; gap: 4px; min-height: 0; height: 22px; padding: 0 9px; border: 0;
+.chrome-type { display: inline-flex; align-items: center; gap: 4px; min-height: 0; height: 24px; padding: 0 9px; border: 0;
   border-radius: 6px; background: transparent; color: var(--ink); font-size: 12px; font-weight: 400; }
 .chrome-type > .chrome-icon { width: 12px; height: 12px; }
 .chrome-type[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; }
@@ -58,7 +58,7 @@
 .chrome-menu-swatch { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; background: var(--label-color, transparent); }
 
 /* The input never shrinks under its box (it used to spill under Promote when the ribbon was tight). */
-.chrome-tag-box { flex: none; width: 72px; min-width: 0; min-height: 0; height: 22px; padding: 1px 7px; font-size: 11.5px; border-radius: 5px; }
+.chrome-tag-box { flex: none; width: 72px; min-width: 0; min-height: 0; height: 24px; padding: 1px 7px; font-size: 12px; border-radius: 5px; }
 .chrome-tags { flex: none; }
 .chrome-tags, .chrome-zettel-tools form, .chrome-zettel-details { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .chrome-first-tag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
@@ -74,8 +74,10 @@
 
 /* ---- Menus ---- */
 .chrome-menu { position: relative; display: inline-flex; }
-.chrome-menu-button { display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 3px 6px; border: 0;
-  border-radius: 5px; background: transparent; color: var(--muted); font-size: 11px; }
+.chrome-menu-button { display: inline-flex; align-items: center; gap: 5px; min-height: 0; height: 24px; padding: 0 7px; border: 0;
+  border-radius: 5px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
+/* One height and one size of text across the toolbar row (12 Dec: four heights, two sizes). */
+.chrome-menu-button > .chrome-icon { flex: none; }
 .chrome-menu-button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .manuscript-chooser { min-width: 0; max-width: 220px; }
 .manuscript-chooser span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -96,7 +98,7 @@
 /* ---- Status bar: 26 tall, 14 side padding, 11 pt secondary text ---- */
 .chrome-status { display: flex; align-items: center; gap: 12px; height: 26px; padding: 0 14px; box-sizing: border-box;
   font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); background: var(--surface); }
-.chrome-status .chrome-menu-button { padding: 2px 4px; font-size: 11px; }
+.chrome-status .chrome-menu-button { height: auto; padding: 2px 4px; font-size: 11px; }
 .chrome-status-location { display: inline-flex; align-items: center; gap: 6px; }
 .chrome-status-message { flex: 1; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   color: color-mix(in srgb, var(--muted) 70%, transparent); }
@@ -128,9 +130,11 @@
 .exposition-titlebar .chrome-ribbon { flex: 1; height: 100%; padding: 0; gap: 8px; border: 0; }
 .exposition-titlebar .chrome-types { padding: 2px 4px; background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: 8px; }
 .exposition-titlebar .chrome-type[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #fff); }
-.exposition-titlebar .manuscript-chooser { color: var(--accent); font-size: 12px; }
+.exposition-titlebar .manuscript-chooser { color: var(--ink); font-size: 12px; font-weight: 500; }
+.exposition-titlebar .manuscript-chooser > .chrome-icon { color: var(--muted); }
 .exposition-titlebar .chrome-ribbon-spacer { align-self: stretch; }
-.exposition-titlebar .exposition-controls > .chrome-icon-button { color: var(--accent); }
+.exposition-titlebar .exposition-controls > .chrome-icon-button { color: var(--muted); }
+.exposition-titlebar .exposition-controls > .chrome-icon-button:hover:not(:disabled), .exposition-titlebar .exposition-controls > .chrome-icon-button[aria-pressed="true"] { color: var(--ink); }
 .exposition-controls .chrome-menu-list { width: max-content; min-width: 236px; max-width: min(290px, 75vw); }
 @media (max-width: 900px) {
   .exposition-titlebar { flex: 0 0 auto; height: auto; min-height: 40px; padding-block: 4px; }
@@ -600,9 +604,20 @@ dialog.addon-commands {
 .chrome-library > .chrome-rail { grid-template-columns: repeat(auto-fit, minmax(26px, 1fr)); gap: 1px; padding: 6px; }
 /* The browser's own clear button in search boxes; the app draws one (Swift shows a single clear). */
 .chrome-search::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
-/* A tight ribbon: Promote and Templates drop their words before anything spills past the edge. */
-@container (max-width: 760px) {
+/* A tight ribbon drops words before anything spills past the edge: Cite Zotero and Same Book first,
+   then Promote and Templates (icons and tooltips stay). The ribbon is its own container; before
+   12 Dec these rules measured the editor column, which the ribbon isn't in, so they never applied. */
+.chrome-ribbon { container: ribbon / inline-size; }
+@container ribbon (max-width: 940px) {
+  .chrome-ribbon > .chrome-menu-button:not(.bare):not(.manuscript-chooser) > span { display: none; }
+}
+@container ribbon (max-width: 800px) {
   .chrome-ribbon > .chrome-menu > .chrome-menu-button:not(.bare) > span { display: none; }
+  .chrome-ribbon .chrome-tag-box { width: 50px; }
+}
+@container ribbon (max-width: 600px) {
+  .chrome-ribbon .chrome-type:not([aria-pressed="true"]) > span { display: none; }
+  .chrome-ribbon .chrome-type { padding-inline: 7px; }
 }
 .chrome-ribbon { overflow-x: clip; overflow-clip-margin: 0; }
 
