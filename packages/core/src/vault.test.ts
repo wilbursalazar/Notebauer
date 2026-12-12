@@ -51,6 +51,7 @@ test('preview skips title, footnotes and Markdown', () => {
   assert.equal(previewText('# T\n\n| A | B |\n| --- | --- |\n| 1 | 2 |'), 'A · B 1 · 2', 'a table reads as its cells');
   assert.equal(previewText('# T\n\n- [ ] Buy ink\n1. First\n> [!note]\n> Careful\n---\n```\nprint\n```'), 'Buy ink First Careful print');
   assert.equal([...previewText('x'.repeat(300))].length, 220);
+  assert.equal(previewText('# Week\n\n| Habit | Mon | Tue | Wed | Thu | Fri | Sat | Sun |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n| Pray | X |  |  |  |  |  |  |\n| Read \\| write |  | X |  |  |  |  |  |\n\nAfter'), 'Pray Read | write After', 'a habit tracker reads as its habit names');
 });
 
 test('labels accept only known colours', () => {

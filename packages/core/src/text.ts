@@ -174,9 +174,18 @@ export const LABELS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'] as 
 export function previewText(text: string): string {
   const kept: string[] = [];
   let skippedTitle = false;
+  let habits = false;
   for (const line of text.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
+    // A habit tracker's row of days says nothing; each habit row gives just its name, not its ticks.
+    if (/^\|\s*Habit\s*\|\s*Mon\s*\|\s*Tue\s*\|\s*Wed\s*\|\s*Thu\s*\|\s*Fri\s*\|\s*Sat\s*\|\s*Sun\s*\|$/.test(trimmed)) { habits = true; continue; }
+    if (habits && !trimmed.startsWith('|')) habits = false;
+    if (habits && !/^\|?[\s:|-]+\|[\s:|-]*$/.test(trimmed)) {
+      const name = trimmed.replace(/^\|/, '').split(/(?<!\\)\|/)[0].trim().replace(/\\([\\|])/g, '$1');
+      if (name) { kept.push(name); if (kept.length >= 4) break; }
+      continue;
+    }
     if (!skippedTitle && trimmed.startsWith('# ')) { skippedTitle = true; continue; }
     if (trimmed.startsWith('[^') && trimmed.includes(']:')) continue;
     // Block syntax says nothing in a one-line preview (new; Swift shows it): fences, $$, rules, a table's
