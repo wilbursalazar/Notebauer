@@ -14,6 +14,7 @@ import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
 import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
+import { AddonBrowser } from './addon-browser.jsx';
 import { addonAccessText, applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
 import PdfReader from '../desktop/reader.jsx';
 import { rowMeta } from '../desktop/card-library.js';
@@ -810,10 +811,11 @@ function AddonSettings() {
     <h2 className="m-section">Add-ons</h2>
     <ul className="m-list m-inset">
       <li><label className="m-row-static">Community add-ons<input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} /></label></li>
+      {state && <AddonBrowser state={state} reload={load} />}
       {state?.addons.map(addon => <React.Fragment key={addon.manifest.id}>
         <li><label className="m-row-static">
           <span>{addon.manifest.name}
-            {addon.manifest.permissions && <span className="m-row-detail">{addonAccessText(addon.manifest.permissions, state.capabilities, addon.manifest.id)}</span>}
+            {addon.manifest.permissions && <span className="m-addon-info">{addonAccessText(addon.manifest.permissions, state.capabilities, addon.manifest.id)}</span>}
             {addon.problem && <span className="m-secondary"> {addon.problem}</span>}</span>
           <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
             disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)} onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} /></label></li>

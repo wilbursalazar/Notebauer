@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Offline mobile add-on browser, December 12
+
+After 0f3ea5a, mobile Settings → Add-ons → Browse bundled add-ons loads five packaged integrations on demand. Permission details wrap on narrow screens. Installation and upgrades use the shared installer, remain disabled, and require no site access. Pandoc still requires a desktop executable. New bundled versions arrive with app builds.
+
+207 core, 145 UI and 19 desktop tests passed, plus both UI builds, the phone and tablet interface checks and a locally signed simulator build. A disposable iPhone simulator exercised the actual Settings UI, upgraded Wikipedia from a seeded older package with saved settings, installed the other four, compared all five scripts byte-for-byte and enabled Wikipedia. No physical device or Android verification. No website or Lab changes.
+
 ## Startup integrity and lifecycle, December 12
 
 After 5675ff6, startup checks the script against the installed SHA-256 when present and rechecks manifest fields before constructing the worker. Manually installed API v1 packages without a checksum still run. The digest catches incomplete updates and accidental edits. It does not prove authenticity if both files are replaced. Disabling, removing or reloading add-ons invalidates pending startup reads.
