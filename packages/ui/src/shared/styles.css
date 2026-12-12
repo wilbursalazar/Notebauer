@@ -338,7 +338,7 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 :is(#live-editor, .side-card-body) .cm-tooltip-autocomplete li:has(.cm-completionIcon-notebauer-block) .cm-completionDetail {
   order: -1; width: 24px; margin: 0 6px 0 0; font-style: normal; font-weight: 600; text-align: center; opacity: .6; }
 /* Table blocks: an editable grid; + bars on the right and below add a column or a row. */
-.nb-table { margin: 6px 0 10px; }
+.nb-table { margin: 6px 0 10px; width: fit-content; max-width: 100%; }
 .nb-table-frame { display: flex; align-items: stretch; gap: 4px; max-width: 100%; overflow-x: auto; }
 .nb-table table { border-collapse: collapse; font-size: 0.95em; }
 .nb-table :is(th, td) { min-width: 90px; max-width: 360px; padding: 0; border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); vertical-align: top; }
@@ -348,12 +348,14 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .nb-table th .nb-table-input { font-weight: 600; }
 .nb-table-input:focus { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 1px; }
 .nb-table-input::placeholder { color: color-mix(in srgb, var(--ink) 35%, transparent); font-weight: 400; }
-.nb-table-add { border: 0; border-radius: 4px; padding: 0; background: color-mix(in srgb, var(--ink) 6%, transparent);
+.nb-table-add { border: 0; border-radius: 4px; padding: 0; min-height: 0; min-width: 0; background: color-mix(in srgb, var(--ink) 6%, transparent);
   color: color-mix(in srgb, var(--ink) 45%, transparent); font: 600 13px/1 system-ui, sans-serif; cursor: pointer; opacity: 0; transition: opacity .12s; }
 .nb-table:hover .nb-table-add, .nb-table:focus-within .nb-table-add { opacity: 1; }
-.nb-table-add:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink); }
-.nb-table-add-column { width: 18px; flex: none; }
-.nb-table-add-row { display: block; width: calc(100% - 22px); max-width: 100%; height: 18px; margin-top: 4px; }
+.nb-table-add:hover { background: color-mix(in srgb, var(--ink) 12%, transparent); color: var(--ink); }
+/* The + is a small icon; without a size an inline SVG fills the whole editor. */
+.nb-table-add svg { display: block; width: 12px; height: 12px; margin: auto; }
+.nb-table-add-column { display: flex; align-items: center; justify-content: center; width: 18px; flex: none; }
+.nb-table-add-row { display: flex; align-items: center; justify-content: center; width: calc(100% - 22px); max-width: 100%; height: 18px; margin-top: 4px; }
 /* Math blocks: the equation as Typst draws it, in the theme's ink (the image is a mask). */
 .nb-math-block { display: flex; justify-content: center; padding: 6px 0; cursor: text; }
 .nb-math-inline { display: inline-block; vertical-align: middle; cursor: text; }

@@ -1727,7 +1727,7 @@ function Notebauer() {
         return { deletedId: id };
       });
       if (!result) return false;
-      setStatus('Moved the card to the Trash.');
+      setStatus(`Moved ${isExposition(id) ? 'the manuscript' : 'the card'} “${id.split('/').pop().replace(/\.md$/i, '')}” to the Trash.`);
       return true;
     });
   }

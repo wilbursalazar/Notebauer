@@ -199,6 +199,7 @@ export default function MobileApp() {
     try {
       await invoke('trash_card', { id: card.id, expected: null });
       if (open?.id === card.id) { setOpen(null); setScreen('cards'); }
+      if (writing?.id === card.id) { setWriting(null); setScreen('cards'); }
       if (beside === card.id) setBeside(null);
       setStatus(`Moved “${card.title}” to the Trash.`);
     } catch (error) { setStatus(String(error.message ?? error)); }
@@ -331,9 +332,8 @@ export default function MobileApp() {
       <button className="m-icon" aria-label="New Manuscript" title="New Manuscript" onClick={newManuscript}><Glyph name="compose" size={22} /></button>
     </header>
     <ul className="m-list m-rows m-scroll">
-      {manuscripts.map(item => <li key={item.id} className="m-row"><button className="m-row-main m-manuscript-row" aria-selected={writing?.id === item.id ? 'true' : undefined} onClick={() => openManuscript(item.id)}>
-        <span className="m-row-title">{item.name}</span>{item.folder && <span className="m-row-detail">{item.folder}</span>}
-        {writing?.id === item.id && <span className="m-check" aria-hidden="true">✓</span>}</button></li>)}
+      {manuscripts.map(item => <ManuscriptRow key={item.id} item={item} current={writing?.id === item.id} open={() => openManuscript(item.id)}
+        showMenu={at => setMenu({ card: { id: item.id, title: item.name, manuscript: true }, at })} />)}
       {!manuscripts.length && <li className="m-empty"><strong>No Manuscripts</strong><br />Start one with the New Manuscript button.</li>}
     </ul>
   </section>;
@@ -399,7 +399,7 @@ export default function MobileApp() {
       </EdgeStack>}
     {status && <div className="m-status" role="status">{status}</div>}
     {menu && <ActionMenu at={menu.at} close={() => setMenu(null)} items={[
-      ['Open', () => { setMenu(null); openCard(menu.card.id); }],
+      ['Open', () => { setMenu(null); if (menu.card.manuscript) openManuscript(menu.card.id); else openCard(menu.card.id); }],
       ...(layout === 'regular' && open?.id && open.id !== menu.card.id ? [['Open Beside', () => { setMenu(null); setBeside(menu.card.id); }]] : []),
       ['Share PDF…', () => share(menu.card)],
       ['Move to Trash', () => trash(menu.card), true],
@@ -434,6 +434,15 @@ function EdgeStack({ screen, width, back, children }) {
 }
 
 /** A card in a list: tap to open, long-press for its menu, swipe left for Trash. */
+/** A manuscript in the list: tap to write, long-press (or right-click) for Share PDF and Move to Trash. */
+function ManuscriptRow({ item, current, open, showMenu }) {
+  const press = useLongPress(showMenu);
+  return <li className="m-row"><button className="m-row-main m-manuscript-row" aria-selected={current ? 'true' : undefined} {...press}
+    onClick={open}>
+    <span className="m-row-title">{item.name}</span>{item.folder && <span className="m-row-detail">{item.folder}</span>}
+    {current && <span className="m-check" aria-hidden="true">✓</span>}</button></li>;
+}
+
 function CardRow({ card, selected, width, open, trash, showMenu }) {
   const [dx, setOffset] = useState(0);
   const offset = useRef(0);

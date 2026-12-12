@@ -319,3 +319,8 @@ Themes cut to seven families at Wilbur's request, each light and night: Lauds / 
 - Notebauer theme (Wilbur's colours): page #F5F4F0 → #F2F1ED, text and headings #232320, accent #A23A32, on-accent #FDFBF5, Markdown marks #DDDDDD, selection #F0DAD3. Sidebar asked as #919191, then "too dark": now #EAE9E5. Notebauer Night is neutral grey (page #1D1D1F, sidebar #3A3A3C, text #E8E8E8, accent #D0625A), no cream or brown; the chosen folder/card are lit in grey, since red over grey looked brown.
 - Nested-folder folding seen in the iPad Simulator (Nest Test › Byzantium › Emperors: starts folded, each level unfolds).
 - Tests: UI 127, smoke and mobile-check pass.
+
+**Table + bars and deleting manuscripts, 12 Dec (Wilbur: a giant + appeared when adding a row or column; wants to delete manuscripts):**
+- The table's add-row and add-column bars drew their + as an unsized SVG, so it filled the editor; the bars also took the app-wide 35 px button height and a red hover that looked brown at night. Now a 12 px +, 18 px bars as wide as the table, grey hover. Seen in the test app: add row and add column write the Markdown and draw correctly.
+- Manuscripts: Move to Trash in the manuscript list's right-click menu (Mac) and on a long press (iPhone/iPad), with a confirmation that says Finder can put it back and its research cards stay. An open manuscript closes. Tried on a test copy on the Mac; the iPad long press is not yet tried in the Simulator.
+- smoke and mobile-check pass.

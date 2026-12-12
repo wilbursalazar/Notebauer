@@ -407,6 +407,12 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
           run: () => fileActions.reorderManuscripts(reorderedIds(ids, [entry.id], ids[index + 2])) });
       }
     }
+    // A manuscript goes to the Trash like a card (Finder can put it back); its research references stay in
+    // .kaster-boards.json, as Swift leaves them.
+    if (fileActions?.trashCard && entry.manuscript && !entry.external) items.push('-', { label: 'Move to Trash', disabled: busy,
+      run: () => setConfirmPrompt({ ...trashPrompt(entry.id, entry.id === primary || entry.id === selected), id: entry.id,
+        title: 'Move this manuscript to Trash?',
+        message: `${entry.id.split('/').pop()} will move to the Trash, where Finder can put it back. Its research cards stay where they are.` }) });
     if (fileActions?.addToIndex && !entry.manuscript && !entry.external) {
       items.push({ label: 'Add to Index…', disabled: busy, run: () => fileActions.addToIndex(entry) });
     }
