@@ -164,7 +164,9 @@ const workerPrelude = String.raw`(apiVersion => {
       modify: (path, text) => call('vault.modify', path, text),
     }),
     data: Object.freeze({ load: () => call('data.load'), save: value => call('data.save', value) }),
-    ui: Object.freeze({ notice: message => call('ui.notice', String(message)) }),
+    ui: Object.freeze({
+      ...(apiVersion === 2 ? { prompt: (label, choices) => call('ui.prompt', label, choices) } : {}),
+      notice: message => call('ui.notice', String(message)) }),
     events: Object.freeze({
       on(name, callback) {
         if (typeof callback !== 'function') throw new TypeError('A listener must be a function.');
@@ -232,6 +234,7 @@ export interface AddonServices {
   createCard(path: string, text: string): Promise<string>;
   modifyCard(path: string, text: string): Promise<string>;
   notice(addon: AddonManifest, message: string): void;
+  prompt?(addon: AddonManifest, label: string, choices: string[] | undefined, signal: AbortSignal): Promise<string | number | null>;
   networkGet?(addon: AddonManifest, url: string): Promise<AddonNetworkResponse>;
 }
 
@@ -264,6 +267,7 @@ export class AddonHost {
   readonly loaded = new Promise<boolean>(resolve => { this.loadedResolve = resolve; });
   private stopped = false;
   private stopping = false;
+  private dialog?: AbortController;
   private requesting = false;
 
   readonly manifest: AddonManifest;
@@ -282,7 +286,7 @@ export class AddonHost {
     if (!data || typeof data !== 'object') return;
     if (data.type === 'loaded') { this.loadedResolve(!data.failed); return; }
     if (data.type === 'error') { this.problems.push(String(data.message)); this.changed(); return; }
-    if (data.type === 'done' || data.type === 'unloaded') { this.finished.get(data.ticket ?? -1)?.(); this.finished.delete(data.ticket ?? -1); return; }
+    if (data.type === 'done' || data.type === 'unloaded') { this.finished.get(data.ticket ?? -1)?.(); this.finished.delete(data.ticket ?? -1); if (!this.finished.size) this.dialog?.abort(); return; }
     if (data.type !== 'call' || typeof data.id !== 'number') return;
     try {
       const value = await this.answer(String(data.method), Array.isArray(data.args) ? data.args : []);
@@ -358,6 +362,20 @@ export class AddonHost {
         await services.fs.writeText(this.dataPath, json + '\n');
         return null;
       }
+      case 'ui.prompt': {
+        if (manifest.apiVersion !== 2 || !services.prompt) throw new AddonError('Add-on prompts require API 2 and a supported platform.');
+        if (this.stopping || this.stopped || !this.finished.size || this.dialog) throw new AddonError('Prompts need an active command and no other dialog.');
+        const label = text(args[0], 120);
+        const choices = args[1];
+        if (!label || (choices !== undefined && (!Array.isArray(choices) || !choices.length || choices.length > 50))) {
+          throw new AddonError('Provide a prompt and optionally 1 to 50 choices.');
+        }
+        const options = choices === undefined ? undefined : Array.from(choices as unknown[], choice => text(choice, 300));
+        if (options?.some(option => !option)) throw new AddonError('Empty choice.');
+        this.dialog = new AbortController();
+        try { return await services.prompt(manifest, label, options, this.dialog.signal); }
+        finally { this.dialog = undefined; }
+      }
       case 'ui.notice': services.notice(manifest, text(args[0], 300)); return null;
       default: throw new AddonError(`“${method}” is not part of the add-on API.`);
     }
@@ -375,7 +393,7 @@ export class AddonHost {
     const ticket = ++this.ticket;
     const short = commandId.slice(this.manifest.id.length + 1);
     return new Promise(resolve => {
-      const timer = setTimeout(() => { this.finished.delete(ticket); resolve(); }, timeout);
+      const timer = setTimeout(() => { this.finished.delete(ticket); if (!this.finished.size) this.dialog?.abort(); resolve(); }, timeout);
       this.finished.set(ticket, () => { clearTimeout(timer); resolve(); });
       this.port.postMessage({ type: 'command', id: short, ticket });
     });
@@ -391,6 +409,7 @@ export class AddonHost {
   async stop(grace = 1000) {
     if (this.stopped || this.stopping) return;
     this.stopping = true;
+    this.dialog?.abort();
     const ticket = -1;
     await new Promise<void>(resolve => {
       const timer = setTimeout(resolve, grace);

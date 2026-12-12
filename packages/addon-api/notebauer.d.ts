@@ -66,6 +66,11 @@ export interface AddonManifest {
 
 export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
   readonly apiVersion: 2;
+  readonly ui: Notebauer['ui'] & {
+    /** During a command, ask for non-secret text or a zero-based choice. Cancel returns null. */
+    prompt(label: string): Promise<string | null>;
+    prompt(label: string, choices: string[]): Promise<number | null>;
+  };
   readonly network: {
     /** Requests permission for one public HTTPS GET. Resolves for HTTP errors such as 404. */
     get(url: string): Promise<{ status: number; contentType: string; text: string }>;

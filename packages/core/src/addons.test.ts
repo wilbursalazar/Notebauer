@@ -238,7 +238,7 @@ test('v2 parses editor tables while legacy workers retain v1', async () => {
     const worker = vmWorker(`
       module.exports.onload = async nb => {
         if (nb.apiVersion === 1) {
-          if ('tables' in nb || 'network' in nb) throw Error('Unexpected v2 API');
+          if ('tables' in nb || 'network' in nb || 'prompt' in nb.ui) throw Error('Unexpected v2 API');
           return nb.ui.notice('legacy');
         }
         const table = await nb.tables.parse('| A | B |\\n| --- | ---: |\\n| x | 42 |');
@@ -306,6 +306,44 @@ test('v2 workers send only declared public HTTPS requests to the host transport'
     assert.equal(await host.start(), true, host.problems.join(', '));
     assert.deepEqual(seen, ['https://openlibrary.org/search.json?q=a']);
     assert.deepEqual(notices, ['Word Count: 200 42']);
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Open Library imports only the chosen work, respects cancellation and preserves existing cards', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-books-'));
+  const notices: string[] = [];
+  const backend = await services(root, notices);
+  const file = (name: string) => readFile(new URL('../../../addons/open-library/' + name, import.meta.url), 'utf8');
+  const info = parseManifest(await file('manifest.json'), 'open-library');
+  const answers = [null, 'A & B', null, 'A & B', 1, 'A & B', 1];
+  backend.prompt = async () => answers.shift() ?? null;
+  const requests: string[] = [];
+  backend.networkGet = async (_, url) => {
+    requests.push(url);
+    return { status: 200, contentType: 'application/json', text: JSON.stringify({ docs: [
+      { key: '/works/OL1W', title: 'First' },
+      { key: '/works/OL2W', title: 'Second\n# [link](url)', author_name: ['A'], first_publish_year: 1984 },
+    ] }) };
+  };
+  const host = new AddonHost(info, vmWorker(await file('main.js'), 2), backend);
+  const search = () => host.run('open-library:search');
+  try {
+    assert.ok(await host.start());
+    await search();
+    assert.equal(requests.length, 0);
+    await search();
+    assert.deepEqual(await backend.listCards(), []);
+    await search();
+    assert.match(requests[0], /q=A%20%26%20B$/);
+    const card = 'Open Library OL2W.md';
+    assert.equal(await backend.readCard(card), '# Second # \\[link\\](url)\n\nBy A\n\nFirst published in 1984\n\n[Open Library](https://openlibrary.org/works/OL2W)\n');
+    await backend.fs.writeText(card, '# Edited');
+    await search();
+    assert.equal(await backend.readCard(card), '# Edited');
+    assert.match(notices.at(-1)!, /already exists/);
   } finally {
     await host.stop();
     await rm(root, { recursive: true, force: true });

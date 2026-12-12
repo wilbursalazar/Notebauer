@@ -6,6 +6,7 @@ import { localThemeStore, readInstalledThemes, INSTALLED_THEMES_KEY } from './th
 import { moveInstalledFolders, vaultThemeStore } from '@notebauer/core/installed.ts';
 import { disabledThemeSnippets, ensureSnippetsFolder, listSnippets, setSnippetEnabled, setThemeSnippetEnabled, snippetStyles } from '@notebauer/core/snippets.ts';
 import { Session } from '@notebauer/core/session.ts';
+import { addonPrompt } from './addon-prompt.js';
 import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
@@ -180,6 +181,7 @@ const addons = addonRuntime({
         return id;
       },
       notice: (addon, message) => emit('addon-notice', { addon: addon.name, message }),
+      prompt(addon, label, choices, signal) { owner(); return addonPrompt(addon, label, choices, signal); },
       networkGet: (addon, url) => bridge().addonNetworkGet(owner().vault.fs.token, addon.id, url),
     };
   },

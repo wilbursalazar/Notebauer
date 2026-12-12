@@ -1,0 +1,8 @@
+{
+  "id": "open-library",
+  "name": "Open Library",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Search Open Library and create a book card from a selected work.",
+  "permissions": { "network": ["openlibrary.org"] }
+}

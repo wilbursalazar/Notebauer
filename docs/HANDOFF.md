@@ -1,5 +1,15 @@
 # Notebauer core workspace handoff
 
+## Open Library checkpoint, December 12
+
+On isolated `advanced-addons` after `04a3f15`, API v2 commands can ask for non-secret text or a choice through `nb.ui.prompt`. Cancellation returns null. Desktop renders text and choices in a host-owned dialog. API v1 is unchanged.
+
+For a disposable desktop test vault, copy `addons/open-library` to `Notebauer/Add-ons/open-library` inside that vault. Enable community add-ons and Open Library, then run **Find a book on Open Library**. Approve one search, select a work and look for `Open Library OL…W.md` at the vault root. Duplicate imports preserve existing cards.
+
+The production build and 195 core, 128 UI and 7 desktop tests passed. A temporary Electron profile verified cancellation before network access and a live Middlemarch search and card import with automated network approval. The earlier mobile Typst failure remains unresolved. No installed app, existing vault or production branch changes.
+
+Next, reuse the picker for Wikipedia. Native credential storage and authenticated requests are needed for private services. File access, structured data and queries, mobile support, add-on distribution and updates remain open. GitHub's claude/universal was at b89b327 when checked. Keep integration separate pending approval.
+
 ## Advanced add-ons checkpoint, December 12
 
 The isolated `advanced-addons` branch continues from `dedf0a7`. API v2 add-ons can declare exact hosts and request a desktop HTTPS read. The desktop dialog grants one request at a time. The broker checks public DNS results before connecting, uses the checked address, and limits response size and duration. API v1 keeps its existing surface.
