@@ -1,7 +1,7 @@
 {
   "id": "task-roundup",
   "name": "Task Roundup",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 2,
-  "description": "Collect unchecked Markdown tasks in a new card grouped by source."
+  "description": "Collect open Markdown tasks by source or sort them into a dated agenda with links to the original cards."
 }

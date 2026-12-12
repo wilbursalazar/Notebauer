@@ -7,6 +7,7 @@ import { nodeFileSystem } from '../../packages/core/src/node/node-fs.ts';
 import { installAddon, readAddonFolder } from '../../packages/core/src/addon-catalog.ts';
 import { AddonHost, addonScript, readAddonCode } from '../../packages/core/src/addons.ts';
 
+import { parseFlashcard } from '../../packages/core/src/flashcards.ts';
 import { SearchIndex } from '../../packages/core/src/search.ts';
 import { describe } from '../../packages/core/src/vault.ts';
 
@@ -37,7 +38,10 @@ test('install, cancel, paginate and handle a missing source without partial writ
   assert.equal(installed, code);
   const { port1, port2 } = new MessageChannel();
   port1.terminate = () => { port1.close(); port2.close(); };
-  const context = vm.createContext({ setTimeout, crypto, TextEncoder, postMessage: data => port2.postMessage(data) });
+  class FixedDay extends Date {
+    constructor(...args) { super(...(args.length ? args : [2024, 1, 29, 23, 55])); }
+  }
+  const context = vm.createContext({ Date: FixedDay, setTimeout, crypto, TextEncoder, postMessage: data => port2.postMessage(data) });
   context.self = context;
   port2.onmessage = event => context.onmessage(event);
   vm.runInContext(addonScript(installed, release.manifest.apiVersion), context);
@@ -69,6 +73,39 @@ test('install, cancel, paginate and handle a missing source without partial writ
     await run();
     assert.match(notices.pop(), /Missing source/);
     assert.equal(writes.length, 1);
+
+    index.clear();
+    cards.clear();
+    const text = [
+      '- [ ] Later 📅 2024-04-01',
+      '- [ ] Past due: 2024-02-28',
+      '- [ ] Today [due:: 2024-02-29]',
+      '- [ ] Next 📅 2024-03-01',
+      '- [ ] Invalid due: 2023-02-29',
+      '- [ ] Conflicting 📅 2024-03-01 due: 2024-02-29',
+      '- [ ] Undated {{c1::answer}} 2024-03-10',
+      '- [x] Finished due: 2024-02-29',
+      '~~~', '- [ ] Example due: 2024-03-01', '~~~',
+    ].join('\n');
+    cards.set('Plan.md', text);
+    index.update(describe('Plan.md', text, null), text);
+    choice = 2;
+    await run();
+    assert.equal(writes.length, 1);
+    choice = 1;
+    await run();
+    assert.equal(writes.length, 2, notices.join());
+    const agenda = writes[1];
+    assert.match(agenda, /^# Task agenda for 2024-02-29/);
+    assert.match(agenda, /## Overdue \(1\)\n\n- Past/);
+    assert.match(agenda, /## Due today \(1\)\n\n- Today/);
+    assert.match(agenda, /## Upcoming \(2\)\n\n- Next.*\n- Later/);
+    assert.match(agenda, /## Check dates \(2\)\n\n- Invalid.*\n- Conflicting/);
+    assert.match(agenda, /## No due date \(1\)\n\n- Undated/);
+    assert.equal(agenda.split('[[/Plan.md]]').length, 8);
+    assert.doesNotMatch(agenda, /Finished|Example|\[ \]/);
+    assert.equal(parseFlashcard('Agenda.md', agenda), null);
+    assert.equal(cards.get('Plan.md'), text);
   } finally {
     await host.stop();
   }
