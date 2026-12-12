@@ -635,3 +635,8 @@
 .rail-icons-row:hover .rail-icons-order, .rail-icons-order:focus-within { opacity: 1; }
 .rail-icons-order .chrome-icon-button { width: 22px; height: 22px; min-height: 0; padding: 0; display: grid; place-items: center; }
 .rail-icons-up { display: inline-flex; transform: rotate(180deg); }
+
+/* The last move's Undo, beside its message. */
+.chrome-status-action { flex: none; margin-left: -6px; padding: 1px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--accent);
+  font: inherit; font-weight: 600; cursor: pointer; }
+.chrome-status-action:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, transparent); }

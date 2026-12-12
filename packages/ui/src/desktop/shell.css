@@ -82,7 +82,8 @@
 .card-backlinks { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
 .card-backlinks h3 { margin: 8px 0 6px; font-size: 12px; }
 .card-backlinks p, .card-backlinks small { color: var(--muted); font-size: 12px; }
-.card-backlinks button { display: grid; width: 100%; text-align: left; margin-bottom: 4px; }
+.card-backlinks button, .card-backlinks .card-used-in { display: grid; width: 100%; text-align: left; margin-bottom: 4px; }
+.card-backlinks .card-used-in { padding: 4px 8px; }
 .card-backlinks small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card-info { flex: 1; min-height: 0; overflow: auto; padding: 12px; font-size: 12px; }
 .card-info dl { margin: 0; }

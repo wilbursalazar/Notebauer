@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, moveSection, pileCards, pileCardsById, planSectionMove,
+import { attachCards, changeStackMembership, manuscriptUses, detachCard, manuscriptSections, moveCardsBetweenPiles, moveSection, pileCards, pileCardsById, planSectionMove,
   researchBoardFromGroups, researchSources, resolveManuscriptSection, syncManuscriptBoard, syncResearchGroups } from './exposition-stacks.js';
 import { manuscriptOutline } from './app-layout.js';
 
@@ -196,4 +196,19 @@ test('cards dropped in a stack go before the card they land on, as in Swift', as
   assert.equal(order(placeCards(boards, sync.boardId, sync.piles.A, [d], b)), 'adbc', 'a new card is added in place');
   assert.equal(order(placeCards(boards, sync.boardId, sync.piles.A, [b], b)), 'abc', 'onto itself: unchanged');
   assert.equal(pileCards(placeCards(boards, sync.boardId, sync.piles.A, [c], a), sync.boardId, sync.piles.B, [d]).length, 1, 'other piles untouched');
+});
+
+test('a card lists the manuscript chapters that use it, by uid or path, and nothing else', () => {
+  const card = { id: 'Zettel/21 Memory palaces.md', title: 'Memory palaces', uid: 'u1' };
+  const boards = [
+    { id: 'B1', manuscript: 'Manuscripts/The Drawer.md', piles: [{ id: 'P1', sectionTitle: 'Beginnings' }, { id: 'P2', sectionTitle: 'Links' }],
+      pins: [{ path: 'Zettel/21 Memory palaces', pileID: 'P2' }] },
+    { id: 'B2', manuscript: 'Manuscripts/Other.md', piles: [{ id: 'P3', sectionTitle: 'One' }], pins: [{ path: 'Old/name', uid: 'u1', pileID: 'P3' }] },
+    { id: 'B3', name: 'A plain board', piles: [{ id: 'P4' }], pins: [{ path: 'Zettel/21 Memory palaces', pileID: 'P4' }] },
+  ];
+  assert.deepEqual(manuscriptUses(boards, card), [
+    { manuscript: 'Manuscripts/The Drawer.md', title: 'The Drawer', section: 'Links' },
+    { manuscript: 'Manuscripts/Other.md', title: 'Other', section: 'One' },
+  ]);
+  assert.deepEqual(manuscriptUses(boards, { id: 'Quick/Elsewhere.md' }), []);
 });

@@ -152,3 +152,41 @@ export function dropLinks({ imported = [], inside = [] }, card) {
     ...inside.filter(id => /\.md$/i.test(id)).map(name),
   ];
 }
+
+const parentFolder = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+const baseName = path => path.split('/').pop();
+/** "Research › Rome", or "the top of the vault" for the vault's own folder. */
+export const folderLabel = folder => folder ? folder.replaceAll('/', ' › ') : 'the top of the vault';
+
+/**
+ * What a move did, in words that name where the files went, and the move that puts them back (null when it
+ * cannot be put back exactly: a file was renamed to avoid a clash, or a manuscript's order changed).
+ */
+export function relocationSummary(request, result) {
+  const kind = request?.kind;
+  const warning = result?.boardsWarning ? ` ${result.boardsWarning}` : '';
+  if (kind === 'moveFolder' || kind === 'renameFolder') {
+    const folder = result?.folder;
+    if (!folder || folder.from === folder.to) return null;
+    const renamed = parentFolder(folder.from) === parentFolder(folder.to);
+    return {
+      message: (renamed ? `Renamed the folder ${baseName(folder.from)} to ${baseName(folder.to)}.`
+        : `Moved the folder ${baseName(folder.to)} into ${folderLabel(parentFolder(folder.to))}.`) + warning,
+      undo: renamed ? { kind: 'renameFolder', path: folder.to, name: baseName(folder.from) }
+        : baseName(folder.from) === baseName(folder.to) ? { kind: 'moveFolder', path: folder.to, into: parentFolder(folder.from) } : null,
+    };
+  }
+  if (kind !== 'moveCard' && kind !== 'moveCards') return null;
+  const moved = (result?.moved ?? []).filter(entry => entry.from !== entry.to);
+  if (!moved.length) return null;
+  const destinations = [...new Set(moved.map(entry => parentFolder(entry.to)))];
+  const where = destinations.length === 1 ? folderLabel(destinations[0]) : `${destinations.length} folders`;
+  const what = moved.length === 1 ? `“${baseName(moved[0].to).replace(/\.md$/i, '')}”` : `${moved.length} cards`;
+  const exact = moved.every(entry => baseName(entry.from) === baseName(entry.to));
+  const back = new Map();
+  for (const entry of moved) back.set(parentFolder(entry.from), [...(back.get(parentFolder(entry.from)) ?? []), entry.to]);
+  return {
+    message: `Moved ${what} to ${where}.${warning}`,
+    undo: exact ? [...back].map(([folder, ids]) => ({ kind: 'moveCards', ids, folder })) : null,
+  };
+}

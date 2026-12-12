@@ -239,7 +239,7 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
  * `text`, or from `getText()` re-read when `version` changes (so typing does not re-render the app).
  * `liveStatus` keeps the app's existing #status live region (its exact text) for assistive tech and tests.
  */
-export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null }) {
+export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null, action = null }) {
   const [words, setWords] = useState(null);
   useEffect(() => {
     const timer = setTimeout(() => setWords(wordCount(text ?? getText?.() ?? '')), words == null ? 0 : 300);
@@ -250,6 +250,7 @@ export function StatusBar({ location, locationItems = [], status = '', text = nu
       <span className="chrome-status-location"><ChromeIcon name="folder" size={11} />{location}</span>}
     <span className="chrome-status-message" aria-hidden={liveStatus != null || undefined} role={liveStatus == null ? 'status' : undefined}>{status}</span>
     {liveStatus != null && <span id="status" role="status" className="chrome-visually-hidden">{liveStatus}</span>}
+    {action && <button type="button" className="chrome-status-action" disabled={action.disabled} onClick={action.run}>{action.label}</button>}
     <span className="chrome-status-words">{wordLabel(words)}</span>
     <span className="chrome-status-divider" aria-hidden="true" />
     <span className={`chrome-status-saved${saved ? '' : ' draft'}`}>

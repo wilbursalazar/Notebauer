@@ -5,6 +5,7 @@ import { cardInfo } from './card-info.js';
 import CardFormatting, { OutputStyle } from './card-formatting.jsx';
 import { previewLinkButtons } from '../shared/preview-links.mjs';
 import { Glyph } from './icons.jsx';
+import { manuscriptUses } from './exposition-stacks.js';
 
 let pdfLibrary;
 export const cardFontSizes = [7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24];
@@ -39,6 +40,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     return inspectorTabs.includes(stored) ? stored : 'preview';
   });
   const [links, setLinks] = useState(null);
+  // The manuscript chapters whose research holds this card (references; the file stays where it is).
+  const [uses, setUses] = useState([]);
   const [linkError, setLinkError] = useState('');
   const [info, setInfo] = useState(null);
   const [created, setCreated] = useState(null);
@@ -123,6 +126,16 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     }, error => { if (live) setLinkError(String(error)); });
     return () => { live = false; };
   }, [enabled, vaultKey, card?.id, card?.external, cards, linkRevision]);
+
+  useEffect(() => {
+    if (!enabled || !vaultKey || !card?.id || card.external || card.manuscript) { setUses([]); return; }
+    let live = true;
+    const entry = cards?.get?.(card.id) ?? card;
+    const load = () => invoke('read_boards', { vaultKey }).then(result => { if (live) setUses(manuscriptUses(result.boards, entry)); }, () => {});
+    load();
+    window.addEventListener('notebauer-boards-changed', load);
+    return () => { live = false; window.removeEventListener('notebauer-boards-changed', load); };
+  }, [enabled, vaultKey, card?.id, card?.external, card?.manuscript, cards, linkRevision]);
 
   useEffect(() => {
     if (!enabled || sideTab !== 'info' || !vaultKey || !card?.id || card.external) return;
@@ -293,6 +306,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     [isDocument ? 'Paper' : 'Card size', isDocument ? 'Default document paper' : `${portrait ? '3 × 5 in' : '5 × 3 in'} · ${layout.margin}/8 in inset`],
     ['Printing', 'Print at 100% scale'],
     ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
+    ...(uses.length ? [['Used in', uses.map(use => use.section ? `${use.title} · ${use.section}` : use.title).join('; ')]] : []),
   ];
 
   const backlinks = <div className="card-backlinks">
@@ -301,6 +315,16 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         {links.incoming.length ? linkList(links.incoming) : <p>No cards link here yet.</p>}
         <h3>Links to</h3>
         {links.outgoing.length ? linkList(links.outgoing.map(id => [id])) : <p>No linked cards.</p>}
+        {uses.length > 0 && <>
+          <h3>Used in</h3>
+          {uses.map(use => {
+            const manuscript = cards?.get?.(use.manuscript);
+            const label = <><span>{use.title}</span>{use.section && <small>{use.section}</small>}</>;
+            return manuscript && openCard
+              ? <button key={use.manuscript + use.section} disabled={busy} title={use.manuscript} onClick={() => openCard(manuscript)}>{label}</button>
+              : <div key={use.manuscript + use.section} className="card-used-in">{label}</div>;
+          })}
+        </>}
       </>}
     </div>;
   const details = <div className="card-info">

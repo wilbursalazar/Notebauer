@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cardDrop, folderDrop, manuscriptDrop, manuscriptParentShortcut, readCardDrag, readResearchDrag, relocateWithDrafts,
-  reorderedIds, researchDragEffect, trashPrompt, writeCardDrag, writeStackDrag } from './library-file-ops.js';
+  reorderedIds, researchDragEffect, trashPrompt, writeCardDrag, writeStackDrag , folderLabel, relocationSummary } from './library-file-ops.js';
 
 test('dragging a library stack copies its cards in order and cannot relocate them', () => {
   const data = new Map();
@@ -116,4 +116,22 @@ test('Finder drops link like Swift: attachments relative to the card, notes by n
   assert.deepEqual(dropLinks({ imported: [{ kind: 'note', to: 'Quick/Idea 2.md' }, { kind: 'attachment', to: 'Attachments/p.pdf' }, { kind: 'folder', to: 'Quick/F' }],
     inside: ['Zettel/21 Memory.md', 'Attachments/old.pdf'] }, 'Quick/Card.md'),
   ['[old.pdf](../Attachments/old.pdf)', '[p.pdf](../Attachments/p.pdf)', '[[Idea 2]]', '[[21 Memory]]']);
+});
+
+test('a move names where the files went and how to put them back', () => {
+  const one = relocationSummary({ kind: 'moveCards', ids: ['Zettel/A.md'], folder: 'Research/Rome' },
+    { moved: [{ from: 'Zettel/A.md', to: 'Research/Rome/A.md' }], folder: null });
+  assert.equal(one.message, 'Moved “A” to Research › Rome.');
+  assert.deepEqual(one.undo, [{ kind: 'moveCards', ids: ['Research/Rome/A.md'], folder: 'Zettel' }]);
+  const two = relocationSummary({ kind: 'moveCards' }, { moved: [
+    { from: 'Zettel/A.md', to: 'B.md' }, { from: 'Quick/B.md', to: 'B 2.md' }], folder: null });
+  assert.equal(two.message, 'Moved 2 cards to the top of the vault.');
+  assert.equal(two.undo, null, 'a file renamed to avoid a clash cannot be put back exactly');
+  const folder = relocationSummary({ kind: 'moveFolder' }, { moved: [], folder: { from: 'Rome', to: 'Research/Rome' }, boardsWarning: 'Boards not saved.' });
+  assert.equal(folder.message, 'Moved the folder Rome into Research. Boards not saved.');
+  assert.deepEqual(folder.undo, { kind: 'moveFolder', path: 'Research/Rome', into: '' });
+  const renamed = relocationSummary({ kind: 'renameFolder' }, { moved: [], folder: { from: 'Research/Rome', to: 'Research/Roma' } });
+  assert.deepEqual(renamed, { message: 'Renamed the folder Rome to Roma.', undo: { kind: 'renameFolder', path: 'Research/Roma', name: 'Rome' } });
+  assert.equal(relocationSummary({ kind: 'followTitle' }, { moved: [{ from: 'a.md', to: 'b.md' }] }), null);
+  assert.equal(folderLabel(''), 'the top of the vault');
 });

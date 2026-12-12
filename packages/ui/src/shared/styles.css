@@ -17,7 +17,7 @@
   background: linear-gradient(145deg, var(--paper), var(--gradient));
 }
 
-:root[data-appearance="notebauer"] { --paper: #faf7ee; --gradient: #f5f1e5; --sidebar: #f1ecdf; --ink: #232320; --accent: #a23a32; --on-accent: #fdfbf5; --selection: #f0dad3; --heading: #232320; --symbols: #a39b8b; --line: #e3dccb; }
+:root[data-appearance="notebauer"] { --paper: #f5f4f0; --gradient: #f2f1ed; --sidebar: #eae9e5; --ink: #232320; --accent: #a23a32; --on-accent: #fdfbf5; --selection: #f0dad3; --heading: #232320; --symbols: #dddddd; --line: #dedcd7; }
 :root[data-appearance="matutine"] { --paper: #f2eff1; --gradient: #ebe6ec; --sidebar: #e7e2e8; --ink: #2a2630; --accent: #6b4e7a; --on-accent: #f8f6f9; --selection: #e2d8e8; --heading: #2e2436; --symbols: #9a90a0; }
 :root[data-appearance="oxford"] { --paper: #f1f0eb; --gradient: #e6e5de; --sidebar: #e5e3db; --ink: #1e2330; --accent: #1b3a6b; --on-accent: #f3f4f7; --selection: #d4dcea; --heading: #0f1f3d; --symbols: #8b8e97; }
 :root[data-appearance="rome"] { --paper: #f3eee4; --gradient: #ece2d0; --sidebar: #e9e0cf; --ink: #2e2823; --accent: #3e5c82; --on-accent: #f7f4ee; --selection: #d9e1ec; --heading: #3b2a20; --symbols: #a3907a; }
@@ -29,7 +29,9 @@
   --surface: color-mix(in srgb, var(--paper) 93%, white);
   --danger: #ffb1a9;
 }
-:root[data-appearance="notebauer-night"] { --paper: #232320; --gradient: #2a2925; --sidebar: #1b1b19; --ink: #f1e8d5; --accent: #d2675c; --on-accent: #232320; --selection: #4a2a26; --heading: #f1e8d5; --symbols: #8a857a; --muted: #b3ab9b; --line: #3a3934; }
+:root[data-appearance="notebauer-night"] { --paper: #1d1d1f; --gradient: #1a1a1c; --sidebar: #3a3a3c; --ink: #e8e8e8; --accent: #d0625a; --on-accent: #1d1d1f; --selection: #4b2c2a; --heading: #f2f2f2; --symbols: #4a4a4d; --muted: #a6a6a8; --line: #333336; }
+/* Red mixed into grey turns brown: at night the chosen folder and card are lit in plain grey. */
+:root[data-appearance="notebauer-night"] .library { --library-select: color-mix(in srgb, white 12%, transparent); }
 :root[data-appearance="vespertine"] { --paper: #17151d; --gradient: #1c1922; --sidebar: #121017; --ink: #e6e0d6; --accent: #c9a46a; --on-accent: #17151d; --selection: #352c42; --heading: #eadbc0; --symbols: #847c92; }
 :root[data-appearance="oxford-night"] { --paper: #0e1526; --gradient: #16213a; --sidebar: #0a1020; --ink: #e2e5ee; --accent: #9db8e8; --on-accent: #0e1526; --selection: #29395c; --heading: #dcc9a0; --symbols: #6e7c99; }
 :root[data-appearance="rome-night"] { --paper: #1b1614; --gradient: #2a1a1b; --sidebar: #14100f; --ink: #ebdfce; --accent: #e08a68; --on-accent: #1b1614; --selection: #4a2d27; --heading: #f1d2b6; --symbols: #8f7d6d; }

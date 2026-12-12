@@ -338,3 +338,21 @@ export function moveCardsBetweenPiles(boards, boardId, source, target, cards, be
   const placed = placeCards(boards, boardId, target, cards, beforeCard);
   return changeStackMembership(placed, boardId, source, [], cards);
 }
+
+/**
+ * Where a card is used: each manuscript chapter or section whose research holds it (a reference; the card file
+ * stays where it is). [{ manuscript: 'Manuscripts/Book.md', title: 'Book', section: 'Chapter Two' }], in board order.
+ */
+export function manuscriptUses(boards, card) {
+  if (!card?.id) return [];
+  const uses = [];
+  for (const board of boards ?? []) {
+    if (typeof board?.manuscript !== 'string' || !Array.isArray(board.pins)) continue;
+    const title = board.manuscript.split('/').pop().replace(/\.md$/i, '');
+    for (const pile of board.piles ?? []) {
+      if (!pileCards([board], board.id, pile.id, [card]).length) continue;
+      uses.push({ manuscript: board.manuscript, title, section: pile.sectionTitle ?? null });
+    }
+  }
+  return uses;
+}

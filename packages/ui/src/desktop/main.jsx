@@ -50,7 +50,7 @@ import LinkPeek from './link-peek.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
 import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
 import { accentColor, changeStoredZoom, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, RAIL_DEFAULT, railItems, readPreferences, searchView, sectionAtLine, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
-import { dropLinks, manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
+import { dropLinks, folderLabel, manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, relocationSummary, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
 import { addonTemplates, CARD_ADDONS_KEY, readCardAddons, readTemplateEdits, replaceDraftBody } from './card-addons.js';
 import './polish.css';
@@ -300,6 +300,8 @@ function Notebauer() {
     return arrangements.some(([value]) => value === stored) ? stored : 'editor-left';
   });
   const [status, setStatus] = useState('');
+  // The last move's Undo, shown beside its message in the status line while that message is showing.
+  const [statusUndo, setStatusUndo] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [saveProblem, setSaveProblem] = useState(false);
   const [printSupported, setPrintSupported] = useState(false);
@@ -1692,7 +1694,7 @@ function Notebauer() {
     if (texts.has(outputEntry?.id)) previewSchedule.current?.();
   }
 
-  async function relocateFile(request, confirmDestination) {
+  async function relocateFile(request, confirmDestination, undoing = false) {
     const result = await editLibraryFiles((saveDrafts, savedTexts) =>
       relocateWithDrafts({ invoke, request, saveDrafts, savedTexts, confirmDestination }));
     if (!result) return false;
@@ -1700,8 +1702,20 @@ function Notebauer() {
     if (result.moved.some(entry => isExposition(entry.from) || isExposition(entry.to)) ||
       result.folder && (isExposition(result.folder.from) || isExposition(result.folder.to))) setOrderRevision(revision => revision + 1);
     window.dispatchEvent(new Event('notebauer-boards-changed'));
-    setStatus(result.boardsWarning ?? 'Updated the library.');
+    const summary = relocationSummary(request, result);
+    setStatus(summary && undoing ? `Undone: ${summary.message[0].toLowerCase()}${summary.message.slice(1)}` : summary?.message ?? result.boardsWarning ?? 'Updated the library.');
+    setStatusUndo(summary?.undo && !undoing ? { message: summary.message, requests: [summary.undo].flat() } : null);
     return result;
+  }
+
+  function undoMove() {
+    const undo = statusUndo;
+    if (!undo || busy) return;
+    setStatusUndo(null);
+    void perform(async () => {
+      for (const request of undo.requests) if (!(await relocateFile(request, undefined, true))) return false;
+      return true;
+    });
   }
 
   function trashLibraryCard(id) {
@@ -2819,7 +2833,7 @@ function Notebauer() {
         revealStack(section.key);
       }
       if (focusWriting) peekResearch(true);
-      setStatus(`Created “${result.card.title}”.`);
+      setStatus(`Created “${result.card.title}” in ${folderLabel(parentOf(result.card.id))}.`);
       return true;
     });
   }
@@ -2856,7 +2870,7 @@ function Notebauer() {
         if (watching.current.session !== vault.session) return null;
         setVault(previous => previous?.session === vault.session && !previous.folders.includes(path)
           ? { ...previous, folders: [...previous.folders, path] } : previous);
-        setStatus(`Created folder ${path.split('/').at(-1)}.`);
+        setStatus(`Created the folder ${path.split('/').at(-1)} in ${folderLabel(parent ?? '')}.`);
         return path;
       } catch (error) {
         setStatus(String(error));
@@ -3035,7 +3049,7 @@ function Notebauer() {
     setVault(previous => previous?.session === session
       ? { ...previous, folders: [...new Set([...previous.folders, parentOf(expositionFolder), expositionFolder, path])] }
       : previous);
-    setStatus(`Created “${path.split('/').at(-1)}”.`);
+    setStatus(`Created the folder ${path.split('/').at(-1)} in ${folderLabel(parentOf(path))}.`);
     return path;
   }
 
@@ -3613,7 +3627,7 @@ function Notebauer() {
     ]} status={status === 'Autosaved' || status === 'Saved' || status === 'Draft' ? '' : status}
       liveStatus={dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}
       getText={() => outputEntry ? getOutputText() : ''} version={`${outputEntry?.id ?? outputEntry?.draftKey ?? ''}|${dirty}|${status}`}
-      saved={!dirty} />}
+      saved={!dirty} action={statusUndo && status === statusUndo.message ? { label: 'Undo', run: undoMove, disabled: busy } : null} />}
     <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
       onOpen={entry => { if (!busy) openBeside(entry, null); }} />
     <SettingsDialog open={settingsOpen} close={() => setSettingsOpen(false)} arrangements={arrangements} themePacks={themePacks}
