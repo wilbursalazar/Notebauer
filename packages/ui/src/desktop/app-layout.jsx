@@ -200,21 +200,35 @@ export function ZettelControls({ number, busy, onNumber, onAutoNumber, onBranch,
 }
 
 /** Swift's card-type ribbon: Research, Zettel, Quick | Exposition, then the current card's controls. */
-export function CardTypeBar({ current, exposition = false, editingReference = false, onType, onExposition, labels = true, children = null, trailing = null, titleRow = false }) {
+// flashcards: { open, toggle } while the Flashcards add-on is on; its switch sits beside Manuscripts. While it is
+// open, the card types read as "back to your cards" (as in Manuscripts) instead of changing the card behind it.
+export function CardTypeBar({ current, exposition = false, editingReference = false, onType, onExposition, flashcards = null, labels = true, children = null, trailing = null, titleRow = false }) {
+  const away = Boolean(flashcards?.open) || (exposition && !editingReference);
   return <div className="chrome-ribbon">
     <div className="chrome-types" role="group" aria-label="Card type">
       {CARD_TYPES.map(type => {
-        const selected = (!exposition || editingReference) && current === type.key;
+        const selected = !away && current === type.key;
         return <button key={type.key} type="button" className="chrome-type" aria-pressed={selected}
-          aria-label={type.title} title={exposition && !editingReference ? 'Back to your cards' : `${type.title}: ${type.summary}`} onClick={() => onType(type.key)}>
+          aria-label={type.title} title={away ? 'Back to your cards' : `${type.title}: ${type.summary}`}
+          onClick={() => {
+            if (!flashcards?.open) return onType(type.key);
+            flashcards.toggle();
+            if (exposition && !editingReference) onType(type.key); // leaves Manuscripts too, as from a manuscript
+          }}>
           <ChromeIcon name={type.icon} size={16} />{labels && <span>{type.title}</span>}
         </button>;
       })}
-      <button type="button" className="chrome-type chrome-exposition-switch" aria-pressed={exposition} aria-label="Manuscripts" title={exposition ? 'Return to cards' : 'Open Manuscripts'} onClick={onExposition}>
+      <button type="button" className="chrome-type chrome-exposition-switch" aria-pressed={exposition && !flashcards?.open} aria-label="Manuscripts"
+        title={exposition && !flashcards?.open ? 'Return to cards' : 'Open Manuscripts'}
+        onClick={() => { if (flashcards?.open) { flashcards.toggle(); if (exposition) return; } onExposition(); }}>
         <ChromeIcon name="exposition" size={15} />{labels && <span>Manuscripts</span>}
       </button>
+      {flashcards && <button type="button" className="chrome-type chrome-flashcards-switch" aria-pressed={flashcards.open} aria-label="Flashcards"
+        title={flashcards.open ? 'Return to cards' : 'Review flashcards'} onClick={flashcards.toggle}>
+        <ChromeIcon name="flashcards" size={16} />{labels && <span>Flashcards</span>}
+      </button>}
     </div>
-    {children}
+    {!flashcards?.open && children}
     <span className="chrome-ribbon-spacer" data-window-drag={titleRow || undefined} />
     {trailing}
   </div>;

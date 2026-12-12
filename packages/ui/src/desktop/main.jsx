@@ -3277,7 +3277,8 @@ function Notebauer() {
           ])} />;
   const cardRibbon = <CardTypeBar current={ribbonType} exposition={manuscriptOpen} editingReference={Boolean(focusedSide)} titleRow={expositionChrome}
         onType={changeRibbonType}
-        onExposition={showExposition} trailing={manuscriptOpen && <div className="exposition-controls">
+        onExposition={showExposition} flashcards={flashcardsOn && vault ? { open: flashcardsOpen, toggle: () => setFlashcardsOpen(open => !open) } : null}
+        trailing={manuscriptOpen && !flashcardsOpen && <div className="exposition-controls">
           {expositionChrome && <button type="button" className="chrome-icon-button" aria-label="Go to a card" title="Go to a card (⌘O)"
             onClick={() => setQuickOpen({ pane: focusedPane, append: false })}><ChromeIcon name="search" /></button>}
           <button type="button" className="chrome-icon-button" aria-label="Manuscript outline" aria-pressed={showOutline}
@@ -3474,7 +3475,7 @@ function Notebauer() {
           aria-expanded={researchPeek} title="Show research while you write" onPointerEnter={() => peekResearch(true)}
           onPointerLeave={() => peekResearch(false)} onClick={() => peekResearch(true)}><ChromeIcon name="inspector" /></button>}
       </div></>}
-      {!expositionChrome && !readerExpanded && !focusWriting && !canvasOpen && cardRibbon}
+      {!expositionChrome && !readerExpanded && !focusWriting && (!canvasOpen || flashcardsOpen) && cardRibbon}
       <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
         overlay={focusWriting && !focusPinned} peek={researchPeek}
         onCollapse={reading ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))

@@ -876,8 +876,11 @@ if (!process.versions.electron) {
       try {
         await run(`localStorage.setItem('addon-on:flashcards', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
         await waitFor(`[...document.querySelectorAll('.chrome-rail-button')].some(b => b.title === 'Flashcards')`, 'the Flashcards icon');
-        await run(`[...document.querySelectorAll('.chrome-rail-button')].find(b => b.title === 'Flashcards').click(); 0`);
-        await waitFor(`[...document.querySelectorAll('.flash-view button')].some(b => b.textContent.trim() === 'Add Card' && !b.disabled)`, 'the Flashcards view');
+        // Opened from its switch in the top bar, beside Zettel and Manuscripts (Wilbur, 12 Dec); the switch shows it pressed.
+        await waitFor(`Boolean(document.querySelector('.chrome-types [aria-label="Flashcards"]'))`, 'the Flashcards switch');
+        await run(`document.querySelector('.chrome-types [aria-label="Flashcards"]').click(); 0`);
+        await waitFor(`[...document.querySelectorAll('.flash-view button')].some(b => b.textContent.trim() === 'Add Card' && !b.disabled)
+          && document.querySelector('.chrome-types [aria-label="Flashcards"]')?.getAttribute('aria-pressed') === 'true'`, 'the Flashcards view');
         await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'Add Card').click(); 0`);
         await waitFor('Boolean(document.querySelector(".flash-add textarea"))', 'the add form');
         await run(`(() => { const set = (el, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, v); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); };
