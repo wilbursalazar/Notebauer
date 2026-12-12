@@ -255,5 +255,7 @@
 /* Touch screens (no hover): no room kept for the block handle, so the text has even margins, as in
    Notes and Bear. With a trackpad or Pencil hover (iPad) the handle and its room come back. */
 @media (hover: none) {
-  .m-app .m-card .m-editor .cm-content { padding-left: 0; padding-right: 0; }
+  /* :is(#live-editor, .m-app) carries an id's weight: the shared rule it overrides,
+     :is(#live-editor, .side-card-body) .cm-content in styles.css, has one too. */
+  :is(#live-editor, .m-app) .m-card .m-editor .cm-content { padding-left: 0; padding-right: 0; }
 }
