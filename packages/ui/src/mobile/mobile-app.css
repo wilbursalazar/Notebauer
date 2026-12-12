@@ -313,3 +313,9 @@
 .m-research-add ul { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 240px; overflow: auto; }
 .m-research-add li button { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; padding: 7px 8px; border: 0; background: transparent; font-size: 14px; color: var(--ink); }
 .m-research-add li .m-secondary { font-size: 12px; }
+
+.m-addon-info { display: block; font-size: 14px; line-height: 1.4; color: var(--m-secondary); white-space: normal; overflow-wrap: anywhere; }
+.m-row-static.m-addon-info { padding-block: 10px; }
+.m-addon-package { flex-direction: column; align-items: stretch; gap: 4px; padding-block: 12px; }
+.m-addon-package button { color: var(--m-accent); padding: 0; }
+.m-addon-package button:disabled { color: var(--m-secondary); }

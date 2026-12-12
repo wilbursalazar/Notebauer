@@ -1,12 +1,20 @@
 // The vault bridge on iPhone, iPad and Android: the same shape as Electron's, backed by the
 // NotebauerVault plugin (apps/mobile/ios/App/App/VaultPlugin.swift), so the interface and core
 // run unchanged. Outside edits (iCloud, the Mac) are picked up when the app comes back to the front.
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
+import { accountHosts, requestAccount } from '../mobile/addon-account.js';
+import { addonPrompt } from '../desktop/addon-prompt.js';
+import { searchHosts, searchRequest } from '../mobile/addon-search.js';
+import { exchangeTable } from '../mobile/addon-tables.js';
 import type { OpenedVault, UniversalBridge } from './electron-fs.ts';
 
+interface SearchResult { status: number; contentType: string; text: string }
+
 interface VaultPlugin {
+  addonToken(request: { token: number; id: string; value: string | null }): Promise<void>;
+  addonSearch(request: { token: number; id: string; query: string }): Promise<SearchResult>;
   choose(): Promise<{ vault: OpenedVault | null }>;
   restore(): Promise<{ vault: OpenedVault | null }>;
   fs(request: { token: number; op: string; args: unknown[] }): Promise<{ value: unknown }>;
@@ -55,6 +63,46 @@ export const capacitorBridge: UniversalBridge = {
     if (op === 'writeText') args = [args[0], args[1], args[2] ?? {}];
     const { value } = await Vault.fs({ token, op, args });
     return op === 'readBytes' ? fromBase64(value as string) : value;
+  },
+  ...(Capacitor.getPlatform() === 'ios' && {
+    addonSearchHosts: { ...searchHosts, ...accountHosts },
+    async addonToken(token: number, id: string, value: string | null) {
+      if (token !== current) throw new Error('The vault is no longer open.');
+      await Vault.addonToken({ token, id, value });
+    },
+    async addonAccountGet(token: number, addon: { id: string }, url: string, signal: AbortSignal) {
+      return requestAccount(addon, url, signal, async (detail: string) =>
+        await addonPrompt({ name: addon.id }, detail, ['Decline', 'Allow once'], signal) === 1,
+      async (id: string, query: string) => {
+        if (token !== current) throw new Error('The vault is no longer open.');
+        return Vault.addonSearch({ token, id, query });
+      });
+    },
+    async addonNetworkGet(token: number, id: string, url: string) {
+      if (token !== current) throw new Error('The vault is no longer open.');
+      const request = searchRequest(id, url);
+      const result = await Vault.addonSearch({ token, ...request });
+      if (token !== current) throw new Error('The vault is no longer open.');
+      return result;
+    },
+  }),
+  async addonTableFile(token, id, action, payload, signal) {
+    const check = () => {
+      if (signal.aborted || current !== token) throw new Error('The add-on command has ended.');
+    };
+    return exchangeTable(id, action, payload, signal, check, async (bytes: Uint8Array, name: string) => {
+      const folder = `NotebauerTables/${crypto.randomUUID()}`;
+      const { uri } = await Filesystem.writeFile({ path: `${folder}/${name}`, directory: Directory.Cache, data: toBase64(bytes), recursive: true });
+      try {
+        check();
+        await Share.share({ files: [uri], title: name });
+        return true;
+      } catch (error) {
+        await Filesystem.rmdir({ path: folder, directory: Directory.Cache, recursive: true }).catch(() => {});
+        if (error instanceof Error && /cancel/i.test(error.message)) return null;
+        throw error;
+      }
+    });
   },
   zoom: async () => {},
   quit: async () => {},

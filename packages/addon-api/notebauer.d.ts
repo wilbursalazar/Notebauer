@@ -1,5 +1,5 @@
-// notebauer add-on API, version 1. An add-on's main.js runs in a worker with `notebauer` and
-// `module` in scope. There is no DOM, no Node, no network and no other script loading.
+// notebauer add-on API, versions 1 and 2. An add-on's main.js runs in a worker with `notebauer` and
+// `module` in scope. There is no DOM, no Node, no direct network and no other script loading.
 // Version 1 is stable: calls may be added, never changed or removed.
 
 export interface Notebauer {
@@ -45,8 +45,8 @@ export interface Notebauer {
   };
 }
 
-export interface AddonModule {
-  onload?(notebauer: Notebauer): void | Promise<void>;
+export interface AddonModule<T extends Notebauer | NotebauerV2 = Notebauer> {
+  onload?(notebauer: T): void | Promise<void>;
   onunload?(): void | Promise<void>;
 }
 
@@ -57,9 +57,57 @@ export interface AddonManifest {
   /** Like 1.0.0. */
   version: string;
   /** 1 (the default). */
-  apiVersion?: 1;
+  apiVersion?: 1 | 2;
+  /** API v2 only. Exact HTTPS hostnames the add-on can ask to contact. */
+  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper' | 'notion'; files?: ('openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument')[] };
   description?: string;
   author?: string;
+}
+
+export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
+  readonly apiVersion: 2;
+  readonly vault: Notebauer['vault'] & {
+    /** Write only if the card on disk still matches the text previously read. */
+    replace(path: string, expected: string, text: string): Promise<string>;
+    /** Match title or path, Markdown content, folder subtree, kind and all tags. Limit defaults to 50 (maximum 100). */
+    query(filters?: {
+      match?: string; body?: string; folder?: string; kind?: string; tags?: string[]; offset?: number; limit?: number;
+    }): Promise<{
+      cards: Array<{ path: string; title: string; kind: string; number: string | null; tags: string[] }>;
+      hasMore: boolean;
+    }>;
+  };
+  readonly ui: Notebauer['ui'] & {
+    /** During a command, ask for non-secret text or a zero-based choice. Cancel returns null. */
+    prompt(label: string): Promise<string | null>;
+    prompt(label: string, choices: string[]): Promise<number | null>;
+  };
+  readonly network: {
+    /** Requests permission for one public HTTPS GET. Resolves for HTTP errors such as 404. */
+    get(url: string): Promise<{ status: number; contentType: string; text: string }>;
+  };
+  readonly files: {
+    /** User-selected UTF-8 CSV, including the header. Cancel returns null. */
+    openCsv(): Promise<string[][] | null>;
+    /** Save to a new user-selected file. Cancel returns null. */
+    saveCsv(rows: string[][]): Promise<true | null>;
+    /** Nonempty worksheets from a user-selected workbook, with values as text. */
+    openXlsx(): Promise<Array<{ name: string; rows: string[][] }> | null>;
+    /** Save a new single-sheet Excel workbook with literal text cells. */
+    saveXlsx(rows: string[][]): Promise<true | null>;
+    /** Convert a user-selected DOCX or ODT to Markdown with local Pandoc. */
+    openDocument(): Promise<string | null>;
+    /** Convert Markdown to a new document at a user-selected destination. */
+    saveDocument(markdown: string, format: 'docx' | 'odt'): Promise<true | null>;
+  };
+  readonly tables: {
+    blocks(markdown: string): Promise<string[]>;
+    parse(markdown: string): Promise<{
+      header: string[];
+      align: Array<'left' | 'center' | 'right' | null>;
+      rows: string[][];
+    } | null>;
+  };
 }
 
 declare global {

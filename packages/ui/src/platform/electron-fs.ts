@@ -4,6 +4,11 @@ import { ConflictError, ExistsError, type FileSystem } from '@notebauer/core/fs.
 import { checkKey, parseDraft, type RecoveryStore } from '@notebauer/core/recovery.ts';
 
 export interface UniversalBridge {
+  addonToken?(token: number, id: string, value: string | null): Promise<void>;
+  addonAccountGet?(token: number, addon: { id: string }, url: string, signal: AbortSignal): Promise<{ status: number; contentType: string; text: string }>;
+  addonSearchHosts?: Record<string, string>;
+  addonNetworkGet?(token: number, id: string, url: string): Promise<{ status: number; contentType: string; text: string }>;
+  addonTableFile?(token: number, id: string, action: string, payload: unknown, signal: AbortSignal): Promise<unknown>;
   choose(): Promise<OpenedVault | null>;
   restore(): Promise<OpenedVault | null>;
   fs(token: number, op: string, ...args: unknown[]): Promise<unknown>;

@@ -9,7 +9,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build:bridge": "esbuild ../../packages/core/src/node/index.ts --bundle --platform=node --format=cjs --outfile=.build/node-fs.cjs",
+    "build:bridge": "esbuild ../../packages/core/src/node/index.ts --bundle --platform=node --format=cjs --outfile=.build/node-fs.cjs && esbuild workers/workbook.mjs --bundle --platform=node --format=cjs --outfile=.build/workbook.cjs",
     "start": "npm run build:bridge && npm run build -w @notebauer/ui && electron .",
     "smoke": "npm run build:bridge && npm run build -w @notebauer/ui && node smoke.cjs",
     "mobile-check": "npm run build:bridge && npm run build -w @notebauer/ui && node mobile-check.cjs",
@@ -24,7 +24,10 @@
   "devDependencies": {
     "electron": "45.5.0",
     "electron-builder": "^26.18.0",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4",
+    "read-excel-file": "9.3.26",
+    "write-excel-file": "4.1.1"
   },
   "description": "Notebauer: index cards and a Zettelkasten in plain Markdown, printed.",
   "author": "Notebauer",

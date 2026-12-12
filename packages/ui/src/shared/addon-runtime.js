@@ -21,26 +21,34 @@ function browserWorker(script) {
 export function addonRuntime({ services, changed = () => {}, storage = globalThis.localStorage, makeWorker = browserWorker }) {
   let fs = null;
   const hosts = new Map();
+  // A reload replaces the map. A toggle supersedes pending reads for just that ID.
+  let changes = new Map();
   const failures = new Map();
 
   const allowed = () => storage?.getItem(COMMUNITY_ADDONS_KEY) === 'on';
   const contributions = () => ({
-    commands: [...hosts.values()].flatMap(host => [...host.commands.values()]),
+    commands: [...hosts.values()].flatMap(host => [...host.commands.values()].map(command => ({ ...command, addonName: host.manifest.name }))),
     templates: [...hosts.values()].flatMap(host => [...host.templates.values()]),
   });
   const announce = () => changed(contributions());
 
-  async function start(manifest) {
+  async function start(manifest, change) {
+    const current = changes;
+    const valid = () => changes === current && current.get(manifest.id) === change && allowed();
+    if (!valid() || hosts.has(manifest.id)) return;
+    const opened = fs;
     failures.delete(manifest.id);
     try {
-      const code = await readAddonCode(fs, manifest.id);
-      const host = new AddonHost(manifest, makeWorker(addonScript(code)), services(fs), announce);
+      const code = await readAddonCode(opened, manifest.id, manifest);
+      if (!valid() || hosts.has(manifest.id)) return;
+      const host = new AddonHost(manifest, makeWorker(addonScript(code, manifest.apiVersion)), services(opened), announce);
       hosts.set(manifest.id, host);
-      if (!(await host.start())) {
+      if (!(await host.start()) && hosts.get(manifest.id) === host) {
         failures.set(manifest.id, host.problems.join(' ') || 'It did not load.');
         await stop(manifest.id);
       }
     } catch (error) {
+      if (!valid()) return;
       failures.set(manifest.id, error instanceof Error ? error.message : String(error));
     }
     announce();
@@ -52,32 +60,49 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
     if (host) await host.stop();
   }
 
-  async function stopAll() { await Promise.all([...hosts.keys()].map(stop)); announce(); }
+  async function stopAll() {
+    changes = new Map();
+    await Promise.all([...hosts.keys()].map(stop));
+    announce();
+  }
 
   return {
     allowed,
     contributions,
     /** Stops what was running and starts the enabled add-ons of this vault (when allowed). */
     async open(nextFs) {
-      await stopAll();
       fs = nextFs;
+      const stopping = stopAll();
+      const current = changes;
+      await stopping;
+      if (current !== changes) return;
       failures.clear();
       if (!fs || !allowed()) return;
-      for (const addon of await listAddons(fs)) if (addon.enabled && !addon.problem) await start(addon.manifest);
+      for (const addon of await listAddons(nextFs)) {
+        if (current !== changes || !allowed()) return;
+        if (addon.enabled && !addon.problem) await start(addon.manifest);
+      }
     },
     async allow(on) {
       storage?.setItem(COMMUNITY_ADDONS_KEY, on ? 'on' : 'off');
       await this.open(fs);
     },
     async enable(id, on) {
+      const current = changes;
+      const change = Symbol();
+      current.set(id, change);
       await setAddonEnabled(fs, id, on);
+      if (changes !== current || current.get(id) !== change) return;
       if (!on) { await stop(id); failures.delete(id); announce(); return; }
       const addon = (await listAddons(fs)).find(item => item.manifest.id === id);
-      if (allowed() && addon && !addon.problem && !hosts.has(id)) await start(addon.manifest);
+      if (current === changes && addon?.enabled && !addon.problem) await start(addon.manifest, change);
     },
     reload() { return this.open(fs); },
     async remove(id) {
+      const opened = fs;
+      changes.set(id, Symbol());
       await stop(id);
+      if (fs !== opened) throw new Error('The vault changed.');
       failures.delete(id);
       await removeAddon(fs, id);
       announce();

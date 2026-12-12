@@ -371,6 +371,17 @@ if (!process.versions.electron) {
       const padSnippet = await run(`getComputedStyle(document.documentElement).getPropertyValue('--pad-snippet').trim() === '9px'`)
         && existsSync(path.join(vault, '.notebauer', 'appearance.json')) && JSON.parse(readFileSync(path.join(vault, '.notebauer', 'appearance.json'), 'utf8')).enabledCssSnippets?.join() === 'Pad snippet';
       await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Use Pad Add-on"]'))`, 'the add-on in Settings');
+      const bundledButton = name => `[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.trim() === '${name}')`;
+      await run(`${bundledButton('Browse bundled add-ons')}.click(); 0`);
+      await waitFor(`Boolean(${bundledButton('Install Wikipedia')})`, 'the offline add-on catalog');
+      assert.ok(await run(`document.querySelectorAll('.m-addon-package').length === 5 &&
+        document.querySelector('.m-sheet').textContent.includes('en.wikipedia.org')`));
+      await run(`${bundledButton('Install Wikipedia')}.click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Use Wikipedia"]'))`, 'the installed Wikipedia add-on');
+      assert.equal(await run(`document.querySelector('.m-sheet input[aria-label="Use Wikipedia"]').checked`), false);
+      assert.equal(readFileSync(path.join(vault, 'Notebauer', 'Add-ons', 'wikipedia', 'main.js'), 'utf8'),
+        readFileSync(path.join(__dirname, '../../addons/wikipedia/main.js'), 'utf8'));
+      await run(`${bundledButton('Hide bundled add-ons')}.click(); 0`);
       const padLocked = await run(`document.querySelector('.m-sheet input[aria-label="Use Pad Add-on"]').disabled`);
       await run(`document.querySelector('.m-sheet input[aria-label="Turn on community add-ons"]').click(); 0`);
       await waitFor(`!document.querySelector('.m-sheet input[aria-label="Use Pad Add-on"]').disabled`, 'add-ons to be allowed');

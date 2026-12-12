@@ -1,5 +1,159 @@
 # Notebauer core workspace handoff
 
+## Desktop command palette, December 12
+
+After a6a1bb2, Command Shift P or Control Shift P opens a searchable command palette. Command names rank above matches in the source add-on name or ID. Arrow keys wrap, Return runs the selection and Escape dismisses the palette. Source names come from loaded manifests. Desktop smoke coverage now uses keyboard search to run the sample add-on.
+
+Desktop build, 145 UI tests, 19 desktop tests and a focused disposable Electron check passed. Reviewed light and dark renders and verified filtering, empty state, arrow wrapping, dismissal, reopening and launching the Wikipedia prompt. The full desktop smoke suite was not run for this change. Existing vault and production app untouched.
+
+## Offline mobile add-on browser, December 12
+
+After 0f3ea5a, mobile Settings → Add-ons → Browse bundled add-ons loads five packaged integrations on demand. Permission details wrap on narrow screens. Installation and upgrades use the shared installer, remain disabled, and require no site access. Pandoc still requires a desktop executable. New bundled versions arrive with app builds.
+
+207 core, 145 UI and 19 desktop tests passed, plus both UI builds, the phone and tablet interface checks and a locally signed simulator build. A disposable iPhone simulator exercised the actual Settings UI, upgraded Wikipedia from a seeded older package with saved settings, installed the other four, compared all five scripts byte-for-byte and enabled Wikipedia. No physical device or Android verification. No website or Lab changes.
+
+## Startup integrity and lifecycle, December 12
+
+After 5675ff6, startup checks the script against the installed SHA-256 when present and rechecks manifest fields before constructing the worker. Manually installed API v1 packages without a checksum still run. The digest catches incomplete updates and accidental edits. It does not prove authenticity if both files are replaced. Disabling, removing or reloading add-ons invalidates pending startup reads.
+
+207 core, 145 UI and 19 desktop tests passed. Mobile and desktop builds passed. A disposable Electron vault rejected a mismatched script and started the restored copy after Reload. Six offline installs and the catalog update fixture passed. The current Lab 5675ff6 preview includes the local installer and eleven commands, but predates this startup fix. Its temporary sample vault and profile are separate. No website publication.
+
+## Offline desktop installation, December 12
+
+After 28703cb, desktop Settings → Add-ons → Install from folder lets users pick one package from Desktop/Add ons and review permissions before installing. The picker reads only manifest.json and main.js at the selected root. Folder ID and any supplied SHA-256 must match. A computed checksum protects the reviewed copy but does not authenticate its author. The existing installer keeps packages off, preserves settings during updates and refuses to overwrite manual edits.
+
+206 core, 143 UI and 19 desktop tests passed. Desktop and mobile builds passed. Electron installed all six folders in a temporary vault without catalog requests and manually enabled Wikipedia. A separate catalog fixture verified updates and preserved settings. The user opted for Desktop copies instead of website publication. Leave the website untouched. The running Lab remains at 9bbb9a7 and does not include this installer.
+
+## iOS account imports, December 12
+
+After 2730770, iOS settings can save or forget device-only Keychain tokens per service and vault path. Each authenticated API v2 call requires an active command, declared credential, fixed endpoint and one-time approval. Readwise supports highlight exports, Instapaper bookmark changes, and Notion a single Markdown page. The native layer attaches credentials.
+
+205 core, 143 UI and 19 desktop tests passed, plus desktop and mobile web builds and a locally signed iOS simulator build. An unsigned simulator could not access Keychain. Local signing succeeded in a disposable simulator with dummy credentials, real Keychain writes, replacements and removal, mocked native responses and three verified Markdown cards. No live account or physical device test. Normal transport restored and rebuilt. No app integration. User separately authorized website hosting for ready add-ons.
+
+## iOS public search, December 12
+
+After f1a8d34, the iOS bridge accepts only the shipped Wikipedia and Open Library search request formats for their respective IDs. API v2 still requires the declared host. Native code builds fixed HTTPS URLs with encoded search terms, uses an ephemeral session without shared cookies, credentials or cache, refuses redirects, and limits responses to 2 MiB and 15 seconds. Web view network policy stays unchanged.
+
+204 core, 140 UI and 19 desktop tests passed. Desktop and mobile web builds and unsigned simulator build passed. Use cap sync ios before building to resolve local Capacitor packages. A temporary iOS 27.2 simulator with a synthetic vault ran both actual add-ons using automated prompts and live results for Pride and Prejudice. Verified Markdown cards Wikipedia 24162 and Open Library OL66554W with their respective source links. No physical device test. Android lacks a registered vault plugin. Account access, mobile document conversion and device testing remain outstanding. Running desktop Lab stays at 9bbb9a7.
+
+## Mobile Excel exchange, December 12
+
+After 1363082, Capacitor supports openXlsx and saveXlsx alongside CSV. Desktop and mobile workers use the same workbook conversion module. Mobile loads it on demand, limits imports to 8 MB and stops conversion on abort or after 15 seconds. Exports follow the same share sheet and temporary cache behavior as CSV.
+
+204 core, 137 UI and 19 desktop tests passed. Desktop bridge, desktop UI and mobile builds passed. A disposable Electron window exercised the mobile picker and built web worker, including an XLSX round trip with leading zeros, Unicode and literal formula-like text and a malformed file. The writer defaults to Sheet1. Native iOS and Android pickers and sharing still need device tests. Mobile networking, secure account storage and document conversion remain outstanding. Lab stays at 9bbb9a7.
+
+## Mobile CSV exchange, December 12
+
+After 16098e0, Capacitor supports API v2 openCsv and saveCsv with the same bounded codec as desktop. Users choose the input file or explicitly approve opening the share sheet. A successful share leaves Table.csv in a unique app cache folder so receiving apps can finish reading it. Cancellation and failed shares attempt cleanup. A vault change or command abort prevents a pending read or export from proceeding. The desktop parser now counts a trailing empty cell against the 100,000-cell limit.
+
+204 core, 135 UI and 19 desktop tests passed. Desktop and mobile builds passed. A disposable Electron browser check exercised the actual dialog with synthetic input, export and abort. Check native iOS and Android file controls and share sheet behavior on devices next. Mobile XLSX, document conversion and network services remain unavailable. Lab preview remains unchanged.
+
+## Mobile add-on permissions, December 12
+
+After 217673e, mobile settings list requested domains, credentials and file operations and mark unsupported services. The shared backend now lets the core handle unavailable network and file access. Removing an account add-on without a credential store no longer fails after moving it to Trash. Desktop still clears credentials after successful removal.
+
+204 core, 131 UI and 19 desktop tests passed. Mobile and desktop web builds passed. Native mobile file and network brokers remain to implement and device-test. Existing mobile printing issue remains separate. The isolated Lab preview stays at 9bbb9a7.
+
+## Direct Notion import, December 12
+
+Isolated `advanced-addons` after `9bbb9a7`. The running Add-ons Lab preview remains at that earlier commit with a separate temporary profile and sample vault. It has the six add-ons and ten commands, without the new Notion command.
+
+Notion / Excel 1.2.0 adds **Import a Notion page**. Save a Notion connection token in Settings → Add-ons and grant the connection read access to a page. Paste a Notion page link or ID, approve the specific page read and choose a card title. The host uses only the page Markdown endpoint on api.notion.com with Notion-Version 2026-12-01. The worker receives page content and no token. Links are reduced to the page ID before sending. Incomplete responses are rejected and existing cards are preserved. This is a one-time import of Notion Markdown. Linked files are not copied and Notion-specific markup may render differently. CSV and XLSX work without credentials.
+
+Both builds passed, along with 204 core, 128 UI and 19 desktop tests. The catalog builder packaged six add-ons. Separate Electron fixtures verified Notion import, stored-token removal, Readwise, Instapaper, Excel and CSV. Service data and keyrings were simulated. Live credentials, mobile capabilities, cross-platform checks and earlier verification gaps remain open. No website deployment or production integration.
+
+## Excel workbook checkpoint, December 12
+
+Isolated `advanced-addons` after `7992c28`. Notion / Excel 1.1.0 retains CSV and adds **Import Excel worksheet** and **Export a table to Excel**. Run npm ci and rebuild the desktop bridge to include the workbook worker. API v2 separates openXlsx and saveXlsx permissions. The add-on receives all nonempty sheets from a chosen workbook, then asks which one to import. Export creates a new single-sheet workbook of literal text cells. Formulas, styles and original cell types are not preserved.
+
+A separate worker handles conversion, with a 15-second timeout and limits of 8 MiB input, 32 MiB declared archive contents, 100,000 cells and 1,048,576 text code units. Both builds and 203 core, 128 UI and 17 desktop tests passed. Electron imported the second worksheet of an openpyxl-generated workbook in a disposable vault. Independent openpyxl verification confirmed the exported values, leading zeros and literal formula-like text. It supplied its own default style with a warning. CSV regression passed. The catalog builder packaged all six add-ons.
+
+Microsoft Excel itself, Windows and Linux were not tested. npm audit still reports desktop packaging dependencies. Next work includes direct Notion workflows, mobile support and the earlier verification gaps. No website deployment or production changes.
+
+## Instapaper checkpoint, December 12
+
+Isolated `advanced-addons` after `31399e0`. The catalog builder now packages six add-ons. For a disposable desktop vault, copy `addons/instapaper` into `Notebauer/Add-ons/`. Save a personal access token from Instapaper Applications in Settings → Add-ons, enable Instapaper and run **Sync Instapaper bookmarks**. Approve each page of up to 25 changes. The desktop host attaches the bearer token only to the v2 bookmark list endpoint. Readwise keeps its existing storage location and token scheme.
+
+This is manual, one-way bookmark metadata sync. All bookmarks initially, then changes or a full refresh. Remote deletions leave local cards intact. A checksum on each generated card protects local edits. The v2 vault.replace call checks the previously read text again at save time. The sync timestamp advances after all pages succeed. An interrupted run may have created cards and can be retried. Use a full refresh after changing accounts. Article bodies and highlights are outside this bookmark import.
+
+Verified both builds, 203 core, 128 UI and 16 desktop tests. Temporary Electron profiles exercised credential settings, initial and incremental imports, removal of tokens and Readwise regression with simulated storage and responses. No live account or real keyring was used. Production and the website remain unchanged.
+
+Next work includes mobile capabilities, Excel and Notion workflows, real-service and cross-platform checks, plus earlier test gaps. Catalog deployment still requires approval.
+
+## Add-on catalog checkpoint, December 12
+
+Isolated `advanced-addons` after `6168d61`. Settings → Add-ons → Browse opens the website catalog on demand and shows permissions. Install leaves the add-on disabled. Check for updates refreshes the catalog. Turn an add-on off to update, then enable it manually. Updates preserve data.json, reject manually installed or locally changed code, and restore the previous code if the manifest write fails.
+
+Generate a fresh static directory with `node addons/build-catalog.mjs /private/tmp/notebauer-addons-preview` from the repository root. The intended website layout is `/addons/catalog.json` and `/addons/<id>/<version>/main.js`. Generate a new version for changed code. SHA-256 checks code against the HTTPS catalog and does not establish independent publisher identity. No uploads or website changes were made. Live downloads require a separate approved deployment.
+
+Generated packages for all five current add-ons. The desktop build and 202 core, 128 UI and 15 desktop tests passed. Electron with a disposable profile and local catalog responses installed Wikipedia, refreshed to a simulated newer version, updated it, preserved settings, kept the add-on off, and verified manual activation. Closing Browse now keeps Settings open.
+
+Remaining work includes Instapaper, mobile support, native Excel and direct Notion workflows, production catalog verification after approval and earlier test gaps. Keep production isolated.
+
+## Indexed add-on queries, December 12
+
+Isolated `advanced-addons` after `17e6591`. API v2 now has `nb.vault.query` for title or path, Markdown content, folder subtree, card type and tags. Results contain metadata in current index order. See packages/addon-api/README.md for pagination and limits. Hidden paths, external cards and Notebauer’s own folder are excluded. API v1 retains its original surface. Newly created add-on cards are indexed immediately.
+
+Pandoc and Notion / Excel use 49-result pages for card selection. Both builds, 200 core tests, 128 UI tests and 15 desktop tests passed. Electron exported a second-page result among 55 matches to DOCX and compared the reimported text with the source. The CSV round trip also passed in a disposable vault. A local synthetic benchmark of 100 lookups on 20,000 short indexed cards measured 0.59 ms median and 1.27 ms at the 95th percentile, excluding indexing and worker messaging.
+
+Next work includes add-on installation and updates, Instapaper, direct Notion and native Excel support, mobile capabilities and the earlier verification gaps. No production integration.
+
+## Pandoc checkpoint, December 12
+
+Isolated `advanced-addons` after `c8f6251`. With Pandoc installed in a standard location, copy `addons/pandoc` under a disposable vault’s `Notebauer/Add-ons/` and enable it. **Export card with Pandoc** searches cards by title or path and writes a new DOCX or ODT. **Import Word or OpenDocument** converts a selected file to a new Markdown card. Embedded images and full page layout are outside this conversion.
+
+API v2 uses separate `permissions.files` entries for `openDocument` and `saveDocument`. The shared desktop file dialog handler checks permissions again before writing or returning converted text. The worker cannot set converter paths or options. Pandoc runs with fixed formats, sandbox mode, stdin/stdout, a 15-second timeout and an 8 MiB output limit. Input limits are 8 MiB for documents and 1 MiB for Markdown.
+
+Verified on macOS with Pandoc 3.14. Both builds passed with 199 core, 128 UI and 15 desktop tests. DOCX and ODT round trips preserved headings, accented text and emphasis. Disposable Electron profiles exercised DOCX and CSV round trips with automated file dialogs. Windows and Linux conversion remain unverified. Prior mobile printing issue remains open.
+
+Next work includes structured data and queries, Instapaper, mobile support, installation and updates, native Excel and Notion integrations, plus prior verification gaps. No production integration.
+
+## CSV exchange checkpoint, December 12
+
+Isolated `advanced-addons` after `6e13c52`. Copy `addons/notion-excel` into a disposable vault's `Notebauer/Add-ons/`. Enable Notion / Excel in Settings. **Import CSV as a table** creates a new Markdown card. **Export a table to CSV** searches cards by title or path, then lets you pick one table and a new output file.
+
+API v2 exposes separate `permissions.files` entries for `openCsv` and `saveCsv`. During a command, `nb.files.openCsv()` and `nb.files.saveCsv(rows)` use host file dialogs. The worker receives rows or a save result and never the system path. Native checks run again after selection. `nb.tables.blocks(markdown)` finds tables using the editor's block parser. V1 stays unchanged.
+
+UTF-8 comma-separated files only. The file cap is 1 MiB with up to 100,000 cells and additional Markdown expansion limits. Import trims outer whitespace and flattens multiline cells. Export prefixes formula-like text with an apostrophe and refuses overwrites. Native XLSX, direct Notion synchronization and mobile access remain open.
+
+Both builds passed with 198 core and 12 desktop tests. Electron used disposable profiles, automated dialogs and real CSV files for a round trip. Readwise and network regression fixtures passed. The earlier mobile printing issue remains separate. Remaining work includes structured queries, Pandoc, Instapaper, installation and updates, and the verification gaps below.
+
+## Readwise checkpoint, December 12
+
+On isolated `advanced-addons` after `3149e05`, copy `addons/readwise` under a disposable vault’s `Notebauer/Add-ons/`. Settings → Add-ons provides Save token and Forget token. Enable Readwise and run **Import Readwise highlights**. Choose a book or More books. Each export page requires approval and returns the page of private data to the worker. A selected book becomes `Readwise <id>.md`. Existing cards are preserved. This is a one-book import, without background sync.
+
+Only the API v2 readwise manifest with the readwise credential and sole host readwise.io can request authenticated exports. The desktop process uses Electron safeStorage and a vault-scoped encrypted file in the device profile. No plaintext fallback. Only the export endpoint and optional pageCursor are accepted. API v1 is unchanged.
+
+Both builds and 197 core, 128 UI and 10 desktop tests passed. Temporary Electron verification covered settings, authorization, card creation and token deletion with synthetic data, mocked storage and mocked transport. Real macOS, Windows and Linux keyrings and a live account remain unverified. The 2 MB response cap can block large exports. The earlier mobile printing failure remains separate.
+
+Remaining work includes file access, structured queries, Pandoc, Notion / Excel, Instapaper, mobile support and installation and updates. Keep production and the original checkout untouched.
+
+## Wikipedia checkpoint, December 12
+
+Isolated `advanced-addons` after `71fcb7c`. Copy `addons/wikipedia` into a disposable desktop vault under `Notebauer/Add-ons/`, enable Wikipedia and run **Search Wikipedia**. A single approved English Wikipedia search supplies up to ten ranked results with plain-text introductions. Choosing one creates `Wikipedia <pageid>.md` with an attributed excerpt and license link, or just the article link if the introduction is missing. The desktop request header now identifies Notebauer and its website.
+
+Live Electron verification used a temporary profile, automated network approval and a Middlemarch search. Cancellation before search sent no request. The imported card contained George Eliot. All 196 core, 128 UI and 7 desktop tests passed. The earlier mobile printing failure remains separate.
+
+Next focus is native credential storage and authenticated requests for private services. Pandoc, Notion / Excel, Instapaper, Readwise, mobile support, file access, structured queries and installation and updates are still pending. No integration or publication.
+
+## Open Library checkpoint, December 12
+
+On isolated `advanced-addons` after `04a3f15`, API v2 commands can ask for non-secret text or a choice through `nb.ui.prompt`. Cancellation returns null. Desktop renders text and choices in a host-owned dialog. API v1 is unchanged.
+
+For a disposable desktop test vault, copy `addons/open-library` to `Notebauer/Add-ons/open-library` inside that vault. Enable community add-ons and Open Library, then run **Find a book on Open Library**. Approve one search, select a work and look for `Open Library OL…W.md` at the vault root. Duplicate imports preserve existing cards.
+
+The production build and 195 core, 128 UI and 7 desktop tests passed. A temporary Electron profile verified cancellation before network access and a live Middlemarch search and card import with automated network approval. The earlier mobile Typst failure remains unresolved. No installed app, existing vault or production branch changes.
+
+Next, reuse the picker for Wikipedia. Native credential storage and authenticated requests are needed for private services. File access, structured data and queries, mobile support, add-on distribution and updates remain open. GitHub's claude/universal was at b89b327 when checked. Keep integration separate pending approval.
+
+## Advanced add-ons checkpoint, December 12
+
+The isolated `advanced-addons` branch continues from `dedf0a7`. API v2 add-ons can declare exact hosts and request a desktop HTTPS read. The desktop dialog grants one request at a time. The broker checks public DNS results before connecting, uses the checked address, and limits response size and duration. API v1 keeps its existing surface.
+
+The production build, 194 core tests, 128 UI tests, and 7 desktop unit tests passed. A temporary Electron vault verified the approval dialog and worker behavior with a simulated response. A separate live HTTPS request returned 200. Six of seven typesetting tests passed. The offline mobile-print fixture also fails at `dedf0a7` with an unresolved Typst import.
+
+Next work includes native credential storage, the authenticated request flow, and the settings and command UI needed for the first service add-ons. Mobile add-on execution and transport, file access, structured data and queries, and package installation and updates are pending.
+
 ## Ownership as of Dec 5 2026: Claude owns the universal workspace
 
 At Wilbur's request, Claude takes over the Electron and Capacitor workspace (`universal/`, `electron/`) from Codex's `c4e3d0f`. The work is on branch `claude/universal`, and the plan is in [universal/PLAN.md](../universal/PLAN.md). Tauri is retired and kept as reference only. Codex: please don't commit to `codex/notebauer-universal` or `universal/` without coordinating here first.

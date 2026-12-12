@@ -6,6 +6,8 @@ import { localThemeStore, readInstalledThemes, INSTALLED_THEMES_KEY } from './th
 import { moveInstalledFolders, vaultThemeStore } from '@notebauer/core/installed.ts';
 import { disabledThemeSnippets, ensureSnippetsFolder, listSnippets, setSnippetEnabled, setThemeSnippetEnabled, snippetStyles } from '@notebauer/core/snippets.ts';
 import { Session } from '@notebauer/core/session.ts';
+import { decodeAddonCatalog, installAddon } from '@notebauer/core/addon-catalog.ts';
+import { addonPrompt } from './addon-prompt.js';
 import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
@@ -38,6 +40,8 @@ import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, 
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
 import typstLayout from '@notebauer/core/typst-layout.typ?raw';
 import darkPlot from '@notebauer/core/dark-plot.typ?raw';
+
+import { addonCapabilities, removeAddon } from './addon-access.js';
 
 const bridge = () => {
   const universal = window.notebauer?.universal;
@@ -153,6 +157,7 @@ async function broadcastSnippets(current) {
 }
 
 // Community add-ons: they reach the vault only through these calls, which go through the open session.
+let installingAddon = false;
 const addons = addonRuntime({
   services: fs => {
     const owner = () => {
@@ -161,6 +166,7 @@ const addons = addonRuntime({
     };
     return {
       fs,
+      queryCards: filters => owner().index.queryCards(filters),
       async listCards() { return (await owner().vault.list()).map(card => ({ path: card.id, title: card.title })); },
       readCard: id => owner().vault.read(id),
       async createCard(id, text) {
@@ -168,18 +174,26 @@ const addons = addonRuntime({
         if (await fs.stat(id)) throw new Error(`“${id}” already exists.`);
         const folder = id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '';
         if (folder && !(await fs.stat(folder))) throw new Error(`There is no folder “${folder}”.`);
-        await fs.writeText(id, text);
+        await fs.writeText(id, text, { createOnly: true });
+        current.remember(id, text);
         void report(current, [id], false);
         return id;
       },
-      async modifyCard(id, text) {
+      async modifyCard(id, text, expected) {
         const current = owner();
-        const written = await current.vault.save(id, await current.vault.read(id), text);
+        const written = await current.vault.save(id, expected ?? await current.vault.read(id), text);
         current.remember(id, written);
         void report(current, [id], false);
         return id;
       },
       notice: (addon, message) => emit('addon-notice', { addon: addon.name, message }),
+      prompt(addon, label, choices, signal) { owner(); return addonPrompt(addon, label, choices, signal); },
+      file: bridge().addonTableFile
+        ? (addon, action, payload, signal) => bridge().addonTableFile(owner().vault.fs.token, addon.id, action, payload, signal)
+        : bridge().addonFile ? (addon, action, payload) => bridge().addonFile(owner().vault.fs.token, addon.id, action, payload) : undefined,
+      accountGet: bridge().addonAccountGet ? (addon, url, signal) =>
+        bridge().addonAccountGet(owner().vault.fs.token, addon, url, signal) : undefined,
+      networkGet: bridge().addonNetworkGet ? (addon, url) => bridge().addonNetworkGet(owner().vault.fs.token, addon.id, url) : undefined,
     };
   },
   changed: contributions => emit('addons-changed', contributions),
@@ -640,13 +654,26 @@ const commands = {
     await bridge().reveal(fs.token, await ensureSnippetsFolder(fs));
   },
   // Community add-ons (Obsidian's model, run in workers): .notebauer/addons/<id>, community-addons.json.
-  addons_state: () => addons.state(),
+  addons_state: async () => ({ vaultKey: active().key, ...await addons.state(), capabilities: addonCapabilities(bridge()) }),
+  addon_catalog: async () => decodeAddonCatalog(await bridge().addonDownload(null)),
+  async addon_install({ release, previous, localCode, vaultKey }) {
+    if (installingAddon) throw new Error('Another add-on is being installed.');
+    const current = active(vaultKey);
+    const { id, version } = release.manifest;
+    installingAddon = true;
+    try {
+      const code = localCode ?? await bridge().addonDownload(id, version);
+      if (active() !== current) throw new Error('The vault changed. Reopen the catalog.');
+      await installAddon(current.vault.fs, release, code, previous);
+    } finally { installingAddon = false; }
+  },
   addons_contributions: () => addons.contributions(),
   addons_allow: ({ on }) => addons.allow(Boolean(on)),
   addon_enable: ({ id, on }) => addons.enable(id, Boolean(on)),
   addons_reload: () => addons.reload(),
   addon_run: ({ id }) => addons.run(id),
-  addon_remove: ({ id }) => addons.remove(id),
+  addon_token: ({ id, value }) => bridge().addonToken(active().vault.fs.token, id, value),
+  addon_remove: ({ id }) => removeAddon(addons, bridge(), active().vault.fs.token, id),
   async addons_open_folder() {
     await bridge().reveal(active().vault.fs.token, await addons.openFolder());
   },

@@ -98,3 +98,30 @@ export function manuscriptList(cards) {
     })
     .sort((a, b) => collator.compare(a.id, b.id));
 }
+
+const fileActions = {
+  openCsv: 'Open CSV', saveCsv: 'Save CSV', openXlsx: 'Open Excel', saveXlsx: 'Save Excel',
+  openDocument: 'Open documents', saveDocument: 'Save documents',
+};
+
+export function addonAccessText(permissions, capabilities, id) {
+  const requests = [];
+  function add(kind, label) {
+    requests.push(label + (capabilities[kind] ? '' : ' (unavailable on this device)'));
+  }
+  if (permissions?.network?.length) {
+    if (typeof capabilities.network === 'object') {
+      for (const host of permissions.network) requests.push('HTTPS to ' + host +
+        (capabilities.network[id] !== host ? ' (unavailable on this device)' :
+          permissions.credential ? ' (read only, with approval)' : ' (search only)'));
+    } else add('network', 'HTTPS to ' + permissions.network.join(', '));
+  }
+  if (permissions?.credential) add('credential', 'Use saved credentials for ' + permissions.credential);
+  if (permissions?.files?.length) {
+    const supported = capabilities.files;
+    if (Array.isArray(supported)) {
+      for (const action of permissions.files) requests.push(fileActions[action] + (supported.includes(action) ? '' : ' (unavailable on this device)'));
+    } else add('files', permissions.files.map(action => fileActions[action]).join(', '));
+  }
+  return requests.join(' · ');
+}

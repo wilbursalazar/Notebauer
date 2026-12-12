@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => ({
   publicDir: '.mobile-assets',
   worker: { format: 'es' },
   build: {
-    commonjsOptions: { include: [/node_modules/, /shared\/card-format\.cjs$/] },
+    commonjsOptions: { include: [/node_modules/, /shared\/card-format\.cjs$/, /desktop\/addon-csv\.cjs$/] },
     rollupOptions: {
       output: {
         // The worker needs a JavaScript MIME type on older iOS asset handlers.
