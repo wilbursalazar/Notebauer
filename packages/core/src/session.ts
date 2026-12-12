@@ -16,6 +16,8 @@ export interface Library {
   recovery_key: string;
   recovery: Draft | null;
   recovery_error: string | null;
+  /** Set when moving the old Workspaces/Exposition folder to Manuscripts left something behind. */
+  migration_warning?: string | null;
 }
 
 /** What changed in the vault, in the shape the interfaces apply (Tauri's vault-changed event). */
@@ -54,6 +56,12 @@ export class Session {
   }
 
   async library(): Promise<Library> {
+    let migration: string | null = null;
+    try {
+      migration = await this.relocator.migrateManuscripts();
+    } catch (error) {
+      migration = `Could not move the manuscripts to the Manuscripts folder: ${error instanceof Error ? error.message : error}`;
+    }
     const { cards, folders, texts } = await this.vault.listWithFolders();
     this.index.clear();
     for (const card of cards) this.index.update(card, texts.get(card.id) ?? '');
@@ -67,7 +75,7 @@ export class Session {
     }
     return {
       name: this.vault.name, path: this.vault.fs.location, cards, folders, session: this.id,
-      recovery_key: this.key, recovery, recovery_error: recoveryError,
+      recovery_key: this.key, recovery, recovery_error: recoveryError, migration_warning: migration,
     };
   }
 

@@ -24,7 +24,7 @@ export function visibleCards(cards, { folder = null, matches = null } = {}) {
 
 /** Folders as the sidebar lists them: sorted, indented by depth, Workspaces left out. */
 export function sidebarFolders(folders) {
-  return folders.filter(path => path && !/^workspaces(\/|$)/i.test(path))
+  return folders.filter(path => path && !/^(workspaces|manuscripts)(\/|$)/i.test(path))
     .sort((a, b) => collator.compare(a, b))
     .map(path => ({ path, name: path.split('/').pop(), depth: path.split('/').length - 1 }));
 }
@@ -90,7 +90,7 @@ export function readerPlacement(layout, { cardOpen, expanded }) {
 
 /** Exposition's manuscripts (Swift's Exposition.files): by path, Swift's localizedStandardCompare. */
 export function manuscriptList(cards) {
-  const root = 'workspaces/exposition/';
+  const root = 'manuscripts/';
   return cards.filter(card => card.manuscript && card.id.toLowerCase().startsWith(root))
     .map(card => {
       const relative = card.id.slice(root.length);

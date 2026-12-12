@@ -2,7 +2,8 @@
 // methods), answered by the shared core and the platform layer. Commands not ported yet reject
 // with a clear message instead of failing silently.
 import { checkedLibraryTheme, decodeCatalog, encodeThemeFile, installTheme, themeFileFor, themeFilename, themeSnippets, themeSnippetStyles } from '@notebauer/core/themes.ts';
-import { localThemeStore, readInstalledThemes } from './theme-store.js';
+import { localThemeStore, readInstalledThemes, INSTALLED_THEMES_KEY } from './theme-store.js';
+import { moveInstalledFolders, vaultThemeStore } from '@notebauer/core/installed.ts';
 import { disabledThemeSnippets, ensureSnippetsFolder, listSnippets, setSnippetEnabled, setThemeSnippetEnabled, snippetStyles } from '@notebauer/core/snippets.ts';
 import { Session } from '@notebauer/core/session.ts';
 import { addonRuntime } from '../shared/addon-runtime.js';
@@ -97,6 +98,49 @@ async function print(pdf) {
 
 let stopChanges = null;
 
+// Installed themes are .notebauer-theme files in the vault's Notebauer/Themes; localStorage keeps a copy
+// so the appearance applies before the first paint. Themes installed before 1.0.4 (app storage only)
+// are written into the first vault opened after the update.
+const THEMES_MOVED_KEY = 'notebauer-installed-themes-moved';
+function themeStore() {
+  const cache = localThemeStore(localStorage);
+  const fs = session?.vault.fs;
+  return {
+    list: () => (fs ? vaultThemeStore(fs).list() : cache.list()),
+    async write(id, text) { if (fs) await vaultThemeStore(fs).write(id, text); await cache.write(id, text); },
+    async remove(id) { if (fs) await vaultThemeStore(fs).remove(id); await cache.remove(id); },
+  };
+}
+
+function themesChanged() {
+  emit('themes-changed', null);
+  if (bridge().emitTo) void bridge().emitTo('*', 'themes-changed', null).catch(() => {});
+}
+
+/** Makes the cached themes match the vault's Notebauer/Themes folder. */
+async function syncThemes(current) {
+  const store = vaultThemeStore(current.vault.fs);
+  const before = localStorage.getItem(INSTALLED_THEMES_KEY) ?? '{}';
+  if (!localStorage.getItem(THEMES_MOVED_KEY)) {
+    const inVault = new Set((await store.files()).map(entry => entry.file?.id));
+    for (const text of await localThemeStore(localStorage).list()) {
+      try {
+        const id = JSON.parse(text).id;
+        if (!inVault.has(id)) await store.write(id, text);
+      } catch { /* not a theme; left out */ }
+    }
+    localStorage.setItem(THEMES_MOVED_KEY, '1');
+  }
+  if (current !== session) return;
+  const map = {};
+  for (const entry of await store.files()) if (entry.file) map[entry.file.id] = entry.text;
+  const after = JSON.stringify(map);
+  if (after !== before) {
+    localStorage.setItem(INSTALLED_THEMES_KEY, after);
+    themesChanged();
+  }
+}
+
 // Every window (main, cards, boards, readers) shows the vault's enabled snippets, then the snippets that come
 // with themes (each only matches its own theme; the ones switched off are left out).
 async function broadcastSnippets(current) {
@@ -144,6 +188,8 @@ let changeQueue = Promise.resolve();
 
 // Changes reported by the platform are read in order and sent to the interface as vault-changed.
 function report(current, paths, full) {
+  if (full || paths.some(path => path.startsWith('Notebauer/Themes'))) void syncThemes(current).catch(() => {});
+  if (full || paths.some(path => path.startsWith('Notebauer/Snippets'))) void broadcastSnippets(current).catch(() => {});
   changeQueue = changeQueue.then(async () => {
     if (current !== session) return;
     const change = await current.changes(paths, full);
@@ -171,6 +217,13 @@ async function openVault(opened) {
     if (reopened?.file === draft.id) adoptExternal(reopened);
   }
   if (opened.watchError && !library.recovery_error) library.recovery_error = opened.watchError;
+  try {
+    const left = await moveInstalledFolders(current.vault.fs);
+    if (left.length) library.migration_warning = [library.migration_warning, `These stayed in the hidden .notebauer folder because Notebauer already has items with the same names: ${left.join(', ')}.`].filter(Boolean).join(' ');
+  } catch (error) {
+    library.migration_warning = [library.migration_warning, `Could not move add-ons and snippets to the Notebauer folder: ${error.message ?? error}`].filter(Boolean).join(' ');
+  }
+  await syncThemes(current).catch(error => console.error(error));
   void addons.open(current.vault.fs).catch(error => console.error(error));
   void broadcastSnippets(current).catch(() => {});
   return library;
@@ -553,7 +606,8 @@ const commands = {
   library_catalog: async () => decodeCatalog(await bridge().library(null)),
   async library_install_theme({ entry }) {
     const file = checkedLibraryTheme(entry, await bridge().library(entry.file));
-    await installTheme(localThemeStore(localStorage), encodeThemeFile(file));
+    await installTheme(themeStore(), encodeThemeFile(file));
+    themesChanged();
     if (session) await broadcastSnippets(session);
     return file;
   },
@@ -575,6 +629,11 @@ const commands = {
     return enabled;
   },
   snippets_reload: () => broadcastSnippets(active()),
+  async themes_open_folder() {
+    const { fs } = active().vault;
+    for (const part of ['Notebauer', 'Notebauer/Themes']) if (!(await fs.stat(part))) await fs.mkdir(part);
+    await bridge().reveal(fs.token, 'Notebauer/Themes');
+  },
   async snippets_open_folder() {
     const { fs } = active().vault;
     await bridge().reveal(fs.token, await ensureSnippetsFolder(fs));
@@ -586,16 +645,19 @@ const commands = {
   addon_enable: ({ id, on }) => addons.enable(id, Boolean(on)),
   addons_reload: () => addons.reload(),
   addon_run: ({ id }) => addons.run(id),
+  addon_remove: ({ id }) => addons.remove(id),
   async addons_open_folder() {
     await bridge().reveal(active().vault.fs.token, await addons.openFolder());
   },
   async install_theme_file({ text }) {
-    const file = await installTheme(localThemeStore(localStorage), text);
+    const file = await installTheme(themeStore(), text);
+    themesChanged();
     if (session) await broadcastSnippets(session);
     return file;
   },
   async remove_theme({ id }) {
-    await localThemeStore(localStorage).remove(id);
+    await themeStore().remove(id);
+    themesChanged();
     if (session) await broadcastSnippets(session);
   },
   async export_theme({ appearance }) {

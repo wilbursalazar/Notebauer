@@ -49,13 +49,13 @@ test('indexes native queries and updates only the saved card', () => {
   return withSession({
     [first]: initial,
     'Another.md': '# Another\n#Guides/StudyExtra #Quote #Syntax',
-    'Workspaces/Exposition/Chapter.md': '# Chapter\nRésumé archive #Quote',
+    'Manuscripts/Chapter.md': '# Chapter\nRésumé archive #Quote',
   }, async session => {
     assert.deepEqual(session.search('#GUIDES/Study résumé archive #quote', false), [first]);
     assert.deepEqual(session.search('235/7A', false), [first]);
     assert.deepEqual(session.search('#syntax', false), ['Another.md']);
     assert.deepEqual(session.search('#ignored', false), []);
-    assert.deepEqual(session.search('résumé archive', true), ['Workspaces/Exposition/Chapter.md']);
+    assert.deepEqual(session.search('résumé archive', true), ['Manuscripts/Chapter.md']);
     await save(session, first, initial, '# Revised\nNew text #new');
     assert.deepEqual(session.search('#Guides/Study', false), []);
     assert.deepEqual(session.search('new text #new', false), [first]);

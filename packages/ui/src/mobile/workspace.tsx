@@ -414,7 +414,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
       })}>Open Vault…</button>}
       {library && <>
         <p>{library.name}</p>
-        {group('Exposition', library.manuscripts)}
+        {group('Manuscripts', library.manuscripts)}
         {group('Cards', library.cards, true)}
       </>}
     </nav>

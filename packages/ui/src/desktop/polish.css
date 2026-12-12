@@ -239,3 +239,7 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
 .editor-tab-actions .editor-preview-toggle[aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .editor-tab-actions .editor-preview-toggle[aria-pressed="true"]:hover:enabled { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .theme-snippet-group h4 { margin: 12px 0 2px; font-size: 13px; } .theme-snippet-group h4 small { color: var(--muted); font-weight: 400; }
+
+/* Settings ▸ Add-ons: Remove…, then Move to Trash or Cancel beside it. */
+.addon-remove { display: flex; align-items: center; gap: 8px; margin-top: -2px; }
+.addon-remove button.destructive { color: #c4161c; }

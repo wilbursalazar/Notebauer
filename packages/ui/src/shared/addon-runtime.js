@@ -3,7 +3,7 @@
 // no other script; it has no DOM, no Node and no Electron, only the add-on API the host answers.
 // Community add-ons stay off until the person turns them on (as Obsidian's Restricted mode), and that
 // choice is kept on this device, not in the vault, so a vault from elsewhere can't turn code on.
-import { AddonHost, addonScript, ensureAddonsFolder, listAddons, readAddonCode, setAddonEnabled } from '@notebauer/core/addons.ts';
+import { AddonHost, addonScript, ensureAddonsFolder, listAddons, readAddonCode, removeAddon, setAddonEnabled } from '@notebauer/core/addons.ts';
 
 export const COMMUNITY_ADDONS_KEY = 'notebauer-community-addons';
 
@@ -76,6 +76,12 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
       if (allowed() && addon && !addon.problem && !hosts.has(id)) await start(addon.manifest);
     },
     reload() { return this.open(fs); },
+    async remove(id) {
+      await stop(id);
+      failures.delete(id);
+      await removeAddon(fs, id);
+      announce();
+    },
     async state() {
       const addons = fs ? await listAddons(fs) : [];
       return {

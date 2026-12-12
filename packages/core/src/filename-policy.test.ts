@@ -66,13 +66,13 @@ test('saves record the policy, new cards are automatic, and automatic cards foll
     'Quick/Chosen name.md': '# Something else',
     'Quick/Better.md': '# Taken',
     'Quick/Links.md': 'See [[Idea]].',
-    'Workspaces/Exposition/Draft.md': '# Chapter',
+    'Manuscripts/Draft.md': '# Chapter',
   }, async (v, root) => {
     const r = new Relocator(v);
     const saved = await v.save('Quick/Idea.md', '# Idea\n\nBody', '# Better\n\nBody', track);
     assert.equal(saved, '---\nkaster_filename: automatic\n---\n# Better\n\nBody');
     assert.equal(await v.save('Quick/Chosen name.md', '# Something else', '# Still else', track), '---\nkaster_filename: explicit\n---\n# Still else');
-    assert.equal(await v.save('Workspaces/Exposition/Draft.md', '# Chapter', '# Chapter two', track), '# Chapter two');
+    assert.equal(await v.save('Manuscripts/Draft.md', '# Chapter', '# Chapter two', track), '# Chapter two');
     assert.equal(await v.save('Quick/Idea.md', saved, saved, track), saved, 'unchanged text writes nothing');
     const followed = await r.relocate({ kind: 'followTitle', id: 'Quick/Idea.md' }, { 'Quick/Idea.md': saved });
     assert.deepEqual(followed.moved, [{ from: 'Quick/Idea.md', to: 'Quick/Better 2.md' }]);
@@ -85,6 +85,6 @@ test('saves record the policy, new cards are automatic, and automatic cards foll
     assert.equal(created.card.id, 'Quick/Fresh thought.md');
     assert.equal(created.text, '---\nkaster_filename: automatic\n---\n# Fresh thought\n');
     assert.equal(await v.save('Quick/Links.md', 'See [[Better 2]].', 'See [[Idea]] again.'), 'See [[Idea]] again.', 'rewrites record nothing');
-    const chapter = await new Drafts(v).createCard('manuscript', '# Chapter three\n', 'Workspaces/Exposition');
+    const chapter = await new Drafts(v).createCard('manuscript', '# Chapter three\n', 'Manuscripts');
     assert.equal(chapter.text, '# Chapter three\n');
   }));

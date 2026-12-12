@@ -62,19 +62,19 @@ test('saves in a selected existing folder and never recreates a missing one', ()
 }));
 
 test('manuscript copy preserves the original and uses the next free name', () => withVault(async root => {
-  await put(root, 'Workspaces/Exposition/Book/Chapter.md', '# External revision');
-  await put(root, 'Workspaces/Exposition/Book/Chapter (copy).md', '# Earlier copy');
+  await put(root, 'Manuscripts/Book/Chapter.md', '# External revision');
+  await put(root, 'Manuscripts/Book/Chapter (copy).md', '# Earlier copy');
 }, async (drafts, root) => {
-  const original = 'Workspaces/Exposition/Book/Chapter.md';
+  const original = 'Manuscripts/Book/Chapter.md';
   const local = '# Unsaved revision\n\nContinuation.';
   const copy = await drafts.saveManuscriptCopy(original, local);
-  assert.equal(copy.id, 'Workspaces/Exposition/Book/Chapter (copy) 2.md');
+  assert.equal(copy.id, 'Manuscripts/Book/Chapter (copy) 2.md');
   assert.equal(await drafts.vault.read(copy.id), local);
   assert.equal(await drafts.vault.read(original), '# External revision');
-  assert.equal(await drafts.vault.read('Workspaces/Exposition/Book/Chapter (copy).md'), '# Earlier copy');
+  assert.equal(await drafts.vault.read('Manuscripts/Book/Chapter (copy).md'), '# Earlier copy');
   await rm(path.join(root, original));
   await drafts.saveManuscriptCopy(original, local);
-  await assert.rejects(drafts.saveManuscriptCopy('Workspaces/Exposition/../../Outside.md', local));
+  await assert.rejects(drafts.saveManuscriptCopy('Manuscripts/../../Outside.md', local));
 }));
 
 test('creates native cards and checks the number again on save', () => withVault(async root => {
@@ -98,12 +98,12 @@ test('creates native cards and checks the number again on save', () => withVault
   }
   assert.equal((await drafts.createCard('quick', (await drafts.beginDraft('quick', false)) + 'Thought')).card.id, 'Quick/Thought.md');
   const manuscript = (await drafts.createCard('manuscript', 'Essay\n')).card;
-  assert.equal(manuscript.id, 'Workspaces/Exposition/Essay.md');
+  assert.equal(manuscript.id, 'Manuscripts/Essay.md');
   assert.ok(manuscript.manuscript);
 }));
 
 test('templates and unnumbered zettels use the next card id', () => withVault(async root => {
-  await put(root, 'Workspaces/Exposition/900-Manuscript.md', '# A book');
+  await put(root, 'Manuscripts/900-Manuscript.md', '# A book');
   await put(root, 'Zettel/12-Evidence.md', '# Evidence');
   await put(root, 'Zettel/Legacy.md', '# Legacy Zettel\n\nOriginal text.\n');
 }, async drafts => {

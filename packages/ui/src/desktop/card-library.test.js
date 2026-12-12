@@ -12,7 +12,7 @@ const cards = [
 const ids = list => list.map(card => card.id);
 
 test('manuscript folders show Swift-style counts for direct children only', () => {
-  const root = 'Workspaces/Exposition';
+  const root = 'Manuscripts';
   const [book, spare, empty] = ['Book', 'Spare', 'Empty'].map(name => `${root}/${name}`);
   const chapters = ['Book/Chapter.md', 'Book/Part/Deeper.md', 'Spare/Part/Another.md'].map(path => ({ id: `${root}/${path}` }));
   assert.deepEqual([...manuscriptFolderDetails([book, spare, empty], [
@@ -71,7 +71,7 @@ test('names the card type from its folder', () => {
   assert.equal(cardKind({ id: 'zettel/1.md' }), 'zettel');
   assert.equal(cardKind({ id: 'Research/x.md' }), 'research');
   assert.equal(cardKind({ id: 'Loose.md' }), null);
-  assert.equal(cardKind({ id: 'Workspaces/Exposition/a.md', manuscript: true }), 'manuscript');
+  assert.equal(cardKind({ id: 'Manuscripts/a.md', manuscript: true }), 'manuscript');
 });
 
 test('moves through the list with the keyboard', () => {
@@ -87,7 +87,7 @@ test('moves through the list with the keyboard', () => {
 });
 
 test('builds the folder tree and its visible rows', () => {
-  const folders = ['Zettel', 'Zettel/Sub 10', 'Zettel/Sub 2', 'Quick', 'Workspaces', 'Workspaces/Exposition', 'Workspaces/Exposition/Ch'];
+  const folders = ['Zettel', 'Zettel/Sub 10', 'Zettel/Sub 2', 'Quick', 'Workspaces', 'Manuscripts', 'Manuscripts/Ch'];
   const groups = folderGroups(folders, []);
   assert.deepEqual(groups.get('').map(entry => entry.path), ['Quick', 'Zettel']);
   assert.deepEqual(groups.get('Zettel').map(entry => entry.name), ['Sub 2', 'Sub 10']);
@@ -144,13 +144,13 @@ test('board stacks sit in their folders like Swift, and list cards in stack orde
     { id: 'B1', sourceFolder: 'Zettel', piles: [{ id: 'P1', title: 'Memory thread' }, { id: 'P2', title: 'Empty' }],
       pins: [{ path: 'Zettel/21-1 Linking', pileID: 'P1' }, { path: 'old name', uid: 'U21', pileID: 'P1' },
         { path: 'Zettel/21-1 Linking', pileID: 'P1' }, { path: 'Gone', pileID: 'P1' }, { path: 'Zettel/3 Three' }] },
-    { id: 'B2', manuscript: 'Workspaces/Exposition/Chapter.md', piles: [{ id: 'P3', title: 'Act I' }], pins: [] },
+    { id: 'B2', manuscript: 'Manuscripts/Chapter.md', piles: [{ id: 'P3', title: 'Act I' }], pins: [] },
     { id: 'B3', name: 'Loose', piles: [{ id: 'P4', title: 'Ignored' }], pins: [] },
   ];
   const stacks = stacksByFolder(boards);
-  assert.deepEqual([...stacks.keys()], ['Zettel', 'Workspaces/Exposition']);
+  assert.deepEqual([...stacks.keys()], ['Zettel', 'Manuscripts']);
   assert.deepEqual(stacks.get('Zettel').map(s => [s.title, s.count]), [['Memory thread', 4], ['Empty', 0]]);
-  assert.equal(stacks.get('Workspaces/Exposition')[0].title, 'Chapter · Act I');
+  assert.equal(stacks.get('Manuscripts')[0].title, 'Chapter · Act I');
   const cards = [{ id: 'Zettel/21 Memory.md', uid: 'U21' }, { id: 'Zettel/21-1 Linking.md' }, { id: 'Zettel/3 Three.md' }];
   assert.deepEqual(stackCards(boards, 'stack:B1:P1', cards).map(c => c.id), ['Zettel/21-1 Linking.md', 'Zettel/21 Memory.md']);
   assert.equal(smartListCards('stack:B1:P1', cards, { boards }).sorted, false);

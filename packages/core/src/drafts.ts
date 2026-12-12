@@ -3,6 +3,7 @@
 import { ExistsError, visible } from './fs.ts';
 import { authoredTitle, cardId, folded, HEADER, label, legacyFilenameId, OPENING, positionedTags, tags, validNumber } from './text.ts';
 import { withFilenamePolicy } from './filename-policy.ts';
+import { MANUSCRIPT_ROOT } from './fs.ts';
 import { describe, isManuscript, isManuscriptFolder, type Card, type Vault } from './vault.ts';
 
 export type DraftKind = 'research' | 'zettel' | 'quick' | 'manuscript';
@@ -39,7 +40,7 @@ export const CARD_TEMPLATES: Record<CardTemplate, { kind: DraftKind; markdown: s
 };
 
 export const FOLDERS: Record<DraftKind, string> = {
-  research: 'Research', zettel: 'Zettel', quick: 'Quick', manuscript: 'Workspaces/Exposition',
+  research: 'Research', zettel: 'Zettel', quick: 'Quick', manuscript: MANUSCRIPT_ROOT,
 };
 
 export function draftKind(value: string): DraftKind {
@@ -361,7 +362,7 @@ export class Drafts {
   async createCard(kind: DraftKind, draft: string, folder: string | null = null,
     zettel: { parent?: string | null; continuation?: boolean; proposed?: string | null } = {}): Promise<{ card: Card; text: string }> {
     if (folder != null && (kind === 'manuscript') !== isManuscriptFolder(folder)) {
-      throw new Error(kind === 'manuscript' ? 'Choose a folder in Exposition for the manuscript.' : 'Choose a card folder outside Exposition.');
+      throw new Error(kind === 'manuscript' ? 'Choose a folder in Manuscripts for the manuscript.' : 'Choose a card folder outside Manuscripts.');
     }
     let text = draft;
     const title = authoredTitle(text, kind === 'manuscript');
@@ -437,7 +438,7 @@ export class Drafts {
       const dot = filename.lastIndexOf('.');
       folder = id.slice(0, Math.max(slash, 0));
       const prefix = folder.toLowerCase();
-      if (slash < 0 || dot < 0 || !(prefix === 'workspaces/exposition' || prefix.startsWith('workspaces/exposition/'))
+      if (slash < 0 || dot < 0 || !isManuscriptFolder(folder)
         || !visible(filename) || filename.slice(dot + 1).toLowerCase() !== 'md') throw new Error('Invalid manuscript path.');
       name = filename.slice(0, dot);
     }
@@ -463,11 +464,9 @@ export class Drafts {
   }
 
   async createManuscriptFolder(parent: string, name: string): Promise<string> {
-    if (!isManuscriptFolder(parent)) throw new InputError('Choose a folder in Exposition.');
-    if (parent.toLowerCase() === FOLDERS.manuscript.toLowerCase()) {
-      const [workspaces, exposition] = parent.split('/');
-      if (!(await this.folderExists(workspaces))) await this.createFolder('', workspaces);
-      if (!(await this.folderExists(parent))) await this.createFolder(workspaces, exposition);
+    if (!isManuscriptFolder(parent)) throw new InputError('Choose a folder in Manuscripts.');
+    if (parent.toLowerCase() === FOLDERS.manuscript.toLowerCase() && !(await this.folderExists(parent))) {
+      await this.createFolder('', parent);
     }
     return this.createFolder(parent, name);
   }

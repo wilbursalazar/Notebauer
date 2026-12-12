@@ -210,8 +210,8 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
           <ChromeIcon name={type.icon} size={16} />{labels && <span>{type.title}</span>}
         </button>;
       })}
-      <button type="button" className="chrome-type chrome-exposition-switch" aria-pressed={exposition} aria-label="Exposition" title={exposition ? 'Return to cards' : 'Open Exposition'} onClick={onExposition}>
-        <ChromeIcon name="exposition" size={15} />{labels && <span>Exposition</span>}
+      <button type="button" className="chrome-type chrome-exposition-switch" aria-pressed={exposition} aria-label="Manuscripts" title={exposition ? 'Return to cards' : 'Open Manuscripts'} onClick={onExposition}>
+        <ChromeIcon name="exposition" size={15} />{labels && <span>Manuscripts</span>}
       </button>
     </div>
     {children}

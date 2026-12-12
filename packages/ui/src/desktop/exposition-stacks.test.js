@@ -99,19 +99,19 @@ test('a picked duplicate section follows its passage after a manuscript reorder'
 
 test('a manuscript gets one board with a pile per section, following renames like Swift', () => {
   const sections = manuscriptOutline('# One\n## Two\n# Three');
-  const first = syncManuscriptBoard([{ id: 'OTHER', name: 'x', pins: [], piles: [] }], 'Workspaces/Exposition/Ch.md', 'Ch', sections, ids);
+  const first = syncManuscriptBoard([{ id: 'OTHER', name: 'x', pins: [], piles: [] }], 'Manuscripts/Ch.md', 'Ch', sections, ids);
   const board = first.boards.find(item => item.id === first.boardId);
-  assert.equal(board.name, 'Exposition · Ch');
-  assert.equal(board.manuscript, 'Workspaces/Exposition/Ch.md');
+  assert.equal(board.name, 'Manuscript · Ch');
+  assert.equal(board.manuscript, 'Manuscripts/Ch.md');
   assert.equal(board.freeform, true);
   assert.deepEqual(board.piles.map(pile => pile.title), ['One', 'Two', 'Three']);
   assert.equal(first.boards.length, 2);
   // Rename "Two" → "Second": the pile keeps its cards.
   const withCard = attachCards(first.boards, first.boardId, first.piles.Two, [{ id: 'Quick/Note.md', uid: 'U1' }]).boards;
-  const renamed = syncManuscriptBoard(withCard, 'Workspaces/Exposition/Ch.md', 'Ch', manuscriptOutline('# One\n## Second\n# Three'), ids);
+  const renamed = syncManuscriptBoard(withCard, 'Manuscripts/Ch.md', 'Ch', manuscriptOutline('# One\n## Second\n# Three'), ids);
   assert.equal(renamed.piles.Second, first.piles.Two);
   // Delete "Three" (empty pile goes) and "Second" (pile with a card stays, after the outline).
-  const pruned = syncManuscriptBoard(renamed.boards, 'Workspaces/Exposition/Ch.md', 'Ch', manuscriptOutline('# One'), ids);
+  const pruned = syncManuscriptBoard(renamed.boards, 'Manuscripts/Ch.md', 'Ch', manuscriptOutline('# One'), ids);
   assert.deepEqual(pruned.boards.find(item => item.id === pruned.boardId).piles.map(pile => pile.title), ['One', 'Second']);
 });
 

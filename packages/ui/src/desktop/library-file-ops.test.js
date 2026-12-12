@@ -19,13 +19,13 @@ test('a Research drag identifies its manuscript even when another manuscript has
   const transfer = { get types() { return [...data.keys()]; }, setData: (type, value) => data.set(type, value),
     getData: type => data.get(type) ?? '' };
   const id = 'Research/Source.md';
-  const manuscript = 'Workspaces/Exposition/Book.md';
+  const manuscript = 'Manuscripts/Book.md';
   writeCardDrag(transfer, [id], [{ id }], 'Evidence', manuscript);
   assert.deepEqual(readResearchDrag(transfer), { ids: [id], section: 'Evidence', folder: null, manuscript });
 });
 
 test('the Exposition parent shortcut is scoped to nested folders and the primary modifier', () => {
-  const root = 'Workspaces/Exposition';
+  const root = 'Manuscripts';
   const folder = root + '/Draft/Act One';
   const commandUp = { key: 'ArrowUp', metaKey: true };
   const controlUp = { key: 'ArrowUp', ctrlKey: true };
@@ -33,7 +33,7 @@ test('the Exposition parent shortcut is scoped to nested folders and the primary
   assert.equal(manuscriptParentShortcut(controlUp, root + '/Draft', root, false), root);
   assert.equal(manuscriptParentShortcut(commandUp, root, root, true), null);
   assert.equal(manuscriptParentShortcut(commandUp, null, root, true), null);
-  assert.equal(manuscriptParentShortcut(commandUp, 'Workspaces/Exposition Copy/Draft', root, true), null);
+  assert.equal(manuscriptParentShortcut(commandUp, 'Manuscripts Copy/Draft', root, true), null);
   assert.equal(manuscriptParentShortcut(controlUp, folder, root, true), null);
   assert.equal(manuscriptParentShortcut(commandUp, folder, root, false), null);
   for (const option of ['altKey', 'shiftKey', 'ctrlKey', 'repeat', 'defaultPrevented']) {
@@ -51,10 +51,10 @@ test('dropping cards on a card reorders within a folder and moves from another, 
 });
 
 test('dropping manuscripts between rows retains the position for both moved and existing chapters', () => {
-  const folder = 'Workspaces/Exposition/Destination';
+  const folder = 'Manuscripts/Destination';
   const [first, second, third] = ['Opening.md', 'Middle.md', 'Final.md'].map(name => folder + '/' + name);
   const chapters = [first, second, third];
-  const elsewhere = 'Workspaces/Exposition/Source/New chapter.md';
+  const elsewhere = 'Manuscripts/Source/New chapter.md';
   assert.deepEqual(manuscriptDrop(chapters, [elsewhere], second, false), {
     folder, moved: [elsewhere], order: [first, elsewhere, second, third],
   });

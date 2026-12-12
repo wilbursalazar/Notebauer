@@ -278,7 +278,7 @@ export default function MobileApp() {
           <Glyph name="cards" className="m-glyph" />All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
         <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><Glyph name="research" className="m-glyph" />Read a PDF…</button></li>
         <li><button aria-current={exposition ? 'true' : undefined} onClick={() => { setSelection({ kind: 'exposition' }); setScreen('cards'); }}>
-          <Glyph name="exposition" className="m-glyph" />Exposition<span className="m-count">{manuscripts.length}</span></button></li>
+          <Glyph name="exposition" className="m-glyph" />Manuscripts<span className="m-count">{manuscripts.length}</span></button></li>
       </ul>
       <h2 className="m-section">Folders</h2>
       <ul className="m-list m-inset">
@@ -289,10 +289,10 @@ export default function MobileApp() {
     </div>
   </nav>;
 
-  const manuscriptsList = <section className="m-column m-cards" aria-label="Exposition">
+  const manuscriptsList = <section className="m-column m-cards" aria-label="Manuscripts">
     <header className="m-bar">
       {(layout === 'compact' || (narrowPad && !libraryShown)) && <button className="m-back" onClick={() => (layout === 'compact' ? setScreen('library') : setLibraryShown(true))}>‹ Library</button>}
-      <h1>Exposition</h1>
+      <h1>Manuscripts</h1>
       <button className="m-icon" aria-label="New Manuscript" title="New Manuscript" onClick={newManuscript}><Glyph name="compose" size={22} /></button>
     </header>
     <ul className="m-list m-rows m-scroll">
@@ -549,7 +549,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
     current.saving = (async () => {
       try {
         if (current.draft) {
-          const created = await invoke('create_card', { kind: 'manuscript', text: value, folder: 'Workspaces/Exposition', parent: null, continuation: false, proposedNumber: null });
+          const created = await invoke('create_card', { kind: 'manuscript', text: value, folder: 'Manuscripts', parent: null, continuation: false, proposedNumber: null });
           if (!created) return false;
           current.draft = false;
           current.id = created.card.id;
@@ -620,7 +620,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
   return <article className="m-card m-manuscript" aria-label={title} data-exposition-width={style.expositionWidth}
     data-exposition-spacing={style.expositionSpacing} data-exposition-font={style.expositionFont} style={{ '--exposition-text-scale': scale }}>
     <header className="m-bar">
-      {compact && <button className="m-back" onClick={() => { void save(); back(); }}>‹ Exposition</button>}
+      {compact && <button className="m-back" onClick={() => { void save(); back(); }}>‹ Manuscripts</button>}
       <h1>{title}</h1>
       {compact && <span className="m-icon" />}
     </header>
@@ -669,7 +669,7 @@ function Settings({ library, close, chooseVault }) {
       <li><label className="m-row-static">Dot grid<input type="checkbox" role="switch" aria-label="Dot grid" checked={layout.dotGrid} onChange={event => changeDotGrid(event.target.checked)} /></label></li>
     </ul>
     <p className="m-footnote">Previews and printed cards use these, as on the Mac.</p>
-    <h2 className="m-section">Exposition</h2>
+    <h2 className="m-section">Manuscripts</h2>
     <ul className="m-list m-inset">
       <li><label className="m-row-static">Typeface<select aria-label="Typeface" value={writingStyle.expositionFont} onChange={event => changeWriting('expositionFont', 'exposition-font', event.target.value)}>
         {EXPOSITION_FONTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></li>
@@ -680,7 +680,7 @@ function Settings({ library, close, chooseVault }) {
       <li><label className="m-row-static">Text size<select aria-label="Writing text size" value={writingStyle.expositionTextSize} onChange={event => changeWriting('expositionTextSize', 'exposition-text-size', Number(event.target.value))}>
         {INTERFACE_ZOOM.map(scale => <option key={scale} value={scale}>{Math.round(scale * 100)}%</option>)}</select></label></li>
     </ul>
-    <p className="m-footnote">While writing in Exposition, ⌘+ and ⌘− change the text size.</p>
+    <p className="m-footnote">While writing a manuscript, ⌘+ and ⌘− change the text size.</p>
     <SnippetSettings />
     <AddonSettings />
     <h2 className="m-section">Notes folder</h2>
@@ -708,7 +708,7 @@ function SnippetSettings() {
         <input type="checkbox" role="switch" aria-label={`Use ${snippet.name}`} checked={snippet.enabled} disabled={Boolean(snippet.problem)} onChange={event => toggle(snippet.name, event.target.checked)} /></label></li>)}
       <li><button onClick={() => { void load(); void invoke('snippets_reload').catch(() => {}); }}>Reload Snippets</button></li>
     </ul>
-    <p className="m-footnote">{message || 'Put .css files in your notes folder’s .notebauer/snippets folder (on the Mac, or in Files) to restyle notebauer.'}</p>
+    <p className="m-footnote">{message || 'Put .css files in your notes folder’s Notebauer ▸ Snippets folder (on the Mac, or in Files) to restyle notebauer.'}</p>
   </>;
 }
 
@@ -716,6 +716,7 @@ function SnippetSettings() {
 function AddonSettings() {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
+  const [removing, setRemoving] = useState(null);
   const load = () => invoke('addons_state').then(setState, error => setMessage(problemText(error)));
   useEffect(() => { void load(); }, []);
   const act = (command, args) => invoke(command, args).then(load, error => setMessage(problemText(error)));
@@ -729,9 +730,14 @@ function AddonSettings() {
           <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
             disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)} onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} /></label></li>
         {addon.commands.map(command => <li key={command.id}><button onClick={() => act('addon_run', { id: command.id })}>{command.name}</button></li>)}
+        <li>{removing === addon.manifest.id
+          ? <span className="m-row-static">Move {addon.manifest.name} to the Trash?
+            <button className="m-destructive" onClick={() => { setRemoving(null); void act('addon_remove', { id: addon.manifest.id }); }}>Move to Trash</button>
+            <button onClick={() => setRemoving(null)}>Cancel</button></span>
+          : <button className="m-destructive" aria-label={`Remove ${addon.manifest.name}`} onClick={() => setRemoving(addon.manifest.id)}>Remove {addon.manifest.name}…</button>}</li>
       </React.Fragment>)}
     </ul>
-    <p className="m-footnote">{message || 'Add-ons are code written by others. Each runs apart from notebauer, with no network, and can only read and write your cards and its own settings. Put them in .notebauer/addons in your notes folder.'}</p>
+    <p className="m-footnote">{message || 'Add-ons are code written by others. Each runs apart from notebauer, with no network, and can only read and write your cards and its own settings. Put them in Notebauer ▸ Add-ons in your notes folder.'}</p>
   </>;
 }
 

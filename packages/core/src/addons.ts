@@ -1,12 +1,14 @@
-// Community add-ons in the Obsidian manner: each lives in `<vault>/.notebauer/addons/<id>/` with a
+// Community add-ons in the Obsidian manner: each lives in `<vault>/Notebauer/Add-ons/<id>/` with a
 // `manifest.json` and a `main.js`, and is switched on in Settings ▸ Add-ons; which are on is kept in
 // `.notebauer/community-addons.json` (Obsidian's community-plugins.json). Unlike Obsidian, an add-on
 // never runs inside the app's window: its code runs in a worker with no window, no Node, no Electron
 // and no network (the window's security policy covers its workers), and reaches the app only through
 // the calls AddonHost answers. API version 1 is stable: calls are only ever added to it.
-import { CONFIG_FOLDER, type FileSystem } from './fs.ts';
+import { CONFIG_FOLDER, NOTEBAUER_FOLDER, type FileSystem } from './fs.ts';
 
-export const ADDONS_FOLDER = `${CONFIG_FOLDER}/addons`;
+export const ADDONS_FOLDER = `${NOTEBAUER_FOLDER}/Add-ons`;
+/** Where add-ons were kept before 1.0.4 (hidden in Finder); moved to ADDONS_FOLDER when the vault opens. */
+export const LEGACY_ADDONS_FOLDER = `${CONFIG_FOLDER}/addons`;
 export const ENABLED_ADDONS_FILE = `${CONFIG_FOLDER}/community-addons.json`;
 export const ADDON_API_VERSION = 1;
 export const MAX_ADDON_CODE = 2 * 1024 * 1024;
@@ -80,6 +82,15 @@ export async function listAddons(fs: FileSystem): Promise<InstalledAddon[]> {
   return addons.sort((a, b) => a.manifest.name.localeCompare(b.manifest.name, undefined, { sensitivity: 'base' }));
 }
 
+/** Switches an add-on off and moves its folder to the Trash (it can be put back from there). */
+export async function removeAddon(fs: FileSystem, id: string): Promise<void> {
+  if (typeof id !== 'string' || !id || id.includes('/') || id.startsWith('.')) throw new AddonError('Choose an add-on to remove.');
+  const folder = `${ADDONS_FOLDER}/${id}`;
+  if ((await fs.stat(folder))?.kind !== 'directory') throw new AddonError('That add-on is no longer in the vault.');
+  if ((await enabledIds(fs)).includes(id)) await setAddonEnabled(fs, id, false);
+  await fs.trash(folder);
+}
+
 /** Switches one add-on on or off. */
 export async function setAddonEnabled(fs: FileSystem, id: string, on: boolean): Promise<string[]> {
   if (!ADDON_ID.test(id)) throw new AddonError('That is not an add-on ID.');
@@ -92,7 +103,7 @@ export async function setAddonEnabled(fs: FileSystem, id: string, on: boolean): 
 
 /** Makes the add-ons folder if it isn't there (for "Open Add-ons Folder"). */
 export async function ensureAddonsFolder(fs: FileSystem): Promise<string> {
-  if (!(await fs.stat(CONFIG_FOLDER))) await fs.mkdir(CONFIG_FOLDER);
+  if (!(await fs.stat(NOTEBAUER_FOLDER))) await fs.mkdir(NOTEBAUER_FOLDER);
   if (!(await fs.stat(ADDONS_FOLDER))) await fs.mkdir(ADDONS_FOLDER);
   return ADDONS_FOLDER;
 }
@@ -211,11 +222,11 @@ export interface AddonTemplate { key: string; addon: string; name: string; kind:
 
 const TEMPLATE_KINDS = new Set(['quick', 'research', 'zettel']);
 
-/** A card path an add-on may write: a Markdown file in the vault, outside `.notebauer`. */
+/** A card path an add-on may write: a Markdown file in the vault, outside `.notebauer` and `Notebauer`. */
 function cardPath(path: unknown): string {
   if (typeof path !== 'string' || !/\.md$/i.test(path)) throw new AddonError('Add-ons may only write Markdown cards (.md).');
   const parts = path.split('/');
-  if (parts.some(part => !part || part === '.' || part === '..' || part.startsWith('.') || /[\\:\0]/.test(part))) {
+  if (parts[0] === NOTEBAUER_FOLDER || parts.some(part => !part || part === '.' || part === '..' || part.startsWith('.') || /[\\:\0]/.test(part))) {
     throw new AddonError('That path is not a card in the vault.');
   }
   return path;
@@ -289,7 +300,7 @@ export class AddonHost {
       }
       case 'vault.list': return services.listCards();
       case 'vault.read': {
-        if (typeof args[0] !== 'string' || args[0].split('/').some(part => part.startsWith('.'))) throw new AddonError('That path is not a card in the vault.');
+        if (typeof args[0] !== 'string' || args[0].split('/')[0] === NOTEBAUER_FOLDER || args[0].split('/').some(part => part.startsWith('.'))) throw new AddonError('That path is not a card in the vault.');
         return services.readCard(args[0]);
       }
       case 'vault.create': return services.createCard(cardPath(args[0]), String(args[1] ?? ''));

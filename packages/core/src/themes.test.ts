@@ -134,9 +134,9 @@ test('themes carry their own snippets: built-ins match the Library, installed on
   const { themeSnippets, themeSnippetStyles, decodeThemeFile, encodeThemeFile, themeProblems } = await import('./themes.ts');
   const { BUILTIN_THEME_SNIPPETS } = await import('./theme-snippets.ts');
   const fs = await import('node:fs');
-  assert.deepEqual(Object.keys(BUILTIN_THEME_SNIPPETS).sort(), ['tokyo-night', 'vespers']);
+  assert.deepEqual(Object.keys(BUILTIN_THEME_SNIPPETS).sort(), ['tokyo-night', 'vellum', 'vespers']);
   for (const [theme, list] of Object.entries(BUILTIN_THEME_SNIPPETS)) {
-    assert.equal(list.length, 2, theme);
+    assert.ok(list.length >= 2 && list.length <= 6, theme);
     for (const snippet of list) {
       assert.ok(snippet.css.split('{').slice(1).every(() => true));
       for (const rule of snippet.css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{/g) ?? [])
@@ -154,8 +154,8 @@ test('themes carry their own snippets: built-ins match the Library, installed on
     ['The snippet "Web" loads something from the web; snippets must be self-contained.']);
   // Installed themes' snippets are scoped to that theme; switched-off ones are left out.
   const olive = { ...vespers, id: 'olive', name: 'Olive', snippets: [{ name: 'Leaves', css: '.nb-tag { color: green; }' }] };
-  assert.deepEqual(themeSnippets([olive]).map(entry => entry.key), ['vespers/Candlelight', 'vespers/Illumination', 'tokyo-night/Neon', 'tokyo-night/Rain', 'olive/Leaves']);
+  assert.deepEqual(themeSnippets([olive]).map(entry => entry.key), ['vellum/Illumination', 'vellum/Gilding', 'vellum/Marginalia', 'vespers/Candlelight', 'vespers/Illumination', 'tokyo-night/Neon', 'tokyo-night/Rain', 'olive/Leaves']);
   const styles = themeSnippetStyles([olive], ['tokyo-night/Rain']);
-  assert.deepEqual(styles.map(style => style.name), ['theme:vespers/Candlelight', 'theme:vespers/Illumination', 'theme:tokyo-night/Neon', 'theme:olive/Leaves']);
+  assert.deepEqual(styles.map(style => style.name), ['theme:vellum/Illumination', 'theme:vellum/Gilding', 'theme:vellum/Marginalia', 'theme:vespers/Candlelight', 'theme:vespers/Illumination', 'theme:tokyo-night/Neon', 'theme:olive/Leaves']);
   assert.match(styles.at(-1)!.css, /^@scope \(:root\[data-appearance="olive"\]\) \{\n\.nb-tag/);
 });

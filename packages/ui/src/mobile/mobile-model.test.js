@@ -13,14 +13,14 @@ test('iPhone gets a stack, iPad columns; the preview goes beside a wide card (Sw
 
 test('lists show a folder’s own cards, by card ID then title, unnumbered first as Swift’s sort puts them (Swift PadColumns)', () => {
   const cards = [card('Zettel/b.md', '21/3'), card('Zettel/a.md', '21/10'), card('Zettel/Deep/c.md', '1'), card('Quick/Zed.md'), card('Quick/alpha.md'),
-    card('Workspaces/Exposition/Book.md', null, { manuscript: true })];
+    card('Manuscripts/Book.md', null, { manuscript: true })];
   assert.deepEqual(visibleCards(cards, { folder: 'Zettel' }).map(item => item.id), ['Zettel/b.md', 'Zettel/a.md']);
   assert.deepEqual(visibleCards(cards).map(item => item.id), ['Quick/alpha.md', 'Quick/Zed.md', 'Zettel/Deep/c.md', 'Zettel/b.md', 'Zettel/a.md']);
   assert.deepEqual(visibleCards(cards, { matches: new Set(['Quick/Zed.md']) }).map(item => item.id), ['Quick/Zed.md']);
 });
 
-test('the sidebar indents folders and leaves Workspaces to Exposition', () => {
-  assert.deepEqual(sidebarFolders(['Zettel/Deep', 'Quick', 'Zettel', 'Workspaces', 'Workspaces/Exposition']),
+test('the sidebar indents folders and leaves Workspaces and Manuscripts to the Manuscripts row', () => {
+  assert.deepEqual(sidebarFolders(['Zettel/Deep', 'Quick', 'Zettel', 'Workspaces', 'Manuscripts']),
     [{ path: 'Quick', name: 'Quick', depth: 0 }, { path: 'Zettel', name: 'Zettel', depth: 0 }, { path: 'Zettel/Deep', name: 'Deep', depth: 1 }]);
   assert.equal(listTitle('Zettel/Deep'), 'Deep');
   assert.equal(listTitle(null), 'All Cards');
@@ -66,7 +66,7 @@ test('the Reader sits beside the card on iPad, alone when expanded, as a screen 
 });
 
 test('Exposition lists the manuscripts by path', () => {
-  const cards = [card('Workspaces/Exposition/Chapter 10.md', null, { manuscript: true }), card('Workspaces/Exposition/Chapter 2.md', null, { manuscript: true }),
-    card('Workspaces/Exposition/Book/Intro.md', null, { manuscript: true }), card('Quick/Note.md')];
+  const cards = [card('Manuscripts/Chapter 10.md', null, { manuscript: true }), card('Manuscripts/Chapter 2.md', null, { manuscript: true }),
+    card('Manuscripts/Book/Intro.md', null, { manuscript: true }), card('Quick/Note.md')];
   assert.deepEqual(manuscriptList(cards).map(item => [item.name, item.folder]), [['Intro', 'Book'], ['Chapter 2', ''], ['Chapter 10', '']]);
 });

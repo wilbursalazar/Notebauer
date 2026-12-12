@@ -1,13 +1,13 @@
 import { readInstalledThemes } from './theme-store.js';
 // Palette roles and retired names follow the shared Swift ThemeCatalog.
 export const BUILTIN_THEMES = [
-  ['system', 'System'], ['pencil', 'Pencil'], ['rome', 'Rome'], ['fog', 'Fog'], ['cairo', 'Cairo'], ['oxford', 'Oxford'],
-  ['midnight', 'Midnight'], ['inkwell', 'Slate'], ['harbor', 'Harbor'], ['vespers', 'Vespers'],
+  ['system', 'System'], ['pencil', 'Pencil'], ['rome', 'Rome'], ['fog', 'Fog'], ['cairo', 'Cairo'], ['oxford', 'Oxford'], ['vellum', 'Vellum'],
+  ['midnight', 'Umbra'], ['inkwell', 'Slate'], ['harbor', 'Harbor'], ['vespers', 'Vespers'],
   ['rome-night', 'Rome Night'], ['cairo-night', 'Cairo Night'], ['oxford-night', 'Oxford Night'], ['tokyo-night', 'Tokyo Night'],
 ];
 
 const aliases = {
-  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', sage: 'fog', dark: 'midnight',
+  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', sage: 'fog', dark: 'midnight', umbra: 'midnight',
   charcoal: 'harbor', slate: 'harbor',
   corinth: 'pencil', cossack: 'pencil', aizome: 'pencil', terracotta: 'pencil', lapis: 'pencil', madder: 'pencil',
   'ink-gold': 'inkwell', graphite: 'inkwell', 'deep-teal': 'inkwell', 'umber-sky': 'inkwell',

@@ -247,3 +247,7 @@
   .m-regular .m-row-main:hover { background: color-mix(in srgb, var(--m-text, currentColor) 4%, var(--m-panel)); }
   .m-icon:hover, .m-back:hover { background: color-mix(in srgb, var(--m-accent) 12%, transparent) !important; }
 }
+
+/* Settings ▸ Add-ons: removing one asks first; it goes to the Trash. */
+.m-destructive { color: var(--m-destructive); }
+.m-row-static .m-destructive, .m-row-static button { margin-left: 12px; }

@@ -47,8 +47,16 @@ export function visible(name: string): boolean {
 /** Notebauer's own metadata files, the only hidden names a path may end in. */
 export const METADATA_FILES = new Set(['.kaster-order', '.kaster-boards.json', '.kaster-reader.json', '.notebauer-maps.json']);
 
-/** The vault's settings folder (Obsidian's .obsidian): CSS snippets, add-ons and their settings. */
+/** Manuscripts live in a visible top-level folder (Swift and the 1.0 betas kept them in Workspaces/Exposition). */
+export const MANUSCRIPT_ROOT = 'Manuscripts';
+/** Where manuscripts were kept before; moved to MANUSCRIPT_ROOT when the vault opens. */
+export const LEGACY_MANUSCRIPT_ROOT = 'Workspaces/Exposition';
+
+/** The vault's settings folder (Obsidian's .obsidian): which snippets and add-ons are on, flashcard history. */
 export const CONFIG_FOLDER = '.notebauer';
+/** The visible folder for what you install: Themes, Add-ons and Snippets (kept out of the card library). */
+export const NOTEBAUER_FOLDER = 'Notebauer';
+export const THEMES_FOLDER = `${NOTEBAUER_FOLDER}/Themes`;
 
 /**
  * Validates a vault-relative path: visible parts only (or a final metadata file, or the settings

@@ -3,7 +3,7 @@
 // and shared decks listed from the Library.
 import { OFFICIAL_ADDONS, setAddonOn, useAddonOn } from './official-addons.js';
 import React, { useEffect, useRef, useState } from 'react';
-import { invoke } from './backend.js';
+import { invoke, listen } from './backend.js';
 import { readInstalledThemes } from './theme-store.js';
 import { resolveAppearance } from './appearance.js';
 
@@ -43,6 +43,10 @@ export function ThemesTab({ appearance, use }) {
   const picker = useRef(null);
   const current = resolveAppearance(appearance, [], installed);
   const refresh = () => setInstalled(readInstalledThemes(localStorage));
+  useEffect(() => {
+    const stop = listen('themes-changed', refresh);
+    return () => { void Promise.resolve(stop).then(off => off?.()); };
+  }, []);
   const attempt = async (action, done) => {
     try { const result = await action(); refresh(); if (done) setMessage(done(result)); }
     catch (error) { setMessage(String(error.message ?? error).replace(/^Error: /, '')); }
@@ -61,8 +65,10 @@ export function ThemesTab({ appearance, use }) {
       <button type="button" title="Design a theme on notebauer.com with live previews, then share it in the Library"
         onClick={() => invoke('open_external_card_link', { value: 'https://notebauer.com/theme-maker.html' }).catch(() => {})}>Make a Theme</button>
     </div>
-    <h3>Installed</h3>
-    {!installed.length && <p className="chrome-setting-note">Themes you install appear here and in Settings ▸ General ▸ Appearance.</p>}
+    <h3 className="theme-library-heading">Installed
+      <button type="button" className="link-button" title="Themes are .notebauer-theme files in your vault's Notebauer ▸ Themes folder"
+        onClick={() => attempt(() => invoke('themes_open_folder'))}>Open Themes Folder</button></h3>
+    {!installed.length && <p className="chrome-setting-note">Themes you install appear here and in Settings ▸ General ▸ Appearance. They are kept in your vault's Notebauer ▸ Themes folder.</p>}
     {installed.map(theme => <ThemeRow key={theme.id} theme={theme}>
       {current === theme.id ? <span className="chrome-setting-note">In use</span> : <button type="button" onClick={() => use(theme.id)}>Use</button>}
       <button type="button" onClick={() => attempt(() => invoke('remove_theme', { id: theme.id }), () => `Removed ${theme.name}.`)}>Remove</button>
@@ -118,7 +124,7 @@ export function LibraryAddons() {
   </>;
 }
 
-/** Settings ▸ Themes ▸ CSS snippets: the vault's .notebauer/snippets, each switched on or off. */
+/** Settings ▸ Themes ▸ CSS snippets: the vault's Notebauer/Snippets, each switched on or off. */
 export function SnippetsSection({ appearance }) {
   const [snippets, setSnippets] = useState(null);
   const [themed, setThemed] = useState([]);
@@ -157,7 +163,7 @@ export function SnippetsSection({ appearance }) {
     <h3 className="theme-library-heading">CSS snippets
       <button type="button" className="link-button" onClick={async () => { await load(); await invoke('snippets_reload'); setMessage('Reloaded the snippets.'); }}>Reload</button>
       <button type="button" className="link-button" onClick={() => invoke('snippets_open_folder').then(load, error => setMessage(String(error.message ?? error)))}>Open Snippets Folder</button></h3>
-    {snippets && !snippets.length && <p className="chrome-setting-note">Put .css files in your vault's .notebauer/snippets folder to restyle notebauer; switch each on here.</p>}
+    {snippets && !snippets.length && <p className="chrome-setting-note">Put .css files in your vault's Notebauer ▸ Snippets folder to restyle notebauer; switch each on here.</p>}
     {snippets?.map(snippet => <label className="chrome-setting" key={snippet.name}>
       <span className="theme-row-text"><strong>{snippet.name}</strong>{snippet.problem && <small>{snippet.problem}</small>}</span>
       <input type="checkbox" role="switch" aria-label={`Use ${snippet.name}`} checked={snippet.enabled} disabled={Boolean(snippet.problem)} onChange={event => toggle(snippet, event.target.checked)} />
@@ -170,6 +176,7 @@ export function SnippetsSection({ appearance }) {
 export function CommunityAddons() {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
+  const [removing, setRemoving] = useState(null);
   const fail = error => setMessage(String(error?.message ?? error).replace(/^Error: /, ''));
   const load = async () => { try { setState(await invoke('addons_state')); } catch (error) { fail(error); } };
   useEffect(() => { void load(); }, []);
@@ -185,7 +192,7 @@ export function CommunityAddons() {
         <small>Add-ons are code written by others. Each runs apart from notebauer, with no network, and can only read and write your cards and its own settings.</small></span>
       <input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} />
     </label>
-    {state && !state.addons.length && <p className="chrome-setting-note">Put each add-on in its own folder in your vault's .notebauer/addons folder (a manifest.json and a main.js); switch each on here.</p>}
+    {state && !state.addons.length && <p className="chrome-setting-note">Put each add-on in its own folder in your vault's Notebauer ▸ Add-ons folder (a manifest.json and a main.js); switch each on here.</p>}
     {state?.addons.map(addon => <div key={addon.manifest.id}>
       <label className="chrome-setting">
         <span className="theme-row-text"><strong>{addon.manifest.name}</strong>
@@ -195,6 +202,11 @@ export function CommunityAddons() {
           disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)}
           onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} />
       </label>
+      <p className="chrome-setting-note addon-remove">{removing === addon.manifest.id ? <>
+        <span>Move {addon.manifest.name} to the Trash?</span>
+        <button type="button" className="destructive" onClick={() => { setRemoving(null); void act('addon_remove', { id: addon.manifest.id }, `Moved ${addon.manifest.name} to the Trash.`); }}>Move to Trash</button>
+        <button type="button" onClick={() => setRemoving(null)}>Cancel</button>
+      </> : <button type="button" aria-label={`Remove ${addon.manifest.name}`} onClick={() => setRemoving(addon.manifest.id)}>Remove…</button>}</p>
       {addon.commands.length > 0 && <p className="chrome-setting-note">{addon.commands.map(command =>
         <button key={command.id} type="button" className="link-button" onClick={() => act('addon_run', { id: command.id })}>{command.name}</button>)}</p>}
     </div>)}

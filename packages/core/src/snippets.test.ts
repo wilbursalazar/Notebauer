@@ -1,4 +1,4 @@
-// CSS snippets (new: Swift has none). Obsidian's layout: .notebauer/snippets/*.css, enabledCssSnippets.
+// CSS snippets (new: Swift has none). Obsidian's layout: Notebauer/Snippets/*.css, enabledCssSnippets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -14,12 +14,13 @@ test('snippets are listed, switched on in appearance.json, and stay out of the c
     await writeFile(path.join(root, 'Card.md'), '# Card\n');
     const fs = await nodeFileSystem(root);
     assert.deepEqual(await listSnippets(fs), []);
-    assert.equal(await ensureSnippetsFolder(fs), '.notebauer/snippets');
-    await writeFile(path.join(root, '.notebauer/snippets/wide cards.css'), '.preview { padding: 0; }');
-    await writeFile(path.join(root, '.notebauer/snippets/Ink 10.css'), ':root { --ink: #111; }');
-    await writeFile(path.join(root, '.notebauer/snippets/Ink 2.css'), ':root { --ink: #222; }');
-    await writeFile(path.join(root, '.notebauer/snippets/notes.txt'), 'not css');
-    await writeFile(path.join(root, '.notebauer/snippets/huge.css'), 'a'.repeat(256 * 1024 + 1));
+    assert.equal(await ensureSnippetsFolder(fs), 'Notebauer/Snippets');
+    await writeFile(path.join(root, 'Notebauer/Snippets/wide cards.css'), '.preview { padding: 0; }');
+    await writeFile(path.join(root, 'Notebauer/Snippets/Ink 10.css'), ':root { --ink: #111; }');
+    await writeFile(path.join(root, 'Notebauer/Snippets/Ink 2.css'), ':root { --ink: #222; }');
+    await writeFile(path.join(root, 'Notebauer/Snippets/notes.txt'), 'not css');
+    await writeFile(path.join(root, 'Notebauer/Snippets/huge.css'), 'a'.repeat(256 * 1024 + 1));
+    await mkdir(path.join(root, '.notebauer'), { recursive: true });
     await writeFile(path.join(root, '.notebauer/appearance.json'), '{ "accentColor": "#123456" }');
     let snippets = await listSnippets(fs);
     assert.deepEqual(snippets.map(item => [item.name, item.enabled, Boolean(item.problem)]), [['huge', false, true], ['Ink 2', false, false], ['Ink 10', false, false], ['wide cards', false, false]]);

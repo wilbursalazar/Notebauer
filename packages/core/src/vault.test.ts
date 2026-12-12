@@ -22,9 +22,9 @@ test('board tree uses native card type and first body tag', () => {
 test('opens native Markdown and preserves bytes on conflict', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'notebauer-ts-vault-'));
   try {
-    await mkdir(path.join(root, 'Workspaces/Exposition'), { recursive: true });
+    await mkdir(path.join(root, 'Manuscripts'), { recursive: true });
     await writeFile(path.join(root, '.Hidden.md'), '# Hidden');
-    await writeFile(path.join(root, 'Workspaces/Exposition/Draft.md'), '# Draft');
+    await writeFile(path.join(root, 'Manuscripts/Draft.md'), '# Draft');
     const relative = 'Card.MD';
     const old = '﻿---\r\nuid: example\r\n...\r\n# First\r\n';
     await writeFile(path.join(root, relative), old);

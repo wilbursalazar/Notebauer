@@ -36,9 +36,12 @@ export const BUILTIN_LIGHT: Theme[] = [
     sidebar: '#E8DCBE', heading: '#4A3511', symbols: '#A2916A', selection: '#D3DDEC' }),
   theme('oxford', 'Oxford', false, { background: '#F1F0EB', gradientEnd: '#E6E5DE', text: '#1E2330', accent: '#1B3A6B', onAccent: '#F3F4F7',
     sidebar: '#E5E3DB', heading: '#0F1F3D', symbols: '#8B8E97', selection: '#D4DCEA' }),
+  // notebauer's own: an illuminated manuscript, ink on vellum, lapis blue and gold, rubrics in red.
+  theme('vellum', 'Vellum', false, { background: '#F6EEDA', gradientEnd: '#EFE2C3', text: '#241A12', accent: '#1F3F8F', onAccent: '#FBF6EA',
+    sidebar: '#EFE4C8', heading: '#17337A', symbols: '#A8843A', selection: '#D6DEF2' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
-  theme('midnight', 'Midnight', true, { background: '#0A0A0E', gradientEnd: '#1B152C', text: '#F4F2FA', accent: '#BEA8FF', onAccent: '#0A0A0E' }),
+  theme('midnight', 'Umbra', true, { background: '#0A0A0E', gradientEnd: '#1B152C', text: '#F4F2FA', accent: '#BEA8FF', onAccent: '#0A0A0E' }),
   theme('inkwell', 'Slate', true, { background: '#22212B', gradientEnd: '#22212B', text: '#E5E0ED', accent: '#B5ADF2', onAccent: '#22212B',
     sidebar: '#2F2C3B', heading: '#D3CAE8', symbols: '#9690A8', selection: '#48415F' }),
   theme('harbor', 'Harbor', true, { background: '#182026', gradientEnd: '#1C252C', text: '#D6DEE6', accent: '#6CB8BE', onAccent: '#182026',
@@ -59,13 +62,14 @@ export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
 
 /** Names a shared theme may not use: the built-ins, retired names that map to them, and "system". */
 export const RESERVED_THEME_IDS = new Set([...BUILTIN_THEMES.map(item => item.id),
-  'system', 'light', 'dark', 'paper', 'porcelain', 'dawn', 'sage', 'charcoal', 'slate', 'corinth', 'cossack', 'aizome',
+  'system', 'light', 'dark', 'umbra', 'paper', 'porcelain', 'dawn', 'sage', 'charcoal', 'slate', 'corinth', 'cossack', 'aizome',
   'terracotta', 'lapis', 'madder', 'ink-gold', 'graphite', 'deep-teal', 'umber-sky', 'notebauer']);
 
 const SUMMARIES: Record<string, string> = {
   pencil: 'Neutral paper, dark ink and a muted berry accent',
   fog: 'Sage-tinted grey with green links',
-  midnight: 'Near-black easing into violet, with crisp white text',
+  midnight: 'The deepest shadow: near-black easing into violet, with crisp white text',
+  vellum: 'An illuminated manuscript: clear ink on vellum, lapis-blue headings and links, gold patterns and red rubrics',
   inkwell: 'Violet-grey paper, pale ink and lavender links',
   harbor: 'Deep blue-grey with teal links: cool but soft at night',
   rome: 'Travertine and warm marble, ink-blue links, ink the colour of old bronze',
@@ -79,7 +83,7 @@ const SUMMARIES: Record<string, string> = {
 };
 
 const RETIRED: Record<string, string> = {
-  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', sage: 'fog', dark: 'midnight', charcoal: 'harbor', slate: 'harbor',
+  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', sage: 'fog', dark: 'midnight', umbra: 'midnight', charcoal: 'harbor', slate: 'harbor',
   corinth: 'pencil', cossack: 'pencil', aizome: 'pencil', terracotta: 'pencil', lapis: 'pencil', madder: 'pencil',
   'ink-gold': 'inkwell', graphite: 'inkwell', 'deep-teal': 'inkwell', 'umber-sky': 'inkwell',
 };

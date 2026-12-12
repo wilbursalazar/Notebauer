@@ -1003,7 +1003,7 @@ function Notebauer() {
         return;
       }
       changedOnDisk = disk !== draft.baseline;
-      entry ??= { id: draft.id, title: draft.id.split(/[/\\]/).at(-1), external: draft.external, manuscript: draft.id.toLowerCase().startsWith('workspaces/exposition/') };
+      entry ??= { id: draft.id, title: draft.id.split(/[/\\]/).at(-1), external: draft.external, manuscript: draft.id.toLowerCase().startsWith('manuscripts/') };
     } else if (['quick', 'zettel', 'research', 'manuscript'].includes(draft.kind)) {
       entry = { id: null, title: draft.kind === 'manuscript' ? 'Untitled Manuscript' : 'Untitled Card',
         draftKind: draft.kind, draftFolder: draft.folder, draftParent: draft.parent, continuation: draft.continuation,
@@ -1030,7 +1030,7 @@ function Notebauer() {
     await checkpoint(true);
     recovery.current.key = next.recovery_key;
     recovery.current.recorded = !sameVault && Boolean(next.recovery);
-    setStatus(next.recovery_error ?? '');
+    setStatus(next.recovery_error ?? next.migration_warning ?? '');
     const watch = watching.current;
     watch.session = next.session;
     watch.reload = null;
@@ -2075,7 +2075,7 @@ function Notebauer() {
   if (card && !card.id) editorTabs.push(card);
 
   const folders = vault?.folders;
-  const expositionFolder = folders?.find(path => path.toLowerCase() === 'workspaces/exposition') ?? 'Workspaces/Exposition';
+  const expositionFolder = folders?.find(path => path.toLowerCase() === 'manuscripts') ?? 'Manuscripts';
   const expositionCardsFolder = folders?.find(path => path.toLowerCase() === 'exposition') ?? 'Exposition';
   const shownManuscriptFolder = !media && !searching && !searchQuery && isExposition(folder) ? folder : null;
   const manuscriptList = Boolean(shownManuscriptFolder) || writing;
@@ -2906,7 +2906,7 @@ function Notebauer() {
       chooseFolder(destination);
       if (first && activeCard.current?.id !== first.id) await loadCard(first);
       if (first) focusPrimary();
-      setStatus(result.moved.length === 1 ? 'Converted to an Exposition manuscript.' : `Converted ${result.moved.length} cards to Exposition manuscripts.`);
+      setStatus(result.moved.length === 1 ? 'Converted to a manuscript.' : `Converted ${result.moved.length} cards to manuscripts.`);
       return true;
     }),
     convertFolder: (path, destination = expositionFolder, dragged = false) => perform(async () => {
@@ -2914,7 +2914,7 @@ function Notebauer() {
       const result = await relocateFile({ kind: 'moveFolder', path, into: destination });
       if (!result?.folder) return false;
       chooseFolder(result.folder.to);
-      setStatus('Moved the folder into Exposition. Its Markdown files are now manuscripts.');
+      setStatus('Moved the folder into Manuscripts. Its Markdown files are now manuscripts.');
       return true;
     }),
     renameFolder: (path, name) => perform(() => relocateFile({ kind: 'renameFolder', path, name })),
@@ -3007,7 +3007,7 @@ function Notebauer() {
     if (localStorage.getItem(SKIP_EXPOSITION_CONVERSION_WARNING) === 'true') return true;
     const subject = paths.length === 1 ? `“${entryName(paths[0]).replace(/\.md$/i, '')}”` : `${paths.length} items`;
     return new Promise(resolve => setConversionPrompt({
-      title: `Convert ${subject} to Exposition?`,
+      title: `Convert ${subject} to Manuscripts?`,
       message: 'The Markdown becomes manuscript text and leaves the card library. Move it back into a library folder to make it a card again.',
       confirm: 'Convert',
       suppression: "Don't remind me again",
@@ -3404,7 +3404,7 @@ function Notebauer() {
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
-          title={media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'All Cards' : 'Card Library')}
+          title={media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Manuscripts' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'All Cards' : 'Card Library')}
           newLabel={manuscriptList ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
@@ -3622,7 +3622,7 @@ function Notebauer() {
       </WorkspaceSplit>
       </div>
     </main>
-    {!focusWriting && <StatusBar location={expositionChrome ? 'Exposition' : statusLocation ?? (shownFolder?.replaceAll('/', ' › ') || vault?.name || 'No vault')} locationItems={[
+    {!focusWriting && <StatusBar location={expositionChrome ? 'Manuscripts' : statusLocation ?? (shownFolder?.replaceAll('/', ' › ') || vault?.name || 'No vault')} locationItems={[
       { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
       ...(vault ? [{ label: REVEAL_LABEL, run: () => libraryActions.reveal('') }] : []),
     ]} status={status === 'Autosaved' || status === 'Saved' || status === 'Draft' ? '' : status}
@@ -3862,8 +3862,9 @@ if (windowLabel !== 'main') {
       accentColor(localStorage.getItem('accent-color')), readThemePacks(localStorage));
   };
   window.addEventListener('storage', event => {
-    if ([null, 'appearance', 'accent-color', THEME_PACKS_KEY].includes(event.key)) applySavedAppearance();
+    if ([null, 'appearance', 'accent-color', THEME_PACKS_KEY, 'notebauer-installed-themes'].includes(event.key)) applySavedAppearance();
   });
+  void listen('themes-changed', applySavedAppearance);
   applySavedAppearance();
 }
 // CSS snippets: the main page sends them to every window whenever they change or a vault opens.

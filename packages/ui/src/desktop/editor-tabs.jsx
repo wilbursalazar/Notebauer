@@ -86,7 +86,7 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
             ref={current ? selected : null} style={{ width: quiet ? undefined : width, transform: dragged ? `translate(${dragged.x}px, ${dragged.y}px)` : undefined }}>
             <button type="button" className="editor-tab-title" role="tab" aria-selected={current}
               aria-controls={panel}
-              title={movable ? `${tab.id}\n${mac ? 'Option' : 'Shift'}-drag to place in an Exposition folder`
+              title={movable ? `${tab.id}\n${mac ? 'Option' : 'Shift'}-drag to place in a Manuscripts folder`
                 : tab.id ?? 'Unsaved draft'} disabled={busy}
               tabIndex={index === Math.max(0, activeIndex) ? 0 : -1} onClick={event => {
                 if (suppressClick.current && event.detail > 0) { suppressClick.current = false; return; }

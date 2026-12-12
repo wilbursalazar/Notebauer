@@ -299,11 +299,11 @@ if (!process.versions.electron) {
       await waitFor(`!document.querySelector('.m-reader') && document.querySelector('.m-card')?.getAttribute('aria-label') === 'Eco on reading cards'`, 'the card after the Reader closes');
       results.padReader = besideCard;
       // A CSS snippet and a community add-on in the vault, for the Settings check below.
-      mkdirSync(path.join(vault, '.notebauer', 'snippets'), { recursive: true });
-      writeFileSync(path.join(vault, '.notebauer', 'snippets', 'Pad snippet.css'), ':root { --pad-snippet: 9px; }');
-      mkdirSync(path.join(vault, '.notebauer', 'addons', 'pad-addon'), { recursive: true });
-      writeFileSync(path.join(vault, '.notebauer', 'addons', 'pad-addon', 'manifest.json'), JSON.stringify({ id: 'pad-addon', name: 'Pad Add-on', version: '1.0.0' }));
-      writeFileSync(path.join(vault, '.notebauer', 'addons', 'pad-addon', 'main.js'),
+      mkdirSync(path.join(vault, 'Notebauer', 'Snippets'), { recursive: true });
+      writeFileSync(path.join(vault, 'Notebauer', 'Snippets', 'Pad snippet.css'), ':root { --pad-snippet: 9px; }');
+      mkdirSync(path.join(vault, 'Notebauer', 'Add-ons', 'pad-addon'), { recursive: true });
+      writeFileSync(path.join(vault, 'Notebauer', 'Add-ons', 'pad-addon', 'manifest.json'), JSON.stringify({ id: 'pad-addon', name: 'Pad Add-on', version: '1.0.0' }));
+      writeFileSync(path.join(vault, 'Notebauer', 'Add-ons', 'pad-addon', 'main.js'),
         "notebauer.commands.add({ id: 'stamp', name: 'Write Pad Stamp', callback: async () => { await notebauer.vault.create('Pad stamp.md', '# Pad stamp\\n'); await notebauer.ui.notice('stamped'); } });");
       // Settings (Swift's PadSettings): the theme applies at once; card settings are stored as the desktop's.
       await run(`document.querySelector('.m-bar .m-icon[aria-label="Settings"]')?.click() ?? document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
@@ -349,14 +349,14 @@ if (!process.versions.electron) {
       // Exposition (Swift's PadManuscriptList and PadExpositionEditor): the manuscripts, writing saved
       // as you go, a word count; a new manuscript is named from its first line when first saved.
       await run(`document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
-      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.includes('Exposition'))`, 'Exposition in the sidebar');
-      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('Exposition')).click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.includes('Manuscripts'))`, 'Manuscripts in the sidebar');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('Manuscripts')).click(); 0`);
       await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]'`, 'the manuscript list');
       await run(`[...document.querySelectorAll('.m-cards .m-row-main')].find(e => e.textContent.startsWith('Draft')).click(); 0`);
       await waitFor(`document.querySelector('.m-manuscript .cm-content')?.textContent.includes('Draft')`, 'the manuscript');
       await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
       await type(' and a few more words');
-      const draftFile = path.join(vault, 'Workspaces', 'Exposition', 'Draft.md');
+      const draftFile = path.join(vault, 'Manuscripts', 'Draft.md');
       for (let i = 0; i < 40 && !readFileSync(draftFile, 'utf8').includes('a few more words'); i++) await wait(100);
       await waitFor(`document.querySelector('.m-manuscript-footer')?.textContent.includes('7 words') && document.querySelector('.m-manuscript-footer').textContent.includes('Saved')`, 'the word count and Saved', 30).catch(async () => console.log('footer:', await run(`document.querySelector('.m-manuscript-footer')?.textContent`), JSON.stringify(readFileSync(draftFile, 'utf8'))));
       // Swift counts whitespace-separated words, the '#' included.
@@ -368,13 +368,13 @@ if (!process.versions.electron) {
       await wait(200);
       await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
       await type('Second chapter');
-      const second = path.join(vault, 'Workspaces', 'Exposition', 'Second chapter.md');
+      const second = path.join(vault, 'Manuscripts', 'Second chapter.md');
       for (let i = 0; i < 40 && !existsSync(second); i++) await wait(100);
       await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft","Second chapter"]'`, 'the new manuscript in the list', 40).catch(() => {});
       results.exposition = expositionSaved && existsSync(second) && readFileSync(second, 'utf8') === 'Second chapter'
         && !/kaster_filename/.test(readFileSync(draftFile, 'utf8'))
         && await run(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Second chapter' && [...document.querySelectorAll('.m-cards .m-row-title')].length === 2`);
-      if (!results.exposition) console.log('exposition:', readdirSync(path.join(vault, 'Workspaces', 'Exposition')), existsSync(second) && JSON.stringify(readFileSync(second, 'utf8')));
+      if (!results.exposition) console.log('exposition:', readdirSync(path.join(vault, 'Manuscripts')), existsSync(second) && JSON.stringify(readFileSync(second, 'utf8')));
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }

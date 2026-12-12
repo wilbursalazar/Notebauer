@@ -1,11 +1,13 @@
-// CSS snippets in the Obsidian manner: `.css` files in the vault's `.notebauer/snippets` folder, each
+// CSS snippets in the Obsidian manner: `.css` files in the vault's `Notebauer/Snippets` folder, each
 // switched on or off in Settings ▸ Themes; which are on is kept in `.notebauer/appearance.json`
 // (`enabledCssSnippets`, Obsidian's key), so the Mac and the iPad share them through the vault.
 // A snippet is only CSS: nothing in it runs, and the window's security policy keeps it from loading
 // anything outside the app.
-import { CONFIG_FOLDER, type FileSystem } from './fs.ts';
+import { CONFIG_FOLDER, NOTEBAUER_FOLDER, type FileSystem } from './fs.ts';
 
-export const SNIPPETS_FOLDER = `${CONFIG_FOLDER}/snippets`;
+export const SNIPPETS_FOLDER = `${NOTEBAUER_FOLDER}/Snippets`;
+/** Where snippets were kept before 1.0.4 (hidden in Finder); moved to SNIPPETS_FOLDER when the vault opens. */
+export const LEGACY_SNIPPETS_FOLDER = `${CONFIG_FOLDER}/snippets`;
 export const APPEARANCE_FILE = `${CONFIG_FOLDER}/appearance.json`;
 export const MAX_SNIPPET = 256 * 1024;
 
@@ -51,7 +53,7 @@ export async function setSnippetEnabled(fs: FileSystem, name: string, on: boolea
 
 /** Makes the snippets folder if it isn't there (for "Open Snippets Folder"). */
 export async function ensureSnippetsFolder(fs: FileSystem): Promise<string> {
-  if (!(await fs.stat(CONFIG_FOLDER))) await fs.mkdir(CONFIG_FOLDER);
+  if (!(await fs.stat(NOTEBAUER_FOLDER))) await fs.mkdir(NOTEBAUER_FOLDER);
   if (!(await fs.stat(SNIPPETS_FOLDER))) await fs.mkdir(SNIPPETS_FOLDER);
   return SNIPPETS_FOLDER;
 }

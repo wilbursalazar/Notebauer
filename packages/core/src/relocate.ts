@@ -12,7 +12,7 @@ import { cardId, folded, HEADER, OPENING, authoredTitle } from './text.ts';
 import { cleanTitle, draftKind, Drafts, FOLDERS, setField, fieldRange, type DraftKind } from './drafts.ts';
 import { linkMapping, rewriteLinks } from './relink.ts';
 import { titleFollowingName } from './filename-policy.ts';
-import { describe, isManuscript, isManuscriptFolder, type Card, type Vault } from './vault.ts';
+import { describe, isManuscript, isManuscriptFolder, LEGACY_MANUSCRIPT_ROOT, MANUSCRIPT_ROOT, type Card, type Vault } from './vault.ts';
 
 export type Relocation =
   | { kind: 'moveCard'; id: string; folder: string }
@@ -22,7 +22,9 @@ export type Relocation =
   | { kind: 'followTitle'; id: string }
   | { kind: 'changeCardType'; id: string; cardType: string; parent?: string | null; timestamp?: string | null; confirmedDestination?: string | null }
   | { kind: 'moveFolder'; path: string; into: string }
-  | { kind: 'renameFolder'; path: string; name: string };
+  | { kind: 'renameFolder'; path: string; name: string }
+  /** Only for moving the old manuscript folder to the new one; see migrateManuscripts. */
+  | { kind: 'moveLegacyManuscripts'; path: string; to: string };
 
 export interface Moved { from: string; to: string }
 
@@ -245,19 +247,19 @@ export class Relocator {
   }
 
   async manuscriptOrder(folder: string): Promise<string | null> {
-    if (!isManuscriptFolder(folder)) throw new Error('Choose a folder in Exposition.');
+    if (!isManuscriptFolder(folder)) throw new Error('Choose a folder in Manuscripts.');
     if (!(await this.folderExists(folder))) return null;
     return this.readOrder(join(folder, ORDER_FILE));
   }
 
   /** Writes one entry name per line in the folder, if the file still holds `expected`. */
   async saveManuscriptOrder(folder: string, entries: string[], expected: string | null): Promise<string> {
-    if (!isManuscriptFolder(folder)) throw new Error('Choose a folder in Exposition.');
+    if (!isManuscriptFolder(folder)) throw new Error('Choose a folder in Manuscripts.');
     if (!(await this.folderExists(folder))) throw invalid('Invalid vault folder path.');
     const path = join(folder, ORDER_FILE);
     const seen = new Set<string>();
     for (const name of entries) {
-      if (!visible(name) || name.includes('/') || orderNames(name)[0] !== name || seen.has(name)) throw new Error('Choose distinct manuscripts or folders in Exposition.');
+      if (!visible(name) || name.includes('/') || orderNames(name)[0] !== name || seen.has(name)) throw new Error('Choose distinct manuscripts or folders in Manuscripts.');
       seen.add(name);
       const info = await this.fs.stat(join(folder, name));
       if (!info || !(info.kind === 'directory' || (info.kind === 'file' && name.toLowerCase().endsWith('.md')))) throw staleOrder();
@@ -314,7 +316,7 @@ export class Relocator {
   private async planFolder(path: string, to: string, into: string): Promise<Moved> {
     if (!path) throw invalid('The vault itself cannot be moved.');
     const root = FOLDERS.manuscript.toLowerCase();
-    if (root === path.toLowerCase() || root.startsWith(`${path.toLowerCase()}/`)) throw invalid('The Exposition workspace folder stays in place.');
+    if (root === path.toLowerCase() || root.startsWith(`${path.toLowerCase()}/`)) throw invalid('The Manuscripts folder stays in place.');
     let exists = false;
     try { exists = await this.folderExists(path); } catch { /* reported below */ }
     if (!exists) throw invalid('That folder is no longer in the vault.');
@@ -336,7 +338,7 @@ export class Relocator {
       case 'moveCards': moves = await this.planCardMoves(request.ids, request.folder); break;
       case 'moveManuscripts': {
         const expectedOrder = request.expectedOrder ?? null;
-        if (!isManuscriptFolder(request.folder) || request.ids.some(id => !isManuscript(id))) throw invalid('Choose manuscripts and a destination in Exposition.');
+        if (!isManuscriptFolder(request.folder) || request.ids.some(id => !isManuscript(id))) throw invalid('Choose manuscripts and a destination in Manuscripts.');
         if (await this.manuscriptOrder(request.folder) !== expectedOrder) throw staleOrder();
         moves = await this.planCardMoves(request.ids, request.folder);
         if (!moves.length || moves.some(entry => !request.entries.includes(fileName(entry.to)))) throw invalid('Choose a position for each manuscript in the destination folder.');
@@ -413,6 +415,13 @@ export class Relocator {
       case 'moveFolder':
         folder = await this.planFolder(request.path, join(request.into, fileName(request.path)), request.into);
         break;
+      case 'moveLegacyManuscripts': {
+        const legacy = LEGACY_MANUSCRIPT_ROOT.toLowerCase();
+        if (request.path.toLowerCase() !== legacy && !request.path.toLowerCase().startsWith(`${legacy}/`)) throw invalid('Only the old Workspaces/Exposition folder moves this way.');
+        if (await this.fs.stat(request.to)) throw invalid(`${request.to} already exists.`);
+        folder = { from: request.path, to: request.to };
+        break;
+      }
       case 'renameFolder': {
         const name = cleanTitle(request.name).trim();
         if (!name || !visible(name)) throw invalid('Enter a folder name.');
@@ -551,6 +560,41 @@ export class Relocator {
       if (manuscriptMove) throw new Error(`Could not update the manuscript’s research stacks: ${message}`);
       return { updated: false, warning: `The cards moved, but boards could not follow: ${message}` };
     }
+  }
+
+  // ---- moving the old manuscript folder ----
+
+  /**
+   * Moves manuscripts from Manuscripts (Swift's place, hidden from view in the Library) to
+   * the top-level Manuscripts folder, links and research stacks following. When Manuscripts already
+   * exists, each item moves in unless its name is taken; those stay behind and are reported.
+   * Returns a message for what stayed behind, or null.
+   */
+  async migrateManuscripts(): Promise<string | null> {
+    const legacy = await this.fs.stat(LEGACY_MANUSCRIPT_ROOT);
+    if (legacy?.kind !== 'directory') return null;
+    const entries = (await this.fs.list(LEGACY_MANUSCRIPT_ROOT)).filter(entry => visible(entry.name));
+    if (!(await this.fs.stat(MANUSCRIPT_ROOT))) {
+      await this.relocate({ kind: 'moveLegacyManuscripts', path: LEGACY_MANUSCRIPT_ROOT, to: MANUSCRIPT_ROOT });
+    } else {
+      for (const entry of entries) {
+        const to = join(MANUSCRIPT_ROOT, entry.name);
+        if (await this.fs.stat(to)) continue;
+        await this.relocate({ kind: 'moveLegacyManuscripts', path: join(LEGACY_MANUSCRIPT_ROOT, entry.name), to });
+      }
+    }
+    const left = (await this.fs.stat(LEGACY_MANUSCRIPT_ROOT)) ? (await this.fs.list(LEGACY_MANUSCRIPT_ROOT)).filter(entry => visible(entry.name)) : [];
+    if (!left.length) {
+      for (const path of [LEGACY_MANUSCRIPT_ROOT, 'Workspaces']) {
+        const rest = await this.fs.list(path).catch(() => null);
+        if (rest && rest.every(entry => !visible(entry.name) && entry.kind === 'file' && /^\.(DS_Store|kaster-order)$/.test(entry.name))) {
+          for (const entry of rest) await this.fs.remove(join(path, entry.name)).catch(() => {});
+          await this.fs.remove(path).catch(() => {});
+        }
+      }
+      return null;
+    }
+    return `Some manuscripts stayed in ${LEGACY_MANUSCRIPT_ROOT} because Manuscripts already has items with the same names: ${left.map(entry => entry.name).join(', ')}.`;
   }
 
   // ---- order and trash ----

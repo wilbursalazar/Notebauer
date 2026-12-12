@@ -321,12 +321,12 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         <section><h3>Reader</h3>{select('highlightCard', 'Cards from highlights', [['quick', 'Quick card'], ['research', 'Research card'], ['zettel', 'Numbered card']])}</section>
         <section><h3>Links</h3>{toggle('linkNumbers', 'Print card numbers after links')}</section>
       </>}
-      {tab === 2 && <section><h3>Exposition</h3>
+      {tab === 2 && <section><h3>Manuscripts</h3>
         {select('expositionFont', 'Typeface', EXPOSITION_FONTS)}
         {select('expositionWidth', 'Line width', EXPOSITION_WIDTHS)}
         {select('expositionSpacing', 'Paragraph spacing', EXPOSITION_SPACING)}
         {select('expositionTextSize', 'Text size', ZOOM_OPTIONS)}
-        <p>While writing in Exposition, zoom shortcuts change the text size.</p>
+        <p>While writing a manuscript, zoom shortcuts change the text size.</p>
       </section>}
       {tab === 3 && <section><h3>Vault</h3>
         <div className="chrome-setting"><span>Vault folder</span><strong title={vaultPath}>{vaultPath || vaultName || 'None chosen'}</strong></div>

@@ -208,7 +208,7 @@ export const clampWidth = value => Math.min(460, Math.max(180, Number.isFinite(v
 // ---- Folder tree ----
 
 const folderOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-export const isExposition = path => /^Workspaces\/Exposition(?:\/|$)/i.test(path);
+export const isExposition = path => /^Manuscripts(?:\/|$)/i.test(path);
 export const manuscriptName = id => id.split('/').at(-1).replace(/\.md$/i, '');
 
 /**

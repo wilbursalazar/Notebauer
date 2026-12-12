@@ -852,7 +852,7 @@ export default function Boards({ vaultKey, cards, boardChanges, busy, openCard, 
               {mode === 'group-edit' ? 'Delete Group (Cards Stay)' : 'Delete Line'}
             </button>}
             {mode === 'group-edit' && (onAssignGroup || manuscripts.length > 0) && !board?.manuscript && <button type="button" disabled={blocked}
-              onClick={() => onAssignGroup ? onAssignGroup(board.id, editing) : setMode('send-group')}>Link to Exposition Section…</button>}
+              onClick={() => onAssignGroup ? onAssignGroup(board.id, editing) : setMode('send-group')}>Link to Manuscript Section…</button>}
             <button disabled={blocked || (!editing && !name.trim())}>{editing ? 'Save' : 'Create'}</button>
           </div>
         </form> : mode === 'delete' && board ? <div className="board-panel">

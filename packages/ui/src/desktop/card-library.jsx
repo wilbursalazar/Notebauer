@@ -396,7 +396,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
         { label: 'Move to Manuscript Folder…', disabled: busy, run: () => fileActions.organizeManuscript('move', entry.id) },
         { label: 'Move to Library as Card…', disabled: busy, run: () => setFolderPrompt({
           title: `Move “${manuscriptName(entry.id)}” to the Library`,
-          message: 'The manuscript becomes a card. Its research stacks are kept if you move it back to Exposition.',
+          message: 'The manuscript becomes a card. Its research stacks are kept if you move it back to Manuscripts.',
           ids: [entry.id], folders: folders.filter(path => !isExposition(path)),
         }) });
       if (fileActions.reorderManuscripts) {
@@ -419,7 +419,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       const many = group.length > 1;
       items.push('-');
       if (fileActions.convertCards) items.push({
-        label: many ? `Convert ${group.length} Cards to Exposition` : 'Convert to Exposition', disabled: busy,
+        label: many ? `Convert ${group.length} Cards to Manuscripts` : 'Convert to Manuscript', disabled: busy,
         run: () => { setPicked(new Set()); void fileActions.convertCards(group); },
       });
       if (fileActions.moveCards) {

@@ -13,7 +13,7 @@ test('preserves Swift heading keys and ignores metadata and code', () => {
 
 test('research follows repeated headings when their bodies move', () => {
   const original = manuscriptSections('## Research\nA first observation.\n## Research\nA second observation.\n');
-  const manuscript = { id: 'Workspaces/Exposition/Draft.md', title: 'Draft' };
+  const manuscript = { id: 'Manuscripts/Draft.md', title: 'Draft' };
   const note = { id: 'Field Note.md', title: 'Field Note', text: '---\nuid: reference\n---\n# Field Note' };
   const initial = attachResearch([], manuscript, original, original[0], note);
   const both = attachResearch(initial, manuscript, original, original[1], { id: 'Second.md', title: 'Second' });
@@ -46,7 +46,7 @@ test('renames legacy stack keys after reordering identical headings without losi
   const original = '# Book\n## Evidence\n## Evidence\n';
   const plan = planSectionMove(original, 'Evidence (2)', 'Evidence');
   assert.equal(plan.text, original);
-  const manuscript = { id: 'Workspaces/Exposition/Book.md', title: 'Book' };
+  const manuscript = { id: 'Manuscripts/Book.md', title: 'Book' };
   const withFirst = attachResearch([], manuscript, plan.original, plan.original[1], { id: 'First.md', title: 'First' });
   const saved = attachResearch(withFirst, manuscript, plan.original, plan.original[2], { id: 'Second.md', title: 'Second' });
   const unrelated = { id: 'unrelated', name: 'Other research' };
@@ -59,7 +59,7 @@ test('renames legacy stack keys after reordering identical headings without losi
 });
 
 test('reorders and moves the same pin, including a pin from a linked folder', () => {
-  const manuscript = { id: 'Workspaces/Exposition/Book.md', title: 'Book' };
+  const manuscript = { id: 'Manuscripts/Book.md', title: 'Book' };
   const sections = manuscriptSections('## Notes\n## Evidence\n');
   const first = { id: 'Research/First.md', title: 'First' };
   const second = { id: 'Second.md', title: 'Second' };
@@ -91,7 +91,7 @@ test('reorders and moves the same pin, including a pin from a linked folder', ()
 });
 
 test('merges a move into an existing placement while preserving its incoming board links', () => {
-  const manuscript = { id: 'Workspaces/Exposition/Book.md', title: 'Book' };
+  const manuscript = { id: 'Manuscripts/Book.md', title: 'Book' };
   const sections = manuscriptSections('## Notes\n## Evidence\n');
   const card = { id: 'Card.md', title: 'Card' };
   const sourceOnly = attachResearch([], manuscript, sections, sections[0], card);

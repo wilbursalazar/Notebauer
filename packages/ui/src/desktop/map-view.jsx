@@ -543,7 +543,7 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
       </header>
       {problem && <div className="map-problem" role="status">{problem}<button type="button" onClick={() => setProblem('')} aria-label="Dismiss">×</button></div>}
       <div ref={canvas} className={`map-canvas${drag?.kind === 'pan' ? ' panning' : ''}${drag?.kind === 'connect' ? ' connecting' : ''}`}
-        style={{ '--map-zoom': view.zoom, backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${24 * view.zoom}px ${24 * view.zoom}px` }}
+        style={{ '--map-zoom': view.zoom, '--grid-x': `${view.x}px`, '--grid-y': `${view.y}px`, '--grid-size': `${24 * view.zoom}px` }}
         onPointerDown={startCanvas} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
         onDoubleClick={event => {
           if (!board || (event.target !== event.currentTarget && !event.target.classList?.contains('map-world'))) return;

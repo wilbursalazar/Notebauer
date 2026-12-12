@@ -5,7 +5,7 @@ import { Glyph } from './icons.jsx';
 import { DRAG_TYPE, folderDrop, parentOf, readCardDrag, reorderedIds } from './library-file-ops.js';
 import { isExposition, manuscriptName } from './card-library.js';
 
-const folderLabel = (path, root) => path === root ? 'Exposition' : path.slice(root.length + 1).replaceAll('/', ' › ');
+const folderLabel = (path, root) => path === root ? 'Manuscripts' : path.slice(root.length + 1).replaceAll('/', ' › ');
 const titleOrder = new Intl.Collator(undefined, { numeric: true });
 export const entryName = path => path.split('/').at(-1);
 

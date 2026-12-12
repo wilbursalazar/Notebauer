@@ -762,7 +762,7 @@ if (!process.versions.electron) {
       await boardWait('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Use in Manuscript…")', 'the stack menu');
       await boardPage('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Use in Manuscript…").click(); 0');
       await boardWait('Boolean(document.querySelector("form[aria-label=\'Use Stack in Manuscript\'] select"))', 'the manuscript form');
-      await boardPage(choose("form[aria-label='Use Stack in Manuscript'] select", 'Workspaces/Exposition/Draft.md'));
+      await boardPage(choose("form[aria-label='Use Stack in Manuscript'] select", 'Manuscripts/Draft.md'));
       await boardWait('[...document.querySelectorAll("form[aria-label=\'Use Stack in Manuscript\'] select")[1]?.options ?? []].some(o => o.value === "Opening")', 'the sections');
       await boardPage(choose("form[aria-label='Use Stack in Manuscript'] label:nth-of-type(2) select", 'Opening'));
       await boardPage('document.querySelector("form[aria-label=\'Use Stack in Manuscript\'] button.primary").click(); 0');
@@ -1309,10 +1309,10 @@ if (!process.versions.electron) {
           libraryTheme = install[0];
         } else console.log('library rows:', listed, await run('document.querySelector(".chrome-settings-panel [role=status]")?.textContent'));
       } catch (error) { console.log('library:', error.message); }
-      // CSS snippets (Obsidian's): a .css file in .notebauer/snippets is listed; switched on, it styles
+      // CSS snippets (Obsidian's): a .css file in Notebauer/Snippets is listed; switched on, it styles
       // the window at once and is recorded in .notebauer/appearance.json.
-      require('node:fs').mkdirSync(path.join(vault, '.notebauer', 'snippets'), { recursive: true });
-      writeFileSync(path.join(vault, '.notebauer', 'snippets', 'Smoke snippet.css'), ':root { --smoke-snippet: 7px; }');
+      require('node:fs').mkdirSync(path.join(vault, 'Notebauer', 'Snippets'), { recursive: true });
+      writeFileSync(path.join(vault, 'Notebauer', 'Snippets', 'Smoke snippet.css'), ':root { --smoke-snippet: 7px; }');
       await run('[...document.querySelectorAll(".theme-library-heading button")].find(b => b.textContent === "Reload").click(); 0');
       await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke snippet\']"))', 'the snippet in Settings');
       await run('document.querySelector("input[aria-label=\'Use Smoke snippet\']").click(); 0');
@@ -1358,11 +1358,11 @@ if (!process.versions.electron) {
       const themes = themeApplied && themeExported && libraryTheme !== null;
       if (!themes || libraryTheme === 'offline') console.log('themes:', { themeApplied, themeExported, libraryTheme, exported: require('node:fs').existsSync(exportedTheme) ? JSON.stringify(readFileSync(exportedTheme, 'utf8').slice(0, 120)) : 'missing' });
       await run('document.querySelector("dialog[open]")?.close(); 0');
-      // Community add-ons (Obsidian's model, run in a worker): an add-on in .notebauer/addons is listed;
+      // Community add-ons (Obsidian's model, run in a worker): an add-on in Notebauer/Add-ons is listed;
       // once add-ons are turned on and it is switched on, its command (from ⌘⇧P) writes a card through
       // the add-on API, it adds a card template and shows a notice, and its worker has no network,
       // no Node and no DOM.
-      const addonFolder = path.join(vault, '.notebauer', 'addons', 'smoke-addon');
+      const addonFolder = path.join(vault, 'Notebauer', 'Add-ons', 'smoke-addon');
       require('node:fs').mkdirSync(addonFolder, { recursive: true });
       writeFileSync(path.join(addonFolder, 'manifest.json'), JSON.stringify({ id: 'smoke-addon', name: 'Smoke Add-on', version: '1.0.0', author: 'Smoke', description: 'Writes a stamp.' }));
       writeFileSync(path.join(addonFolder, 'main.js'), `module.exports.onload = async nb => {

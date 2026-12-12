@@ -253,7 +253,7 @@ export function attachResearch(boards: Board[], manuscript: Note, sections: Sect
   { source, before }: { source?: ResearchSource; before?: string | null } = {}) {
   const existing = boards.find(board => board.manuscript === manuscript.id);
   const board: Board = existing ? structuredClone(existing) : {
-    id: crypto.randomUUID().toUpperCase(), name: `Exposition · ${manuscript.title}`, manuscript: manuscript.id,
+    id: crypto.randomUUID().toUpperCase(), name: `Manuscript · ${manuscript.title}`, manuscript: manuscript.id,
     pins: [], piles: [], freeform: true, snap: false, groups: [], links: [],
   };
   board.pins ??= [];

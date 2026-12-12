@@ -36,7 +36,7 @@ async function cachePDF(title: string, bytes: Uint8Array) {
 
 export const capacitorPrinting: Printing = {
   async context(document, cards, fallback) {
-    const paper = /^Workspaces\/Exposition\//i.test(document.id) ? 'document' : orientation(document.text, fallback);
+    const paper = /^Manuscripts\//i.test(document.id) ? 'document' : orientation(document.text, fallback);
     const byPath = printLinkLookup(cards.map(({ id }) => ({ id, title: id, cardID: null })));
     const links: PrintOptions['links'] = printLinkMetadata(document.text, byPath);
     const referenced = new Set(Object.values(links ?? {}).map(card => card.title));

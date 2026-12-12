@@ -1,6 +1,6 @@
 // Exposition section stacks, ported from Swift's ManuscriptBoards and ManuscriptOutline.moving
 // (Sources/Core/ManuscriptStacks.swift). A manuscript has one freeform board in .kaster-boards.json
-// ("Exposition · Title", manuscript: its path) with one pile per section, titled by the section's
+// ("Manuscript · Title", manuscript: its path) with one pile per section, titled by the section's
 // key; cards dropped on a section join its pile. Kept free of React for node:test.
 
 import { pinKey, PinPaths } from './pin-keys.js';
@@ -69,7 +69,7 @@ export function syncManuscriptBoard(boards, path, title, sections, makeId = uuid
   const list = structuredClone(boards ?? []);
   let board = list.find(item => item.manuscript === path);
   if (!board) {
-    board = { id: makeId(), name: `Exposition · ${title}`, pins: [], piles: [], freeform: true, snap: false, groups: [], links: [], manuscript: path };
+    board = { id: makeId(), name: `Manuscript · ${title}`, pins: [], piles: [], freeform: true, snap: false, groups: [], links: [], manuscript: path };
     list.push(board);
   }
   board.piles ??= [];
@@ -118,7 +118,7 @@ export function syncManuscriptBoard(boards, path, title, sections, makeId = uuid
   board.piles = board.piles.map((pile, offset) => ({ pile, offset }))
     .sort((a, b) => (order.get(a.pile.id) ?? Infinity) - (order.get(b.pile.id) ?? Infinity) || a.offset - b.offset)
     .map(entry => entry.pile);
-  board.name = `Exposition · ${title}`;
+  board.name = `Manuscript · ${title}`;
   return { boards: list, boardId: board.id, piles: Object.fromEntries(matched) };
 }
 

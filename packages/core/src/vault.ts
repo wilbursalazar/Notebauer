@@ -1,5 +1,5 @@
 // The vault: scanning, describing, reading and saving cards. Ported from tauri/vault-core/src/lib.rs.
-import { checkPath, ConflictError, visible, type FileSystem } from './fs.ts';
+import { checkPath, ConflictError, NOTEBAUER_FOLDER, visible, type FileSystem } from './fs.ts';
 import {
   authoredTitle, cardId, header, isIndexSubject, label, legacyFilenameId, LUHMANN_ROOT, metadata,
   previewText, tags, validNumber,
@@ -25,9 +25,10 @@ export interface Card {
   index_subject: boolean;
 }
 
-export const isManuscript = (id: string) => id.toLowerCase().startsWith('workspaces/exposition/');
+export { MANUSCRIPT_ROOT, LEGACY_MANUSCRIPT_ROOT } from './fs.ts';
+export const isManuscript = (id: string) => id.toLowerCase().startsWith('manuscripts/');
 export const isManuscriptFolder = (path: string) =>
-  path.toLowerCase() === 'workspaces/exposition' || isManuscript(path);
+  path.toLowerCase() === 'manuscripts' || isManuscript(path);
 
 function folderCardKind(id: string): string | null {
   const slash = id.indexOf('/');
@@ -96,7 +97,7 @@ export class Vault {
     const texts = new Map<string, string>();
     const scan = async (folder: string) => {
       for (const entry of await this.fs.list(folder)) {
-        if (!visible(entry.name)) continue;
+        if (!visible(entry.name) || (!folder && entry.kind === 'directory' && entry.name === NOTEBAUER_FOLDER)) continue;
         const id = folder ? `${folder}/${entry.name}` : entry.name;
         if (entry.kind === 'directory') {
           try { await scan(id); folders.push(id); } catch (error) {

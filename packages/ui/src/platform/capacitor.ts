@@ -4,7 +4,7 @@ import type { BoardSnapshot } from '../mobile/exposition';
 
 const directory = Directory.Data;
 const root = 'Notebauer';
-const firstManuscript = 'Workspaces/Exposition/First Manuscript.md';
+const firstManuscript = 'Manuscripts/First Manuscript.md';
 const boardsPath = `${root}/.kaster-boards.json`;
 
 function filePath(id: string) {
@@ -57,7 +57,7 @@ async function restore(): Promise<Library> {
   return { name: 'On this device', cards: cards.sort(sort), manuscripts: manuscripts.sort(sort) };
 }
 
-const manuscriptPath = (id: string) => id.toLowerCase().startsWith('workspaces/exposition/');
+const manuscriptPath = (id: string) => id.toLowerCase().startsWith('manuscripts/');
 
 async function readBoards(): Promise<BoardSnapshot> {
   try {
