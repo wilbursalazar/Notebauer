@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AddonPalette } from './addon-palette.jsx';
 import DiagramEditor from './diagram-editor.jsx';
 import { diagramAt, diagramInsertion, newDiagram } from '@notebauer/core/diagram.ts';
 import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
@@ -102,7 +103,6 @@ function Notebauer() {
   const newCardDialog = useRef(null);
   const promoteDialog = useRef(null);
   const groupDialog = useRef(null);
-  const addonDialog = useRef(null);
   const labelDialog = useRef(null);
   const printDialog = useRef(null);
   const draftSerial = useRef(0);
@@ -2233,8 +2233,7 @@ function Notebauer() {
   const boards = useBoardStacks(vault && recovery.current.key, boardChanges);
   useEffect(() => {
     if (groupAssignment && groupDialog.current && !groupDialog.current.open) groupDialog.current.showModal();
-    if (addonPicker && addonDialog.current && !addonDialog.current.open) addonDialog.current.showModal();
-  }, [groupAssignment, addonPicker]);
+  }, [groupAssignment]);
   useEffect(() => {
     if (labelRequest && labelDialog.current && !labelDialog.current.open) labelDialog.current.showModal();
   }, [labelRequest]);
@@ -3740,21 +3739,8 @@ function Notebauer() {
         <div className="actions"><button value="cancel" formNoValidate>Cancel</button><button className="primary">Link Group</button></div>
       </form>
     </dialog>}
-    {addonPicker && <dialog ref={addonDialog} className="addon-commands" aria-label="Add-on Commands" onClose={() => setAddonPicker(false)}>
-      <form method="dialog" onSubmit={event => {
-        const id = event.nativeEvent.submitter?.value;
-        if (!id || id === 'cancel') return;
-        event.preventDefault();
-        addonDialog.current.close();
-        void invoke('addon_run', { id }).catch(error => setStatus(String(error.message ?? error)));
-      }}>
-        <h2>Add-on Commands</h2>
-        {community.commands.length ? <ul className="addon-command-list">{community.commands.map((command, index) =>
-          <li key={command.id}><button value={command.id} autoFocus={index === 0}>{command.name}</button></li>)}</ul>
-          : <p className="chrome-setting-note">No add-on has added a command. Turn on community add-ons in Settings ▸ Add-ons.</p>}
-        <div className="actions"><button value="cancel" autoFocus={!community.commands.length}>Cancel</button></div>
-      </form>
-    </dialog>}
+    {addonPicker && <AddonPalette commands={community.commands} close={() => setAddonPicker(false)}
+      run={id => void invoke('addon_run', { id }).catch(error => setStatus(String(error.message ?? error)))} />}
     {labelRequest && <dialog ref={labelDialog} aria-label="Colour Label" onClose={() => setLabelRequest(null)}>
       <form method="dialog" onSubmit={event => {
         if (event.nativeEvent.submitter?.value === 'cancel') return;

@@ -1428,7 +1428,10 @@ if (!process.versions.electron) {
       await run('document.querySelector("dialog[open]")?.close(); 0');
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true, bubbles: true })); 0`);
       await waitFor('Boolean(document.querySelector("dialog.addon-commands[open]"))', 'the add-on commands');
-      await run('[...document.querySelectorAll("dialog.addon-commands button")].find(b => b.textContent === "Write Stamp").click(); 0');
+      assert.equal(await run('document.activeElement.getAttribute("role")'), 'combobox');
+      await page.insertText('stamp');
+      await waitFor('document.querySelector(".addon-command-list [aria-selected=true] span")?.textContent === "Write Stamp"', 'filtered command');
+      await press('Enter');
       const stampFile = path.join(vault, 'Addon stamp.md');
       for (let i = 0; i < 100 && !require('node:fs').existsSync(stampFile); i++) await wait(100);
       const stamp = require('node:fs').existsSync(stampFile) ? readFileSync(stampFile, 'utf8') : null;

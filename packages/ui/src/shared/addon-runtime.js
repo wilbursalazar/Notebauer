@@ -27,7 +27,7 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
 
   const allowed = () => storage?.getItem(COMMUNITY_ADDONS_KEY) === 'on';
   const contributions = () => ({
-    commands: [...hosts.values()].flatMap(host => [...host.commands.values()]),
+    commands: [...hosts.values()].flatMap(host => [...host.commands.values()].map(command => ({ ...command, addonName: host.manifest.name }))),
     templates: [...hosts.values()].flatMap(host => [...host.templates.values()]),
   });
   const announce = () => changed(contributions());

@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Desktop command palette, December 12
+
+After a6a1bb2, Command Shift P or Control Shift P opens a searchable command palette. Command names rank above matches in the source add-on name or ID. Arrow keys wrap, Return runs the selection and Escape dismisses the palette. Source names come from loaded manifests. Desktop smoke coverage now uses keyboard search to run the sample add-on.
+
+Desktop build, 145 UI tests, 19 desktop tests and a focused disposable Electron check passed. Reviewed light and dark renders and verified filtering, empty state, arrow wrapping, dismissal, reopening and launching the Wikipedia prompt. The full desktop smoke suite was not run for this change. Existing vault and production app untouched.
+
 ## Offline mobile add-on browser, December 12
 
 After 0f3ea5a, mobile Settings → Add-ons → Browse bundled add-ons loads five packaged integrations on demand. Permission details wrap on narrow screens. Installation and upgrades use the shared installer, remain disabled, and require no site access. Pandoc still requires a desktop executable. New bundled versions arrive with app builds.
