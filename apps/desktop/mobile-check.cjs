@@ -428,10 +428,19 @@ if (!process.versions.electron) {
         && !/kaster_filename/.test(readFileSync(draftFile, 'utf8'))
         && await run(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Second chapter' && [...document.querySelectorAll('.m-cards .m-row-title')].length === 2`);
       if (!results.exposition) console.log('exposition:', readdirSync(path.join(vault, 'Manuscripts')), existsSync(second) && JSON.stringify(readFileSync(second, 'utf8')));
+      // Long-press a manuscript ▸ Move to Trash: the file goes, its row goes, and the editor it was open in closes.
+      await run(`(() => { const target = ${row('Second chapter')}; const box = target.getBoundingClientRect();
+        target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 11, isPrimary: true, clientX: box.left + 40, clientY: box.top + 15 })); })()`);
+      await waitFor(`Boolean(document.querySelector('.m-menu'))`, 'the manuscript menu', 30);
+      await run(`[...document.querySelectorAll('.m-menu button')].find(b => b.textContent === 'Move to Trash').click(); 0`);
+      for (let i = 0; i < 40 && existsSync(second); i++) await wait(100);
+      results.manuscriptTrash = !existsSync(second) && existsSync(draftFile)
+        && await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]' && !document.querySelector('.m-manuscript .m-bar h1')`, 'the manuscript gone', 30).catch(() => false);
+      if (!results.manuscriptTrash) console.log('manuscript trash:', existsSync(second), await run(`JSON.stringify({ status: document.querySelector('.m-status')?.textContent ?? null, rows: [...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent), bar: document.querySelector('.m-manuscript .m-bar h1')?.textContent ?? null })`));
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch'];
+    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

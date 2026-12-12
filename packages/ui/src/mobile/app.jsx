@@ -198,6 +198,8 @@ export default function MobileApp() {
     setMenu(null);
     try {
       await invoke('trash_card', { id: card.id, expected: null });
+      // The row goes now: iOS sends no change event for our own trash (the Mac's watcher does).
+      setLibrary(state => state && ({ ...state, cards: state.cards.filter(item => item.id !== card.id) }));
       if (open?.id === card.id) { setOpen(null); setScreen('cards'); }
       if (writing?.id === card.id) { setWriting(null); setScreen('cards'); }
       if (beside === card.id) setBeside(null);
@@ -400,7 +402,7 @@ export default function MobileApp() {
     {status && <div className="m-status" role="status">{status}</div>}
     {menu && <ActionMenu at={menu.at} close={() => setMenu(null)} items={[
       ['Open', () => { setMenu(null); if (menu.card.manuscript) openManuscript(menu.card.id); else openCard(menu.card.id); }],
-      ...(layout === 'regular' && open?.id && open.id !== menu.card.id ? [['Open Beside', () => { setMenu(null); setBeside(menu.card.id); }]] : []),
+      ...(layout === 'regular' && !menu.card.manuscript && open?.id && open.id !== menu.card.id ? [['Open Beside', () => { setMenu(null); setBeside(menu.card.id); }]] : []),
       ['Share PDF…', () => share(menu.card)],
       ['Move to Trash', () => trash(menu.card), true],
     ]} />}

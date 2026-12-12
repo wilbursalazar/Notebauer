@@ -288,8 +288,11 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
         case "trash":
             let url = try resolve(try string(args, 0), in: root)
             try inside(url, root: root)
+            // FileManager.trashItem coordinates the move itself (Files' Recently Deleted, iCloud's too). Wrapped in
+            // our own .forDeleting coordination it waited on that lock forever, and every file call queued behind it
+            // (12 Dec, iPad Simulator: Move to Trash did nothing and the next card opened empty).
             do {
-                try coordinate(writing: url, options: .forDeleting) { try files.trashItem(at: $0, resultingItemURL: nil) }
+                try files.trashItem(at: url, resultingItemURL: nil)
             } catch {
                 throw Failure(message: "Trash is not available for this folder.")
             }
