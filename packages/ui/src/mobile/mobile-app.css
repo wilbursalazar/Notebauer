@@ -259,3 +259,24 @@
      :is(#live-editor, .side-card-body) .cm-content in styles.css, has one too. */
   :is(#live-editor, .m-app) .m-card .m-editor .cm-content { padding-left: 0; padding-right: 0; }
 }
+
+/* The preview's mat and its floating zoom and card controls (the desktop draws these in app-layout.css, which the
+   phone and iPad don't load), sized for a finger: 36 pt targets in rounded floating groups over the mat. */
+.m-preview .preview-mat { position: relative; flex: 1; min-height: 0; display: flex; margin: 0 10px 10px; border-radius: 12px; overflow: hidden;
+  background: color-mix(in srgb, var(--m-text) 8%, var(--m-bg)); box-shadow: inset 0 1px 3px rgb(0 0 0 / .14); }
+.m-preview .preview-mat > .preview-stage { flex: 1; min-width: 0; background: transparent !important; padding: 12px 54px 56px 12px !important; }
+.m-preview .print-preview-sheet canvas { box-shadow: 0 1px 2px rgb(0 0 0 / .2), 0 8px 22px -6px rgb(0 0 0 / .3); }
+.m-preview .preview-tools, .m-preview .preview-card-tools { position: absolute; display: flex; border-radius: 10px; overflow: hidden;
+  border: 0.5px solid var(--m-line); background: color-mix(in srgb, var(--m-bg) 90%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 2px 8px rgb(0 0 0 / .12); }
+.m-preview .preview-tools { top: 10px; right: 10px; flex-direction: column; }
+.m-preview .preview-card-tools { right: 10px; bottom: 10px; }
+.m-preview .preview-tools > button, .m-preview .preview-card-tools > button, .m-preview .preview-card-tools > select {
+  width: 36px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 0;
+  background: transparent; color: var(--m-accent, var(--accent)); font: inherit; font-size: 15px; }
+.m-preview .preview-tools > button + button { border-top: 0.5px solid var(--m-line); }
+.m-preview .preview-card-tools > select { width: 40px; border-left: 0.5px solid var(--m-line); text-align: center; text-align-last: center;
+  appearance: none; -webkit-appearance: none; color: var(--m-text); }
+.m-preview .preview-tools > button:active, .m-preview .preview-card-tools > button:active { background: var(--m-selected); }
+.m-preview .preview-orientation { display: block; width: 16px; height: 10px; border: 1.5px solid currentColor; border-radius: 2px; }
+.m-preview .preview-orientation.portrait { width: 10px; height: 16px; }
