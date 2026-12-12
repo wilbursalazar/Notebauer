@@ -1,7 +1,7 @@
 {
   "id": "instapaper",
   "name": "Instapaper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 2,
   "description": "Sync bookmarks into cards. Generate a personal token in Instapaper Applications. Edited cards and remote deletions are preserved locally.",
   "permissions": { "network": ["www.instapaper.com"], "credential": "instapaper" }

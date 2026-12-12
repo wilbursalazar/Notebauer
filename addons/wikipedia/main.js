@@ -27,6 +27,7 @@ module.exports.onload = nb => nb.commands.add({
         return nb.ui.notice('Wikipedia did not return a complete article. No card was created.');
       }
       const escape = value => value.replace(/\s+/g, ' ').trim().replace(/[\\`*_{}[\]<>!|~$#]/g, '\\$&')
+        .replace(/^%% *back *%%$/i, '\\$&')
         .replace(/^([-+]) /, '\\$1 ').replace(/^(\d+)([.)]) /, '$1\\$2 ');
       const lines = ['# ' + escape(page.title), '',
         'From [Wikipedia contributors](https://en.wikipedia.org/?curid=' + pageid + '), ' +

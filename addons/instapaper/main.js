@@ -10,8 +10,11 @@ async function syncCard(nb, item) {
   const path = 'Instapaper ' + item.id + '.md';
   const lines = ['# ' + clean(item.title || 'Untitled bookmark'), ''];
   if (item.author) lines.push('By ' + clean(item.author), '');
-  if (item.description) lines.push(clean(item.description), '');
-  if (item.url && /^https?:\/\/[^\s<>\\]+$/i.test(item.url)) lines.push('[Open article](<' + item.url + '>)', '');
+  if (item.description) lines.push(clean(item.description).replace(/^%% *back *%%$/i, '\\$&'), '');
+  if (item.url && /^https?:\/\/[^\s<>\\]+$/i.test(item.url)) {
+    const url = item.url.replaceAll('{', '%7B').replaceAll('}', '%7D');
+    lines.push('[Open article](<' + url + '>)', '');
+  }
   if (item.tags?.length) lines.push('Tags — ' + item.tags.map(tag => clean(tag.name)).join(', '), '');
   lines.push((item.archived ? 'Archived' : 'Saved') + (item.liked ? ' · Liked' : ''), '');
   const body = lines.join('\n');
