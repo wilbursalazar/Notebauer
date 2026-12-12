@@ -13,7 +13,17 @@ Each file has one note type and deck. Repeat for other groups. Fields preserve p
 
 ## Import Anki notes from CSV
 
-Use a UTF-8 comma-separated file with one note type per import. Standard Anki tab-separated text exports need conversion to CSV first. Remove export directives such as #separator before loading. The desktop CSV picker accepts up to 1 MiB and 100,000 cells.
+### Mixed decks and note types (version 1.1)
+
+1. In Anki export Notes in Plain Text. Include deck and note type. Include tags and the unique identifier to preserve tags and recognize a previously imported note after its front changes.
+2. Open that file locally as tab-separated text in a spreadsheet. Keep columns as text so IDs and leading zeros survive. Keep the rows starting with #separator, #html and the column numbers. Save the rectangular sheet as UTF-8 comma-separated CSV, including empty trailing cells on the marker rows. Renaming a TXT file alone does not convert it.
+3. Run **Import Anki notes from CSV**. The add-on detects the markers, uses the first two content fields and previews counts before creating cards. Nested deck names like World::Spain become World/Spain. The four standard English type names are recognized. Other names, including localized and custom names, are skipped.
+
+A matching Anki identifier skips a note even when the front or deck changed. This protects local edits. The identifier stays in anki_guid for subsequent imports. It is not sent to Anki on export. The file picker accepts up to 1 MiB and 100,000 cells on desktop.
+
+### Ordinary CSVs
+
+Use one note type per file and omit Anki marker rows.
 
 - Without a heading row, use front, back and optional space-separated tags.
 - With headings, map the desired fields by name. Other columns are ignored.
@@ -39,7 +49,7 @@ Review the counts and optionally save a linked Markdown report. It lists notes b
 
 This is file exchange. It does not open Anki profiles, synchronize reviews, read scheduling data or transfer APKG packages, media or custom templates. The current file picker does not expose APKG or TXT. Image and sound rows are skipped on import. Simple HTML line breaks and common entities are decoded. Rich HTML may remain literal. Check imported content before studying.
 
-The local installer test uses the real index, CSV codec and Notebauer flashcard parser. It covers all four note types, tag mapping, cloze hints, incomplete cards, duplicate imports, pagination, cancellation, Q&A, disk errors and retry. Run `node --test addons/anki-bridge/install.test.mjs`. For the optional backend test set ANKI_TEST_PYTHON to a Python environment with Anki installed. It imports generated files into a temporary collection and checks four notes and six cards. Both passed locally. The interactive Anki import screen and mobile UI have not been tested.
+The local installer test uses the real index, CSV codec and Notebauer flashcard parser. It covers all four note types, tag mapping, cloze hints, incomplete cards, duplicate imports, pagination, cancellation, Q&A, disk errors and retry. Run `node --test addons/anki-bridge/install.test.mjs`. For the optional backend test set ANKI_TEST_PYTHON to a Python environment with Anki installed. It imports generated files into a temporary collection and checks four notes and six cards. Both passed locally. The optional test also exported the four notes back from Anki, converted tabs to CSV and verified their fronts, backs and types through the Notebauer parser. The interactive Anki import screen and mobile UI have not been tested.
 
 ## Priority
 

@@ -138,6 +138,41 @@ test('transfer all four Anki types, protect existing cards and audit decks', asy
     remaining = Infinity;
     await run('import', 0, 0, 'Study', 0);
     assert.match(notices.pop(), /Imported 1 notes/);
+
+    const directives = '#separator:tab,,,,,\n#html:true,,,,,\n#guid column:1,,,,,\n' +
+      '#notetype column:2,,,,,\n#deck column:3,,,,,\n#tags column:6,,,,,\n';
+    const mixed = directives + 'id1,Basic,World::Spain,Capital?,Madrid,geo::cities\n' +
+      'id2,Cloze,Languages,{{c1::uno}},one<br>two,words\n' +
+      'id3,Custom,Other,Ignored,Answer,';
+    const before = installedCards.length;
+    source = mixed.replace('deck column:3', 'deck column:2');
+    await run('import');
+    assert.match(notices.pop(), /Invalid Anki/);
+    source = mixed;
+    await run('import', null);
+    assert.equal(installedCards.length, before);
+    await run('import', 0);
+    assert.match(notices.pop(), /2 notes into 2 decks/);
+    const imported = installedCards.slice(before).map(({path, text}) => parseFlashcard(path, text));
+    assert.deepEqual(imported.map(card => card.deck), ['World/Spain', 'Languages']);
+    assert.equal(imported[1].back, 'one\ntwo');
+    assert.match(installedCards[before].text, /geo::cities/);
+    source = mixed.replace('Capital?', 'Renamed?');
+    await run('import');
+    assert.match(notices.pop(), /0 new · 2 duplicate · 1 unsupported/);
+    assert.equal(installedCards.length, before + 2);
+
+    if (process.env.ANKI_TEST_PYTHON) {
+      source = await fs.readText('returned.csv');
+      await run('import', 0);
+      assert.match(notices.pop(), /Imported 4 notes into Default/);
+      const returned = installedCards.slice(-4).map(({path, text}) => parseFlashcard(path, text));
+      for (const card of cards) {
+        const result = returned.find(item => item.type === card.type);
+        assert.equal(result.front, card.front);
+        assert.equal(result.back, card.back);
+      }
+    }
   } finally {
     await host.stop();
   }

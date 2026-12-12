@@ -1,4 +1,5 @@
 """Optional Anki backend smoke test. Run through install.test.mjs with ANKI_TEST_PYTHON."""
+import csv
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -27,5 +28,13 @@ with TemporaryDirectory() as folder:
         assert len(by_type['Cloze'].cards()) == 2
         assert len(by_type[types[0]].cards()) == 2
         assert 'one<br>two' in by_type[types[0]]['Back']
+        exported = Path(folder) / 'notes.txt'
+        collection.export_note_csv(out_path=str(exported), limit=None, with_html=True, with_tags=True,
+                                   with_deck=True, with_notetype=True, with_guid=True)
+        with exported.open(encoding='utf-8', newline='') as source:
+            rows = list(csv.reader(source, delimiter='\t'))
+        width = max(map(len, rows))
+        with open('returned.csv', 'w', encoding='utf-8', newline='') as target:
+            csv.writer(target).writerows(row + [''] * (width - len(row)) for row in rows if row)
     finally:
         collection.close()

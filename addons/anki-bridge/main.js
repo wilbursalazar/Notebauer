@@ -19,7 +19,7 @@ function parse(path, text) {
   const special = declared === 'reverse' || declared === 'typed';
   const type = split && special ? declared : cloze ? 'cloze' : 'basic';
   const deck = field('deck:') || path.split('/').slice(0, -1).join('/') || 'Default';
-  return { path, deck, type, front, back, tags: field('anki_tags:') };
+  return { path, deck, type, front, back, guid: field('anki_guid:'), tags: field('anki_tags:') };
 }
 
 function html(value) {
@@ -101,10 +101,51 @@ function decode(text) {
   }).trim();
 }
 
+function ankiColumns(rows) {
+  const columns = new Map();
+  let html = false, start = 0;
+  while (start < rows.length) {
+    const [key, ...padding] = rows[start];
+    if (!key.startsWith('#') || padding.some(Boolean)) break;
+    const match = /^#(guid|notetype|deck|tags) column:(\d+)$/.exec(key);
+    if (match) {
+      const index = Number(match[2]) - 1;
+      if (index < 0 || index >= rows[0].length || columns.has(match[1]) || [...columns.values()].includes(index)) {
+        throw Error('Invalid Anki column markers. Check the CSV export.');
+      }
+      columns.set(match[1], index);
+    } else if (key === '#html:true') html = true;
+    else if (key !== '#html:false' && !key.startsWith('#separator:')) break;
+    start++;
+  }
+  if (!columns.has('notetype') || !columns.has('deck')) {
+    throw Error('Export notes with both deck and note type included.');
+  }
+  const fields = rows[0].map((_, i) => i).filter(i => ![...columns.values()].includes(i));
+  if (fields.length < 2) throw Error('The export needs front and back fields.');
+  return { start, fields, html, columns };
+}
+
+async function importCollection(nb, rows) {
+  const { start, fields, html, columns } = ankiColumns(rows);
+  const cards = [];
+  for (const row of rows.slice(start)) {
+    const deck = row[columns.get('deck')].trim().replaceAll('::', '/');
+    const type = Object.keys(types).find(key => types[key] === row[columns.get('notetype')]);
+    const read = html ? decode : text => text.trim();
+    cards.push({
+      deck, type, front: read(row[fields[0]]), back: read(row[fields[1]]),
+      tags: row[columns.get('tags')] || '', guid: row[columns.get('guid')] || '',
+    });
+  }
+  await saveNotes(nb, cards);
+}
+
 async function importCards(nb) {
   const rows = await nb.files.openCsv();
   if (!rows) return;
   if (!rows.length || rows[0].length < 2) return nb.ui.notice('Choose a comma-separated CSV with at least two fields.');
+  if (/^#separator:/i.test(rows[0][0]) && rows[0].slice(1).every(cell => !cell)) return importCollection(nb, rows);
   const mode = await nb.ui.prompt('Map CSV columns', ['Front, back, optional tags (no header)', 'Choose columns by header']);
   if (mode === null) return;
   let front = 0, back = 1, tags = 2;
@@ -157,20 +198,34 @@ async function createNotes(nb, rows, front, back, tags, fromText) {
   if (!deck) return;
   if (/["\\\x00-\x1f]/.test(deck)) return nb.ui.notice('Use a deck name without double quotes, backslashes or control characters.');
   const read = fromText ? text => text : decode;
-  const known = new Set((await collect(nb)).map(identity));
+  await saveNotes(nb, rows.map(row => ({
+    deck, type, front: read(row[front]), back: read(row[back]), tags: row[tags] || '',
+  })));
+}
+
+async function saveNotes(nb, cards) {
+  const existing = await collect(nb);
+  const known = new Set(existing.map(identity));
+  const ids = new Set(existing.map(card => card.guid).filter(Boolean));
+  const decks = new Set();
   const pending = [];
   let invalid = 0, duplicates = 0;
-  for (const row of rows) {
-    const card = { deck, type, front: read(row[front]), back: read(row[back]) };
+  for (const card of cards) {
+    const { deck, type } = card;
+    if (!type || !deck || /["\\\x00-\x1f]/.test(deck)) { invalid++; continue; }
+    const guid = card.guid && encodeURIComponent(card.guid);
     const cloze = /\{\{c0*[1-9]\d*::[\s\S]*?\}\}/.test(card.front);
-    const rawTags = (row[tags] || '').trim().replace(/\s+/g, ' ');
+    const rawTags = card.tags.trim().replace(/\s+/g, ' ');
     if (!complete(card) || cloze !== (type === 'cloze') || /["\\]/.test(rawTags) ||
         [card.front, card.back].some(value => /^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/im.test(value) ||
           /\[sound:|<img\b/i.test(value)) || /\{\{c\d+::/.test(card.back)) { invalid++; continue; }
     const key = identity(card);
-    if (known.has(key)) { duplicates++; continue; }
+    if (known.has(key) || (guid && ids.has(guid))) { duplicates++; continue; }
     known.add(key);
+    if (guid) ids.add(guid);
+    decks.add(deck);
     const meta = ['---', 'deck: "' + deck + '"', 'flashcard: ' + type];
+    if (guid) meta.push('anki_guid: "' + guid + '"');
     if (rawTags) meta.push('anki_tags: "' + rawTags + '"');
     const text = meta.join('\n') + '\n---\n' + card.front + (card.back ? '\n\n%% back %%\n\n' + card.back : '') + '\n';
     const name = card.front.replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1')
@@ -179,14 +234,15 @@ async function createNotes(nb, rows, front, back, tags, fromText) {
   }
   const summary = pending.length + ' new · ' + duplicates + ' duplicate · ' + invalid + ' unsupported';
   if (!pending.length) return nb.ui.notice(summary);
-  if (await nb.ui.prompt(summary, ['Import into ' + deck, 'Cancel']) !== 0) return;
+  const destination = decks.size === 1 ? [...decks][0] : decks.size + ' decks';
+  if (await nb.ui.prompt(summary, ['Import into ' + destination, 'Cancel']) !== 0) return;
   let saved = 0;
   try {
     for (const { name, text } of pending) {
       await nb.vault.create('Anki ' + name + ' - ' + crypto.randomUUID().slice(0, 12) + '.md', text);
       saved++;
     }
-    await nb.ui.notice('Imported ' + saved + ' notes into ' + deck + '.');
+    await nb.ui.notice('Imported ' + saved + ' notes into ' + destination + '.');
   } catch (error) {
     await nb.ui.notice('Stopped after ' + saved + ' of ' + pending.length + '. ' + error.message);
   }
