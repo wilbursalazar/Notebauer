@@ -903,6 +903,9 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
         state.current.raw = entry.draft ? null : raw;
         view.load(raw);
         setText(raw);
+        // A preview that was already open (it stays open from card to card) typeset the empty editor before the card
+        // arrived; loading isn't an edit, so tell it now.
+        schedule.current?.();
         setPortrait(initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait'));
         // A new card: the caret on its title line, after the "# " (the frontmatter stays hidden).
         if (entry.draft) {

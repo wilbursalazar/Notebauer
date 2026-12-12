@@ -249,6 +249,16 @@ if (!process.versions.electron) {
       results.previewKept = await run(`(() => { window.previewWatch.disconnect(); return !window.previewRestarted && Boolean(document.querySelector('.m-preview canvas')); })()`);
       await run(`document.execCommand('delete'); 0`);
       await wait(1200);
+      // Opening another card while the preview is showing typesets that card: the open preview used to typeset the
+      // still-empty editor and stay blank until hidden and shown again (iPad Simulator, 12 Dec).
+      await run(`${row('Memory palaces')}.click(); 0`);
+      const inked = `(() => { const canvas = document.querySelector('.m-preview canvas'); if (!canvas || canvas.width < 50) return false;
+        const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); let ink = 0;
+        for (let i = 0; i < data.length; i += 16) if (data[i + 3] > 0 && data[i] < 120) ink++; return ink > 20; })()`;
+      results.previewOnOpen = await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Loci turn places') && ${inked}`, 'the preview of the card just opened', 250)
+        .then(() => true, () => false);
+      await run(`${row('Slip boxes')}.click(); 0`);
+      await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Two boxes')`, 'Slip boxes again');
       // Long-press another card: Open Beside puts it next to this one.
       await run(`${row('Memory palaces')}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 500, clientY: 200 })); 0`);
       await waitFor(`[...document.querySelectorAll('.m-menu button')].some(e => e.textContent === 'Open Beside')`, 'Open Beside');
@@ -391,7 +401,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
+    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

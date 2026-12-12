@@ -280,3 +280,10 @@
 .m-preview .preview-tools > button:active, .m-preview .preview-card-tools > button:active { background: var(--m-selected); }
 .m-preview .preview-orientation { display: block; width: 16px; height: 10px; border: 1.5px solid currentColor; border-radius: 2px; }
 .m-preview .preview-orientation.portrait { width: 10px; height: 16px; }
+/* The page switcher for a card that prints on more than one card ("‹ 1/2 cards ›"): a pill centred at the foot of the mat. */
+.m-preview .preview-pages { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px;
+  padding: 0 4px; border-radius: 18px; border: 0.5px solid var(--m-line); background: color-mix(in srgb, var(--m-bg) 90%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 2px 8px rgb(0 0 0 / .12);
+  font: 500 13px/1 -apple-system, system-ui, sans-serif; color: var(--m-secondary); white-space: nowrap; }
+.m-preview .preview-pages button { width: 32px; height: 36px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0;
+  background: transparent; color: var(--m-accent, var(--accent)); font-size: 17px; }
