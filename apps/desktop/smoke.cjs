@@ -132,6 +132,17 @@ if (!process.versions.electron) {
       // the handle's menu duplicates a block. The card stays Markdown on disk.
       const press = async keyCode => { page.sendInputEvent({ type: 'keyDown', keyCode }); page.sendInputEvent({ type: 'keyUp', keyCode }); await wait(80); };
       await press('Enter'); await press('Enter');
+      // The whole menu, grouped, each row with its description (Diagram, the 17th, used to be cut off).
+      await page.insertText('/');
+      await waitFor('document.querySelectorAll(".cm-tooltip-autocomplete .nb-slash-description").length > 10', 'the grouped block menu');
+      const slashMenu = await run(`(() => { const rows = [...document.querySelectorAll('.cm-tooltip-autocomplete li')]; return { rows: rows.length, diagram: rows.some(row => row.textContent.startsWith('Diagram')), groups: document.querySelectorAll('.cm-tooltip-autocomplete completion-section').length }; })()`);
+      await press('Escape'); await press('Backspace');
+      await page.insertText('/heading 2');
+      await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].length === 1', 'one match for /heading 2');
+      await press('Escape');
+      for (let i = 0; i < 10; i++) await press('Backspace');
+      const slashMenuOK = slashMenu.rows === 17 && slashMenu.diagram && slashMenu.groups === 4;
+      if (!slashMenuOK) console.log('slash menu:', slashMenu);
       await page.insertText('/to');
       await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].some(e => e.textContent.startsWith("To-do"))', 'the block menu after /');
       await press('Enter');
@@ -218,7 +229,7 @@ if (!process.versions.electron) {
           && !(await run('document.querySelector(".cm-content").textContent.includes("Inside the toggle")'));
       }
       if (!toggleOK) console.log('toggle:', JSON.stringify(readFileSync(file, 'utf8').slice(-120)));
-      const blocksOK = listBlocksOK && tableOK && mathOK && inlineImageOK && pickedImageOK && toggleOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
+      const blocksOK = slashMenuOK && listBlocksOK && tableOK && mathOK && inlineImageOK && pickedImageOK && toggleOK && readFileSync(file, 'utf8').includes('$$\n\\frac{1}{2}\n$$');
       if (!mathOK) console.log('math:', await run('document.querySelector(".nb-math-error")?.title'));
       const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md');
       // Recovered writing waits for the user to save it; the original stays untouched until then.

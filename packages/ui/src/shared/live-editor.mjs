@@ -4,7 +4,7 @@ import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin, WidgetType } from '@codemirror/view';
-import { blocks, slashCompletion } from './blocks-editor.mjs';
+import { blockOptionParts, blocks, slashCompletion } from './blocks-editor.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
 const inlineSyntax = {
@@ -593,7 +593,8 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
-    autocompletion({ override: [linkCompletion(candidates), slashCompletion], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 16 }),
+    autocompletion({ override: [linkCompletion(candidates), slashCompletion], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
+      addToOptions: blockOptionParts }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);
       if (onSelectionLine && (update.docChanged || update.selectionSet)) {

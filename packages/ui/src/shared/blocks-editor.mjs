@@ -18,25 +18,44 @@ import {
 } from '@notebauer/core/blocks.ts';
 
 export const BLOCK_CHOICES = [
-  { kind: 'paragraph', label: 'Text', keywords: 'text paragraph plain', icon: 'T' },
-  { kind: 'heading1', label: 'Heading 1', keywords: 'heading title h1', icon: 'H1' },
-  { kind: 'heading2', label: 'Heading 2', keywords: 'heading subtitle h2', icon: 'H2' },
-  { kind: 'heading3', label: 'Heading 3', keywords: 'heading h3', icon: 'H3' },
-  { kind: 'bullet', label: 'Bulleted list', keywords: 'bullet list unordered', icon: '•' },
-  { kind: 'numbered', label: 'Numbered list', keywords: 'numbered list ordered', icon: '1.' },
-  { kind: 'todo', label: 'To-do', keywords: 'todo task check checkbox', icon: '☐' },
-  { kind: 'quote', label: 'Quote', keywords: 'quote blockquote', icon: '❝' },
-  { kind: 'callout', label: 'Callout', keywords: 'callout note tip warning admonition', icon: '!' },
-  { kind: 'toggle', label: 'Toggle', keywords: 'toggle fold collapse details', icon: '▸' },
-  { kind: 'code', label: 'Code', keywords: 'code fence typst', icon: '{}' },
-  { kind: 'math', label: 'Math', keywords: 'math equation latex', icon: '∑' },
-  { kind: 'divider', label: 'Divider', keywords: 'divider rule line separator', icon: '—' },
-  { kind: 'table', label: 'Table', keywords: 'table grid', icon: '▦' },
-  { kind: 'habits', label: 'Habit tracker', keywords: 'habit tracker weekly week', icon: '✓' },
-  { kind: 'image', label: 'Image', keywords: 'image picture photo figure', icon: '▣' },
+  { kind: 'paragraph', label: 'Text', keywords: 'text paragraph plain', icon: 'T', section: 'Basic', description: 'Plain writing' },
+  { kind: 'heading1', label: 'Heading 1', keywords: 'heading title h1', icon: 'H1', section: 'Basic', description: 'Large section heading', hint: '#' },
+  { kind: 'heading2', label: 'Heading 2', keywords: 'heading subtitle h2', icon: 'H2', section: 'Basic', description: 'Medium section heading', hint: '##' },
+  { kind: 'heading3', label: 'Heading 3', keywords: 'heading h3', icon: 'H3', section: 'Basic', description: 'Small section heading', hint: '###' },
+  { kind: 'bullet', label: 'Bulleted list', keywords: 'bullet bulleted list unordered', icon: '•', section: 'Lists', description: 'A simple list', hint: '-' },
+  { kind: 'numbered', label: 'Numbered list', keywords: 'numbered list ordered', icon: '1.', section: 'Lists', description: 'A list in order', hint: '1.' },
+  { kind: 'todo', label: 'To-do', keywords: 'todo to-do task check checkbox', icon: '☐', section: 'Lists', description: 'Tasks to tick off', hint: '- [ ]' },
+  { kind: 'toggle', label: 'Toggle', keywords: 'toggle fold collapse details', icon: '▸', section: 'Lists', description: 'Hide details under a line' },
+  { kind: 'quote', label: 'Quote', keywords: 'quote blockquote citation', icon: '❝', section: 'Blocks', description: 'A passage set apart', hint: '>' },
+  { kind: 'callout', label: 'Callout', keywords: 'callout note tip warning admonition', icon: '!', section: 'Blocks', description: 'A note that stands out' },
+  { kind: 'code', label: 'Code', keywords: 'code fence typst', icon: '{}', section: 'Blocks', description: 'Code or Typst, as written', hint: '```' },
+  { kind: 'math', label: 'Math', keywords: 'math equation latex formula', icon: '∑', section: 'Blocks', description: 'An equation, typeset', hint: '$$' },
+  { kind: 'divider', label: 'Divider', keywords: 'divider rule line separator hr', icon: '—', section: 'Blocks', description: 'A line between parts', hint: '---' },
+  { kind: 'table', label: 'Table', keywords: 'table grid rows columns', icon: '▦', section: 'Insert', description: 'Rows and columns' },
+  { kind: 'habits', label: 'Habit tracker', keywords: 'habit habits tracker weekly week', icon: '✓', section: 'Insert', description: 'A week of habits to tick' },
+  { kind: 'image', label: 'Image', keywords: 'image picture photo figure', icon: '▣', section: 'Insert', description: 'A picture from a file' },
   // Opens the app's Insert or Edit Diagram sheet (flowchart, timeline, plane, Venn) at this line.
-  { kind: 'diagram', label: 'Diagram', keywords: 'diagram flowchart timeline venn chart plane', icon: '◇' },
+  { kind: 'diagram', label: 'Diagram', keywords: 'diagram flowchart timeline venn chart plane', icon: '◇', section: 'Insert', description: 'Flowchart, timeline, Venn…' },
 ];
+const SECTIONS = ['Basic', 'Lists', 'Blocks', 'Insert'].map((name, rank) => ({ name, rank }));
+
+/**
+ * Which choices a query finds, best first: every word of the query must start a word of the name or its
+ * keywords ("head 2", "to-do", "h1"); names that start with the query come first. Exported for tests.
+ */
+export function matchBlockChoices(query, choices = BLOCK_CHOICES) {
+  const words = query.toLowerCase().split(/[\s]+/).filter(Boolean);
+  if (!words.length) return choices.map(choice => ({ choice, score: 0 }));
+  const found = [];
+  for (const choice of choices) {
+    const label = choice.label.toLowerCase();
+    const terms = `${label} ${choice.keywords}`.split(/[\s-]+/).concat(label, choice.keywords.split(' '));
+    if (!words.every(word => terms.some(term => term.startsWith(word) || term.startsWith(word.replace(/-/g, ''))))) continue;
+    const whole = words.join(' ');
+    found.push({ choice, score: label.startsWith(whole) ? 2 : label.split(/[\s-]+/).some(part => part.startsWith(words[0])) ? 1 : 0 });
+  }
+  return found.sort((a, b) => b.score - a.score);
+}
 const LABELS = Object.fromEntries(BLOCK_CHOICES.map(choice => [choice.kind, choice.label]));
 
 /** Replaces the whole text with next by its smallest differing span, so marks and undo stay local. */
@@ -63,33 +82,77 @@ const apply = (view, edit, focus = true) => {
   return changed;
 };
 
-/** "/" typed at the start of a line (after any indent): the block menu as completions. */
+/**
+ * "/" at the start of a line (after any indent), or after a space mid-line: the block menu as completions.
+ * The query may hold spaces ("/heading 2"); the menu closes once nothing matches a query with a space, so
+ * an ordinary slash in prose ("and/or", "1/2") never gets in the way. Mid-line, the block goes on its own
+ * line below the current one.
+ */
 export function slashCompletion(context) {
   const line = context.state.doc.lineAt(context.pos);
   const before = context.state.sliceDoc(line.from, context.pos);
-  const match = /^([ \t]*)\/([\w-]*)$/.exec(before);
+  const match = /^([ \t]*)\/([\w-]+(?: [\w-]*){0,3}|)$/.exec(before)
+    ?? /^(.*\S[ \t]+)\/([\w-]+(?: [\w-]*){0,3}|)$/.exec(before);
   if (!match || context.state.readOnly) return null;
-  if (context.state.sliceDoc(context.pos, line.to).trim()) return null;
-  const from = line.from + match[1].length;
+  const inline = Boolean(match[1].trim());
+  if (!inline && context.state.sliceDoc(context.pos, line.to).trim()) return null;
+  if (inline && /^\s*(```|~~~|\$\$|\|)/.test(line.text)) return null; // not inside code, math or table source
+  const query = match[2];
+  const choices = BLOCK_CHOICES
+    .filter(choice => choice.kind !== 'image' || imagePickers.has(context.view))
+    .filter(choice => choice.kind !== 'diagram' || diagramOpeners.has(context.view));
+  const found = matchBlockChoices(query, choices);
+  if (!found.length && /\s/.test(query)) return null;
+  const slash = line.from + match[1].length;
+  const from = slash;
   return {
-    from, to: line.to, filter: false,
-    options: BLOCK_CHOICES
-      .filter(choice => choice.kind !== 'image' || imagePickers.has(context.view))
-      .filter(choice => choice.kind !== 'diagram' || diagramOpeners.has(context.view))
-      .filter(choice => !match[2] || `${choice.label} ${choice.keywords}`.toLowerCase().split(/[\s-]+/).some(word => word.startsWith(match[2].toLowerCase())))
-      .map((choice, index) => ({
+    from, to: inline ? context.pos : line.to, filter: false,
+    options: found.map(({ choice }, index) => ({
         label: choice.label, type: 'notebauer-block', boost: -index, detail: choice.icon,
+        notebauerBlock: choice,
+        section: query ? undefined : SECTIONS.find(section => section.name === choice.section),
         apply(view, completion, applyFrom, applyTo) {
+          if (inline) {
+            // Mid-line: the "/query" goes, and the block starts on a new line after this one.
+            const { doc } = view.state;
+            const current = doc.lineAt(applyFrom);
+            const kept = (doc.sliceString(current.from, applyFrom).replace(/[ \t]+$/, '') + doc.sliceString(applyTo, current.to));
+            const template = slashTemplate(choice.kind);
+            const nests = ['bullet', 'numbered', 'todo'].includes(choice.kind);
+            const listLine = /^[ \t]*([-*+]|\d{1,9}[.)])([ \t]|$)/.test(kept);
+            const gap = nests && listLine ? '\n' : '\n\n';
+            const next = current.number < doc.lines ? doc.line(current.number + 1).text : '';
+            const tail = next.trim() ? '\n' : '';
+            if (choice.kind === 'table') pendingCell = { row: -1, col: 0 };
+            if (choice.kind === 'image' || choice.kind === 'diagram') {
+              view.dispatch({ changes: { from: current.from, to: current.to, insert: kept + '\n\n' },
+                selection: { anchor: current.from + kept.length + 2 }, annotations: pickedCompletion.of(completion), userEvent: 'input.complete' });
+              if (choice.kind === 'diagram') diagramOpeners.get(view)?.();
+              else void imagePickers.get(view)?.().then(markdown => {
+                if (!markdown) return;
+                const at = view.state.selection.main.head;
+                view.dispatch({ changes: { from: at, insert: markdown }, selection: { anchor: at + markdown.length }, userEvent: 'input.block' });
+                view.focus();
+              }, () => {});
+              return;
+            }
+            const insert = kept + gap + template.markdown + tail;
+            view.dispatch({ changes: { from: current.from, to: current.to, insert },
+              selection: { anchor: current.from + kept.length + gap.length + template.caret },
+              annotations: pickedCompletion.of(completion), userEvent: 'input.complete' });
+            return;
+          }
           // A list keeps the line's indent (it nests); any other block starts at the margin.
           const nests = ['bullet', 'numbered', 'todo'].includes(choice.kind);
           const start = nests ? applyFrom : line.from;
-          const template = blockTemplate(choice.kind);
+          const template = slashTemplate(choice.kind);
           // A block typed against other text gets blank lines around it, so Markdown keeps it apart
-          // (a table or fence right under a paragraph would otherwise join it). Lists stay tight.
+          // (a table or fence right under a paragraph would otherwise join it; so would plain text).
+          // Lists stay tight.
           const { doc } = view.state;
           const near = number => (number >= 1 && number <= doc.lines ? doc.line(number).text : '');
           const listLine = text => /^[ \t]*([-*+]|\d{1,9}[.)])([ \t]|$)/.test(text);
-          const apart = text => Boolean(text.trim()) && choice.kind !== 'paragraph' && !(nests && listLine(text));
+          const apart = text => Boolean(text.trim()) && !(nests && listLine(text));
           const before = apart(near(line.number - 1)) ? '\n' : '';
           const after = apart(near(line.number + 1)) ? '\n' : '';
           if (choice.kind === 'table') pendingCell = { row: -1, col: 0 }; // straight into the first cell
@@ -125,6 +188,33 @@ export function slashCompletion(context) {
       })),
   };
 }
+
+/** A block as the / menu puts it in: a divider leaves the caret on a fresh line below it (typing on the "---"
+ * line would turn the rule back into text). */
+function slashTemplate(kind) {
+  return kind === 'divider' ? { markdown: '---\n', caret: 4 } : blockTemplate(kind);
+}
+
+/** The / menu's rows: the name with a line of description under it, and the Markdown shortcut at the right. */
+export const blockOptionParts = [
+  { position: 55, render(completion) {
+    const choice = completion.notebauerBlock;
+    if (!choice) return null;
+    const box = document.createElement('span');
+    box.className = 'nb-slash-description';
+    box.textContent = choice.description ?? '';
+    return box;
+  } },
+  { position: 90, render(completion) {
+    const choice = completion.notebauerBlock;
+    if (!choice?.hint) return null;
+    const hint = document.createElement('kbd');
+    hint.className = 'nb-slash-hint';
+    hint.textContent = choice.hint;
+    hint.title = `Or type ${choice.hint} at the start of a line`;
+    return hint;
+  } },
+];
 
 // MARK: Handles
 
@@ -893,8 +983,14 @@ export function leaveEmptyItem(view) {
   const range = state.selection.main;
   if (!range.empty || state.readOnly) return false;
   const line = state.doc.lineAt(range.head);
+  if (range.head !== line.to) return false;
+  // An empty quote or callout line: Return leaves the quote, as it leaves a list.
+  if (/^[ \t]*>[ \t]*$/.test(line.text) && line.number > 1 && /^[ \t]*>/.test(state.doc.line(line.number - 1).text)) {
+    view.dispatch({ changes: { from: line.from, to: line.to, insert: '\n' }, selection: { anchor: line.from + 1 }, userEvent: 'input' });
+    return true;
+  }
   const empty = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?[ \t]*$/.exec(line.text);
-  if (!empty || range.head !== line.to) return false;
+  if (!empty) return false;
   const indent = empty[1].replace(/\t/g, '    ');
   if (indent.length >= 2) { // less than two spaces doesn't nest in Markdown
     const outdented = line.text.replace(/^[ \t]+/, ' '.repeat(Math.max(0, indent.length - (indent.length % 2 ? 1 : 2))));
