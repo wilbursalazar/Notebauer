@@ -12,6 +12,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "choose", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "restore", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "addonSearch", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fs", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readRecovery", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "writeRecovery", returnType: CAPPluginReturnPromise),
@@ -116,6 +117,31 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     private struct Failure: Error {
         let message: String
         var code: String? = nil
+    }
+
+    @objc func addonSearch(_ call: CAPPluginCall) {
+        let wanted = call.getInt("token") ?? -1
+        guard let id = call.getString("id"), let query = call.getString("query"),
+              let url = AddonSearch.url(id: id, query: query) else {
+            call.reject("Invalid add-on search.")
+            return
+        }
+        Task {
+            guard queue.sync(execute: { self.root != nil && self.token == wanted }) else {
+                call.reject("The vault is no longer open.")
+                return
+            }
+            do {
+                let response = try await AddonSearch.fetch(url)
+                guard queue.sync(execute: { self.token == wanted }) else {
+                    call.reject("The vault is no longer open.")
+                    return
+                }
+                call.resolve(["status": response.status, "contentType": response.type, "text": response.text])
+            } catch {
+                call.reject("Could not retrieve search results.")
+            }
+        }
     }
 
     @objc func fs(_ call: CAPPluginCall) {
@@ -334,5 +360,48 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
                 call.resolve()
             } catch let failure as Failure { call.reject(failure.message) } catch { call.reject(error.localizedDescription) }
         }
+    }
+}
+
+// Build requests locally. The web view cannot supply a destination, headers or credentials.
+private final class AddonSearch: NSObject, URLSessionTaskDelegate {
+    static func url(id: String, query: String) -> URL? {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, query.utf16.count <= 300,
+              let term = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+        switch id {
+        case "wikipedia":
+            return URL(string: "https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=0&gsrlimit=10&prop=extracts&exintro=1&explaintext=1&exchars=1200&exlimit=10&gsrsearch=" + term)
+        case "open-library":
+            return URL(string: "https://openlibrary.org/search.json?limit=10&fields=key,title,author_name,first_publish_year&q=" + term)
+        default:
+            return nil
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    static func fetch(_ url: URL) async throws -> (status: Int, type: String, text: String) {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 15
+        config.httpAdditionalHeaders = ["User-Agent": "Notebauer-Addons/2 (https://notebauer.com)"]
+        let session = URLSession(configuration: config, delegate: AddonSearch(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(from: url)
+        let limit = 2 * 1024 * 1024
+        guard let http = response as? HTTPURLResponse, !(300..<400).contains(http.statusCode),
+              http.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
+        var body = Data()
+        for try await byte in bytes {
+            guard body.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+            body.append(byte)
+        }
+        guard let text = String(data: body, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
+        return (http.statusCode, http.mimeType ?? "", text)
     }
 }

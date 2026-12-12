@@ -813,7 +813,7 @@ function AddonSettings() {
       {state?.addons.map(addon => <React.Fragment key={addon.manifest.id}>
         <li><label className="m-row-static">
           <span>{addon.manifest.name}
-            {addon.manifest.permissions && <span className="m-row-detail">{addonAccessText(addon.manifest.permissions, state.capabilities)}</span>}
+            {addon.manifest.permissions && <span className="m-row-detail">{addonAccessText(addon.manifest.permissions, state.capabilities, addon.manifest.id)}</span>}
             {addon.problem && <span className="m-secondary"> {addon.problem}</span>}</span>
           <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
             disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)} onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} /></label></li>

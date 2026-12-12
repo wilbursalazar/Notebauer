@@ -1,13 +1,17 @@
 // The vault bridge on iPhone, iPad and Android: the same shape as Electron's, backed by the
 // NotebauerVault plugin (apps/mobile/ios/App/App/VaultPlugin.swift), so the interface and core
 // run unchanged. Outside edits (iCloud, the Mac) are picked up when the app comes back to the front.
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
+import { searchHosts, searchRequest } from '../mobile/addon-search.js';
 import { exchangeTable } from '../mobile/addon-tables.js';
 import type { OpenedVault, UniversalBridge } from './electron-fs.ts';
 
+interface SearchResult { status: number; contentType: string; text: string }
+
 interface VaultPlugin {
+  addonSearch(request: { token: number; id: string; query: string }): Promise<SearchResult>;
   choose(): Promise<{ vault: OpenedVault | null }>;
   restore(): Promise<{ vault: OpenedVault | null }>;
   fs(request: { token: number; op: string; args: unknown[] }): Promise<{ value: unknown }>;
@@ -57,6 +61,16 @@ export const capacitorBridge: UniversalBridge = {
     const { value } = await Vault.fs({ token, op, args });
     return op === 'readBytes' ? fromBase64(value as string) : value;
   },
+  ...(Capacitor.getPlatform() === 'ios' && {
+    addonSearchHosts: searchHosts,
+    async addonNetworkGet(token: number, id: string, url: string) {
+      if (token !== current) throw new Error('The vault is no longer open.');
+      const request = searchRequest(id, url);
+      const result = await Vault.addonSearch({ token, ...request });
+      if (token !== current) throw new Error('The vault is no longer open.');
+      return result;
+    },
+  }),
   async addonTableFile(token, id, action, payload, signal) {
     const check = () => {
       if (signal.aborted || current !== token) throw new Error('The add-on command has ended.');

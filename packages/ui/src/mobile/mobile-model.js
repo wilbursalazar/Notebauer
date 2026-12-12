@@ -104,12 +104,17 @@ const fileActions = {
   openDocument: 'Open documents', saveDocument: 'Save documents',
 };
 
-export function addonAccessText(permissions, capabilities) {
+export function addonAccessText(permissions, capabilities, id) {
   const requests = [];
   function add(kind, label) {
     requests.push(label + (capabilities[kind] ? '' : ' (unavailable on this device)'));
   }
-  if (permissions?.network?.length) add('network', 'HTTPS to ' + permissions.network.join(', '));
+  if (permissions?.network?.length) {
+    if (typeof capabilities.network === 'object') {
+      for (const host of permissions.network) requests.push('HTTPS to ' + host +
+        (capabilities.network[id] === host ? ' (search only)' : ' (unavailable on this device)'));
+    } else add('network', 'HTTPS to ' + permissions.network.join(', '));
+  }
   if (permissions?.credential) add('credential', 'Use saved credentials for ' + permissions.credential);
   if (permissions?.files?.length) {
     const supported = capabilities.files;

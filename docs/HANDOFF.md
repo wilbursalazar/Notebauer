@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## iOS public search, December 12
+
+After f1a8d34, the iOS bridge accepts only the shipped Wikipedia and Open Library search request formats for their respective IDs. API v2 still requires the declared host. Native code builds fixed HTTPS URLs with encoded search terms, uses an ephemeral session without shared cookies, credentials or cache, refuses redirects, and limits responses to 2 MiB and 15 seconds. Web view network policy stays unchanged.
+
+204 core, 140 UI and 19 desktop tests passed. Desktop and mobile web builds and unsigned simulator build passed. Use cap sync ios before building to resolve local Capacitor packages. A temporary iOS 27.2 simulator with a synthetic vault ran both actual add-ons using automated prompts and live results for Pride and Prejudice. Verified Markdown cards Wikipedia 24162 and Open Library OL66554W with their respective source links. No physical device test. Android lacks a registered vault plugin. Account access, mobile document conversion and device testing remain outstanding. Running desktop Lab stays at 9bbb9a7.
+
 ## Mobile Excel exchange, December 12
 
 After 1363082, Capacitor supports openXlsx and saveXlsx alongside CSV. Desktop and mobile workers use the same workbook conversion module. Mobile loads it on demand, limits imports to 8 MB and stops conversion on abort or after 15 seconds. Exports follow the same share sheet and temporary cache behavior as CSV.
