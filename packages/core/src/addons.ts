@@ -139,12 +139,29 @@ export async function ensureAddonsFolder(fs: FileSystem): Promise<string> {
   return ADDONS_FOLDER;
 }
 
-/** The add-on's code, refused when it is larger than 2 MB. */
-export async function readAddonCode(fs: FileSystem, id: string): Promise<string> {
+export async function addonDigest(code: string) {
+  const bytes = new TextEncoder().encode(code);
+  if (!code.trim() || bytes.length > MAX_ADDON_CODE) throw new Error('Invalid add-on code size.');
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Check the exact script used by the worker against the installed package before starting. */
+export async function readAddonCode(fs: FileSystem, id: string, expected?: AddonManifest): Promise<string> {
   if (!ADDON_ID.test(id)) throw new AddonError('That is not an add-on ID.');
   const bytes = await fs.readBytes(`${ADDONS_FOLDER}/${id}/main.js`);
   if (bytes.length > MAX_ADDON_CODE) throw new AddonError('main.js is larger than 2 MB.');
-  return new TextDecoder().decode(bytes);
+  const source = await fs.readText(`${ADDONS_FOLDER}/${id}/manifest.json`);
+  const current = parseManifest(source, id);
+  if (expected && JSON.stringify(current) !== JSON.stringify(expected)) {
+    throw new AddonError('The add-on manifest changed. Reload and review its permissions.');
+  }
+  const code = new TextDecoder().decode(bytes);
+  const checksum = JSON.parse(source).sha256;
+  if (checksum !== undefined && checksum !== await addonDigest(code)) {
+    throw new AddonError('The script does not match the installed checksum. Restore the matching files before enabling this add-on.');
+  }
+  return code;
 }
 
 /**

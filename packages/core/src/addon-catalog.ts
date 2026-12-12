@@ -1,5 +1,7 @@
-import { ENABLED_ADDONS_FILE, MAX_ADDON_CODE, ensureAddonsFolder, parseManifest, type AddonManifest } from './addons.ts';
+import { ENABLED_ADDONS_FILE, MAX_ADDON_CODE, addonDigest, ensureAddonsFolder, parseManifest, type AddonManifest } from './addons.ts';
 import { CONFIG_FOLDER, type FileSystem } from './fs.ts';
+
+export { addonDigest };
 
 export interface AddonRelease { manifest: AddonManifest; sha256: string }
 
@@ -21,13 +23,6 @@ export function newerAddon(version: string, installed: string) {
   const a = version.split('.').map(Number), b = installed.split('.').map(Number);
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
   return false;
-}
-
-export async function addonDigest(code: string) {
-  const bytes = new TextEncoder().encode(code);
-  if (!code.trim() || bytes.length > MAX_ADDON_CODE) throw new Error('Invalid add-on code size.');
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** Read just the two package files, never neighboring settings or nested add-ons. */

@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Startup integrity and lifecycle, December 12
+
+After 5675ff6, startup checks the script against the installed SHA-256 when present and rechecks manifest fields before constructing the worker. Manually installed API v1 packages without a checksum still run. The digest catches incomplete updates and accidental edits. It does not prove authenticity if both files are replaced. Disabling, removing or reloading add-ons invalidates pending startup reads.
+
+207 core, 145 UI and 19 desktop tests passed. Mobile and desktop builds passed. A disposable Electron vault rejected a mismatched script and started the restored copy after Reload. Six offline installs and the catalog update fixture passed. The current Lab 5675ff6 preview includes the local installer and eleven commands, but predates this startup fix. Its temporary sample vault and profile are separate. No website publication.
+
 ## Offline desktop installation, December 12
 
 After 28703cb, desktop Settings → Add-ons → Install from folder lets users pick one package from Desktop/Add ons and review permissions before installing. The picker reads only manifest.json and main.js at the selected root. Folder ID and any supplied SHA-256 must match. A computed checksum protects the reviewed copy but does not authenticate its author. The existing installer keeps packages off, preserves settings during updates and refuses to overwrite manual edits.

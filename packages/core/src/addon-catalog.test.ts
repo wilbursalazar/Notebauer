@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { nodeFileSystem } from './node/node-fs.ts';
-import { ADDONS_FOLDER, listAddons, setAddonEnabled } from './addons.ts';
+import { ADDONS_FOLDER, listAddons, readAddonCode, setAddonEnabled } from './addons.ts';
 import { addonDigest, decodeAddonCatalog, installAddon, newerAddon, readAddonFolder } from './addon-catalog.ts';
 
 const code = 'module.exports = {};';
@@ -72,4 +72,24 @@ test('local folder review reads just the package, checks its ID and verifies a s
   await assert.rejects(readAddonFolder([info, { ...script, size: 2097153 }]), /too large/);
   await assert.rejects(readAddonFolder([script, entry('example/manifest.json', JSON.stringify({ ...manifest, id: 'other' }))]), /folder/);
   await assert.rejects(readAddonFolder([script, entry('example/manifest.json', JSON.stringify({ ...manifest, sha256: '0'.repeat(64) }))]), /checksum/);
+});
+
+test('startup refuses incomplete updates and changed permissions while preserving manual API v1 packages', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-start-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fs = await nodeFileSystem(root);
+  const [release] = decode({ manifest, sha256: await addonDigest(code) });
+  await installAddon(fs, release, code, null);
+  const folder = ADDONS_FOLDER + '/example/';
+  const info = await fs.readText(folder + 'manifest.json');
+  const start = () => readAddonCode(fs, 'example', release.manifest);
+  assert.equal(await start(), code);
+  await fs.writeText(folder + 'main.js', code + '\n// new script');
+  await assert.rejects(start(), /checksum/);
+  await fs.writeText(folder + 'main.js', code);
+  await fs.writeText(folder + 'manifest.json', JSON.stringify({ ...JSON.parse(info), permissions: { files: ['saveCsv'] } }));
+  await assert.rejects(start(), /manifest changed/);
+  await fs.writeText(folder + 'manifest.json', JSON.stringify({ ...manifest, apiVersion: 1, version: '1' }));
+  const [legacy] = await listAddons(fs);
+  assert.equal(await readAddonCode(fs, 'example', legacy.manifest), code);
 });
