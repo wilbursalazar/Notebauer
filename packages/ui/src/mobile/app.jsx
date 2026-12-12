@@ -140,6 +140,16 @@ export default function MobileApp() {
 
   const folder = selection.kind === 'folder' ? selection.path : null;
   const cards = useMemo(() => (library ? visibleCards(library.cards, { folder, matches }) : []), [library, folder, matches]);
+  // A folder lists its PDFs after its cards (the desktop's folder Media), so Attachments isn't empty.
+  const [folderPdfs, setFolderPdfs] = useState([]);
+  useEffect(() => {
+    if (!library?.key || folder == null) { setFolderPdfs([]); return; }
+    let current = true;
+    invoke('reader_media', { vaultKey: library.key }).then(files => {
+      if (current) setFolderPdfs(pdfChoices(files, query).filter(item => item.path.startsWith(folder + '/')));
+    }, () => { if (current) setFolderPdfs([]); });
+    return () => { current = false; };
+  }, [library, folder, query]);
   const folders = useMemo(() => sidebarFolders(library?.folders ?? []), [library?.folders]);
   // Nested folders fold (Wilbur, 12 Dec): a folder with subfolders has a disclosure arrow; subfolders start folded,
   // and which are open is remembered. The open folder's parents stay unfolded so it is always visible.
@@ -352,8 +362,14 @@ export default function MobileApp() {
     <ul className="m-list m-rows">
       {cards.map(card => <CardRow key={card.id} card={card} selected={open?.id === card.id} width={width}
         open={() => openCard(card.id)} trash={() => trash(card)} showMenu={at => setMenu({ card, at })} />)}
-      {!cards.length && <li className="m-empty">{query ? 'No cards match.' : 'No cards here yet.'}</li>}
+      {!cards.length && !folderPdfs.length && <li className="m-empty">{query ? 'No cards match.' : 'No cards here yet.'}</li>}
     </ul>
+    {folderPdfs.length > 0 && <>
+      <h2 className="m-section">PDFs</h2>
+      <ul className="m-list m-rows m-folder-pdfs">{folderPdfs.map(item => <li key={item.path}>
+        <button className="m-two-line" aria-current={reading?.id === item.path ? 'true' : undefined} onClick={() => openReader({ id: item.path })}>
+          <span>{item.name.replace(/\.pdf$/i, '')}</span>{item.folder !== folder && <span className="m-row-detail">{item.folder}</span>}</button></li>)}</ul>
+    </>}
     </div>
   </section>;
 

@@ -234,6 +234,18 @@ if (!process.versions.electron) {
       await waitFor(`!document.querySelector('.m-columns').classList.contains('m-no-library') && !document.querySelector('.m-cards .m-back')`, 'three columns again');
       await waitFor(`JSON.stringify([...document.querySelectorAll('.m-row-title')].map(e => e.textContent)) === JSON.stringify(['Slip boxes', 'Memory palaces'])`, 'the Zettel folder list');
       results.padFolder = true;
+      // A folder lists its PDFs after its cards (12 Dec: the iPad's Attachments folder looked empty); a tap opens the Reader.
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Attachments')).click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-folder-pdfs button')].some(e => e.textContent.startsWith('Reading list'))`, 'the folder PDFs').catch(() => false);
+      results.folderPdfs = await run(`[...document.querySelectorAll('.m-folder-pdfs button')].some(e => e.textContent.startsWith('Reading list'))`);
+      if (results.folderPdfs) {
+        await run(`[...document.querySelectorAll('.m-folder-pdfs button')].find(e => e.textContent.startsWith('Reading list')).click(); 0`);
+        results.folderPdfs = await waitFor(`document.querySelector('.m-app').dataset.screen === 'reader'`, 'the Reader from the folder').then(() => true, () => false);
+        await run(`document.querySelector('[aria-label="Close Reader"]')?.click(); 0`);
+        await waitFor(`document.querySelector('.m-app').dataset.screen !== 'reader'`, 'the Reader closed');
+      } else console.log('folder pdfs:', await run(`document.querySelector('.m-cards')?.innerText.slice(0, 300)`));
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Zettel')).click(); 0`);
+      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-row-title')].map(e => e.textContent)) === JSON.stringify(['Slip boxes', 'Memory palaces'])`, 'the Zettel folder list again');
       await run(`${row('Slip boxes')}.click(); 0`);
       // The card preview is off until chosen (Bear-calm); More ▸ Show Card Preview turns it on and is remembered.
       await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Two boxes') && !document.querySelector('.m-preview')`, 'the card without its preview');
@@ -440,7 +452,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash'];
+    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
