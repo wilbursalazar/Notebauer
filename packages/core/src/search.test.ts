@@ -91,3 +91,29 @@ test('Go to Card ranks like Swift QuickOpen', () => withSession({
   // The folder counts as part of the path.
   assert.deepEqual(titles('Quick'), ['Spaced retrieval practice']);
 }));
+
+test('structured queries combine metadata and content, page through results and reflect index changes', () => withSession({
+  'Research/One.md': '# Café\n\nEvidence #Primary #Notes',
+  'Research/Sub/Two.md': '# Other\n\nEvidence #Primary #Notes',
+  'Researcher/Three.md': '# Outside\n\nEvidence #Primary #Notes',
+  'Research/Four.md': '# Different\n\nEvidence #Primary',
+}, async session => {
+  const query = { body: 'EVIDENCE', folder: 'research/', kind: 'research', tags: ['#primary', 'NOTES'] };
+  const first = session.index.queryCards({ ...query, limit: 1 });
+  const second = session.index.queryCards({ ...query, offset: 1, limit: 1 });
+  assert.equal(first.hasMore, true);
+  assert.equal(second.hasMore, false);
+  assert.deepEqual([...first.cards, ...second.cards].map(card => card.path).sort(), ['Research/One.md', 'Research/Sub/Two.md']);
+  assert.deepEqual(session.index.queryCards({ ...query, match: 'CAFE\u0301' }).cards, [
+    { path: 'Research/One.md', title: 'Café', kind: 'research', number: null, tags: ['primary', 'notes'] },
+  ]);
+  session.remember('Research/One.md', '# Updated');
+  session.forget('Research/Sub/Two.md');
+  session.remember('Notebauer/Add-ons/hidden.md', '# Updated');
+  session.remember('.private/Card.md', '# Updated');
+  assert.deepEqual(session.index.queryCards(query).cards, []);
+  assert.equal(session.index.queryCards({ match: 'updated' }).cards.length, 1);
+  assert.equal(session.index.queryCards({ match: 'One.md' }).cards[0].title, 'Updated');
+  for (const bad of [null, { offset: -1 }, { limit: 101 }, { limit: 0.1 }, { tags: ['#'] }, { tags: [1] },
+    { folder: true }, { match: 'a'.repeat(513) }, { unknown: true }]) assert.throws(() => session.index.queryCards(bad));
+}));

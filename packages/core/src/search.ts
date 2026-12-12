@@ -2,6 +2,7 @@
 // Kept current card by card as the vault is listed and saved. Port of search.rs and links.rs.
 import { folded, HEADER, tags } from './text.ts';
 import { validNumber } from './text.ts';
+import { NOTEBAUER_FOLDER, visible } from './fs.ts';
 import type { Card } from './vault.ts';
 import type { SubjectLink } from './typeset.ts';
 
@@ -94,6 +95,8 @@ export class LinkIndex {
 }
 
 interface Entry {
+  kind: string;
+  queryable: boolean;
   path: string;
   title: string;
   displayTitle: string;
@@ -124,6 +127,8 @@ export class SearchIndex {
   update(card: Card, text: string) {
     const isNew = !this.entries.has(card.id);
     this.entries.set(card.id, {
+      kind: card.kind,
+      queryable: !card.external && !card.id.startsWith(NOTEBAUER_FOLDER + '/') && card.id.split('/').every(visible),
       path: folded(pathOf(card.id)),
       title: folded(card.title),
       displayTitle: card.title,
@@ -140,6 +145,39 @@ export class SearchIndex {
 
   private links(): LinkIndex {
     return this.linkIndex ??= new LinkIndex([...this.entries].map(([id, entry]) => [id, entry.path]));
+  }
+
+  /** Page through indexed card metadata without reading card files or returning their bodies. */
+  queryCards(input: unknown) {
+    if (!input || typeof input !== 'object' || Array.isArray(input) ||
+        Object.keys(input).some(key => !['match', 'body', 'folder', 'kind', 'tags', 'offset', 'limit'].includes(key))) {
+      throw new Error('Provide a card query with supported filters.');
+    }
+    const { match = '', body = '', folder = '', kind = '', tags = [], offset = 0, limit = 50 } = input as Record<string, unknown>;
+    if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 100 ||
+        typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) throw new Error('Use a nonnegative offset and a limit of 1 to 100.');
+    const term = (value: unknown) => {
+      if (typeof value !== 'string' || value.length > 512) throw new Error('Query terms must be strings of at most 512 characters.');
+      return folded(value.trim());
+    };
+    if (!Array.isArray(tags) || tags.length > 20) throw new Error('Provide up to 20 tags.');
+    const wanted = Array.from(tags, tag => term(tag).replace(/^#/, ''));
+    if (wanted.includes('')) throw new Error('Provide nonempty tags.');
+    const phrase = term(match), content = term(body), type = term(kind);
+    const directory = term(folder).replace(/\/+$/, '');
+    const cards = [];
+    let skipped = 0;
+    for (const [path, entry] of this.entries) {
+      if (!entry.queryable || (type && entry.kind !== type)) continue;
+      if (directory && !entry.path.startsWith(directory + '/')) continue;
+      if (phrase && !entry.title.includes(phrase) && !(entry.path + '.md').includes(phrase)) continue;
+      if (content && !entry.body.includes(content)) continue;
+      if (!wanted.every(tag => entry.tags.has(tag))) continue;
+      if (skipped++ < offset) continue;
+      if (cards.length === limit) return { cards, hasMore: true };
+      cards.push({ path, title: entry.displayTitle, kind: entry.kind, number: entry.number, tags: [...entry.tags] });
+    }
+    return { cards, hasMore: false };
   }
 
   /** Cards matching every #tag and containing the remaining words as a phrase, sorted by ID. */

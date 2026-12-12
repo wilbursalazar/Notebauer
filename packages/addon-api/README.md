@@ -2,7 +2,21 @@
 
 ## Version selection
 
-Omit `apiVersion` or use 1 for existing workers. Set `"apiVersion": 2` for the same calls plus Markdown table parsing and permissioned networking. Pass one Markdown table block. The result is the editor’s header, align and rows arrays, or null for an invalid table. The host rejects inputs over 32,768 UTF-16 code units or an estimated grid above 100,000 cells. Parsing does not write to the vault. Older hosts reject v2 manifests.
+Omit `apiVersion` or use 1 for existing workers. Set `"apiVersion": 2` for the same calls plus Markdown table parsing and permissioned networking. Pass one Markdown table block. The result is the editor’s header, align and rows arrays, or null for an invalid table. The host rejects inputs over 1,048,576 UTF-16 code units or an estimated grid above 100,000 cells. Parsing does not write to the vault. Older hosts reject v2 manifests.
+
+## Card queries in API v2
+
+Use the open vault’s index to page through card metadata without reading every file.
+
+```js
+const { cards, hasMore } = await nb.vault.query({
+  match: 'history', folder: 'Research', tags: ['source'], limit: 25, offset: 0,
+});
+```
+
+All filters are optional and applied together. `match` searches title or relative path, `body` searches the full Markdown including metadata, `folder` includes descendants, and `kind` matches a card type. Matching ignores case. Supply at most 20 tags with or without leading hashes. Every tag must match. Each term may contain up to 512 UTF-16 code units.
+
+Each result contains `path`, `title`, `kind`, `number` and lowercase `tags`. The default page size is 50 and the maximum is 100. When `hasMore` is true, increase `offset` by the number of returned cards. Pages follow current index order and may shift if cards change between calls.
 
 ## Network access in API v2
 

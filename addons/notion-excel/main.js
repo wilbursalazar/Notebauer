@@ -38,11 +38,16 @@ module.exports.onload = async nb => {
       try {
         const query = await nb.ui.prompt('Find a card by title or path');
         if (!query) return;
-        const cards = (await nb.vault.list()).filter(card =>
-          (card.title + ' ' + card.path).toLowerCase().includes(query.toLowerCase()));
-        if (!cards.length) return nb.ui.notice('No matching cards.');
-        const card = await choose('Choose a card', cards, item => item.path);
-        if (!card) return;
+        let card;
+        for (let offset = 0; !card; offset += 49) {
+          const { cards, hasMore } = await nb.vault.query({ match: query, limit: 49, offset });
+          if (!cards.length) return nb.ui.notice('No matching cards.');
+          const labels = cards.map(item => item.path);
+          if (hasMore) labels.push('More…');
+          const index = await nb.ui.prompt('Choose a card', labels);
+          if (index === null) return;
+          card = cards[index];
+        }
         const blocks = await nb.tables.blocks(await nb.vault.read(card.path));
         if (!blocks.length) return nb.ui.notice('No tables on this card.');
         const block = await choose('Choose a table', blocks, item => item.split('\n')[0]);

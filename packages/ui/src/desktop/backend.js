@@ -162,6 +162,7 @@ const addons = addonRuntime({
     };
     return {
       fs,
+      queryCards: filters => owner().index.queryCards(filters),
       async listCards() { return (await owner().vault.list()).map(card => ({ path: card.id, title: card.title })); },
       readCard: id => owner().vault.read(id),
       async createCard(id, text) {
@@ -170,6 +171,7 @@ const addons = addonRuntime({
         const folder = id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '';
         if (folder && !(await fs.stat(folder))) throw new Error(`There is no folder “${folder}”.`);
         await fs.writeText(id, text);
+        current.remember(id, text);
         void report(current, [id], false);
         return id;
       },

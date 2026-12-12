@@ -4,6 +4,7 @@
 // never runs inside the app's window: its code runs in a worker with no window, no Node, no Electron
 // and no direct network (the window's security policy covers its workers), and reaches the app only through
 // the calls AddonHost answers. API version 1 is stable: calls are only ever added to it.
+import type { SearchIndex } from './search.ts';
 import { parseBlocks, parseTable } from './blocks.ts';
 import { addonNetworkHosts, addonNetworkURL, type AddonNetworkResponse } from './addon-network.ts';
 import { CONFIG_FOLDER, NOTEBAUER_FOLDER, type FileSystem } from './fs.ts';
@@ -174,6 +175,7 @@ const workerPrelude = String.raw`(apiVersion => {
     }),
     templates: Object.freeze({ add: template => call('templates.add', template) }),
     vault: Object.freeze({
+      ...(apiVersion === 2 ? { query: (filters = {}) => call('vault.query', filters) } : {}),
       list: () => call('vault.list'),
       read: path => call('vault.read', path),
       create: (path, text) => call('vault.create', path, text),
@@ -245,6 +247,7 @@ export interface AddonPort {
 /** What the platform lets add-ons do with the vault and the window. */
 export interface AddonServices {
   fs: FileSystem;
+  queryCards?: SearchIndex['queryCards'];
   listCards(): Promise<Array<{ path: string; title: string }>>;
   readCard(path: string): Promise<string>;
   createCard(path: string, text: string): Promise<string>;
@@ -379,6 +382,9 @@ export class AddonHost {
         try { return await services.networkGet(manifest, url.href); }
         finally { this.requesting = false; }
       }
+      case 'vault.query':
+        if (manifest.apiVersion !== 2 || !services.queryCards) throw new AddonError('Card queries require API 2 and an open index.');
+        return services.queryCards(args[0]);
       case 'vault.list': return services.listCards();
       case 'vault.read': {
         if (typeof args[0] !== 'string' || args[0].split('/')[0] === NOTEBAUER_FOLDER || args[0].split('/').some(part => part.startsWith('.'))) throw new AddonError('That path is not a card in the vault.');

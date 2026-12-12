@@ -24,21 +24,20 @@ module.exports.onload = async nb => {
       try {
         const query = await nb.ui.prompt('Find a card by title or path');
         if (!query) return;
-        const cards = (await nb.vault.list()).filter(card =>
-          (card.title + ' ' + card.path).toLowerCase().includes(query.toLowerCase()));
-        if (!cards.length) return nb.ui.notice('No matching cards.');
-        for (let offset = 0; offset < cards.length; offset += 49) {
-          const labels = cards.slice(offset, offset + 49).map(card => card.path);
-          if (offset + labels.length < cards.length) labels.push('More…');
+        let card;
+        for (let offset = 0; !card; offset += 49) {
+          const { cards, hasMore } = await nb.vault.query({ match: query, limit: 49, offset });
+          if (!cards.length) return nb.ui.notice('No matching cards.');
+          const labels = cards.map(item => item.path);
+          if (hasMore) labels.push('More…');
           const index = await nb.ui.prompt('Choose a card', labels);
           if (index === null) return;
-          if (index === 49) continue;
-          const format = await nb.ui.prompt('Export format', ['Word (.docx)', 'OpenDocument (.odt)']);
-          if (format === null) return;
-          const markdown = await nb.vault.read(cards[offset + index].path);
-          if (await nb.files.saveDocument(markdown, format === 0 ? 'docx' : 'odt')) await nb.ui.notice('Saved the document.');
-          return;
+          card = cards[index];
         }
+        const format = await nb.ui.prompt('Export format', ['Word (.docx)', 'OpenDocument (.odt)']);
+        if (format === null) return;
+        const markdown = await nb.vault.read(card.path);
+        if (await nb.files.saveDocument(markdown, format === 0 ? 'docx' : 'odt')) await nb.ui.notice('Saved the document.');
       } catch (error) { await nb.ui.notice(error.message); }
     },
   });

@@ -66,6 +66,15 @@ export interface AddonManifest {
 
 export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
   readonly apiVersion: 2;
+  readonly vault: Notebauer['vault'] & {
+    /** Match title or path, Markdown content, folder subtree, kind and all tags. Limit defaults to 50 (maximum 100). */
+    query(filters?: {
+      match?: string; body?: string; folder?: string; kind?: string; tags?: string[]; offset?: number; limit?: number;
+    }): Promise<{
+      cards: Array<{ path: string; title: string; kind: string; number: string | null; tags: string[] }>;
+      hasMore: boolean;
+    }>;
+  };
   readonly ui: Notebauer['ui'] & {
     /** During a command, ask for non-secret text or a zero-based choice. Cancel returns null. */
     prompt(label: string): Promise<string | null>;

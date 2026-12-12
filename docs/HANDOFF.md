@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Indexed add-on queries, December 12
+
+Isolated `advanced-addons` after `17e6591`. API v2 now has `nb.vault.query` for title or path, Markdown content, folder subtree, card type and tags. Results contain metadata in current index order. See packages/addon-api/README.md for pagination and limits. Hidden paths, external cards and Notebauer’s own folder are excluded. API v1 retains its original surface. Newly created add-on cards are indexed immediately.
+
+Pandoc and Notion / Excel use 49-result pages for card selection. Both builds, 200 core tests, 128 UI tests and 15 desktop tests passed. Electron exported a second-page result among 55 matches to DOCX and compared the reimported text with the source. The CSV round trip also passed in a disposable vault. A local synthetic benchmark of 100 lookups on 20,000 short indexed cards measured 0.59 ms median and 1.27 ms at the 95th percentile, excluding indexing and worker messaging.
+
+Next work includes add-on installation and updates, Instapaper, direct Notion and native Excel support, mobile capabilities and the earlier verification gaps. No production integration.
+
 ## Pandoc checkpoint, December 12
 
 Isolated `advanced-addons` after `c8f6251`. With Pandoc installed in a standard location, copy `addons/pandoc` under a disposable vault’s `Notebauer/Add-ons/` and enable it. **Export card with Pandoc** searches cards by title or path and writes a new DOCX or ODT. **Import Word or OpenDocument** converts a selected file to a new Markdown card. Embedded images and full page layout are outside this conversion.

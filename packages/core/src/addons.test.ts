@@ -12,7 +12,8 @@ import {
   AddonHost, addonScript, ensureAddonsFolder, listAddons, parseManifest, readAddonCode, setAddonEnabled,
   type AddonPort, type AddonServices,
 } from './addons.ts';
-import { Vault } from './vault.ts';
+import { SearchIndex } from './search.ts';
+import { describe, Vault } from './vault.ts';
 
 const manifest = (fields: Record<string, unknown> = {}) => JSON.stringify({ id: 'word-count', name: 'Word Count', version: '1.0.0', ...fields });
 
@@ -31,11 +32,13 @@ function vmWorker(code: string, version = 1): AddonPort {
 async function services(root: string, notices: string[]): Promise<AddonServices> {
   const fs = await nodeFileSystem(root);
   const vault = new Vault(fs);
+  const index = new SearchIndex();
   return {
+    queryCards: filters => index.queryCards(filters),
     fs,
     async listCards() { return (await vault.list()).map((card: any) => ({ path: card.id, title: card.title })); },
     readCard: id => vault.read(id),
-    async createCard(id, text) { if (await fs.stat(id)) throw new Error('That card already exists.'); await fs.writeText(id, text); return id; },
+    async createCard(id, text) { if (await fs.stat(id)) throw new Error('That card already exists.'); await fs.writeText(id, text); index.update(describe(id, text, null), text); return id; },
     async modifyCard(id, text) { await vault.save(id, await vault.read(id), text); return id; },
     notice: (addon, message) => notices.push(`${addon.name}: ${message}`),
   };
@@ -173,6 +176,9 @@ test('the host refuses any call outside the API', async () => {
     port.onmessage?.({ data: { type: 'call', id: 8, method: 'network.get', args: ['https://example.com/'] } });
     await new Promise(resolve => setTimeout(resolve, 10));
     assert.deepEqual(sent.at(-1), { type: 'result', id: 8, error: 'Network access requires API 2.' });
+    port.onmessage?.({ data: { type: 'call', id: 9, method: 'vault.query', args: [{}] } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(sent.at(-1).error, /Card queries require API 2/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -238,7 +244,7 @@ test('v2 parses editor tables while legacy workers retain v1', async () => {
     const worker = vmWorker(`
       module.exports.onload = async nb => {
         if (nb.apiVersion === 1) {
-          if ('files' in nb || 'tables' in nb || 'network' in nb || 'prompt' in nb.ui) throw Error('Unexpected v2 API');
+          if ('query' in nb.vault || 'files' in nb || 'tables' in nb || 'network' in nb || 'prompt' in nb.ui) throw Error('Unexpected v2 API');
           return nb.ui.notice('legacy');
         }
         const table = await nb.tables.parse('| A | B |\\n| --- | ---: |\\n| x | 42 |');
