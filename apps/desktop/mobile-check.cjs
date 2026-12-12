@@ -392,6 +392,10 @@ if (!process.versions.electron) {
       const expositionSaved = readFileSync(draftFile, 'utf8') === '# Draft\n and a few more words';
       if (!expositionSaved) console.log('manuscript:', JSON.stringify(readFileSync(draftFile, 'utf8')));
       await shot('pad-exposition');
+      // Writing comfort: room below the last line and the caret kept a quarter of the view off the bottom edge.
+      results.writingRoom = await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller');
+        return parseFloat(getComputedStyle(c).paddingBottom) > innerHeight * 0.3 && parseFloat(getComputedStyle(s).fontSize) >= 17; })()`);
+      if (!results.writingRoom) console.log('writing room:', await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller'); return [getComputedStyle(c).paddingBottom, innerHeight, getComputedStyle(s).fontSize]; })()`));
       await run(`document.querySelector('.m-cards .m-icon[aria-label="New Manuscript"]').click(); 0`);
       await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Manuscript'`, 'the new manuscript');
       await wait(200);
@@ -407,7 +411,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
+    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

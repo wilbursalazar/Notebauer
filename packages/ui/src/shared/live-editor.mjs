@@ -557,6 +557,10 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     nativeTyping ? [EditorView.contentAttributes.of({ autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true' }),
       // The caret stays clear of the formatting bar above the keyboard (about 52 points) as you type.
       EditorView.scrollMargins.of(() => ({ top: 12, bottom: 72 }))] : [],
+    // Manuscripts (desktop and mobile): while typing, the caret stays a quarter of the view above the bottom edge
+    // instead of riding it, as in long-form writing apps. Cards keep CodeMirror's default.
+    EditorView.scrollMargins.of(view => view.dom.closest('#writing-pane[data-manuscript], .m-manuscript')
+      ? { top: 40, bottom: Math.round(view.scrollDOM.clientHeight * 0.25) } : null),
     formatDismissed, selectionToolbar.of(toolbarExtension()), growth.of([]),
     EditorView.domEventHandlers({
       contextmenu(event, view) {

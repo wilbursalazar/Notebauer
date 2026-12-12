@@ -257,11 +257,15 @@
 #writing-pane[data-manuscript][data-exposition-spacing="airy"] { --exposition-paragraph-gap: .6em; }
 #writing-pane[data-manuscript] :is(#live-editor, .side-card-body) .cm-content {
   padding-inline: max(32px, calc((100% - var(--exposition-line-width) * var(--exposition-text-scale)) / 2));
+  /* Room below the last line, so the end of the manuscript can be written in the middle of the window. */
+  padding-bottom: 40vh;
 }
-#writing-pane[data-manuscript] :is(#live-editor, .side-card-body) .cm-scroller { font-size: calc(16px * var(--exposition-text-scale)); line-height: 1.5; }
+/* 18 px at the default size (cards stay at 16): a comfortable reading size for long-form writing, about 70 characters
+   to the medium line. */
+#writing-pane[data-manuscript] :is(#live-editor, .side-card-body) .cm-scroller { font-size: calc(18px * var(--exposition-text-scale)); line-height: 1.6; }
 #writing-pane[data-manuscript][data-exposition-font="serif"] :is(#live-editor, .side-card-body) .nb-live-mode .cm-scroller { font-family: ui-serif, Georgia, serif; }
 #writing-pane[data-manuscript] .nb-live-mode .cm-line.nb-paragraph-end { padding-bottom: var(--exposition-paragraph-gap); }
-#writing-pane[data-manuscript] :is(#live-editor, .side-card-body) .nb-heading { line-height: 1.5; }
+#writing-pane[data-manuscript] :is(#live-editor, .side-card-body) .nb-heading { line-height: 1.35; }
 #writing-pane[data-manuscript] :is(#live-editor, .side-card-body) .nb-heading-1 { font-size: 1.8em; }
 #writing-pane[data-manuscript] :is(#live-editor, .side-card-body) .nb-heading-2 { font-size: 1.6em; }
 #writing-pane[data-manuscript] :is(#live-editor, .side-card-body) .nb-heading-3 { font-size: 1.42em; }

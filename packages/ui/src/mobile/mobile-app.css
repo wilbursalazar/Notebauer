@@ -152,9 +152,11 @@
 .m-manuscript[data-exposition-width='wide'] { --exposition-line-width: 820px; }
 .m-manuscript[data-exposition-spacing='tight'] { --exposition-paragraph-gap: 0em; }
 .m-manuscript[data-exposition-spacing='airy'] { --exposition-paragraph-gap: .6em; }
-.m-manuscript .m-editor .cm-content { padding-inline: max(20px, calc((100% - var(--exposition-line-width) * var(--exposition-text-scale)) / 2)); padding-top: 24px; }
+/* :is(#live-editor, .m-app) carries an id's weight, as the shared card padding (styles.css) and the touch rule below do;
+   without it this rule lost to them and manuscripts had the card's narrow padding. */
+:is(#live-editor, .m-app) .m-card.m-manuscript .m-editor .cm-content { padding-inline: max(20px, calc((100% - var(--exposition-line-width) * var(--exposition-text-scale)) / 2)); padding-top: 24px; padding-bottom: 40vh; }
 .m-manuscript .m-editor .cm-editor { font-size: calc(17px * var(--exposition-text-scale) * var(--m-type-scale, 1)); }
-.m-manuscript .m-editor .cm-scroller { line-height: 1.5; }
+.m-manuscript .m-editor .cm-scroller { line-height: 1.6; }
 .m-manuscript[data-exposition-font='serif'] .m-editor .cm-scroller { font-family: ui-serif, Georgia, serif; }
 .m-manuscript .nb-live-mode .cm-line.nb-paragraph-end { padding-bottom: var(--exposition-paragraph-gap); }
 .m-manuscript-footer { display: flex; gap: 12px; padding: 6px 16px calc(6px + env(safe-area-inset-bottom)); font-size: 12px; color: var(--m-secondary); border-top: 1px solid var(--m-line); }
