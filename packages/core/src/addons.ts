@@ -268,7 +268,7 @@ export interface AddonServices {
   modifyCard(path: string, text: string, expected?: string): Promise<string>;
   notice(addon: AddonManifest, message: string): void;
   prompt?(addon: AddonManifest, label: string, choices: string[] | undefined, signal: AbortSignal): Promise<string | number | null>;
-  file?(addon: AddonManifest, action: string, payload: unknown): Promise<string[][] | Array<{ name: string; rows: string[][] }> | string | true | null>;
+  file?(addon: AddonManifest, action: string, payload: unknown, signal: AbortSignal): Promise<string[][] | Array<{ name: string; rows: string[][] }> | string | true | null>;
   networkGet?(addon: AddonManifest, url: string): Promise<AddonNetworkResponse>;
 }
 
@@ -364,10 +364,11 @@ export class AddonHost {
       case 'files.saveCsv': {
         const action = method.slice(6) as 'openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument';
         if (manifest.apiVersion !== 2 || !manifest.permissions?.files?.includes(action)) throw new AddonError('File access was not declared.');
-        if (!services.file || !this.finished.size || this.stopping || this.stopped || this.requesting) throw new AddonError('File access requires an active command on a supported platform.');
+        if (!services.file || this.dialog || !this.finished.size || this.stopping || this.stopped || this.requesting) throw new AddonError('File access requires an active command on a supported platform.');
         this.requesting = true;
-        try { return await services.file(manifest, action, args[0]); }
-        finally { this.requesting = false; }
+        this.dialog = new AbortController();
+        try { return await services.file(manifest, action, args[0], this.dialog.signal); }
+        finally { this.dialog = undefined; this.requesting = false; }
       }
       case 'tables.blocks': {
         const markdown = args[0];

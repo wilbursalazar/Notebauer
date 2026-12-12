@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Mobile CSV exchange, December 12
+
+After 16098e0, Capacitor supports API v2 openCsv and saveCsv with the same bounded codec as desktop. Users choose the input file or explicitly approve opening the share sheet. A successful share leaves Table.csv in a unique app cache folder so receiving apps can finish reading it. Cancellation and failed shares attempt cleanup. A vault change or command abort prevents a pending read or export from proceeding. The desktop parser now counts a trailing empty cell against the 100,000-cell limit.
+
+204 core, 135 UI and 19 desktop tests passed. Desktop and mobile builds passed. A disposable Electron browser check exercised the actual dialog with synthetic input, export and abort. Check native iOS and Android file controls and share sheet behavior on devices next. Mobile XLSX, document conversion and network services remain unavailable. Lab preview remains unchanged.
+
 ## Mobile add-on permissions, December 12
 
 After 217673e, mobile settings list requested domains, credentials and file operations and mark unsupported services. The shared backend now lets the core handle unavailable network and file access. Removing an account add-on without a credential store no longer fails after moving it to Trash. Desktop still clears credentials after successful removal.

@@ -26,6 +26,7 @@ function parseCsv(text) {
     if (++cells > 100000) throw new Error('Too many CSV cells.');
     if (text[i] === ',') {
       if (++i < text.length) continue;
+      if (++cells > 100000) throw new Error('Too many CSV cells.');
       row.push('');
     }
     if (text[i] === '\r') i++;
@@ -58,7 +59,7 @@ function encodeCsv(rows) {
     parts.push(values.join(','), '\r\n');
   }
   const output = parts.join('');
-  if (Buffer.byteLength(output) > limit) throw new Error('CSV exceeds 1 MB.');
+  if (new TextEncoder().encode(output).byteLength > limit) throw new Error('CSV exceeds 1 MB.');
   return output;
 }
 

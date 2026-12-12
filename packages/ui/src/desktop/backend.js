@@ -188,7 +188,9 @@ const addons = addonRuntime({
       },
       notice: (addon, message) => emit('addon-notice', { addon: addon.name, message }),
       prompt(addon, label, choices, signal) { owner(); return addonPrompt(addon, label, choices, signal); },
-      file: bridge().addonFile ? (addon, action, payload) => bridge().addonFile(owner().vault.fs.token, addon.id, action, payload) : undefined,
+      file: bridge().addonCsv
+        ? (addon, action, payload, signal) => bridge().addonCsv(owner().vault.fs.token, addon.id, action, payload, signal)
+        : bridge().addonFile ? (addon, action, payload) => bridge().addonFile(owner().vault.fs.token, addon.id, action, payload) : undefined,
       networkGet: bridge().addonNetworkGet ? (addon, url) => bridge().addonNetworkGet(owner().vault.fs.token, addon.id, url) : undefined,
     };
   },

@@ -111,6 +111,11 @@ export function addonAccessText(permissions, capabilities) {
   }
   if (permissions?.network?.length) add('network', 'HTTPS to ' + permissions.network.join(', '));
   if (permissions?.credential) add('credential', 'Use saved credentials for ' + permissions.credential);
-  if (permissions?.files?.length) add('files', permissions.files.map(action => fileActions[action]).join(', '));
+  if (permissions?.files?.length) {
+    const supported = capabilities.files;
+    if (Array.isArray(supported)) {
+      for (const action of permissions.files) requests.push(fileActions[action] + (supported.includes(action) ? '' : ' (unavailable on this device)'));
+    } else add('files', permissions.files.map(action => fileActions[action]).join(', '));
+  }
   return requests.join(' · ');
 }
