@@ -28,15 +28,15 @@ test('every built-in theme exports to the shared format and passes the Library r
   "appearance" : "light",
   "author" : "notebauer",
   "colors" : {
-    "accent" : "#1B3A6B",
-    "background" : "#F1F0EB",
-    "gradientEnd" : "#E6E5DE",
-    "heading" : "#0F1F3D",
-    "onAccent" : "#F3F4F7",
-    "selection" : "#D4DCEA",
-    "sidebar" : "#E5E3DB",
-    "symbols" : "#8B8E97",
-    "text" : "#1E2330"`);
+    "accent" : "#2E4A72",
+    "background" : "#F7F5F0",
+    "gradientEnd" : "#F3F1EB",
+    "heading" : "#1F1D19",
+    "onAccent" : "#F7F5F0",
+    "selection" : "#DCE3EE",
+    "sidebar" : "#ECE9E2",
+    "symbols" : "#D3CEC4",
+    "text" : "#26241F"`);
   assert.equal(themeFilename(themeFileFor('ito')!), 'Itô.notebauer-theme');
 });
 
@@ -91,16 +91,17 @@ test('the Library catalog and its links', () => {
 });
 
 // Swift's ThemeCatalog.swift is the reference for the five themes they share (Paper was retired for Rome on 11 Dec). Skipped where the Swift repo isn't checked out.
-test('the seven families: each has a light and a night theme, and every built-in is in the CSS and the Settings list', async () => {
+test('the four families: each has a light and a night theme, and every built-in is in the CSS and the Settings list', async () => {
   const fs = await import('node:fs');
   const css = fs.readFileSync(new URL('../../ui/src/shared/styles.css', import.meta.url), 'utf8');
   const menu = fs.readFileSync(new URL('../../ui/src/desktop/appearance.js', import.meta.url), 'utf8');
-  assert.deepEqual(BUILTIN_THEMES.map(t => t.id), ['notebauer', 'matutine', 'oxford', 'rome', 'tokyo', 'ito', 'quartz',
-    'notebauer-night', 'vespertine', 'oxford-night', 'rome-night', 'tokyo-night', 'ito-night', 'quartz-night']);
-  for (const [old, now] of [['pencil', 'quartz'], ['vespers', 'vespertine'], ['vellum', 'rome'], ['harbor', 'oxford-night'], ['cairo-night', 'rome-night'], ['lauds', 'matutine'], ['andromeda', 'notebauer'], ['andromeda-night', 'notebauer-night']]) assert.equal(resolveTheme(old), now, old);
+  assert.deepEqual(BUILTIN_THEMES.map(t => t.id), ['notebauer', 'oxford', 'quartz', 'ito', 'notebauer-night', 'oxford-night', 'quartz-night', 'ito-night']);
+  // Themes retired on 12 Dec (and older names that led to them) move to the nearest family.
+  for (const [old, now] of [['pencil', 'quartz'], ['vespers', 'oxford-night'], ['vellum', 'oxford'], ['harbor', 'oxford-night'], ['cairo-night', 'oxford-night'], ['lauds', 'quartz'], ['andromeda', 'notebauer'], ['andromeda-night', 'notebauer-night'],
+    ['matutine', 'quartz'], ['vespertine', 'oxford-night'], ['rome', 'oxford'], ['rome-night', 'oxford-night'], ['tokyo', 'quartz'], ['tokyo-night', 'quartz-night']]) assert.equal(resolveTheme(old), now, old);
   assert.ok(!BUILTIN_THEMES.some(t => t.id === 'paper'));
-  assert.equal(resolveTheme('paper'), 'rome');
-  assert.equal(resolveTheme('light'), 'rome');
+  assert.equal(resolveTheme('paper'), 'oxford');
+  assert.equal(resolveTheme('light'), 'oxford');
   for (const t of BUILTIN_THEMES) {
     const rule = new RegExp(`:root\\[data-appearance="${t.id}"\\] \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
     assert.match(rule, new RegExp(`--paper: ${t.colors.background.toLowerCase()};`), `${t.id} CSS background`);
@@ -127,7 +128,7 @@ test('themes carry their own snippets: built-ins match the Library, installed on
   }
   // Exported built-ins carry them; a file with snippets reads back the same and passes the rules.
   const vespers = themeFileFor('ito')!;
-  assert.equal(vespers.snippets?.length, 2);
+  assert.equal(vespers.snippets?.length, 1);
   assert.deepEqual(themeProblems(vespers, new Set()), []);
   assert.deepEqual(decodeThemeFile(encodeThemeFile(vespers)).snippets, vespers.snippets);
   assert.deepEqual(themeProblems({ ...vespers, id: 'x-y', snippets: [{ name: 'Web', css: '@import url("https://example.com/a.css");' }] }, new Set()),
@@ -136,8 +137,8 @@ test('themes carry their own snippets: built-ins match the Library, installed on
   const olive = { ...vespers, id: 'olive', name: 'Olive', snippets: [{ name: 'Leaves', css: '.nb-tag { color: green; }' }] };
   const keys = themeSnippets([olive]).map(entry => entry.key);
   assert.equal(keys.at(-1), 'olive/Leaves');
-  assert.ok(keys.includes('ito/Inks') && keys.includes('tokyo/City Lights'));
-  const styles = themeSnippetStyles([olive], ['tokyo/City Lights']);
-  assert.ok(!styles.some(style => style.name === 'theme:tokyo/City Lights') && styles.some(style => style.name === 'theme:tokyo/Signage'));
+  assert.ok(keys.includes('ito/Moss') && keys.includes('oxford/Book'));
+  const styles = themeSnippetStyles([olive], ['oxford/Book']);
+  assert.ok(!styles.some(style => style.name === 'theme:oxford/Book') && styles.some(style => style.name === 'theme:oxford-night/Book'));
   assert.match(styles.at(-1)!.css, /^@scope \(:root\[data-appearance="olive"\]\) \{\n\.nb-tag/);
 });
