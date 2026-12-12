@@ -27,7 +27,7 @@ export interface AddonManifest {
   apiVersion: number;
   description: string;
   author: string;
-  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper'; files?: ('openCsv' | 'saveCsv' | 'openDocument' | 'saveDocument')[] };
+  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper'; files?: ('openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument')[] };
 }
 
 export interface InstalledAddon { manifest: AddonManifest; enabled: boolean; problem?: string }
@@ -56,8 +56,8 @@ export function parseManifest(source: string, folder: string): AddonManifest {
   const permissions = value.permissions as Record<string, unknown>;
   if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) throw new AddonError('Permissions must be an object.');
   const files = permissions.files;
-  if (files !== undefined && (!Array.isArray(files) || !files.length || files.length > 4 ||
-      files.some(action => !['openCsv', 'saveCsv', 'openDocument', 'saveDocument'].includes(action)))) throw new AddonError('Invalid file permissions.');
+  if (files !== undefined && (!Array.isArray(files) || !files.length || files.length > 6 ||
+      files.some(action => !['openCsv', 'saveCsv', 'openXlsx', 'saveXlsx', 'openDocument', 'saveDocument'].includes(action)))) throw new AddonError('Invalid file permissions.');
   const access = files ? { files } : {};
   if (permissions.credential !== undefined) {
     if (permissions.credential === 'instapaper') {
@@ -165,6 +165,7 @@ const workerPrelude = String.raw`(apiVersion => {
       tables: Object.freeze({ parse: markdown => call('tables.parse', markdown), blocks: markdown => call('tables.blocks', markdown) }),
       files: Object.freeze({
         openCsv: () => call('files.openCsv'), saveCsv: rows => call('files.saveCsv', rows),
+        openXlsx: () => call('files.openXlsx'), saveXlsx: rows => call('files.saveXlsx', rows),
         openDocument: () => call('files.openDocument'),
         saveDocument: (markdown, format) => call('files.saveDocument', { markdown, format }),
       }),
@@ -262,7 +263,7 @@ export interface AddonServices {
   modifyCard(path: string, text: string, expected?: string): Promise<string>;
   notice(addon: AddonManifest, message: string): void;
   prompt?(addon: AddonManifest, label: string, choices: string[] | undefined, signal: AbortSignal): Promise<string | number | null>;
-  file?(addon: AddonManifest, action: string, payload: unknown): Promise<string[][] | string | true | null>;
+  file?(addon: AddonManifest, action: string, payload: unknown): Promise<string[][] | Array<{ name: string; rows: string[][] }> | string | true | null>;
   networkGet?(addon: AddonManifest, url: string): Promise<AddonNetworkResponse>;
 }
 
@@ -352,9 +353,11 @@ export class AddonHost {
       }
       case 'files.openDocument':
       case 'files.saveDocument':
+      case 'files.openXlsx':
+      case 'files.saveXlsx':
       case 'files.openCsv':
       case 'files.saveCsv': {
-        const action = method.slice(6) as 'openCsv' | 'saveCsv' | 'openDocument' | 'saveDocument';
+        const action = method.slice(6) as 'openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument';
         if (manifest.apiVersion !== 2 || !manifest.permissions?.files?.includes(action)) throw new AddonError('File access was not declared.');
         if (!services.file || !this.finished.size || this.stopping || this.stopped || this.requesting) throw new AddonError('File access requires an active command on a supported platform.');
         this.requesting = true;

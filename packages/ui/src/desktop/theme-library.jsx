@@ -176,7 +176,7 @@ export function SnippetsSection({ appearance }) {
 function AddonPermissions({ manifest }) {
   return <>
     {manifest.permissions?.files && <small>Files you choose: {manifest.permissions.files.map(action => ({
-      openCsv: 'open CSV', saveCsv: 'save CSV', openDocument: 'import with Pandoc', saveDocument: 'export with Pandoc',
+      openCsv: 'open CSV', saveCsv: 'save CSV', openXlsx: 'open Excel', saveXlsx: 'save Excel', openDocument: 'import with Pandoc', saveDocument: 'export with Pandoc',
     })[action]).join(', ')}</small>}
     {manifest.permissions?.network?.length > 0 && <small>Requested network hosts: {manifest.permissions.network.join(', ')}</small>}
     {manifest.permissions?.credential === 'readwise' && <small>Can request private Readwise exports with your saved token.</small>}

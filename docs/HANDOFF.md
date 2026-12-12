@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Excel workbook checkpoint, December 12
+
+Isolated `advanced-addons` after `7992c28`. Notion / Excel 1.1.0 retains CSV and adds **Import Excel worksheet** and **Export a table to Excel**. Run npm ci and rebuild the desktop bridge to include the workbook worker. API v2 separates openXlsx and saveXlsx permissions. The add-on receives all nonempty sheets from a chosen workbook, then asks which one to import. Export creates a new single-sheet workbook of literal text cells. Formulas, styles and original cell types are not preserved.
+
+A separate worker handles conversion, with a 15-second timeout and limits of 8 MiB input, 32 MiB declared archive contents, 100,000 cells and 1,048,576 text code units. Both builds and 203 core, 128 UI and 17 desktop tests passed. Electron imported the second worksheet of an openpyxl-generated workbook in a disposable vault. Independent openpyxl verification confirmed the exported values, leading zeros and literal formula-like text. It supplied its own default style with a warning. CSV regression passed. The catalog builder packaged all six add-ons.
+
+Microsoft Excel itself, Windows and Linux were not tested. npm audit still reports desktop packaging dependencies. Next work includes direct Notion workflows, mobile support and the earlier verification gaps. No website deployment or production changes.
+
 ## Instapaper checkpoint, December 12
 
 Isolated `advanced-addons` after `31399e0`. The catalog builder now packages six add-ons. For a disposable desktop vault, copy `addons/instapaper` into `Notebauer/Add-ons/`. Save a personal access token from Instapaper Applications in Settings → Add-ons, enable Instapaper and run **Sync Instapaper bookmarks**. Approve each page of up to 25 changes. The desktop host attaches the bearer token only to the v2 bookmark list endpoint. Readwise keeps its existing storage location and token scheme.

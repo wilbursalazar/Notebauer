@@ -1,8 +1,8 @@
 {
   "id": "notion-excel",
   "name": "Notion / Excel",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 2,
-  "description": "Exchange tables with Notion and Excel using UTF-8 CSV files.",
-  "permissions": { "files": ["openCsv", "saveCsv"] }
+  "description": "Exchange tables with Notion and Excel using Excel workbooks and UTF-8 CSV files.",
+  "permissions": { "files": ["openCsv", "saveCsv", "openXlsx", "saveXlsx"] }
 }

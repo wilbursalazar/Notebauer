@@ -9,54 +9,63 @@ module.exports.onload = async nb => {
     }
   }
 
-  await nb.commands.add({
-    id: 'import',
-    name: 'Import CSV as a table',
-    async callback() {
-      try {
-        const rows = await nb.files.openCsv();
-        if (!rows) return;
-        const title = await nb.ui.prompt('New card title');
-        if (!title) return;
-        if (/[\\/:*?"<>|]/.test(title)) return nb.ui.notice('Choose a title without filename separators or special characters.');
-        const escape = value => value.trim().replace(/\r\n?|\n/g, ' ').replace(/[\\`*_{}[\]<>!|~$]/g, '\\$&');
-        const line = row => '| ' + row.map(escape).join(' | ') + ' |';
-        const table = rows.map(line);
-        table.splice(1, 0, '| ' + rows[0].map(() => '---').join(' | ') + ' |');
-        const markdown = table.join('\n');
-        await nb.tables.parse(markdown);
-        const path = await nb.vault.create(title + '.md', '# ' + escape(title) + '\n\n' + markdown + '\n');
-        await nb.ui.notice('Created ' + path);
-      } catch (error) { await nb.ui.notice(error.message); }
-    },
-  });
+  for (const excel of [false, true]) {
+    await nb.commands.add({
+      id: excel ? 'import-excel' : 'import',
+      name: excel ? 'Import Excel worksheet' : 'Import CSV as a table',
+      async callback() {
+        try {
+          let rows;
+          if (excel) {
+            const sheets = await nb.files.openXlsx();
+            if (!sheets) return;
+            const sheet = sheets.length === 1 ? sheets[0] : await choose('Choose a worksheet', sheets, item => item.name);
+            rows = sheet?.rows;
+          } else rows = await nb.files.openCsv();
+          if (!rows) return;
+          const title = await nb.ui.prompt('New card title');
+          if (!title) return;
+          if (/[\\/:*?"<>|]/.test(title)) return nb.ui.notice('Choose a title without filename separators or special characters.');
+          const escape = value => value.trim().replace(/\r\n?|\n/g, ' ').replace(/[\\`*_{}[\]<>!|~$]/g, '\\$&');
+          const line = row => '| ' + row.map(escape).join(' | ') + ' |';
+          const table = rows.map(line);
+          table.splice(1, 0, '| ' + rows[0].map(() => '---').join(' | ') + ' |');
+          const markdown = table.join('\n');
+          await nb.tables.parse(markdown);
+          const path = await nb.vault.create(title + '.md', '# ' + escape(title) + '\n\n' + markdown + '\n');
+          await nb.ui.notice('Created ' + path);
+        } catch (error) { await nb.ui.notice(error.message); }
+      },
+    });
 
-  await nb.commands.add({
-    id: 'export',
-    name: 'Export a table to CSV',
-    async callback() {
-      try {
-        const query = await nb.ui.prompt('Find a card by title or path');
-        if (!query) return;
-        let card;
-        for (let offset = 0; !card; offset += 49) {
-          const { cards, hasMore } = await nb.vault.query({ match: query, limit: 49, offset });
-          if (!cards.length) return nb.ui.notice('No matching cards.');
-          const labels = cards.map(item => item.path);
-          if (hasMore) labels.push('More…');
-          const index = await nb.ui.prompt('Choose a card', labels);
-          if (index === null) return;
-          card = cards[index];
-        }
-        const blocks = await nb.tables.blocks(await nb.vault.read(card.path));
-        if (!blocks.length) return nb.ui.notice('No tables on this card.');
-        const block = await choose('Choose a table', blocks, item => item.split('\n')[0]);
-        if (!block) return;
-        const table = await nb.tables.parse(block);
-        if (!table) return nb.ui.notice('The table needs a header and divider row.');
-        const rows = [table.header, ...table.rows].map(row => row.map(cell => cell.replace(/\\([\\`*_{}[\]<>!|~$])/g, '$1')));
-        if (await nb.files.saveCsv(rows)) await nb.ui.notice('Saved the CSV file.');
-      } catch (error) { await nb.ui.notice(error.message); }
-    },
-  });
+    await nb.commands.add({
+      id: excel ? 'export-excel' : 'export',
+      name: excel ? 'Export a table to Excel' : 'Export a table to CSV',
+      async callback() {
+        try {
+          const query = await nb.ui.prompt('Find a card by title or path');
+          if (!query) return;
+          let card;
+          for (let offset = 0; !card; offset += 49) {
+            const { cards, hasMore } = await nb.vault.query({ match: query, limit: 49, offset });
+            if (!cards.length) return nb.ui.notice('No matching cards.');
+            const labels = cards.map(item => item.path);
+            if (hasMore) labels.push('More…');
+            const index = await nb.ui.prompt('Choose a card', labels);
+            if (index === null) return;
+            card = cards[index];
+          }
+          const blocks = await nb.tables.blocks(await nb.vault.read(card.path));
+          if (!blocks.length) return nb.ui.notice('No tables on this card.');
+          const block = await choose('Choose a table', blocks, item => item.split('\n')[0]);
+          if (!block) return;
+          const table = await nb.tables.parse(block);
+          if (!table) return nb.ui.notice('The table needs a header and divider row.');
+          const rows = [table.header, ...table.rows].map(row => row.map(cell => cell.replace(/\\([\\`*_{}[\]<>!|~$])/g, '$1')));
+          const saved = excel ? await nb.files.saveXlsx(rows) : await nb.files.saveCsv(rows);
+          if (saved) await nb.ui.notice(excel ? 'Saved the Excel workbook.' : 'Saved the CSV file.');
+        } catch (error) { await nb.ui.notice(error.message); }
+      },
+    });
+  }
 };

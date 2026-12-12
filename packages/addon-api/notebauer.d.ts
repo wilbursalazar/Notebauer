@@ -59,7 +59,7 @@ export interface AddonManifest {
   /** 1 (the default). */
   apiVersion?: 1 | 2;
   /** API v2 only. Exact HTTPS hostnames the add-on can ask to contact. */
-  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper'; files?: ('openCsv' | 'saveCsv' | 'openDocument' | 'saveDocument')[] };
+  permissions?: { network?: string[]; credential?: 'readwise' | 'instapaper'; files?: ('openCsv' | 'saveCsv' | 'openXlsx' | 'saveXlsx' | 'openDocument' | 'saveDocument')[] };
   description?: string;
   author?: string;
 }
@@ -91,6 +91,10 @@ export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
     openCsv(): Promise<string[][] | null>;
     /** Save to a new user-selected file. Cancel returns null. */
     saveCsv(rows: string[][]): Promise<true | null>;
+    /** Nonempty worksheets from a user-selected workbook, with values as text. */
+    openXlsx(): Promise<Array<{ name: string; rows: string[][] }> | null>;
+    /** Save a new single-sheet Excel workbook with literal text cells. */
+    saveXlsx(rows: string[][]): Promise<true | null>;
     /** Convert a user-selected DOCX or ODT to Markdown with local Pandoc. */
     openDocument(): Promise<string | null>;
     /** Convert Markdown to a new document at a user-selected destination. */
