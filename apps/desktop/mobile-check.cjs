@@ -101,6 +101,17 @@ if (!process.versions.electron) {
         && readFileSync(memory, 'utf8').includes('Written on the phone.') && readFileSync(path.join(vault, 'Quick', 'Places.md'), 'utf8').includes('[[21 Memory palaces]]');
       if (!results.phoneSaved) console.log('saved:', JSON.stringify(readFileSync(memory, 'utf8')));
       await shot('phone-card');
+      // The card preview on the phone: More ▸ Show Card Preview shows a typeset page below the card, then Hide takes it away.
+      await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
+      await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Show Card Preview').click(); 0`);
+      await waitFor(`(() => { const canvas = document.querySelector('.m-preview canvas'); const box = canvas?.getBoundingClientRect();
+        return Boolean(box && box.width > 120 && box.height > 60 && box.bottom <= innerHeight + 1); })()`, 'the phone preview with a visible page', 250)
+        .catch(async error => { console.log('phone preview:', await run(`JSON.stringify([...document.querySelectorAll('.m-preview, .m-preview .print-preview, .m-preview .print-preview > *')].map(e => { const c = getComputedStyle(e); const b = e.getBoundingClientRect(); return [e.className, Math.round(b.width), Math.round(b.height), c.display, c.flexDirection, c.height, c.flex, c.overflow]; }))`)); throw error; });
+      await shot('phone-preview');
+      results.phonePreview = true;
+      await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
+      await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Hide Card Preview').click(); 0`);
+      await waitFor(`!document.querySelector('.m-preview')`, 'the phone preview hidden');
       // A swipe from the left edge goes back to the list.
       await drag(`document.querySelector('.m-stack')`, [6, 400], [260, 410]);
       await waitFor(`Boolean(${row('Places')})`, 'the edge swipe back');
