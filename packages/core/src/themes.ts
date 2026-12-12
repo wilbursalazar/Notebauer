@@ -55,8 +55,8 @@ export const BUILTIN_DARK: Theme[] = [
     sidebar: '#0D121C', heading: '#E4C57C', symbols: '#7E889E', selection: '#26405A' }),
   theme('oxford-night', 'Oxford Night', true, { background: '#0E1526', gradientEnd: '#16213A', text: '#E2E5EE', accent: '#9DB8E8', onAccent: '#0E1526',
     sidebar: '#0A1020', heading: '#DCC9A0', symbols: '#6E7C99', selection: '#29395C' }),
-  theme('tokyo-night', 'Tokyo Night', true, { background: '#1A1B26', gradientEnd: '#1F2335', text: '#C0CAF5', accent: '#7AA2F7', onAccent: '#1A1B26',
-    sidebar: '#16161E', heading: '#BB9AF7', symbols: '#565F89', selection: '#283457' }),
+  theme('tokyo-night', 'Tokyo Night', true, { background: '#0E0B1A', gradientEnd: '#1C0F2E', text: '#E6E2F5', accent: '#FF4FA3', onAccent: '#14081F',
+    sidebar: '#0A0814', heading: '#8AF1F5', symbols: '#6E6A9E', selection: '#3B1E4E' }),
 ];
 export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
 
@@ -78,7 +78,7 @@ const SUMMARIES: Record<string, string> = {
   'rome-night': 'The Forum after dark: umber stone into wine, lamplit text, terracotta links',
   'cairo-night': 'Night over the desert: deep lapis sky, sand-coloured text, turquoise links and gold headings',
   'oxford-night': 'Oxford blue at midnight, pale stone text, sky-blue links and honey-stone headings',
-  'tokyo-night': 'City lights after rain: deep navy, soft periwinkle text, electric-blue links and violet headings',
+  'tokyo-night': 'Shinjuku after midnight: violet-black sky, magenta and cyan neon, rain on the glass, a red hanko seal',
   vespers: 'Evening prayer: indigo dusk deepening into plum, parchment text, candle-gold links and headings',
 };
 

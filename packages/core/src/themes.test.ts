@@ -154,8 +154,8 @@ test('themes carry their own snippets: built-ins match the Library, installed on
     ['The snippet "Web" loads something from the web; snippets must be self-contained.']);
   // Installed themes' snippets are scoped to that theme; switched-off ones are left out.
   const olive = { ...vespers, id: 'olive', name: 'Olive', snippets: [{ name: 'Leaves', css: '.nb-tag { color: green; }' }] };
-  assert.deepEqual(themeSnippets([olive]).map(entry => entry.key), ['vellum/Illumination', 'vellum/Gilding', 'vellum/Marginalia', 'vespers/Candlelight', 'vespers/Illumination', 'tokyo-night/Neon', 'tokyo-night/Rain', 'olive/Leaves']);
+  assert.deepEqual(themeSnippets([olive]).map(entry => entry.key), ['vellum/Illumination', 'vellum/Gilding', 'vellum/Marginalia', 'vespers/Candlelight', 'vespers/Illumination', 'tokyo-night/Neon', 'tokyo-night/Rain', 'tokyo-night/Nami', 'olive/Leaves']);
   const styles = themeSnippetStyles([olive], ['tokyo-night/Rain']);
-  assert.deepEqual(styles.map(style => style.name), ['theme:vellum/Illumination', 'theme:vellum/Gilding', 'theme:vellum/Marginalia', 'theme:vespers/Candlelight', 'theme:vespers/Illumination', 'theme:tokyo-night/Neon', 'theme:olive/Leaves']);
+  assert.deepEqual(styles.map(style => style.name), ['theme:vellum/Illumination', 'theme:vellum/Gilding', 'theme:vellum/Marginalia', 'theme:vespers/Candlelight', 'theme:vespers/Illumination', 'theme:tokyo-night/Neon', 'theme:tokyo-night/Nami', 'theme:olive/Leaves']);
   assert.match(styles.at(-1)!.css, /^@scope \(:root\[data-appearance="olive"\]\) \{\n\.nb-tag/);
 });
