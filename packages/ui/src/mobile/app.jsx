@@ -14,7 +14,6 @@ import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
 import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
-import { AddonBrowser } from './addon-browser.jsx';
 import { addonAccessText, applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
 import PdfReader from '../desktop/reader.jsx';
 import { rowMeta } from '../desktop/card-library.js';
@@ -811,7 +810,6 @@ function AddonSettings() {
     <h2 className="m-section">Add-ons</h2>
     <ul className="m-list m-inset">
       <li><label className="m-row-static">Community add-ons<input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} /></label></li>
-      {state && <AddonBrowser state={state} reload={load} />}
       {state?.addons.map(addon => <React.Fragment key={addon.manifest.id}>
         <li><label className="m-row-static">
           <span>{addon.manifest.name}

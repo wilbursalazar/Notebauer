@@ -8,6 +8,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { nodeFileSystem } from './node/node-fs.ts';
+import { existsSync } from 'node:fs';
+
+// The add-ons themselves live apart from the app; their tests run only beside a checkout of them in ./addons.
+const ADDONS_SKIP = existsSync(new URL('../../../addons', import.meta.url)) ? false : 'the add-ons live apart from the app';
 import {
   AddonHost, addonScript, ensureAddonsFolder, listAddons, parseManifest, readAddonCode, setAddonEnabled,
   type AddonPort, type AddonServices,
@@ -318,7 +322,7 @@ test('v2 workers send only declared public HTTPS requests to the host transport'
   }
 });
 
-test('Open Library imports only the chosen work, respects cancellation and preserves existing cards', async () => {
+test('Open Library imports only the chosen work, respects cancellation and preserves existing cards', { skip: ADDONS_SKIP }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'nb-books-'));
   const notices: string[] = [];
   const backend = await services(root, notices);
@@ -356,7 +360,7 @@ test('Open Library imports only the chosen work, respects cancellation and prese
   }
 });
 
-test('Wikipedia preserves search rank, quotes remote text and imports only after selection', async () => {
+test('Wikipedia preserves search rank, quotes remote text and imports only after selection', { skip: ADDONS_SKIP }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'nb-wiki-'));
   const notices: string[] = [];
   const backend = await services(root, notices);
@@ -399,7 +403,7 @@ test('Wikipedia preserves search rank, quotes remote text and imports only after
   }
 });
 
-test('Readwise export requires a dedicated manifest and imports only selected live highlights', async () => {
+test('Readwise export requires a dedicated manifest and imports only selected live highlights', { skip: ADDONS_SKIP }, async () => {
   const permissions = { network: ['readwise.io'], credential: 'readwise' };
   assert.throws(() => parseManifest(manifest({ apiVersion: 2, permissions }), 'word-count'), /Readwise/);
   assert.equal(parseManifest(manifest({ permissions }), 'word-count').permissions, undefined);
@@ -432,7 +436,7 @@ test('Readwise export requires a dedicated manifest and imports only selected li
   }
 });
 
-test('CSV add-on exchanges a selected table and requires separate save permission', async () => {
+test('CSV add-on exchanges a selected table and requires separate save permission', { skip: ADDONS_SKIP }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'nb-csv-'));
   const notices: string[] = [];
   const backend = await services(root, notices);
@@ -467,7 +471,7 @@ test('CSV add-on exchanges a selected table and requires separate save permissio
   }
 });
 
-test('Pandoc worker imports a new card and exports the selected card as ODT', async () => {
+test('Pandoc worker imports a new card and exports the selected card as ODT', { skip: ADDONS_SKIP }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'nb-pandoc-'));
   const notices: string[] = [];
   const backend = await services(root, notices);
@@ -492,7 +496,7 @@ test('Pandoc worker imports a new card and exports the selected card as ODT', as
   }
 });
 
-test('Instapaper advances by changes plus deletions, retries and protects changed cards', async () => {
+test('Instapaper advances by changes plus deletions, retries and protects changed cards', { skip: ADDONS_SKIP }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'nb-instapaper-'));
   const notices: string[] = [];
   const backend = await services(root, notices);
@@ -540,7 +544,7 @@ test('Instapaper advances by changes plus deletions, retries and protects change
   }
 });
 
-test('Notion imports complete pages only, discards link parameters and protects previous imports', async () => {
+test('Notion imports complete pages only, discards link parameters and protects previous imports', { skip: ADDONS_SKIP }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'nb-notion-'));
   const notices: string[] = [];
   const backend = await services(root, notices);
@@ -581,7 +585,7 @@ test('Notion imports complete pages only, discards link parameters and protects 
   }
 });
 
-test('account requests need an active command and abort when the add-on stops', async () => {
+test('account requests need an active command and abort when the add-on stops', { skip: ADDONS_SKIP }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'nb-account-'));
   const backend = await services(root, []);
   const info = parseManifest(await readFile(new URL('../../../addons/readwise/manifest.json', import.meta.url), 'utf8'), 'readwise');

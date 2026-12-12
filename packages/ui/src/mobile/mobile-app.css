@@ -316,6 +316,3 @@
 
 .m-addon-info { display: block; font-size: 14px; line-height: 1.4; color: var(--m-secondary); white-space: normal; overflow-wrap: anywhere; }
 .m-row-static.m-addon-info { padding-block: 10px; }
-.m-addon-package { flex-direction: column; align-items: stretch; gap: 4px; padding-block: 12px; }
-.m-addon-package button { color: var(--m-accent); padding: 0; }
-.m-addon-package button:disabled { color: var(--m-secondary); }
