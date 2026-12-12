@@ -31,8 +31,11 @@ const theme = (id: string, title: string, dark: boolean, colors: ThemeColors): T
 // Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
 // Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
 // Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
+// Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
 export const BUILTIN_LIGHT: Theme[] = [
-  theme('lauds', 'Lauds', false, { background: '#F2EFF1', gradientEnd: '#EBE6EC', text: '#2A2630', accent: '#6B4E7A', onAccent: '#F8F6F9',
+  theme('notebauer', 'Notebauer', false, { background: '#F1E8D5', gradientEnd: '#EBE0C9', text: '#232320', accent: '#A23A32', onAccent: '#F7F1E3',
+    sidebar: '#E8DEC8', heading: '#232320', symbols: '#9C9282', selection: '#E8CFC4' }),
+  theme('matutine', 'Matutine', false, { background: '#F2EFF1', gradientEnd: '#EBE6EC', text: '#2A2630', accent: '#6B4E7A', onAccent: '#F8F6F9',
     sidebar: '#E7E2E8', heading: '#2E2436', symbols: '#9A90A0', selection: '#E2D8E8' }),
   theme('oxford', 'Oxford', false, { background: '#F1F0EB', gradientEnd: '#E6E5DE', text: '#1E2330', accent: '#1B3A6B', onAccent: '#F3F4F7',
     sidebar: '#E5E3DB', heading: '#0F1F3D', symbols: '#8B8E97', selection: '#D4DCEA' }),
@@ -44,10 +47,10 @@ export const BUILTIN_LIGHT: Theme[] = [
     sidebar: '#E9E3D8', symbols: '#938C80', selection: '#EAD5CC' }),
   theme('quartz', 'Quartz', false, { background: '#F2F1EF', gradientEnd: '#ECEAE8', text: '#26262A', accent: '#9C5466', onAccent: '#FAF8F8',
     sidebar: '#E8E6E3', heading: '#1F2024', symbols: '#9A9AA2', selection: '#EED9DE' }),
-  theme('andromeda', 'Andromeda', false, { background: '#EFF1F5', gradientEnd: '#E7EAF1', text: '#1F2433', accent: '#4B4FB5', onAccent: '#F6F7FB',
-    sidebar: '#E3E7EE', heading: '#1B1F33', symbols: '#8B91A6', selection: '#DCDDF3' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
+  theme('notebauer-night', 'Notebauer Night', true, { background: '#232320', gradientEnd: '#2A2925', text: '#F1E8D5', accent: '#D2675C', onAccent: '#232320',
+    sidebar: '#1B1B19', heading: '#F1E8D5', symbols: '#8A857A', selection: '#4A2A26' }),
   theme('vespertine', 'Vespertine', true, { background: '#17151D', gradientEnd: '#1C1922', text: '#E6E0D6', accent: '#C9A46A', onAccent: '#17151D',
     sidebar: '#121017', heading: '#EADBC0', symbols: '#847C92', selection: '#352C42' }),
   theme('oxford-night', 'Oxford Night', true, { background: '#0E1526', gradientEnd: '#16213A', text: '#E2E5EE', accent: '#9DB8E8', onAccent: '#0E1526',
@@ -60,34 +63,32 @@ export const BUILTIN_DARK: Theme[] = [
     sidebar: '#111110', symbols: '#85817A', selection: '#392623' }),
   theme('quartz-night', 'Quartz Night', true, { background: '#19191B', gradientEnd: '#1E1D20', text: '#E5E3E6', accent: '#D59AA8', onAccent: '#19191B',
     sidebar: '#131315', heading: '#F0E6E9', symbols: '#807D84', selection: '#3B2B31' }),
-  theme('andromeda-night', 'Andromeda Night', true, { background: '#0F1220', gradientEnd: '#161A30', text: '#E3E6F2', accent: '#9AA6FF', onAccent: '#0F1220',
-    sidebar: '#0B0D18', heading: '#C9CFFF', symbols: '#6C7394', selection: '#2A2F55' }),
 ];
 export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
 
 /** Names a shared theme may not use: the built-ins, retired names that map to them, and "system". */
 export const RESERVED_THEME_IDS = new Set([...BUILTIN_THEMES.map(item => item.id),
-  'system', 'notebauer', 'paper', 'light', 'porcelain', 'dawn', 'cairo', 'vellum', 'pencil', 'fog', 'sage', 'corinth', 'cossack', 'aizome', 'terracotta', 'lapis', 'madder', 'dark', 'umbra', 'midnight', 'inkwell', 'slate', 'graphite', 'ink-gold', 'deep-teal', 'umber-sky', 'harbor', 'charcoal', 'vespers', 'cairo-night']);
+  'system', 'paper', 'light', 'porcelain', 'dawn', 'cairo', 'vellum', 'pencil', 'fog', 'sage', 'corinth', 'cossack', 'aizome', 'terracotta', 'lapis', 'madder', 'dark', 'umbra', 'midnight', 'inkwell', 'slate', 'graphite', 'ink-gold', 'deep-teal', 'umber-sky', 'harbor', 'charcoal', 'vespers', 'cairo-night', 'lauds', 'andromeda', 'andromeda-night']);
 
 const SUMMARIES: Record<string, string> = {
-  'lauds': 'Morning praise at first light: lilac-grey paper, dawn ink, a quiet plum accent',
+  'notebauer': 'The press: cream paper, black ink and a printer’s red',
+  'matutine': 'First light: lilac-grey paper, dawn ink, a quiet plum accent',
   'oxford': 'Cool college stone, Oxford-blue ink and links, a faint parchment warmth',
   'rome': 'Travertine and warm marble, ink-blue links, ink the colour of old bronze',
   'tokyo': 'Tokyo by day: clean paper under a charcoal sidebar, crimson signage, violet and cyan neon',
   'ito': 'Washi paper and sumi ink, with a single vermilion seal',
   'quartz': 'Clear stone and graphite ink, with a vein of rose quartz',
-  'andromeda': 'Starlight on white: cool blue paper, deep-space ink, indigo links',
-  'vespertine': 'Evening prayer: indigo dusk, parchment text, candle-gold links',
+  'notebauer-night': 'The press after dark: black ink for the page, cream text and a printer’s red',
+  'vespertine': 'Dusk: an indigo evening, parchment text, candle-gold links',
   'oxford-night': 'Oxford blue at midnight, pale stone text, sky-blue links and honey-stone headings',
   'rome-night': 'The Forum after dark: umber stone into wine, lamplit text, terracotta links',
   'tokyo-night': 'Tokyo after dark: night charcoal into navy, crimson signage, cyan headings, violet tags',
   'ito-night': 'Sumi-black paper, warm rice-paper text, a crimson seal',
   'quartz-night': 'Smoky quartz: graphite dark, soft white text, rose links',
-  'andromeda-night': 'Deep space: blue-black into violet, starlit text, periwinkle links',
 };
 
 const RETIRED: Record<string, string> = {
-  'paper': 'rome', 'light': 'rome', 'porcelain': 'rome', 'dawn': 'rome', 'cairo': 'rome', 'vellum': 'rome', 'pencil': 'quartz', 'fog': 'quartz', 'sage': 'quartz', 'corinth': 'quartz', 'cossack': 'quartz', 'aizome': 'ito', 'terracotta': 'rome', 'lapis': 'andromeda', 'madder': 'quartz', 'dark': 'andromeda-night', 'umbra': 'andromeda-night', 'midnight': 'andromeda-night', 'inkwell': 'quartz-night', 'slate': 'quartz-night', 'graphite': 'quartz-night', 'ink-gold': 'vespertine', 'deep-teal': 'oxford-night', 'umber-sky': 'rome-night', 'harbor': 'oxford-night', 'charcoal': 'quartz-night', 'vespers': 'vespertine', 'cairo-night': 'rome-night',
+  'paper': 'rome', 'light': 'rome', 'porcelain': 'rome', 'dawn': 'rome', 'cairo': 'rome', 'vellum': 'rome', 'pencil': 'quartz', 'fog': 'quartz', 'sage': 'quartz', 'corinth': 'quartz', 'cossack': 'quartz', 'aizome': 'ito', 'terracotta': 'rome', 'lapis': 'notebauer', 'madder': 'quartz', 'dark': 'notebauer-night', 'umbra': 'notebauer-night', 'midnight': 'notebauer-night', 'inkwell': 'quartz-night', 'slate': 'quartz-night', 'graphite': 'quartz-night', 'ink-gold': 'vespertine', 'deep-teal': 'oxford-night', 'umber-sky': 'rome-night', 'harbor': 'oxford-night', 'charcoal': 'quartz-night', 'vespers': 'vespertine', 'cairo-night': 'rome-night', 'lauds': 'matutine', 'andromeda': 'notebauer', 'andromeda-night': 'notebauer-night',
 };
 
 /** The stored choice with retired names mapped forward; unknown (or uninstalled) is "system". */

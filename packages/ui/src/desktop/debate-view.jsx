@@ -113,7 +113,7 @@ export default function DebateView({ vaultKey, cards, openCard, onCreatedCard, c
       {startState
         ? <div className="debate-start">
             <h2>Start with a resolution</h2>
-            <p>The claim being debated, such as “Faith alone justifies.” Then add AFF and DEF points, and develop each with objections, evidence and replies.</p>
+            <p>The claim being debated, such as “Cities should close their centres to cars.” Then add AFF and DEF points, and develop each with objections, evidence and replies.</p>
             {creating?.role === 'project'
               ? <TitlePrompt label="Resolution" placeholder="The claim being debated" cancel={() => setCreating(null)} create={title => create({ role: 'project', title })} />
               : <button type="button" className="debate-primary" onClick={() => setCreating({ role: 'project', label: 'New resolution' })}>New Resolution</button>}

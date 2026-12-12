@@ -1,12 +1,12 @@
 import { readInstalledThemes } from './theme-store.js';
 // Palette roles and retired names follow the shared Swift ThemeCatalog.
 export const BUILTIN_THEMES = [
-  ['system', 'System'], ['lauds', 'Lauds'], ['oxford', 'Oxford'], ['rome', 'Rome'], ['tokyo', 'Tokyo'], ['ito', 'Itô'], ['quartz', 'Quartz'], ['andromeda', 'Andromeda'],
-  ['vespertine', 'Vespertine'], ['oxford-night', 'Oxford Night'], ['rome-night', 'Rome Night'], ['tokyo-night', 'Tokyo Night'], ['ito-night', 'Itô Night'], ['quartz-night', 'Quartz Night'], ['andromeda-night', 'Andromeda Night'],
+  ['system', 'System'], ['notebauer', 'Notebauer'], ['matutine', 'Matutine'], ['oxford', 'Oxford'], ['rome', 'Rome'], ['tokyo', 'Tokyo'], ['ito', 'Itô'], ['quartz', 'Quartz'],
+  ['notebauer-night', 'Notebauer Night'], ['vespertine', 'Vespertine'], ['oxford-night', 'Oxford Night'], ['rome-night', 'Rome Night'], ['tokyo-night', 'Tokyo Night'], ['ito-night', 'Itô Night'], ['quartz-night', 'Quartz Night'],
 ];
 
 const aliases = {
-  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', cairo: 'rome', vellum: 'rome', pencil: 'quartz', fog: 'quartz', sage: 'quartz', corinth: 'quartz', cossack: 'quartz', aizome: 'ito', terracotta: 'rome', lapis: 'andromeda', madder: 'quartz', dark: 'andromeda-night', umbra: 'andromeda-night', midnight: 'andromeda-night', inkwell: 'quartz-night', slate: 'quartz-night', graphite: 'quartz-night', 'ink-gold': 'vespertine', 'deep-teal': 'oxford-night', 'umber-sky': 'rome-night', harbor: 'oxford-night', charcoal: 'quartz-night', vespers: 'vespertine', 'cairo-night': 'rome-night',
+  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', cairo: 'rome', vellum: 'rome', pencil: 'quartz', fog: 'quartz', sage: 'quartz', corinth: 'quartz', cossack: 'quartz', aizome: 'ito', terracotta: 'rome', lapis: 'notebauer', madder: 'quartz', dark: 'notebauer-night', umbra: 'notebauer-night', midnight: 'notebauer-night', inkwell: 'quartz-night', slate: 'quartz-night', graphite: 'quartz-night', 'ink-gold': 'vespertine', 'deep-teal': 'oxford-night', 'umber-sky': 'rome-night', harbor: 'oxford-night', charcoal: 'quartz-night', vespers: 'vespertine', 'cairo-night': 'rome-night', lauds: 'matutine', andromeda: 'notebauer', 'andromeda-night': 'notebauer-night',
 };
 const colorRoles = {
   background: '--paper', gradientEnd: '--gradient', text: '--ink', accent: '--accent', onAccent: '--on-accent',

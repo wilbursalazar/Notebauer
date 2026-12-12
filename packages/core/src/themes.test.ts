@@ -22,7 +22,7 @@ test('every built-in theme exports to the shared format and passes the Library r
     assert.deepEqual(file.colors, theme.colors, `${theme.title} changes when written as a file`);
     assert.deepEqual(decodeThemeFile(encodeThemeFile(file)), file, `${theme.title} round trip`);
   }
-  assert.equal(themeFileFor('midnight')!.id, 'andromeda-night');
+  assert.equal(themeFileFor('midnight')!.id, 'notebauer-night');
   // Swift's encoder: sorted keys, " : ", two spaces, slashes as they are, a final newline.
   assert.equal(encodeThemeFile({ ...themeFileFor('oxford')!, snippets: undefined }).split('\n').slice(0, 13).join('\n'), `{
   "appearance" : "light",
@@ -64,8 +64,8 @@ test('installing makes it a real theme everywhere; removing takes it away', asyn
   assert.ok(themeCatalog(installed).light.some(item => item.id === 'olive-paper'));
   assert.ok(!themeCatalog(installed).dark.some(item => item.id === 'olive-paper'));
   assert.equal(themeSummary('olive-paper', installed), 'Warm paper, olive links');
-  assert.equal(resolveTheme('midnight', installed), 'andromeda-night');
-  assert.equal(resolveTheme('dark', installed), 'andromeda-night');
+  assert.equal(resolveTheme('midnight', installed), 'notebauer-night');
+  assert.equal(resolveTheme('dark', installed), 'notebauer-night');
   await assert.rejects(installTheme(store, encodeThemeFile({ ...decodeThemeFile(olive), id: 'ito' })));
   await store.remove('olive-paper');
   assert.equal(resolveTheme('olive-paper', await installedThemes(store)), 'system');
@@ -95,9 +95,9 @@ test('the seven families: each has a light and a night theme, and every built-in
   const fs = await import('node:fs');
   const css = fs.readFileSync(new URL('../../ui/src/shared/styles.css', import.meta.url), 'utf8');
   const menu = fs.readFileSync(new URL('../../ui/src/desktop/appearance.js', import.meta.url), 'utf8');
-  assert.deepEqual(BUILTIN_THEMES.map(t => t.id), ['lauds', 'oxford', 'rome', 'tokyo', 'ito', 'quartz', 'andromeda',
-    'vespertine', 'oxford-night', 'rome-night', 'tokyo-night', 'ito-night', 'quartz-night', 'andromeda-night']);
-  for (const [old, now] of [['pencil', 'quartz'], ['vespers', 'vespertine'], ['vellum', 'rome'], ['harbor', 'oxford-night'], ['cairo-night', 'rome-night']]) assert.equal(resolveTheme(old), now, old);
+  assert.deepEqual(BUILTIN_THEMES.map(t => t.id), ['notebauer', 'matutine', 'oxford', 'rome', 'tokyo', 'ito', 'quartz',
+    'notebauer-night', 'vespertine', 'oxford-night', 'rome-night', 'tokyo-night', 'ito-night', 'quartz-night']);
+  for (const [old, now] of [['pencil', 'quartz'], ['vespers', 'vespertine'], ['vellum', 'rome'], ['harbor', 'oxford-night'], ['cairo-night', 'rome-night'], ['lauds', 'matutine'], ['andromeda', 'notebauer'], ['andromeda-night', 'notebauer-night']]) assert.equal(resolveTheme(old), now, old);
   assert.ok(!BUILTIN_THEMES.some(t => t.id === 'paper'));
   assert.equal(resolveTheme('paper'), 'rome');
   assert.equal(resolveTheme('light'), 'rome');
