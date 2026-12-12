@@ -20,6 +20,10 @@ if (!process.versions.electron) {
   } finally {
     rmSync(profile, { recursive: true, force: true });
   }
+} else if (!process.argv.some(arg => arg.startsWith('--user-data-dir='))) {
+  // Started with electron directly: there is no throwaway profile, so say how to run it instead of crashing.
+  console.error('Run the benchmark with: node bench.cjs');
+  app.exit(2);
 } else {
   const profile = process.argv.find(arg => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
   app.setPath('userData', profile);
