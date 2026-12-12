@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## iOS account imports, December 12
+
+After 2730770, iOS settings can save or forget device-only Keychain tokens per service and vault path. Each authenticated API v2 call requires an active command, declared credential, fixed endpoint and one-time approval. Readwise supports highlight exports, Instapaper bookmark changes, and Notion a single Markdown page. The native layer attaches credentials.
+
+205 core, 143 UI and 19 desktop tests passed, plus desktop and mobile web builds and a locally signed iOS simulator build. An unsigned simulator could not access Keychain. Local signing succeeded in a disposable simulator with dummy credentials, real Keychain writes, replacements and removal, mocked native responses and three verified Markdown cards. No live account or physical device test. Normal transport restored and rebuilt. No app integration. User separately authorized website hosting for ready add-ons.
+
 ## iOS public search, December 12
 
 After f1a8d34, the iOS bridge accepts only the shipped Wikipedia and Open Library search request formats for their respective IDs. API v2 still requires the declared host. Native code builds fixed HTTPS URLs with encoded search terms, uses an ephemeral session without shared cookies, credentials or cache, refuses redirects, and limits responses to 2 MiB and 15 seconds. Web view network policy stays unchanged.

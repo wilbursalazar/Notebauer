@@ -1,4 +1,6 @@
 import Capacitor
+import CryptoKit
+import Security
 import UIKit
 import UniformTypeIdentifiers
 
@@ -12,6 +14,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "choose", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "restore", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "addonToken", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "addonSearch", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fs", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readRecovery", returnType: CAPPluginReturnPromise),
@@ -119,27 +122,46 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
         var code: String? = nil
     }
 
-    @objc func addonSearch(_ call: CAPPluginCall) {
-        let wanted = call.getInt("token") ?? -1
-        guard let id = call.getString("id"), let query = call.getString("query"),
-              let url = AddonSearch.url(id: id, query: query) else {
-            call.reject("Invalid add-on search.")
+    @objc func addonToken(_ call: CAPPluginCall) {
+        let wanted = call.getInt("token")
+        guard let account = AddonAccount(rawValue: call.getString("id") ?? "") else {
+            call.reject("Unknown account.")
             return
         }
+        let value = call.getString("value")
+        queue.async {
+            guard let root = self.root, self.token == wanted else { return call.reject("The vault is no longer open.") }
+            guard account.store(value, root: root) else { return call.reject("Check your token and unlock the device.") }
+            call.resolve()
+        }
+    }
+
+    @objc func addonSearch(_ call: CAPPluginCall) {
+        let wanted = call.getInt("token") ?? -1
+        let id = call.getString("id") ?? ""
+        let query = call.getString("query") ?? ""
         Task {
-            guard queue.sync(execute: { self.root != nil && self.token == wanted }) else {
-                call.reject("The vault is no longer open.")
+            let request: URLRequest? = queue.sync {
+                guard let root = self.root, self.token == wanted else { return nil }
+                if let account = AddonAccount(rawValue: id), let url = account.endpoint(query) {
+                    return account.request(url, root: root)
+                }
+                guard let url = AddonSearch.url(id: id, query: query) else { return nil }
+                return URLRequest(url: url)
+            }
+            guard let request else {
+                call.reject("Check the open vault, request and saved token in Add-ons.")
                 return
             }
             do {
-                let response = try await AddonSearch.fetch(url)
+                let response = try await AddonSearch.fetch(request)
                 guard queue.sync(execute: { self.token == wanted }) else {
                     call.reject("The vault is no longer open.")
                     return
                 }
                 call.resolve(["status": response.status, "contentType": response.type, "text": response.text])
             } catch {
-                call.reject("Could not retrieve search results.")
+                call.reject("Could not retrieve add-on data.")
             }
         }
     }
@@ -383,7 +405,7 @@ private final class AddonSearch: NSObject, URLSessionTaskDelegate {
         completionHandler(nil)
     }
 
-    static func fetch(_ url: URL) async throws -> (status: Int, type: String, text: String) {
+    static func fetch(_ request: URLRequest) async throws -> (status: Int, type: String, text: String) {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
@@ -392,7 +414,7 @@ private final class AddonSearch: NSObject, URLSessionTaskDelegate {
         config.httpAdditionalHeaders = ["User-Agent": "Notebauer-Addons/2 (https://notebauer.com)"]
         let session = URLSession(configuration: config, delegate: AddonSearch(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(from: url)
+        let (bytes, response) = try await session.bytes(for: request)
         let limit = 2 * 1024 * 1024
         guard let http = response as? HTTPURLResponse, !(300..<400).contains(http.statusCode),
               http.expectedContentLength <= limit else { throw URLError(.badServerResponse) }
@@ -403,5 +425,57 @@ private final class AddonSearch: NSObject, URLSessionTaskDelegate {
         }
         guard let text = String(data: body, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
         return (http.statusCode, http.mimeType ?? "", text)
+    }
+}
+
+private enum AddonAccount: String {
+    case readwise, instapaper, notion = "notion-excel"
+
+    func endpoint(_ query: String) -> URL? {
+        switch self {
+        case .readwise:
+            guard query.utf8.count <= 8192, let cursor = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return nil }
+            return URL(string: "https://readwise.io/api/v2/export/" + (cursor.isEmpty ? "" : "?pageCursor=" + cursor))
+        case .instapaper:
+            guard query.range(of: #"\Asince=[1-9][0-9]{0,10}&limit=25&offset=[0-9]{1,10}\z"#, options: .regularExpression) != nil else { return nil }
+            return URL(string: "https://www.instapaper.com/api/2/bookmarks?" + query)
+        case .notion:
+            guard let uuid = UUID(uuidString: query), uuid.uuidString.lowercased() == query else { return nil }
+            return URL(string: "https://api.notion.com/v1/pages/" + query + "/markdown")
+        }
+    }
+
+    private func item(_ root: URL) -> [String: Any] {
+        let scope = Data(SHA256.hash(data: Data(root.path.utf8))).base64EncodedString()
+        return [kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "com.notebauer.addon." + rawValue,
+                kSecAttrAccount as String: scope]
+    }
+
+    func store(_ value: String?, root: URL) -> Bool {
+        var key = item(root)
+        guard let value else {
+            let status = SecItemDelete(key as CFDictionary)
+            return status == errSecSuccess || status == errSecItemNotFound
+        }
+        guard value.range(of: #"\A[A-Za-z0-9._~+/-]{1,512}={0,2}\z"#, options: .regularExpression) != nil else { return false }
+        let data = Data(value.utf8)
+        let status = SecItemUpdate(key as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if status != errSecItemNotFound { return status == errSecSuccess }
+        key[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        key[kSecValueData as String] = data
+        return SecItemAdd(key as CFDictionary, nil) == errSecSuccess
+    }
+
+    func request(_ url: URL, root: URL) -> URLRequest? {
+        var key = item(root)
+        key[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(key as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data, let value = String(data: data, encoding: .utf8) else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue((self == .readwise ? "Token " : "Bearer ") + value, forHTTPHeaderField: "Authorization")
+        if self == .notion { request.setValue("2026-12-01", forHTTPHeaderField: "Notion-Version") }
+        return request
     }
 }

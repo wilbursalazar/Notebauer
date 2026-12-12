@@ -191,6 +191,8 @@ const addons = addonRuntime({
       file: bridge().addonTableFile
         ? (addon, action, payload, signal) => bridge().addonTableFile(owner().vault.fs.token, addon.id, action, payload, signal)
         : bridge().addonFile ? (addon, action, payload) => bridge().addonFile(owner().vault.fs.token, addon.id, action, payload) : undefined,
+      accountGet: bridge().addonAccountGet ? (addon, url, signal) =>
+        bridge().addonAccountGet(owner().vault.fs.token, addon, url, signal) : undefined,
       networkGet: bridge().addonNetworkGet ? (addon, url) => bridge().addonNetworkGet(owner().vault.fs.token, addon.id, url) : undefined,
     };
   },

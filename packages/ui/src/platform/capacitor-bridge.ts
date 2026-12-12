@@ -4,6 +4,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
+import { accountHosts, requestAccount } from '../mobile/addon-account.js';
+import { addonPrompt } from '../desktop/addon-prompt.js';
 import { searchHosts, searchRequest } from '../mobile/addon-search.js';
 import { exchangeTable } from '../mobile/addon-tables.js';
 import type { OpenedVault, UniversalBridge } from './electron-fs.ts';
@@ -11,6 +13,7 @@ import type { OpenedVault, UniversalBridge } from './electron-fs.ts';
 interface SearchResult { status: number; contentType: string; text: string }
 
 interface VaultPlugin {
+  addonToken(request: { token: number; id: string; value: string | null }): Promise<void>;
   addonSearch(request: { token: number; id: string; query: string }): Promise<SearchResult>;
   choose(): Promise<{ vault: OpenedVault | null }>;
   restore(): Promise<{ vault: OpenedVault | null }>;
@@ -62,7 +65,19 @@ export const capacitorBridge: UniversalBridge = {
     return op === 'readBytes' ? fromBase64(value as string) : value;
   },
   ...(Capacitor.getPlatform() === 'ios' && {
-    addonSearchHosts: searchHosts,
+    addonSearchHosts: { ...searchHosts, ...accountHosts },
+    async addonToken(token: number, id: string, value: string | null) {
+      if (token !== current) throw new Error('The vault is no longer open.');
+      await Vault.addonToken({ token, id, value });
+    },
+    async addonAccountGet(token: number, addon: { id: string }, url: string, signal: AbortSignal) {
+      return requestAccount(addon, url, signal, async (detail: string) =>
+        await addonPrompt({ name: addon.id }, detail, ['Decline', 'Allow once'], signal) === 1,
+      async (id: string, query: string) => {
+        if (token !== current) throw new Error('The vault is no longer open.');
+        return Vault.addonSearch({ token, id, query });
+      });
+    },
     async addonNetworkGet(token: number, id: string, url: string) {
       if (token !== current) throw new Error('The vault is no longer open.');
       const request = searchRequest(id, url);

@@ -817,6 +817,25 @@ function AddonSettings() {
             {addon.problem && <span className="m-secondary"> {addon.problem}</span>}</span>
           <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
             disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)} onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} /></label></li>
+        {state.capabilities.credential && addon.manifest.permissions?.credential && <li>
+          <form className="m-row-static" onSubmit={async event => {
+            event.preventDefault();
+            const field = event.currentTarget.elements.namedItem('token');
+            const value = field.value.trim();
+            field.value = '';
+            if (!value) return;
+            try {
+              await invoke('addon_token', { id: addon.manifest.id, value });
+              setMessage('Token saved for this vault on this device.');
+            } catch (error) { setMessage(problemText(error)); }
+          }}>
+            <input type="password" name="token" autoComplete="off" placeholder={addon.manifest.permissions.credential + ' token'}
+              aria-label={addon.manifest.permissions.credential + ' token'} required style={{ minWidth: 0 }} />
+            <button type="submit">Save</button>
+            <button type="button" className="m-destructive" onClick={() =>
+              invoke('addon_token', { id: addon.manifest.id, value: null }).then(() => setMessage('Token removed.'), error => setMessage(problemText(error)))}>Forget</button>
+          </form>
+        </li>}
         {addon.commands.map(command => <li key={command.id}><button onClick={() => act('addon_run', { id: command.id })}>{command.name}</button></li>)}
         <li>{removing === addon.manifest.id
           ? <span className="m-row-static">Move {addon.manifest.name} to the Trash?

@@ -269,6 +269,7 @@ export interface AddonServices {
   notice(addon: AddonManifest, message: string): void;
   prompt?(addon: AddonManifest, label: string, choices: string[] | undefined, signal: AbortSignal): Promise<string | number | null>;
   file?(addon: AddonManifest, action: string, payload: unknown, signal: AbortSignal): Promise<string[][] | Array<{ name: string; rows: string[][] }> | string | true | null>;
+  accountGet?(addon: AddonManifest, url: string, signal: AbortSignal): Promise<AddonNetworkResponse>;
   networkGet?(addon: AddonManifest, url: string): Promise<AddonNetworkResponse>;
 }
 
@@ -393,6 +394,13 @@ export class AddonHost {
         if (manifest.apiVersion !== 2) throw new AddonError('Network access requires API 2.');
         if (this.stopping || this.stopped) throw new AddonError('The add-on is stopping.');
         const url = addonNetworkURL(args[0], manifest.permissions?.network ?? []);
+        if (services.accountGet && manifest.permissions?.credential) {
+          if (!this.finished.size || this.dialog || this.requesting) throw new AddonError('Account access requires an active command.');
+          this.requesting = true;
+          this.dialog = new AbortController();
+          try { return await services.accountGet(manifest, url.href, this.dialog.signal); }
+          finally { this.dialog = undefined; this.requesting = false; }
+        }
         if (!services.networkGet) throw new AddonError('Add-on networking is unavailable on this platform.');
         if (this.requesting) throw new AddonError('Wait for the current add-on request to finish.');
         this.requesting = true;

@@ -112,7 +112,8 @@ export function addonAccessText(permissions, capabilities, id) {
   if (permissions?.network?.length) {
     if (typeof capabilities.network === 'object') {
       for (const host of permissions.network) requests.push('HTTPS to ' + host +
-        (capabilities.network[id] === host ? ' (search only)' : ' (unavailable on this device)'));
+        (capabilities.network[id] !== host ? ' (unavailable on this device)' :
+          permissions.credential ? ' (read only, with approval)' : ' (search only)'));
     } else add('network', 'HTTPS to ' + permissions.network.join(', '));
   }
   if (permissions?.credential) add('credential', 'Use saved credentials for ' + permissions.credential);

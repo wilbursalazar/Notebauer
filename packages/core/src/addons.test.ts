@@ -580,3 +580,36 @@ test('Notion imports complete pages only, discards link parameters and protects 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('account requests need an active command and abort when the add-on stops', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-account-'));
+  const backend = await services(root, []);
+  const info = parseManifest(await readFile(new URL('../../../addons/readwise/manifest.json', import.meta.url), 'utf8'), 'readwise');
+  let started!: () => void;
+  const requested = new Promise<void>(resolve => { started = resolve; });
+  let stopped = false;
+  backend.accountGet = async (_, url, signal) => {
+    started();
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => { stopped = true; resolve(); }));
+    throw Error('cancelled');
+  };
+  const host = new AddonHost(info, vmWorker(`
+    module.exports.onload = async nb => {
+      const get = () => nb.network.get('https://readwise.io/api/v2/export/');
+      try { await get(); throw Error('unexpected approval'); }
+      catch (error) { if (!error.message.includes('active command')) throw error; }
+      await nb.commands.add({ id: 'run', name: 'Account', callback: get });
+    };
+  `, 2), backend);
+  try {
+    assert.ok(await host.start(1000));
+    const running = host.run('readwise:run', 1000);
+    await Promise.race([requested, running]);
+    await host.stop();
+    await running;
+    assert.ok(stopped);
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
