@@ -997,5 +997,27 @@ export function boot(element) {
   let packs = [];
   try { packs = readThemePacks(localStorage); } catch { /* none */ }
   applyAppearance(document.documentElement, preferences.appearance, interfacePreferences(localStorage).accent, packs);
+  followTextSize();
   createRoot(element).render(<MobileApp />);
+}
+
+/**
+ * The iPhone's own text size (Settings ▸ Display & Brightness ▸ Text Size, and Larger Text in
+ * Accessibility): WebKit gives -apple-system-body that size (17 points by default), so writing scales
+ * with it as in Notes. Measured again when the app comes back, where the setting may have changed.
+ */
+function followTextSize() {
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;font:-apple-system-body';
+  probe.textContent = 'x';
+  const measure = () => {
+    document.body.append(probe);
+    const size = parseFloat(getComputedStyle(probe).fontSize);
+    probe.remove();
+    // Only where the system font knows the setting (on iOS); elsewhere -apple-system-body is unknown.
+    const scale = Number.isFinite(size) && size > 0 && CSS.supports('font', '-apple-system-body') ? Math.min(2.4, Math.max(0.8, size / 17)) : 1;
+    document.documentElement.style.setProperty('--m-type-scale', String(scale));
+  };
+  measure();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') measure(); });
 }
