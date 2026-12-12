@@ -349,3 +349,46 @@ test('Open Library imports only the chosen work, respects cancellation and prese
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('Wikipedia preserves search rank, quotes remote text and imports only after selection', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-wiki-'));
+  const notices: string[] = [];
+  const backend = await services(root, notices);
+  const file = (name: string) => readFile(new URL('../../../addons/wikipedia/' + name, import.meta.url), 'utf8');
+  const info = parseManifest(await file('manifest.json'), 'wikipedia');
+  const answers = ['C++ & C', null, 'C++ & C', 0, 'C++ & C', 1];
+  const choices: string[][] = [];
+  backend.prompt = async (_, label, options) => {
+    if (options) choices.push(options);
+    return answers.shift() ?? null;
+  };
+  const requests: string[] = [];
+  backend.networkGet = async (_, url) => {
+    requests.push(url);
+    return { status: 200, contentType: 'application/json', text: JSON.stringify({ query: { pages: [
+      { index: 2, pageid: 15, title: 'C' },
+      { index: 1, pageid: 62, title: 'C++', extract: 'Language\n![remote](https://example.org)' },
+      { index: 0, pageid: '../other', title: 'Invalid' },
+    ] } }) };
+  };
+  const host = new AddonHost(info, vmWorker(await file('main.js'), 2), backend);
+  const search = () => host.run('wikipedia:search');
+  try {
+    assert.ok(await host.start());
+    await search();
+    assert.deepEqual(await backend.listCards(), []);
+    assert.deepEqual(choices[0], ['C++', 'C']);
+    assert.equal(new URL(requests[0]).searchParams.get('gsrsearch'), 'C++ & C');
+    await search();
+    const article = await backend.readCard('Wikipedia 62.md');
+    assert.ok(article.startsWith('# C++\n\n> Language \\!\\[remote\\]'));
+    assert.ok(article.includes('https://en.wikipedia.org/?curid=62'));
+    assert.ok(article.includes('CC BY-SA 4.0'));
+    await search();
+    assert.equal(await backend.readCard('Wikipedia 15.md'), '# C\n\n[Read on Wikipedia](https://en.wikipedia.org/?curid=15)\n');
+    assert.equal(requests.length, 3);
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});

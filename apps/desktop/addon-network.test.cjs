@@ -20,7 +20,7 @@ function transport(addresses, statusCode, headers, body) {
       const connection = new EventEmitter();
       assert.equal(target.href, url.href);
       assert.equal(options.agent, false);
-      assert.deepEqual(options.headers, { 'User-Agent': 'Notebauer', 'Accept-Encoding': 'identity' });
+      assert.deepEqual(options.headers, { 'User-Agent': 'Notebauer-Addons/2 (https://notebauer.com)', 'Accept-Encoding': 'identity' });
       options.lookup(target.hostname, {}, (error, ip, family) => {
         if (error) { connection.emit('error', error); return; }
         socket.push({ ip, family });

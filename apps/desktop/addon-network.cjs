@@ -28,7 +28,7 @@ function getAddonPage(url, { resolve = lookup, request = get, signal = AbortSign
   return new Promise((result, reject) => {
     const connection = request(url, {
       signal, agent: false, autoSelectFamily: false,
-      headers: { 'User-Agent': 'Notebauer', 'Accept-Encoding': 'identity' },
+      headers: { 'User-Agent': 'Notebauer-Addons/2 (https://notebauer.com)', 'Accept-Encoding': 'identity' },
       lookup(host, _options, done) {
         // Validate the addresses used by this socket. TLS still uses the hostname in the URL.
         resolve(host, { all: true }).then(addresses => {

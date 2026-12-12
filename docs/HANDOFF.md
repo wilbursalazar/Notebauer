@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Wikipedia checkpoint, December 12
+
+Isolated `advanced-addons` after `71fcb7c`. Copy `addons/wikipedia` into a disposable desktop vault under `Notebauer/Add-ons/`, enable Wikipedia and run **Search Wikipedia**. A single approved English Wikipedia search supplies up to ten ranked results with plain-text introductions. Choosing one creates `Wikipedia <pageid>.md` with an attributed excerpt and license link, or just the article link if the introduction is missing. The desktop request header now identifies Notebauer and its website.
+
+Live Electron verification used a temporary profile, automated network approval and a Middlemarch search. Cancellation before search sent no request. The imported card contained George Eliot. All 196 core, 128 UI and 7 desktop tests passed. The earlier mobile printing failure remains separate.
+
+Next focus is native credential storage and authenticated requests for private services. Pandoc, Notion / Excel, Instapaper, Readwise, mobile support, file access, structured queries and installation and updates are still pending. No integration or publication.
+
 ## Open Library checkpoint, December 12
 
 On isolated `advanced-addons` after `04a3f15`, API v2 commands can ask for non-secret text or a choice through `nb.ui.prompt`. Cancellation returns null. Desktop renders text and choices in a host-owned dialog. API v1 is unchanged.

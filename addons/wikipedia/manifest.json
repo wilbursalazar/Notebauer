@@ -1,0 +1,8 @@
+{
+  "id": "wikipedia",
+  "name": "Wikipedia",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Search English Wikipedia and save an article introduction with a source link.",
+  "permissions": { "network": ["en.wikipedia.org"] }
+}
