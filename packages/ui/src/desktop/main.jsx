@@ -2432,6 +2432,9 @@ function Notebauer() {
       if (event.detail === 'action:link-card' && outputEntry) findEditor()?.startLink?.();
       if (event.detail === 'action:linked-idea') void newLinkedIdea();
       if (event.detail === 'action:diagram') editDiagram();
+      if (event.detail === 'action:new-manuscript' && vault && !busy && expositionFolder) libraryActions.newManuscriptIn(expositionFolder);
+      if (event.detail === 'action:choose-vault' && !busy) chooseVault();
+      if (event.detail === 'action:reveal-vault' && vault) libraryActions.reveal('');
       // Swift's Open PDF or EPUB in Reader…: choose one (from Attachments, or copied in) and read it.
       if (event.detail === 'action:read-pdf' && vault && !busy) {
         invoke('reader_import', { vaultKey: recovery.current.key })

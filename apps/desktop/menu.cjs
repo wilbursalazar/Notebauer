@@ -2,7 +2,7 @@
 // shortcut in the focused window (menu-keys.js), so the menu and the keystroke run one handler;
 // items without one send a named action. Windows and Linux keep the window's own controls (Swift
 // has no counterpart there), so they get no menu bar.
-const { BrowserWindow, Menu } = require('electron');
+const { app, BrowserWindow, Menu, shell } = require('electron');
 
 function send(id) {
   const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -34,11 +34,15 @@ function template(captureLabel, showCapture) {
     ] },
     { label: 'File', submenu: [
       key('New Card', 'cmd+n'),
+      action('New Manuscript', 'new-manuscript'),
       { label: `New Quick Card… (${captureLabel()})`, click: showCapture },
       key('Go to Card…', 'cmd+o'),
       { type: 'separator' },
       key('Search All Cards…', 'cmd+alt+f'),
       key('Open Markdown File…', 'cmd+shift+o'),
+      { type: 'separator' },
+      action('Choose Another Folder…', 'choose-vault'),
+      action('Show Vault in Finder', 'reveal-vault'),
       { type: 'separator' },
       { role: 'close' },
       key('Save', 'cmd+s'),
@@ -100,11 +104,16 @@ function template(captureLabel, showCapture) {
       { role: 'togglefullscreen' },
     ] },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [] },
+    { role: 'help', submenu: [
+      { label: 'Notebauer Website', click: () => void shell.openExternal('https://notebauer.com') },
+      { label: 'Theme and Add-on Library', click: () => void shell.openExternal('https://github.com/wilbursalazar/notebauer-library') },
+    ] },
   ];
 }
 
 function install({ captureLabel, showCapture }) {
+  app.setAboutPanelOptions({ applicationName: 'Notebauer', applicationVersion: app.getVersion(), version: '',
+    copyright: 'Free software under the GNU GPL v3 or later', website: 'https://notebauer.com' });
   if (process.platform !== 'darwin') { Menu.setApplicationMenu(null); return; }
   const build = () => Menu.setApplicationMenu(Menu.buildFromTemplate(template(captureLabel, showCapture)));
   build();

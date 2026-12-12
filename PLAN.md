@@ -339,3 +339,4 @@ Themes cut to seven families at Wilbur's request, each light and night: Lauds / 
 - Maps with no maps: no empty "No maps yet" picker and second New Map in the bar; the empty state's button is the way in (smoke updated).
 - A new card's empty title shows a faint "Title" (drawn only, not in the file).
 - smoke, mobile-check, UI 128 and core 191 tests pass. Screens toured in the test app: library, card, manuscript, Settings, Flashcards, Maps, Media, Index, Print, new card.
+- Menus (Mac): File gains New Manuscript, Choose Another Folder… and Show Vault in Finder; Help, empty before, has Notebauer Website and the Theme and Add-on Library; the About panel shows the version, the licence and notebauer.com. New Manuscript tried in the test app (opens an untitled manuscript); the other two run the existing sidebar actions. Version 1.0.5.
