@@ -1,0 +1,7 @@
+{
+  "id": "workspace-templates",
+  "name": "Workspace Templates",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Add Compare sources, Recall practice, Decision record and Weekly review to the new card picker."
+}
