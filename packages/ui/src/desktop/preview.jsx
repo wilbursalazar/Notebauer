@@ -216,9 +216,16 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         const sheetPage = await pdf.getPage(page);
         if (stale || revision !== requested) return;
         const unit = sheetPage.getViewport({ scale: 1 });
-        const inset = compact ? 14 : 26;
+        let inset = compact ? 14 : 26, insetY = inset;
+        // The iPhone and iPad float the zoom and card controls over the preview and pad the stage to keep the page
+        // clear of them (mobile-app.css); fit inside that padding there. The desktop keeps its own fit.
+        if (stage.current.closest('.m-preview')) {
+          const box = getComputedStyle(stage.current);
+          inset = Math.max(inset, parseFloat(box.paddingLeft) + parseFloat(box.paddingRight));
+          insetY = Math.max(insetY, parseFloat(box.paddingTop) + parseFloat(box.paddingBottom));
+        }
         const fitWidth = (stage.current.clientWidth - inset) / unit.width;
-        const fit = isDocument ? fitWidth : Math.min(fitWidth, (stage.current.clientHeight - inset) / unit.height);
+        const fit = isDocument ? fitWidth : Math.min(fitWidth, (stage.current.clientHeight - insetY) / unit.height);
         const scale = fit * zoom;
         if (scale <= 0) return;
         const viewport = sheetPage.getViewport({ scale });

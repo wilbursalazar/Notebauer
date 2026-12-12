@@ -150,12 +150,18 @@ if (!process.versions.electron) {
       results.newFocused = await titleFocused();
       await caretInTitle('.m-card');
       await type('Phone thought');
+      // Wait for the settled file: a save can land while the title is still being typed, so an in-between name
+      // ("Phone thoug.md") may exist for a moment before the rename to the full title.
+      const newCardFile = () => readdirSync(path.join(vault, 'Quick')).find(name => readFileSync(path.join(vault, 'Quick', name), 'utf8').startsWith('---') && readFileSync(path.join(vault, 'Quick', name), 'utf8').includes('# Phone thought'));
+      const settled = name => name === 'Phone thought.md' && /^---\n(?:[^\n]*\n)*kaster_filename: automatic\n---\n# Phone thought\b/.test(readFileSync(path.join(vault, 'Quick', name), 'utf8'));
       let quick = null;
-      for (let i = 0; i < 50 && !quick; i++) {
-        quick = readdirSync(path.join(vault, 'Quick')).find(name => readFileSync(path.join(vault, 'Quick', name), 'utf8').startsWith('---') && readFileSync(path.join(vault, 'Quick', name), 'utf8').includes('# Phone thought'));
-        if (!quick) await wait(100);
+      for (let i = 0; i < 80; i++) {
+        quick = newCardFile();
+        if (quick && settled(quick)) break;
+        await wait(100);
       }
-      results.newCard = quick === 'Phone thought.md' && /^---\n(?:[^\n]*\n)*kaster_filename: automatic\n---\n# Phone thought\b/.test(readFileSync(path.join(vault, 'Quick', quick), 'utf8'));
+      results.newCard = Boolean(quick) && settled(quick);
+      if (!results.newCard) console.log('new card:', JSON.stringify(readdirSync(path.join(vault, 'Quick'))), quick && JSON.stringify(readFileSync(path.join(vault, 'Quick', quick), 'utf8').slice(0, 200)));
       // Its name follows its title (automatic): a longer title renames the file, and the editor took
       // the saved metadata, so nothing keeps saving afterwards.
       if (quick) {
