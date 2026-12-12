@@ -4,7 +4,7 @@ import { ConflictError, ExistsError, type FileSystem } from '@notebauer/core/fs.
 import { checkKey, parseDraft, type RecoveryStore } from '@notebauer/core/recovery.ts';
 
 export interface UniversalBridge {
-  addonCsv?(token: number, id: string, action: string, payload: unknown, signal: AbortSignal): Promise<unknown>;
+  addonTableFile?(token: number, id: string, action: string, payload: unknown, signal: AbortSignal): Promise<unknown>;
   choose(): Promise<OpenedVault | null>;
   restore(): Promise<OpenedVault | null>;
   fs(token: number, op: string, ...args: unknown[]): Promise<unknown>;

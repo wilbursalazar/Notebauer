@@ -4,7 +4,7 @@
 import { registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { exchangeCsv } from '../mobile/addon-csv.js';
+import { exchangeTable } from '../mobile/addon-tables.js';
 import type { OpenedVault, UniversalBridge } from './electron-fs.ts';
 
 interface VaultPlugin {
@@ -57,16 +57,16 @@ export const capacitorBridge: UniversalBridge = {
     const { value } = await Vault.fs({ token, op, args });
     return op === 'readBytes' ? fromBase64(value as string) : value;
   },
-  async addonCsv(token, id, action, payload, signal) {
+  async addonTableFile(token, id, action, payload, signal) {
     const check = () => {
       if (signal.aborted || current !== token) throw new Error('The add-on command has ended.');
     };
-    return exchangeCsv(id, action, payload, signal, check, async (bytes: Uint8Array) => {
-      const folder = `NotebauerCSV/${crypto.randomUUID()}`;
-      const { uri } = await Filesystem.writeFile({ path: `${folder}/Table.csv`, directory: Directory.Cache, data: toBase64(bytes), recursive: true });
+    return exchangeTable(id, action, payload, signal, check, async (bytes: Uint8Array, name: string) => {
+      const folder = `NotebauerTables/${crypto.randomUUID()}`;
+      const { uri } = await Filesystem.writeFile({ path: `${folder}/${name}`, directory: Directory.Cache, data: toBase64(bytes), recursive: true });
       try {
         check();
-        await Share.share({ files: [uri], title: 'Table.csv' });
+        await Share.share({ files: [uri], title: name });
         return true;
       } catch (error) {
         await Filesystem.rmdir({ path: folder, directory: Directory.Cache, recursive: true }).catch(() => {});

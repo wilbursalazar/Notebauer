@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Mobile Excel exchange, December 12
+
+After 1363082, Capacitor supports openXlsx and saveXlsx alongside CSV. Desktop and mobile workers use the same workbook conversion module. Mobile loads it on demand, limits imports to 8 MB and stops conversion on abort or after 15 seconds. Exports follow the same share sheet and temporary cache behavior as CSV.
+
+204 core, 137 UI and 19 desktop tests passed. Desktop bridge, desktop UI and mobile builds passed. A disposable Electron window exercised the mobile picker and built web worker, including an XLSX round trip with leading zeros, Unicode and literal formula-like text and a malformed file. The writer defaults to Sheet1. Native iOS and Android pickers and sharing still need device tests. Mobile networking, secure account storage and document conversion remain outstanding. Lab stays at 9bbb9a7.
+
 ## Mobile CSV exchange, December 12
 
 After 16098e0, Capacitor supports API v2 openCsv and saveCsv with the same bounded codec as desktop. Users choose the input file or explicitly approve opening the share sheet. A successful share leaves Table.csv in a unique app cache folder so receiving apps can finish reading it. Cancellation and failed shares attempt cleanup. A vault change or command abort prevents a pending read or export from proceeding. The desktop parser now counts a trailing empty cell against the 100,000-cell limit.

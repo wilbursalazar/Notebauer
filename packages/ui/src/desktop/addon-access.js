@@ -1,7 +1,7 @@
 export function addonCapabilities(host) {
   return {
     network: typeof host.addonNetworkGet === 'function',
-    files: typeof host.addonFile === 'function' || (host.addonCsv ? ['openCsv', 'saveCsv'] : false),
+    files: typeof host.addonFile === 'function' || (host.addonTableFile ? ['openCsv', 'saveCsv', 'openXlsx', 'saveXlsx'] : false),
     credential: typeof host.addonToken === 'function',
   };
 }
