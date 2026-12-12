@@ -567,7 +567,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             onOffsets={offsets => setPositions(current => ({ ...current, ...offsets }))} onError={setStatus} /> : <>
           <div className="reader-pages">
             <button aria-label="Previous PDF page" disabled={!documentPdf || page <= 1} onClick={() => navigate(page - 1)}><Glyph name="back" size={12} /></button>
-            <span aria-label="PDF page counter">{label(page)} / {documentPdf?.numPages ?? '…'}</span>
+            <span aria-label="PDF page counter">{label(page) === String(page) ? `${page} / ${documentPdf?.numPages ?? '…'}` : `${label(page)} (${page} of ${documentPdf?.numPages ?? '…'})`}</span>
             <button aria-label="Next PDF page" disabled={!documentPdf || page >= documentPdf.numPages} onClick={() => navigate(page + 1)}><Glyph name="forward" size={12} /></button>
             <form onSubmit={event => {
               event.preventDefault();
