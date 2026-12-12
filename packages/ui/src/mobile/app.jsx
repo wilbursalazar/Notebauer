@@ -572,7 +572,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
 
   useEffect(() => {
     const view = createEditor(host.current, {
-      nonce: '',
+      nonce: '', nativeTyping: true,
       changed: () => {
         const value = getText();
         setWords(value.split(/\s+/).filter(Boolean).length);
@@ -869,7 +869,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
 
   useEffect(() => {
     const view = createEditor(host.current, {
-      nonce: '',
+      nonce: '', nativeTyping: true,
       changed: () => {
         setText(getText());
         schedule.current?.();

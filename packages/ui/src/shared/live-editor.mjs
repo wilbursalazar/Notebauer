@@ -521,7 +521,7 @@ const formatKeys = [
 ];
 
 export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine,
-  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram }) {
+  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, nativeTyping = false }) {
   const live = liveMode({ blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
   const editable = new Compartment();
@@ -552,6 +552,9 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     writingScroll.of(typewriter ? scrollPastEnd() : []),
     EditorView.cspNonce.of(nonce), EditorView.lineWrapping, history(),
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
+    // On iPhone and iPad the keyboard's own help: capitals after a full stop, autocorrect, inline
+    // predictions and Writing Tools (CodeMirror turns them off by default). Source mode keeps them off.
+    nativeTyping ? EditorView.contentAttributes.of({ autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true' }) : [],
     formatDismissed, selectionToolbar.of(toolbarExtension()), growth.of([]),
     EditorView.domEventHandlers({
       contextmenu(event, view) {

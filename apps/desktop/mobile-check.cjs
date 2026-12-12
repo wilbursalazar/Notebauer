@@ -101,6 +101,8 @@ if (!process.versions.electron) {
         && readFileSync(memory, 'utf8').includes('Written on the phone.') && readFileSync(path.join(vault, 'Quick', 'Places.md'), 'utf8').includes('[[21 Memory palaces]]');
       if (!results.phoneSaved) console.log('saved:', JSON.stringify(readFileSync(memory, 'utf8')));
       await shot('phone-card');
+      // The phone editor lets the iOS keyboard help: capitals, autocorrect, predictions (CodeMirror turns them off by default).
+      results.nativeTyping = await run(`(() => { const c = document.querySelector('.m-card .cm-content'); return c.getAttribute('autocorrect') === 'on' && c.getAttribute('autocapitalize') === 'sentences' && c.getAttribute('spellcheck') === 'true' && c.getAttribute('writingsuggestions') === 'true'; })()`);
       // The card preview on the phone: More ▸ Show Card Preview shows a typeset page below the card, then Hide takes it away.
       await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
       await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Show Card Preview').click(); 0`);
@@ -389,7 +391,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
+    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

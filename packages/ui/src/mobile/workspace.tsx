@@ -24,6 +24,7 @@ interface Editor {
 
 const createEditor = create as unknown as (parent: HTMLElement, options: {
   nonce: string;
+  nativeTyping?: boolean;
   changed(): void;
   follow(target: string, wiki: boolean): void;
   candidates(): { label: string; search: string }[];
@@ -177,7 +178,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
     let lastDocument: { toString(): string } | null = null;
     let headings: Section[] = [];
     const view = createEditor(parent.current, {
-      nonce: '',
+      nonce: '', nativeTyping: true,
       changed() {
         setDirty(true);
         setStatus('Unsaved changes');

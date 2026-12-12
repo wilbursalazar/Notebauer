@@ -1,6 +1,7 @@
 import Capacitor
 import SwiftUI
 import UIKit
+import WebKit
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
@@ -11,9 +12,21 @@ public struct CapacitorView: UIViewControllerRepresentable {
 }
 
 private class NotebauerBridgeViewController: CAPBridgeViewController {
+    /// A writing app's web view: inline predictions and the full Writing Tools in the editor, and no
+    /// phone numbers, dates or addresses turned into links inside cards.
+    override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
+        let configuration = super.webViewConfiguration(for: instanceConfiguration)
+        configuration.dataDetectorTypes = []
+        if #available(iOS 17.0, *) { configuration.allowsInlinePredictions = true }
+        if #available(iOS 18.0, *) { configuration.writingToolsBehavior = .complete }
+        return configuration
+    }
+
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(NotebauerPrintPlugin())
         bridge?.registerPluginInstance(NotebauerVaultPlugin())
+        // A long press on a link in a card selects or opens the app's own menu, not Safari's preview.
+        webView?.allowsLinkPreview = false
     }
 
     /// The app's shortcuts, as iPadOS lists them while ⌘ is held on a hardware keyboard. Each one is
