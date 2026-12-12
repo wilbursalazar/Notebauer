@@ -360,3 +360,18 @@ test('manuscripts merge into an existing Manuscripts folder; clashes stay and ar
   assert.equal(read(root, 'Manuscripts/Intro.md'), '# New intro');
   assert.equal(read(root, 'Workspaces/Exposition/Intro.md'), '# Old intro');
 }));
+
+test('stacks left naming Workspaces/Exposition after an interrupted move are pointed at Manuscripts', () => fixture({
+  'Manuscripts/Book.md': '# Book', 'Zettel/Pin.md': '# Pin',
+  '.kaster-boards.json': JSON.stringify([
+    { id: 'A', name: 'Book', manuscript: 'Workspaces/Exposition/Book.md', pins: [{ path: 'Workspaces/Exposition/Book' }, { path: 'Zettel/Pin' }], piles: [] },
+    { id: 'B', name: 'Gone', manuscript: 'Workspaces/Exposition/Gone.md', pins: [], piles: [] },
+  ]),
+}, async (r, root) => {
+  assert.equal(await r.migrateManuscripts(), null);
+  const boards = JSON.parse(read(root, '.kaster-boards.json'));
+  assert.equal(boards[0].manuscript, 'Manuscripts/Book.md');
+  assert.deepEqual(boards[0].pins.map((pin: any) => pin.path), ['Manuscripts/Book', 'Zettel/Pin']);
+  assert.equal(boards[1].manuscript, 'Workspaces/Exposition/Gone.md');
+  assert.equal(await r.repairLegacyBoardPaths(), false);
+}));

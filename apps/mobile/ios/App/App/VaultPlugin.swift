@@ -262,12 +262,17 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
             try inside(target.deletingLastPathComponent(), root: root)
             var coordinationError: NSError?
             var failure: Error?
-            NSFileCoordinator().coordinate(writingItemAt: source, options: .forMoving, writingItemAt: target, options: .forReplacing, error: &coordinationError) { from, to in
+            // Apple's pattern for a coordinated move: the same coordinator announces it (willMoveTo)
+            // and reports it (didMoveTo). Reporting through a different coordinator made Foundation
+            // throw inside iCloud folders (_isValidUbiquityAttribute), which ended the app.
+            let coordinator = NSFileCoordinator()
+            coordinator.coordinate(writingItemAt: source, options: .forMoving, writingItemAt: target, options: .forReplacing, error: &coordinationError) { from, to in
+                coordinator.item(at: from, willMoveTo: to)
                 // rename(2), like Node: a case-only rename of the same file works.
                 if Darwin.rename(from.path, to.path) != 0 {
                     failure = NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
                 } else {
-                    NSFileCoordinator().item(at: from, didMoveTo: to)
+                    coordinator.item(at: from, didMoveTo: to)
                 }
             }
             if let coordinationError { throw coordinationError }

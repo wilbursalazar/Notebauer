@@ -36,9 +36,9 @@ export const BUILTIN_LIGHT: Theme[] = [
     sidebar: '#E8DCBE', heading: '#4A3511', symbols: '#A2916A', selection: '#D3DDEC' }),
   theme('oxford', 'Oxford', false, { background: '#F1F0EB', gradientEnd: '#E6E5DE', text: '#1E2330', accent: '#1B3A6B', onAccent: '#F3F4F7',
     sidebar: '#E5E3DB', heading: '#0F1F3D', symbols: '#8B8E97', selection: '#D4DCEA' }),
-  // notebauer's own: an illuminated manuscript, ink on vellum, lapis blue and gold, rubrics in red.
-  theme('vellum', 'Vellum', false, { background: '#F6EEDA', gradientEnd: '#EFE2C3', text: '#241A12', accent: '#1F3F8F', onAccent: '#FBF6EA',
-    sidebar: '#EFE4C8', heading: '#17337A', symbols: '#A8843A', selection: '#D6DEF2' }),
+  // notebauer's own: inspired by manuscripts, warm vellum and brown-black ink, ultramarine and red, gold only in hairlines.
+  theme('vellum', 'Vellum', false, { background: '#F7F1E3', gradientEnd: '#F1E7D0', text: '#2B2118', accent: '#233E7A', onAccent: '#FAF6EC',
+    sidebar: '#F0E8D4', heading: '#233E7A', symbols: '#B39463', selection: '#EADFC0' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
   theme('midnight', 'Umbra', true, { background: '#0A0A0E', gradientEnd: '#1B152C', text: '#F4F2FA', accent: '#BEA8FF', onAccent: '#0A0A0E' }),
@@ -69,7 +69,7 @@ const SUMMARIES: Record<string, string> = {
   pencil: 'Neutral paper, dark ink and a muted berry accent',
   fog: 'Sage-tinted grey with green links',
   midnight: 'The deepest shadow: near-black easing into violet, with crisp white text',
-  vellum: 'An illuminated manuscript: clear ink on vellum, lapis-blue headings and links, gold patterns and red rubrics',
+  vellum: 'A fine manuscript page: warm vellum, brown-black ink, ultramarine titles and red rubrics, with gold in hairlines',
   inkwell: 'Violet-grey paper, pale ink and lavender links',
   harbor: 'Deep blue-grey with teal links: cool but soft at night',
   rome: 'Travertine and warm marble, ink-blue links, ink the colour of old bronze',

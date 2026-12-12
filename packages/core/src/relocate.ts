@@ -572,7 +572,10 @@ export class Relocator {
    */
   async migrateManuscripts(): Promise<string | null> {
     const legacy = await this.fs.stat(LEGACY_MANUSCRIPT_ROOT);
-    if (legacy?.kind !== 'directory') return null;
+    if (legacy?.kind !== 'directory') {
+      await this.repairLegacyBoardPaths();
+      return null;
+    }
     const entries = (await this.fs.list(LEGACY_MANUSCRIPT_ROOT)).filter(entry => visible(entry.name));
     if (!(await this.fs.stat(MANUSCRIPT_ROOT))) {
       await this.relocate({ kind: 'moveLegacyManuscripts', path: LEGACY_MANUSCRIPT_ROOT, to: MANUSCRIPT_ROOT });
@@ -595,6 +598,35 @@ export class Relocator {
       return null;
     }
     return `Some manuscripts stayed in ${LEGACY_MANUSCRIPT_ROOT} because Manuscripts already has items with the same names: ${left.map(entry => entry.name).join(', ')}.`;
+  }
+
+  /**
+   * Research stacks and pins that still name Workspaces/Exposition/… after the manuscripts moved
+   * (a move interrupted before the board file was updated, as the iPhone's crash of 11 Dec did) are
+   * pointed at the same file in Manuscripts, when it is there.
+   */
+  async repairLegacyBoardPaths(): Promise<boolean> {
+    const original = await this.readOrder(BOARDS_FILE).catch(() => null);
+    if (original === null || !original.includes(`${LEGACY_MANUSCRIPT_ROOT}/`)) return false;
+    let boards: Array<Record<string, any>>;
+    try { boards = JSON.parse(original); } catch { return false; }
+    if (!Array.isArray(boards)) return false;
+    const prefix = `${LEGACY_MANUSCRIPT_ROOT}/`;
+    const moved = new Map<string, string>();
+    const consider = async (path: unknown, extension: string) => {
+      if (typeof path !== 'string' || !path.startsWith(prefix) || moved.has(path)) return;
+      const to = `${MANUSCRIPT_ROOT}/${path.slice(prefix.length)}`;
+      if (await this.fs.stat(to + extension).catch(() => null)) moved.set(path, to);
+    };
+    for (const board of boards) {
+      await consider(board?.manuscript, '');
+      for (const pin of Array.isArray(board?.pins) ? board.pins : []) await consider(pin?.path, '.md');
+    }
+    if (!moved.size) return false;
+    const entries = [...moved].map(([from, to]) => ({ from, to }));
+    if (!followMoves(boards, entries, null)) return false;
+    await this.replaceText(BOARDS_FILE, original, JSON.stringify(boards), 'Boards');
+    return true;
   }
 
   // ---- order and trash ----
