@@ -1,0 +1,12 @@
+{
+  "id": "zotero-reading-list",
+  "name": "Zotero Reading List",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Turn a Zotero CSV export into an offline reading checklist with optional abstracts and DOI links.",
+  "permissions": {
+    "files": [
+      "openCsv"
+    ]
+  }
+}

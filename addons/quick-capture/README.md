@@ -15,3 +15,7 @@ Ranked above automatic scheduling and duplicate merging for daily usefulness, lo
 ## Verification
 
 Version 1.0.1 passed disposable folder installation and host tests for cancellation, blank input, note creation, task append, preservation of wiki links, a concurrent edit and an unrelated heading. Run `node --test addons/quick-capture/install.test.mjs` in the checkout. Interactive desktop and mobile checks remain open.
+
+## On-device dictation
+
+The capture prompt accepts text. It has no microphone or speech recognition API and cannot enforce local-only processing. If the operating system supplies dictation to the input field, the OS controls recognition and privacy. The add-on cannot verify whether that processing is offline. A guaranteed offline mode would need a native recognizer with a local-only capability check and no network fallback. Deferred pending separate approval.

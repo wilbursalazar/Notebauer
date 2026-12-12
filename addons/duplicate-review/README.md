@@ -14,3 +14,7 @@ These are qualitative signals from other communities. They do not measure demand
 ## Verification
 
 Version 1.0.0 passed the folder installer and host test with disposable data, including empty results, accent handling and cross-folder matches. Run `node --test addons/duplicate-review/install.test.mjs` from the checkout. No interactive device test yet.
+
+## External deep links
+
+Review links such as [[/Folder/Card.md]] resolve within Notebauer. An external link that opens a card from another app needs OS registration and app routing. The desktop notebauer scheme serves internal resources. Finder's Open With can open an existing file in the active vault, but the add-on API exposes neither external URL handling nor card navigation. No working external URI is advertised. A future host implementation would need to identify the vault, resolve a stable card identifier, and reject paths outside that vault. Deferred pending separate approval.
