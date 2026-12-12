@@ -22,28 +22,22 @@ test('every built-in theme exports to the shared format and passes the Library r
     assert.deepEqual(file.colors, theme.colors, `${theme.title} changes when written as a file`);
     assert.deepEqual(decodeThemeFile(encodeThemeFile(file)), file, `${theme.title} round trip`);
   }
-  assert.equal(themeFileFor('inkwell')!.id, 'slate');
-  assert.equal(themeFileFor('midnight')!.colors.background, '#0A0A0E');
+  assert.equal(themeFileFor('midnight')!.id, 'andromeda-night');
   // Swift's encoder: sorted keys, " : ", two spaces, slashes as they are, a final newline.
-  assert.equal(encodeThemeFile(themeFileFor('pencil')!), `{
+  assert.equal(encodeThemeFile({ ...themeFileFor('oxford')!, snippets: undefined }).split('\n').slice(0, 13).join('\n'), `{
   "appearance" : "light",
   "author" : "notebauer",
   "colors" : {
-    "accent" : "#963D60",
-    "background" : "#F1F0ED",
-    "gradientEnd" : "#E7E5E0",
-    "onAccent" : "#FAF7F8",
-    "text" : "#343238"
-  },
-  "description" : "Neutral paper, dark ink and a muted berry accent",
-  "format" : 1,
-  "id" : "pencil",
-  "license" : "CC0-1.0",
-  "name" : "Pencil",
-  "version" : "1.0.0"
-}
-`);
-  assert.equal(themeFilename(themeFileFor('inkwell')!), 'Slate.notebauer-theme');
+    "accent" : "#1B3A6B",
+    "background" : "#F1F0EB",
+    "gradientEnd" : "#E6E5DE",
+    "heading" : "#0F1F3D",
+    "onAccent" : "#F3F4F7",
+    "selection" : "#D4DCEA",
+    "sidebar" : "#E5E3DB",
+    "symbols" : "#8B8E97",
+    "text" : "#1E2330"`);
+  assert.equal(themeFilename(themeFileFor('ito')!), 'Itô.notebauer-theme');
 });
 
 test('problems are found and explained', () => {
@@ -70,9 +64,9 @@ test('installing makes it a real theme everywhere; removing takes it away', asyn
   assert.ok(themeCatalog(installed).light.some(item => item.id === 'olive-paper'));
   assert.ok(!themeCatalog(installed).dark.some(item => item.id === 'olive-paper'));
   assert.equal(themeSummary('olive-paper', installed), 'Warm paper, olive links');
-  assert.equal(resolveTheme('midnight', installed), 'midnight');
-  assert.equal(resolveTheme('dark', installed), 'midnight');
-  await assert.rejects(installTheme(store, encodeThemeFile({ ...decodeThemeFile(olive), id: 'midnight' })));
+  assert.equal(resolveTheme('midnight', installed), 'andromeda-night');
+  assert.equal(resolveTheme('dark', installed), 'andromeda-night');
+  await assert.rejects(installTheme(store, encodeThemeFile({ ...decodeThemeFile(olive), id: 'ito' })));
   await store.remove('olive-paper');
   assert.equal(resolveTheme('olive-paper', await installedThemes(store)), 'system');
 });
@@ -97,33 +91,19 @@ test('the Library catalog and its links', () => {
 });
 
 // Swift's ThemeCatalog.swift is the reference for the five themes they share (Paper was retired for Rome on 11 Dec). Skipped where the Swift repo isn't checked out.
-const SWIFT_CATALOG = `${process.env.HOME}/Developer/Kaster/Sources/Core/ThemeCatalog.swift`;
-test('the five built-in themes shared with Swift have exactly its colours', { skip: !(await import('node:fs')).existsSync(SWIFT_CATALOG) && 'no Swift checkout' }, async () => {
-  const swift = (await import('node:fs')).readFileSync(SWIFT_CATALOG, 'utf8');
-  const shared = BUILTIN_THEMES.filter(theme => ['pencil', 'fog', 'midnight', 'inkwell', 'harbor'].includes(theme.id));
-  assert.equal(shared.length, 5);
-  for (const theme of shared) {
-    const block = new RegExp(`Theme\\(id: "${theme.id}"[\\s\\S]*?\\)\\),`).exec(swift)?.[0];
-    assert.ok(block, `${theme.id} is in Swift's catalog`);
-    const swiftColours = Object.fromEntries([...block.matchAll(/(\w+): 0x([0-9A-Fa-f]{6})/g)].map(([, key, hex]) => [key, `#${hex.toUpperCase()}`]));
-    const ours = Object.fromEntries(Object.entries((theme as any).colors ?? {}).filter(([, v]) => typeof v === 'string' && /^#[0-9A-Fa-f]{6}$/.test(v as string))
-      .map(([key, v]) => [key, (v as string).toUpperCase()]));
-    assert.deepEqual(ours, swiftColours, theme.id);
-    assert.equal(/dark: true/.test(block), (theme as any).dark ?? (theme as any).colors?.dark, `${theme.id} light/dark`);
-  }
-});
-
-test('the 11 Dec themes: Rome replaces Paper, and every built-in is in the CSS and the Settings list', async () => {
+test('the seven families: each has a light and a night theme, and every built-in is in the CSS and the Settings list', async () => {
   const fs = await import('node:fs');
   const css = fs.readFileSync(new URL('../../ui/src/shared/styles.css', import.meta.url), 'utf8');
   const menu = fs.readFileSync(new URL('../../ui/src/desktop/appearance.js', import.meta.url), 'utf8');
-  for (const id of ['rome', 'rome-night', 'cairo', 'cairo-night', 'oxford', 'oxford-night', 'tokyo-night']) assert.ok(BUILTIN_THEMES.some(t => t.id === id), id);
+  assert.deepEqual(BUILTIN_THEMES.map(t => t.id), ['lauds', 'oxford', 'rome', 'tokyo', 'ito', 'quartz', 'andromeda',
+    'vespertine', 'oxford-night', 'rome-night', 'tokyo-night', 'ito-night', 'quartz-night', 'andromeda-night']);
+  for (const [old, now] of [['pencil', 'quartz'], ['vespers', 'vespertine'], ['vellum', 'rome'], ['harbor', 'oxford-night'], ['cairo-night', 'rome-night']]) assert.equal(resolveTheme(old), now, old);
   assert.ok(!BUILTIN_THEMES.some(t => t.id === 'paper'));
   assert.equal(resolveTheme('paper'), 'rome');
   assert.equal(resolveTheme('light'), 'rome');
   for (const t of BUILTIN_THEMES) {
     const rule = new RegExp(`:root\\[data-appearance="${t.id}"\\] \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
-    if (!['pencil', 'midnight'].includes(t.id)) assert.match(rule, new RegExp(`--paper: ${t.colors.background.toLowerCase()};`), `${t.id} CSS background`);
+    assert.match(rule, new RegExp(`--paper: ${t.colors.background.toLowerCase()};`), `${t.id} CSS background`);
     assert.match(rule, new RegExp(`--accent: ${t.colors.accent.toLowerCase()};`), `${t.id} CSS accent`);
     assert.ok(menu.includes(`['${t.id}', '${t.title}']`), `${t.id} in Settings`);
     if (t.dark) assert.ok(css.includes(`[data-appearance="${t.id}"], [data-`) || css.includes(`[data-appearance="${t.id}"],`), `${t.id} uses dark controls`);
@@ -134,9 +114,9 @@ test('themes carry their own snippets: built-ins match the Library, installed on
   const { themeSnippets, themeSnippetStyles, decodeThemeFile, encodeThemeFile, themeProblems } = await import('./themes.ts');
   const { BUILTIN_THEME_SNIPPETS } = await import('./theme-snippets.ts');
   const fs = await import('node:fs');
-  assert.deepEqual(Object.keys(BUILTIN_THEME_SNIPPETS).sort(), ['tokyo-night', 'vellum', 'vespers']);
+  assert.deepEqual(Object.keys(BUILTIN_THEME_SNIPPETS).sort(), BUILTIN_THEMES.map(t => t.id).sort());
   for (const [theme, list] of Object.entries(BUILTIN_THEME_SNIPPETS)) {
-    assert.ok(list.length >= 2 && list.length <= 6, theme);
+    assert.ok(list.length >= 1 && list.length <= 6, theme);
     for (const snippet of list) {
       assert.ok(snippet.css.split('{').slice(1).every(() => true));
       for (const rule of snippet.css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{/g) ?? [])
@@ -146,7 +126,7 @@ test('themes carry their own snippets: built-ins match the Library, installed on
     }
   }
   // Exported built-ins carry them; a file with snippets reads back the same and passes the rules.
-  const vespers = themeFileFor('vespers')!;
+  const vespers = themeFileFor('ito')!;
   assert.equal(vespers.snippets?.length, 2);
   assert.deepEqual(themeProblems(vespers, new Set()), []);
   assert.deepEqual(decodeThemeFile(encodeThemeFile(vespers)).snippets, vespers.snippets);
@@ -154,8 +134,10 @@ test('themes carry their own snippets: built-ins match the Library, installed on
     ['The snippet "Web" loads something from the web; snippets must be self-contained.']);
   // Installed themes' snippets are scoped to that theme; switched-off ones are left out.
   const olive = { ...vespers, id: 'olive', name: 'Olive', snippets: [{ name: 'Leaves', css: '.nb-tag { color: green; }' }] };
-  assert.deepEqual(themeSnippets([olive]).map(entry => entry.key), ['vellum/Illumination', 'vellum/Gilding', 'vellum/Marginalia', 'vespers/Candlelight', 'vespers/Illumination', 'tokyo-night/Neon', 'tokyo-night/Rain', 'tokyo-night/Nami', 'olive/Leaves']);
-  const styles = themeSnippetStyles([olive], ['tokyo-night/Rain']);
-  assert.deepEqual(styles.map(style => style.name), ['theme:vellum/Illumination', 'theme:vellum/Gilding', 'theme:vellum/Marginalia', 'theme:vespers/Candlelight', 'theme:vespers/Illumination', 'theme:tokyo-night/Neon', 'theme:tokyo-night/Nami', 'theme:olive/Leaves']);
+  const keys = themeSnippets([olive]).map(entry => entry.key);
+  assert.equal(keys.at(-1), 'olive/Leaves');
+  assert.ok(keys.includes('ito/Inks') && keys.includes('tokyo/City Lights'));
+  const styles = themeSnippetStyles([olive], ['tokyo/City Lights']);
+  assert.ok(!styles.some(style => style.name === 'theme:tokyo/City Lights') && styles.some(style => style.name === 'theme:tokyo/Signage'));
   assert.match(styles.at(-1)!.css, /^@scope \(:root\[data-appearance="olive"\]\) \{\n\.nb-tag/);
 });

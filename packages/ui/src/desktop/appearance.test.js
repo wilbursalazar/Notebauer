@@ -19,7 +19,9 @@ test('Swift theme names migrate and imported palettes survive alongside built-in
   assert.equal(resolveAppearance('dawn'), 'rome');
   assert.equal(resolveAppearance('paper'), 'rome');  // Paper retired for Rome on 11 Dec
   assert.equal(resolveAppearance('tokyo-night'), 'tokyo-night');
-  assert.equal(resolveAppearance('slate'), 'harbor');
+  assert.equal(resolveAppearance('slate'), 'quartz-night');
+  assert.equal(resolveAppearance('vespers'), 'vespertine');
+  assert.equal(resolveAppearance('ito'), 'ito');
   assert.throws(() => parseThemePack({ ...pack, themes: [...pack.themes, ...pack.themes] }), /unique ID/);
   assert.throws(() => parseThemePack({
     ...pack, themes: [{ ...pack.themes[0], colors: { ...pack.themes[0].colors, accent: 'red' } }],

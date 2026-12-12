@@ -1,5 +1,5 @@
-// Themes as Swift has them (ThemeCatalog.swift, ThemeFile.swift, CommunityLibrary.swift): the built-in
-// themes (five shared with Swift, the rest notebauer's own), the shareable `.notebauer-theme` file with the Library's checks, retired names, and
+// Themes (the file format and Library checks follow Swift's ThemeCatalog.swift, ThemeFile.swift and
+// CommunityLibrary.swift): notebauer's seven built-in families, the shareable `.notebauer-theme` file, retired names, and
 // the notebauer Library's catalog and install links. Pure logic: where installed themes are kept is
 // the platform's business (see ThemeStore).
 import { swiftJSON } from './swift-json.ts';
@@ -25,67 +25,69 @@ export const THEME_FORMAT = 1;
 export const THEME_LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MIT'];
 
 const theme = (id: string, title: string, dark: boolean, colors: ThemeColors): Theme => ({ id, title, dark, colors });
+// Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
+// Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
+// Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
+// Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
+// Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
+// Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
 export const BUILTIN_LIGHT: Theme[] = [
-  theme('pencil', 'Pencil', false, { background: '#F1F0ED', gradientEnd: '#E7E5E0', text: '#343238', accent: '#963D60', onAccent: '#FAF7F8' }),
-  // notebauer's own (not in Swift 1.14), from 11 Dec: Rome replaced Paper; Cairo and Oxford; each with a night version.
-  theme('rome', 'Rome', false, { background: '#F3EEE4', gradientEnd: '#ECE2D0', text: '#2E2823', accent: '#3E5C82', onAccent: '#F7F4EE',
-    sidebar: '#E9E0CF', heading: '#3B2A20', symbols: '#A3907A', selection: '#D9E1EC' }),
-  theme('fog', 'Fog', false, { background: '#ECEFEA', gradientEnd: '#E6EAE3', text: '#26302A', accent: '#3D6A4C', onAccent: '#F2F4F0',
-    sidebar: '#E0E5DE', heading: '#223027', symbols: '#8A968C', selection: '#D3E2D6' }),
-  theme('cairo', 'Cairo', false, { background: '#F3EBD6', gradientEnd: '#EADCBA', text: '#2A2517', accent: '#1F4E8C', onAccent: '#F7F1E1',
-    sidebar: '#E8DCBE', heading: '#4A3511', symbols: '#A2916A', selection: '#D3DDEC' }),
+  theme('lauds', 'Lauds', false, { background: '#F2EFF1', gradientEnd: '#EBE6EC', text: '#2A2630', accent: '#6B4E7A', onAccent: '#F8F6F9',
+    sidebar: '#E7E2E8', heading: '#2E2436', symbols: '#9A90A0', selection: '#E2D8E8' }),
   theme('oxford', 'Oxford', false, { background: '#F1F0EB', gradientEnd: '#E6E5DE', text: '#1E2330', accent: '#1B3A6B', onAccent: '#F3F4F7',
     sidebar: '#E5E3DB', heading: '#0F1F3D', symbols: '#8B8E97', selection: '#D4DCEA' }),
-  // notebauer's own: inspired by manuscripts, warm vellum and brown-black ink, ultramarine and red, gold only in hairlines.
-  theme('vellum', 'Vellum', false, { background: '#F7F1E3', gradientEnd: '#F1E7D0', text: '#2B2118', accent: '#233E7A', onAccent: '#FAF6EC',
-    sidebar: '#F0E8D4', heading: '#233E7A', symbols: '#B39463', selection: '#EADFC0' }),
+  theme('rome', 'Rome', false, { background: '#F3EEE4', gradientEnd: '#ECE2D0', text: '#2E2823', accent: '#3E5C82', onAccent: '#F7F4EE',
+    sidebar: '#E9E0CF', heading: '#3B2A20', symbols: '#A3907A', selection: '#D9E1EC' }),
+  theme('tokyo', 'Tokyo', false, { background: '#F7F6F3', gradientEnd: '#F1F1F0', text: '#23262D', accent: '#FF315C', onAccent: '#FFFFFF',
+    sidebar: '#E9ECF1', heading: '#181B22', symbols: '#97A1B2', selection: '#FFD6DF' }),
+  theme('ito', 'Itô', false, { background: '#F4EFE6', gradientEnd: '#EEE8DE', text: '#242321', accent: '#A33129', onAccent: '#FAF7F0',
+    sidebar: '#E9E3D8', symbols: '#938C80', selection: '#EAD5CC' }),
+  theme('quartz', 'Quartz', false, { background: '#F2F1EF', gradientEnd: '#ECEAE8', text: '#26262A', accent: '#9C5466', onAccent: '#FAF8F8',
+    sidebar: '#E8E6E3', heading: '#1F2024', symbols: '#9A9AA2', selection: '#EED9DE' }),
+  theme('andromeda', 'Andromeda', false, { background: '#EFF1F5', gradientEnd: '#E7EAF1', text: '#1F2433', accent: '#4B4FB5', onAccent: '#F6F7FB',
+    sidebar: '#E3E7EE', heading: '#1B1F33', symbols: '#8B91A6', selection: '#DCDDF3' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
-  theme('midnight', 'Umbra', true, { background: '#0A0A0E', gradientEnd: '#1B152C', text: '#F4F2FA', accent: '#BEA8FF', onAccent: '#0A0A0E' }),
-  theme('inkwell', 'Slate', true, { background: '#22212B', gradientEnd: '#22212B', text: '#E5E0ED', accent: '#B5ADF2', onAccent: '#22212B',
-    sidebar: '#2F2C3B', heading: '#D3CAE8', symbols: '#9690A8', selection: '#48415F' }),
-  theme('harbor', 'Harbor', true, { background: '#182026', gradientEnd: '#1C252C', text: '#D6DEE6', accent: '#6CB8BE', onAccent: '#182026',
-    sidebar: '#212B33', heading: '#C8DCE4', symbols: '#6F7F8C', selection: '#2C4650' }),
-  // notebauer's own (not in Swift 1.14): evening prayer, indigo dusk into plum, candle-gold accents.
-  theme('vespers', 'Vespers', true, { background: '#14121C', gradientEnd: '#251A2C', text: '#E7DFD0', accent: '#D9A85E', onAccent: '#1A1420',
-    sidebar: '#100E17', heading: '#F0D9A8', symbols: '#8C7FA6', selection: '#3A2D48' }),
-  theme('rome-night', 'Rome Night', true, { background: '#1B1614', gradientEnd: '#2A1A1B', text: '#EBDFCE', accent: '#E08A68', onAccent: '#1B1614',
-    sidebar: '#14100F', heading: '#F1D2B6', symbols: '#8F7D6D', selection: '#4A2D27' }),
-  theme('cairo-night', 'Cairo Night', true, { background: '#111723', gradientEnd: '#1C1C26', text: '#ECE2C6', accent: '#4FB8AE', onAccent: '#111723',
-    sidebar: '#0D121C', heading: '#E4C57C', symbols: '#7E889E', selection: '#26405A' }),
+  theme('vespertine', 'Vespertine', true, { background: '#17151D', gradientEnd: '#1C1922', text: '#E6E0D6', accent: '#C9A46A', onAccent: '#17151D',
+    sidebar: '#121017', heading: '#EADBC0', symbols: '#847C92', selection: '#352C42' }),
   theme('oxford-night', 'Oxford Night', true, { background: '#0E1526', gradientEnd: '#16213A', text: '#E2E5EE', accent: '#9DB8E8', onAccent: '#0E1526',
     sidebar: '#0A1020', heading: '#DCC9A0', symbols: '#6E7C99', selection: '#29395C' }),
-  theme('tokyo-night', 'Tokyo Night', true, { background: '#0E0B1A', gradientEnd: '#1C0F2E', text: '#E6E2F5', accent: '#FF4FA3', onAccent: '#14081F',
-    sidebar: '#0A0814', heading: '#8AF1F5', symbols: '#6E6A9E', selection: '#3B1E4E' }),
+  theme('rome-night', 'Rome Night', true, { background: '#1B1614', gradientEnd: '#2A1A1B', text: '#EBDFCE', accent: '#E08A68', onAccent: '#1B1614',
+    sidebar: '#14100F', heading: '#F1D2B6', symbols: '#8F7D6D', selection: '#4A2D27' }),
+  theme('tokyo-night', 'Tokyo Night', true, { background: '#12141A', gradientEnd: '#1B2230', text: '#F3F5F8', accent: '#FF315C', onAccent: '#FFFFFF',
+    sidebar: '#0D0F14', heading: '#38D8FF', symbols: '#6F7889', selection: '#3A1F33' }),
+  theme('ito-night', 'Itô Night', true, { background: '#181817', gradientEnd: '#20201E', text: '#E8E3D9', accent: '#C15B50', onAccent: '#181817',
+    sidebar: '#111110', symbols: '#85817A', selection: '#392623' }),
+  theme('quartz-night', 'Quartz Night', true, { background: '#19191B', gradientEnd: '#1E1D20', text: '#E5E3E6', accent: '#D59AA8', onAccent: '#19191B',
+    sidebar: '#131315', heading: '#F0E6E9', symbols: '#807D84', selection: '#3B2B31' }),
+  theme('andromeda-night', 'Andromeda Night', true, { background: '#0F1220', gradientEnd: '#161A30', text: '#E3E6F2', accent: '#9AA6FF', onAccent: '#0F1220',
+    sidebar: '#0B0D18', heading: '#C9CFFF', symbols: '#6C7394', selection: '#2A2F55' }),
 ];
 export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
 
 /** Names a shared theme may not use: the built-ins, retired names that map to them, and "system". */
 export const RESERVED_THEME_IDS = new Set([...BUILTIN_THEMES.map(item => item.id),
-  'system', 'light', 'dark', 'umbra', 'paper', 'porcelain', 'dawn', 'sage', 'charcoal', 'slate', 'corinth', 'cossack', 'aizome',
-  'terracotta', 'lapis', 'madder', 'ink-gold', 'graphite', 'deep-teal', 'umber-sky', 'notebauer']);
+  'system', 'notebauer', 'paper', 'light', 'porcelain', 'dawn', 'cairo', 'vellum', 'pencil', 'fog', 'sage', 'corinth', 'cossack', 'aizome', 'terracotta', 'lapis', 'madder', 'dark', 'umbra', 'midnight', 'inkwell', 'slate', 'graphite', 'ink-gold', 'deep-teal', 'umber-sky', 'harbor', 'charcoal', 'vespers', 'cairo-night']);
 
 const SUMMARIES: Record<string, string> = {
-  pencil: 'Neutral paper, dark ink and a muted berry accent',
-  fog: 'Sage-tinted grey with green links',
-  midnight: 'The deepest shadow: near-black easing into violet, with crisp white text',
-  vellum: 'A fine manuscript page: warm vellum, brown-black ink, ultramarine titles and red rubrics, with gold in hairlines',
-  inkwell: 'Violet-grey paper, pale ink and lavender links',
-  harbor: 'Deep blue-grey with teal links: cool but soft at night',
-  rome: 'Travertine and warm marble, ink-blue links, ink the colour of old bronze',
-  cairo: 'Papyrus and desert sand, lapis-blue links, headings in dark ochre',
-  oxford: 'Cool college stone, Oxford-blue ink and links, a faint parchment warmth',
-  'rome-night': 'The Forum after dark: umber stone into wine, lamplit text, terracotta links',
-  'cairo-night': 'Night over the desert: deep lapis sky, sand-coloured text, turquoise links and gold headings',
+  'lauds': 'Morning praise at first light: lilac-grey paper, dawn ink, a quiet plum accent',
+  'oxford': 'Cool college stone, Oxford-blue ink and links, a faint parchment warmth',
+  'rome': 'Travertine and warm marble, ink-blue links, ink the colour of old bronze',
+  'tokyo': 'Tokyo by day: clean paper under a charcoal sidebar, crimson signage, violet and cyan neon',
+  'ito': 'Washi paper and sumi ink, with a single vermilion seal',
+  'quartz': 'Clear stone and graphite ink, with a vein of rose quartz',
+  'andromeda': 'Starlight on white: cool blue paper, deep-space ink, indigo links',
+  'vespertine': 'Evening prayer: indigo dusk, parchment text, candle-gold links',
   'oxford-night': 'Oxford blue at midnight, pale stone text, sky-blue links and honey-stone headings',
-  'tokyo-night': 'Shinjuku after midnight: violet-black sky, magenta and cyan neon, rain on the glass, a red hanko seal',
-  vespers: 'Evening prayer: indigo dusk deepening into plum, parchment text, candle-gold links and headings',
+  'rome-night': 'The Forum after dark: umber stone into wine, lamplit text, terracotta links',
+  'tokyo-night': 'Tokyo after dark: night charcoal into navy, crimson signage, cyan headings, violet tags',
+  'ito-night': 'Sumi-black paper, warm rice-paper text, a crimson seal',
+  'quartz-night': 'Smoky quartz: graphite dark, soft white text, rose links',
+  'andromeda-night': 'Deep space: blue-black into violet, starlit text, periwinkle links',
 };
 
 const RETIRED: Record<string, string> = {
-  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', sage: 'fog', dark: 'midnight', umbra: 'midnight', charcoal: 'harbor', slate: 'harbor',
-  corinth: 'pencil', cossack: 'pencil', aizome: 'pencil', terracotta: 'pencil', lapis: 'pencil', madder: 'pencil',
-  'ink-gold': 'inkwell', graphite: 'inkwell', 'deep-teal': 'inkwell', 'umber-sky': 'inkwell',
+  'paper': 'rome', 'light': 'rome', 'porcelain': 'rome', 'dawn': 'rome', 'cairo': 'rome', 'vellum': 'rome', 'pencil': 'quartz', 'fog': 'quartz', 'sage': 'quartz', 'corinth': 'quartz', 'cossack': 'quartz', 'aizome': 'ito', 'terracotta': 'rome', 'lapis': 'andromeda', 'madder': 'quartz', 'dark': 'andromeda-night', 'umbra': 'andromeda-night', 'midnight': 'andromeda-night', 'inkwell': 'quartz-night', 'slate': 'quartz-night', 'graphite': 'quartz-night', 'ink-gold': 'vespertine', 'deep-teal': 'oxford-night', 'umber-sky': 'rome-night', 'harbor': 'oxford-night', 'charcoal': 'quartz-night', 'vespers': 'vespertine', 'cairo-night': 'rome-night',
 };
 
 /** The stored choice with retired names mapped forward; unknown (or uninstalled) is "system". */
@@ -105,14 +107,14 @@ export function themeSummary(id: string, installed: ThemeFile[] = []): string {
   return SUMMARIES[id] ?? installed.find(item => item.id === id)?.description ?? '';
 }
 
-/** Any theme, built-in or installed, as a shareable file (Slate exports under its visible name). */
+/** Any theme, built-in or installed, as a shareable file . */
 export function themeFileFor(stored: string, installed: ThemeFile[] = []): ThemeFile | null {
   const id = resolveTheme(stored, installed);
   const own = installed.find(item => item.id === id);
   if (own) return own;
   const builtIn = BUILTIN_THEMES.find(item => item.id === id);
   if (!builtIn) return null;
-  return { format: THEME_FORMAT, id: id === 'inkwell' ? 'slate' : id, name: builtIn.title, author: 'notebauer', description: SUMMARIES[id],
+  return { format: THEME_FORMAT, id, name: builtIn.title, author: 'notebauer', description: SUMMARIES[id],
     version: '1.0.0', license: 'CC0-1.0', appearance: builtIn.dark ? 'dark' : 'light', colors: { ...builtIn.colors },
     ...(BUILTIN_THEME_SNIPPETS[id] ? { snippets: BUILTIN_THEME_SNIPPETS[id].map(({ name, description, css }) => ({ name, description, css })) } : {}) };
 }

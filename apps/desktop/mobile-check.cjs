@@ -325,14 +325,14 @@ if (!process.versions.electron) {
       await waitFor(`Boolean(document.querySelector('.m-sheet select[aria-label="Theme"]'))`, 'Settings');
       const choose = (label, value) => run(`(() => { const select = document.querySelector('.m-sheet select[aria-label="${label}"]');
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '${value}'); select.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
-      await choose('Theme', 'midnight');
+      await choose('Theme', 'andromeda-night');
       await choose('Orientation', 'portrait');
       await choose('Text size', '12');
       await run(`document.querySelector('.m-sheet input[aria-label="Dot grid"]').click(); 0`);
       await shot('pad-settings');
       const stored = JSON.parse(await run(`JSON.stringify({ appearance: document.documentElement.dataset.appearance, saved: localStorage.getItem('appearance'),
         orientation: localStorage.getItem('card-orientation'), size: localStorage.getItem('card-font-size'), layout: JSON.parse(localStorage.getItem('card-layout')) })`));
-      results.settings = stored.appearance === 'midnight' && stored.saved === 'midnight' && stored.orientation === 'portrait' && stored.size === '12' && stored.layout?.dotGrid === true;
+      results.settings = stored.appearance === 'andromeda-night' && stored.saved === 'andromeda-night' && stored.orientation === 'portrait' && stored.size === '12' && stored.layout?.dotGrid === true;
       if (!results.settings) console.log('settings:', stored);
       // CSS snippets and community add-ons, through the same core as the Mac.
       await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Use Pad snippet"]'))`, 'the snippet in Settings');

@@ -1,16 +1,12 @@
 import { readInstalledThemes } from './theme-store.js';
 // Palette roles and retired names follow the shared Swift ThemeCatalog.
 export const BUILTIN_THEMES = [
-  ['system', 'System'], ['pencil', 'Pencil'], ['rome', 'Rome'], ['fog', 'Fog'], ['cairo', 'Cairo'], ['oxford', 'Oxford'], ['vellum', 'Vellum'],
-  ['midnight', 'Umbra'], ['inkwell', 'Slate'], ['harbor', 'Harbor'], ['vespers', 'Vespers'],
-  ['rome-night', 'Rome Night'], ['cairo-night', 'Cairo Night'], ['oxford-night', 'Oxford Night'], ['tokyo-night', 'Tokyo Night'],
+  ['system', 'System'], ['lauds', 'Lauds'], ['oxford', 'Oxford'], ['rome', 'Rome'], ['tokyo', 'Tokyo'], ['ito', 'Itô'], ['quartz', 'Quartz'], ['andromeda', 'Andromeda'],
+  ['vespertine', 'Vespertine'], ['oxford-night', 'Oxford Night'], ['rome-night', 'Rome Night'], ['tokyo-night', 'Tokyo Night'], ['ito-night', 'Itô Night'], ['quartz-night', 'Quartz Night'], ['andromeda-night', 'Andromeda Night'],
 ];
 
 const aliases = {
-  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', sage: 'fog', dark: 'midnight', umbra: 'midnight',
-  charcoal: 'harbor', slate: 'harbor',
-  corinth: 'pencil', cossack: 'pencil', aizome: 'pencil', terracotta: 'pencil', lapis: 'pencil', madder: 'pencil',
-  'ink-gold': 'inkwell', graphite: 'inkwell', 'deep-teal': 'inkwell', 'umber-sky': 'inkwell',
+  paper: 'rome', light: 'rome', porcelain: 'rome', dawn: 'rome', cairo: 'rome', vellum: 'rome', pencil: 'quartz', fog: 'quartz', sage: 'quartz', corinth: 'quartz', cossack: 'quartz', aizome: 'ito', terracotta: 'rome', lapis: 'andromeda', madder: 'quartz', dark: 'andromeda-night', umbra: 'andromeda-night', midnight: 'andromeda-night', inkwell: 'quartz-night', slate: 'quartz-night', graphite: 'quartz-night', 'ink-gold': 'vespertine', 'deep-teal': 'oxford-night', 'umber-sky': 'rome-night', harbor: 'oxford-night', charcoal: 'quartz-night', vespers: 'vespertine', 'cairo-night': 'rome-night',
 };
 const colorRoles = {
   background: '--paper', gradientEnd: '--gradient', text: '--ink', accent: '--accent', onAccent: '--on-accent',
