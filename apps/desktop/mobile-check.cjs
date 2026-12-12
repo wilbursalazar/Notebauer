@@ -395,6 +395,26 @@ if (!process.versions.electron) {
       // Writing comfort: room below the last line and the caret kept a quarter of the view off the bottom edge.
       results.writingRoom = await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller');
         return parseFloat(getComputedStyle(c).paddingBottom) > innerHeight * 0.3 && parseFloat(getComputedStyle(s).fontSize) >= 17; })()`);
+      // iPad Research pane (as on the Mac): add a card to the section (a reference in .kaster-boards.json; the card
+      // file stays put), read its passage and insert it at the caret.
+      try {
+        await waitFor(`Boolean(document.querySelector('.m-research [aria-label="Add Cards to Draft"]'))`, 'the Research pane');
+        await run(`document.querySelector('.m-research [aria-label="Add Cards to Draft"]').click(); 0`);
+        await waitFor(`[...document.querySelectorAll('.m-research-add li button')].some(b => b.textContent.startsWith('Memory palaces'))`, 'the card picker');
+        await run(`[...document.querySelectorAll('.m-research-add li button')].find(b => b.textContent.startsWith('Memory palaces')).click(); 0`);
+        await waitFor(`[...document.querySelectorAll('.m-research-title')].some(b => b.textContent === 'Memory palaces')`, 'the card in the section');
+        const boardsFile = readFileSync(path.join(vault, '.kaster-boards.json'), 'utf8');
+        const pinned = JSON.parse(boardsFile).some(board => board.manuscript === 'Manuscripts/Draft.md' && board.pins.some(pin => /Memory palaces/.test(pin.path)));
+        await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); c.focus(); const r = document.createRange(); r.selectNodeContents(c); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
+        await run(`[...document.querySelectorAll('.m-research-title')].find(b => b.textContent === 'Memory palaces').click(); 0`);
+        await waitFor(`document.querySelector('.m-research-passage')?.textContent.includes('Loci turn places')`, 'the passage');
+        await run(`[...document.querySelectorAll('.m-research-actions button')].find(b => b.textContent === 'Insert').click(); 0`);
+        await waitFor(`document.querySelector('.m-manuscript .cm-content').textContent.includes('Loci turn places')`, 'the inserted passage');
+        const stayed = existsSync(path.join(vault, 'Zettel', '21 Memory palaces.md'));
+        results.padResearch = pinned && stayed;
+        if (!results.padResearch) console.log('pad research:', { pinned, stayed });
+        await run(`document.execCommand('undo'); 0`);
+      } catch (error) { console.log('pad research:', error.message); results.padResearch = false; }
       if (!results.writingRoom) console.log('writing room:', await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller'); return [getComputedStyle(c).paddingBottom, innerHeight, getComputedStyle(s).fontSize]; })()`));
       await run(`document.querySelector('.m-cards .m-icon[aria-label="New Manuscript"]').click(); 0`);
       await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Manuscript'`, 'the new manuscript');
@@ -411,7 +431,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom'];
+    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

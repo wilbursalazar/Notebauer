@@ -19,6 +19,9 @@ import PdfReader from '../desktop/reader.jsx';
 import { rowMeta } from '../desktop/card-library.js';
 import { imageUrl, mathImage, pickImage } from '../desktop/math-image.js';
 import { Glyph } from '../desktop/icons.jsx';
+import { updateManuscriptResearch } from '../desktop/exposition-panes.jsx';
+import { attachCards, detachCard, manuscriptSections, pileCards } from '../desktop/exposition-stacks.js';
+import { manuscriptInsertion, researchCardText } from '../desktop/manuscript-insertion.js';
 import { matchWikiPdf } from '../desktop/card-links.js';
 import { appearanceOptions, applyAppearance, readThemePacks } from '../desktop/appearance.js';
 import { applySnippets } from '../desktop/snippet-styles.js';
@@ -83,6 +86,10 @@ export default function MobileApp() {
   const [beside, setBesideCard] = useState(null);
   // iPad: all three columns, or the card alone (Swift's NavigationSplitView column visibility).
   const [cardOnly, setCardOnly] = useState(false);
+  // iPad: an open manuscript takes the whole width (its centred column needs the room), as on the Mac; its bar
+  // brings the lists back. Remembered.
+  const [manuscriptWide, setManuscriptWide] = useState(() => localStorage.getItem('m-manuscript-wide') !== 'false');
+  const toggleManuscriptWide = () => setManuscriptWide(value => { localStorage.setItem('m-manuscript-wide', String(!value)); return !value; });
   // iPad in Split View or the 11-inch upright: the Library folds away behind a "‹ Library" button.
   const [libraryShown, setLibraryShown] = useState(false);
   const setBeside = id => { setBesideCard(id); if (id) setCardOnly(true); };
@@ -134,6 +141,19 @@ export default function MobileApp() {
   const folder = selection.kind === 'folder' ? selection.path : null;
   const cards = useMemo(() => (library ? visibleCards(library.cards, { folder, matches }) : []), [library, folder, matches]);
   const folders = useMemo(() => sidebarFolders(library?.folders ?? []), [library?.folders]);
+  // Nested folders fold (Wilbur, 12 Dec): a folder with subfolders has a disclosure arrow; subfolders start folded,
+  // and which are open is remembered. The open folder's parents stay unfolded so it is always visible.
+  const [openFolders, setOpenFolders] = useState(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('m-open-folders') ?? '[]')); } catch { return new Set(); }
+  });
+  function toggleFolder(path) {
+    setOpenFolders(previous => {
+      const next = new Set(previous);
+      if (next.has(path)) next.delete(path); else next.add(path);
+      localStorage.setItem('m-open-folders', JSON.stringify([...next]));
+      return next;
+    });
+  }
   const exposition = selection.kind === 'exposition';
   const manuscripts = useMemo(() => (library ? manuscriptList(library.cards) : []), [library]);
 
@@ -283,9 +303,23 @@ export default function MobileApp() {
       </ul>
       <h2 className="m-section">Folders</h2>
       <ul className="m-list m-inset">
-        {folders.map(item => <li key={item.path}><button style={{ paddingLeft: 14 + item.depth * 14 }}
-          aria-current={folder === item.path ? 'true' : undefined} onClick={() => { setSelection({ kind: 'folder', path: item.path }); setScreen('cards'); }}>
-          <Glyph name="folderFill" className="m-glyph m-folder-glyph" />{item.name}</button></li>)}
+        {folders.filter(item => {
+          const parts = item.path.split('/');
+          return parts.slice(1).every((_, i) => {
+            const parent = parts.slice(0, i + 1).join('/');
+            return openFolders.has(parent) || folder === parent || folder?.startsWith(parent + '/');
+          });
+        }).map(item => {
+          const nested = folders.some(other => other.path.startsWith(item.path + '/'));
+          const open = nested && (openFolders.has(item.path) || Boolean(folder?.startsWith(item.path + '/')));
+          return <li key={item.path} className="m-folder-row">
+            {nested && <button type="button" className="m-folder-disclosure" aria-label={`${open ? 'Fold' : 'Unfold'} ${item.name}`} aria-expanded={open}
+              style={{ left: 2 + item.depth * 16 }} onClick={event => { event.stopPropagation(); toggleFolder(item.path); }}>
+              <Glyph name="disclosure" size={14} /></button>}
+            <button style={{ paddingLeft: 26 + item.depth * 16 }}
+              aria-current={folder === item.path ? 'true' : undefined} onClick={() => { setSelection({ kind: 'folder', path: item.path }); setScreen('cards'); }}>
+              <Glyph name="folderFill" className="m-glyph m-folder-glyph" />{item.name}</button></li>;
+        })}
       </ul>
     </div>
   </nav>;
@@ -342,7 +376,8 @@ export default function MobileApp() {
   </div>;
   const manuscriptDetail = writing
     ? <div className="m-column m-detail"><ManuscriptDetail key={writing.serial} entry={writing} compact={layout === 'compact'} back={() => setScreen('cards')}
-      setStatus={setStatus} opened={id => setWriting(current => ({ ...current, id, draft: undefined }))} /></div>
+      setStatus={setStatus} opened={id => setWriting(current => ({ ...current, id, draft: undefined }))} library={library}
+      wide={layout === 'regular' ? manuscriptWide : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760} wideScreen={width >= 1000} /></div>
     : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">≡</div>
       <h2>No Manuscript Selected</h2><p className="m-secondary">Choose a manuscript, or start a new one.</p></div></div>;
   const regularDetail = exposition ? manuscriptDetail : placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
@@ -354,7 +389,7 @@ export default function MobileApp() {
 
   return <main className={`m-app m-${layout}`} data-screen={screen}>
     {layout === 'regular'
-      ? <div className={`m-columns${cardOnly && !exposition && (open || reading) ? ' m-card-only' : narrowPad ? (libraryShown ? ' m-library-over' : ' m-no-library') : ''}`}
+      ? <div className={`m-columns${(cardOnly && !exposition && (open || reading)) || (exposition && writing && manuscriptWide) ? ' m-card-only' : narrowPad ? (libraryShown ? ' m-library-over' : ' m-no-library') : ''}`}
         onPointerDown={event => { if (narrowPad && libraryShown && !event.target.closest('.m-sidebar')) setLibraryShown(false); }}>{sidebar}{list}{regularDetail}</div>
       : <EdgeStack screen={screen} width={width} back={compactBack}>
         {screen === 'reader' && reading ? <div className="m-column m-detail">
@@ -536,7 +571,7 @@ function Sheet({ title, close, children, done }) {
  * A manuscript (Swift's PadExpositionEditor): the writing in a centred column, Settings ▸ Exposition's
  * typeface, width and spacing; ⌘+ ⌘− ⌘0 size the writing; words and Saved below; saved as you write.
  */
-function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
+function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = null, wide = null, toggleWide = null, roomy = false, wideScreen = false }) {
   const host = useRef(null);
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: entry.draft ? null : undefined, draft: Boolean(entry.draft), timer: null, saving: null });
@@ -547,6 +582,11 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
   const [style] = useState(() => interfacePreferences(localStorage));
   const [scale, setScale] = useState(style.expositionTextSize);
   const getText = useCallback(() => editor.current?.text() ?? '', []);
+  // The Research pane (iPad, as on the Mac): each chapter's cards, from the same .kaster-boards.json.
+  // Shown at first on a wide screen (landscape, the 13-inch); on a narrower iPad the bar's Research button shows it.
+  const [research, setResearch] = useState(() => roomy && (localStorage.getItem('m-manuscript-research') ?? String(wideScreen)) === 'true');
+  const [outlineText, setOutlineText] = useState('');
+  const showResearch = value => { localStorage.setItem('m-manuscript-research', String(value)); setResearch(value); };
 
   async function save() {
     const current = state.current;
@@ -585,6 +625,8 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
         const value = getText();
         setWords(value.split(/\s+/).filter(Boolean).length);
         setSaved(false);
+        clearTimeout(state.current.outlineTimer);
+        state.current.outlineTimer = setTimeout(() => setOutlineText(getText()), 500);
         clearTimeout(state.current.timer);
         state.current.timer = setTimeout(() => void save(), 650); // the desktop's manuscript autosave
       },
@@ -599,6 +641,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
         if (!live) return;
         state.current.raw = entry.draft ? null : raw;
         view.load(raw);
+        setOutlineText(raw);
         setWords(raw.split(/\s+/).filter(Boolean).length);
         setSaved(!entry.draft);
         requestAnimationFrame(() => view.focus());
@@ -629,10 +672,18 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened }) {
     data-exposition-spacing={style.expositionSpacing} data-exposition-font={style.expositionFont} style={{ '--exposition-text-scale': scale }}>
     <header className="m-bar">
       {compact && <button className="m-back" onClick={() => { void save(); back(); }}>‹ Manuscripts</button>}
+      {wide != null && <button className="m-icon" aria-label={wide ? 'Show Sidebar' : 'Hide Sidebar'} onClick={toggleWide}>
+        <Glyph name={wide ? 'showLibrary' : 'hideLibrary'} size={22} /></button>}
       <h1>{title}</h1>
       {compact && <span className="m-icon" />}
+      {roomy && library && <button className="m-icon" aria-label={research ? 'Hide Research' : 'Show Research'} aria-pressed={research}
+        onClick={() => showResearch(!research)}><Glyph name="inspector" size={22} /></button>}
     </header>
-    <div className="m-card-body"><div className="m-editor side-card-body" ref={host} /></div>
+    <div className="m-card-body m-manuscript-body">
+      <div className="m-editor side-card-body" ref={host} />
+      {roomy && research && library && state.current.id && <ManuscriptResearchPane library={library} manuscriptId={state.current.id} title={title}
+        text={outlineText} editor={editor} setStatus={setStatus} />}
+    </div>
     <footer className="m-manuscript-footer">
       {problem && <span className="m-problem">{problem}</span>}
       <span className="m-spacer" />
@@ -794,6 +845,82 @@ function savedFontSize() {
 /** One card: the Live editor, the preview beside or below it, printing and Save PDF. Saves 0.9 s
  * after the last change against the text it was opened with, so an edit made meanwhile on the Mac
  * is never overwritten (Swift's guarded update). */
+/**
+ * The Mac's Research pane on iPad: one group per chapter and section, each listing the cards collected for it
+ * (references: the card files stay where they are). Tap a card to read its passage; Insert puts it at the caret
+ * with its notes; + adds cards; Remove takes a card off the section (the card itself is untouched).
+ */
+function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, setStatus }) {
+  const [stacks, setStacks] = useState(null);
+  const [expanded, setExpanded] = useState(null);
+  const [passages, setPassages] = useState({});
+  const [adding, setAdding] = useState(null);
+  const [query, setQuery] = useState('');
+  const sections = useMemo(() => manuscriptSections(text), [text]);
+  const cards = useMemo(() => library.cards.filter(card => !card.manuscript), [library.cards]);
+  const serial = useRef(0);
+  async function refresh(change = null) {
+    const mine = ++serial.current;
+    try {
+      const result = await updateManuscriptResearch({ vaultKey: library.key, manuscript: { id: manuscriptId, title, raw: text }, cards,
+        isCurrent: () => mine === serial.current, change, createEmpty: Boolean(change) });
+      if (result) setStacks(result);
+    } catch (error) { setStatus(`Couldn't load the research: ${error.message ?? error}`); }
+  }
+  useEffect(() => { if (text) void refresh(); }, [text, manuscriptId, library.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const groups = sections.map(section => ({ section, cards: stacks ? pileCards(stacks.boards, stacks.boardId, stacks.piles[section.key], cards) : [] }));
+  async function passage(card) {
+    if (passages[card.id] != null) return passages[card.id];
+    const raw = await invoke('read_card', { id: card.id });
+    setPassages(previous => ({ ...previous, [card.id]: raw }));
+    return raw;
+  }
+  async function insert(card) {
+    try {
+      const raw = await passage(card);
+      if (!editor.current?.editAtCursor((value, at) => manuscriptInsertion(raw, value, at))) { setStatus('Nothing to insert from this card.'); return; }
+      setStatus(`Inserted “${card.title}”.`);
+    } catch (error) { setStatus(`Couldn't insert: ${error.message ?? error}`); }
+  }
+  const add = (section, card) => {
+    setAdding(null); setQuery('');
+    void refresh(synced => attachCards(synced.boards, synced.boardId, synced.piles[section.key], [card]).boards);
+    setStatus(`Added “${card.title}” to ${section.title}. The card stays in ${card.id.includes('/') ? card.id.slice(0, card.id.lastIndexOf('/')) : 'the vault'}.`);
+  };
+  const remove = (section, card) => {
+    void refresh(synced => detachCard(synced.boards, synced.boardId, synced.piles[section.key], card));
+    setStatus(`Removed “${card.title}” from ${section.title}. The card itself is unchanged.`);
+  };
+  const matches = adding ? cards.filter(card => !query.trim() || card.title.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 40) : [];
+  return <aside className="m-research" aria-label="Research">
+    <h2 className="m-section">Research</h2>
+    {!sections.length && <p className="m-secondary m-research-empty">Add a heading to start a section and collect its research.</p>}
+    {groups.map(({ section, cards: group }) => <section key={section.key} className="m-research-group">
+      <header><span style={{ paddingLeft: Math.max(0, section.level - 1) * 10 }}>{section.title}</span>
+        <button className="m-icon" aria-label={`Add Cards to ${section.title}`} onClick={() => { setAdding(adding === section.key ? null : section.key); setQuery(''); }}>+</button></header>
+      {adding === section.key && <div className="m-research-add">
+        <input type="search" placeholder="Find a card" value={query} autoFocus onChange={event => setQuery(event.target.value)} />
+        <ul>{matches.map(card => <li key={card.id}><button onClick={() => add(section, card)}>{card.title}
+          <span className="m-secondary">{card.id.includes('/') ? card.id.slice(0, card.id.lastIndexOf('/')) : ''}</span></button></li>)}</ul>
+      </div>}
+      {group.map(card => {
+        const open = expanded === section.key + '\n' + card.id;
+        return <div key={card.id} className="m-research-card" data-open={open || undefined}>
+          <button className="m-research-title" aria-expanded={open} onClick={() => {
+            setExpanded(open ? null : section.key + '\n' + card.id);
+            if (!open) void passage(card).catch(() => {});
+          }}>{card.title}</button>
+          {open && <>
+            <p className="m-research-passage">{passages[card.id] == null ? 'Loading…' : researchCardText(passages[card.id]) || 'No text.'}</p>
+            <div className="m-research-actions"><button onClick={() => void insert(card)}>Insert</button>
+              <button onClick={() => remove(section, card)}>Remove</button></div>
+          </>}
+        </div>;
+      })}
+    </section>)}
+  </aside>;
+}
+
 function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated }) {
   const host = useRef(null);
   const editor = useRef(null);

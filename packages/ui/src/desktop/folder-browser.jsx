@@ -50,22 +50,15 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   const stacks = useMemo(() => chooseSmart && boards?.length ? stacksByFolder(boards) : null, [chooseSmart, boards]);
   const rows = useMemo(() => {
     const root = new Map(groups);
+    // Manuscripts is one plain row for the real Manuscripts folder (Wilbur, 12 Dec): no made-up children. Every
+    // other folder, the Exposition cards folder included, is listed by its real name where it is in the vault.
     const exposition = onExposition ? [{ path: ':exposition', name: 'Manuscripts', icon: 'manuscript', depth: 0,
       smart: 'exposition', count: manuscriptCount }] : [];
-    if (expositionRoot) exposition.push({ path: expositionRoot, name: 'Manuscripts', depth: 1,
-      parent: ':exposition', manuscriptShelf: true });
-    if (expositionCards) {
-      const children = groups.has(expositionCards) || Boolean(stacks?.get(expositionCards)?.length);
-      const open = children && expanded.has(expositionCards);
-      exposition.push({ path: expositionCards, name: 'Cards', depth: 1, parent: ':exposition', children, open, collection: true });
-      if (open) visibleFolders(groups, expanded, expositionCards, 2, exposition, stacks);
-      root.set('', (root.get('') ?? []).filter(row => row.path !== expositionCards));
-    }
     return [...smartRows, ...exposition, ...visibleFolders(root, expanded, '', 0, [], stacks)];
-  }, [smartRows, groups, expanded, stacks, Boolean(onExposition), manuscriptCount, expositionCards, expositionRoot]);
+  }, [smartRows, groups, expanded, stacks, Boolean(onExposition), manuscriptCount]);
   // All Cards is the unfiltered library: current when no list or folder is chosen.
   const isCurrent = row => row.smart === 'all' ? (smart === 'all' || (!smart && selected == null))
-    : row.manuscriptShelf ? expositionSelected : row.smart ? row.smart === smart : !smart && row.path === selected;
+    : row.smart === 'exposition' ? expositionSelected || smart === 'exposition' : row.smart ? row.smart === smart : !smart && row.path === selected;
   const focused = rows.find(row => row.path === focusPath) ?? rows.find(isCurrent) ?? rows[0];
 
   useEffect(() => {
@@ -120,7 +113,12 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     event.currentTarget.classList.remove('library-drop-target');
     const { ids, folder: source } = readCardDrag(event.dataTransfer);
     const manuscripts = ids.length > 0 && ids.every(isExposition);
-    if (exposition && expositionRoot && (isExposition(source) || manuscripts)) folder = expositionRoot;
+    if (exposition) {
+      // The Manuscripts row takes manuscripts only. Cards are used in a manuscript from its Research pane, as
+      // references; a drop here never moves a card file (Wilbur, 12 Dec).
+      if (!expositionRoot || !(isExposition(source) || manuscripts)) return;
+      folder = expositionRoot;
+    }
     const plan = folderDrop({ folder: source, cards: ids }, folder);
     if (!plan || busy) return;
     if (isExposition(folder)) {
@@ -247,7 +245,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     const crumbs = location ? location.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/')) : [];
     const children = location == null ? [] : [
       ...(location === '' && onExposition ? [{ path: ':exposition', name: 'Manuscripts', smart: 'exposition', count: manuscriptCount }] : []),
-      ...(groups.get(location) ?? []).map(row => row.path === expositionCards ? { ...row, name: `${row.name} Cards`, collection: true } : row),
+      ...(groups.get(location) ?? []),
     ];
     const meta = row => {
       if (row.smart) return `${row.count ?? 0} manuscript${row.count === 1 ? '' : 's'}`;
