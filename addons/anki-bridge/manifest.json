@@ -1,0 +1,13 @@
+{
+  "id": "anki-bridge",
+  "name": "Anki Bridge",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Import and export flashcard CSVs by deck and note type. Check for repeated fronts and incomplete cards. Local files only.",
+  "permissions": {
+    "files": [
+      "openCsv",
+      "saveCsv"
+    ]
+  }
+}

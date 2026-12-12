@@ -1,0 +1,31 @@
+"""Optional Anki backend smoke test. Run through install.test.mjs with ANKI_TEST_PYTHON."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from anki.collection import Collection
+from anki.import_export_pb2 import CsvMetadata, ImportCsvRequest
+
+types = ['Basic (and reversed card)', 'Basic (type in the answer)', 'Basic', 'Cloze']
+with TemporaryDirectory() as folder:
+    collection = Collection(str(Path(folder) / 'test.anki2'))
+    try:
+        for index, name in enumerate(types):
+            path = str(Path(f'sample-{index}.csv').resolve())
+            metadata = collection.get_csv_metadata(path, CsvMetadata.COMMA)
+            metadata.global_notetype.id = collection.models.by_name(name)['id']
+            metadata.is_html = True
+            metadata.tags_column = 3
+            collection.import_csv(ImportCsvRequest(path=path, metadata=metadata))
+        notes = [collection.get_note(i) for i in collection.find_notes('')]
+        assert len(notes) == 4
+        assert collection.card_count() == 6, [(n.note_type()["name"], n.fields, n.tags, len(n.cards())) for n in notes]
+        by_type = {note.note_type()['name']: note for note in notes}
+        assert 'history::rome' in by_type['Basic'].tags
+        assert by_type['Basic']['Back'] == 'Rome'
+        assert by_type['Cloze']['Text'] == 'A {{c1::word::hint}} and {{c2::second}}'
+        assert by_type['Cloze']['Back Extra'] == 'More'
+        assert len(by_type['Cloze'].cards()) == 2
+        assert len(by_type[types[0]].cards()) == 2
+        assert 'one<br>two' in by_type[types[0]]['Back']
+    finally:
+        collection.close()

@@ -1,0 +1,46 @@
+# Anki Bridge
+
+Install this folder in an API v2 build, enable it, then open the command palette with Command Shift P on Mac or Control Shift P elsewhere. All commands run locally. The only requested file permissions are opening and saving CSV.
+
+## Export flashcards to Anki CSV
+
+1. Choose a deck and note type. Counts are notes, so a reversed note can produce two review cards.
+2. Choose two fields or include a third tags field. Read the warning if fronts repeat. Save to a new filename.
+3. In Anki, import the file. **Set the separator to Comma and enable HTML in fields.** Auto-detection can mistake colons or semicolons in cloze syntax, nested tags and HTML entities for field separators.
+4. Choose the destination deck and matching note type. Map columns 1 and 2 to Front and Back, or Text and Back Extra for Cloze. Map column 3 to Tags if present. Preview and check duplicate handling before importing into an existing deck.
+
+Each file has one note type and deck. Repeat for other groups. Fields preserve plain text, line breaks and cloze hints. Markdown formatting remains literal. Tags combine native card tags and stored Anki tags.
+
+## Import Anki notes from CSV
+
+Use a UTF-8 comma-separated file with one note type per import. Standard Anki tab-separated text exports need conversion to CSV first. Remove export directives such as #separator before loading. The desktop CSV picker accepts up to 1 MiB and 100,000 cells.
+
+- Without a heading row, use front, back and optional space-separated tags.
+- With headings, map the desired fields by name. Other columns are ignored.
+- Choose Basic, Basic (and reversed card), Basic (type in the answer) or Cloze. Use a blank second column for cloze notes without extra text.
+- Name the deck. Use / for subdecks. Check the counts and confirm before any cards are created.
+
+New Markdown cards go in the vault root with deck metadata. Tags are preserved in anki_tags for re-export. Existing notes with the same deck, type and exact Unicode-normalized front are skipped, including when the back differs. No existing card is overwritten. If interrupted, check the saved count and rerun. Keep imports in manageable batches since each card is saved separately.
+
+## Make flashcards from Q: and A: lines
+
+Find a source note and choose it. Use one question and one answer per pair, on separate lines. Blank lines between them are allowed. Fenced examples are skipped.
+
+    Q: Which planet has the shortest year?
+    A: Mercury
+
+Choose basic, reversed or typed. The source stays intact. Repeating the command skips matching prompts in that deck and type.
+
+## Check decks for duplicates and incomplete cards
+
+Review the counts and optionally save a linked Markdown report. It lists notes by deck and type, repeated fronts and missing sides. Review links open the source cards. No edits or merges are performed.
+
+## Limits and verification
+
+This is file exchange. It does not open Anki profiles, synchronize reviews, read scheduling data or transfer APKG packages, media or custom templates. The current file picker does not expose APKG or TXT. Image and sound rows are skipped on import. Simple HTML line breaks and common entities are decoded. Rich HTML may remain literal. Check imported content before studying.
+
+The local installer test uses the real index, CSV codec and Notebauer flashcard parser. It covers all four note types, tag mapping, cloze hints, incomplete cards, duplicate imports, pagination, cancellation, Q&A, disk errors and retry. Run `node --test addons/anki-bridge/install.test.mjs`. For the optional backend test set ANKI_TEST_PYTHON to a Python environment with Anki installed. It imports generated files into a temporary collection and checks four notes and six cards. Both passed locally. The interactive Anki import screen and mobile UI have not been tested.
+
+## Priority
+
+[Logseq users requested Anki export](https://discuss.logseq.com/c/feedback/archive/17?page=6). [Obsidian users describe manual transfer friction](https://forum.obsidian.md/t/plugin-decks-write-flashcards-using-pure-markdown-and-review-using-fsrs/114485) and [Obsidian to Anki supports Q&A](https://github.com/ObsidianToAnki/Obsidian_to_Anki/wiki/Question-answer-style). The [Anki import manual](https://docs.ankiweb.net/manual/importing/text-files) supports the field mapping and HTML workflow. CSV exchange ranks first for portability and low maintenance. Q&A capture and duplicate checks reuse the same local index. Live sync and scheduling changes carry higher compatibility and data-loss risk and need capabilities outside this add-on.
