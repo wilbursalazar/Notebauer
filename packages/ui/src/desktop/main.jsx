@@ -44,7 +44,7 @@ import { cardKind, isExposition, manuscriptFolderDetails, manuscriptName, smartC
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
-import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptOutlinePane, ManuscriptResearch, saveResearchBoard, updateManuscriptResearch } from './exposition-panes.jsx';
+import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptResearch, saveResearchBoard, updateManuscriptResearch } from './exposition-panes.jsx';
 import SettingsDialog from './settings.jsx';
 import LinkPeek from './link-peek.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
@@ -259,7 +259,6 @@ function Notebauer() {
   const [showMetadata, setShowMetadata] = useState(() => localStorage.getItem('show-card-metadata') === 'true');
   const [manuscriptRevision, setManuscriptRevision] = useState(0);
   const [outlineCurrent, setOutlineCurrent] = useState(null);
-  const [showOutline, setShowOutline] = useState(() => localStorage.getItem('exposition-outline-visible') !== 'false');
   const cursorSection = useRef(null);
   const [manuscriptStacks, setManuscriptStacks] = useState(null);
   const [foldedStacks, setFoldedStacks] = useState(() => new Set());
@@ -3281,11 +3280,6 @@ function Notebauer() {
         trailing={manuscriptOpen && !flashcardsOpen && <div className="exposition-controls">
           {expositionChrome && <button type="button" className="chrome-icon-button" aria-label="Go to a card" title="Go to a card (⌘O)"
             onClick={() => setQuickOpen({ pane: focusedPane, append: false })}><ChromeIcon name="search" /></button>}
-          <button type="button" className="chrome-icon-button" aria-label="Manuscript outline" aria-pressed={showOutline}
-            title={showOutline ? 'Hide outline' : 'Show outline'} onClick={() => {
-              localStorage.setItem('exposition-outline-visible', String(!showOutline));
-              setShowOutline(!showOutline);
-            }}><ChromeIcon name="sidebarLeft" /></button>
           {sideGroups.length > 0 && <div className="exposition-pane-tabs" role="group" aria-label="Research pane">
             <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
             <button type="button" aria-pressed={rightMode === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>
@@ -3325,17 +3319,8 @@ function Notebauer() {
           items={cardTemplates.map(template => ({ label: template.title, run: () => beginDraft(template.kind, folder, template) }))} />}
       </CardTypeBar>;
 
-  // Exposition: the outline sits in the left pane under the icons (research is the right pane), so
-  // the writing has the middle to itself. With the sidebar hidden it stands beside the writing.
-  const outlineProps = {
-    sections: outline, current: currentSection, select: selectSection, moveSection: !busy ? moveManuscriptSection : null,
-    place: canEditStacks && !busy ? (key, payload) => placeResearchCards(key, payload, undefined, false, () => {
-      revealStack(key);
-      showManuscriptPane('stack');
-    }) : null,
-  };
-  const outlineInSidebar = manuscriptOpen && showOutline && libraryVisible && !focusWriting && !readerExpanded;
-  const hideOutline = () => { localStorage.setItem('exposition-outline-visible', 'false'); setShowOutline(false); };
+  // Manuscripts have no outline on the left (Wilbur, 12 Dec): the Research pane on the right lists the chapters and
+  // sections, moves them and takes cards, so the writing has the left and middle to itself.
 
   return <>
     {!focusWriting && <TitleBar libraryVisible={libraryVisible} onToggleLibrary={() => chrome.current.toggleLibrary()}
@@ -3401,7 +3386,6 @@ function Notebauer() {
           onSettings={() => setSettingsOpen(true)}
           layout={railKeys} onLayout={changeRailKeys}
           onCustomize={(event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget })} />
-        {outlineInSidebar && <div className="sidebar-outline"><ManuscriptOutlinePane {...outlineProps} pinned inSidebar togglePinned={hideOutline} /></div>}
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
@@ -3524,7 +3508,7 @@ function Notebauer() {
           <h1>{vault ? 'Select a card' : 'Open a vault'}</h1>
           {!vault && <button className="primary" onClick={chooseVault} disabled={busy}>Choose Folder</button>}
         </div>
-        <ManuscriptEditorRow hidden={!card} outline={!outlineInSidebar && manuscriptOpen && (!focusWriting || focusPinned) && showOutline ? outlineProps : null}>
+        <ManuscriptEditorRow hidden={!card} outline={null}>
         <div className="editor">
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
           <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />

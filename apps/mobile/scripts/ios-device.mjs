@@ -11,6 +11,8 @@ const scratch = mkdtempSync(path.join(tmpdir(), 'notebauer-ios-'));
 try {
   run('xcrun', ['devicectl', 'list', 'devices', '--json-output', path.join(scratch, 'devices.json')], { stdio: 'ignore' });
   const devices = JSON.parse(readFileSync(path.join(scratch, 'devices.json'), 'utf8')).result.devices
+    // Real devices only: devicectl also lists booted Simulators, and "iPad" matched one ("NB iPad Pro 11").
+    .filter(device => device.hardwareProperties?.reality !== 'simulated')
     .filter(device => device.connectionProperties?.tunnelState === 'connected' || device.connectionProperties?.transportType === 'wired'
       // Paired over Wi-Fi: devicectl opens the connection itself (the device must be awake and unlocked).
       || (device.connectionProperties?.transportType === 'localNetwork' && device.connectionProperties?.pairingState === 'paired'));
