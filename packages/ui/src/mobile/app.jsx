@@ -443,10 +443,12 @@ function CardRow({ card, selected, width, open, trash, showMenu }) {
 }
 
 // Bear and Obsidian's keyboard bar: basic formatting above the iOS keyboard while a card is being edited.
-const KEYBOARD_TOOLS = [['undo', '↶', 'Undo'], ['redo', '↷', 'Redo'], ['heading', 'H', 'Heading'], ['bold', 'B', 'Bold'],
-  ['italic', 'I', 'Italic'], ['strike', 'S', 'Strikethrough'], ['highlight', '▍', 'Highlight'], ['bullet', '•', 'Bulleted List'],
-  ['numbered', '1.', 'Numbered List'], ['task', '☐', 'Checkbox'], ['quote', '❝', 'Quote'], ['link', '[[ ]]', 'Link to a Card'],
-  ['outdent', '⇤', 'Outdent'], ['indent', '⇥', 'Indent']];
+const KEYBOARD_TOOLS = [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['heading', 'H', 'Heading'], ['bold', 'B', 'Bold'],
+  ['italic', 'I', 'Italic'], ['strike', 'S', 'Strikethrough'], ['highlight', 'mark', 'Highlight'], ['bullet', 'bullet', 'Bulleted List'],
+  ['numbered', 'numbered', 'Numbered List'], ['task', 'task', 'Checkbox'], ['quote', 'quote', 'Quote'], ['link', 'link', 'Link to a Card'],
+  ['outdent', 'outdent', 'Outdent'], ['indent', 'indent', 'Indent']];
+// Letters for the type styles, as in the system's own formatting bar; line icons for the rest.
+const keyFace = label => (label.length === 1 ? label : <Glyph name={label} size={21} />);
 
 function KeyboardBar({ editor, host }) {
   const [shown, setShown] = useState(false);
@@ -500,10 +502,10 @@ function KeyboardBar({ editor, host }) {
   return createPortal(<div className={`m-keybar${place.keyboard ? ' m-keybar-over-keyboard' : ''}`} role="toolbar" aria-label="Formatting" style={{ bottom: place.bottom }}>
     <div className="m-keybar-tools">
       {KEYBOARD_TOOLS.map(([name, label, title]) => <button key={name} type="button" className={`m-key m-key-${name}`} aria-label={title} title={title}
-        onPointerDown={keep} onClick={() => editor.current?.format(name)}>{label}</button>)}
+        onPointerDown={keep} onClick={() => editor.current?.format(name)}>{keyFace(label)}</button>)}
     </div>
     <button type="button" className="m-key m-key-hide" aria-label="Hide Keyboard" title="Hide Keyboard" onPointerDown={keep}
-      onClick={() => document.activeElement?.blur?.()}>⌄</button>
+      onClick={() => document.activeElement?.blur?.()}><Glyph name="hideKeyboard" size={22} /></button>
   </div>, document.querySelector('.m-app') ?? document.body);
 }
 
