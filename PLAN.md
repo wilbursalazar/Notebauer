@@ -330,3 +330,12 @@ Themes cut to seven families at Wilbur's request, each light and night: Lauds / 
 - The menu now reads like a native popover: grouped (Basic, Lists, Blocks, Insert) when nothing is typed, each row an icon tile with its name, a line of description and its Markdown shortcut at the right; neutral grey selection (no brown at night); hover tint; opens with a short fade.
 - "/" also works after a space mid-line; the block goes on its own line below. A slash in prose ("and/or", "1/2") is left alone, and the menu steps aside when a query with a space matches nothing.
 - Tests: blocks-editor unit tests (matching, mid-line, divider caret, leaving a quote), and smoke opens the full menu (17 rows, 4 groups, Diagram) and "/heading 2". All 15 Markdown-writing commands, a click on a row, arrow keys and Diagram's sheet were tried in the test app, day and night. Image's file picker is covered by smoke as before. On iPad the menu uses the same code; not yet looked at in the Simulator.
+
+**Polish pass 1, 12 Dec (Wilbur: make the whole app feel polished and finished):**
+- The Settings theme editor still held the old Notebauer colours (core/themes.ts); now the same as the CSS (the core theme test checks they match).
+- List previews no longer show block syntax: table pipes and separator rows, fences, $$, rules, list and to-do markers and callout tags are dropped and a table reads as its cells ("A · B 1 · 2"). New, beyond Swift; display only (core tests).
+- The interface isn't selectable text any more (no highlight across buttons after a drag or Select All); the editor, fields, the reader's text, link snippets and metadata values still are.
+- The sidebar lights Maps, Flashcards or Debate while that screen is open (it kept All Cards lit).
+- Maps with no maps: no empty "No maps yet" picker and second New Map in the bar; the empty state's button is the way in (smoke updated).
+- A new card's empty title shows a faint "Title" (drawn only, not in the file).
+- smoke, mobile-check, UI 128 and core 191 tests pass. Screens toured in the test app: library, card, manuscript, Settings, Flashcards, Maps, Media, Index, Print, new card.

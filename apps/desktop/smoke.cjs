@@ -797,8 +797,9 @@ if (!process.versions.electron) {
       let mapPrinted = false;
       try {
         await run(`[...document.querySelectorAll('button')].find(b => (b.title || '').startsWith('Maps')).click(); 0`);
-        await waitFor(`[...document.querySelectorAll('.map-bar button')].some(b => b.textContent === 'New Map' && !b.disabled)`, 'the map view');
-        await run(`[...document.querySelectorAll('.map-bar button')].find(b => b.textContent === 'New Map').click(); 0`);
+        // With no maps yet, New Map is the empty state's button (the bar shows none until there is a map).
+        await waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent === 'New Map' && !b.disabled)`, 'the map view');
+        await run(`[...document.querySelectorAll('button')].find(b => b.textContent === 'New Map' && !b.disabled).click(); 0`);
         await waitFor('document.activeElement?.classList.contains("map-name-input")', 'the map name field');
         await page.insertText('Smoke map');
         await press('Return');

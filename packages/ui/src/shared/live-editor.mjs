@@ -95,6 +95,20 @@ const frontmatterField = StateField.define({
   ],
 });
 
+/** An empty title ("# " as a new card starts) shows a faint "Title", as native editors do; it's only drawn. */
+class TitlePlaceholder extends WidgetType {
+  eq() { return true; }
+  toDOM() { const hint = document.createElement('span'); hint.className = 'nb-title-placeholder'; hint.textContent = 'Title'; hint.setAttribute('aria-hidden', 'true'); return hint; }
+  ignoreEvent() { return true; }
+}
+const titlePlaceholder = EditorView.decorations.compute(['doc', frontmatterField], state => {
+  const start = state.field(frontmatterField).to;
+  if (start > state.doc.length) return Decoration.none;
+  const line = state.doc.lineAt(start);
+  if (!/^#[ \t]*$/.test(line.text)) return Decoration.none;
+  return Decoration.set([Decoration.widget({ widget: new TitlePlaceholder(), side: 1 }).range(line.to)]);
+});
+
 function editingLines(view) {
   if (!view.hasFocus) return [];
   const { doc } = view.state;
@@ -593,6 +607,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
+    titlePlaceholder,
     autocompletion({ override: [linkCompletion(candidates), slashCompletion], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
       addToOptions: blockOptionParts }),
     EditorView.updateListener.of(update => {

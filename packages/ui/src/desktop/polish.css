@@ -243,3 +243,10 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
 /* Settings ▸ Add-ons: Remove…, then Move to Trash or Cancel beside it. */
 .addon-remove { display: flex; align-items: center; gap: 8px; margin-top: -2px; }
 .addon-remove button.destructive { color: #c4161c; }
+
+/* Like a native app, the interface itself isn't selectable text: no stray highlight across buttons and
+   labels after a drag or Select All outside the editor. Writing, fields, the reader's text, link
+   snippets and metadata values stay selectable. */
+body { -webkit-user-select: none; user-select: none; }
+:is(input, textarea, [contenteditable], .cm-editor, .cm-content, .card-info dd, .card-backlinks small, .reader-sheet .textLayer,
+  .nb-selectable, .print-preview .textLayer) { -webkit-user-select: text; user-select: text; }

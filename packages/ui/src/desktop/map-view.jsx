@@ -515,12 +515,12 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
               defaultValue={board.name} aria-label="Map name"
               onBlur={event => rename(event.target.value)}
               onKeyDown={event => { if (event.key === 'Enter') rename(event.currentTarget.value); if (event.key === 'Escape') setRenaming(false); }} />
-          : <select className="map-picker" aria-label="Map" value={board?.id ?? ''} disabled={!maps.length}
+          : !maps.length ? null : <select className="map-picker" aria-label="Map" value={board?.id ?? ''}
               onChange={event => { chooseBoard(event.target.value); setSelection([]); history.current = { undo: [], redo: [] }; }}>
-              {!maps.length && <option value="">No maps yet</option>}
               {maps.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>}
-        <button type="button" className="map-quiet" onClick={() => void createMap()} disabled={busy || !boards} title="New map">New Map</button>
+        {/* With no maps yet the empty state's own New Map button is the one way in; no empty picker above it. */}
+        {maps.length > 0 && <button type="button" className="map-quiet" onClick={() => void createMap()} disabled={busy || !boards} title="New map">New Map</button>}
         {board && !renaming && <div className="map-more">
           <button type="button" className="map-quiet" aria-label="More map actions" aria-expanded={moreOpen} onClick={() => setMoreOpen(open => !open)}>⋯</button>
           {moreOpen && <div className="map-menu" role="menu" onPointerLeave={() => setMoreOpen(false)}>

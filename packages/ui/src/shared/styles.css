@@ -407,3 +407,6 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .nb-fold:hover { color: var(--ink); }
 .nb-live-mode .cm-line.nb-callout[data-callout="toggle"], :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-callout[data-callout="toggle"] { background: none; border-left-color: transparent; }
 .nb-live-mode .cm-line.nb-callout-title[data-callout="toggle"] .nb-callout-label { color: inherit; text-transform: none; letter-spacing: 0; font-size: 1em; font-weight: 400; }
+
+/* A new card's empty title: a faint "Title" after the caret (drawn, not in the file). */
+.nb-title-placeholder { color: color-mix(in srgb, var(--ink) 28%, transparent); pointer-events: none; font-weight: inherit; }

@@ -57,7 +57,8 @@ export function IconRail({ items, current, onSelect, onRefresh, onSettings, refr
   }
   return <nav className="chrome-rail" aria-label="Library" onKeyDown={onKeyDown} onContextMenu={customize}>
     {shown.map((item, index) => {
-      const selected = !item.action && item.key === current;
+      // Maps, Flashcards and Debate are screens: their icon is lit while they're open, like a place.
+      const selected = item.key === current;
       const label = item.key === 'refresh' ? 'Refresh' : RAIL_LABELS[item.key] ?? item.title;
       return <button key={item.key} type="button" ref={node => { buttons.current[index] = node; }}
         className={`chrome-rail-button${dropAt === index ? ' rail-drop-before' : ''}`}

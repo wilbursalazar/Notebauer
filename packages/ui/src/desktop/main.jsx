@@ -3375,7 +3375,7 @@ function Notebauer() {
     <main data-colour-mark={interfaceSettings.colourMark} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
       <aside id="card-library" className="library chrome-library" aria-label="Card library" hidden={readerExpanded || !libraryVisible || focusWriting}>
         <IconRail items={railList}
-          current={media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null)}
+          current={canvasOpen ? (flashcardsOpen && flashcardsOn ? 'flashcards' : debateOpen && debateOn ? 'debate' : 'boards') : media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null)}
           onRefresh={refreshNotes} refreshDisabled={!vault || busy || refreshing} navigationDisabled={!vault || busy}
           onSelect={(key, trigger) => {
             if (!vault || busy) return;

@@ -34,8 +34,8 @@ const theme = (id: string, title: string, dark: boolean, colors: ThemeColors): T
 // Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
 // Seven families, each light and night, chosen 11 Dec: understated palettes, small touches in their snippets.
 export const BUILTIN_LIGHT: Theme[] = [
-  theme('notebauer', 'Notebauer', false, { background: '#FAF7EE', gradientEnd: '#F5F1E5', text: '#232320', accent: '#A23A32', onAccent: '#FDFBF5',
-    sidebar: '#F1ECDF', heading: '#232320', symbols: '#A39B8B', selection: '#F0DAD3' }),
+  theme('notebauer', 'Notebauer', false, { background: '#F5F4F0', gradientEnd: '#F2F1ED', text: '#232320', accent: '#A23A32', onAccent: '#FDFBF5',
+    sidebar: '#EAE9E5', heading: '#232320', symbols: '#DDDDDD', selection: '#F0DAD3' }),
   theme('matutine', 'Matutine', false, { background: '#F2EFF1', gradientEnd: '#EBE6EC', text: '#2A2630', accent: '#6B4E7A', onAccent: '#F8F6F9',
     sidebar: '#E7E2E8', heading: '#2E2436', symbols: '#9A90A0', selection: '#E2D8E8' }),
   theme('oxford', 'Oxford', false, { background: '#F1F0EB', gradientEnd: '#E6E5DE', text: '#1E2330', accent: '#1B3A6B', onAccent: '#F3F4F7',
@@ -50,8 +50,8 @@ export const BUILTIN_LIGHT: Theme[] = [
     sidebar: '#E8E6E3', heading: '#1F2024', symbols: '#9A9AA2', selection: '#EED9DE' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
-  theme('notebauer-night', 'Notebauer Night', true, { background: '#232320', gradientEnd: '#2A2925', text: '#F1E8D5', accent: '#D2675C', onAccent: '#232320',
-    sidebar: '#1B1B19', heading: '#F1E8D5', symbols: '#8A857A', selection: '#4A2A26' }),
+  theme('notebauer-night', 'Notebauer Night', true, { background: '#1D1D1F', gradientEnd: '#1A1A1C', text: '#E8E8E8', accent: '#D0625A', onAccent: '#1D1D1F',
+    sidebar: '#3A3A3C', heading: '#F2F2F2', symbols: '#4A4A4D', selection: '#4B2C2A' }),
   theme('vespertine', 'Vespertine', true, { background: '#17151D', gradientEnd: '#1C1922', text: '#E6E0D6', accent: '#C9A46A', onAccent: '#17151D',
     sidebar: '#121017', heading: '#EADBC0', symbols: '#847C92', selection: '#352C42' }),
   theme('oxford-night', 'Oxford Night', true, { background: '#0E1526', gradientEnd: '#16213A', text: '#E2E5EE', accent: '#9DB8E8', onAccent: '#0E1526',
@@ -72,7 +72,7 @@ export const RESERVED_THEME_IDS = new Set([...BUILTIN_THEMES.map(item => item.id
   'system', 'paper', 'light', 'porcelain', 'dawn', 'cairo', 'vellum', 'pencil', 'fog', 'sage', 'corinth', 'cossack', 'aizome', 'terracotta', 'lapis', 'madder', 'dark', 'umbra', 'midnight', 'inkwell', 'slate', 'graphite', 'ink-gold', 'deep-teal', 'umber-sky', 'harbor', 'charcoal', 'vespers', 'cairo-night', 'lauds', 'andromeda', 'andromeda-night']);
 
 const SUMMARIES: Record<string, string> = {
-  'notebauer': 'The press: ivory paper, black ink and a printer’s red',
+  'notebauer': 'The press: pale paper, black ink and a printer’s red',
   'matutine': 'First light: lilac-grey paper, dawn ink, a quiet plum accent',
   'oxford': 'Cool college stone, Oxford-blue ink and links, a faint parchment warmth',
   'rome': 'Travertine and warm marble, ink-blue links, ink the colour of old bronze',

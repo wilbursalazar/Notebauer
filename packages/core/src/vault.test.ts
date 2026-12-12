@@ -48,6 +48,8 @@ test('preview skips title, footnotes and Markdown', () => {
   assert.equal(previewText(body), 'Read slowly and see 21/3a or the note. Part More code here.');
   assert.equal(previewText('# Only a title\n'), '');
   assert.equal(previewText('a\nb\nc\nd\ne'), 'a b c d');
+  assert.equal(previewText('# T\n\n| A | B |\n| --- | --- |\n| 1 | 2 |'), 'A · B 1 · 2', 'a table reads as its cells');
+  assert.equal(previewText('# T\n\n- [ ] Buy ink\n1. First\n> [!note]\n> Careful\n---\n```\nprint\n```'), 'Buy ink First Careful print');
   assert.equal([...previewText('x'.repeat(300))].length, 220);
 });
 

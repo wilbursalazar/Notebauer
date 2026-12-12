@@ -179,7 +179,15 @@ export function previewText(text: string): string {
     if (!trimmed) continue;
     if (!skippedTitle && trimmed.startsWith('# ')) { skippedTitle = true; continue; }
     if (trimmed.startsWith('[^') && trimmed.includes(']:')) continue;
-    kept.push(line);
+    // Block syntax says nothing in a one-line preview (new; Swift shows it): fences, $$, rules, a table's
+    // separator row; pipes, list and to-do markers and callout tags go, keeping the words.
+    if (/^(```|~~~|\$\$|-{3,}$|\*{3,}$|_{3,}$)/.test(trimmed) || /^\|?[\s:|-]+\|[\s:|-]*$/.test(trimmed) && trimmed.includes('-')) continue;
+    const words = trimmed
+      .replace(/^(>\s*)+/, '').replace(/^\[![\w-]+\][+-]?\s*/, '')
+      .replace(/^([-*+]|\d{1,9}[.)])\s+(\[[ xX]\]\s+)?/, '')
+      .replace(/^\|\s*|\s*\|$/g, '').replace(/\s*\|\s*/g, ' · ').replace(/(· )+·/g, '·').replace(/^[·\s]+|[·\s]+$/g, '');
+    if (!words) continue;
+    kept.push(words);
     if (kept.length >= 4) break;
   }
   const plain = kept.join(' ').replace(SYMBOLS, '').replace(LINKS, '$1').replace(HEADINGS, '').replace(/\s+/g, ' ').trim();
