@@ -182,6 +182,7 @@ const addons = addonRuntime({
       },
       notice: (addon, message) => emit('addon-notice', { addon: addon.name, message }),
       prompt(addon, label, choices, signal) { owner(); return addonPrompt(addon, label, choices, signal); },
+      csv: (addon, action, rows) => bridge().addonCsv(owner().vault.fs.token, addon.id, action, rows),
       networkGet: (addon, url) => bridge().addonNetworkGet(owner().vault.fs.token, addon.id, url),
     };
   },

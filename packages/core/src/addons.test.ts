@@ -238,7 +238,7 @@ test('v2 parses editor tables while legacy workers retain v1', async () => {
     const worker = vmWorker(`
       module.exports.onload = async nb => {
         if (nb.apiVersion === 1) {
-          if ('tables' in nb || 'network' in nb || 'prompt' in nb.ui) throw Error('Unexpected v2 API');
+          if ('files' in nb || 'tables' in nb || 'network' in nb || 'prompt' in nb.ui) throw Error('Unexpected v2 API');
           return nb.ui.notice('legacy');
         }
         const table = await nb.tables.parse('| A | B |\\n| --- | ---: |\\n| x | 42 |');
@@ -422,6 +422,41 @@ test('Readwise export requires a dedicated manifest and imports only selected li
     assert.equal((await backend.listCards()).length, 1);
   } finally {
     await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('CSV add-on exchanges a selected table and requires separate save permission', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-csv-'));
+  const notices: string[] = [];
+  const backend = await services(root, notices);
+  const file = (name: string) => readFile(new URL('../../../addons/notion-excel/' + name, import.meta.url), 'utf8');
+  const info = parseManifest(await file('manifest.json'), 'notion-excel');
+  const code = await file('main.js');
+  const answers = ['Inventory', 'Inventory', 0, 0, 'Inventory', 0, 0];
+  backend.prompt = async () => answers.shift() ?? null;
+  const saves: unknown[] = [];
+  backend.csv = async (_, action, rows) => {
+    if (action === 'openCsv') return [['Item', 'Stock'], ['A|B', '2'], ['C\nD', '3']];
+    saves.push(rows);
+    return true;
+  };
+  const host = new AddonHost(info, vmWorker(code, 2), backend);
+  const reader = new AddonHost({ ...info, permissions: { files: ['openCsv'] } }, vmWorker(code, 2), backend);
+  try {
+    assert.ok(await host.start());
+    await host.run('notion-excel:import');
+    assert.match(await backend.readCard('Inventory.md'), /A\\\|B/);
+    await host.run('notion-excel:export');
+    assert.deepEqual(saves, [[['Item', 'Stock'], ['A|B', '2'], ['C D', '3']]], notices.join(', '));
+    assert.ok(await reader.start());
+    await reader.run('notion-excel:export');
+    assert.match(notices.at(-1)!, /not declared/);
+    assert.equal(saves.length, 1);
+    assert.throws(() => parseManifest(manifest({ apiVersion: 2, permissions: { files: ['all'] } }), 'word-count'), /file permissions/);
+  } finally {
+    await host.stop();
+    await reader.stop();
     await rm(root, { recursive: true, force: true });
   }
 });

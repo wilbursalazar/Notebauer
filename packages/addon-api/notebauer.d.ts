@@ -59,7 +59,7 @@ export interface AddonManifest {
   /** 1 (the default). */
   apiVersion?: 1 | 2;
   /** API v2 only. Exact HTTPS hostnames the add-on can ask to contact. */
-  permissions?: { network?: string[]; credential?: 'readwise' };
+  permissions?: { network?: string[]; credential?: 'readwise'; files?: ('openCsv' | 'saveCsv')[] };
   description?: string;
   author?: string;
 }
@@ -75,7 +75,14 @@ export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
     /** Requests permission for one public HTTPS GET. Resolves for HTTP errors such as 404. */
     get(url: string): Promise<{ status: number; contentType: string; text: string }>;
   };
+  readonly files: {
+    /** User-selected UTF-8 CSV, including the header. Cancel returns null. */
+    openCsv(): Promise<string[][] | null>;
+    /** Save to a new user-selected file. Cancel returns null. */
+    saveCsv(rows: string[][]): Promise<true | null>;
+  };
   readonly tables: {
+    blocks(markdown: string): Promise<string[]>;
     parse(markdown: string): Promise<{
       header: string[];
       align: Array<'left' | 'center' | 'right' | null>;

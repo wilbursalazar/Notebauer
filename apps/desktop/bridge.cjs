@@ -371,7 +371,7 @@ function register(isTrusted) {
     if (value === null) return credentials(fs).clear();
     return credentials(fs).save(value);
   });
-  handle('universal:addon-network-get', async (event, token, id, input) => {
+  async function addonRequest(event, token, id, run) {
     const sender = event.sender;
     const fs = vaults.get(token);
     if (!fs || activeAddonVaults.get(sender) !== token) throw new Error('The vault is no longer open.');
@@ -383,32 +383,46 @@ function register(isTrusted) {
       const enabled = JSON.parse(await fs.readText(ENABLED_ADDONS_FILE));
       if (!Array.isArray(enabled) || !enabled.includes(id)) throw new Error('The add-on is off.');
       const manifest = parseManifest(await fs.readText(`${ADDONS_FOLDER}/${id}/manifest.json`), id);
-      if (manifest.apiVersion !== 2) throw new Error('Network access requires API 2.');
+      if (manifest.apiVersion !== 2) throw new Error('This request requires API 2.');
+      controller.signal.throwIfAborted();
+      return manifest;
+    };
+    try { return await run(sender, controller, inspect); }
+    finally { addonRequests.delete(sender); }
+  }
+  handle('universal:addon-csv', (event, token, id, action, rows) => addonRequest(event, token, id, async (sender, controller, inspect) => {
+    const check = async () => {
+      const manifest = await inspect();
+      if (!manifest.permissions?.files?.includes(action)) throw new Error('File access was not declared.');
+    };
+    await check();
+    return require('./addon-csv.cjs').chooseCsv(dialog, BrowserWindow.fromWebContents(sender), id, action, rows, check);
+  }));
+  handle('universal:addon-network-get', (event, token, id, input) => addonRequest(event, token, id, async (sender, controller, inspect) => {
+    const fs = vaults.get(token);
+    const network = async () => {
+      const manifest = await inspect();
       return { manifest, url: addonNetworkURL(input, manifest.permissions?.network ?? []) };
     };
-    try {
-      const { manifest, url } = await inspect();
-      const authenticated = readwiseExport(manifest, url);
-      controller.signal.throwIfAborted();
-      const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(sender), {
-        type: 'question', title: 'Add-on network request',
-        message: `Allow a connection to ${url.hostname}?`,
-        detail: authenticated
-          ? 'The readwise add-on will receive private highlights and notes using your saved token. Allow this export request once?'
-          : `${manifest.name.replace(/[\p{Cc}\p{Cf}]/gu, '')} (${id}) can send information to this host in the request URL. This choice applies to one request.`,
-        buttons: ['Don’t Allow', 'Allow Once'], defaultId: 0, cancelId: 0, noLink: true,
-      });
-      if (answer.response !== 1) throw new Error('Network access was declined.');
-      const checked = await inspect();
-      if (JSON.stringify(checked.manifest) !== JSON.stringify(manifest)) throw new Error('The add-on permissions changed. Try again.');
-      controller.signal.throwIfAborted();
-      const authorization = authenticated ? await credentials(fs).authorization() : undefined;
-      controller.signal.throwIfAborted();
-      return await getAddonPage(url, { authorization, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
-    } finally {
-      addonRequests.delete(sender);
-    }
-  });
+    const { manifest, url } = await network();
+    const authenticated = readwiseExport(manifest, url);
+    controller.signal.throwIfAborted();
+    const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(sender), {
+      type: 'question', title: 'Add-on network request',
+      message: `Allow a connection to ${url.hostname}?`,
+      detail: authenticated
+        ? 'The readwise add-on will receive private highlights and notes using your saved token. Allow this export request once?'
+        : `${manifest.name.replace(/[\p{Cc}\p{Cf}]/gu, '')} (${id}) can send information to this host in the request URL. This choice applies to one request.`,
+      buttons: ['Don’t Allow', 'Allow Once'], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    if (answer.response !== 1) throw new Error('Network access was declined.');
+    const checked = await network();
+    if (JSON.stringify(checked.manifest) !== JSON.stringify(manifest)) throw new Error('The add-on permissions changed. Try again.');
+    controller.signal.throwIfAborted();
+    const authorization = authenticated ? await credentials(fs).authorization() : undefined;
+    controller.signal.throwIfAborted();
+    return await getAddonPage(url, { authorization, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
+  }));
   handle('universal:choose', async event => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const result = await dialog.showOpenDialog(owner, { title: 'Open Notebauer Vault', properties: ['openDirectory', 'createDirectory'] });

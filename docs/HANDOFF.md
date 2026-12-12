@@ -1,5 +1,15 @@
 # Notebauer core workspace handoff
 
+## CSV exchange checkpoint, December 12
+
+Isolated `advanced-addons` after `6e13c52`. Copy `addons/notion-excel` into a disposable vault's `Notebauer/Add-ons/`. Enable Notion / Excel in Settings. **Import CSV as a table** creates a new Markdown card. **Export a table to CSV** searches cards by title or path, then lets you pick one table and a new output file.
+
+API v2 exposes separate `permissions.files` entries for `openCsv` and `saveCsv`. During a command, `nb.files.openCsv()` and `nb.files.saveCsv(rows)` use host file dialogs. The worker receives rows or a save result and never the system path. Native checks run again after selection. `nb.tables.blocks(markdown)` finds tables using the editor's block parser. V1 stays unchanged.
+
+UTF-8 comma-separated files only. The file cap is 1 MiB with up to 100,000 cells and additional Markdown expansion limits. Import trims outer whitespace and flattens multiline cells. Export prefixes formula-like text with an apostrophe and refuses overwrites. Native XLSX, direct Notion synchronization and mobile access remain open.
+
+Both builds passed with 198 core and 12 desktop tests. Electron used disposable profiles, automated dialogs and real CSV files for a round trip. Readwise and network regression fixtures passed. The earlier mobile printing issue remains separate. Remaining work includes structured queries, Pandoc, Instapaper, installation and updates, and the verification gaps below.
+
 ## Readwise checkpoint, December 12
 
 On isolated `advanced-addons` after `3149e05`, copy `addons/readwise` under a disposable vault’s `Notebauer/Add-ons/`. Settings → Add-ons provides Save token and Forget token. Enable Readwise and run **Import Readwise highlights**. Choose a book or More books. Each export page requires approval and returns the page of private data to the worker. A selected book becomes `Readwise <id>.md`. Existing cards are preserved. This is a one-book import, without background sync.

@@ -4,7 +4,7 @@
 // never runs inside the app's window: its code runs in a worker with no window, no Node, no Electron
 // and no direct network (the window's security policy covers its workers), and reaches the app only through
 // the calls AddonHost answers. API version 1 is stable: calls are only ever added to it.
-import { parseTable } from './blocks.ts';
+import { parseBlocks, parseTable } from './blocks.ts';
 import { addonNetworkHosts, addonNetworkURL, type AddonNetworkResponse } from './addon-network.ts';
 import { CONFIG_FOLDER, NOTEBAUER_FOLDER, type FileSystem } from './fs.ts';
 
@@ -26,7 +26,7 @@ export interface AddonManifest {
   apiVersion: number;
   description: string;
   author: string;
-  permissions?: { network?: string[]; credential?: 'readwise' };
+  permissions?: { network?: string[]; credential?: 'readwise'; files?: ('openCsv' | 'saveCsv')[] };
 }
 
 export interface InstalledAddon { manifest: AddonManifest; enabled: boolean; problem?: string }
@@ -54,15 +54,19 @@ export function parseManifest(source: string, folder: string): AddonManifest {
   if (apiVersion !== 2 || value.permissions === undefined) return identity;
   const permissions = value.permissions as Record<string, unknown>;
   if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) throw new AddonError('Permissions must be an object.');
+  const files = permissions.files;
+  if (files !== undefined && (!Array.isArray(files) || !files.length || files.length > 2 ||
+      files.some(action => action !== 'openCsv' && action !== 'saveCsv'))) throw new AddonError('Invalid file permissions.');
+  const access = files ? { files } : {};
   if (permissions.credential !== undefined) {
     if (permissions.credential !== 'readwise' || id !== 'readwise' || !Array.isArray(permissions.network) ||
         permissions.network.length !== 1 || permissions.network[0] !== 'readwise.io') {
       throw new AddonError('Readwise credentials require the readwise add-on and only readwise.io.');
     }
-    return { ...identity, permissions: { network: ['readwise.io'], credential: 'readwise' } };
+    return { ...identity, permissions: { ...access, network: ['readwise.io'], credential: 'readwise' } };
   }
-  if (permissions.network === undefined) return identity;
-  try { return { ...identity, permissions: { network: addonNetworkHosts(permissions.network) } }; }
+  if (permissions.network === undefined) return files ? { ...identity, permissions: access } : identity;
+  try { return { ...identity, permissions: { ...access, network: addonNetworkHosts(permissions.network) } }; }
   catch (error) { throw new AddonError((error as Error).message); }
 }
 
@@ -152,7 +156,8 @@ const workerPrelude = String.raw`(apiVersion => {
   const api = Object.freeze({
     apiVersion,
     ...(apiVersion === 2 ? {
-      tables: Object.freeze({ parse: markdown => call('tables.parse', markdown) }),
+      tables: Object.freeze({ parse: markdown => call('tables.parse', markdown), blocks: markdown => call('tables.blocks', markdown) }),
+      files: Object.freeze({ openCsv: () => call('files.openCsv'), saveCsv: rows => call('files.saveCsv', rows) }),
       network: Object.freeze({ get: url => call('network.get', url) }),
     } : {}),
     commands: Object.freeze({
@@ -242,6 +247,7 @@ export interface AddonServices {
   modifyCard(path: string, text: string): Promise<string>;
   notice(addon: AddonManifest, message: string): void;
   prompt?(addon: AddonManifest, label: string, choices: string[] | undefined, signal: AbortSignal): Promise<string | number | null>;
+  csv?(addon: AddonManifest, action: 'openCsv' | 'saveCsv', rows: unknown): Promise<string[][] | true | null>;
   networkGet?(addon: AddonManifest, url: string): Promise<AddonNetworkResponse>;
 }
 
@@ -329,11 +335,26 @@ export class AddonHost {
         this.changed();
         return key;
       }
+      case 'files.openCsv':
+      case 'files.saveCsv': {
+        const action = method === 'files.openCsv' ? 'openCsv' : 'saveCsv';
+        if (manifest.apiVersion !== 2 || !manifest.permissions?.files?.includes(action)) throw new AddonError('File access was not declared.');
+        if (!services.csv || !this.finished.size || this.stopping || this.stopped || this.requesting) throw new AddonError('File access requires an active command on a supported platform.');
+        this.requesting = true;
+        try { return await services.csv(manifest, action, args[0]); }
+        finally { this.requesting = false; }
+      }
+      case 'tables.blocks': {
+        const markdown = args[0];
+        if (manifest.apiVersion !== 2 || typeof markdown !== 'string' || markdown.length > 1048576) throw new AddonError('Provide a card of at most 1 MB in API 2.');
+        return parseBlocks(markdown).filter(block => block.kind === 'table' || block.kind === 'habits')
+          .map(block => markdown.slice(block.from, block.to));
+      }
       case 'tables.parse': {
         if (manifest.apiVersion !== 2) throw new AddonError('Table parsing requires API 2.');
         const markdown = args[0];
-        if (typeof markdown !== 'string' || markdown.length > 32768) {
-          throw new AddonError('Provide a Markdown table of at most 32768 characters.');
+        if (typeof markdown !== 'string' || markdown.length > 1048576) {
+          throw new AddonError('Provide a Markdown table of at most 1048576 characters.');
         }
         // The editor pads short rows to the header width. Bound that expansion.
         const lines = markdown.trim().split('\n');
