@@ -1,7 +1,7 @@
 {
   "id": "quick-capture",
-  "name": "Quick Capture",
-  "version": "1.0.0",
+  "name": "Daily Inbox",
+  "version": "1.0.1",
   "apiVersion": 2,
   "description": "Save timestamped notes and tasks to a local daily inbox from the command palette."
 }

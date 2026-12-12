@@ -3,7 +3,7 @@ module.exports.onload = async nb => {
     const task = id === 'task';
     await nb.commands.add({
       id,
-      name: task ? 'Capture a task' : 'Capture a note',
+      name: task ? 'Add a task to Daily Inbox' : 'Add a note to Daily Inbox',
       async callback() {
         try {
           const input = await nb.ui.prompt(task ? 'Add a task to today’s inbox' : 'Add a note to today’s inbox');
