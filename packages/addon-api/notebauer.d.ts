@@ -1,4 +1,4 @@
-// notebauer add-on API, version 1. An add-on's main.js runs in a worker with `notebauer` and
+// notebauer add-on API, versions 1 and 2. An add-on's main.js runs in a worker with `notebauer` and
 // `module` in scope. There is no DOM, no Node, no network and no other script loading.
 // Version 1 is stable: calls may be added, never changed or removed.
 
@@ -45,8 +45,8 @@ export interface Notebauer {
   };
 }
 
-export interface AddonModule {
-  onload?(notebauer: Notebauer): void | Promise<void>;
+export interface AddonModule<T extends Notebauer | NotebauerV2 = Notebauer> {
+  onload?(notebauer: T): void | Promise<void>;
   onunload?(): void | Promise<void>;
 }
 
@@ -57,9 +57,20 @@ export interface AddonManifest {
   /** Like 1.0.0. */
   version: string;
   /** 1 (the default). */
-  apiVersion?: 1;
+  apiVersion?: 1 | 2;
   description?: string;
   author?: string;
+}
+
+export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
+  readonly apiVersion: 2;
+  readonly tables: {
+    parse(markdown: string): Promise<{
+      header: string[];
+      align: Array<'left' | 'center' | 'right' | null>;
+      rows: string[][];
+    } | null>;
+  };
 }
 
 declare global {

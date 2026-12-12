@@ -4,13 +4,14 @@
 // never runs inside the app's window: its code runs in a worker with no window, no Node, no Electron
 // and no network (the window's security policy covers its workers), and reaches the app only through
 // the calls AddonHost answers. API version 1 is stable: calls are only ever added to it.
+import { parseTable } from './blocks.ts';
 import { CONFIG_FOLDER, NOTEBAUER_FOLDER, type FileSystem } from './fs.ts';
 
 export const ADDONS_FOLDER = `${NOTEBAUER_FOLDER}/Add-ons`;
 /** Where add-ons were kept before 1.0.4 (hidden in Finder); moved to ADDONS_FOLDER when the vault opens. */
 export const LEGACY_ADDONS_FOLDER = `${CONFIG_FOLDER}/addons`;
 export const ENABLED_ADDONS_FILE = `${CONFIG_FOLDER}/community-addons.json`;
-export const ADDON_API_VERSION = 1;
+export const ADDON_API_VERSION = 2;
 export const MAX_ADDON_CODE = 2 * 1024 * 1024;
 export const MAX_ADDON_DATA = 1024 * 1024;
 /** The events an add-on can listen for (notebauer.events.on). Version 1 may add names, never remove them. */
@@ -46,7 +47,7 @@ export function parseManifest(source: string, folder: string): AddonManifest {
   const version = text(value.version, 32);
   if (!/^\d+(\.\d+){0,3}([-+][0-9A-Za-z.-]+)?$/.test(version)) throw new AddonError('The version must look like 1.0.0.');
   const apiVersion = value.apiVersion ?? 1;
-  if (apiVersion !== ADDON_API_VERSION) throw new AddonError(`This add-on needs add-on API ${String(apiVersion)}; this app has ${ADDON_API_VERSION}.`);
+  if (apiVersion !== 1 && apiVersion !== ADDON_API_VERSION) throw new AddonError(`This add-on needs add-on API ${String(apiVersion)}; this app has ${ADDON_API_VERSION}.`);
   return { id, name, version, apiVersion, description: text(value.description, 400), author: text(value.author, 80) };
 }
 
@@ -121,7 +122,7 @@ export async function readAddonCode(fs: FileSystem, id: string): Promise<string>
  * call is a message to the host, answered with a promise. The add-on may set `module.exports` to an
  * object with `onload(notebauer)` and `onunload()`, or just call `notebauer` at the top level.
  */
-export const ADDON_PRELUDE = String.raw`(() => {
+const workerPrelude = String.raw`(apiVersion => {
   'use strict';
   const post = self.postMessage.bind(self);
   let next = 1;
@@ -134,7 +135,10 @@ export const ADDON_PRELUDE = String.raw`(() => {
     post({ type: 'call', id, method, args });
   });
   const api = Object.freeze({
-    apiVersion: 1,
+    apiVersion,
+    ...(apiVersion === 2 ? {
+      tables: Object.freeze({ parse: markdown => call('tables.parse', markdown) }),
+    } : {}),
     commands: Object.freeze({
       add(command) {
         if (!command || typeof command.callback !== 'function') throw new TypeError('A command needs a callback.');
@@ -192,12 +196,16 @@ export const ADDON_PRELUDE = String.raw`(() => {
       post({ type: 'loaded' });
     } catch (error) { report(error); post({ type: 'loaded', failed: true }); }
   };
-})();
+})
 `;
 
+export const ADDON_PRELUDE = workerPrelude + '(1);';
+
 /** The worker's whole script: the prelude, then the add-on's code with only `notebauer` and `module` in scope. */
-export function addonScript(code: string): string {
-  return `${ADDON_PRELUDE}\nself.__notebauerStart(function (notebauer, module) { const exports = module.exports;\n${code}\n});\n`;
+export function addonScript(code: string, version = 1): string {
+  if (version !== 1 && version !== 2) throw new AddonError('Unsupported add-on API.');
+  const prelude = version === 1 ? ADDON_PRELUDE : workerPrelude + '(2);';
+  return `${prelude}\nself.__notebauerStart(function (notebauer, module) { const exports = module.exports;\n${code}\n});\n`;
 }
 
 /** How the host talks to the worker; the browser's Worker fits it. */
@@ -297,6 +305,19 @@ export class AddonHost {
         this.templates.set(key, { key, addon: manifest.id, name, kind: kind as AddonTemplate['kind'], markdown });
         this.changed();
         return key;
+      }
+      case 'tables.parse': {
+        if (manifest.apiVersion !== 2) throw new AddonError('Table parsing requires API 2.');
+        const markdown = args[0];
+        if (typeof markdown !== 'string' || markdown.length > 32768) {
+          throw new AddonError('Provide a Markdown table of at most 32768 characters.');
+        }
+        // The editor pads short rows to the header width. Bound that expansion.
+        const lines = markdown.trim().split('\n');
+        if (lines.length * lines[0].split('|').length > 100000) {
+          throw new AddonError('Too many table cells.');
+        }
+        return parseTable(markdown);
       }
       case 'vault.list': return services.listCards();
       case 'vault.read': {

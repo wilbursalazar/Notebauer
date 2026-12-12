@@ -34,7 +34,7 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
     failures.delete(manifest.id);
     try {
       const code = await readAddonCode(fs, manifest.id);
-      const host = new AddonHost(manifest, makeWorker(addonScript(code)), services(fs), announce);
+      const host = new AddonHost(manifest, makeWorker(addonScript(code, manifest.apiVersion)), services(fs), announce);
       hosts.set(manifest.id, host);
       if (!(await host.start())) {
         failures.set(manifest.id, host.problems.join(' ') || 'It did not load.');

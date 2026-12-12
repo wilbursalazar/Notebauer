@@ -17,14 +17,14 @@ import { Vault } from './vault.ts';
 const manifest = (fields: Record<string, unknown> = {}) => JSON.stringify({ id: 'word-count', name: 'Word Count', version: '1.0.0', ...fields });
 
 /** A worker made of a vm context: no require, no process, no fetch, only what a Worker gives. */
-function vmWorker(code: string): AddonPort {
+function vmWorker(code: string, version = 1): AddonPort {
   const port: AddonPort = { postMessage: () => {}, onmessage: null, terminate: () => { dead = true; } };
   let dead = false;
   const context: Record<string, any> = vm.createContext({ setTimeout, console: { log() {} } });
   context.self = context;
   context.postMessage = (message: unknown) => { const data = structuredClone(message); setImmediate(() => { if (!dead) port.onmessage?.({ data }); }); };
   port.postMessage = message => { const data = structuredClone(message); setImmediate(() => { if (!dead) context.onmessage?.({ data }); }); };
-  vm.runInContext(addonScript(code), context);
+  vm.runInContext(addonScript(code, version), context);
   return port;
 }
 
@@ -47,7 +47,7 @@ test('manifests are checked like Obsidian’s: the folder is the ID', () => {
   assert.throws(() => parseManifest(manifest(), 'other'), /folder must be named “word-count”/);
   assert.throws(() => parseManifest(manifest({ id: 'Word Count' }), 'Word Count'), /lower-case/);
   assert.throws(() => parseManifest(manifest({ version: 'soon' }), 'word-count'), /version/);
-  assert.throws(() => parseManifest(manifest({ apiVersion: 2 }), 'word-count'), /API 2/);
+  assert.throws(() => parseManifest(manifest({ apiVersion: 3 }), 'word-count'), /API 3/);
   assert.throws(() => parseManifest('{', 'word-count'), /not valid JSON/);
 });
 
@@ -224,4 +224,32 @@ test('add-ons hear card-created, card-moved and card-deleted; unknown event name
     ]);
     await host.stop();
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('v2 parses editor tables while legacy workers retain v1', async () => {
+  for (const version of [1, 2]) {
+    const root = await mkdtemp(path.join(tmpdir(), 'nb-table-'));
+    const notices: string[] = [];
+    const info = parseManifest(manifest({ apiVersion: version }), 'word-count');
+    const backend = await services(root, notices);
+    const worker = vmWorker(`
+      module.exports.onload = async nb => {
+        if (nb.apiVersion === 1) {
+          if ('tables' in nb) throw Error('Unexpected v2 API');
+          return nb.ui.notice('legacy');
+        }
+        const table = await nb.tables.parse('| A | B |\\n| --- | ---: |\\n| x | 42 |');
+        if (await nb.tables.parse('ordinary text') !== null) throw Error('Unexpected table');
+        await nb.ui.notice(table.align[1] + ' ' + table.rows[0][1]);
+      };
+    `, info.apiVersion);
+    const host = new AddonHost(info, worker, backend);
+    try {
+      assert.equal(await host.start(), true, host.problems.join(', '));
+      assert.deepEqual(notices, ['Word Count: ' + (version === 1 ? 'legacy' : 'right 42')]);
+    } finally {
+      await host.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  }
 });

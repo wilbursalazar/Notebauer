@@ -1,4 +1,10 @@
-# notebauer add-on API (version 1)
+# notebauer add-on API
+
+## Version selection
+
+Omit `apiVersion` or use 1 for existing workers. Set `"apiVersion": 2` for the same calls plus `await nb.tables.parse(markdown)`. Pass one Markdown table block. The result is the editor’s header, align and rows arrays, or null for an invalid table. The host rejects inputs over 32,768 UTF-16 code units or an estimated grid above 100,000 cells. Parsing does not write to the vault. Older hosts reject v2 manifests.
+
+## Community add-ons
 
 Community add-ons work like Obsidian's plugins, but run apart from the app.
 
