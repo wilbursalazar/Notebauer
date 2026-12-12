@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     print: job => request('universal:print', job),
     defaultPaper: () => request('universal:default-paper'),
     exportPdf: (pdf, name) => request('universal:export-pdf', pdf, name),
+    addonDownload: (id, version) => request('universal:addon-download', id, version),
     library: file => request('universal:library', file ?? null),
     readwiseToken: (token, value) => request('universal:readwise-token', token, value),
     addonFile: (token, id, action, payload) => request('universal:addon-file', token, id, action, payload),

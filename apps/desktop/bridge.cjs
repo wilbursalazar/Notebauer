@@ -567,6 +567,15 @@ function register(isTrusted) {
     return true;
   });
   // The notebauer Library (Swift's CommunityLibrary): its catalog, or one file inside it; nothing else.
+  handle('universal:addon-download', async (_event, id, version) => {
+    const catalog = id === null;
+    if (!catalog && (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,47}$/.test(id) ||
+        typeof version !== 'string' || !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(version))) throw new Error('Invalid add-on release.');
+    const file = catalog ? 'catalog.json' : `${id}/${version}/main.js`;
+    const response = await getAddonPage(new URL('https://notebauer.com/addons/' + file));
+    if (response.status !== 200) throw new Error(`Add-on download unavailable (HTTP ${response.status}).`);
+    return response.text;
+  });
   handle('universal:library', async (_event, file) => {
     const url = file == null ? LIBRARY_CATALOG : libraryFileURL(String(file));
     if (!url) throw new Error("The library listed a file in a place notebauer won't download from.");

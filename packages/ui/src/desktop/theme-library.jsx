@@ -1,6 +1,7 @@
 // Settings ▸ Themes and ▸ Add-ons as Swift has them (LibrarySettings.swift): installed themes, the
 // notebauer Library's themes (Install / Update / Included), sharing a theme as a file; official add-ons
 // and shared decks listed from the Library.
+import { newerAddon } from '@notebauer/core/addon-catalog.ts';
 import { OFFICIAL_ADDONS, setAddonOn, useAddonOn } from './official-addons.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke, listen } from './backend.js';
@@ -172,8 +173,73 @@ export function SnippetsSection({ appearance }) {
   </section></>;
 }
 
+function AddonPermissions({ manifest }) {
+  return <>
+    {manifest.permissions?.files && <small>Files you choose: {manifest.permissions.files.map(action => ({
+      openCsv: 'open CSV', saveCsv: 'save CSV', openDocument: 'import with Pandoc', saveDocument: 'export with Pandoc',
+    })[action]).join(', ')}</small>}
+    {manifest.permissions?.network?.length > 0 && <small>Requested network hosts: {manifest.permissions.network.join(', ')}</small>}
+    {manifest.permissions?.credential && <small>Can request private Readwise exports with your saved token.</small>}
+  </>;
+}
+
+function AddonBrowser({ installed, reload, close }) {
+  const dialog = useRef(null);
+  const [catalog, setCatalog] = useState(null);
+  const [busy, setBusy] = useState(true);
+  const [message, setMessage] = useState('');
+  const refresh = async () => {
+    setBusy(true);
+    setMessage('');
+    try { setCatalog(await invoke('addon_catalog')); }
+    catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  };
+  useEffect(() => {
+    dialog.current.showModal();
+    void refresh();
+  }, []);
+  const install = async (release, previous) => {
+    setBusy(true);
+    setMessage('');
+    try {
+      await invoke('addon_install', { release, previous });
+      await reload();
+      setMessage(`Installed ${release.manifest.name}. Turn it on in Add-ons when ready.`);
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); }
+  };
+  return <dialog ref={dialog} className="reference-subject-dialog" aria-label="Browse add-ons"
+    onCancel={event => { event.stopPropagation(); if (busy) event.preventDefault(); }}
+    onClose={event => { event.stopPropagation(); close(); }}>
+    <h2>Browse add-ons</h2>
+    <p className="chrome-setting-note">From notebauer.com. Add-ons can read and edit cards when enabled. Switch an add-on off before updating it.</p>
+    {catalog?.map(release => {
+      const { manifest } = release;
+      const local = installed.find(item => item.manifest.id === manifest.id);
+      const update = local && newerAddon(manifest.version, local.manifest.version);
+      return <div key={manifest.id} className="chrome-setting">
+        <span className="theme-row-text"><strong>{manifest.name} · {manifest.version}</strong>
+          <small>{manifest.description}</small>
+          <AddonPermissions manifest={manifest} />
+        </span>
+        {local && !update ? <small>Installed</small> :
+          <button type="button" disabled={busy || local?.enabled} onClick={() => install(release, local?.manifest.version ?? null)}>
+            {update ? 'Update' : 'Install'}
+          </button>}
+      </div>;
+    })}
+    <p role="status" className="chrome-setting-note">{busy ? 'Working…' : message || (catalog?.length === 0 ? 'No add-ons available.' : '')}</p>
+    <footer>
+      <button type="button" disabled={busy} onClick={refresh}>Check for updates</button>
+      <button type="button" disabled={busy} onClick={() => dialog.current.close()}>Done</button>
+    </footer>
+  </dialog>;
+}
+
 /** Settings ▸ Add-ons: the vault's community add-ons, off until the person turns them on. */
 export function CommunityAddons() {
+  const [browsing, setBrowsing] = useState(false);
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
   const [removing, setRemoving] = useState(null);
@@ -184,7 +250,9 @@ export function CommunityAddons() {
     try { await invoke(command, args); await load(); if (done) setMessage(done); } catch (error) { fail(error); }
   };
   return <section>
+    {browsing && state && <AddonBrowser installed={state.addons} reload={load} close={() => setBrowsing(false)} />}
     <h3 className="theme-library-heading">Community add-ons
+      <button type="button" className="link-button" disabled={!state} onClick={() => setBrowsing(true)}>Browse</button>
       <button type="button" className="link-button" onClick={() => act('addons_reload', {}, 'Reloaded the add-ons.')}>Reload</button>
       <button type="button" className="link-button" onClick={() => act('addons_open_folder', {})}>Open Add-ons Folder</button></h3>
     <label className="chrome-setting">
@@ -197,10 +265,7 @@ export function CommunityAddons() {
       <label className="chrome-setting">
         <span className="theme-row-text"><strong>{addon.manifest.name}</strong>
           <small>{[addon.manifest.version && `Version ${addon.manifest.version}`, addon.manifest.author && `by ${addon.manifest.author}`].filter(Boolean).join(' ')}{addon.manifest.description ? ` — ${addon.manifest.description}` : ''}</small>
-          {addon.manifest.permissions?.files && <small>Files you choose: {addon.manifest.permissions.files.map(action => ({
-            openCsv: 'open CSV', saveCsv: 'save CSV', openDocument: 'import with Pandoc', saveDocument: 'export with Pandoc',
-          })[action]).join(', ')}</small>}
-          {addon.manifest.permissions?.network?.length > 0 && <small>Requested network hosts: {addon.manifest.permissions.network.join(', ')}</small>}
+          <AddonPermissions manifest={addon.manifest} />
           {addon.problem && <small className="addon-problem">{addon.problem}</small>}</span>
         <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
           disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)}

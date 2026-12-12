@@ -6,6 +6,7 @@ import { localThemeStore, readInstalledThemes, INSTALLED_THEMES_KEY } from './th
 import { moveInstalledFolders, vaultThemeStore } from '@notebauer/core/installed.ts';
 import { disabledThemeSnippets, ensureSnippetsFolder, listSnippets, setSnippetEnabled, setThemeSnippetEnabled, snippetStyles } from '@notebauer/core/snippets.ts';
 import { Session } from '@notebauer/core/session.ts';
+import { decodeAddonCatalog, installAddon } from '@notebauer/core/addon-catalog.ts';
 import { addonPrompt } from './addon-prompt.js';
 import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
@@ -154,6 +155,7 @@ async function broadcastSnippets(current) {
 }
 
 // Community add-ons: they reach the vault only through these calls, which go through the open session.
+let installingAddon = false;
 const addons = addonRuntime({
   services: fs => {
     const owner = () => {
@@ -647,6 +649,18 @@ const commands = {
   },
   // Community add-ons (Obsidian's model, run in workers): .notebauer/addons/<id>, community-addons.json.
   addons_state: () => addons.state(),
+  addon_catalog: async () => decodeAddonCatalog(await bridge().addonDownload(null)),
+  async addon_install({ release, previous }) {
+    if (installingAddon) throw new Error('Another add-on is being installed.');
+    const current = active();
+    const { id, version } = release.manifest;
+    installingAddon = true;
+    try {
+      const code = await bridge().addonDownload(id, version);
+      if (active() !== current) throw new Error('The vault changed. Reopen the catalog.');
+      await installAddon(current.vault.fs, release, code, previous);
+    } finally { installingAddon = false; }
+  },
   addons_contributions: () => addons.contributions(),
   addons_allow: ({ on }) => addons.allow(Boolean(on)),
   addon_enable: ({ id, on }) => addons.enable(id, Boolean(on)),

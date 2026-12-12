@@ -1,5 +1,15 @@
 # Notebauer core workspace handoff
 
+## Add-on catalog checkpoint, December 12
+
+Isolated `advanced-addons` after `6168d61`. Settings → Add-ons → Browse opens the website catalog on demand and shows permissions. Install leaves the add-on disabled. Check for updates refreshes the catalog. Turn an add-on off to update, then enable it manually. Updates preserve data.json, reject manually installed or locally changed code, and restore the previous code if the manifest write fails.
+
+Generate a fresh static directory with `node addons/build-catalog.mjs /private/tmp/notebauer-addons-preview` from the repository root. The intended website layout is `/addons/catalog.json` and `/addons/<id>/<version>/main.js`. Generate a new version for changed code. SHA-256 checks code against the HTTPS catalog and does not establish independent publisher identity. No uploads or website changes were made. Live downloads require a separate approved deployment.
+
+Generated packages for all five current add-ons. The desktop build and 202 core, 128 UI and 15 desktop tests passed. Electron with a disposable profile and local catalog responses installed Wikipedia, refreshed to a simulated newer version, updated it, preserved settings, kept the add-on off, and verified manual activation. Closing Browse now keeps Settings open.
+
+Remaining work includes Instapaper, mobile support, native Excel and direct Notion workflows, production catalog verification after approval and earlier test gaps. Keep production isolated.
+
 ## Indexed add-on queries, December 12
 
 Isolated `advanced-addons` after `17e6591`. API v2 now has `nb.vault.query` for title or path, Markdown content, folder subtree, card type and tags. Results contain metadata in current index order. See packages/addon-api/README.md for pagination and limits. Hidden paths, external cards and Notebauer’s own folder are excluded. API v1 retains its original surface. Newly created add-on cards are indexed immediately.
