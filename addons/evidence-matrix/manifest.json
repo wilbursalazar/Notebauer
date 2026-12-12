@@ -1,0 +1,12 @@
+{
+  "id": "evidence-matrix",
+  "name": "Evidence Matrix",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Compare passages by theme across research notes, a folder or a tag. Create a linked comparison table or save a CSV worksheet.",
+  "permissions": {
+    "files": [
+      "saveCsv"
+    ]
+  }
+}
