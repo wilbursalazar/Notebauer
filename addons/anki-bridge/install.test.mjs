@@ -12,12 +12,15 @@ import { AddonHost, addonScript, readAddonCode } from '../../packages/core/src/a
 import csv from '../../apps/desktop/addon-csv.cjs';
 import { SearchIndex } from '../../packages/core/src/search.ts';
 import { describe } from '../../packages/core/src/vault.ts';
-import { parseFlashcard, reviewItems } from '../../packages/core/src/flashcards.ts';
+import { parseFlashcard, reviewItems, itemSides } from '../../packages/core/src/flashcards.ts';
 
 test('transfer all four Anki types, protect existing cards and audit decks', async t => {
   const id = 'anki-bridge';
   const answers = [];
-  const prompt = async () => answers.shift() ?? null;
+  const prompt = async (_, label, choices) => {
+    const answer = answers.shift();
+    return typeof answer === 'function' ? answer(choices) : answer ?? null;
+  };
   const index = new SearchIndex();
   const installedCards = [];
   const saved = [];
@@ -107,9 +110,6 @@ test('transfer all four Anki types, protect existing cards and audit decks', asy
       assert.equal(rows.length, 1);
       await fs.writeText('sample-' + i + '.csv', csv.encodeCsv(rows));
     }
-    if (process.env.ANKI_TEST_PYTHON) {
-      execFileSync(process.env.ANKI_TEST_PYTHON, ['-IB', fileURLToPath(new URL('verify-anki.py', import.meta.url))], { cwd: root });
-    }
     for (let i = 0; i < 101; i++) await put('Filler' + i + '.md', '%% comment %%');
     await put('Other.md', installedCards[0].text);
     await put('Missing.md', 'Question\n%% back %%\n');
@@ -162,7 +162,43 @@ test('transfer all four Anki types, protect existing cards and audit decks', asy
     assert.match(notices.pop(), /0 new · 2 duplicate · 1 unsupported/);
     assert.equal(installedCards.length, before + 2);
 
+    const reading = [
+      '---', 'title: ==metadata==', '---',
+      'The capital of ==France== is ==Paris::city==.',
+      'The river is the ==Seine==.',
+      '~~~js', '==example==', '~~~',
+      '    ==indented==', '\x60==inline==\x60', '==   ==', '==one== and ==unfinished',
+      '==broken::==', '\\==escaped==', '{{c1::old}} and ==new==',
+    ].join('\r\n');
+    await put('Geography.md', reading);
+    const start = installedCards.length;
+    await run('highlights', 'Geography', 0, null);
+    await run('highlights', 'Geography', 0, 0, 'Maps', null);
+    assert.equal(installedCards.length, start);
+    await run('highlights', 'Geography', 0, 0, 'Maps', 0);
+    assert.equal(installedCards.length, start + 2, notices.join());
+    const separate = installedCards.slice(start).map(({path, text}) => parseFlashcard(path, text));
+    assert.deepEqual(separate[0].clozes, [1, 2]);
+    assert.equal(itemSides(separate[0], reviewItems(separate[0])[1]).question, 'The capital of France is [city].');
+    assert.equal(separate[1].front, 'The river is the {{c1::Seine}}.');
+    await run('highlights', 'Geography', 0, 0, 'Maps');
+    assert.match(notices.pop(), /2 duplicate/);
+    await run('highlights', 'Geography', 0, 1, 'Together', 0);
+    const together = parseFlashcard('Grouped.md', installedCards.at(-2).text);
+    assert.deepEqual(together.clozes, [1]);
+    assert.equal(itemSides(together, reviewItems(together)[0]).question, 'The capital of […] is [city].');
+    assert.equal(await fs.readText('Geography.md'), reading);
+    await put('Examples.md', '~~~\n==hidden==\n~~~');
+    await run('highlights', 'Examples', 0);
+    assert.match(notices.pop(), /Mark answers/);
+    for (const deck of ['Maps', 'Together']) {
+      await run('export', choices => choices.findIndex(label => label.endsWith('Cloze · ' + deck)), 0);
+      const rows = saved.pop();
+      assert.equal(rows.length, 2);
+      await fs.writeText(deck + '.csv', csv.encodeCsv(rows));
+    }
     if (process.env.ANKI_TEST_PYTHON) {
+      execFileSync(process.env.ANKI_TEST_PYTHON, ['-IB', fileURLToPath(new URL('verify-anki.py', import.meta.url))], { cwd: root });
       source = await fs.readText('returned.csv');
       await run('import', 0);
       assert.match(notices.pop(), /Imported 4 notes into Default/);
@@ -173,6 +209,7 @@ test('transfer all four Anki types, protect existing cards and audit decks', asy
         assert.equal(result.back, card.back);
       }
     }
+
   } finally {
     await host.stop();
   }

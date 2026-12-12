@@ -36,5 +36,15 @@ with TemporaryDirectory() as folder:
         width = max(map(len, rows))
         with open('returned.csv', 'w', encoding='utf-8', newline='') as target:
             csv.writer(target).writerows(row + [''] * (width - len(row)) for row in rows if row)
+        for deck, expected in [('Maps', 2), ('Together', 1)]:
+            path = str(Path(deck + '.csv').resolve())
+            metadata = collection.get_csv_metadata(path, CsvMetadata.COMMA)
+            metadata.global_notetype.id = collection.models.by_name('Cloze')['id']
+            metadata.is_html = True
+            collection.import_csv(ImportCsvRequest(path=path, metadata=metadata))
+            marker = '{{c' + str(expected) + '::Paris::city}}'
+            matches = [collection.get_note(i) for i in collection.find_notes('Paris') if marker in collection.get_note(i).fields[0]]
+            assert len(matches) == 1
+            assert len(matches[0].cards()) == expected
     finally:
         collection.close()

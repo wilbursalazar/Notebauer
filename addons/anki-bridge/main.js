@@ -5,8 +5,10 @@ const types = {
   cloze: 'Cloze',
 };
 
+const headerPattern = /^(?:\uFEFF)?---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+
 function parse(path, text) {
-  const header = /^(?:\uFEFF)?---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text)?.[0] || '';
+  const header = headerPattern.exec(text)?.[0] || '';
   const field = key => (header.split('\n').find(line => line.startsWith(key)) || '')
     .slice(key.length).trim().replace(/^(['"])(.*)\1$/, '$2').trim();
   const body = text.slice(header.length);
@@ -163,25 +165,37 @@ async function importCards(nb) {
   await createNotes(nb, rows, front, back, tags, false);
 }
 
-async function fromNote(nb) {
-  const match = await nb.ui.prompt('Find a note with Q: and A: lines by title or path');
+async function sourceLines(nb, highlights) {
+  const match = await nb.ui.prompt(highlights ? 'Find a note with ==highlights== by title or path' : 'Find a note with Q: and A: lines by title or path');
   if (!match) return;
   const paths = [];
   for (let offset = 0; ; offset += 100) {
-    const page = await nb.vault.query({ match, body: 'Q:', offset, limit: 100 });
+    const page = await nb.vault.query({ match, body: highlights ? '==' : 'Q:', offset, limit: 100 });
     paths.push(...page.cards.map(card => card.path));
     if (!page.hasMore) break;
   }
-  if (!paths.length) return nb.ui.notice('No matching notes with Q: lines.');
+  if (!paths.length) return nb.ui.notice(highlights ? 'No matching notes with ==highlights==.' : 'No matching notes with Q: lines.');
   const index = await choose(nb, 'Choose a source note', paths);
   if (index === null) return;
-  const rows = [];
-  let question = '', fence = '';
-  for (const line of (await nb.vault.read(paths[index])).split(/\r?\n/)) {
+  const text = (await nb.vault.read(paths[index])).replace(headerPattern, '');
+  const lines = [];
+  let fence = '';
+  for (const line of text.split(/\r?\n/)) {
     const marker = /^ {0,3}(\x60{3,}|~{3,})(.*)$/.exec(line);
     if (marker && !fence) fence = marker[1];
     else if (marker && fence && marker[1].startsWith(fence) && !marker[2].trim()) fence = '';
-    if (marker || fence) { question = ''; continue; }
+    lines.push(marker || fence ? null : line);
+  }
+  return lines;
+}
+
+async function fromNote(nb) {
+  const lines = await sourceLines(nb, false);
+  if (!lines) return;
+  const rows = [];
+  let question = '';
+  for (const line of lines) {
+    if (line === null) { question = ''; continue; }
     if (!line.trim()) continue;
     if (question && /^A:\s+\S/.test(line)) rows.push([question, line.slice(2).trim()]);
     question = /^Q:\s+\S/.test(line) ? line.slice(2).trim() : '';
@@ -190,13 +204,47 @@ async function fromNote(nb) {
   await createNotes(nb, rows, 0, 1, -1, true);
 }
 
+async function fromHighlights(nb) {
+  const lines = await sourceLines(nb, true);
+  if (!lines) return;
+  const fronts = [];
+  let multiple = false;
+  for (const line of lines) {
+    if (!line || /^(?: {4}|\t)|\x60|\\==|===|\{\{|\}\}/.test(line)) continue;
+    let count = 0;
+    const front = line.trim().replace(/==([^=\r\n]+)==/g, (match, answer) => {
+      const parts = answer.split('::').map(part => part.trim());
+      if (parts.length > 2 || parts.some(part => !part || /[{}]/.test(part))) return match;
+      return '{{c' + ++count + '::' + parts.join('::') + '}}';
+    });
+    if (!count || front.includes('==')) continue;
+    if (count > 1) multiple = true;
+    fronts.push(front);
+  }
+  if (!fronts.length) return nb.ui.notice('Mark answers like ==Paris== or ==Paris::city== on a line of text.');
+  const mode = multiple ? await nb.ui.prompt('How should multiple answers on one line be tested?',
+    ['One at a time', 'Hide together']) : 0;
+  if (mode === null) return;
+  const deck = await pickDeck(nb);
+  if (!deck) return;
+  await saveNotes(nb, fronts.map(front => ({
+    deck, type: 'cloze', front: mode ? front.replace(/\{\{c\d+::/g, '{{c1::') : front, back: '', tags: '',
+  })));
+}
+
+async function pickDeck(nb) {
+  const deck = (await nb.ui.prompt('Destination deck (use / for subdecks)'))?.split('/').map(part => part.trim()).filter(Boolean).join('/');
+  if (!deck) return;
+  if (/["\\\x00-\x1f]/.test(deck)) return nb.ui.notice('Use a deck name without double quotes, backslashes or control characters.');
+  return deck;
+}
+
 async function createNotes(nb, rows, front, back, tags, fromText) {
   const typeIndex = await nb.ui.prompt('Choose the Anki note type', Object.values(types).slice(0, fromText ? 3 : 4));
   if (typeIndex === null) return;
   const type = Object.keys(types)[typeIndex];
-  const deck = (await nb.ui.prompt('Destination deck (use / for subdecks)'))?.split('/').map(part => part.trim()).filter(Boolean).join('/');
+  const deck = await pickDeck(nb);
   if (!deck) return;
-  if (/["\\\x00-\x1f]/.test(deck)) return nb.ui.notice('Use a deck name without double quotes, backslashes or control characters.');
   const read = fromText ? text => text : decode;
   await saveNotes(nb, rows.map(row => ({
     deck, type, front: read(row[front]), back: read(row[back]), tags: row[tags] || '',
@@ -283,6 +331,7 @@ module.exports.onload = async nb => {
     ['import', 'Import Anki notes from CSV', importCards],
     ['export', 'Export flashcards to Anki CSV', exportCards],
     ['from-note', 'Make flashcards from Q: and A: lines', fromNote],
+    ['highlights', 'Make cloze cards from ==highlights==', fromHighlights],
     ['audit', 'Check decks for duplicates and incomplete cards', audit],
   ]) {
     await nb.commands.add({ id, name, async callback() {

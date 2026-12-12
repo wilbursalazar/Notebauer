@@ -2,6 +2,21 @@
 
 Install this folder in an API v2 build, enable it, then open the command palette with Command Shift P on Mac or Control Shift P elsewhere. All commands run locally. The only requested file permissions are opening and saving CSV.
 
+## Turn highlights into cloze cards (version 1.2)
+
+Write a sentence in a normal note. Mark each answer with double equals signs. An optional hint follows two colons.
+
+    The capital of ==France== is ==Paris::city==.
+
+Run **Make cloze cards from ==highlights==**, find the saved note, and choose a deck. When a line has multiple answers, choose how to study them.
+
+- **One at a time** produces two review cards for this sentence. One asks for France and the other asks for Paris with the hint “city”.
+- **Hide together** tests both blanks on one review card.
+
+Review the counts before saving. Each eligible line becomes one new cloze note. Repeating the command with the same mode and deck skips matching fronts. Your source stays intact. The markers are literal text and do not require special editor styling.
+
+Use one sentence per line. Frontmatter, fenced code, indentation of four spaces or a tab, lines with backticks, escaped markers, malformed pairs and existing cloze syntax are skipped. Keep equals signs and braces outside the answers. This command reads the whole chosen note. To limit the selection, put the sentences in their own note.
+
 ## Export flashcards to Anki CSV
 
 1. Choose a deck and note type. Counts are notes, so a reversed note can produce two review cards.
@@ -51,6 +66,10 @@ This is file exchange. It does not open Anki profiles, synchronize reviews, read
 
 The local installer test uses the real index, CSV codec and Notebauer flashcard parser. It covers all four note types, tag mapping, cloze hints, incomplete cards, duplicate imports, pagination, cancellation, Q&A, disk errors and retry. Run `node --test addons/anki-bridge/install.test.mjs`. For the optional backend test set ANKI_TEST_PYTHON to a Python environment with Anki installed. It imports generated files into a temporary collection and checks four notes and six cards. Both passed locally. The optional test also exported the four notes back from Anki, converted tabs to CSV and verified their fronts, backs and types through the Notebauer parser. The interactive Anki import screen and mobile UI have not been tested.
 
+The 1.2 installer test checks both highlight modes, duplicate prevention, cancellation, source preservation and code exclusion. The optional Anki test imports both generated CSVs into a temporary collection and checks the cloze numbers, hint text and actual review card counts.
+
 ## Priority
+
+[Obsidian Spaced Repetition](https://github.com/st3v3nmw/obsidian-spaced-repetition/blob/main/README.md) and [Obsidian to Anki](https://github.com/ObsidianToAnki/Obsidian_to_Anki/wiki/Cloze-Paragraph-style) support highlight-based clozes. [Anki users discuss shared cloze numbers](https://forums.ankiweb.net/t/is-there-a-way-to-make-cloze-deletions-invisible/54928). This workflow ranks ahead of additional file formats because it saves manual rewriting, reuses the local index and needs no further permissions or dependencies.
 
 [Logseq users requested Anki export](https://discuss.logseq.com/c/feedback/archive/17?page=6). [Obsidian users describe manual transfer friction](https://forum.obsidian.md/t/plugin-decks-write-flashcards-using-pure-markdown-and-review-using-fsrs/114485) and [Obsidian to Anki supports Q&A](https://github.com/ObsidianToAnki/Obsidian_to_Anki/wiki/Question-answer-style). The [Anki import manual](https://docs.ankiweb.net/manual/importing/text-files) supports the field mapping and HTML workflow. CSV exchange ranks first for portability and low maintenance. Q&A capture and duplicate checks reuse the same local index. Live sync and scheduling changes carry higher compatibility and data-loss risk and need capabilities outside this add-on.

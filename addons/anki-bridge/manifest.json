@@ -1,9 +1,9 @@
 {
   "id": "anki-bridge",
   "name": "Anki Bridge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": 2,
-  "description": "Import multiple Anki decks and note types from one CSV. Export flashcards, turn Q&A notes into cards and check duplicates offline.",
+  "description": "Make cloze and Q&A cards from notes, exchange decks with Anki by CSV and audit duplicates offline.",
   "permissions": {
     "files": [
       "openCsv",
