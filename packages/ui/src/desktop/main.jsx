@@ -3643,7 +3643,7 @@ function Notebauer() {
       values={{ ...preferences, ...interfaceSettings, ...cardLayout, highlightCard, zoteroStyle, output: documentOutput ? 'document' : 'card', arrangement }}
       change={changeSetting} vaultPath={vault?.path}
       vaultName={vault?.name ?? ''} onChooseFolder={() => { setSettingsOpen(false); chooseVault(); }}
-      clipperCode={clipperCode} changeClipper={changeClipper}
+      clipperCode={clipperCode} changeClipper={changeClipper} showClipperExtension={() => invoke('show_clipper_extension').catch(error => setStatus(String(error)))}
       revealLabel={REVEAL_LABEL} onShowFolder={vault ? () => libraryActions.reveal('') : null}
       onBeforeRestore={() => actions.current.prepareClose()} onRestored={() => actions.current.reopenVault()} />
     {capture && !settingsOpen && !citationRequest && <CaptureDialog request={capture} vault={vault} save={saveCapture}

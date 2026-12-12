@@ -612,6 +612,13 @@ function register(isTrusted) {
   });
   handle('universal:clipper-code', async (_event, enable) => clipper.clipperCode(typeof enable === 'boolean' ? enable : undefined));
   handle('universal:take-capture', async () => clipper.takeCapture());
+  // The browser extension ships inside the app (browser-clipper/); Settings shows its folder to load it.
+  handle('universal:clipper-extension', async () => {
+    const folder = path.join(__dirname, 'browser-clipper');
+    const problem = await shell.openPath(folder);
+    if (problem) throw new Error(problem);
+    return folder;
+  });
   handle('universal:zotero', async (_event, apiPath, params) => zoteroGet(apiPath, params));
   handle('universal:zotero-request', async (_event, request) => zoteroRequest(request));
   handle('universal:zotero-key', async (_event, action, value) => {

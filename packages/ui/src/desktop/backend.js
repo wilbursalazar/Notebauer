@@ -591,6 +591,7 @@ const commands = {
   updates: ({ op, value } = {}) => (bridge().updates ? bridge().updates(op, value) : null),
   quick_capture: ({ title, thought }) => bridge().quickCapture(String(title ?? ''), String(thought ?? '')),
   browser_clipper_code: ({ enable } = {}) => (bridge().clipperCode ? bridge().clipperCode(enable ?? null) : null),
+  show_clipper_extension: () => bridge().clipperExtension(),
   take_capture: () => (bridge().takeCapture ? bridge().takeCapture() : null),
   async save_web_clip({ vaultKey, text, clip }) {
     const current = active(vaultKey);

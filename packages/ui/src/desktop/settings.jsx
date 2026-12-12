@@ -241,7 +241,7 @@ function ImportList({ items, add, remove, parse, label }) {
 }
 
 export default function SettingsDialog({ open, close, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel, onBeforeRestore, onRestored,
-  themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper, railChoices, railKeys, onRailKeys }) {
+  themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper, showClipperExtension, railChoices, railKeys, onRailKeys }) {
   const dialog = useRef(null);
   const [tab, setTab] = useState(0);
   useEffect(() => {
@@ -293,6 +293,11 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
             <input type="checkbox" role="switch" checked={Boolean(clipperCode)} onChange={event => void changeClipper(event.target.checked)} /></label>
           {clipperCode && <label className="chrome-setting"><span>Pairing code</span>
             <input type="text" readOnly value={clipperCode} onFocus={event => event.currentTarget.select()} /></label>}
+          <p className="chrome-setting-note">Right-click any web page ▸ Notebauer ▸ Clip Page or Clip Selection. Load the extension once:
+            Chrome, Edge, Brave or Arc ▸ chrome://extensions ▸ Developer mode ▸ Load unpacked ▸ the chromium folder; Firefox ▸ about:debugging ▸ the firefox folder.
+            Then paste the pairing code into it.</p>
+          {showClipperExtension && <div className="chrome-setting"><span>Browser extension</span>
+            <button type="button" onClick={() => void showClipperExtension()}>Show Extension Folder</button></div>}
         </section>
         <section><h3>Text on cards</h3>
           {select('margin', 'Margins', margins)}

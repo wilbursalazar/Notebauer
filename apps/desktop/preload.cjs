@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     zoteroFile: (attachment, nameOnly) => request('universal:zotero-file', attachment, Boolean(nameOnly)),
     zoteroBook: (attachment, script) => request('universal:zotero-book-open', attachment, script),
     clipperCode: enable => request('universal:clipper-code', enable),
+    clipperExtension: () => request('universal:clipper-extension'),
     takeCapture: () => request('universal:take-capture'),
     reopenExternal: file => request('universal:reopen-external', file),
     readRecovery: key => request('universal:recovery-read', key),

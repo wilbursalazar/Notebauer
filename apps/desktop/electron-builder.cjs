@@ -19,6 +19,7 @@ module.exports = {
     '*.cjs', '!*.test.cjs', ...tools.map(file => `!${file}`),
     'package.json',
     'assets/**',
+    'browser-clipper/**',
     '.build/**',
     { from: '../../packages/ui/dist', to: 'ui', filter: ['**/*'] },
     { from: '../..', to: '.', filter: ['LICENSE'] },
