@@ -1,5 +1,15 @@
 # Notebauer core workspace handoff
 
+## Readwise checkpoint, December 12
+
+On isolated `advanced-addons` after `3149e05`, copy `addons/readwise` under a disposable vault’s `Notebauer/Add-ons/`. Settings → Add-ons provides Save token and Forget token. Enable Readwise and run **Import Readwise highlights**. Choose a book or More books. Each export page requires approval and returns the page of private data to the worker. A selected book becomes `Readwise <id>.md`. Existing cards are preserved. This is a one-book import, without background sync.
+
+Only the API v2 readwise manifest with the readwise credential and sole host readwise.io can request authenticated exports. The desktop process uses Electron safeStorage and a vault-scoped encrypted file in the device profile. No plaintext fallback. Only the export endpoint and optional pageCursor are accepted. API v1 is unchanged.
+
+Both builds and 197 core, 128 UI and 10 desktop tests passed. Temporary Electron verification covered settings, authorization, card creation and token deletion with synthetic data, mocked storage and mocked transport. Real macOS, Windows and Linux keyrings and a live account remain unverified. The 2 MB response cap can block large exports. The earlier mobile printing failure remains separate.
+
+Remaining work includes file access, structured queries, Pandoc, Notion / Excel, Instapaper, mobile support and installation and updates. Keep production and the original checkout untouched.
+
 ## Wikipedia checkpoint, December 12
 
 Isolated `advanced-addons` after `71fcb7c`. Copy `addons/wikipedia` into a disposable desktop vault under `Notebauer/Add-ons/`, enable Wikipedia and run **Search Wikipedia**. A single approved English Wikipedia search supplies up to ten ranked results with plain-text introductions. Choosing one creates `Wikipedia <pageid>.md` with an attributed excerpt and license link, or just the article link if the introduction is missing. The desktop request header now identifies Notebauer and its website.

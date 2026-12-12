@@ -649,7 +649,12 @@ const commands = {
   addon_enable: ({ id, on }) => addons.enable(id, Boolean(on)),
   addons_reload: () => addons.reload(),
   addon_run: ({ id }) => addons.run(id),
-  addon_remove: ({ id }) => addons.remove(id),
+  readwise_token: ({ value }) => bridge().readwiseToken(active().vault.fs.token, value),
+  async addon_remove({ id }) {
+    const token = active().vault.fs.token;
+    await addons.remove(id);
+    if (id === 'readwise') await bridge().readwiseToken(token, null);
+  },
   async addons_open_folder() {
     await bridge().reveal(active().vault.fs.token, await addons.openFolder());
   },

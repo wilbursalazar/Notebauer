@@ -1,12 +1,13 @@
 // Main-process side of the universal app's platform layer. The renderer runs the shared core and
 // reaches the vault only through these file primitives, confined to a folder the user chose.
-const { app, BrowserWindow, dialog, ipcMain, net, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, safeStorage, shell } = require('electron');
 const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat, stat } = require('node:fs/promises');
 const path = require('node:path');
 const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 const { ADDONS_FOLDER, ENABLED_ADDONS_FILE, parseManifest, addonNetworkURL } = require('./.build/node-fs.cjs');
+const { readwiseExport, readwiseToken } = require('./addon-credentials.cjs');
 const { getAddonPage } = require('./addon-network.cjs');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
@@ -363,6 +364,13 @@ function register(isTrusted) {
   require('./windows.cjs').register(handle);
   require('./quick-capture.cjs').register(handle);
   require('./updates.cjs').register(handle);
+  const credentials = fs => readwiseToken(app.getPath('userData'), fs.location, safeStorage);
+  handle('universal:readwise-token', async (event, token, value) => {
+    const fs = vaults.get(token);
+    if (!fs || activeAddonVaults.get(event.sender) !== token) throw new Error('The vault is no longer open.');
+    if (value === null) return credentials(fs).clear();
+    return credentials(fs).save(value);
+  });
   handle('universal:addon-network-get', async (event, token, id, input) => {
     const sender = event.sender;
     const fs = vaults.get(token);
@@ -380,18 +388,23 @@ function register(isTrusted) {
     };
     try {
       const { manifest, url } = await inspect();
+      const authenticated = readwiseExport(manifest, url);
       controller.signal.throwIfAborted();
       const answer = await dialog.showMessageBox(BrowserWindow.fromWebContents(sender), {
         type: 'question', title: 'Add-on network request',
         message: `Allow a connection to ${url.hostname}?`,
-        detail: `${manifest.name.replace(/[\p{Cc}\p{Cf}]/gu, '')} (${id}) can send information to this host in the request URL. This choice applies to one request.`,
+        detail: authenticated
+          ? 'The readwise add-on will receive private highlights and notes using your saved token. Allow this export request once?'
+          : `${manifest.name.replace(/[\p{Cc}\p{Cf}]/gu, '')} (${id}) can send information to this host in the request URL. This choice applies to one request.`,
         buttons: ['Don’t Allow', 'Allow Once'], defaultId: 0, cancelId: 0, noLink: true,
       });
       if (answer.response !== 1) throw new Error('Network access was declined.');
       const checked = await inspect();
       if (JSON.stringify(checked.manifest) !== JSON.stringify(manifest)) throw new Error('The add-on permissions changed. Try again.');
       controller.signal.throwIfAborted();
-      return await getAddonPage(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
+      const authorization = authenticated ? await credentials(fs).authorization() : undefined;
+      controller.signal.throwIfAborted();
+      return await getAddonPage(url, { authorization, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]) });
     } finally {
       addonRequests.delete(sender);
     }

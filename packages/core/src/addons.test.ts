@@ -392,3 +392,36 @@ test('Wikipedia preserves search rank, quotes remote text and imports only after
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('Readwise export requires a dedicated manifest and imports only selected live highlights', async () => {
+  const permissions = { network: ['readwise.io'], credential: 'readwise' };
+  assert.throws(() => parseManifest(manifest({ apiVersion: 2, permissions }), 'word-count'), /Readwise/);
+  assert.equal(parseManifest(manifest({ permissions }), 'word-count').permissions, undefined);
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-readwise-'));
+  const backend = await services(root, []);
+  const file = (name: string) => readFile(new URL('../../../addons/readwise/' + name, import.meta.url), 'utf8');
+  const info = parseManifest(await file('manifest.json'), 'readwise');
+  assert.deepEqual(info.permissions, permissions);
+  const urls: string[] = [];
+  backend.networkGet = async (_, url) => {
+    urls.push(url);
+    const data = { nextPageCursor: urls.length === 1 ? 'a+b' : null, results: [
+      { user_book_id: urls.length, title: 'Volume ' + urls.length, highlights: [
+        { text: 'Example', note: 'Notes' }, { text: 'Hidden', is_deleted: true },
+      ] },
+    ] };
+    return { status: 200, contentType: 'application/json', text: JSON.stringify(data) };
+  };
+  backend.prompt = async (_, label, options) => options!.length - 1;
+  const host = new AddonHost(info, vmWorker(await file('main.js'), 2), backend);
+  try {
+    assert.ok(await host.start());
+    await host.run('readwise:import');
+    assert.deepEqual(urls, ['https://readwise.io/api/v2/export/', 'https://readwise.io/api/v2/export/?pageCursor=a%2Bb']);
+    assert.equal(await backend.readCard('Readwise 2.md'), '# Volume 2\n\n> Example\n\nNote — Notes\n');
+    assert.equal((await backend.listCards()).length, 1);
+  } finally {
+    await host.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});

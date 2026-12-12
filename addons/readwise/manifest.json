@@ -1,0 +1,8 @@
+{
+  "id": "readwise",
+  "name": "Readwise",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Save a book’s Readwise highlights and notes as a card. Get a token from readwise.io/access_token.",
+  "permissions": { "network": ["readwise.io"], "credential": "readwise" }
+}

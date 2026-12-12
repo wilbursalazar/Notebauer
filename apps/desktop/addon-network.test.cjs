@@ -55,3 +55,19 @@ test('redirects, oversize streams and compressed responses are rejected', async 
   await assert.rejects(getAddonPage(url, transport([address], 200, { 'content-encoding': 'gzip' }, '')), /uncompressed/);
   assert.equal((await getAddonPage(url, transport([address], 404, {}, 'Not found'))).status, 404);
 });
+
+test('native authorization travels in a header and stays out of the request URL', async () => {
+  const endpoint = new URL('https://readwise.io/api/v2/export/');
+  const result = await getAddonPage(endpoint, {
+    authorization: 'Token synthetic',
+    request(target, options, connected) {
+      assert.equal(target.href, 'https://readwise.io/api/v2/export/');
+      assert.equal(options.headers.Authorization, 'Token synthetic');
+      const response = Object.assign(new PassThrough(), { statusCode: 200, headers: {} });
+      connected(response);
+      response.end('{}');
+      return new EventEmitter();
+    },
+  });
+  assert.equal(result.text, '{}');
+});

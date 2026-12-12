@@ -203,6 +203,17 @@ export function CommunityAddons() {
           disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)}
           onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} />
       </label>
+      {addon.manifest.permissions?.credential === 'readwise' && <form className="chrome-setting-note" onSubmit={event => {
+        event.preventDefault();
+        const input = event.currentTarget.elements.namedItem('readwise');
+        const value = input.value.trim();
+        input.value = '';
+        void act('readwise_token', { value }, 'Saved the Readwise token for this vault on this device.');
+      }}>
+        <label>Readwise access token <input name="readwise" type="password" autoComplete="off" required maxLength={512} /></label>
+        <button type="submit">Save token</button>
+        <button type="button" onClick={() => act('readwise_token', { value: null }, 'Removed the Readwise token.')}>Forget token</button>
+      </form>}
       <p className="chrome-setting-note addon-remove">{removing === addon.manifest.id ? <>
         <span>Move {addon.manifest.name} to the Trash?</span>
         <button type="button" className="destructive" onClick={() => { setRemoving(null); void act('addon_remove', { id: addon.manifest.id }, `Moved ${addon.manifest.name} to the Trash.`); }}>Move to Trash</button>

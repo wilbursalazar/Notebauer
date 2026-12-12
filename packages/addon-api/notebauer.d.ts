@@ -59,7 +59,7 @@ export interface AddonManifest {
   /** 1 (the default). */
   apiVersion?: 1 | 2;
   /** API v2 only. Exact HTTPS hostnames the add-on can ask to contact. */
-  permissions?: { network?: string[] };
+  permissions?: { network?: string[]; credential?: 'readwise' };
   description?: string;
   author?: string;
 }

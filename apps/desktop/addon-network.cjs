@@ -24,11 +24,11 @@ function isPublic({ address, family }) {
 
 const MAX_BYTES = 2 * 1024 * 1024;
 
-function getAddonPage(url, { resolve = lookup, request = get, signal = AbortSignal.timeout(15_000) } = {}) {
+function getAddonPage(url, { resolve = lookup, request = get, authorization, signal = AbortSignal.timeout(15_000) } = {}) {
   return new Promise((result, reject) => {
     const connection = request(url, {
       signal, agent: false, autoSelectFamily: false,
-      headers: { 'User-Agent': 'Notebauer-Addons/2 (https://notebauer.com)', 'Accept-Encoding': 'identity' },
+      headers: { 'User-Agent': 'Notebauer-Addons/2 (https://notebauer.com)', 'Accept-Encoding': 'identity', ...(authorization ? { Authorization: authorization } : {}) },
       lookup(host, _options, done) {
         // Validate the addresses used by this socket. TLS still uses the hostname in the URL.
         resolve(host, { all: true }).then(addresses => {

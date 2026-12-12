@@ -26,7 +26,7 @@ export interface AddonManifest {
   apiVersion: number;
   description: string;
   author: string;
-  permissions?: { network?: string[] };
+  permissions?: { network?: string[]; credential?: 'readwise' };
 }
 
 export interface InstalledAddon { manifest: AddonManifest; enabled: boolean; problem?: string }
@@ -54,6 +54,13 @@ export function parseManifest(source: string, folder: string): AddonManifest {
   if (apiVersion !== 2 || value.permissions === undefined) return identity;
   const permissions = value.permissions as Record<string, unknown>;
   if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) throw new AddonError('Permissions must be an object.');
+  if (permissions.credential !== undefined) {
+    if (permissions.credential !== 'readwise' || id !== 'readwise' || !Array.isArray(permissions.network) ||
+        permissions.network.length !== 1 || permissions.network[0] !== 'readwise.io') {
+      throw new AddonError('Readwise credentials require the readwise add-on and only readwise.io.');
+    }
+    return { ...identity, permissions: { network: ['readwise.io'], credential: 'readwise' } };
+  }
   if (permissions.network === undefined) return identity;
   try { return { ...identity, permissions: { network: addonNetworkHosts(permissions.network) } }; }
   catch (error) { throw new AddonError((error as Error).message); }
