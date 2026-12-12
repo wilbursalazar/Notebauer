@@ -1,0 +1,12 @@
+{
+  "id": "link-review",
+  "name": "Link Review",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Find missing wiki links, ambiguous card names and cards with no incoming links. Review locally or save a CSV report.",
+  "permissions": {
+    "files": [
+      "saveCsv"
+    ]
+  }
+}
