@@ -29,6 +29,8 @@
 #show link: it => text(fill: accent, underline(offset: 1.5pt, it))
 #set table(stroke: 0.5pt + ink, inset: (x: 4pt, y: 3pt))
 #show table.cell.where(y: 0): set text(weight: "bold")
+// Narrow cells can't justify well: a short line would be stretched across the cell.
+#show table.cell: set par(justify: false)
 #show raw: set text(font: "DejaVu Sans Mono", size: 0.88em)
 #show quote: set text(style: "italic")
 #set list(indent: 0.4em)

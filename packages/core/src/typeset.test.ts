@@ -87,3 +87,8 @@ test('a dash standing alone in a table cell stays a dash in print', () => {
   assert.ok(printed.includes('| Confessions | - |'), printed);
   assert.ok(printed.includes('| City of God | • 1,000 |'), 'a dash before text is still a list item');
 });
+
+test('table cells are set ragged-right even when the card is justified', async () => {
+  const layout = (await import('node:fs')).readFileSync(new URL('./typst-layout.typ', import.meta.url), 'utf8');
+  assert.match(layout, /#show table\.cell: set par\(justify: false\)/);
+});

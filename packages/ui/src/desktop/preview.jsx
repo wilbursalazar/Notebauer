@@ -353,13 +353,14 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     <div className="preview-mat">
       <div className="preview-stage" ref={stage} data-document={isDocument || undefined} data-zoomed={zoom > 1 || undefined}>
         {card && pdf && <div className="print-preview-sheet" ref={sheet} />}
+        {!card && <p className="preview-empty">Open a card to see how it prints.</p>}
       </div>
-      <div className="preview-tools" role="group" aria-label="Preview zoom and card">
+      {card && <div className="preview-tools" role="group" aria-label="Preview zoom and card">
         <button type="button" aria-label="Zoom in preview" title="Zoom in" disabled={!pdf || zoom >= 4} onClick={() => zoomTo(zoom * 1.2)}><Glyph name="plus" size={12} /></button>
         <button type="button" aria-label="Zoom out preview" title="Zoom out" disabled={!pdf || zoom <= 0.5} onClick={() => zoomTo(zoom / 1.2)}><Glyph name="minus" size={12} /></button>
         <button type="button" className="preview-zoom-level" aria-label="Fit preview" title={`Fit (${Math.round(zoom * 100)}%)`} disabled={!pdf} onClick={() => zoomTo(1)}><Glyph name="fullscreen" size={12} /></button>
-      </div>
-      {!isDocument && <div className="preview-card-tools" role="group" aria-label="Card shape">
+      </div>}
+      {card && !isDocument && <div className="preview-card-tools" role="group" aria-label="Card shape">
           <button type="button" aria-label="Card orientation" title={portrait ? 'Portrait 3 × 5 (click for landscape)' : 'Landscape 5 × 3 (click for portrait)'}
             disabled={!card || busy} onClick={() => setPortrait(!portrait)}><span className={`preview-orientation${portrait ? ' portrait' : ''}`} /></button>
           <select aria-label="Preview text size" title="Text size" value={fontSize} disabled={!card || busy} onChange={event => setFontSize(Number(event.target.value))}>

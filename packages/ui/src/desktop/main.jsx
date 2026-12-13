@@ -2452,6 +2452,7 @@ function Notebauer() {
       if (event.detail === 'action:choose-vault' && !busy) chooseVault();
       if (event.detail === 'action:reveal-vault' && vault) libraryActions.reveal('');
       if (event.detail === 'action:copy-deep-link') copyDeepLink(outputEntry);
+      if (event.detail === 'action:reveal-card' && vault && outputEntry?.id && cardsById.has(outputEntry.id)) revealLibraryItem(outputEntry.id);
       // Swift's Open PDF or EPUB in Reader…: choose one (from Attachments, or copied in) and read it.
       if (event.detail === 'action:read-pdf' && vault && !busy) {
         invoke('reader_import', { vaultKey: recovery.current.key })
@@ -3667,7 +3668,9 @@ function Notebauer() {
     </main>
     {!focusWriting && <StatusBar location={expositionChrome ? 'Manuscripts' : statusLocation ?? (shownFolder?.replaceAll('/', ' › ') || vault?.name || 'No vault')} locationItems={[
       { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
-      ...(vault ? [{ label: REVEAL_LABEL, run: () => libraryActions.reveal('') }] : []),
+      // The open card first: this menu sits under the card being written (Wilbur's bug list).
+      ...(vault && outputEntry?.id && cardsById.has(outputEntry.id) ? [{ label: `${REVEAL_LABEL}: “${(cardsById.get(outputEntry.id).title || entryName(outputEntry.id).replace(/\.md$/i, '')).slice(0, 40)}”`, run: () => revealLibraryItem(outputEntry.id) }] : []),
+      ...(vault ? [{ label: REVEAL_LABEL.replace(/^Show/, 'Show Vault'), run: () => libraryActions.reveal('') }] : []),
     ]} status={status === 'Autosaved' || status === 'Saved' || status === 'Draft' ? '' : status}
       liveStatus={dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}
       getText={() => outputEntry ? getOutputText() : ''} version={`${outputEntry?.id ?? outputEntry?.draftKey ?? ''}|${dirty}|${status}`}

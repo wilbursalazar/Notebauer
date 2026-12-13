@@ -262,3 +262,6 @@ body { -webkit-user-select: none; user-select: none; }
 .addon-stale { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 5%, transparent); font-size: 12px; }
 .addon-stale p { margin: 4px 0; }
 .addon-developer { margin-top: 18px; }
+
+/* No card open: a quiet line instead of an empty grey page with idle zoom buttons. */
+.preview-empty { margin: auto; padding: 24px; color: var(--muted); font-size: 12px; text-align: center; }

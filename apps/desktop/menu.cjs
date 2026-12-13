@@ -96,6 +96,7 @@ function template(captureLabel, showCapture) {
       action('Open PDF or EPUB in Reader…', 'read-pdf'),
       action('Link to Card…', 'link-card'),
       action('Copy Deep Link', 'copy-deep-link'),
+      action('Show in Finder', 'reveal-card'),
     ] },
     { label: 'View', submenu: [
       key('Cycle Library and Card List', 'ctrl+cmd+1'),
