@@ -3515,7 +3515,7 @@ function Notebauer() {
         data-manuscript={manuscriptOpen || undefined} data-exposition-font={interfaceSettings.expositionFont}
         data-exposition-width={interfaceSettings.expositionWidth} data-exposition-spacing={interfaceSettings.expositionSpacing}
         style={{ '--exposition-text-scale': interfaceSettings.expositionTextSize }}>
-        {mapOpen && vault && <MapView vaultKey={recovery.current.key} cards={vault.cards} boardId={mapBoard} chooseBoard={chooseMap}
+        {mapOpen && vault && <MapView showMenu={showWorkspaceMenu} copyDeepLink={copyDeepLink} reveal={revealLibraryItem} vaultKey={recovery.current.key} cards={vault.cards} boardId={mapBoard} chooseBoard={chooseMap}
           busy={busy} portrait={portrait} close={() => setMapOpen(false)}
           openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
           onCreatedCard={entry => setVault(previous => previous && ({

@@ -1,3 +1,5 @@
+import { arrangeMap, arrangeTree, branchOutline, branchTree } from './map-actions.js';
+import { REVEAL_LABEL } from './card-library.jsx';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { mapPrintSvg } from './map-print.js';
 import { invoke } from './backend.js';
@@ -36,7 +38,7 @@ function edgePoint(a, b) {
   return [ax + dx * scale, ay + dy * scale];
 }
 
-export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
+export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
   const [boards, setBoards] = useState(null);
   const [extras, setExtras] = useState(null);
   const revisions = useRef({ boards: null, maps: null });
@@ -239,9 +241,9 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
       return { zoom, x: px - (px - current.x) * (zoom / current.zoom), y: py - (py - current.y) * (zoom / current.zoom) };
     });
   }
-  function fit() {
+  function fit(group = nodes) {
     if (!nodes.length || !canvas.current) { setView({ x: 40, y: 40, zoom: 1 }); return; }
-    const boxes = nodes.map(box);
+    const boxes = group.map(box);
     const left = Math.min(...boxes.map(b => b.x)), top = Math.min(...boxes.map(b => b.y));
     const right = Math.max(...boxes.map(b => b.x + b.w)), bottom = Math.max(...boxes.map(b => b.y + b.h));
     const rect = canvas.current.getBoundingClientRect();
@@ -276,15 +278,19 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
     setSelection([id]);
     setEditing({ kind: 'idea', id });
   }
-  function addCards(entries, at) {
+  function addCards(entries, at, from) {
     const present = new Set(board.pins.map(pin => pin.path));
     const fresh = entries.filter(entry => !present.has(cardPath(entry)));
     if (!fresh.length) { setProblem(entries.length ? 'Already on this map.' : ''); return; }
     const ids = [];
-    change(next => {
+    change((next, extra) => {
       fresh.forEach((entry, index) => {
         const id = uuid();
         ids.push(id);
+        if (from) {
+          const edges = nodeById.get(from)?.kind === 'card' ? (next.links ??= []) : extra.links;
+          edges.push({ id: uuid(), from, to: id });
+        }
         next.pins.push({ id, path: cardPath(entry), ...(entry.uid ? { uid: entry.uid } : {}),
           position: [Math.round(at[0] + index * 24), Math.round(at[1] + index * 24)] });
       });
@@ -298,9 +304,9 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
     change((next, extra) => { (shared ? (next.links ??= []) : extra.links).push({ id, from, to }); });
     setSelection([id]);
   }
-  function removeSelected() {
-    if (!selection.length) return;
-    const gone = new Set(selection);
+  function removeSelected(ids = selection) {
+    if (!ids.length) return;
+    const gone = new Set(ids);
     change((next, extra) => {
       next.pins = next.pins.filter(pin => !gone.has(pin.id));
       extra.ideas = extra.ideas.filter(idea => !gone.has(idea.id));
@@ -373,6 +379,96 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
       }, { track: false });
     }
   }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function mapMenu(event) {
+    if (!board || event.target.closest('input, textarea')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const node = nodeById.get(event.target.closest('[data-node]')?.dataset.node);
+    const edge = links.find(link => link.id === event.target.closest('[data-link]')?.dataset.link);
+    const item = (label, run, disabled = false) => ({ label, run, disabled });
+    const pick = ids => setSelection(ids);
+    const remove = ids => item('Remove from Map', () => removeSelected(ids));
+    const viewMenu = { label: 'View', children: [
+      item('Fit Map', () => fit()), item('Actual Size', () => zoomAt(1 / view.zoom)),
+      item('Zoom In', () => zoomAt(1.2)), item('Zoom Out', () => zoomAt(1 / 1.2)),
+    ] };
+    const show = items => showMenu(event, items, canvas.current);
+    if (edge) {
+      pick([edge.id]);
+      return show([
+        item(edge.label ? 'Edit Label…' : 'Add Label…', () => setEditing({ kind: 'link', id: edge.id })),
+        item('Select Both Ends', () => pick([edge.from, edge.to])),
+        item('Reverse Connection', () => change((next, extra) => {
+          const link = (edge.shared ? next.links : extra.links).find(l => l.id === edge.id);
+          if (link) [link.from, link.to] = [link.to, link.from];
+        })),
+        '-', item('Remove Connection', () => removeSelected([edge.id])),
+      ]);
+    }
+    if (!node) {
+      const point = toWorld(event.clientX, event.clientY).map(Math.round);
+      return show([
+        item('New Idea', () => addIdea(point)), item('Add Card Here…', () => setAdding({ point })),
+        '-', item('Select All', () => pick(nodes.map(n => n.id)), !nodes.length), viewMenu,
+        { label: 'Map', children: [item('Rename Map…', () => setRenaming(true)),
+          item('Print Map…', printMap, !nodes.length), item('New Map', createMap)] },
+        '-', item('Undo', () => undo(), !history.current.undo.length),
+        item('Redo', () => undo(true), !history.current.redo.length),
+      ]);
+    }
+    const ids = selected.has(node.id) ? selection.filter(id => nodeById.has(id)) : [node.id];
+    pick(ids);
+    const group = ids.map(id => nodeById.get(id));
+    const ideas = group.filter(n => n.kind === 'idea');
+    const color = { label: 'Idea Color', children: ['Default', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'].map(name =>
+      item(name, () => change((_, extra) => {
+        for (const idea of extra.ideas) if (ids.includes(idea.id)) idea.color = name === 'Default' ? null : name.toLowerCase();
+      }))) };
+    const focus = item('Fit Selection', () => fit(group));
+    const place = positions => change((next, extra) => {
+      for (const n of [...next.pins, ...extra.ideas]) if (positions.has(n.id)) n.position = positions.get(n.id);
+    });
+    if (ids.length > 1) {
+      const arrange = mode => place(arrangeMap(group.map(n => ({ id: n.id, ...box(n) })), mode));
+      const pair = ids.length === 2 && !links.some(l => ids.includes(l.from) && ids.includes(l.to));
+      return show([
+        ...(pair ? [item('Connect Pair', () => connect(ids[0], ids[1]))] : []),
+        { label: 'Arrange', children: ['Row', 'Column', 'Grid'].map(mode => item(mode, () => arrange(mode))) },
+        ...(ideas.length ? [color] : []), focus, '-', remove(ids),
+      ]);
+    }
+    const b = box(node);
+    const branch = [Math.round(b.x + b.w + 70), Math.round(b.y + links.filter(l => l.from === node.id).length * 100)];
+    const adjacent = links.filter(l => l.from === node.id || l.to === node.id);
+    const tree = branchTree(node.id, links);
+    const branchIds = tree.map(n => n.id);
+    const branchTools = { label: 'Branch', children: [
+      item('New Idea', () => addIdea(branch, '', node.id)),
+      item('Card from Vault…', () => setAdding({ point: branch, from: node.id })),
+      item('Arrange as Tree', () => {
+        place(arrangeTree(tree, new Map(branchIds.map(id => [id, box(nodeById.get(id))]))));
+        pick(branchIds);
+      }, tree.length === 1),
+      item('Copy as Markdown Outline', async () => {
+        try { await navigator.clipboard.writeText(branchOutline(tree, nodeById)); }
+        catch { setProblem('Could not copy the branch.'); }
+      }),
+    ] };
+    const select = { label: 'Select', children: [
+      item('Branch', () => pick(branchIds)),
+      item('Immediate Neighbors', () => pick(adjacent.map(l => l.from === node.id ? l.to : l.from)), !adjacent.length),
+      item('Connections', () => pick(adjacent.map(l => l.id)), !adjacent.length),
+    ] };
+    const actions = node.kind === 'idea' ? [
+      item('Edit Idea…', () => setEditing({ kind: 'idea', id: node.id })),
+      color, item('Make Card', () => ideaToCard(node.id)),
+    ] : [item('Open Card', () => openCard(node.card), !node.card),
+      item('Copy Deep Link', () => copyDeepLink(node.card), !node.card),
+      item(REVEAL_LABEL, () => reveal(node.card.id), !node.card)];
+    show([...actions, '-',
+      branchTools, select, focus, '-', remove(ids)]);
+  }
 
   // ---- pointer handling ----
   function startNodeDrag(event, node) {
@@ -532,11 +628,11 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
         <span className="map-spacer" />
         {singleIdea && <button type="button" className="map-quiet" onClick={() => void ideaToCard(singleIdea)} disabled={busy}>Make Card</button>}
         {singleCard?.card && <button type="button" className="map-quiet" onClick={() => openCard(singleCard.card)}>Open Card</button>}
-        {selection.length > 0 && <button type="button" className="map-quiet" onClick={removeSelected} title="Take off the map (cards stay in the vault)">Remove</button>}
-        {board && <button type="button" className="map-quiet" onClick={() => setAdding(true)}>Add Card…</button>}
+        {selection.length > 0 && <button type="button" className="map-quiet" onClick={() => removeSelected()} title="Take off the map (cards stay in the vault)">Remove</button>}
+        {board && <button type="button" className="map-quiet" onClick={() => setAdding({})}>Add Card…</button>}
         <div className="map-zoom" role="group" aria-label="Zoom">
           <button type="button" onClick={() => zoomAt(1 / 1.2)} aria-label="Zoom out">−</button>
-          <button type="button" onClick={fit} title="Fit the map in view">{Math.round(view.zoom * 100)}%</button>
+          <button type="button" onClick={() => fit()} title="Fit the map in view">{Math.round(view.zoom * 100)}%</button>
           <button type="button" onClick={() => zoomAt(1.2)} aria-label="Zoom in">+</button>
         </div>
         <button type="button" className="map-close" onClick={close} aria-label="Close the map" title="Back to writing">Done</button>
@@ -544,7 +640,7 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
       {problem && <div className="map-problem" role="status">{problem}<button type="button" onClick={() => setProblem('')} aria-label="Dismiss">×</button></div>}
       <div ref={canvas} className={`map-canvas${drag?.kind === 'pan' ? ' panning' : ''}${drag?.kind === 'connect' ? ' connecting' : ''}`}
         style={{ '--map-zoom': view.zoom, '--grid-x': `${view.x}px`, '--grid-y': `${view.y}px`, '--grid-size': `${24 * view.zoom}px` }}
-        onPointerDown={startCanvas} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
+        tabIndex={-1} onContextMenu={mapMenu} onPointerDown={startCanvas} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
         onDoubleClick={event => {
           if (!board || (event.target !== event.currentTarget && !event.target.classList?.contains('map-world'))) return;
           const [x, y] = toWorld(event.clientX, event.clientY);
@@ -559,12 +655,15 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
         {board && !nodes.length && <div className="map-hint">Double-click anywhere for an idea, or drag cards here from the list.</div>}
         {board && <div className="map-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
           <svg className="map-links" aria-hidden="true">
+            <defs><marker id="map-direction" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0 0 L7 4 L0 8 Z" fill="var(--accent)" />
+            </marker></defs>
             {links.map(link => {
               const a = box(nodeById.get(link.from)), b = box(nodeById.get(link.to));
               const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
               return <g key={link.id} className={`map-link${selected.has(link.id) ? ' selected' : ''}`}>
-                <line x1={x1} y1={y1} x2={x2} y2={y2} />
-                <line className="map-link-hit" x1={x1} y1={y1} x2={x2} y2={y2}
+                <line x1={x1} y1={y1} x2={x2} y2={y2} markerEnd={selected.has(link.id) ? 'url(#map-direction)' : undefined} />
+                <line data-link={link.id} className="map-link-hit" x1={x1} y1={y1} x2={x2} y2={y2}
                   onPointerDown={event => { event.stopPropagation(); setSelection(event.shiftKey ? [...selection, link.id] : [link.id]); }}
                   onDoubleClick={event => { event.stopPropagation(); setEditing({ kind: 'link', id: link.id }); }} />
               </g>;
@@ -587,7 +686,7 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
                 onBlur={event => setLinkLabel(link.id, event.target.value)}
                 onKeyDown={event => { if (event.key === 'Enter') setLinkLabel(link.id, event.currentTarget.value); if (event.key === 'Escape') setEditing(null); }} />;
             }
-            return link.label ? <button key={link.id} type="button" className={`map-link-label${selected.has(link.id) ? ' selected' : ''}`} style={at}
+            return link.label ? <button key={link.id} data-link={link.id} type="button" className={`map-link-label${selected.has(link.id) ? ' selected' : ''}`} style={at}
               onPointerDown={event => { event.stopPropagation(); setSelection([link.id]); }}
               onDoubleClick={event => { event.stopPropagation(); setEditing({ kind: 'link', id: link.id }); }}>{link.label}</button> : null;
           })}
@@ -632,7 +731,7 @@ export default function MapView({ vaultKey, cards, boardId, chooseBoard, openCar
       {adding && <CardPicker cards={cards} close={() => setAdding(false)} choose={entry => {
         setAdding(false);
         const rect = canvas.current.getBoundingClientRect();
-        addCards([entry], toWorld(rect.left + rect.width / 2 - CARD_WIDTH / 2 * view.zoom, rect.top + rect.height / 2 - 40));
+        addCards([entry], adding.point ?? toWorld(rect.left + rect.width / 2 - CARD_WIDTH / 2 * view.zoom, rect.top + rect.height / 2 - 40), adding.from);
       }} />}
     </div>
   );

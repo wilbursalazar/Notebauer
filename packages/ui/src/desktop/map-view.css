@@ -85,3 +85,8 @@
 .map-card-picker li small { flex: none; color: var(--muted); font-size: 11px; }
 .map-card-picker li[aria-selected=true] { background: var(--selection); }
 .map-card-picker li.empty { color: var(--muted); cursor: default; }
+
+.map-idea[data-color] {
+  background: color-mix(in srgb, var(--label-color) 18%, var(--paper));
+  border-color: color-mix(in srgb, var(--label-color) 55%, transparent);
+}
