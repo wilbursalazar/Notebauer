@@ -177,14 +177,14 @@ export function useBoardStacks(vaultKey, boardChanges) {
 
 const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Manuscript' };
 
-const CardRow = memo(function CardRow({ entry, index, current, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu, drag, showColors, showTheme }) {
+const CardRow = memo(function CardRow({ entry, index, current, tabStop, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu, drag, showColors, showTheme }) {
   const kind = cardKind(entry);
   const meta = rowMeta(entry, now);
   const theme = entry.tags?.[0] ?? entry.theme;
   return <li className="library-card-row"
     onDragOver={drag ? event => drag.over(event, entry) : undefined} onDragLeave={drag ? event => drag.leave(event) : undefined}
     onDrop={drag ? event => drag.drop(event, entry) : undefined}>
-    <button type="button" className="library-card" data-index={index} title={entry.id}
+    <button type="button" className="library-card" data-index={index} title={entry.id} tabIndex={tabStop ? 0 : -1}
       draggable={drag && !busy ? 'true' : undefined} onDragStart={drag ? event => drag.start(event, entry) : undefined}
       onDragEnd={drag ? () => drag.end() : undefined}
       ref={node => { if (node) rowRefs.current[index] = node; else delete rowRefs.current[index]; }}
@@ -202,7 +202,7 @@ const CardRow = memo(function CardRow({ entry, index, current, picked, favorite,
       </span>
     </button>
     {!entry.manuscript && entry.id !== primary && <button type="button" className="library-open-beside"
-      aria-disabled={busy || undefined} aria-label={`Open ${displayCardTitle(entry.title)} beside`} title="Open Beside"
+      aria-disabled={busy || undefined} aria-label={`Open ${displayCardTitle(entry.title)} beside`} title="Open Beside" tabIndex={-1}
       onClick={() => { if (!busy) actions.current.openBeside(entry); }}><Icon name="openBeside" /></button>}
   </li>;
 });
@@ -566,6 +566,9 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
   }
 
   const endLabel = !entries.length && !draft ? emptyMessage : null;
+  // One Tab stop for the whole list, as in Swift: the open card, else the first. Arrow keys move inside;
+  // Open Beside stays on the mouse and in the card menu (Shift-F10).
+  const tabStop = Math.max(0, entries.findIndex(entry => entry.id === selected));
   return <>
     <ul id="cards" className={`library-cards${choosing ? ' library-choosing' : ''}`} ref={list} onKeyDown={onKeyDown} onContextMenu={onListMenu} aria-label="Cards"
       aria-multiselectable={onPrint || fileActions?.convertCards ? 'true' : undefined}>
@@ -578,7 +581,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
           </span>
         </div>
       </li>}
-      {entries.map((entry, index) => <CardRow key={entry.id} entry={entry} index={index} current={selected === entry.id}
+      {entries.map((entry, index) => <CardRow key={entry.id} entry={entry} index={index} current={selected === entry.id} tabStop={index === tabStop}
         picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs} showColors={showColors}
         onRowClick={onRowClick} onRowMenu={onRowMenu} drag={drag} showTheme={showTheme} />)}
       {manuscriptFolder && fileActions?.moveManuscripts && drag ? <li className={endLabel ? 'library-empty library-manuscript-end' : 'library-manuscript-end'}

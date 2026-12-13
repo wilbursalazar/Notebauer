@@ -121,6 +121,9 @@ if (!process.versions.electron) {
     try {
       let railCustomized = false;
       await waitFor('document.body.innerText.includes("Memory palaces")', 'the library to list cards');
+      // The card list is one Tab stop (arrow keys move inside), and Open Beside is not a Tab stop.
+      const listTabStops = await run('[...document.querySelectorAll("#cards button")].filter(b => b.tabIndex >= 0).length');
+      assert.equal(listTabStops, 1, 'the card list should be a single Tab stop');
       await waitFor('document.body.innerText.includes("Recovered unsaved writing")', 'the draft to be recovered');
       for (let i = 0; i < 100 && readFileSync(path.join(vault, 'Quick', 'Canon copy.md'), 'utf8').includes('uid: abc123'); i++) await wait(100);
       await wait(500);
