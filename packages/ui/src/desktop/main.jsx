@@ -2480,7 +2480,7 @@ function Notebauer() {
       const targets = (values ?? []).map(parseCardDeepLink).filter(Boolean);
       const target = targets.at(-1);
       if (!target) { if (values?.length) setStatus('That link isn’t a notebauer card link.'); return; }
-      const entry = resolveCardDeepLink(target, vault.cards);
+      const entry = resolveCardDeepLink(target, vault.cards, vault.name);
       if (entry) openCard(entry);
       else setStatus(missedCardLinkMessage(target, vault.name));
     }, error => setStatus(`Could not open the link: ${error}`)).finally(() => { takingLinks.current = false; });

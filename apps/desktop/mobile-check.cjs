@@ -141,7 +141,7 @@ if (!process.versions.electron) {
       await shot('phone-menu');
       await run(`document.querySelector('.m-scrim').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 0`);
       // A deep link (notebauer://card/…, as from another app or a link in a card) opens its card.
-      await run(`window.notebauer.universal.openExternal('notebauer://card/nouid1?path=Quick%2FPlaces.md'); 0`);
+      await run(`window.notebauer.universal.openExternal('notebauer://card?path=Quick%2FPlaces.md'); 0`);
       await waitFor(`document.querySelector('.m-app')?.dataset.screen === 'card' && document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`, 'the linked card', 50).catch(() => {});
       results.deepLink = await run(`document.querySelector('.m-app')?.dataset.screen === 'card' && document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`);
       await drag(`document.querySelector('.m-stack')`, [6, 400], [260, 410]);

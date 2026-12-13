@@ -1,7 +1,7 @@
 // Deep links: notebauer://card/<uid>?path=<vault path>&vault=<vault name> opens a card from any
 // other app (a browser, Mail, a task manager, another note app). The uid (the card's permanent
 // `uid:` field) finds the card after it is renamed or moved; the path is the fallback for cards
-// without one (made outside notebauer). The vault name is only there to explain a miss.
+// without one (made outside notebauer). A named vault must match the open vault.
 
 export interface CardLinkTarget {
   uid: string | null;
@@ -40,12 +40,10 @@ export function parseCardDeepLink(value: string): CardLinkTarget | null {
   return { uid, path, vault: url.searchParams.get('vault') || null };
 }
 
-/** The card a link points to: by uid first, then by path (with or without “.md”). */
-export function resolveCardDeepLink<T extends Linkable>(target: CardLinkTarget, cards: readonly T[]): T | null {
-  if (target.uid) {
-    const found = cards.find(card => card.uid?.trim() === target.uid);
-    if (found) return found;
-  }
+/** The card a link points to: by uid if supplied, otherwise by path (with or without “.md”). */
+export function resolveCardDeepLink<T extends Linkable>(target: CardLinkTarget, cards: readonly T[], vault: string | null = null): T | null {
+  if (target.vault && target.vault.normalize('NFC') !== vault?.normalize('NFC')) return null;
+  if (target.uid) return cards.find(card => card.uid?.trim() === target.uid) ?? null;
   if (target.path) {
     const want = target.path.normalize('NFC');
     const bare = want.replace(/\.md$/i, '');
@@ -61,7 +59,7 @@ export function resolveCardDeepLink<T extends Linkable>(target: CardLinkTarget, 
 /** What to say when a link finds nothing in the open vault. */
 export function missedCardLinkMessage(target: CardLinkTarget, vault: string | null): string {
   const name = target.path?.split('/').at(-1)?.replace(/\.md$/i, '');
-  if (target.vault && vault && target.vault !== vault) {
+  if (target.vault && target.vault.normalize('NFC') !== vault?.normalize('NFC')) {
     return `That link is for ${name ? `“${name}” in ` : 'a card in '}the vault “${target.vault}”, which isn't open.`;
   }
   return name ? `Couldn't find “${name}” in this vault. It may have been deleted.` : "Couldn't find that card in this vault.";

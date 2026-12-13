@@ -201,7 +201,7 @@ export default function MobileApp() {
     void invoke('take_card_links').then(values => {
       const target = (values ?? []).map(parseCardDeepLink).filter(Boolean).at(-1);
       if (!target) return;
-      const entry = resolveCardDeepLink(target, library.cards);
+      const entry = resolveCardDeepLink(target, library.cards, library.name);
       if (!entry) { setStatus(missedCardLinkMessage(target, library.name)); return; }
       if (entry.manuscript) openManuscript(entry.id); else openCard(entry.id);
     }, () => {}).finally(() => { takingLinks.current = false; });
