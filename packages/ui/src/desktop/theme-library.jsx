@@ -52,37 +52,40 @@ export function ThemesTab({ appearance, use }) {
     try { const result = await action(); refresh(); if (done) setMessage(done(result)); }
     catch (error) { setMessage(String(error.message ?? error).replace(/^Error: /, '')); }
   };
-  return <section>
-    <div className="chrome-setting-actions">
-      <button type="button" onClick={() => picker.current.click()}>Install from File…</button>
-      <input hidden ref={picker} type="file" accept=".notebauer-theme,.json,application/json" onChange={async event => {
-        const file = event.currentTarget.files[0];
-        event.currentTarget.value = '';
-        if (file) await attempt(async () => invoke('install_theme_file', { text: await file.text() }), theme => `Installed ${theme.name}.`);
-      }} />
-      <button type="button" title="Save the theme you're using as a file you can edit and share"
-        onClick={() => attempt(() => invoke('export_theme', { appearance }), saved => (saved ? 'Exported the theme.' : ''))}
-        disabled={current === 'system'}>Export Current Theme…</button>
-      <button type="button" title="Design a theme on notebauer.com with live previews, then share it in the Library"
-        onClick={() => invoke('open_external_card_link', { value: 'https://notebauer.com/theme-maker.html' }).catch(() => {})}>Make a Theme</button>
-    </div>
-    <h3 className="theme-library-heading">Installed
-      <button type="button" className="link-button" title="Themes are .notebauer-theme files in your vault's Notebauer ▸ Themes folder"
-        onClick={() => attempt(() => invoke('themes_open_folder'))}>Open Themes Folder</button></h3>
-    {!installed.length && <p className="chrome-setting-note">Themes you install appear here and in Settings ▸ General ▸ Appearance. They are kept in your vault's Notebauer ▸ Themes folder.</p>}
+  const exportTheme = () => attempt(() => invoke('export_theme', { appearance }), saved => (saved ? 'Exported the theme.' : ''));
+  return <><section>
+    <h3 className="theme-library-heading">Your themes
+      <span className="section-links">
+        <button type="button" className="link-button" onClick={() => picker.current.click()}>Install from File…</button>
+        <button type="button" className="link-button" title="Save the theme you're using as a file you can edit and share"
+          onClick={exportTheme} disabled={current === 'system'}>Export Current…</button>
+        <button type="button" className="link-button" title="Themes are .notebauer-theme files in your vault's Notebauer ▸ Themes folder"
+          onClick={() => attempt(() => invoke('themes_open_folder'))}>Open Folder</button>
+      </span></h3>
+    <input hidden ref={picker} type="file" accept=".notebauer-theme,.json,application/json" onChange={async event => {
+      const file = event.currentTarget.files[0];
+      event.currentTarget.value = '';
+      if (file) await attempt(async () => invoke('install_theme_file', { text: await file.text() }), theme => `Installed ${theme.name}.`);
+    }} />
+    {!installed.length && <p className="chrome-setting-note">The built-in themes are in General ▸ Appearance. Themes you add from the Library or a file appear here.</p>}
     {installed.map(theme => <ThemeRow key={theme.id} theme={theme}>
       {current === theme.id ? <span className="chrome-setting-note">In use</span> : <button type="button" onClick={() => use(theme.id)}>Use</button>}
-      <button type="button" onClick={() => attempt(() => invoke('remove_theme', { id: theme.id }), () => `Removed ${theme.name}.`)}>Remove</button>
+      <button type="button" className="link-button" onClick={() => attempt(() => invoke('remove_theme', { id: theme.id }), () => `Removed ${theme.name}.`)}>Remove</button>
     </ThemeRow>)}
-    <h3 className="theme-library-heading">notebauer Library
-      <button type="button" className="link-button" onClick={() => load(true)}>Refresh</button>
-      <button type="button" className="link-button" onClick={() => invoke('open_external_card_link', { value: 'https://notebauer.com/library.html' }).catch(() => {})}>Open Website</button></h3>
+  </section>
+  <section>
+    <h3 className="theme-library-heading">From the Library
+      <span className="section-links">
+        <button type="button" className="link-button" onClick={() => load(true)}>Refresh</button>
+        <button type="button" className="link-button" title="Design a theme on notebauer.com with live previews, then share it in the Library"
+          onClick={() => invoke('open_external_card_link', { value: 'https://notebauer.com/theme-maker.html' }).catch(() => {})}>Make a Theme</button>
+        <button type="button" className="link-button" onClick={() => invoke('open_external_card_link', { value: 'https://notebauer.com/library.html' }).catch(() => {})}>Website</button>
+      </span></h3>
     {library.loading && <p className="chrome-setting-note">Loading the Library…</p>}
-    {library.catalog?.themes.map(entry => {
+    {library.catalog?.themes.filter(entry => !entry.builtIn).map(entry => {
       const own = installed.find(theme => theme.id === entry.theme.id);
       return <ThemeRow key={entry.theme.id} theme={entry.theme}>
-        {entry.builtIn ? <span className="chrome-setting-note">Included</span>
-          : installing === entry.theme.id ? <span className="chrome-setting-note">Installing…</span>
+        {installing === entry.theme.id ? <span className="chrome-setting-note">Installing…</span>
           : own && own.version === entry.theme.version ? <span className="chrome-setting-note">Installed</span>
           : <button type="button" onClick={async () => {
             setInstalling(entry.theme.id);
@@ -93,10 +96,10 @@ export function ThemesTab({ appearance, use }) {
     })}
     <p className="chrome-setting-note" role="status">{library.problem ? `⚠︎ ${library.problem}` : message
       || 'Anyone can share a theme: export one or make one on notebauer.com, then submit it to the Library.'}</p>
-  </section>;
+  </section></>;
 }
 
-/** Official add-ons and shared decks, as the Library lists them (Swift's AddonsLibraryTab). */
+/** Built-in features that stay hidden until switched on (Swift's AddonsLibraryTab, without its placeholder rows). */
 function OfficialAddonRow({ addon }) {
   const on = useAddonOn(addon.id);
   return <label className="chrome-setting theme-row">
@@ -106,23 +109,11 @@ function OfficialAddonRow({ addon }) {
 }
 
 export function LibraryAddons() {
-  const [library] = useLibrary();
-  return <>
-    <h3>Official add-ons</h3>
-    <p className="chrome-setting-note">Add-ons are features made by notebauer that stay out of the way until you switch them on. Shared decks and themes come from anyone.</p>
+  return <section>
+    <h3>Built in</h3>
+    <p className="chrome-setting-note">Parts of notebauer that stay out of the way until you switch them on.</p>
     {OFFICIAL_ADDONS.map(addon => <OfficialAddonRow key={addon.id} addon={addon} />)}
-    {library.catalog?.addons.filter(addon => !OFFICIAL_ADDONS.some(item => item.id === addon.id)).map(addon => <div className="chrome-setting theme-row" key={addon.id}>
-      <span className="theme-row-text"><strong>{addon.name}</strong><small>{addon.summary}</small></span>
-      <small className="theme-tone">{addon.status === 'available' ? 'Included' : 'In development'}</small>
-    </div>)}
-    <h3>Shared decks</h3>
-    {library.catalog?.decks.length
-      ? <>{library.catalog.decks.map(deck => <div className="chrome-setting theme-row" key={deck.id}>
-        <span className="theme-row-text"><strong>{deck.name}</strong><small>{deck.cards} cards · by {deck.author}</small></span></div>)}
-        <p className="chrome-setting-note">Decks install once the Flashcards add-on is ready.</p></>
-      : <p className="chrome-setting-note">Shared study decks arrive with the Flashcards add-on.</p>}
-    {library.problem && <p className="chrome-setting-note" role="status">⚠︎ {library.problem}</p>}
-  </>;
+  </section>;
 }
 
 /** Settings ▸ Themes ▸ CSS snippets: the vault's Notebauer/Snippets, each switched on or off. */
@@ -215,7 +206,7 @@ function AddonBrowser({ installed, reload, close, folder, vaultKey }) {
     onCancel={event => { event.stopPropagation(); if (busy) event.preventDefault(); }}
     onClose={event => { event.stopPropagation(); close(); }}>
     <h2>{folder ? 'Review local add-on' : 'Browse add-ons'}</h2>
-    <p className="chrome-setting-note">{folder ? 'Only install local code you trust.' : 'From notebauer.com.'} Add-ons can read and edit cards when enabled. Switch an add-on off before updating it.</p>
+    <p className="chrome-setting-note">{folder ? 'Only install local code you trust.' : 'From the notebauer Library.'} Add-ons can read and edit cards when enabled.</p>
     {catalog?.map(release => {
       const { manifest } = release;
       const local = installed.find(item => item.manifest.id === manifest.id);
@@ -240,69 +231,144 @@ function AddonBrowser({ installed, reload, close, folder, vaultKey }) {
   </dialog>;
 }
 
-/** Settings ▸ Add-ons: the vault's community add-ons, off until the person turns them on. */
+const errorText = error => String(error?.message ?? error).replace(/^Error: /, '');
+// A folder listAddons couldn't read as an add-on at all (no manifest, wrong name, no version): Swift-era
+// installers and the like. They are gathered into one notice instead of a row of red errors each.
+const notAnAddon = addon => Boolean(addon.problem) && !addon.manifest.version;
+
+/**
+ * Settings ▸ Add-ons ▸ Community: add-ons live in the notebauer Library, apart from the app. Install puts one in
+ * this vault's Notebauer ▸ Add-ons and switches it on; the switch, Update and Remove do the rest.
+ */
 export function CommunityAddons() {
-  const [browsing, setBrowsing] = useState(null);
-  const picker = useRef(null);
   const [state, setState] = useState(null);
-  const [message, setMessage] = useState('');
+  const [catalog, setCatalog] = useState(null); // null: loading; []: none; or the Library's releases
+  const [libraryProblem, setLibraryProblem] = useState('');
+  const [busy, setBusy] = useState(null); // the id being installed/updated/removed
   const [removing, setRemoving] = useState(null);
-  const fail = error => setMessage(String(error?.message ?? error).replace(/^Error: /, ''));
-  const load = async () => { try { setState(await invoke('addons_state')); } catch (error) { fail(error); } };
-  useEffect(() => { void load(); }, []);
-  const act = async (command, args, done) => {
-    try { await invoke(command, args); await load(); if (done) setMessage(done); } catch (error) { fail(error); }
+  const [clearing, setClearing] = useState(false);
+  const [reviewing, setReviewing] = useState(null);
+  const [message, setMessage] = useState('');
+  const picker = useRef(null);
+  const load = async () => { try { setState(await invoke('addons_state')); } catch (error) { setMessage(errorText(error)); } };
+  const loadLibrary = async () => {
+    setLibraryProblem('');
+    try { setCatalog(await invoke('addon_catalog')); }
+    catch (error) { setCatalog([]); setLibraryProblem(`The Library couldn't be reached (${errorText(error)}).`); }
   };
-  return <section>
-    {browsing && state && <AddonBrowser installed={state.addons} reload={load} folder={browsing.folder} vaultKey={browsing.vaultKey} close={() => setBrowsing(null)} />}
-    <h3 className="theme-library-heading">Community add-ons
-      <button type="button" className="link-button" disabled={!state} onClick={() => setBrowsing({ vaultKey: state.vaultKey })}>Browse</button>
+  useEffect(() => { void load(); void loadLibrary(); }, []);
+  const act = async (command, args, done) => {
+    setMessage('');
+    try { await invoke(command, args); await load(); if (done) setMessage(done); } catch (error) { setMessage(errorText(error)); }
+  };
+  // Install or update in one step: an add-on that is on is switched off for the update and back on after.
+  const install = async (release, local) => {
+    const { id, name } = release.manifest;
+    setBusy(id); setMessage('');
+    try {
+      if (local?.enabled) await invoke('addon_enable', { id, on: false });
+      await invoke('addon_install', { release, previous: local?.manifest.version ?? null, vaultKey: state.vaultKey });
+      if (!state.allowed) await invoke('addons_allow', { on: true });
+      await invoke('addon_enable', { id, on: true });
+      setMessage(local ? `Updated ${name} to ${release.manifest.version}.` : `Installed ${name}. It's on.`);
+    } catch (error) { setMessage(errorText(error)); }
+    finally { setBusy(null); await load(); }
+  };
+  const addons = state?.addons ?? [];
+  const usable = addons.filter(addon => !notAnAddon(addon));
+  const stale = addons.filter(notAnAddon);
+  const releaseOf = id => catalog?.find(release => release.manifest.id === id);
+  const available = (catalog ?? []).filter(release => !addons.some(addon => addon.manifest.id === release.manifest.id));
+  return <section className="addons-community">
+    {reviewing && state && <AddonBrowser installed={addons} reload={load} folder={reviewing} vaultKey={state.vaultKey} close={() => setReviewing(null)} />}
+    <h3 className="theme-library-heading">Community add-ons</h3>
+    <label className="chrome-setting">
+      <span className="theme-row-text"><strong>Run community add-ons</strong>
+        <small>Add-ons are written by others and live in the notebauer Library, not in the app. They can read and write cards; network requests ask you first. Switching this off stops them all.</small></span>
+      <input type="checkbox" role="switch" aria-label="Run community add-ons" checked={Boolean(state?.allowed)} disabled={!state} onChange={event => act('addons_allow', { on: event.target.checked })} />
+    </label>
+
+    {usable.length > 0 && <h4 className="addons-subhead">In this vault</h4>}
+    {usable.map(addon => {
+      const { id, name, version, description } = addon.manifest;
+      const release = releaseOf(id);
+      const update = release && newerAddon(release.manifest.version, version) ? release : null;
+      return <div key={id} className="addon-entry">
+        <label className="chrome-setting">
+          <span className="theme-row-text"><strong>{name} <span className="addon-version">{version}</span></strong>
+            {description && <small>{description}</small>}
+            <AddonPermissions manifest={addon.manifest} />
+            {addon.problem && <small className="addon-problem">{addon.problem}</small>}</span>
+          <input type="checkbox" role="switch" aria-label={`Use ${name}`} checked={addon.enabled && Boolean(state.allowed)}
+            disabled={!state.allowed || busy === id || (Boolean(addon.problem) && !addon.enabled)}
+            onChange={event => act('addon_enable', { id, on: event.target.checked })} />
+        </label>
+        <p className="addon-actions">
+          {update && <button type="button" disabled={Boolean(busy)} onClick={() => install(update, addon)}>{busy === id ? 'Updating…' : `Update to ${update.manifest.version}`}</button>}
+          {removing === id ? <>
+            <span>Move {name} to the Trash?</span>
+            <button type="button" className="destructive" onClick={() => { setRemoving(null); void act('addon_remove', { id }, `Moved ${name} to the Trash.`); }}>Move to Trash</button>
+            <button type="button" onClick={() => setRemoving(null)}>Cancel</button>
+          </> : <button type="button" className="link-button" aria-label={`Remove ${name}`} disabled={Boolean(busy)} onClick={() => setRemoving(id)}>Remove…</button>}
+        </p>
+        {addon.manifest.permissions?.credential && <form className="addon-actions" onSubmit={event => {
+          event.preventDefault();
+          const input = event.currentTarget.elements.namedItem(id);
+          const value = input.value.trim();
+          input.value = '';
+          void act('addon_token', { id, value }, `Saved the ${name} token for this vault on this device.`);
+        }}>
+          <label>{{ readwise: 'Readwise', instapaper: 'Instapaper', notion: 'Notion' }[addon.manifest.permissions.credential]} access token <input name={id} type="password" autoComplete="off" required maxLength={512} /></label>
+          <button type="submit">Save</button>
+          <button type="button" className="link-button" onClick={() => act('addon_token', { id, value: null }, `Removed the ${name} token.`)}>Forget</button>
+        </form>}
+      </div>;
+    })}
+
+    {stale.length > 0 && <div className="addon-stale" role="note">
+      <p><strong>{stale.length === 1 ? 'One folder' : `${stale.length} folders`} in Notebauer ▸ Add-ons {stale.length === 1 ? "isn't an add-on" : "aren't add-ons"} this app can run</strong> ({stale.map(addon => addon.manifest.id).join(', ')}). They may be left from an older version of notebauer.</p>
+      <p className="addon-actions">{clearing ? <>
+        <span>Move {stale.length === 1 ? 'it' : 'them'} to the Trash? You can put {stale.length === 1 ? 'it' : 'them'} back from there.</span>
+        <button type="button" className="destructive" onClick={async () => {
+          setClearing(false); setMessage('');
+          try { for (const addon of stale) await invoke('addon_remove', { id: addon.manifest.id }); setMessage(`Moved ${stale.length === 1 ? 'the folder' : `${stale.length} folders`} to the Trash.`); }
+          catch (error) { setMessage(errorText(error)); }
+          await load();
+        }}>Move to Trash</button>
+        <button type="button" onClick={() => setClearing(false)}>Cancel</button>
+      </> : <>
+        <button type="button" onClick={() => setClearing(true)}>Move to Trash…</button>
+        <button type="button" className="link-button" onClick={() => act('addons_open_folder', {})}>Show in Finder</button>
+      </>}</p>
+    </div>}
+
+    <h4 className="addons-subhead">From the Library
+      <button type="button" className="link-button" disabled={catalog === null} onClick={() => { setCatalog(null); void loadLibrary(); }}>Check again</button></h4>
+    {catalog === null && <p className="chrome-setting-note">Loading the Library…</p>}
+    {libraryProblem && <p className="chrome-setting-note" role="status">⚠︎ {libraryProblem}</p>}
+    {catalog && !libraryProblem && !available.length && <p className="chrome-setting-note">You have every add-on in the Library.</p>}
+    {available.map(release => {
+      const { id, name, version, description } = release.manifest;
+      return <div key={id} className="chrome-setting">
+        <span className="theme-row-text"><strong>{name} <span className="addon-version">{version}</span></strong>
+          <small>{description}</small>
+          <AddonPermissions manifest={release.manifest} /></span>
+        <button type="button" disabled={!state || Boolean(busy)} onClick={() => install(release, null)}>{busy === id ? 'Installing…' : 'Install'}</button>
+      </div>;
+    })}
+
+    {message && <p className="chrome-setting-note" role="status">{message}</p>}
+    <p className="chrome-setting-note addon-developer">Making one?{' '}
       <button type="button" className="link-button" disabled={!state} onClick={() => picker.current.click()}>Install from folder…</button>
       <input hidden type="file" webkitdirectory="" ref={picker} onChange={async event => {
         const files = Array.from(event.currentTarget.files);
         event.currentTarget.value = '';
         if (!files.length) return;
         setMessage('');
-        try { setBrowsing({ folder: await readAddonFolder(files), vaultKey: state.vaultKey }); }
-        catch (error) { fail(error); }
+        try { setReviewing(await readAddonFolder(files)); } catch (error) { setMessage(errorText(error)); }
       }} />
       <button type="button" className="link-button" onClick={() => act('addons_reload', {}, 'Reloaded the add-ons.')}>Reload</button>
-      <button type="button" className="link-button" onClick={() => act('addons_open_folder', {})}>Open Add-ons Folder</button></h3>
-    <label className="chrome-setting">
-      <span className="theme-row-text"><strong>Turn on community add-ons</strong>
-        <small>Add-ons are code written by others. They can read and write cards and keep their own settings. Network requests to declared hosts require your approval.</small></span>
-      <input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} />
-    </label>
-    {state && !state.addons.length && <p className="chrome-setting-note">Put each add-on in its own folder in your vault's Notebauer ▸ Add-ons folder (a manifest.json and a main.js); switch each on here.</p>}
-    {state?.addons.map(addon => <div key={addon.manifest.id}>
-      <label className="chrome-setting">
-        <span className="theme-row-text"><strong>{addon.manifest.name}</strong>
-          <small>{[addon.manifest.version && `Version ${addon.manifest.version}`, addon.manifest.author && `by ${addon.manifest.author}`].filter(Boolean).join(' ')}{addon.manifest.description ? ` — ${addon.manifest.description}` : ''}</small>
-          <AddonPermissions manifest={addon.manifest} />
-          {addon.problem && <small className="addon-problem">{addon.problem}</small>}</span>
-        <input type="checkbox" role="switch" aria-label={`Use ${addon.manifest.name}`} checked={addon.enabled}
-          disabled={!state.allowed || (Boolean(addon.problem) && !addon.enabled)}
-          onChange={event => act('addon_enable', { id: addon.manifest.id, on: event.target.checked })} />
-      </label>
-      {addon.manifest.permissions?.credential && <form className="chrome-setting-note" onSubmit={event => {
-        event.preventDefault();
-        const input = event.currentTarget.elements.namedItem(addon.manifest.id);
-        const value = input.value.trim();
-        input.value = '';
-        void act('addon_token', { id: addon.manifest.id, value }, `Saved the ${addon.manifest.name} token for this vault on this device.`);
-      }}>
-        <label>{{ readwise: 'Readwise', instapaper: 'Instapaper', notion: 'Notion' }[addon.manifest.permissions.credential]} access token <input name={addon.manifest.id} type="password" autoComplete="off" required maxLength={512} /></label>
-        <button type="submit">Save token</button>
-        <button type="button" onClick={() => act('addon_token', { id: addon.manifest.id, value: null }, `Removed the ${addon.manifest.name} token.`)}>Forget token</button>
-      </form>}
-      <p className="chrome-setting-note addon-remove">{removing === addon.manifest.id ? <>
-        <span>Move {addon.manifest.name} to the Trash?</span>
-        <button type="button" className="destructive" onClick={() => { setRemoving(null); void act('addon_remove', { id: addon.manifest.id }, `Moved ${addon.manifest.name} to the Trash.`); }}>Move to Trash</button>
-        <button type="button" onClick={() => setRemoving(null)}>Cancel</button>
-      </> : <button type="button" aria-label={`Remove ${addon.manifest.name}`} onClick={() => setRemoving(addon.manifest.id)}>Remove…</button>}</p>
-      {addon.commands.length > 0 && <p className="chrome-setting-note">{addon.commands.map(command =>
-        <button key={command.id} type="button" className="link-button" onClick={() => act('addon_run', { id: command.id })}>{command.name}</button>)}</p>}
-    </div>)}
-    {message && <p className="chrome-setting-note" role="status">{message}</p>}
+      <button type="button" className="link-button" onClick={() => act('addons_open_folder', {})}>Open Add-ons Folder</button>
+      {' '}Commands appear in the command palette (⇧⌘P).</p>
   </section>;
 }

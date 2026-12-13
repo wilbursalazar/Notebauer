@@ -810,7 +810,7 @@ function AddonSettings() {
     <h2 className="m-section">Add-ons</h2>
     <ul className="m-list m-inset">
       <li><label className="m-row-static">Community add-ons<input type="checkbox" role="switch" aria-label="Turn on community add-ons" checked={Boolean(state?.allowed)} onChange={event => act('addons_allow', { on: event.target.checked })} /></label></li>
-      {state?.addons.map(addon => <React.Fragment key={addon.manifest.id}>
+      {state?.addons.filter(addon => !(addon.problem && !addon.manifest.version)).map(addon => <React.Fragment key={addon.manifest.id}>
         <li><label className="m-row-static">
           <span>{addon.manifest.name}
             {addon.manifest.permissions && <span className="m-addon-info">{addonAccessText(addon.manifest.permissions, state.capabilities, addon.manifest.id)}</span>}
@@ -843,6 +843,22 @@ function AddonSettings() {
             <button onClick={() => setRemoving(null)}>Cancel</button></span>
           : <button className="m-destructive" aria-label={`Remove ${addon.manifest.name}`} onClick={() => setRemoving(addon.manifest.id)}>Remove {addon.manifest.name}…</button>}</li>
       </React.Fragment>)}
+      {/* Folders that aren't add-ons at all (left from an older notebauer) are one row, not a red error each. */}
+      {(() => {
+        const stale = state?.addons.filter(addon => addon.problem && !addon.manifest.version) ?? [];
+        if (!stale.length) return null;
+        return <li>{removing === ':stale'
+          ? <span className="m-row-static">Move {stale.length === 1 ? 'it' : `all ${stale.length}`} to the Trash?
+            <button className="m-destructive" onClick={async () => {
+              setRemoving(null);
+              try { for (const addon of stale) await invoke('addon_remove', { id: addon.manifest.id }); } catch (error) { setMessage(problemText(error)); }
+              await load();
+            }}>Move to Trash</button>
+            <button onClick={() => setRemoving(null)}>Cancel</button></span>
+          : <button className="m-two-line" onClick={() => setRemoving(':stale')}>
+            <span>{stale.length === 1 ? '1 folder isn’t an add-on' : `${stale.length} folders aren’t add-ons`} this app can run</span>
+            <span className="m-secondary">{stale.map(addon => addon.manifest.id).join(', ')} · Move to Trash…</span></button>}</li>;
+      })()}
     </ul>
     <p className="m-footnote">{message || 'Only enable add-ons you trust. They can read and change cards and save settings. Review any extra permissions listed above before enabling. Put them in Notebauer ▸ Add-ons in your notes folder.'}</p>
   </>;

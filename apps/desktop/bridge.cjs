@@ -9,6 +9,7 @@ const http = require('node:http');
 const { ADDONS_FOLDER, ENABLED_ADDONS_FILE, parseManifest, addonNetworkURL } = require('./.build/node-fs.cjs');
 const { readwiseExport, instapaperList, notionPage, addonToken } = require('./addon-credentials.cjs');
 const { getAddonPage } = require('./addon-network.cjs');
+const ADDON_LIBRARY = 'https://raw.githubusercontent.com/wilbursalazar/notebauer-library/main/addons/';
 const { BUILTIN_MANIFESTS } = require('./builtin-addons.cjs');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
@@ -579,8 +580,10 @@ function register(isTrusted) {
     const catalog = id === null;
     if (!catalog && (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,47}$/.test(id) ||
         typeof version !== 'string' || !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(version))) throw new Error('Invalid add-on release.');
-    const file = catalog ? 'catalog.json' : `${id}/${version}/main.js`;
-    const response = await getAddonPage(new URL('https://notebauer.com/addons/' + file));
+    // Community add-ons live in the notebauer Library (the GitHub repository the themes come from), not in the
+    // app: addons/catalog.json lists each release with its sha256, which the install checks main.js against.
+    const file = catalog ? 'catalog.json' : `${id}/main.js`;
+    const response = await getAddonPage(new URL(ADDON_LIBRARY + file));
     if (response.status !== 200) throw new Error(`Add-on download unavailable (HTTP ${response.status}).`);
     return response.text;
   });

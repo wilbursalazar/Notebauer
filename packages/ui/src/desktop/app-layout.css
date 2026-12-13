@@ -684,3 +684,50 @@ dialog.addon-commands {
 .chrome-status-action { flex: none; margin-left: -6px; padding: 1px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--accent);
   font: inherit; font-weight: 600; cursor: pointer; }
 .chrome-status-action:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+/* ---- Settings, polished (12 Dec, Wilbur: "make them feel super clean, organized, and intuitive") ----
+   Each section is a grouped card (as in macOS Settings): a small heading, rows split by hairlines, one
+   button size, one link style, quiet notes. The panel itself has no frame; the cards are the structure. */
+.chrome-settings { width: 680px; height: 600px; padding: 14px 18px 12px; }
+.chrome-settings-tabs { padding-bottom: 10px; }
+.chrome-settings-tabs button { min-width: 72px; border-radius: 8px; color: var(--muted); }
+.chrome-settings-tabs button:hover:not([aria-selected="true"]) { background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink); }
+.chrome-settings-tabs button:focus:not(:focus-visible) { outline: none; box-shadow: none; }
+.chrome-settings-panel { padding: 2px 4px 6px; border: 0; border-radius: 0; scrollbar-gutter: stable; }
+.chrome-settings-panel > section, .chrome-settings-panel > * > section, .chrome-settings-panel section section {
+  margin: 0 0 12px; padding: 10px 14px 8px; border: 1px solid var(--line); border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 2.5%, var(--surface)); }
+.chrome-settings-panel section:last-child { border-bottom: 1px solid var(--line); }
+/* A section holding sections (Add-ons) is only a wrapper. */
+.chrome-settings-panel section:has(> section) { padding: 0; border: 0; background: none; }
+.chrome-settings-panel h3, .chrome-settings-panel .theme-library-heading { display: flex; align-items: baseline; gap: 10px;
+  margin: 0 0 4px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.chrome-settings-panel h4 { margin: 10px 0 2px; font-size: 12px; font-weight: 600; }
+.section-links { display: flex; gap: 12px; margin-left: auto; }
+.chrome-settings-panel h3 .link-button, .chrome-settings-panel h4 .link-button { text-transform: none; letter-spacing: 0; }
+.chrome-settings-panel .link-button { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none;
+  color: var(--accent); font-size: 12px; font-weight: 400; cursor: pointer; }
+.chrome-settings-panel .link-button:hover:not(:disabled) { text-decoration: underline; background: none; }
+.chrome-settings-panel .link-button:disabled { color: var(--muted); opacity: .6; cursor: default; }
+.chrome-settings-panel .chrome-setting { min-height: 34px; padding: 5px 0; font-size: 13px; }
+.chrome-settings-panel .chrome-setting + .chrome-setting,
+.chrome-settings-panel .addon-entry + .addon-entry,
+.chrome-settings-panel .chrome-setting + .addon-entry, .chrome-settings-panel .addon-entry + .chrome-setting { border-top: 1px solid var(--line); }
+.chrome-settings-panel .addon-entry .chrome-setting { border-top: 0; }
+.chrome-settings-panel p, .chrome-settings-panel .chrome-setting-note { margin: 6px 0 4px; font-size: 11.5px; line-height: 1.45;
+  color: color-mix(in srgb, var(--ink) 58%, transparent); }
+.chrome-settings-panel h3 + p, .chrome-settings-panel h3 + .chrome-setting-note { margin-top: 0; }
+.chrome-settings-panel button:not(.link-button):not([role="tab"]) { min-height: 26px; padding: 2px 12px; border-radius: 6px; font-size: 12px; }
+.chrome-settings-panel .chrome-setting select { min-height: 26px; border-radius: 6px; font-size: 12px; }
+.chrome-settings-panel .theme-row { padding: 7px 0; gap: 12px; }
+.chrome-settings-panel .theme-row-text strong { font-weight: 500; }
+.chrome-settings-panel .chrome-setting-actions { margin: 6px 0 2px; }
+.chrome-settings-panel section > h3 + .chrome-setting-note, .chrome-settings-panel .theme-library-heading { margin-top: 0; }
+/* Add-ons tab, inside the cards. */
+.chrome-settings-panel .addons-subhead { margin: 12px 0 2px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 11px; }
+.chrome-settings-panel .addon-actions { margin: -2px 0 8px; }
+.chrome-settings-panel .addon-stale { margin: 8px 0; }
+.chrome-settings footer { padding-top: 10px; }
+/* The chosen tab is already highlighted; no focus ring on it (⌘, focused it, and the ring read as a bug). */
+.chrome-settings-tabs button[aria-selected="true"]:focus-visible { outline: none; box-shadow: none; }
+.snapshot-date { display: inline-flex; align-items: center; gap: 6px; }

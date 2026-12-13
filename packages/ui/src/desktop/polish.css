@@ -250,3 +250,15 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
 body { -webkit-user-select: none; user-select: none; }
 :is(input, textarea, [contenteditable], .cm-editor, .cm-content, .card-info dd, .card-backlinks small, .reader-sheet .textLayer,
   .nb-selectable, .print-preview .textLayer) { -webkit-user-select: text; user-select: text; }
+/* Settings ▸ Add-ons (12 Dec): installed add-ons, the Library, and stale folders in one notice. */
+.addons-subhead { display: flex; align-items: baseline; gap: 10px; margin: 16px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.addons-subhead .link-button { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.addon-version { font-weight: 400; color: var(--muted); font-size: 11px; }
+.addon-entry + .addon-entry { border-top: 1px solid color-mix(in srgb, var(--ink) 7%, transparent); }
+.addon-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 8px; font-size: 12px; color: var(--muted); }
+.addon-actions label { display: flex; align-items: center; gap: 6px; }
+.addon-actions input[type="password"] { width: 180px; }
+.addon-actions button.destructive { color: #c4161c; }
+.addon-stale { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 5%, transparent); font-size: 12px; }
+.addon-stale p { margin: 4px 0; }
+.addon-developer { margin-top: 18px; }

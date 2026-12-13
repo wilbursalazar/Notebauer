@@ -99,7 +99,7 @@ function SnapshotsSetting({ vaultName, onBeforeRestore, onRestored }) {
   return <section className="chrome-snapshots"><h3>Snapshots</h3>
     {!snapshots.length && <p>No snapshots yet. The first is taken a few seconds after Notebauer opens, then once a day.</p>}
     {snapshots.map(snapshot => <div key={snapshot.name} className="chrome-setting chrome-snapshot">
-      <span><ChromeIcon name="clock" size={14} /> {snapshotDate(snapshot.date, 'complete')}</span>
+      <span className="snapshot-date"><ChromeIcon name="clock" size={14} />{snapshotDate(snapshot.date, 'complete')}</span>
       <small>{fileSize(snapshot.bytes)}</small>
       <button type="button" disabled={busy} onClick={() => void restore(snapshot)}>Restore…</button>
       <button type="button" title="Show in Finder" aria-label={`Show the snapshot of ${snapshotDate(snapshot.date, 'long')}`} onClick={() => void invoke('snapshot_reveal', { name: snapshot.name })}>Show</button>
@@ -246,7 +246,12 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
   const [tab, setTab] = useState(0);
   useEffect(() => {
     const node = dialog.current;
-    if (open && !node.open) node.showModal();
+    if (open && !node.open) {
+      node.showModal();
+      // showModal focuses the first button (General), which then wore a focus ring while another tab was
+      // chosen. The chosen tab takes focus instead, without a ring unless the keyboard moves it.
+      document.getElementById(`settings-tab-${tab}`)?.focus({ focusVisible: false });
+    }
     if (!open && node.open) node.close();
   }, [open]);
 
@@ -271,7 +276,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       event.currentTarget.children[next].focus();
     }}>
       {tabs.map(([label, icon], index) => <button key={label} id={`settings-tab-${index}`} type="button" role="tab"
-        aria-selected={tab === index} aria-controls="settings-panel" tabIndex={tab === index ? 0 : -1} onClick={() => setTab(index)}>
+        aria-selected={tab === index} aria-controls="settings-panel" tabIndex={tab === index ? 0 : -1} onClick={event => { setTab(index); event.currentTarget.focus(); }}>
         <ChromeIcon name={icon} size={20} /><span>{label}</span>
       </button>)}
     </div>
@@ -350,7 +355,8 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       </>}
       {tab === 5 && <section>
         <LibraryAddons />
-        {vaultPath && <CommunityAddons />}
+        {/* Remounted on every opening, so it reads the vault's add-ons and the Library afresh. */}
+        {vaultPath && open && <CommunityAddons />}
         <h3>Card template add-ons</h3>
         <ImportList items={addons} add={importAddon} remove={removeAddon} parse={parseCardAddon} label="Import Card Add-on…" />
       </section>}

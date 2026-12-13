@@ -1334,17 +1334,18 @@ if (!process.versions.electron) {
       const themeApplied = await run('document.documentElement.style.getPropertyValue("--paper") === "#F3F0E6" && document.documentElement.style.getPropertyValue("--accent") === "#5F6A1E"');
       const exportedTheme = path.join(profile, 'Exported.notebauer-theme');
       require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: exportedTheme });
-      await run('[...document.querySelectorAll("button")].find(b => b.textContent === "Export Current Theme…").click(); 0');
+      await run('[...document.querySelectorAll("button")].find(b => b.textContent === "Export Current…").click(); 0');
       for (let i = 0; i < 40 && !require('node:fs').existsSync(exportedTheme); i++) await wait(100);
       const themeExported = require('node:fs').existsSync(exportedTheme) && readFileSync(exportedTheme, 'utf8').startsWith('{\n  "appearance" : "light",\n  "author" : "Someone",\n  "colors" : {\n    "accent" : "#5F6A1E",')
         && readFileSync(exportedTheme, 'utf8').endsWith('"version" : "1.0.0"\n}\n');
       let libraryTheme = 'offline';
       try {
-        await waitFor('[...document.querySelectorAll(".theme-row strong")].filter(e => e.textContent === "Pencil").length === 1 || /⚠︎/.test(document.querySelector(".chrome-settings-panel [role=status]")?.textContent ?? "")', 'the Library', 150);
+        // The Library lists only themes to add (built-ins are in General ▸ Appearance since 12 Dec).
+        await waitFor('[...document.querySelectorAll(".theme-row-actions")].some(e => e.textContent === "Install") || /⚠︎/.test(document.querySelector(".chrome-settings-panel [role=status]")?.textContent ?? "")', 'the Library', 150);
         const listed = await run('JSON.stringify([...document.querySelectorAll(".theme-row")].map(e => [e.querySelector("strong").textContent, e.querySelector(".theme-row-actions")?.textContent ?? ""]))');
         const rows = JSON.parse(listed);
         const install = rows.find(([, action]) => action === 'Install');
-        if (rows.some(([name, action]) => name === 'Pencil' && action === 'Included') && install) {
+        if (!rows.some(([, action]) => action === 'Included') && install) {
           await run(`[...document.querySelectorAll(".theme-row")].find(e => e.querySelector("strong").textContent === ${JSON.stringify(install[0])} && e.textContent.includes("Install")).querySelector(".theme-row-actions button").click(); 0`);
           await waitFor(`[...document.querySelectorAll(".theme-row")].filter(e => e.querySelector("strong").textContent === ${JSON.stringify(install[0])}).some(e => e.querySelector(".theme-row-actions")?.textContent === "Installed")`, 'the Library theme to install', 150);
           libraryTheme = install[0];
@@ -1421,10 +1422,10 @@ if (!process.versions.electron) {
       await run('document.querySelector("#settings-tab-5").click(); 0');
       await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke Add-on\']"))', 'the add-on in Settings');
       const addonLockedFirst = await run('document.querySelector("input[aria-label=\'Use Smoke Add-on\']").disabled');
-      await run('document.querySelector("input[aria-label=\'Turn on community add-ons\']").click(); 0');
+      await run('document.querySelector("input[aria-label=\'Run community add-ons\']").click(); 0');
       await waitFor('!document.querySelector("input[aria-label=\'Use Smoke Add-on\']").disabled', 'add-ons to be allowed');
       await run('document.querySelector("input[aria-label=\'Use Smoke Add-on\']").click(); 0');
-      await waitFor('[...document.querySelectorAll(".chrome-settings-panel button")].some(b => b.textContent === "Write Stamp")', 'the add-on to load', 150);
+      await waitFor('document.querySelector("input[aria-label=\'Use Smoke Add-on\']").checked', 'the add-on to switch on', 150);
       await run('document.querySelector("dialog[open]")?.close(); 0');
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true, bubbles: true })); 0`);
       await waitFor('Boolean(document.querySelector("dialog.addon-commands[open]"))', 'the add-on commands');
@@ -1447,10 +1448,39 @@ if (!process.versions.electron) {
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
       await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
       await run('document.querySelector("#settings-tab-5").click(); 0');
-      await waitFor('document.querySelector("input[aria-label=\'Turn on community add-ons\']")?.checked === true', 'the add-ons switch');
-      await run('document.querySelector("input[aria-label=\'Turn on community add-ons\']").click(); 0');
-      await waitFor('![...document.querySelectorAll(".chrome-settings-panel button")].some(b => b.textContent === "Write Stamp")', 'the add-on to stop');
+      await waitFor('document.querySelector("input[aria-label=\'Run community add-ons\']")?.checked === true', 'the add-ons switch');
+      await run('document.querySelector("input[aria-label=\'Run community add-ons\']").click(); 0');
+      await waitFor('!document.querySelector("input[aria-label=\'Use Smoke Add-on\']").checked', 'the add-on to stop');
       await run('document.querySelector("dialog[open]")?.close(); 0');
+      // Switched off, its command leaves the palette.
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("dialog.addon-commands[open]"))', 'the add-on commands');
+      await waitFor('![...document.querySelectorAll(".addon-command-list span")].some(e => e.textContent === "Write Stamp")', 'the add-on to stop');
+      await run('document.querySelector("dialog.addon-commands[open]")?.close(); 0');
+      // A folder that isn't an add-on (Swift-era leftovers) is one quiet notice, not a red row; the Library's
+      // add-ons are listed to install (GitHub; a ⚠︎ note when offline).
+      const staleFolder = path.join(vault, 'Notebauer', 'Add-ons', 'Old-Study');
+      require('node:fs').mkdirSync(staleFolder, { recursive: true });
+      writeFileSync(path.join(staleFolder, 'install.py'), 'print(1)\n');
+      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
+      await run('document.querySelector("#settings-tab-5").click(); 0');
+      await waitFor('Boolean(document.querySelector(".addon-stale"))', 'the stale-folder notice', 100).catch(() => {});
+      await waitFor('[...document.querySelectorAll(".addons-community button")].some(b => b.textContent === "Install") || /Library couldn/.test(document.querySelector(".addons-community")?.textContent ?? "")', 'the Library add-ons', 150).catch(() => {});
+      const addonLibrary = await run(`(() => {
+        const box = document.querySelector('.addons-community');
+        return {
+          stale: /One folder in Notebauer ▸ Add-ons isn't an add-on/.test(box?.querySelector('.addon-stale')?.textContent ?? '') && (box?.querySelector('.addon-stale')?.textContent ?? '').includes('Old-Study'),
+          noRedRow: ![...(box?.querySelectorAll('.addon-entry') ?? [])].some(e => e.textContent.includes('Old-Study')),
+          library: [...(box?.querySelectorAll('button') ?? [])].filter(b => b.textContent === 'Install').length,
+          offline: /Library couldn/.test(box?.textContent ?? ''),
+        };
+      })()`);
+      const addonsTab = addonLibrary.stale && addonLibrary.noRedRow && (addonLibrary.library >= 10 || addonLibrary.offline);
+      if (!addonsTab) console.log('addonsTab:', addonLibrary);
+      else if (addonLibrary.offline) console.log('addonsTab: the Library was not reachable; listed nothing (as designed).');
+      await run('document.querySelector("dialog[open]")?.close(); 0');
+      require('node:fs').rmSync(staleFolder, { recursive: true, force: true });
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
@@ -1580,8 +1610,8 @@ if (!process.versions.electron) {
       progress('reporting');
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && addonsTab && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, addonsTab, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
       console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, narrowPreview, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
