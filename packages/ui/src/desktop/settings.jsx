@@ -244,6 +244,12 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
   themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper, showClipperExtension, railChoices, railKeys, onRailKeys }) {
   const dialog = useRef(null);
   const [tab, setTab] = useState(0);
+  // Which version this is, on every tab (it was only a line inside General ▸ Updates).
+  const [version, setVersion] = useState('');
+  useEffect(() => {
+    if (!open || version) return;
+    invoke('updates').then(value => setVersion(value?.version ?? '')).catch(() => {});
+  }, [open, version]);
   useEffect(() => {
     const node = dialog.current;
     if (open && !node.open) {
@@ -361,6 +367,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         <ImportList items={addons} add={importAddon} remove={removeAddon} parse={parseCardAddon} label="Import Card Add-on…" />
       </section>}
     </div>
-    <footer><button className="primary" type="button" onClick={close}>Done</button></footer>
+    <footer>{version && <span className="chrome-settings-version">Notebauer {version}</span>}
+      <button className="primary" type="button" onClick={close}>Done</button></footer>
   </dialog>;
 }

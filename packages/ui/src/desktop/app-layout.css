@@ -330,6 +330,8 @@
 .chrome-setting-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .chrome-settings footer { display: flex; justify-content: flex-end; padding-top: 12px; }
 .chrome-settings footer button { min-height: 27px; padding: 2px 14px; font-size: 12px; }
+.chrome-settings footer { align-items: center; }
+.chrome-settings-version { margin-right: auto; color: var(--muted); font-size: 11px; user-select: text; }
 
 .reference-sheet, .reference-subject-dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink);
   padding: 20px; font: 13px system-ui, sans-serif; max-width: calc(100% - 28px); max-height: calc(100% - 28px); }
