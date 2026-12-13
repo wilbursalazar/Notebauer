@@ -83,7 +83,7 @@ if (!process.versions.electron) {
         let rows = benchRows(), last = null; const start = performance.now(); change();
         const tick = () => { const now = benchRows(); if (now !== rows) { rows = now; last = performance.now(); }
           const t = performance.now(); if (t - start > 10000) return resolve(-1);
-          if ((last ?? start) + quiet < t) return resolve(last == null ? -1 : last - start); requestAnimationFrame(tick); };
+          if ((last ?? start) + quiet < t) return resolve(last == null ? -2 : last - start); requestAnimationFrame(tick); };
         requestAnimationFrame(tick);
       }); window.benchRows = () => [...document.querySelectorAll('button.library-card')].map(e => e.textContent.slice(0, 30)).join('|'); 0`);
       page.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: ['meta', 'alt'] });
@@ -99,7 +99,9 @@ if (!process.versions.electron) {
         await wait(400);
       }
       // Until the results stop changing; includes the 120 ms the search field waits for typing to pause.
-      results.searchMs = { ...stats(searches.filter(t => t >= 0)), timeouts: searches.filter(t => t < 0).length, includesDebounceMs: 120 };
+      // unchanged: the list looked the same before and after (an empty search box and a search with no matches both show no cards).
+      results.searchMs = { ...stats(searches.filter(t => t >= 0)), timeouts: searches.filter(t => t === -1).length,
+        unchanged: searches.filter(t => t === -2).length, includesDebounceMs: 120 };
       await run(`(() => { const field = document.querySelector('input.chrome-search'); field.focus(); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); })(); 0`);
       await wait(300);
       const folders = [];
