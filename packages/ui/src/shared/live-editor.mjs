@@ -536,7 +536,7 @@ const formatKeys = [
 
 export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine,
   customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, nativeTyping = false }) {
-  const live = liveMode({ blockMenu, renderMath, loadImage, pickImage, openDiagram });
+  const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
   const editable = new Compartment();
   const metadata = new Compartment();

@@ -47,7 +47,7 @@ export function wikiLinks(text: string): WikiLink[] {
         const close = tokens.slice(index).findIndex(token => token[1]?.length === matched[1].length);
         if (close >= 0) index += close + 1;
       } else if (matched[3] !== undefined && !matched[2]) {
-        const raw = matched[3];
+        const raw = matched[3].replace('\\|', '|');
         const destination = raw.split('|')[0].trim();
         const rawPath = destination.split('#')[0].trim();
         const anchored = rawPath.startsWith('/');

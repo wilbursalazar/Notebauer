@@ -354,6 +354,14 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .nb-table th { background: color-mix(in srgb, var(--ink) 5%, transparent); }
 .nb-table-input { display: block; width: 100%; min-width: 90px; box-sizing: border-box; padding: 5px 9px; border: 0; margin: 0; resize: none;
   overflow: hidden; min-height: 0; max-height: none; background: transparent; color: var(--ink); font: inherit; line-height: 1.35; outline: none; field-sizing: content; }
+.nb-table .has-links .nb-table-input:not(:focus) { position: absolute; width: 1px; min-width: 0; height: 1px; padding: 0; opacity: 0; pointer-events: none; }
+.nb-cell-preview:empty, .nb-table-input:focus + .nb-cell-preview, .nb-cell-picker:empty { display: none; }
+.nb-cell-preview { padding: 5px 9px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.35; cursor: text; }
+.nb-cell-preview button, .nb-cell-picker button { border: 0; background: transparent; color: var(--accent); cursor: pointer; font: inherit; text-align: inherit; padding: 0; overflow-wrap: anywhere; }
+.nb-cell-preview button { text-decoration: underline; }
+.nb-cell-preview button:last-child { margin-left: 6px; text-decoration: none; color: var(--ink); opacity: .7; }
+.nb-cell-picker button { display: block; padding: 4px 9px; width: 100%; }
+.nb-cell-picker button:is(:hover, .selected) { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .nb-table th .nb-table-input { font-weight: 600; }
 .nb-table-input:focus { box-shadow: inset 0 0 0 2px var(--accent); border-radius: 1px; }
 .nb-table-input::placeholder { color: color-mix(in srgb, var(--ink) 35%, transparent); font-weight: 400; }

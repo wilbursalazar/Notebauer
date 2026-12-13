@@ -82,3 +82,12 @@ test('Return on an empty item leaves the list; on a nested one it moves out a le
   leaveEmptyItem(view);
   assert.equal(view.state.doc.toString(), 'Text\n\n', 'one stray space is not nesting');
 });
+
+test('table links preserve aliases, inline code and adjacent destinations', async () => {
+  const { tableLinks } = await import('./blocks-editor.mjs');
+  const url = 'notebauer://card/abc?path=A.md&vault=My%20Notes';
+  const text = '[[A\\|Alias]] [site](https://example.org/a(b)) ' + url + ' \x60[[ignored]]\x60 ![[image]]';
+  assert.deepEqual(tableLinks(text).map(({ target, label, wiki }) => [target, label, wiki]), [
+    ['A', 'Alias', true], ['https://example.org/a(b)', 'site', false], [url, url, false],
+  ]);
+});

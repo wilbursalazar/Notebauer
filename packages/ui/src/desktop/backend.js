@@ -702,7 +702,7 @@ const commands = {
     if (!file) throw new Error('Choose a theme to export.');
     return bridge().exportTheme(encodeThemeFile(file), themeFilename(file));
   },
-  reveal_in_folder: ({ id } = {}) => bridge().reveal(active().vault.fs.token, id),
+  reveal_in_folder: ({ path }) => bridge().reveal(active().vault.fs.token, path),
 };
 
 const warned = new Set();

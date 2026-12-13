@@ -189,6 +189,23 @@ if (!process.versions.electron) {
       const tableWanted = /\n\| Item +\| Count +\|\n\| -+ \| -+ \|\n\| Cards +\| +\|/;
       for (let i = 0; i < 60 && !tableWanted.test(readFileSync(file, 'utf8')); i++) await wait(100);
       const tableOK = tableWanted.test(readFileSync(file, 'utf8')) && Boolean(await run('Boolean(document.querySelector(".nb-table"))'));
+      // Pick a wiki link in a cell and follow a Markdown link without opening a browser.
+      await run("document.querySelector('.nb-table-input[data-row=\"0\"][data-col=\"1\"]').focus(); 0");
+      await page.insertText('[[Plac');
+      await waitFor("Boolean(document.querySelector('.nb-cell-picker .selected'))", 'table link picker');
+      await press('Enter');
+      await page.insertText(' [Site](https://example.org/)');
+      await run('document.activeElement.blur(); 0');
+      await waitFor("document.querySelectorAll('.nb-cell-preview button').length >= 3", 'table links');
+      const { shell } = require('electron');
+      const openExternal = shell.openExternal;
+      let opened;
+      shell.openExternal = async url => { opened = url; };
+      try {
+        await run("document.querySelector('.nb-cell-preview button[title=\"https://example.org/\"]').click(); 0");
+        for (let i = 0; !opened && i < 30; i++) await wait(100);
+        assert.equal(opened, 'https://example.org/');
+      } finally { shell.openExternal = openExternal; }
       if (!tableOK) console.log('table:', JSON.stringify(readFileSync(file, 'utf8').slice(-200)));
       await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; const end = view.state.doc.length; view.dispatch({ changes: { from: end, insert: '\\n\\n$$\\n\\\\frac{1}{2}\\n$$\\n\\nAfter math' }, selection: { anchor: end + 22 } }); })()`);
       await waitFor('Boolean(document.querySelector(".nb-math-block .nb-math-image[style*=mask]")) || Boolean(document.querySelector(".nb-math-error"))', 'the equation drawn', 150);
@@ -320,6 +337,20 @@ if (!process.versions.electron) {
         if (!titleFollows) console.log('title follow:', require('node:fs').readdirSync(zettelFolder), JSON.stringify(createdText));
       }
       // Rename Memory palaces from the library menu: heading, filename and the link in Places follow.
+      const showItem = shell.showItemInFolder;
+      let revealed;
+      shell.showItemInFolder = value => { revealed = value; };
+      try {
+        await run(`(() => {
+          const row = [...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces'));
+          const box = row.getBoundingClientRect();
+          row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.x + 10, clientY: box.y + 10 }));
+        })(); 0`);
+        await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Rename File…")', 'the card menu');
+        await run('[...document.querySelectorAll("[role=menuitem]")].find(e => /^Show in (Finder|Explorer|File Manager)$/.test(e.textContent)).click(); 0');
+        for (let i = 0; !revealed && i < 30; i++) await wait(100);
+        assert.equal(realpathSync(revealed), realpathSync(file));
+      } finally { shell.showItemInFolder = showItem; }
       await run(`(() => {
         const row = [...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces'));
         const box = row.getBoundingClientRect();

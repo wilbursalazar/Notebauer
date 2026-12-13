@@ -652,8 +652,97 @@ const imagePickers = new WeakMap();
 const sizesItself = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content');
 function fit(area) { if (sizesItself || !area.isConnected) return; area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; }
 
+export function tableLinks(text) {
+  const links = [];
+  const tokens = /\\.|(\x60+).*?\1|(?<![!\\])(?:\[\[([^\]]+)\]\]|\[([^\]]+)\]\(((?:[^()\s]|\([^()]*\))+)\)|\b(?:notebauer:\/\/card[/?]|https?:\/\/)[^\s<>\]]+)/gi;
+  for (const match of text.matchAll(tokens)) {
+    const [raw, code, inner, title, url] = match;
+    if (code || raw.startsWith('\\')) continue;
+    const [name, alias] = inner?.replace('\\|', '|').split('|') ?? [];
+    const target = (name ?? url ?? raw.replace(/[.,;!?]+$/, '')).trim();
+    if (!target) continue;
+    links.push({ from: match.index, to: match.index + (inner || url ? raw : target).length,
+      target, label: alias || title || target, wiki: Boolean(inner) });
+  }
+  return links;
+}
+
+function cellLinks(cell, holder, { follow, candidates, linkTitle }) {
+  const preview = document.createElement('div');
+  preview.className = 'nb-cell-preview';
+  const picker = document.createElement('div');
+  picker.className = 'nb-cell-picker';
+  holder.append(preview, picker);
+  const action = (parent, label, title, run) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.textContent = label;
+    item.title = title;
+    item.addEventListener('mousedown', event => event.preventDefault());
+    item.addEventListener('click', run);
+    parent.append(item);
+  };
+  const render = () => {
+    picker.replaceChildren();
+    preview.replaceChildren();
+    const links = tableLinks(cell.value);
+    holder.classList.toggle('has-links', links.length > 0);
+    if (!links.length) return;
+    preview.style.textAlign = cell.style.textAlign;
+    let at = 0;
+    for (const { from, to, target, label, wiki } of links) {
+      preview.append(cell.value.slice(at, from));
+      const title = wiki && label === target ? linkTitle?.(target) : null;
+      action(preview, title || label, target, () => follow(target, wiki));
+      at = to;
+    }
+    preview.append(cell.value.slice(at));
+    action(preview, '✎', 'Edit cell', () => cell.focus());
+  };
+  preview.addEventListener('click', event => { if (event.target === preview) cell.focus(); });
+  const suggest = () => {
+    picker.replaceChildren();
+    const pos = cell.selectionStart;
+    const match = /(?<![!\\])\[\[([^\[\]|]*)$/.exec(cell.value.slice(0, pos));
+    if (!match || pos !== cell.selectionEnd) return;
+    const query = match[1].normalize('NFC').toLowerCase();
+    for (const item of candidates()) {
+      if (!item.search.includes(query)) continue;
+      const label = item.label + (item.detail ? ' · ' + item.detail : '');
+      action(picker, label, label, () => {
+        const end = pos + (/^\]{1,2}/.exec(cell.value.slice(pos))?.[0].length ?? 0);
+        cell.setRangeText(item.insert ?? '[[' + item.destination + ']]', match.index, end, 'end');
+        cell.dispatchEvent(new Event('input', { bubbles: true }));
+        cell.focus();
+      });
+      if (picker.childElementCount === 5) break;
+    }
+    picker.firstElementChild?.classList.add('selected');
+  };
+  cell.addEventListener('keydown', event => {
+    const selected = picker.querySelector('.selected');
+    if (!selected || event.isComposing || !['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.key === 'Enter') selected.click();
+    else if (event.key === 'Escape') picker.replaceChildren();
+    else {
+      selected.classList.remove('selected');
+      const next = event.key === 'ArrowDown' ? selected.nextElementSibling ?? picker.firstElementChild
+        : selected.previousElementSibling ?? picker.lastElementChild;
+      next.classList.add('selected');
+    }
+  });
+  cell.addEventListener('input', suggest);
+  cell.addEventListener('click', suggest);
+  cell.addEventListener('blur', render);
+  cell.addEventListener('focus', () => fit(cell));
+  cell.refreshLinks = render;
+  render();
+}
+
 class TableWidget extends WidgetType {
-  constructor(markdown, menu) { super(); this.markdown = markdown; this.menu = menu; this.table = parseTable(markdown); }
+  constructor(markdown, menu, links) { super(); this.links = links; this.markdown = markdown; this.menu = menu; this.table = parseTable(markdown); }
   eq(other) { return other.markdown === this.markdown; }
 
   /** Same shape: the cells are refreshed in place, so the one being typed in keeps focus. */
@@ -666,6 +755,7 @@ class TableWidget extends WidgetType {
       const value = row < 0 ? table.header[col] : table.rows[row][col];
       if (cell !== document.activeElement && cell.value !== value) { cell.value = value; fit(cell); }
       cell.style.textAlign = table.align[col] ?? '';
+      if (cell !== document.activeElement) cell.refreshLinks?.();
     }
     dom.widget = this;
     return true;
@@ -721,6 +811,7 @@ class TableWidget extends WidgetType {
         cell.value = value;
         cell.style.textAlign = table.align[col] ?? '';
         holder.append(cell);
+        if (this.links) cellLinks(cell, holder, this.links);
         requestAnimationFrame(() => fit(cell));
         cell.addEventListener('input', () => {
           if (/\r?\n/.test(cell.value)) cell.value = cell.value.replace(/\r?\n/g, ' '); // a Markdown cell is one line
@@ -750,7 +841,7 @@ class TableWidget extends WidgetType {
             view.dispatch({ selection: { anchor: Math.min(after, view.state.doc.length) } }); view.focus();
           }
         });
-        cell.addEventListener('contextmenu', event => {
+        holder.addEventListener('contextmenu', event => {
           event.preventDefault(); commit(cell);
           const box = { currentTarget: cell, clientX: event.clientX, clientY: event.clientY };
           const at = (make, focus) => () => run(make, focus);
@@ -795,7 +886,7 @@ class TableWidget extends WidgetType {
 }
 
 /** Tables and habit trackers are drawn as grids whenever the editor isn't showing source. */
-function gridDecorations(state, menu) {
+function gridDecorations(state, menu, links) {
   const text = state.doc.toString();
   if (!text.includes('|')) return Decoration.none;
   const ranges = [];
@@ -803,17 +894,17 @@ function gridDecorations(state, menu) {
     if (block.kind !== 'habits' && block.kind !== 'table') continue;
     const markdown = text.slice(block.from, block.to);
     if (block.kind === 'table' && !parseTable(markdown)) continue;
-    const widget = block.kind === 'habits' ? new HabitWidget(markdown, block.from) : new TableWidget(markdown, menu);
+    const widget = block.kind === 'habits' ? new HabitWidget(markdown, block.from) : new TableWidget(markdown, menu, links);
     ranges.push(Decoration.replace({ widget, block: true }).range(block.from, block.to));
   }
   return Decoration.set(ranges);
 }
 
-const gridBlocks = menu => StateField.define({
-  create: state => gridDecorations(state, menu),
+const gridBlocks = (menu, links) => StateField.define({
+  create: state => gridDecorations(state, menu, links),
   update(value, transaction) {
     if (!transaction.docChanged) return value;
-    return gridDecorations(transaction.state, menu);
+    return gridDecorations(transaction.state, menu, links);
   },
   // The grid is one unit for the caret: it can't wander into the hidden Markdown.
   provide: field => [EditorView.decorations.from(field), EditorView.atomicRanges.of(view => view.state.field(field))],
@@ -1005,9 +1096,9 @@ export function leaveEmptyItem(view) {
 }
 
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
-export function blocks({ blockMenu, renderMath, loadImage, pickImage, openDiagram } = {}) {
+export function blocks({ links, blockMenu, renderMath, loadImage, pickImage, openDiagram } = {}) {
   const picker = pickImage ? [ViewPlugin.define(view => { imagePickers.set(view, pickImage); return { destroy: () => imagePickers.delete(view) }; })] : [];
   if (openDiagram) picker.push(ViewPlugin.define(view => { diagramOpeners.set(view, openDiagram); return { destroy: () => diagramOpeners.delete(view) }; }));
-  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu), foldedBlocks, ...picker,
+  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu, links), foldedBlocks, ...picker,
     ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];
 }
