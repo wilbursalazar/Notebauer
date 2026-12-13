@@ -206,6 +206,17 @@ if (!process.versions.electron) {
         for (let i = 0; !opened && i < 30; i++) await wait(100);
         assert.equal(opened, 'https://example.org/');
       } finally { shell.openExternal = openExternal; }
+      await run("document.querySelector('.nb-cell-preview > button').click(); 0");
+      await run('document.activeElement.setSelectionRange(0, 0); 0');
+      await page.insertText('- [ ] ');
+      await run('const area = document.activeElement; area.setSelectionRange(area.value.length, area.value.length); 0');
+      await press('Enter');
+      await page.insertText('Review evidence');
+      await run('document.activeElement.blur(); 0');
+      await waitFor('document.querySelectorAll(".nb-cell-line input").length === 2', 'two tasks in one cell');
+      await run('document.querySelector(".nb-cell-line input").click(); 0');
+      for (let i = 0; i < 50 && !readFileSync(file, 'utf8').includes('<br>- [ ] Review evidence'); i++) await wait(100);
+      assert.ok(readFileSync(file, 'utf8').includes('- [x] [[Places]] [Site](https://example.org/)<br>- [ ] Review evidence'));
       if (!tableOK) console.log('table:', JSON.stringify(readFileSync(file, 'utf8').slice(-200)));
       await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; const end = view.state.doc.length; view.dispatch({ changes: { from: end, insert: '\\n\\n$$\\n\\\\frac{1}{2}\\n$$\\n\\nAfter math' }, selection: { anchor: end + 22 } }); })()`);
       await waitFor('Boolean(document.querySelector(".nb-math-block .nb-math-image[style*=mask]")) || Boolean(document.querySelector(".nb-math-error"))', 'the equation drawn', 150);
@@ -894,6 +905,37 @@ if (!process.versions.electron) {
         await run(`(() => { const [x, y, tx, ty] = ${JSON.stringify(ends)};
           document.querySelector('.map-canvas').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: tx, clientY: ty, pointerId: 1 })); })(); 0`);
         await waitFor('document.querySelectorAll(".map-link").length === 2', 'the connection');
+        const mapAction = async (selector, ...labels) => {
+          await run(`(() => {
+            const target = document.querySelector(${JSON.stringify(selector)});
+            const r = target.getBoundingClientRect();
+            target.dispatchEvent(new MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 }));
+          })(); 0`);
+          for (const [depth, label] of labels.entries()) {
+            const menu = depth ? '.library-context-submenu' : '.library-context-menu';
+            const find = `[...document.querySelectorAll('${menu} [role=menuitem]')].find(b => b.textContent.trim() === ${JSON.stringify(label)} && !b.disabled)`;
+            await waitFor(`Boolean(${find})`, 'map menu ' + label, 25);
+            await run(`${find}.click(); 0`);
+          }
+          await wait(80);
+        };
+        await mapAction('.map-idea', 'Idea Color', 'Blue');
+        await waitFor('Boolean(document.querySelector(".map-idea[data-color=blue]"))', 'idea color');
+        await mapAction('.map-link-hit', 'Add Label…');
+        await waitFor('document.activeElement?.classList.contains("map-link-label")', 'connection label');
+        await page.insertText('Supports');
+        await press('Return');
+        await waitFor('document.querySelector("button.map-link-label")?.textContent === "Supports"', 'saved label');
+        await mapAction('.map-card', 'Branch', 'Arrange as Tree');
+        await waitFor('document.querySelectorAll(".map-node.selected").length === 3', 'tree selection');
+        assert.equal(await run('new Set([...document.querySelectorAll(".map-node")].map(n => n.style.left)).size'), 3);
+        await mapAction('.map-canvas', 'Undo');
+        await mapAction('.map-card', 'Select', 'Branch');
+        await waitFor('document.querySelectorAll(".map-node.selected").length === 3', 'card branch');
+        await mapAction('.map-card', 'Arrange', 'Column');
+        assert.equal(await run('new Set([...document.querySelectorAll(".map-node")].map(n => n.style.left)).size'), 1);
+        await mapAction('.map-canvas', 'Undo');
+        assert.ok(await run('new Set([...document.querySelectorAll(".map-node")].map(n => n.style.left)).size') > 1);
         const mapsFile = path.join(vault, '.notebauer-maps.json');
         let maps = null, boardsSaved = null;
         for (let i = 0; i < 60; i++) {

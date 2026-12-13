@@ -175,7 +175,7 @@ test('tables: cells read and written as GitHub Markdown, rows and columns added 
   assert.equal(parseTable('| a | b |\n| - |'), null, 'the delimiter row must match the header');
 
   let edit = setTableCell(card, 1, 1, 1, 'two\nlines | bar')!;
-  assert.deepEqual(parseTable(slices(edit.text)[1])!.rows[1], ['short', 'two lines \\| bar']);
+  assert.deepEqual(parseTable(slices(edit.text)[1])!.rows[1], ['short', 'two\nlines \\| bar']);
   assert.ok(edit.text.startsWith('Intro\n\n|') && edit.text.endsWith('|\n\nEnd\n'), 'only the table changes');
   edit = setTableCell(edit.text, 1, -1, 0, 'Who')!;
   assert.equal(parseTable(slices(edit.text)[1])!.header[0], 'Who');
@@ -225,4 +225,15 @@ test('toggles are foldable callouts: made from "/", turned into, folded in the f
   assert.equal(turned.text, '> [!toggle]+ Title line\n> more');
   assert.equal(turnInto(turned.text, 0, 'paragraph')!.text, 'Title line\nmore', 'the title is kept when it turns back');
   assert.equal(printedCalloutLine('> [!toggle]- Details'), '> **Details**');
+});
+
+test('table lists, escaped bars and explicit line breaks survive edits without padding every row to the longest note', () => {
+  const body = '- [[One\\|A]]\n- [ ] Two\n\n3. Three';
+  const grid = { header: ['Notes'], align: [null], rows: [[body], ['x'.repeat(8000)], ['last']] };
+  const markdown = tableMarkdown(grid);
+  assert.equal(markdown.split('\n').length, 5);
+  assert.ok(markdown.length < 8500);
+  assert.deepEqual(parseTable(markdown), grid);
+  assert.deepEqual(parseTable('| Title |\n| --- |\n| One<br />Two<br/>Three\\<br> |')?.rows, [['One\nTwo\nThree\\<br>']]);
+  assert.equal(parseTable('| Name |\n| --- |\n| one | surplus |'), null);
 });

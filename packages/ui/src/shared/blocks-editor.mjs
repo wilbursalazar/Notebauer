@@ -667,7 +667,30 @@ export function tableLinks(text) {
   return links;
 }
 
-function cellLinks(cell, holder, { follow, candidates, linkTitle }) {
+export function cellContinuation(line) {
+  const match = /^(\s*)(?:(\d+)([.)])|([-*+•]))[ \t]+(\[[ xX]\][ \t]+)?(.*)$/.exec(line);
+  if (!match) return null;
+  const [, indent, number, delimiter, bullet, task, body] = match;
+  if (!body.trim()) return '';
+  return indent + (bullet || (Number(number) + 1) + delimiter) + (task ? ' [ ] ' : ' ');
+}
+
+function insertCellText(cell, text, from = cell.selectionStart, to = cell.selectionEnd) {
+  cell.setRangeText(text, from, to, 'end');
+  cell.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function startCellList(cell, marker) {
+  cell.focus();
+  const from = cell.value.slice(0, cell.selectionStart).lastIndexOf('\n') + 1;
+  const next = cell.value.indexOf('\n', cell.selectionEnd);
+  const to = next < 0 ? cell.value.length : next;
+  const lines = cell.value.slice(from, to).split('\n');
+  insertCellText(cell, lines.map((line, i) => (marker === '1. ' ? (i + 1) + '. ' : marker) +
+    line.replace(/^(?:[-*+•]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/, '')).join('\n'), from, to);
+}
+
+function cellLinks(cell, holder, { follow, candidates, linkTitle }, commit) {
   const preview = document.createElement('div');
   preview.className = 'nb-cell-preview';
   const picker = document.createElement('div');
@@ -682,28 +705,57 @@ function cellLinks(cell, holder, { follow, candidates, linkTitle }) {
     item.addEventListener('click', run);
     parent.append(item);
   };
+  let rendered;
   const render = () => {
     picker.replaceChildren();
+    if (rendered === cell.value && preview.style.textAlign === cell.style.textAlign) return;
+    rendered = cell.value;
     preview.replaceChildren();
-    const links = tableLinks(cell.value);
-    holder.classList.toggle('has-links', links.length > 0);
-    if (!links.length) return;
-    preview.style.textAlign = cell.style.textAlign;
-    let at = 0;
-    for (const { from, to, target, label, wiki } of links) {
-      preview.append(cell.value.slice(at, from));
-      const title = wiki && label === target ? linkTitle?.(target) : null;
-      action(preview, title || label, target, () => follow(target, wiki));
-      at = to;
+    const lines = cell.value.split('\n');
+    let offset = 0;
+    for (const line of lines) {
+      const marker = /^(\s*)([-*+•]|\d+[.)])[ \t]+(?:\[([ xX])\][ \t]+)?/.exec(line);
+      const links = tableLinks(line);
+      if (lines.length === 1 && !marker && !links.length) break;
+      const row = document.createElement('div');
+      row.className = 'nb-cell-line';
+      let at = 0;
+      if (marker) {
+        at = marker[0].length;
+        if (marker[3] !== undefined) {
+          const check = document.createElement('input');
+          check.type = 'checkbox';
+          check.checked = marker[3] !== ' ';
+          check.disabled = cell.readOnly;
+          check.setAttribute('aria-label', line.slice(at) || 'Task');
+          const pos = offset + marker[0].indexOf('[') + 1;
+          check.addEventListener('change', () => {
+            insertCellText(cell, check.checked ? 'x' : ' ', pos, pos + 1);
+            commit(cell);
+          });
+          row.append(check);
+        } else row.append(marker[1] + (marker[2].length === 1 ? '• ' : marker[2] + ' '));
+      }
+      for (const { from, to, target, label, wiki } of links) {
+        row.append(line.slice(at, from));
+        const title = wiki && label === target ? linkTitle?.(target) : null;
+        action(row, title || label, target, () => follow(target, wiki));
+        at = to;
+      }
+      row.append(line.slice(at));
+      preview.append(row);
+      offset += line.length + 1;
     }
-    preview.append(cell.value.slice(at));
+    holder.classList.toggle('has-links', Boolean(preview.childElementCount));
+    if (!preview.childElementCount) return;
+    preview.style.textAlign = cell.style.textAlign;
     action(preview, '✎', 'Edit cell', () => cell.focus());
   };
-  preview.addEventListener('click', event => { if (event.target === preview) cell.focus(); });
+  preview.addEventListener('click', event => { if (!event.target.closest('button, input')) cell.focus(); });
   const suggest = () => {
     picker.replaceChildren();
     const pos = cell.selectionStart;
-    const match = /(?<![!\\])\[\[([^\[\]|]*)$/.exec(cell.value.slice(0, pos));
+    const match = /(?<![!\\])\[\[([^\[\]|\n]*)$/.exec(cell.value.slice(0, pos));
     if (!match || pos !== cell.selectionEnd) return;
     const query = match[1].normalize('NFC').toLowerCase();
     for (const item of candidates()) {
@@ -721,7 +773,7 @@ function cellLinks(cell, holder, { follow, candidates, linkTitle }) {
   };
   cell.addEventListener('keydown', event => {
     const selected = picker.querySelector('.selected');
-    if (!selected || event.isComposing || !['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
+    if (!selected || event.shiftKey || event.metaKey || event.ctrlKey || event.isComposing || !['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(event.key)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.key === 'Enter') selected.click();
@@ -803,6 +855,8 @@ class TableWidget extends WidgetType {
         const cell = document.createElement('textarea');
         cell.className = 'nb-table-input';
         cell.rows = 1;
+        cell.readOnly = view.state.readOnly;
+        cell.title = 'Shift+Enter for a new line. Right-click for lists.';
         cell.spellcheck = true;
         cell.dataset.row = String(row);
         cell.dataset.col = String(col);
@@ -811,15 +865,26 @@ class TableWidget extends WidgetType {
         cell.value = value;
         cell.style.textAlign = table.align[col] ?? '';
         holder.append(cell);
-        if (this.links) cellLinks(cell, holder, this.links);
+        if (this.links) cellLinks(cell, holder, this.links, commit);
         requestAnimationFrame(() => fit(cell));
         cell.addEventListener('input', () => {
-          if (/\r?\n/.test(cell.value)) cell.value = cell.value.replace(/\r?\n/g, ' '); // a Markdown cell is one line
           fit(cell);
           clearTimeout(timers.get(cell)); timers.set(cell, setTimeout(() => commit(cell), 350));
         });
         cell.addEventListener('blur', () => commit(cell));
         cell.addEventListener('keydown', event => {
+          if (event.isComposing) return;
+          if (event.key === 'Enter' && !event.metaKey && !event.ctrlKey && !cell.readOnly) {
+            const start = cell.value.slice(0, cell.selectionStart).lastIndexOf('\n') + 1;
+            const marker = cellContinuation(cell.value.slice(start, cell.selectionStart));
+            if (event.shiftKey || marker !== null) {
+              event.preventDefault();
+              if (event.shiftKey || (!marker && cell.value[cell.selectionEnd] && cell.value[cell.selectionEnd] !== '\n')) insertCellText(cell, '\n');
+              else if (!marker) insertCellText(cell, '', start);
+              else insertCellText(cell, '\n' + marker);
+              return;
+            }
+          }
           const shape = root.widget.table;
           const last = shape.rows.length - 1, width = shape.header.length;
           if (event.key === 'Tab') {
@@ -847,6 +912,12 @@ class TableWidget extends WidgetType {
           const at = (make, focus) => () => run(make, focus);
           const body = row >= 0;
           (this.menu ?? fallbackMenu)(box, [
+            { label: 'List in Cell', disabled: cell.readOnly, children: [
+              { label: 'Bulleted List', run: () => startCellList(cell, '- ') },
+              { label: 'Numbered List', run: () => startCellList(cell, '1. ') },
+              { label: 'Checklist', run: () => startCellList(cell, '- [ ] ') },
+            ] },
+            '-',
             { label: 'Insert Row Above', disabled: !body, run: at((text, i) => addTableRow(text, i, row), { row, col }) },
             { label: 'Insert Row Below', run: at((text, i) => addTableRow(text, i, row + 1), { row: row + 1, col }) },
             { label: 'Insert Column Left', run: at((text, i) => addTableColumn(text, i, col), { row, col }) },

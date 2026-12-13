@@ -359,7 +359,9 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .nb-cell-preview { padding: 5px 9px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.35; cursor: text; }
 .nb-cell-preview button, .nb-cell-picker button { border: 0; background: transparent; color: var(--accent); cursor: pointer; font: inherit; text-align: inherit; padding: 0; overflow-wrap: anywhere; }
 .nb-cell-preview button { text-decoration: underline; }
-.nb-cell-preview button:last-child { margin-left: 6px; text-decoration: none; color: var(--ink); opacity: .7; }
+.nb-cell-line { min-height: 1.35em; }
+.nb-cell-line input[type=checkbox] { vertical-align: middle; accent-color: var(--accent); margin: 0 6px 2px 0; cursor: pointer; }
+.nb-cell-preview > button:last-child { margin-left: 6px; text-decoration: none; color: var(--ink); opacity: .7; }
 .nb-cell-picker button { display: block; padding: 4px 9px; width: 100%; }
 .nb-cell-picker button:is(:hover, .selected) { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .nb-table th .nb-table-input { font-weight: 600; }

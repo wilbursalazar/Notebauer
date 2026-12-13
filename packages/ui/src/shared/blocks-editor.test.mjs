@@ -91,3 +91,12 @@ test('table links preserve aliases, inline code and adjacent destinations', asyn
     ['A', 'Alias', true], ['https://example.org/a(b)', 'site', false], [url, url, false],
   ]);
 });
+
+test('Enter continues a cell list, resets checks, and ends empty items', async () => {
+  const { cellContinuation } = await import('./blocks-editor.mjs');
+  assert.equal(cellContinuation('- first'), '- ');
+  assert.equal(cellContinuation('10. ten'), '11. ');
+  assert.equal(cellContinuation('* [x] done'), '* [ ] ');
+  assert.equal(cellContinuation('2) '), '');
+  assert.equal(cellContinuation('plain'), null);
+});

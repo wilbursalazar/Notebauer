@@ -517,7 +517,7 @@ function rowCells(line: string): string[] | null {
   if (!body.includes('|')) return null;
   if (body.startsWith('|')) body = body.slice(1);
   if (body.endsWith('|') && !body.endsWith('\\|')) body = body.slice(0, -1);
-  return body.split(/(?<!\\)\|/).map(cell => cell.trim());
+  return body.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/(?<!\\)<br\s*\/?>/gi, '\n'));
 }
 
 /** Reads a table block; null when the second line isn't a delimiter row of the same width. */
@@ -528,22 +528,30 @@ export function parseTable(markdown: string): Table | null {
   const rule = rowCells(lines[1]);
   if (!header || !rule || rule.length !== header.length || !rule.every(cell => /^:?-+:?$/.test(cell))) return null;
   const align = rule.map(cell => (cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : cell.startsWith(':') ? 'left' : null));
-  const rows = lines.slice(2).map(line => {
+  const rows: string[][] = [];
+  for (const line of lines.slice(2)) {
     const cells = rowCells(line) ?? [line.trim()];
-    return header.map((_, index) => cells[index] ?? '');
-  });
+    if (cells.length > header.length) return null; // Never discard excess fields on edit.
+    rows.push(header.map((_, index) => cells[index] ?? ''));
+  }
   return { header, align, rows };
 }
 
-/** A cell's text as one Markdown line: newlines become spaces and bars are escaped. */
-const tableCell = (value: string) => value.replace(/\r?\n/g, ' ').replace(/(?<!\\)\|/g, '\\|').trim();
+/** A cell's text as one Markdown line: newlines become hard breaks and bars are escaped. */
+const tableCell = (value: string) => value.replace(/\r\n?|\n/g, '<br>').replace(/(?<!\\)\|/g, '\\|').trim();
 
 /** Writes the table as Markdown with the columns padded to line up, as people format them by hand. */
 export function tableMarkdown(table: Table): string {
   const columns = table.header.length;
   const cells = [table.header, ...table.rows].map(row => Array.from({ length: columns }, (_, index) => tableCell(row[index] ?? '')));
-  const widths = Array.from({ length: columns }, (_, index) => Math.max(3, ...cells.map(row => [...row[index]].length)));
-  const pad = (value: string, index: number) => value + ' '.repeat(widths[index] - [...value].length);
+  // A long research note should not expand every row in a spreadsheet.
+  const widths = table.header.map(() => 3);
+  if (cells.length * columns <= 1000) {
+    for (const row of cells) row.forEach((value, i) => {
+      if (value.length <= 60) widths[i] = Math.max(widths[i], [...value].length);
+    });
+  }
+  const pad = (value: string, index: number) => value.length > 60 ? value : value + ' '.repeat(Math.max(0, widths[index] - [...value].length));
   const rule = widths.map((width, index) => {
     const align = table.align[index] ?? null;
     const dashes = '-'.repeat(Math.max(1, width - (align === 'center' ? 2 : align ? 1 : 0)));

@@ -73,3 +73,11 @@ test('a math snippet measures its ink, so a fraction below the line is not cut o
   const layout = (await import('node:fs')).readFileSync(new URL('./typst-layout.typ', import.meta.url), 'utf8');
   assert.match(layout, /#set text\(top-edge: "bounds", bottom-edge: "bounds"\) if card-snippet/);
 });
+
+test('table lists retain line breaks, link aliases and compact separators in print', () => {
+  const table = '| A | B |\n| - | - |\n| - Study<br>- [[Book\\|Source]] | - [ ] Read<br>- [x] Cite |';
+  const [printed] = prepare(table, 'Notes.md', false);
+  assert.equal(printed, '| A | B |\n| - | - |\n| • Study<br>• Source | ☐ Read<br>☑ Cite |');
+  const [preview] = prepare(table, 'Notes.md', true);
+  assert.ok(preview.includes(previewUrl('wiki', 'Book')));
+});

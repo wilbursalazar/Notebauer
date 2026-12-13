@@ -406,7 +406,7 @@ test('CSV add-on exchanges a selected table and requires separate save permissio
   backend.prompt = async () => answers.shift() ?? null;
   const saves: unknown[] = [];
   backend.file = async (_, action, rows) => {
-    if (action === 'openCsv') return [['Item', 'Stock'], ['A|B', '2'], ['C\nD', '3']];
+    if (action === 'openCsv') return [['Item', 'Stock'], ['A|B', '2'], ['C\nD', '3'], ['1. Source\n2. Cite', '<br>']];
     saves.push(rows);
     return true;
   };
@@ -417,7 +417,7 @@ test('CSV add-on exchanges a selected table and requires separate save permissio
     await host.run('notion-excel:import');
     assert.match(await backend.readCard('Inventory.md'), /A\\\|B/);
     await host.run('notion-excel:export');
-    assert.deepEqual(saves, [[['Item', 'Stock'], ['A|B', '2'], ['C D', '3']]], notices.join(', '));
+    assert.deepEqual(saves, [[['Item', 'Stock'], ['A|B', '2'], ['C\nD', '3'], ['1. Source\n2. Cite', '<br>']]], notices.join(', '));
     assert.ok(await reader.start());
     await reader.run('notion-excel:export');
     assert.match(notices.at(-1)!, /not declared/);

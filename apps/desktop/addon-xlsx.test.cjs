@@ -12,7 +12,7 @@ test('Excel conversion preserves literal cells, rechecks access and refuses over
   const file = path.join(root, 'Table.xlsx');
   const dialog = { showOpenDialog: async () => ({ filePaths: [file] }), showSaveDialog: async () => ({ filePath: file }) };
   const call = (action, rows, check = () => {}) => chooseFile(dialog, null, 'test', action, rows, check);
-  const rows = [['Name', 'Code', 'Amount'], ['Café', '001', '=1+2'], ['Text', '', '7']];
+  const rows = [['Name', 'Code', 'Amount'], ['Café', '001', '=1+2'], ['- [ ] Read\n- [x] Cite', '', '7']];
   let checks = 0;
   await assert.rejects(call('saveXlsx', rows, () => { if (++checks === 2) throw Error('Revoked'); }), /Revoked/);
   assert.equal(await call('saveXlsx', rows), true);
