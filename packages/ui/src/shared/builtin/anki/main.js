@@ -194,6 +194,7 @@ async function fromTable(nb) {
     blocks.map((block, i) => (i + 1) + ' · ' + block.split('\n')[0]));
   if (selected === null) return;
   const table = await nb.tables.parse(blocks[selected]);
+  if (!table) return nb.ui.notice('A row in this table has more cells than the header. Fix that row, then try again.');
   if (!table?.rows.length || table.header.length < 2) return nb.ui.notice('Choose a table with two or more columns and at least one row.');
   const rows = [table.header, ...table.rows].map(row => row.map(cell => cell.replace(/\\\|/g, '|')));
   await mapColumns(nb, rows, true, true);

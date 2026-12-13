@@ -548,10 +548,14 @@ export function tableMarkdown(table: Table): string {
   const widths = table.header.map(() => 3);
   if (cells.length * columns <= 1000) {
     for (const row of cells) row.forEach((value, i) => {
-      if (value.length <= 60) widths[i] = Math.max(widths[i], [...value].length);
+      const length = [...value].length;
+      if (length <= 60) widths[i] = Math.max(widths[i], length);
     });
   }
-  const pad = (value: string, index: number) => value.length > 60 ? value : value + ' '.repeat(Math.max(0, widths[index] - [...value].length));
+  const pad = (value: string, index: number) => {
+    const length = [...value].length;
+    return length > 60 ? value : value + ' '.repeat(Math.max(0, widths[index] - length));
+  };
   const rule = widths.map((width, index) => {
     const align = table.align[index] ?? null;
     const dashes = '-'.repeat(Math.max(1, width - (align === 'center' ? 2 : align ? 1 : 0)));

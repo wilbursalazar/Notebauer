@@ -124,7 +124,7 @@ export function prepare(text: string, id: string, interactive: boolean, links: S
     if (fence || line.startsWith('    ') || line.startsWith('\t')) return line;
     line = printedCalloutLine(line) ?? line;
     if (line.trimStart().startsWith('|') && !/^[ |:-]+$/.test(line)) {
-      line = line.replace(/((?<!\\)\| *|(?<!\\)<br\s*\/?> *)(?:[-*+] +(?:\[([ xX])\] +)?)/gi,
+      line = line.replace(/((?<!\\)\| *|(?<!\\)<br\s*\/?> *)(?:[-*+] +(?:\[([ xX])\] +)?)(?=[^|\s])/gi,
         (_, prefix, task) => prefix + (task == null ? '• ' : task === ' ' ? '☐ ' : '☑ '));
     }
     return line.replace(inline, (whole, bang, wiki, highlight, alt, location, linkStart, destination, linkEnd) => {

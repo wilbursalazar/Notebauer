@@ -102,6 +102,10 @@ export interface NotebauerV2 extends Omit<Notebauer, 'apiVersion'> {
   };
   readonly tables: {
     blocks(markdown: string): Promise<string[]>;
+    /**
+     * Reads a table. A `<br>` in a cell comes back as a newline. Null when it isn't a table, or when
+     * a row has more cells than the header (so an edit can never drop the extra cells).
+     */
     parse(markdown: string): Promise<{
       header: string[];
       align: Array<'left' | 'center' | 'right' | null>;

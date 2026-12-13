@@ -281,7 +281,13 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
   function addCards(entries, at, from) {
     const present = new Set(board.pins.map(pin => pin.path));
     const fresh = entries.filter(entry => !present.has(cardPath(entry)));
-    if (!fresh.length) { setProblem(entries.length ? 'Already on this map.' : ''); return; }
+    if (!fresh.length) {
+      // Branch ▸ Card from Vault… with a card already on the map: connect to that pin instead.
+      const pinned = from && entries.length === 1 && board.pins.find(pin => pin.path === cardPath(entries[0]) && !pin.pileID);
+      if (pinned) { connect(from, pinned.id); setSelection([pinned.id]); return; }
+      setProblem(entries.length ? 'Already on this map.' : '');
+      return;
+    }
     const ids = [];
     change((next, extra) => {
       fresh.forEach((entry, index) => {

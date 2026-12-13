@@ -81,3 +81,9 @@ test('table lists retain line breaks, link aliases and compact separators in pri
   const [preview] = prepare(table, 'Notes.md', true);
   assert.ok(preview.includes(previewUrl('wiki', 'Book')));
 });
+
+test('a dash standing alone in a table cell stays a dash in print', () => {
+  const [printed] = prepare('| Book | Pages |\n| --- | --- |\n| Confessions | - |\n| City of God | - 1,000 |', 'Notes.md', false);
+  assert.ok(printed.includes('| Confessions | - |'), printed);
+  assert.ok(printed.includes('| City of God | • 1,000 |'), 'a dash before text is still a list item');
+});
