@@ -809,7 +809,8 @@ function Notebauer() {
   }
 
   async function perform(action, onError = error => setStatus(String(error))) {
-    if (working.current) return false;
+    // Another file action is still running: say so, rather than doing nothing without a word.
+    if (working.current) { setStatus('Still finishing the last change. Try again in a moment.'); return false; }
     working.current = true;
     clearTimeout(autosave.current.timer);
     setBusy(true);
@@ -1735,7 +1736,10 @@ function Notebauer() {
     });
   }
 
-  function trashLibraryCard(id) {
+  async function trashLibraryCard(id) {
+    // Confirmed in a dialog, so wait for a running action (an iCloud open or save can take a while)
+    // instead of dropping the request.
+    for (let i = 0; working.current && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 100));
     return perform(async () => {
       const result = await editLibraryFiles(async (saveDrafts, savedTexts) => {
         if (!(await saveDrafts([id]))) return null;
