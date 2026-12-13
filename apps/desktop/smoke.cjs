@@ -266,6 +266,8 @@ if (!process.versions.electron) {
         assert.equal(opened, 'https://example.org/');
       } finally { shell.openExternal = openExternal; }
       await run("document.querySelector('.nb-cell-preview > button').click(); 0");
+      // The cell's text box opens and takes focus a moment after the click; typing before then is lost.
+      await waitFor('document.activeElement?.tagName === "TEXTAREA"', 'the cell editor');
       await run('document.activeElement.setSelectionRange(0, 0); 0');
       await page.insertText('- [ ] ');
       await run('const area = document.activeElement; area.setSelectionRange(area.value.length, area.value.length); 0');
