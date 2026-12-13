@@ -285,7 +285,7 @@ const protectMetadata = EditorState.changeFilter.of(transaction => {
   transaction.changes.iterChangedRanges(from => { if (from < start) touchesMetadata = true; });
   return !touchesMetadata;
 });
-const liveMode = options => [frontmatterField, protectMetadata, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
+const liveMode = options => [frontmatterField, titlePlaceholder, protectMetadata, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
 const sourceMode = [
   EditorView.editorAttributes.of({ class: 'nb-source-mode' }),
   EditorView.contentAttributes.of({ autocorrect: 'off', spellcheck: 'false', writingsuggestions: 'false' }),
@@ -607,7 +607,6 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
-    titlePlaceholder,
     autocompletion({ override: [linkCompletion(candidates), slashCompletion], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
       addToOptions: blockOptionParts }),
     EditorView.updateListener.of(update => {
