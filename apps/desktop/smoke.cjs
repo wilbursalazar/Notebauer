@@ -1659,7 +1659,7 @@ if (!process.versions.electron) {
       const restoreAsked = await run('window.smokeAsked');
       await run('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); document.querySelector("dialog[open]")?.close(); 0');
       let restoredListed = false;
-      for (let i = 0; i < 60 && !restoredListed; i++) { restoredListed = await run('document.body.innerText.includes("Captured from anywhere") && !document.body.innerText.includes("After snapshot")'); if (!restoredListed) await wait(100); }
+      for (let i = 0; i < 60 && !restoredListed; i++) { restoredListed = await run('(t => t.includes("Captured from anywhere") && !t.includes("After snapshot"))(document.querySelector("#cards")?.textContent ?? "")'); if (!restoredListed) await wait(100); }
       const vaultSnapshots = snapshotFolders.length === 1 && snapshotFiles.length === 1 && /^Vault \d{4}-\d{2}-\d{2}\.zip$/.test(snapshotFiles[0])
         && /^Restore the vault as it was on /.test(restoreAsked) && restoredClean && restoredListed;
       if (!vaultSnapshots) console.log('snapshots:', { snapshotFolders, snapshotFiles, asides, restoredClean, restoredListed, restoreAsked, message: await run('document.querySelector(".chrome-snapshot-message")?.textContent ?? null') });

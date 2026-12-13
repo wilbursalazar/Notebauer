@@ -52,6 +52,8 @@
 #cards.library-cards:has(~ .folder-media) { min-height: 0; }
 #cards.library-cards li + li { margin-top: 0; }
 #cards.library-cards .library-card-row { position: relative; display: block; }
+/* Large vaults: rows off screen skip layout and paint (5,000 cards: the list redrew every row on each search). */
+#cards.library-cards .library-card-row { content-visibility: auto; contain-intrinsic-size: auto 88px; }
 #cards.library-cards .library-card { position: relative; display: grid; grid-template-rows: auto auto 1fr; align-content: start; gap: 2px;
   box-sizing: border-box; width: calc(100% - 16px); min-height: 90px; margin: 2px 8px; padding: 8px 10px 9px; border: 0; border-radius: 8px;
   background: transparent; color: var(--ink); text-align: left; cursor: default; outline: none; }

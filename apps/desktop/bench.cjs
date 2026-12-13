@@ -5,6 +5,8 @@
 //              timed until CodeMirror has read it into its state (DOM observer flushed), median of 200.
 //   preview:   from the edit until the preview's new canvas is on screen, edits paced 300 ms apart.
 // Run: node bench.cjs (after npm run build:bridge and the UI build). Prints JSON.
+// NOTEBAUER_BENCH_CARDS=5000 node bench.cjs also measures a large vault: time to show the library,
+// search, switching folders, and memory.
 const { app, BrowserWindow } = require('electron');
 const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
@@ -14,7 +16,7 @@ const path = require('node:path');
 if (!process.versions.electron) {
   const profile = mkdtempSync(path.join(tmpdir(), 'notebauer-bench-'));
   try {
-    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', timeout: 300000 });
+    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', timeout: 900000 });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } finally {
@@ -31,11 +33,12 @@ if (!process.versions.electron) {
   const words = 'memory index place card note slip reading method loci archive branch link thought'.split(' ');
   const paragraph = (seed, count) => Array.from({ length: count }, (_, i) => words[(seed * 7 + i * 3) % words.length]).join(' ') + '.';
   for (const folder of ['Zettel', 'Research', 'Quick']) mkdirSync(path.join(vault, folder), { recursive: true });
-  for (let i = 1; i <= 500; i++) {
+  const count = Math.max(10, Number(process.env.NOTEBAUER_BENCH_CARDS) || 500);
+  for (let i = 1; i <= count; i++) {
     const folder = ['Zettel', 'Research', 'Quick'][i % 3];
     const id = folder === 'Zettel' ? `card_id: '${i}'\n` : '';
     const body = Array.from({ length: 3 }, (_, p) => paragraph(i + p, 40)).join('\n\n');
-    writeFileSync(path.join(vault, folder, `${i} Card ${i}.md`), `---\n${id}---\n# Card ${i}\n\n${body}\n\nSee [[${(i % 500) + 1} Card ${(i % 500) + 1}]].\n`);
+    writeFileSync(path.join(vault, folder, `${i} Card ${i}.md`), `---\n${id}---\n# Card ${i}\n\n${body}\n\nSee [[${(i % count) + 1} Card ${(i % count) + 1}]].\n`);
   }
   // The long card: about 5,000 words in 100 paragraphs, with headings, lists and blocks.
   // Blocks through it, as a real card has them: a table, to-dos, a callout, a toggle, an equation and
@@ -48,10 +51,12 @@ if (!process.versions.electron) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-background-timer-throttling');
   process.env.NOTEBAUER_NO_GLOBALS = '1';
+  const launched = performance.now();
   require('./main.cjs');
 
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const stats = values => {
+    if (!values.length) return { n: 0 };
     const sorted = [...values].sort((a, b) => a - b);
     const at = q => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
     return { n: sorted.length, median: +at(0.5).toFixed(2), p90: +at(0.9).toFixed(2), max: +sorted.at(-1).toFixed(2) };
@@ -66,7 +71,46 @@ if (!process.versions.electron) {
       throw new Error(`Timed out waiting for ${label}`);
     };
     try {
-      await waitFor('document.querySelectorAll("button.library-card").length > 0', 'the library');
+      await waitFor('document.querySelectorAll("button.library-card").length > 0', 'the library', 1200);
+      const results = { cards: count + 1, libraryShownMs: Math.round(performance.now() - launched) };
+      // Time from a change in the page until a test holds, polled every animation frame.
+      await run(`window.benchUntil = (change, test) => new Promise(resolve => {
+        const start = performance.now(); change();
+        const tick = () => test() ? resolve(performance.now() - start) : performance.now() - start > 10000 ? resolve(-1) : requestAnimationFrame(tick);
+        requestAnimationFrame(tick);
+      }); window.benchSettle = (change, quiet = 400) => new Promise(resolve => {
+        // Until the list has stopped changing for \`quiet\` ms: the time of its last change.
+        let rows = benchRows(), last = null; const start = performance.now(); change();
+        const tick = () => { const now = benchRows(); if (now !== rows) { rows = now; last = performance.now(); }
+          const t = performance.now(); if (t - start > 10000) return resolve(-1);
+          if ((last ?? start) + quiet < t) return resolve(last == null ? -1 : last - start); requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      }); window.benchRows = () => [...document.querySelectorAll('button.library-card')].map(e => e.textContent.slice(0, 30)).join('|'); 0`);
+      page.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: ['meta', 'alt'] });
+      page.sendInputEvent({ type: 'keyUp', keyCode: 'F', modifiers: ['meta', 'alt'] });
+      await waitFor('Boolean(document.querySelector("input.chrome-search"))', 'the search field');
+      const searches = [];
+      for (const term of ['memory', 'Card 4217', 'loci archive', '#nothing-here', 'thought']) {
+        searches.push(await run(`(() => { const field = document.querySelector('input.chrome-search');
+          const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+          return benchSettle(() => { set.call(field, ${JSON.stringify(term)}); field.dispatchEvent(new Event('input', { bubbles: true })); });
+        })()`));
+        await run(`(() => { const field = document.querySelector('input.chrome-search'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(field, ''); field.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
+        await wait(400);
+      }
+      // Until the results stop changing; includes the 120 ms the search field waits for typing to pause.
+      results.searchMs = { ...stats(searches.filter(t => t >= 0)), timeouts: searches.filter(t => t < 0).length, includesDebounceMs: 120 };
+      await run(`(() => { const field = document.querySelector('input.chrome-search'); field.focus(); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); })(); 0`);
+      await wait(300);
+      const folders = [];
+      for (const folder of ['Zettel', 'Research', 'Quick', 'Zettel', 'Research', 'Quick']) {
+        folders.push(await run(`(() => { const target = document.querySelector('li[data-path=${JSON.stringify(folder)}]'); const before = benchRows();
+          return target ? benchUntil(() => target.click(), () => benchRows() !== before) : -2; })()`));
+        await wait(300);
+      }
+      results.folderSwitchMs = { ...stats(folders.filter(t => t >= 0)), failed: folders.filter(t => t < 0).length };
+      await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('All')); all?.click(); })(); 0`);
+      await wait(500);
       const open = async title => {
         await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('All')); all?.click(); })(); 0`);
         await waitFor(`[...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith(${JSON.stringify(title)}))`, title);
@@ -124,7 +168,6 @@ if (!process.versions.electron) {
         const phase = key => stats(phases.map(item => item[key]));
         return list.length ? { typeset: part('start', 'typeset'), prepare: phase('prep'), compile: phase('compile'), pdfLoad: part('typeset', 'parsed'), paint: part('parsed', 'painted') } : null;
       };
-      const results = {};
       await open('Card 2');
       results.keystrokeShortCard = await keystrokes(200);
       await run('window.notebauerBench.refreshes.length = 0; 0');
@@ -139,13 +182,16 @@ if (!process.versions.electron) {
         const box = await run('(() => { const b = document.querySelector(".preview-stage canvas").getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })()');
         writeFileSync(process.env.NOTEBAUER_BENCH_SHOT, (await page.capturePage(box)).toPNG());
       }
+      results.memoryMB = Math.round(app.getAppMetrics().reduce((sum, item) => sum + item.memory.workingSetSize, 0) / 1024);
+      results.rendererHeapMB = Math.round(await run('performance.memory.usedJSHeapSize') / 1048576);
       results.targets = { keystrokeMedianMs: 2, previewMs: 60 };
       results.electron = process.versions.electron;
       results.platform = `${process.platform} ${process.arch}`;
       console.log(JSON.stringify(results, null, 1));
       app.exit(0);
     } catch (error) {
-      console.error(error.message);
+      console.error(error.stack ?? error.message);
+      if (process.env.NOTEBAUER_BENCH_DEBUG) console.error(await page.executeJavaScript(`JSON.stringify({ rail: [...document.querySelectorAll('.chrome-rail-button')].map(e => e.getAttribute('aria-label')), paths: [...document.querySelectorAll('li[data-path]')].map(e => e.dataset.path), search: Boolean(document.querySelector('input.chrome-search')), z: String(document.querySelector('li[data-path="Zettel"] > button')), html: document.querySelector('li[data-path="Zettel"]')?.outerHTML.slice(0, 200) })`).catch(String));
       app.exit(1);
     }
   })();
