@@ -19,6 +19,8 @@
     "src"
   ],
   "exclude": [
-    "src/**/*.test.ts"
+    "src/**/*.test.ts",
+    "src/**/*.test.mjs",
+    "src/shared/builtin/**"
   ]
 }

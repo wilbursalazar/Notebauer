@@ -9,6 +9,7 @@ const http = require('node:http');
 const { ADDONS_FOLDER, ENABLED_ADDONS_FILE, parseManifest, addonNetworkURL } = require('./.build/node-fs.cjs');
 const { readwiseExport, instapaperList, notionPage, addonToken } = require('./addon-credentials.cjs');
 const { getAddonPage } = require('./addon-network.cjs');
+const { BUILTIN_MANIFESTS } = require('./builtin-addons.cjs');
 
 // Chromium's PDF viewer prints a blank page until the document has loaded; its viewer element
 // reports the load state (Electron's bundled viewer, checked with Electron 45).
@@ -380,6 +381,8 @@ function register(isTrusted) {
     const controller = new AbortController();
     addonRequests.set(sender, controller);
     const inspect = async () => {
+      // A built-in add-on (Flashcards' Anki tools) is checked against the manifest the app ships.
+      if (Object.hasOwn(BUILTIN_MANIFESTS, id)) { controller.signal.throwIfAborted(); return BUILTIN_MANIFESTS[id]; }
       const enabled = JSON.parse(await fs.readText(ENABLED_ADDONS_FILE));
       if (!Array.isArray(enabled) || !enabled.includes(id)) throw new Error('The add-on is off.');
       const manifest = parseManifest(await fs.readText(`${ADDONS_FOLDER}/${id}/manifest.json`), id);

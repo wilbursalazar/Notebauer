@@ -7,7 +7,7 @@ import {
   itemSides, newSchedule, paramsOf, planDeckRename, previewIntervals, removeEmptyDeck, renamedDeck, reviewItems, studyQueue, typedAnswer,
 } from '@notebauer/core/flashcards.ts';
 import { MIN_REVIEWS } from '@notebauer/core/fsrs-optimizer.ts';
-import { invoke } from './backend.js';
+import { invoke, listen } from './backend.js';
 import { mathImage } from './math-image.js';
 import { BUTTON, rumble, useController, useGamepadButtons } from './gamepad.js';
 
@@ -98,7 +98,28 @@ export function CardFace({ text, source }) {
   })}</div>;
 }
 
-export default function FlashcardsView({ vaultKey, close, openCard, openLink, onCreatedCard, busy, portrait }) {
+/** Flashcards' Anki tools (the built-in flashcards-anki add-on): import, export, make cards, check decks. */
+function AnkiMenu({ tools, run, busy }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = event => { if (!box.current?.contains(event.target)) setOpen(false); };
+    const key = event => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', key); };
+  }, [open]);
+  if (!tools?.length) return null;
+  return <span className="flash-anki" ref={box}>
+    <button type="button" className="flash-quiet" aria-haspopup="menu" aria-expanded={open} disabled={busy}
+      onClick={() => setOpen(value => !value)} title="Import, export and make cards">Anki…</button>
+    {open && <div className="flash-anki-menu" role="menu">
+      {tools.map(tool => <button key={tool.id} type="button" role="menuitem" onClick={() => { setOpen(false); run(tool.id); }}>{tool.name}</button>)}
+    </div>}
+  </span>;
+}
+
+export default function FlashcardsView({ vaultKey, close, openCard, openLink, onCreatedCard, busy, portrait, ankiTools, runTool }) {
   const [snapshot, setSnapshot] = useState(null);
   const [problem, setProblem] = useState('');
   const [mode, setMode] = useState('decks'); // decks | browse | study | add | stats
@@ -116,6 +137,24 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, on
     catch (error) { setProblem(`Couldn’t read the flashcards: ${error?.message ?? error}`); }
   }, [vaultKey]);
   useEffect(() => { void load(); }, [load]);
+  // Cards written elsewhere (the editor, the Anki tools, another window) show up without reopening Flashcards.
+  // A study session keeps its queue; the reload waits until it ends.
+  const stale = useRef(false);
+  const studying = mode === 'study';
+  useEffect(() => {
+    let timer = null;
+    let stop = null;
+    let disposed = false;
+    listen('vault-changed', () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (studying) { stale.current = true; return; }
+        void saving.current.then(load);
+      }, 400);
+    }).then(off => { if (disposed) off(); else stop = off; }, () => {});
+    return () => { disposed = true; clearTimeout(timer); stop?.(); };
+  }, [load, studying]);
+  useEffect(() => { if (!studying && stale.current) { stale.current = false; void saving.current.then(load); } }, [load, studying]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);
 
   const cardsByPath = useMemo(() => new Map((snapshot?.cards ?? []).map(card => [card.path, card])), [snapshot]);
@@ -220,6 +259,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, on
       <button type="button" className="flash-quiet" onClick={() => browse(null)} disabled={!snapshot} aria-pressed={mode === 'browse' && deck == null}>Browse</button>
       <button type="button" className="flash-quiet" onClick={() => setMode('add')} disabled={!snapshot || busy} aria-pressed={mode === 'add'}>Add Card</button>
       <button type="button" className="flash-quiet" onClick={() => setMode('stats')} disabled={!snapshot} aria-pressed={mode === 'stats'}>Stats</button>
+      <AnkiMenu tools={ankiTools} run={runTool} busy={busy || !snapshot} />
       <button type="button" className="flash-done" onClick={close} title="Back to writing">Done</button>
     </header>
     {problem && <p className="flash-problem" role="status">{problem}<button type="button" onClick={() => setProblem('')} aria-label="Dismiss">×</button></p>}

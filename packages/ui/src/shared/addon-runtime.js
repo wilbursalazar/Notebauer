@@ -18,7 +18,12 @@ function browserWorker(script) {
  * services(fs) gives the vault calls (listCards, readCard, createCard, modifyCard, notice);
  * changed({ commands, templates }) is told whenever the add-ons' commands or templates change.
  */
-export function addonRuntime({ services, changed = () => {}, storage = globalThis.localStorage, makeWorker = browserWorker }) {
+/**
+ * builtIns: add-ons that ship inside the app as part of a feature (Flashcards' Anki tools). They run in the
+ * same worker sandbox, but start when their feature is on (on()), not with the community add-ons switch,
+ * and never appear among the vault's add-ons.
+ */
+export function addonRuntime({ services, changed = () => {}, storage = globalThis.localStorage, makeWorker = browserWorker, builtIns = [] }) {
   let fs = null;
   const hosts = new Map();
   // A reload replaces the map. A toggle supersedes pending reads for just that ID.
@@ -32,14 +37,16 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
   });
   const announce = () => changed(contributions());
 
+  const builtIn = id => builtIns.find(item => item.manifest.id === id);
   async function start(manifest, change) {
     const current = changes;
-    const valid = () => changes === current && current.get(manifest.id) === change && allowed();
+    const own = builtIn(manifest.id);
+    const valid = () => changes === current && current.get(manifest.id) === change && (own ? own.on() : allowed());
     if (!valid() || hosts.has(manifest.id)) return;
     const opened = fs;
     failures.delete(manifest.id);
     try {
-      const code = await readAddonCode(opened, manifest.id, manifest);
+      const code = own ? own.code : await readAddonCode(opened, manifest.id, manifest);
       if (!valid() || hosts.has(manifest.id)) return;
       const host = new AddonHost(manifest, makeWorker(addonScript(code, manifest.apiVersion)), services(opened), announce);
       hosts.set(manifest.id, host);
@@ -77,8 +84,11 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
       await stopping;
       if (current !== changes) return;
       failures.clear();
-      if (!fs || !allowed()) return;
+      if (!fs) return;
+      for (const item of builtIns) if (current === changes && item.on()) await start(item.manifest);
+      if (!allowed()) return;
       for (const addon of await listAddons(nextFs)) {
+        if (builtIn(addon.manifest.id)) continue;
         if (current !== changes || !allowed()) return;
         if (addon.enabled && !addon.problem) await start(addon.manifest);
       }
@@ -98,6 +108,14 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
       if (current === changes && addon?.enabled && !addon.problem) await start(addon.manifest, change);
     },
     reload() { return this.open(fs); },
+    /** Starts or stops the built-in add-ons after their feature was switched on or off. */
+    async refreshBuiltIns() {
+      if (!fs) return;
+      for (const item of builtIns) {
+        if (item.on() && !hosts.has(item.manifest.id)) { changes.set(item.manifest.id, undefined); await start(item.manifest); }
+        else if (!item.on() && hosts.has(item.manifest.id)) { await stop(item.manifest.id); announce(); }
+      }
+    },
     async remove(id) {
       const opened = fs;
       changes.set(id, Symbol());

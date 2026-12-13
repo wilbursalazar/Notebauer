@@ -3501,6 +3501,8 @@ function Notebauer() {
             ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
         {flashcardsOpen && flashcardsOn && vault && <FlashcardsView vaultKey={recovery.current.key}
           busy={busy} portrait={portrait} close={() => setFlashcardsOpen(false)}
+          ankiTools={community.commands.filter(command => command.id.startsWith('flashcards-anki:'))}
+          runTool={id => void invoke('addon_run', { id }).catch(error => setStatus(String(error.message ?? error)))}
           // Flashcards covers the main editor, so the main card itself opens as a mirror beside instead of focusing behind it.
           openCard={path => { const entry = cardsById.get(path); if (entry && !busy) openBeside(entry, null, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, true); }}
           openLink={(value, wiki, source) => {

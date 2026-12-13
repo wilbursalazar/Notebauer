@@ -6,7 +6,7 @@ export const OFFICIAL_ADDONS = [
   { id: 'debate', name: 'Debate',
     summary: 'Build an argument map: a resolution, AFF and DEF points, and the objections, evidence and replies under each.' },
   { id: 'flashcards', name: 'Flashcards',
-    summary: 'Spaced repetition like Anki on your own cards: decks, front and back, reverse, typed answers and cloze, scheduled with FSRS, with stats and double-sided printing.' },
+    summary: 'Spaced repetition like Anki on your own cards: decks, front and back, reverse, typed answers and cloze, scheduled with FSRS, with stats and double-sided printing. Anki… imports and exports Anki CSV and makes cards from tables, Q: and A: lines or {{hide:answer}} blanks.' },
 ];
 
 const key = id => `addon-on:${id}`;

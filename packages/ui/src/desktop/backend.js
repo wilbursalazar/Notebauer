@@ -42,6 +42,8 @@ import typstLayout from '@notebauer/core/typst-layout.typ?raw';
 import darkPlot from '@notebauer/core/dark-plot.typ?raw';
 
 import { addonCapabilities, removeAddon } from './addon-access.js';
+import { BUILTIN_ADDONS } from '../shared/builtin-addons.js';
+import { addonOn } from './official-addons.js';
 
 const bridge = () => {
   const universal = window.notebauer?.universal;
@@ -159,6 +161,7 @@ async function broadcastSnippets(current) {
 // Community add-ons: they reach the vault only through these calls, which go through the open session.
 let installingAddon = false;
 const addons = addonRuntime({
+  builtIns: BUILTIN_ADDONS.map(item => ({ ...item, on: () => addonOn(item.feature) })),
   services: fs => {
     const owner = () => {
       if (!session || session.vault.fs !== fs) throw new Error('The vault was closed.');
@@ -197,7 +200,9 @@ const addons = addonRuntime({
     };
   },
   changed: contributions => emit('addons-changed', contributions),
-});
+});// Switching Flashcards on or off in Settings starts or stops its built-in Anki tools at once.
+if (typeof window !== 'undefined') window.addEventListener('notebauer-official-addons', () => { void addons.refreshBuiltIns().catch(error => console.error(error)); });
+
 let changeQueue = Promise.resolve();
 
 // Changes reported by the platform are read in order and sent to the interface as vault-changed.

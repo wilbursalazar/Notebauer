@@ -186,3 +186,10 @@
 .flash-move-bar select { width: auto !important; margin-left: 6px; }
 .flash-card-list .flash-pick { width: 28px; text-align: center; }
 .flash-card-list tr.picked td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+/* Anki… : Flashcards' Anki tools (12 Dec, folded in from the Anki Bridge add-on). */
+.flash-anki { position: relative; }
+.flash-anki-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: grid; min-width: 260px; padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 8px; background: var(--paper, var(--background));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.22); }
+.flash-anki-menu > button { padding: 6px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--ink); text-align: left; font-size: 13px; }
+.flash-anki-menu > button:hover, .flash-anki-menu > button:focus-visible { background: color-mix(in srgb, var(--accent) 18%, transparent); }
