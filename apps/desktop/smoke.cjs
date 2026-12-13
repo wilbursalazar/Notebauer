@@ -50,7 +50,7 @@ if (!process.versions.electron) {
   mkdirSync(path.join(vault, 'Research'), { recursive: true });
   mkdirSync(path.join(vault, 'Workspaces', 'Exposition'), { recursive: true });
   writeFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), "---\ncard_id: '21'\ncolor: blue\n---\n# Memory palaces\n\n#memory Loci turn places into an index.\n");
-  writeFileSync(path.join(vault, 'Zettel', 'Stacked note.md'), '# Stacked note\n\nIn a stack on the board.\n');
+  writeFileSync(path.join(vault, 'Zettel', 'Stacked note.md'), '# Stacked note\n\nIn a stack on the board.\n\n| Notes | Tasks |\n| --- | --- |\n|  | - [ ] Read |\n');
   writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n');
   mkdirSync(path.join(vault, 'Quick'));
   writeFileSync(path.join(vault, 'Quick', 'Diagram card.md'), '# Diagram card\n\nBefore the drawing.\n');
@@ -131,6 +131,20 @@ if (!process.versions.electron) {
       assert.equal(await run('document.querySelector(".chrome-status-location, .chrome-status .chrome-menu-button")?.textContent.trim()'), 'Research', 'status bar shows the card\'s folder');
       // Leaving the recovered draft asks before discarding it; answer yes so the test can go on.
       await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
+      const openStoredTable = async () => {
+        await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Stacked note')).click(); 0`);
+        await waitFor('Boolean(document.querySelector(".nb-table-input")) && !document.querySelector(".cm-content").cmTile.view.state.readOnly', 'saved table unlocked');
+      };
+      await openStoredTable();
+      const storedCell = 'document.querySelector(".nb-table td textarea")';
+      assert.equal(await run(storedCell + '.readOnly'), false, 'saved cell should unlock with the editor');
+      assert.equal(await run('document.querySelector(".nb-cell-line input").disabled'), false, 'saved task should unlock');
+      await run(storedCell + '.focus(); 0');
+      await page.insertText('Writable');
+      await run('document.activeElement.blur(); 0');
+      const storedPath = path.join(vault, 'Zettel', 'Stacked note.md');
+      for (let i = 0; i < 60 && !readFileSync(storedPath, 'utf8').includes('Writable'); i++) await wait(100);
+      assert.ok(readFileSync(storedPath, 'utf8').includes('Writable'), 'saved table edit reaches disk');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
       await waitFor('[...document.querySelectorAll(".inspector-tab")].some(e => /^Backlinks\\s*2$/.test(e.textContent.trim()))', 'the backlinks from Places and the Index subject');

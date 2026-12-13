@@ -752,6 +752,9 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       if (value === disabled) return;
       disabled = value;
       view.dispatch({ effects: editable.reconfigure([EditorState.readOnly.of(value), EditorView.editable.of(!value)]) });
+      // CodeMirror reuses table widgets when a card finishes loading.
+      for (const cell of view.contentDOM.querySelectorAll('.nb-table-input')) cell.readOnly = view.state.readOnly;
+      for (const task of view.contentDOM.querySelectorAll('.nb-cell-line input')) task.disabled = view.state.readOnly;
     },
     focus() { view.focus(); },
     format(name) { const run = NAMED_FORMATS[name]; return run ? run(view) : false; },
