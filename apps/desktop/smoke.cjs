@@ -426,6 +426,31 @@ if (!process.versions.electron) {
         for (let i = 0; !revealed && i < 30; i++) await wait(100);
         assert.equal(realpathSync(revealed), realpathSync(file));
       } finally { shell.showItemInFolder = showItem; }
+      // Move to Trash from the card menu, on the open card: asks first, then the file goes to the system Trash
+      // (stood in for here, so test runs don't fill the real Trash) and the card leaves the list.
+      const trashFile = path.join(vault, 'Quick', 'Trash smoke.md');
+      writeFileSync(trashFile, '# Trash smoke\n\nGoing to the Trash.\n');
+      const trashItem = shell.trashItem;
+      let trashed = null;
+      shell.trashItem = async value => { trashed = value; require('node:fs').rmSync(value); };
+      try {
+        await waitFor('[...document.querySelectorAll("button.library-card")].some(e => e.textContent.trim().startsWith("Trash smoke"))', 'the card to trash');
+        await run('[...document.querySelectorAll("button.library-card")].find(e => e.textContent.trim().startsWith("Trash smoke")).click(); 0');
+        await waitFor('document.querySelector(".cm-content")?.textContent.includes("Going to the Trash")', 'the card to trash to open');
+        await run(`(() => {
+          const row = [...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Trash smoke'));
+          const box = row.getBoundingClientRect();
+          row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.x + 10, clientY: box.y + 10 }));
+        })(); 0`);
+        await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Move to Trash" && !e.disabled)', 'Move to Trash in the card menu');
+        await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Move to Trash").click(); 0');
+        await waitFor('/Move this note to Trash\\?/.test(document.querySelector("dialog[open]")?.textContent ?? "")', 'the Move to Trash question');
+        await run('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Move to Trash").click(); 0');
+        await waitFor('/Moved the card “Trash smoke” to the Trash/.test(document.querySelector(".chrome-status")?.textContent ?? "")', 'the card to be trashed');
+        await waitFor('![...document.querySelectorAll("button.library-card")].some(e => e.textContent.trim().startsWith("Trash smoke"))', 'the trashed card to leave the list');
+        assert.equal(realpathSync(path.dirname(trashed)) + '/' + path.basename(trashed), realpathSync(path.dirname(trashFile)) + '/Trash smoke.md');
+        assert.ok(!require('node:fs').existsSync(trashFile));
+      } finally { shell.trashItem = trashItem; }
       await run(`(() => {
         const row = [...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces'));
         const box = row.getBoundingClientRect();
