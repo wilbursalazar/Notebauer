@@ -1,5 +1,6 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatZoteroCitation } from './zotero-citations.js';
+import { typedCitation } from '../shared/same-source.mjs';
 
 const heading = text => text.trim().replace(/\s+/g, ' ');
 const linkLabel = text => heading(text).replace(/[\[\]\\]/g, '\\$&');
@@ -10,7 +11,8 @@ export function captureMarkdown({ title, text, clip, source, page }) {
   const quoted = clip?.selection || source;
   const original = clip?.source ? literalWebText(text.trim()) : text.trim();
   const body = quoted ? original.split(/\r?\n/).map(line => '> ' + line.trimEnd()).join('\n') : original;
-  const citation = source ? formatZoteroCitation(source, page) : clip?.source
+  if (source?.typed && source.form === 'line') return `# ${heading(title)}\n\n${body}${body ? '\n\n' : ''}Source: ${typedCitation(source, page)}\n`;
+  const citation = source?.typed ? typedCitation(source, page) : source ? formatZoteroCitation(source, page) : clip?.source
     ? [clip.author && literalWebText(heading(clip.author)), `[${linkLabel(clip.title || clip.source)}](<${clip.source}>)`,
       clip.site && literalWebText(heading(clip.site)), clip.published && literalWebText(heading(clip.published))].filter(Boolean).join(', ') + '.'
     : '';
@@ -26,12 +28,15 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
   const [attachment, setAttachment] = useState(request.source?.attachment ?? '');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const refocus = useRef(false);
   const [saveSnapshot, setSaveSnapshot] = useState(() => localStorage.getItem('save-web-snapshot') !== 'false');
   const source = request.source;
   const clip = request.clip;
   const canSaveSnapshot = Boolean(clip?.source && (clip.pageText?.trim() || (!clip.selection && clip.text?.trim())));
   const label = source ? 'New card from the same book' : clip?.source ? 'Send to Notebauer' : 'Quick Add';
   const defaultTitle = heading(text).slice(0, 80);
+  // Save and Add Another: back to the passage once the fields are enabled again (a disabled field can't take focus).
+  useEffect(() => { if (!pending && refocus.current) { refocus.current = false; body.current?.focus(); } }, [pending]);
   useLayoutEffect(() => { dialog.current.showModal(); (clip ? dialog.current.querySelector('input') : body.current)?.focus(); }, []);
   async function submit(event) {
     event.preventDefault();
@@ -44,7 +49,7 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
       }), Boolean(source && event.nativeEvent.submitter?.value === 'another'), canSaveSnapshot && saveSnapshot ? clip : null);
       if (canSaveSnapshot) localStorage.setItem('save-web-snapshot', String(saveSnapshot));
       if (source && event.nativeEvent.submitter?.value === 'another') {
-        setTitle(''); setText(''); setPage(''); body.current?.focus();
+        setTitle(''); setText(''); setPage(''); refocus.current = true;
       }
     } catch (error) { setError(String(error)); }
     finally { setPending(false); }
@@ -58,7 +63,7 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
         event.currentTarget.requestSubmit();
       }
     }}>
-      {(source || clip?.source) && <p className="capture-source">{source ? [source.author, source.title].filter(Boolean).join(' · ') : clip.source}</p>}
+      {(source || clip?.source) && <p className="capture-source">{source ? source.label ?? [source.author, source.title].filter(Boolean).join(' · ') : clip.source}</p>}
       <label>Title <input value={title} onChange={event => setTitle(event.target.value)} maxLength={250} placeholder={defaultTitle || 'Optional'} disabled={pending} /></label>
       <label>{source || clip?.selection ? 'Passage' : 'Text'} <textarea ref={body} rows={source ? 5 : 8} value={text}
         onChange={event => setText(event.target.value)} disabled={pending} /></label>

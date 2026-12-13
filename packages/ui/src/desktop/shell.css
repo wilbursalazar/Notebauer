@@ -393,6 +393,8 @@
 
 .capture-dialog h2 { margin: 0; font-size: 16px; }
 .capture-dialog form, .capture-dialog label { display: grid; gap: 7px; }
+/* Not Go to Card's fixed-height list: Same Book has a source line and a page row too, and squashed the title. */
+.capture-dialog form { height: auto; grid-template-rows: none; }
 .capture-dialog textarea { width: 100%; resize: vertical; max-height: 38vh; }
 .capture-dialog .capture-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .capture-dialog .actions { justify-content: flex-end; }

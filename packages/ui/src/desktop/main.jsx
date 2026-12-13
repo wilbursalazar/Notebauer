@@ -15,6 +15,7 @@ import { replayMenuKey } from './menu-keys.js';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../shared/live-editor.mjs';
+import { typedSource } from '../shared/same-source.mjs';
 import { imageUrl, mathImage, pickImage } from './math-image.js';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
@@ -556,6 +557,9 @@ function Notebauer() {
       } else if ((key === 'u' || event.code === 'KeyU') && event.altKey && !event.shiftKey && outputEntry) {
         event.preventDefault();
         toggleEditorSource();
+      } else if ((key === 'd' || event.code === 'KeyD') && event.shiftKey && !event.altKey && vault) {
+        event.preventDefault();
+        void chrome.current.sameBook?.();
       } else if ((key === 'n' || event.code === 'KeyN') && vault) {
         event.preventDefault();
         if (event.altKey) { void newCard(true); return; }
@@ -669,6 +673,9 @@ function Notebauer() {
           return true;
         }
       }
+      // No Zotero item on this card: a typed source ("Source:" line or citation footnote) keeps its author and title.
+      const typed = !keys.length && raw ? typedSource(raw) : null;
+      if (typed) { setCapture({ source: typed }); return true; }
       if (!keys.length) {
         const stored = localStorage.getItem(`last-zotero-source:${recovery.current.key}`);
         if (stored) {
@@ -2171,6 +2178,7 @@ function Notebauer() {
   };
   chrome.current = {
     citeZotero: showZoteroPicker,
+    sameBook,
     webLink: insertWebLink,
     navigateZettel: navigateZettelTree,
     openBoards,
@@ -3362,7 +3370,7 @@ function Notebauer() {
         {outputEntry && !manuscriptOpen && ribbonType === 'research' && !outputEntry.external &&
           <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}><ChromeIcon name="cite" /><span>Cite Zotero…</span></button>}
         {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
-          title="New Research card from this or the most recent Zotero source" onClick={sameBook}><ChromeIcon name="bibliography" /><span>Same Book…</span></button>}
+          title="New Research card from this card’s source (⌘⇧D)" onClick={sameBook}><ChromeIcon name="bibliography" /><span>Same Book…</span></button>}
         {ribbonColor}
         {ribbonType === 'zettel' ? <ZettelControls key={`zettel:${ribbonKey}`} number={ribbonDraftFields.number ?? ribbonEntry.number}
           busy={busy} onBranch={() => createRelatedZettel(false)} onContinue={() => createRelatedZettel(true)}
@@ -3377,7 +3385,8 @@ function Notebauer() {
           { label: 'Promote to Research', disabled: busy, run: () => changeRibbonType('research') },
         ]} />}
         {vault && !manuscriptOpen && !media && <ChromeMenu label="Templates" icon="draft" disabled={busy}
-          items={cardTemplates.map(template => ({ label: template.title, run: () => beginDraft(template.kind, folder, template) }))} />}
+          items={[...cardTemplates.map(template => ({ label: template.title, run: () => beginDraft(template.kind, folder, template) })),
+            '-', { label: 'Same Book…', run: () => void sameBook() }]} />}
       </CardTypeBar>;
 
   // Manuscripts have no outline on the left (Wilbur, 12 Dec): the Research pane on the right lists the chapters and
@@ -3399,6 +3408,7 @@ function Notebauer() {
         { label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') },
         '-',
         { label: source ? 'Show Live Editor' : 'Show Markdown Source', disabled: !outputEntry || busy, run: toggleEditorSource },
+        { label: 'New Card from Same Book…', disabled: !vault || busy, run: () => void sameBook() },
         { label: 'New Linked Idea from Current…', disabled: !outputEntry?.id || outputEntry.external || outputEntry.manuscript || Boolean(focusedSide) || busy, run: () => void newLinkedIdea() },
         { label: 'Insert or Edit Diagram…', disabled: !outputEntry || busy, run: editDiagram },
         { label: 'Quick Add…', disabled: busy, run: () => setCapture({ clip: {} }) },
