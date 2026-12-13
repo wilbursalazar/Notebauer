@@ -1,5 +1,29 @@
 # Notebauer core workspace handoff
 
+## Start here for desktop 1.0.13 — December 12, 2026
+
+[GitHub release](https://github.com/wilbursalazar/Notebauer/releases/tag/v1.0.13) at `821a0c0` is installed in Applications. The handoff commit on `codex/maps-and-tables` follows the release and changes only this document. Older sections below are historical.
+
+Use the GitHub checkout at `~/Developer/notebauer-universal`. The separate packaging checkout uses a local repository as its origin. The GitHub branch `claude/universal` at `07ecee9` is an ancestor of the release and was deliberately left unchanged. Start new work from the release branch. With a clean working tree, run these commands in the GitHub checkout.
+
+```sh
+git status --short --branch
+git fetch origin --tags
+git switch --create claude/desktop-after-1.0.13 --no-track origin/codex/maps-and-tables
+git merge-base --is-ancestor v1.0.13 HEAD
+git diff --stat v1.0.13..HEAD
+```
+
+The last command should show only this handoff at the time of transfer. Keep the release tag intact. Do not merge into `claude/universal` without explicit approval.
+
+### Delivered and verified
+
+- Desktop 1.0.13 fixes startup in Markdown Source mode and restores the metadata toggle in both modes. Keep the title placeholder in live mode and metadata protection in both modes. See `packages/ui/src/shared/live-editor.mjs`.
+- Mind map ⋯ → Export PDF… and canvas right-click → Map → Export PDF… use the same single-page vector layout as Print Map. See `packages/ui/src/desktop/map-view.jsx`, `map-print.js`, and `backend.js`.
+- The branch also includes safer deep links, Finder reveal, editable saved tables with links and lists, map context menus, mouse history and the manuscript toolbar fix.
+- UI tests passed 150 with two skipped. The full Mac Electron run passed on retry after a Zotero link timeout. It checks metadata visibility, table persistence, simulated mouse history, toolbar bounds, printing and map PDF export. Run `npm test -w @notebauer/ui` and `npm run smoke -w @notebauer/desktop` from the repository root. The smoke test uses temporary data and foreground windows.
+- Verified the eight public downloads and SHA-256 checksums. Mac builds are ad hoc signed and unnotarized. Windows builds are unsigned. Windows and Linux 1.0.13 still need on-device testing. Physical mouse buttons also need a hardware check.
+
 ## Desktop command palette, December 12
 
 After a6a1bb2, Command Shift P or Control Shift P opens a searchable command palette. Command names rank above matches in the source add-on name or ID. Arrow keys wrap, Return runs the selection and Escape dismisses the palette. Source names come from loaded manifests. Desktop smoke coverage now uses keyboard search to run the sample add-on.
