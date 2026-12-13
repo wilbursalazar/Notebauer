@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ancestors, cardKind, folderGroups, manuscriptFolderDetails, nextIndex, relativeDate, rowMeta, sortCards, validSort, visibleFolders } from './card-library.js';
+import { ancestors, cardKind, inboxCards, folderGroups, manuscriptFolderDetails, nextIndex, relativeDate, rowMeta, sortCards, validSort, visibleFolders } from './card-library.js';
 
 const cards = [
   { id: 'Zettel/21-10 Ten.md', title: 'Ten', number: '21/10', modified_at: 300 },
@@ -173,4 +173,13 @@ test('Manual sort follows Swift: order values first, then Card ID; All Cards cou
   const counts = smartCounts(cards, { lastPrint: Infinity });
   assert.equal(counts.all, 5);
   assert.equal(counts.unprinted, 0);
+});
+
+test('the Inbox: untagged, unlinked cards on no board; sources and manuscripts left out', () => {
+  const card = (id, extra = {}) => ({ id, title: id, kind: 'research', tags: [], manuscript: false, external: false, uid: null, ...extra });
+  const cards = [card('Research/New.md'), card('Research/Tagged.md', { tags: ['rome'] }), card('Research/Linked.md'),
+    card('Research/Pinned.md'), card('Zettel/Pinned by uid.md', { uid: 'u1' }), card('Bibliography/Source.md', { kind: 'bibliography' }),
+    card('Manuscripts/Book.md', { manuscript: true })];
+  const boards = [{ id: 'b', pins: [{ path: 'research/pinned' }, { uid: 'u1', path: 'gone' }] }];
+  assert.deepEqual(inboxCards(cards, { connected: new Set(['Research/Linked.md']), boards }).map(item => item.id), ['Research/New.md']);
 });

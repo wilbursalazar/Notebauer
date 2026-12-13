@@ -15,7 +15,7 @@ import { replayMenuKey } from './menu-keys.js';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../shared/live-editor.mjs';
-import { typedSource } from '../shared/same-source.mjs';
+import { SOURCE_FOLDER, sourceCardMarkdown, typedSource } from '../shared/same-source.mjs';
 import { imageUrl, mathImage, pickImage } from './math-image.js';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
@@ -37,6 +37,9 @@ import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
 import CaptureDialog from './capture.jsx';
+import SourceDialog from './source-dialog.jsx';
+import GoalDialog from './goal-dialog.jsx';
+import { goalEdit, manuscriptWords, readGoals, sectionWordCounts, trackToday, withManuscriptGoal, withSectionGoal } from './word-goals.js';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder, linkFolder, unlinkFolder } from './board-folders.js';
 import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
@@ -82,6 +85,8 @@ const SKIP_EXPOSITION_CONVERSION_WARNING = 'kasterSkipExpositionConversionWarnin
 const lastManuscriptKey = vaultKey => `last-manuscript:${vaultKey}`;
 // Swift's kasterOpenFiles: the card open when the app last closed, reopened at launch.
 const lastCardKey = vaultKey => `last-card:${vaultKey}`;
+/** The rail keys with the Inbox placed after Cards (or first). */
+const withInbox = keys => keys.includes('inbox') ? keys : [...keys.slice(0, keys.indexOf('all') + 1), 'inbox', ...keys.slice(keys.indexOf('all') + 1)];
 const builtInTemplates = [
   { key: 'idea', kind: 'zettel', title: 'Idea' },
   { key: 'reading', kind: 'research', title: 'Reading' },
@@ -177,6 +182,12 @@ function Notebauer() {
       localStorage.setItem('rail-icons', JSON.stringify(keys));
     }
     localStorage.setItem('rail-maps-added', '1');
+    // The Inbox (1.0.19) joins the rail once, after Cards; it can be removed there or turned off in Settings.
+    if (!localStorage.getItem('rail-inbox-added')) {
+      keys = withInbox(Array.isArray(keys) ? keys : RAIL_DEFAULT);
+      localStorage.setItem('rail-icons', JSON.stringify(keys));
+      localStorage.setItem('rail-inbox-added', '1');
+    }
     return keys;
   });
   const changeRailKeys = keys => { setRailKeys(keys); localStorage.setItem('rail-icons', JSON.stringify(keys)); };
@@ -197,6 +208,7 @@ function Notebauer() {
   };
   useEffect(() => showAddonIcon('debate', debateOn), [debateOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => showAddonIcon('flashcards', flashcardsOn), [flashcardsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [sourceForm, setSourceForm] = useState(null);
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
   const [sentSignal, signalSent] = useState(1);
@@ -557,6 +569,9 @@ function Notebauer() {
       } else if ((key === 'u' || event.code === 'KeyU') && event.altKey && !event.shiftKey && outputEntry) {
         event.preventDefault();
         toggleEditorSource();
+      } else if ((key === 'b' || event.code === 'KeyB') && event.shiftKey && !event.altKey && vault) {
+        event.preventDefault();
+        chrome.current.openNewSource?.();
       } else if ((key === 'd' || event.code === 'KeyD') && event.shiftKey && !event.altKey && vault) {
         event.preventDefault();
         void chrome.current.sameBook?.();
@@ -677,7 +692,21 @@ function Notebauer() {
       }
       // No Zotero item on this card: a typed source ("Source:" line or citation footnote) keeps its author and title.
       const typed = !keys.length && raw ? typedSource(raw) : null;
-      if (typed) { setCapture({ source: typed }); return true; }
+      if (typed) {
+        const entry = activeCard.current;
+        const own = entry?.id && entry.kind === 'bibliography' ? entry.id : null;
+        const linked = own ?? librarySources.find(item => typed.link && cardLink(item.id, allCards) === typed.link)?.id ?? null;
+        setCapture({ source: own ? { ...typed, link: cardLink(own, allCards) } : typed, sourceId: linked });
+        if (linked) localStorage.setItem(`last-library-source:${recovery.current.key}`, linked);
+        return true;
+      }
+      // The source library: the source used last, or the first; the dialog can switch to any other.
+      if (!keys.length && librarySources.length) {
+        const last = localStorage.getItem(`last-library-source:${recovery.current.key}`);
+        const id = librarySources.some(item => item.id === last) ? last : librarySources[0].id;
+        setCapture({ source: await chooseLibrarySource(id), sourceId: id });
+        return true;
+      }
       if (!keys.length) {
         const stored = localStorage.getItem(`last-zotero-source:${recovery.current.key}`);
         if (stored) {
@@ -688,6 +717,66 @@ function Notebauer() {
       setCitationRequest({ book: true });
       return true;
     });
+  }
+
+  /** A source card from the library, as Same Book's source; quotes link back to it. */
+  async function chooseLibrarySource(id) {
+    const typed = typedSource(await invoke('read_card', { id }));
+    if (!typed || typed.form !== 'line') throw new Error('That source card has no “Source:” line. Open it and add one.');
+    localStorage.setItem(`last-library-source:${recovery.current.key}`, id);
+    return { ...typed, link: cardLink(id, allCards) };
+  }
+
+  /** Bibliography ▸ Add Quote…: Same Book on that source (its source card if it has one, its Zotero item, or the citation). */
+  function quoteFromBibliography(row) {
+    return perform(async () => {
+      const own = row.cards.find(id => cardsById.get(id)?.kind === 'bibliography');
+      if (own) { setCapture({ source: await chooseLibrarySource(own), sourceId: own }); return true; }
+      const item = /^zotero:\/\/select\/(?:library|groups\/(\d+))\/items\/([A-Za-z0-9]+)/.exec(row.zotero ?? '');
+      if (item) {
+        const book = await invoke('zotero_source', { library: item[1] ?? 'personal', key: item[2], style: zoteroStyle, attachmentOnly: false })
+          .catch(() => null);
+        if (book) { setCapture({ source: book }); rememberZotero(book); return true; }
+      }
+      const typed = typedSource(`Source: ${row.text}`);
+      if (typed) setCapture({ source: typed });
+      return Boolean(typed);
+    });
+  }
+
+  /** New Source…, filled in from the open card's typed Source line when it has one (and isn't a source card itself). */
+  function openNewSource(initial = null) {
+    if (!vault || busy) return;
+    if (!initial) {
+      const entry = activeCard.current;
+      const typed = entry && entry.kind !== 'bibliography' && !entry.manuscript ? typedSource(getOutputText() ?? '') : null;
+      if (typed) initial = { pasted: typed.base };
+    }
+    setCapture(null);
+    setSourceForm({ initial });
+  }
+
+  async function saveSource(fields, citation, addQuotes) {
+    const key = recovery.current.key;
+    if (!folders?.some(path => path.toLowerCase() === SOURCE_FOLDER.toLowerCase())) {
+      await invoke('create_folder', { parent: '', name: SOURCE_FOLDER });
+      await refreshNotes?.();
+    }
+    const titled = (fields.title ?? '').trim() ? fields
+      : { title: citation.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_“”"]/g, '').trim().slice(0, 90) };
+    const folder = folders?.find(path => path.toLowerCase() === SOURCE_FOLDER.toLowerCase()) ?? SOURCE_FOLDER;
+    const result = await invoke('create_card', { kind: 'quick', text: sourceCardMarkdown(titled, citation), folder });
+    if (!result) throw new Error('Enter a title, or paste a citation.');
+    if (key === recovery.current.key) setVault(previous => previous && ({
+      ...previous, cards: [...previous.cards.filter(card => card.id !== result.card.id), result.card],
+    }));
+    localStorage.setItem(`last-library-source:${key}`, result.card.id);
+    setSourceForm(null);
+    setStatus(`Saved the source “${result.card.title}” in ${folder}.`);
+    if (addQuotes) {
+      const typed = typedSource(result.text);
+      setCapture({ source: { ...typed, link: cardLink(result.card.id, [...allCards, result.card]) }, sourceId: result.card.id });
+    }
   }
 
   async function saveCapture(kind, text, another, clip) {
@@ -2118,6 +2207,9 @@ function Notebauer() {
   if (card && !card.id) editorTabs.push(card);
 
   const folders = vault?.folders;
+  // The source library: cards in the Bibliography folder, A–Z.
+  const librarySources = useMemo(() => allCards.filter(card => card.kind === 'bibliography' && !card.manuscript)
+    .map(card => ({ id: card.id, title: card.title })).sort((a, b) => a.title.localeCompare(b.title)), [allCards]);
   const expositionFolder = folders?.find(path => path.toLowerCase() === 'manuscripts') ?? 'Manuscripts';
   const expositionCardsFolder = folders?.find(path => path.toLowerCase() === 'exposition') ?? 'Exposition';
   const shownManuscriptFolder = !media && !searching && !searchQuery && isExposition(folder) ? folder : null;
@@ -2182,6 +2274,8 @@ function Notebauer() {
     citeZotero: showZoteroPicker,
     sameBook,
     newCard,
+    openNewSource,
+    openReference,
     webLink: insertWebLink,
     navigateZettel: navigateZettelTree,
     openBoards,
@@ -2270,7 +2364,17 @@ function Notebauer() {
     if (labelRequest && labelDialog.current && !labelDialog.current.open) labelDialog.current.showModal();
   }, [labelRequest]);
   const smartInfo = smartListInfo(shownSmart, boards);
-  const libraryLists = useMemo(() => ({ recents, favorites, lastPrint, boards }), [recents, favorites, lastPrint, boards]);
+  // The Inbox needs to know which cards are linked; the index answers after the library changes.
+  const [connected, setConnected] = useState(() => new Set());
+  useEffect(() => {
+    if (!interfaceSettings.inbox || !vault) return undefined;
+    let current = true;
+    const timer = setTimeout(() => {
+      invoke('connected_cards', { vaultKey }).then(ids => { if (current) setConnected(new Set(ids)); }).catch(() => {});
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [interfaceSettings.inbox, vault?.cards, vault?.session]); // eslint-disable-line react-hooks/exhaustive-deps
+  const libraryLists = useMemo(() => ({ recents, favorites, lastPrint, boards, connected }), [recents, favorites, lastPrint, boards, connected]);
   const counts = useMemo(() => smartCounts(vault?.cards ?? [], libraryLists), [vault?.cards, libraryLists]);
   const listed = useMemo(() => {
     if (shownSmart) {
@@ -2295,6 +2399,50 @@ function Notebauer() {
   const outline = useMemo(() => manuscriptOpen && editor.current ? manuscriptOutline(editor.current.text()) : [],
     [manuscriptOpen, card, manuscriptRevision]); // eslint-disable-line react-hooks/exhaustive-deps
   const manuscriptPath = card?.manuscript && !card.external && cardsById.has(card.id) ? card.id : null;
+  // Writing goals: section and manuscript counts, re-read after a pause in typing (not on every keystroke),
+  // and today's words across manuscripts (a per-vault baseline taken the first time each is seen today).
+  const [writingStats, setWritingStats] = useState(null);
+  useEffect(() => {
+    if (!manuscriptOpen || !editor.current) { setWritingStats(null); return undefined; }
+    const timer = setTimeout(() => {
+      const text = editor.current.text();
+      const words = manuscriptWords(text);
+      let today = null;
+      const key = recovery.current.key;
+      if (manuscriptPath && key) {
+        const day = new Date().toLocaleDateString('en-CA');
+        let stored = null;
+        try { stored = JSON.parse(localStorage.getItem(`words-today:${key}`) ?? 'null'); } catch { /* start over */ }
+        const tracked = trackToday(stored, day, manuscriptPath, words);
+        localStorage.setItem(`words-today:${key}`, JSON.stringify(tracked.store));
+        today = tracked.today;
+      }
+      setWritingStats({ counts: sectionWordCounts(text, outline), goals: readGoals(text), today, words });
+    }, writingStats ? 400 : 0);
+    return () => clearTimeout(timer);
+  }, [outline, manuscriptOpen, manuscriptPath]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [goalRequest, setGoalRequest] = useState(null);
+  const dailyGoalKey = () => `daily-word-goal:${recovery.current.key}`;
+  function changeGoals(change) {
+    const before = editor.current.text();
+    const after = change(before);
+    if (after !== before) editor.current.changeMetadata(goalEdit(before, after));
+  }
+  function setSectionGoal(section) {
+    const goal = writingStats?.goals.sections[section.title] ?? null;
+    setGoalRequest({ title: 'Section Word Goal', message: `“${section.title}”, its subsections included.`,
+      fields: [{ label: 'Words', value: goal }],
+      save: ([value]) => changeGoals(text => withSectionGoal(text, section.title, value)) });
+  }
+  function setManuscriptGoals() {
+    setGoalRequest({ title: 'Writing Goals', message: 'The manuscript goal is saved in the manuscript; the daily target counts words added today across all manuscripts on this computer.',
+      fields: [{ label: 'Manuscript word goal', value: writingStats?.goals.manuscript }, { label: 'Daily target', value: Number(localStorage.getItem(dailyGoalKey())) || null }],
+      save: ([manuscript, daily]) => {
+        changeGoals(text => withManuscriptGoal(text, manuscript));
+        if (daily > 0) localStorage.setItem(dailyGoalKey(), String(daily)); else localStorage.removeItem(dailyGoalKey());
+        setWritingStats(stats => stats && { ...stats });
+      } });
+  }
   const canEditStacks = Boolean(manuscriptPath || card?.draftKind === 'manuscript');
   const vaultSession = vault?.session;
 
@@ -2462,6 +2610,8 @@ function Notebauer() {
     const act = event => {
       if (event.detail === 'action:link-card' && outputEntry) findEditor()?.startLink?.();
       if (event.detail === 'action:linked-idea') void newLinkedIdea();
+      if (event.detail === 'action:new-source') chrome.current.openNewSource?.();
+      if (event.detail === 'action:source-library') chrome.current.openReference?.('bibliography');
       if (event.detail === 'action:diagram') editDiagram();
       if (event.detail === 'action:new-manuscript' && vault && !busy && expositionFolder) libraryActions.newManuscriptIn(expositionFolder);
       if (event.detail === 'action:choose-vault' && !busy) chooseVault();
@@ -2902,7 +3052,7 @@ function Notebauer() {
     : ribbonEntry && (cardKind(ribbonEntry) ?? (ribbonEntry.zettel ? 'zettel' : 'quick'));
   const ribbonDraftText = ribbonEntry && !ribbonEntry.id ? editor.current?.text() : null;
   const ribbonDraftFields = ribbonDraftText != null ? draftFields(ribbonDraftText) : {};
-  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: flashcardsOn });
+  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: flashcardsOn, inbox: interfaceSettings.inbox });
   const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || (flashcardsOpen && flashcardsOn));
   const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
     : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
@@ -3212,12 +3362,14 @@ function Notebauer() {
     const setting = {
       zoom: 'interface-zoom', accent: 'accent-color', typewriter: 'typewriter-mode', expositionFont: 'exposition-font',
       expositionWidth: 'exposition-width', expositionSpacing: 'exposition-spacing', expositionTextSize: 'exposition-text-size',
-      researchColors: 'research-colour-labels',
+      researchColors: 'research-colour-labels', inbox: 'show-inbox',
       colourMark: 'colour-mark', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
     }[key];
     if (setting) {
       localStorage.setItem(setting, key === 'accent' ? accentColor(value) : String(value));
       setInterfaceSettings(interfacePreferences(localStorage));
+      if (key === 'inbox' && value && !(railKeys ?? RAIL_DEFAULT).includes('inbox')) changeRailKeys(withInbox(railKeys ?? RAIL_DEFAULT));
+      if (key === 'inbox' && !value && shownSmart === 'inbox') chooseFolder(null);
     }
   }
 
@@ -3389,7 +3541,7 @@ function Notebauer() {
         ]} />}
         {vault && !manuscriptOpen && !media && <ChromeMenu label="Templates" icon="draft" disabled={busy}
           items={[...cardTemplates.map(template => ({ label: template.title, run: () => beginDraft(template.kind, folder, template) })),
-            '-', { label: 'Same Book…', run: () => void sameBook() }]} />}
+            '-', { label: 'Same Book…', run: () => void sameBook() }, { label: 'New Source…', run: () => openNewSource() }]} />}
       </CardTypeBar>;
 
   // Manuscripts have no outline on the left (Wilbur, 12 Dec): the Research pane on the right lists the chapters and
@@ -3651,6 +3803,8 @@ function Notebauer() {
           moveSection={!busy ? moveManuscriptSection : null}
           onPointerEnter={focusWriting && !focusPinned ? () => peekResearch(true) : undefined} onPointerLeave={focusWriting && !focusPinned ? () => peekResearch(false) : undefined}
           cardsFor={cardsInStack}
+          progressFor={writingStats ? section => ({ words: writingStats.counts.get(section.key) ?? 0, goal: writingStats.goals.sections[section.title] ?? null }) : null}
+          setGoalFor={manuscriptPath && !busy ? setSectionGoal : null}
           folded={foldedStacks} setFolded={setFoldedStacks} reveal={stackReveal}
           foldersFor={key => researchBoard?.piles.find(pile => pile.id === stacks.piles[key])?.folders ?? []}
           groupsFor={key => researchBoard?.piles.find(pile => pile.id === stacks.piles[key])?.boardGroups ?? []}
@@ -3691,7 +3845,10 @@ function Notebauer() {
     ]} status={status === 'Autosaved' || status === 'Saved' || status === 'Draft' ? '' : status}
       liveStatus={dirty && (!status || status === 'Autosaved' || status === 'Saved') ? 'Draft' : status}
       getText={() => outputEntry ? getOutputText() : ''} version={`${outputEntry?.id ?? outputEntry?.draftKey ?? ''}|${dirty}|${status}`}
-      saved={!dirty} action={statusUndo && status === statusUndo.message ? { label: 'Undo', run: undoMove, disabled: busy } : null} />}
+      saved={!dirty} action={statusUndo && status === statusUndo.message ? { label: 'Undo', run: undoMove, disabled: busy } : null}
+      goal={manuscriptPath && writingStats ? { open: setManuscriptGoals, manuscript: writingStats.goals.manuscript,
+        daily: Number(localStorage.getItem(dailyGoalKey())) || null, today: writingStats.today ?? 0, words: writingStats.words } : null} />}
+    {goalRequest && <GoalDialog request={goalRequest} save={goalRequest.save} close={() => setGoalRequest(null)} />}
     <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
       onOpen={entry => { if (!busy) openBeside(entry, null); }} />
     <SettingsDialog open={settingsOpen} close={() => setSettingsOpen(false)} arrangements={arrangements} themePacks={themePacks}
@@ -3707,8 +3864,12 @@ function Notebauer() {
       clipperCode={clipperCode} changeClipper={changeClipper} showClipperExtension={() => invoke('show_clipper_extension').catch(error => setStatus(String(error)))}
       revealLabel={REVEAL_LABEL} onShowFolder={vault ? () => libraryActions.reveal('') : null}
       onBeforeRestore={() => actions.current.prepareClose()} onRestored={() => actions.current.reopenVault()} />
-    {capture && !settingsOpen && !citationRequest && <CaptureDialog request={capture} vault={vault} save={saveCapture}
-      chooseVault={chooseVault} close={() => setCapture(null)} />}
+    {capture && !settingsOpen && !citationRequest && <CaptureDialog key={capture.sourceId ?? ''} request={capture} vault={vault} save={saveCapture}
+      chooseVault={chooseVault} close={() => setCapture(null)} library={librarySources} chooseSource={chooseLibrarySource}
+      newSource={() => openNewSource()} />}
+    {sourceForm && <SourceDialog initial={sourceForm.initial} save={saveSource} close={() => setSourceForm(null)}
+      lookup={value => invoke('lookup_source', { value })}
+      fromZotero={() => { setSourceForm(null); setCitationRequest({ book: true, forSource: true }); }} />}
     {citationRequest && (citationRequest.sources
       ? <CitationChoice title={citationRequest.title} sources={citationRequest.sources} close={() => setCitationRequest(null)}
         choose={source => {
@@ -3730,6 +3891,12 @@ function Notebauer() {
             setCitationRequest(null);
             return;
           }
+          if (citationRequest.forSource) {
+            setCitationRequest(null);
+            setSourceForm({ initial: { fields: { author: source.author ?? '', title: source.title ?? '' },
+              pasted: (zoteroMarkdown(source.citation) || '').trim() } });
+            return;
+          }
           if (citationRequest.book) {
             rememberZotero(source);
             setCitationRequest(null);
@@ -3744,6 +3911,8 @@ function Notebauer() {
       close={() => setReference(null)} newSubject={() => { setReference(null); setStatus(''); setIndexRequest({}); }}
       openCard={id => { setReference(null); const entry = cardsById.get(id); if (entry) void openCard(entry); }}
       convertRegister={plan => { setReference(null); void convertRegister(plan); }}
+      newSource={() => { setReference(null); openNewSource(); }}
+      addQuote={row => { setReference(null); void quoteFromBibliography(row); }}
       print={printSupported ? entries => { setReference(null); void (reference === 'index' ? printBatch(entries) : printBibliography(entries)); } : null} />}
     {indexRequest && <IndexSubjectSheet entry={indexRequest.entry} cards={cardsById} error={status} close={() => setIndexRequest(null)}
       save={saveIndexSubject} zoom={interfaceSettings.zoom} />}

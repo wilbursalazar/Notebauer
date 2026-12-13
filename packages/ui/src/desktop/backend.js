@@ -431,6 +431,7 @@ const commands = {
     }
     return { ...links, titles };
   },
+  connected_cards: ({ vaultKey }) => active(vaultKey).index.connectedIds(),
   find_index_subject: ({ vaultKey, title }) => active(vaultKey).index.findIndexSubject(title),
   index_subjects: ({ vaultKey, query }) => active(vaultKey).index.indexSubjects(query ?? ''),
   read_bibliography: ({ vaultKey }) => readBibliography(active(vaultKey).vault),
@@ -629,6 +630,7 @@ const commands = {
   open_bluetooth_settings: () => bridge().openBluetoothSettings(),
   // Themes and the notebauer Library (Swift's InstalledThemes and CommunityLibrary).
   library_catalog: async () => decodeCatalog(await bridge().library(null)),
+  lookup_source: ({ value }) => bridge().lookupSource(value),
   async library_install_theme({ entry }) {
     const file = checkedLibraryTheme(entry, await bridge().library(entry.file));
     await installTheme(themeStore(), encodeThemeFile(file));

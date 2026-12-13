@@ -11,7 +11,8 @@ export function captureMarkdown({ title, text, clip, source, page }) {
   const quoted = clip?.selection || source;
   const original = clip?.source ? literalWebText(text.trim()) : text.trim();
   const body = quoted ? original.split(/\r?\n/).map(line => '> ' + line.trimEnd()).join('\n') : original;
-  if (source?.typed && source.form === 'line') return `# ${heading(title)}\n\n${body}${body ? '\n\n' : ''}Source: ${typedCitation(source, page)}\n`;
+  if (source?.typed && source.form === 'line') return `# ${heading(title)}\n\n${body}${body ? '\n\n' : ''}Source: ${typedCitation(source, page)}\n`
+    + (source.link ? `Source card: ${source.link}\n` : '');
   const citation = source?.typed ? typedCitation(source, page) : source ? formatZoteroCitation(source, page) : clip?.source
     ? [clip.author && literalWebText(heading(clip.author)), `[${linkLabel(clip.title || clip.source)}](<${clip.source}>)`,
       clip.site && literalWebText(heading(clip.site)), clip.published && literalWebText(heading(clip.published))].filter(Boolean).join(', ') + '.'
@@ -19,7 +20,8 @@ export function captureMarkdown({ title, text, clip, source, page }) {
   return `# ${heading(title)}\n\n${body}${hasCitation && body ? '[^1]' : ''}${hasCitation && !body ? 'Source: ' : ''}${citation ? (body ? '\n\n[^1]: ' : '') + citation : ''}\n`;
 }
 
-export default function CaptureDialog({ request, vault, save, chooseVault, close }) {
+// library: the vault's source cards ({ id, title }); chooseSource(id) reads one as a source; newSource() opens New Source….
+export default function CaptureDialog({ request, vault, save, chooseVault, close, library = [], chooseSource, newSource }) {
   const dialog = useRef(null);
   const body = useRef(null);
   const [title, setTitle] = useState(request.clip?.title || '');
@@ -30,7 +32,8 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
   const [pending, setPending] = useState(false);
   const refocus = useRef(false);
   const [saveSnapshot, setSaveSnapshot] = useState(() => localStorage.getItem('save-web-snapshot') !== 'false');
-  const source = request.source;
+  const [source, setSource] = useState(request.source);
+  const [sourceId, setSourceId] = useState(request.sourceId ?? '');
   const clip = request.clip;
   const canSaveSnapshot = Boolean(clip?.source && (clip.pageText?.trim() || (!clip.selection && clip.text?.trim())));
   const label = source ? 'New card from the same book' : clip?.source ? 'Send to Notebauer' : 'Quick Add';
@@ -63,6 +66,16 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
         event.currentTarget.requestSubmit();
       }
     }}>
+      {source && library.length > 0 && chooseSource && <label>Source <select value={sourceId} disabled={pending} onChange={async event => {
+        const id = event.target.value;
+        if (id === '\u0000new') { newSource?.(); return; }
+        try { const chosen = id ? await chooseSource(id) : request.source; if (chosen) { setSource(chosen); setSourceId(id); } }
+        catch (failure) { setError(String(failure)); }
+      }}>
+        {!request.sourceId && <option value="">{request.source.label ?? [request.source.author, request.source.title].filter(Boolean).join(' · ')}</option>}
+        {library.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
+        {newSource && <option value={'\u0000new'}>New Source…</option>}
+      </select></label>}
       {(source || clip?.source) && <p className="capture-source">{source ? source.label ?? [source.author, source.title].filter(Boolean).join(' · ') : clip.source}</p>}
       <label>Title <input value={title} onChange={event => setTitle(event.target.value)} maxLength={250} placeholder={defaultTitle || 'Optional'} disabled={pending} /></label>
       <label>{source || clip?.selection ? 'Passage' : 'Text'} <textarea ref={body} rows={source ? 5 : 8} value={text}

@@ -35,6 +35,8 @@ function template(captureLabel, showCapture) {
     { label: 'File', submenu: [
       key('New Card', 'cmd+n'),
       key('New Card from Same Book…', 'cmd+shift+d'),
+      key('New Source…', 'cmd+shift+b'),
+      action('Source Library…', 'source-library'),
       action('New Manuscript', 'new-manuscript'),
       { label: `New Quick Card… (${captureLabel()})`, click: showCapture },
       key('Go to Card…', 'cmd+o'),

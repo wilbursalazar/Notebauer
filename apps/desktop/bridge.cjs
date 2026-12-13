@@ -596,6 +596,23 @@ function register(isTrusted) {
     if (text.length > 2 * 1024 * 1024) throw new Error("The library's answer was too large.");
     return text;
   });
+  // New Source… lookup: an ISBN (Open Library) or DOI (Crossref) as source fields; nothing else is fetched.
+  handle('universal:lookup-source', async (_event, value) => {
+    const { lookupRequest, fromOpenLibrary, fromCrossref } = require('./source-lookup.cjs');
+    const lookup = lookupRequest(value);
+    if (!lookup) throw new Error('Enter an ISBN (10 or 13 digits) or a DOI (10.…/…).');
+    let response;
+    try {
+      response = await net.fetch(lookup.url, { headers: { 'User-Agent': 'notebauer (source lookup)', Accept: 'application/json' },
+        cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    } catch { throw new Error(`${lookup.kind === 'isbn' ? 'Open Library' : 'Crossref'} couldn't be reached. Check the connection, or fill in the fields.`); }
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`The lookup failed (error ${response.status}).`);
+    const text = await response.text();
+    if (text.length > 2 * 1024 * 1024) throw new Error("The lookup's answer was too large.");
+    const json = JSON.parse(text);
+    return lookup.kind === 'isbn' ? fromOpenLibrary(json, lookup.id) : fromCrossref(json, lookup.id);
+  });
   // Export Current Theme…: a .notebauer-theme file wherever the user chooses.
   handle('universal:export-theme', async (event, text, name) => {
     if (typeof text !== 'string' || text.length > 16_384) throw new Error('There is no theme to export.');

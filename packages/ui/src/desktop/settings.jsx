@@ -327,6 +327,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         <section><h3>Library</h3>
           {select('colourMark', 'Card colour label style', COLOUR_MARKS)}
           {toggle('researchColors', 'Show colour labels in Research')}
+          {toggle('inbox', 'Show Inbox (cards not yet linked, tagged or on a board)')}
         </section>
         <section><h3>Editor</h3>
           {toggle('typewriter', 'Typewriter mode: keep the line you’re typing centred')}

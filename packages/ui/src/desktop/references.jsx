@@ -5,13 +5,13 @@ import { displayCardTitle } from './app-layout.js';
 const subjectOrder = new Intl.Collator(undefined, { numeric: true });
 const compareSubjects = (a, b) => subjectOrder.compare(a.title, b.title);
 
-export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubject, print, zoom, convertRegister }) {
+export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubject, print, zoom, convertRegister, newSource, addQuote }) {
   const dialog = useRef(null);
   const [query, setQuery] = useState('');
   const [rows, setRows] = useState(null);
   const [error, setError] = useState('');
   const index = kind === 'index';
-  const title = index ? 'Index' : 'Bibliography';
+  const title = index ? 'Index' : 'Source Library';
   const indexQuery = index ? query.trim() : '';
   useEffect(() => { dialog.current.showModal(); }, []);
   useEffect(() => {
@@ -44,12 +44,13 @@ export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubj
   return <dialog ref={dialog} className="reference-sheet" aria-label={title} onCancel={close} style={{ zoom: 1 / zoom }}>
     <header><h2>{title}</h2><div className="actions">
       {index && <button type="button" onClick={newSubject}>New Subject…</button>}
+      {!index && newSource && <button type="button" onClick={newSource}>New Source…</button>}
       {print && <button type="button" disabled={index ? !subjects.length : !visible?.length}
         onClick={() => print(index ? subjects : visible.map(row => row.text))}>{index ? 'Print Index' : 'Print Bibliography Cards'}</button>}
     </div></header>
     <p className="reference-about">{index
       ? 'Each subject is an index card listing the cards about it. Printed, every entry shows its card number, so the Index finds cards in the paper box too. Add a card to a subject by right-clicking it in the sidebar.'
-      : 'Every source cited on a card, A–Z, with the cards that cite it. Zotero sources show their full entry in your citation style while Zotero is open.'}</p>
+      : 'Every source in the Bibliography folder or cited on a card, A–Z, with the cards that cite it. Add Quote… opens a new card from that source: only the passage and page are left to fill in.'}</p>
     {keywords > 0 && <div className="reference-register" role="status">
       <span>Register.md has {keywords} keyword{keywords === 1 ? '' : 's'}. Turn them into index cards so everything lives in the Index.</span>
       <button type="button" onClick={() => convertRegister(conversion)}>Review…</button>
@@ -59,7 +60,7 @@ export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubj
     <div className="reference-rows" aria-live="polite">
       {error ? <p role="alert">{error}</p> : !orderedRows ? <p>Loading…</p> : !orderedRows.length ? <p className="reference-empty">
         {index ? (query ? 'No matches.' : 'No subjects yet. Choose New Subject…, or right-click a card and choose Add to Index….')
-          : (query ? 'No sources match.' : 'No sources yet. Add one to a card with + Source, or type a citation in a footnote.')}
+          : (query ? 'No sources match.' : 'No sources yet. Choose New Source…, or type a citation on a card.')}
       </p> : index ? orderedRows.map(subject => <section key={subject.id}>
         <div className="reference-subject">
           <button type="button" onClick={() => openCard(subject.id)}>{cardName(subject.id)}</button><span>{subject.links.length}</span>
@@ -67,7 +68,7 @@ export function ReferenceSheet({ kind, vaultKey, cards, close, openCard, newSubj
         <div className="reference-chips">{subject.links.map((link, position) => <button type="button" key={position} disabled={!link.target}
           onClick={() => openCard(link.target)}>{cardName(link.target, link.label)}{link.number ? ` (${link.number})` : ''}</button>)}</div>
       </section>) : visible.map(row => <section key={row.zotero ?? row.text}>
-        <div className="reference-source"><span>{row.text}</span>{row.zotero && <button type="button" onClick={() =>
+        <div className="reference-source"><span>{row.text}</span>{addQuote && <button type="button" onClick={() => addQuote(row)}>Add Quote…</button>}{row.zotero && <button type="button" onClick={() =>
           void invoke('open_external_card_link', { value: row.zotero }).catch(error => setError(String(error)))}>Show in Zotero</button>}</div>
         <div className="reference-chips">{row.cards.filter(id => cards.has(id)).map(id => <button type="button" key={id}
           onClick={() => openCard(id)}>{cardName(id)}</button>)}</div>

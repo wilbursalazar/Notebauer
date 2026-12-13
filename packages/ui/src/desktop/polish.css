@@ -291,3 +291,15 @@ body { -webkit-user-select: none; user-select: none; }
   :is(.chrome-type > span, .chrome-zettel-action > span, .chrome-ribbon > .chrome-menu-button:not(.bare):not(.manuscript-chooser) > span,
   .chrome-ribbon > .chrome-menu > .chrome-menu-button:not(.bare) > span, .inspector-tab-label) { transition: none; }
 }
+
+/* ======== Writing goals: section words in the Research headers, the manuscript and daily goal in the status bar ======== */
+.chrome-stack-header .chrome-stack-words { flex: none; position: relative; min-height: 0; padding: 1px 4px 3px; border: 0; border-radius: 4px;
+  background: none; box-shadow: none; font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.chrome-stack-header .chrome-stack-words:hover:enabled { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.chrome-stack-header .chrome-stack-words[style]::after { content: ''; position: absolute; left: 4px; right: 4px; bottom: 1px; height: 2px; border-radius: 1px;
+  background: linear-gradient(to right, var(--accent) var(--goal-progress), color-mix(in srgb, var(--ink) 12%, transparent) var(--goal-progress)); }
+.chrome-stack-header .chrome-stack-words[data-met] { color: var(--accent); }
+.chrome-status .chrome-status-goal { min-height: 0; padding: 0 5px; border: 0; border-radius: 4px; background: none; box-shadow: none;
+  font: inherit; color: inherit; font-variant-numeric: tabular-nums; }
+.chrome-status .chrome-status-goal:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.goal-dialog label { display: grid; gap: 5px; margin-top: 8px; font-size: 12px; }

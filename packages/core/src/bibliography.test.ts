@@ -70,3 +70,13 @@ test('bibliography cards: five entries a card, headed with their letters', () =>
   // The heading letter is the sort key's first character, as Swift takes it.
   assert.ok(bibliographyCards(['(Eco 1977)', 'b', 'c', 'd', 'e', 'f'])[0].startsWith('# Bibliography E–E') === false);
 });
+
+test('typed Source lines that read as citations are listed, merged with their source card; plain notes are not', () => {
+  const entries = collectBibliography([
+    { id: 'Bibliography/Augustine — Confessions.md', title: 'Augustine — Confessions', text: '# Augustine — Confessions\n\nSource: Augustine, *Confessions*, trans. Henry Chadwick (Oxford, 1991).\n' },
+    { id: 'Research/Late.md', title: 'Late', text: '# Late\n\n> Late have I loved you.\n\nSource: Augustine, *Confessions*, trans. Henry Chadwick (Oxford, 1991), p. 201.\nSource card: [[Augustine — Confessions]]\n' },
+    { id: 'Quick/Note.md', title: 'Note', text: '# Note\n\nSource: a conversation with Fr. John\n' },
+  ]);
+  assert.deepEqual(entries, [{ text: 'Augustine, *Confessions*, trans. Henry Chadwick (Oxford, 1991).', zotero: null,
+    cards: ['Bibliography/Augustine — Confessions.md', 'Research/Late.md'] }]);
+});

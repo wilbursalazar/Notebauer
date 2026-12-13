@@ -69,12 +69,14 @@ export function footnoteSources(text: string): FootnoteSource[] {
     const zotero = zoteroIn(definition.text);
     if (zotero || looksLikeCitation(definition.text)) sources.push({ label: definition.label, text: definition.text, zotero, at: definition.at });
   }
-  if (text.includes('Source:') && text.includes('zotero://')) {
+  // "Source:" lines: Zotero ones (as Swift), and typed citations too (universal 1.0.19: the Source Library
+  // lists the Bibliography folder's source cards and the quotes made from them; Swift listed only Zotero lines).
+  if (text.includes('Source:')) {
     for (const match of blankingCode(text).matchAll(LEGACY_LINE)) {
       const at = match.index! + match[0].length - match[1].length;
       const body = text.slice(at, at + match[1].length);
       const zotero = zoteroIn(body);
-      if (zotero) sources.push({ label: `Source line @${at}`, text: body, zotero, at });
+      if (zotero || looksLikeCitation(body)) sources.push({ label: `Source line @${at}`, text: body, zotero, at });
     }
   }
   return sources.sort((a, b) => a.at - b.at).map(({ at: _, ...source }) => source);

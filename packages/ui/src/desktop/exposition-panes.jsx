@@ -280,7 +280,7 @@ export function DetachedManuscriptResearch({ manuscript, text, sections, current
 
 export function ManuscriptResearch({ sections, active, allCards, cardsFor, foldersFor, groupsFor, folded, setFolded, reveal, showColors, vaultKey, vaultSession, manuscriptPath,
   select, open, insert, cite, add, addGroup, remove, unlink, unlinkGroup, makeSection, context, place, moveSection,
-  printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave }) {
+  printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave, progressFor = null, setGoalFor = null }) {
   const list = useRef(null);
   const [appendTarget, setAppendTarget] = useState(false);
   const [backgroundTarget, setBackgroundTarget] = useState(false);
@@ -388,7 +388,7 @@ export function ManuscriptResearch({ sections, active, allCards, cardsFor, folde
       }}>
       {!sections.length && <p className="research-empty">Add a heading to start a section and collect its research.</p>}
       {research.map(({ section, cards }) => <SectionStack key={section.key} section={section} cards={cards} showColors={showColors}
-        textFor={textFor}
+        textFor={textFor} progress={progressFor?.(section) ?? null} setGoal={setGoalFor && (() => setGoalFor(section))}
         folders={foldersFor(section.key)} unlink={unlink && (folder => unlink(section.key, folder))}
         groups={groupsFor(section.key)} unlinkGroup={unlinkGroup && (group => unlinkGroup(section.key, group))}
         addGroup={addGroup && (() => addGroup(section.key))} context={context} makeSection={makeSection}

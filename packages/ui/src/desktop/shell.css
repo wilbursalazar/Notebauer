@@ -395,6 +395,11 @@
 .capture-dialog form, .capture-dialog label { display: grid; gap: 7px; }
 /* Not Go to Card's fixed-height list: Same Book has a source line and a page row too, and squashed the title. */
 .capture-dialog form { height: auto; grid-template-rows: none; }
+.source-dialog { width: min(620px, calc(100vw - 40px)); }
+.source-dialog .source-lookup { display: grid; grid-template-columns: 1fr auto auto; align-items: end; gap: 8px; }
+.source-dialog .source-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.source-dialog .source-preview { margin: 0; padding: 8px 10px; border-radius: 6px; font-size: 12.5px; color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 5%, transparent); overflow-wrap: anywhere; }
 .capture-dialog textarea { width: 100%; resize: vertical; max-height: 38vh; }
 .capture-dialog .capture-source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .capture-dialog .actions { justify-content: flex-end; }

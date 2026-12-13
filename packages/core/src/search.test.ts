@@ -117,3 +117,13 @@ test('structured queries combine metadata and content, page through results and 
   for (const bad of [null, { offset: -1 }, { limit: 101 }, { limit: 0.1 }, { tags: ['#'] }, { tags: [1] },
     { folder: true }, { match: 'a'.repeat(513) }, { unknown: true }]) assert.throws(() => session.index.queryCards(bad));
 }));
+
+test('connected cards: linked either way, but a link to a Bibliography source does not count', () => withSession({
+  'Bibliography/Augustine — Confessions.md': '# Confessions\n',
+  'Research/Quote.md': '# Quote\n\nSource card: [[Augustine — Confessions]]\n',
+  'Research/Linked.md': '# Linked\n\nSee [[Answer]].\n',
+  'Zettel/Answer.md': '# Answer\n',
+  'Quick/Alone.md': '# Alone\n',
+}, async session => {
+  assert.deepEqual(session.index.connectedIds().sort(), ['Research/Linked.md', 'Zettel/Answer.md']);
+}));

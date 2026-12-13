@@ -238,6 +238,24 @@ export class SearchIndex {
     return { incoming, outgoing };
   }
 
+  /**
+   * Cards joined to another card by a wiki link, either way (universal 1.0.19, for the Inbox). A link to a
+   * source in the Bibliography doesn't count: every quote names its source, which isn't processing it.
+   */
+  connectedIds(): string[] {
+    const index = this.links();
+    const connected = new Set<string>();
+    for (const [source, entry] of this.entries) {
+      for (const link of entry.links) {
+        const target = index.resolve(entry.path, link);
+        if (!target || target === source || this.entries.get(target)?.kind === 'bibliography') continue;
+        connected.add(source);
+        connected.add(target);
+      }
+    }
+    return [...connected];
+  }
+
   title(id: string): string | null {
     return this.entries.get(id)?.displayTitle ?? null;
   }

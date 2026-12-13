@@ -848,15 +848,15 @@ if (!process.versions.electron) {
       // Print Bibliography Cards: the Bibliography sheet lists the sources cited on cards (the Zotero
       // and Reader citations above) and prints them as cards, vector, at card size.
       require('node:fs').rmSync(printFile, { force: true });
-      // Bibliography isn't among the default icons: right-click the icons and add it.
+      // The Source Library (Bibliography) isn't among the default icons: right-click the icons and add it.
       const railDefault = await run('[...document.querySelectorAll(".chrome-rail-button")].map(e => e.getAttribute("aria-label").split(",")[0]).join("|")');
       await run(`(() => { const rail = document.querySelector('.chrome-rail'); const box = rail.getBoundingClientRect(); rail.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 20, clientY: box.top + 20 })); })(); 0`);
-      await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Bibliography"))', 'the icon menu');
-      await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Bibliography")).click(); 0');
-      await waitFor('Boolean(document.querySelector(\'.chrome-rail-button[aria-label^="Bibliography"]\'))', 'the Bibliography icon');
-      railCustomized = railDefault === 'All Cards|Favorites|Maps|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
+      await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Source Library"))', 'the icon menu');
+      await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Source Library")).click(); 0');
+      await waitFor('Boolean(document.querySelector(\'.chrome-rail-button[aria-label^="Source Library"]\'))', 'the Source Library icon');
+      railCustomized = railDefault === 'All Cards|Inbox|Favorites|Maps|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
       if (!railCustomized) console.log('rail icons:', railDefault);
-      await run(`document.querySelector('.chrome-rail-button[aria-label^="Bibliography"]').click(); 0`);
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="Source Library"]').click(); 0`);
       await waitFor('[...document.querySelectorAll("dialog.reference-sheet[open] button")].some(b => b.textContent === "Print Bibliography Cards" && !b.disabled)', 'the Bibliography sheet');
       const bibliographyRows = await run('document.querySelector("dialog.reference-sheet[open] .reference-rows").innerText');
       await run(`[...document.querySelectorAll('dialog.reference-sheet[open] button')].find(b => b.textContent === 'Print Bibliography Cards').click(); 0`);

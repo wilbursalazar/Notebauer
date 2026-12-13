@@ -161,7 +161,24 @@ export const SMART_LISTS = [
   { key: 'recent', title: 'Recent', icon: 'clock', empty: 'Cards you open appear here.' },
   { key: 'favorites', title: 'Favorites', icon: 'star', empty: 'Right-click a card and choose Add to Favorites.' },
   { key: 'unprinted', title: 'Unprinted', icon: 'printer', empty: 'Every card has been printed since it last changed.' },
+  { key: 'inbox', title: 'Inbox', icon: 'inbox', empty: 'Nothing waiting: every card is linked, tagged or on a board.' },
 ];
+
+/**
+ * The Inbox (universal 1.0.19): cards captured but not yet worked in — no tags, no link to or from another card
+ * (a quote's link to its source doesn't count), and on no board or stack. Sources themselves are left out.
+ */
+export function inboxCards(cards, { connected = new Set(), boards = [] } = {}) {
+  const pinnedUids = new Set();
+  const pinnedPaths = new Set();
+  for (const board of boards) for (const pin of board.pins ?? []) {
+    if (pin.uid) pinnedUids.add(pin.uid);
+    if (typeof pin.path === 'string') pinnedPaths.add(pin.path.normalize('NFC').replace(/\.md$/i, '').toLowerCase());
+  }
+  return cards.filter(card => !card.manuscript && !card.external && card.kind !== 'bibliography'
+    && !/^Bibliography\//i.test(card.id) && !card.tags?.length && !connected.has(card.id)
+    && !(card.uid && pinnedUids.has(card.uid)) && !pinnedPaths.has(card.id.normalize('NFC').replace(/\.md$/i, '').toLowerCase()));
+}
 export const smartListInfo = (key, boards = []) => isStackKey(key) ? stackInfo(boards, key) : SMART_LISTS.find(list => list.key === key) ?? null;
 
 /** Swift's NotebauerPathList.pushRecent: newest first, no repeats, at most 30. */
@@ -178,7 +195,7 @@ export function toggleListed(list, id) {
  * The cards in a smart list. Manuscripts are never listed (Swift's library holds only cards).
  * Recent keeps opening order and is never re-sorted (`sorted: false`); the others follow the sort.
  */
-export function smartListCards(key, cards, { recents = [], favorites = [], lastPrint = 0, boards = [] } = {}) {
+export function smartListCards(key, cards, { recents = [], favorites = [], lastPrint = 0, boards = [], connected = new Set() } = {}) {
   if (isStackKey(key)) return { entries: stackCards(boards, key, cards), sorted: false };
   const library = cards.filter(card => !card.manuscript);
   switch (key) {
@@ -190,6 +207,8 @@ export function smartListCards(key, cards, { recents = [], favorites = [], lastP
       const chosen = new Set(favorites);
       return { entries: library.filter(card => chosen.has(card.id)), sorted: true };
     }
+    case 'inbox':
+      return { entries: inboxCards(library, { connected, boards }), sorted: true };
     case 'unprinted':
       return { entries: library.filter(card => (card.modified_at ?? 0) > lastPrint), sorted: true };
     default:

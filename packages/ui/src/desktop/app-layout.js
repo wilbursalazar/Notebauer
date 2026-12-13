@@ -4,19 +4,20 @@ import { accentColor, readThemePacks, resolveAppearance } from './appearance.js'
 export { accentColor };
 
 /** Swift's railNodes, in order. Media, Index and Bibliography appear only when available. */
-export function railItems({ counts = {}, media = true, index = false, bibliography = false, debate = false, flashcards = false } = {}) {
+export function railItems({ counts = {}, media = true, index = false, bibliography = false, debate = false, flashcards = false, inbox = false } = {}) {
   return [
     { key: 'all', title: 'All Cards', icon: 'cards', count: counts.all },
     { key: 'recent', title: 'Recent', icon: 'clock', count: counts.recent },
     { key: 'favorites', title: 'Favorites', icon: 'star', count: counts.favorites },
     { key: 'unprinted', title: 'Unprinted', icon: 'printer', count: counts.unprinted },
+    ...(inbox ? [{ key: 'inbox', title: 'Inbox', icon: 'inbox', count: counts.inbox }] : []),
     ...(media ? [{ key: 'media', title: 'Media', icon: 'media', count: counts.media }] : []),
     { key: 'search', title: 'Search', icon: 'search', detail: '⌥⌘F', action: true },
     { key: 'boards', title: 'Maps', icon: 'mindmap', action: true },
     ...(debate ? [{ key: 'debate', title: 'Debate', icon: 'debate', action: true }] : []),
     ...(flashcards ? [{ key: 'flashcards', title: 'Flashcards', icon: 'flashcards', action: true }] : []),
     ...(index ? [{ key: 'index', title: 'Index', icon: 'index', action: true }] : []),
-    ...(bibliography ? [{ key: 'bibliography', title: 'Bibliography', icon: 'bibliography', action: true }] : []),
+    ...(bibliography ? [{ key: 'bibliography', title: 'Source Library', icon: 'bibliography', action: true }] : []),
   ];
 }
 
@@ -162,6 +163,7 @@ export function interfacePreferences(storage) {
     accent: accentColor(storage.getItem('accent-color')),
     typewriter: storage.getItem('typewriter-mode') === 'true',
     researchColors: storage.getItem('research-colour-labels') !== 'false',
+    inbox: storage.getItem('show-inbox') !== 'false',
     colourMark: valid(COLOUR_MARKS, storage.getItem('colour-mark'), 'bar'),
     zettelIdStyle: valid(ZETTEL_ID_STYLES, storage.getItem('zettel-id-style'), 'luhmann'),
     cardOverflow: valid(CARD_OVERFLOW, storage.getItem('card-overflow'), 'warn'),

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from './backend.js';
+import { formatWords } from './word-goals.js';
 import { ARRANGEMENT_ICONS, CARD_TYPES, RAIL_DEFAULT, railHelp, railLayout, sidebarButton, wordCount, wordLabel } from './app-layout.js';
 import { readResearchDrag, researchDragEffect, writeCardDrag } from './library-file-ops.js';
 import { cardLink } from './card-links.js';
@@ -13,7 +14,7 @@ export function ChromeIcon({ name, size = 18 }) {
 }
 
 // Short names under the icons when they sit across the top of the sidebar (full names in tooltips).
-const RAIL_LABELS = { all: 'Cards', favorites: 'Starred', unprinted: 'To Print', media: 'PDFs', bibliography: 'Sources' };
+const RAIL_LABELS = { inbox: 'Inbox', all: 'Cards', favorites: 'Starred', unprinted: 'To Print', media: 'PDFs', bibliography: 'Sources' };
 
 export function IconRail({ items, current, onSelect, onRefresh, onSettings, refreshDisabled = false, navigationDisabled = false, layout, onLayout, onCustomize }) {
   const buttons = useRef([]);
@@ -240,7 +241,7 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
  * `text`, or from `getText()` re-read when `version` changes (so typing does not re-render the app).
  * `liveStatus` keeps the app's existing #status live region (its exact text) for assistive tech and tests.
  */
-export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null, action = null }) {
+export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null, action = null, goal = null }) {
   const [words, setWords] = useState(null);
   useEffect(() => {
     const timer = setTimeout(() => setWords(wordCount(text ?? getText?.() ?? '')), words == null ? 0 : 300);
@@ -252,7 +253,11 @@ export function StatusBar({ location, locationItems = [], status = '', text = nu
     <span className="chrome-status-message" aria-hidden={liveStatus != null || undefined} role={liveStatus == null ? 'status' : undefined}>{status}</span>
     {liveStatus != null && <span id="status" role="status" className="chrome-visually-hidden">{liveStatus}</span>}
     {action && <button type="button" className="chrome-status-action" disabled={action.disabled} onClick={action.run}>{action.label}</button>}
-    <span className="chrome-status-words">{wordLabel(words)}</span>
+    {goal ? <button type="button" className="chrome-status-words chrome-status-goal" onClick={goal.open}
+      title="Writing goals: this manuscript and your daily target">
+      {goal.manuscript ? `${formatWords(goal.words)} / ${formatWords(goal.manuscript)} words` : wordLabel(goal.words)}
+      {goal.daily ? ` · ${formatWords(goal.today)} / ${formatWords(goal.daily)} today` : goal.today ? ` · ${formatWords(goal.today)} today` : ''}
+    </button> : <span className="chrome-status-words">{wordLabel(words)}</span>}
     <span className="chrome-status-divider" aria-hidden="true" />
     <span className={`chrome-status-saved${saved ? '' : ' draft'}`}>
       {saved ? <ChromeIcon name="check" size={10} /> : <span className="chrome-status-dot" />}{saved ? 'Autosaved' : 'Draft'}
@@ -322,7 +327,7 @@ export const SECTION_TYPE = 'application/x-notebauer-section';
  */
 export function SectionStack({ section, cards, allCards, manuscriptPath, folders, groups, showColors, current, collapsed, toggle,
   jump, open, insert, cite, remove, unlink, add, addGroup, unlinkGroup, makeSection, context, moveSection, place = null,
-  chooseCard, isChosen, printSelection, moveTargets, moveCard, textFor }) {
+  chooseCard, isChosen, printSelection, moveTargets, moveCard, textFor, progress = null, setGoal = null }) {
   const [target, setTarget] = useState(null);
   const over = (event, key) => {
     const effect = place && researchDragEffect(event.dataTransfer, event.altKey);
@@ -375,6 +380,7 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
       onContextMenu={context ? event => context(event, [
         ['Go to Section', jump], [collapsed ? 'Open Stack' : 'Fold Stack', toggle],
         ...(add ? [['Add Card…', add]] : []), ...(addGroup ? [['Link Board Group…', addGroup]] : []),
+        ...(setGoal ? [[progress?.goal ? 'Change Word Goal…' : 'Set Word Goal…', setGoal]] : []),
       ]) : undefined}>
       <button type="button" className="chrome-stack-tool" aria-expanded={!collapsed}
         aria-label={`${collapsed ? 'Expand' : 'Fold'} ${section.title}`} onClick={toggle}><ChromeIcon name={collapsed ? 'disclosure' : 'chevron'} size={13} /></button>
@@ -383,7 +389,12 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
           event.dataTransfer.effectAllowed = 'move';
           event.dataTransfer.setData(SECTION_TYPE, section.key);
         } : undefined}>{section.title}</button></h3>
-      <span className="chrome-outline-count">{cards.length}</span>
+      {progress && <button type="button" className="chrome-stack-words" data-met={progress.goal && progress.words >= progress.goal || undefined}
+        title={progress.goal ? `${formatWords(progress.words)} of ${formatWords(progress.goal)} words (${Math.min(100, Math.round(100 * progress.words / progress.goal))}%). Click to change the goal.`
+          : `${formatWords(progress.words)} words in this section. Click to set a goal.`}
+        style={progress.goal ? { '--goal-progress': `${Math.min(100, 100 * progress.words / progress.goal)}%` } : undefined}
+        disabled={!setGoal} onClick={setGoal ?? undefined}>{formatWords(progress.words)}{progress.goal ? ` / ${formatWords(progress.goal)}` : ''}</button>}
+      {cards.length > 0 && <span className="chrome-outline-count" title={`${cards.length} card${cards.length === 1 ? '' : 's'} in this stack`}>{cards.length}</span>}
       {add && <button type="button" className="chrome-stack-tool" aria-label={`Add cards to ${section.title}`}
         title="Add card" onClick={add}><ChromeIcon name="plus" size={12} /></button>}
     </div>
