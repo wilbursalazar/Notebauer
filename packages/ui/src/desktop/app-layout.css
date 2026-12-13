@@ -127,7 +127,7 @@
 .chrome-titlebar .chrome-menu-list { left: auto; right: 0; }
 .exposition-titlebar { gap: 6px; }
 .exposition-titlebar > .chrome-title-button { flex: none; }
-.exposition-titlebar .chrome-ribbon { flex: 1; height: 100%; padding: 0; gap: 8px; border: 0; }
+.exposition-titlebar .chrome-ribbon { flex: 1; height: auto; padding: 0; gap: 8px; border: 0; }
 .exposition-titlebar .chrome-types { padding: 2px 4px; background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: 8px; }
 .exposition-titlebar .chrome-type[aria-pressed="true"] { background: var(--accent); color: var(--on-accent, #fff); }
 .exposition-titlebar .manuscript-chooser { color: var(--ink); font-size: 12px; font-weight: 500; }
@@ -136,7 +136,10 @@
 .exposition-titlebar .exposition-controls > .chrome-icon-button { color: var(--muted); }
 .exposition-titlebar .exposition-controls > .chrome-icon-button:hover:not(:disabled), .exposition-titlebar .exposition-controls > .chrome-icon-button[aria-pressed="true"] { color: var(--ink); }
 .exposition-controls .chrome-menu-list { width: max-content; min-width: 236px; max-width: min(290px, 75vw); }
-@media (max-width: 900px) {
+@container ribbon (max-width: 800px) {
+  .exposition-titlebar .chrome-type:not([aria-pressed="true"]) > span { display: none; }
+}
+@media (max-width: 600px) {
   .exposition-titlebar { flex: 0 0 auto; height: auto; min-height: 40px; padding-block: 4px; }
   .exposition-titlebar .chrome-ribbon { height: auto; flex-wrap: wrap; }
   .exposition-titlebar .manuscript-chooser { min-width: 44px; max-width: min(220px, 49%); }

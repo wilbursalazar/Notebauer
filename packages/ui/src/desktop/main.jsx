@@ -448,6 +448,20 @@ function Notebauer() {
   }, []);
 
   useEffect(() => {
+    function mouseHistory(event) {
+      if (event.button !== 3 && event.button !== 4) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === 'mousedown' && !document.querySelector('dialog[open]')) {
+        chrome.current.navigate?.(event.button === 3 ? -1 : 1);
+      }
+    }
+    const events = ['mousedown', 'mouseup', 'auxclick'];
+    events.forEach(type => window.addEventListener(type, mouseHistory, true));
+    return () => events.forEach(type => window.removeEventListener(type, mouseHistory, true));
+  }, []);
+
+  useEffect(() => {
     function shortcut(event) {
       if (busy || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       const key = event.key.toLowerCase();

@@ -147,6 +147,36 @@ if (!process.versions.electron) {
       assert.ok(readFileSync(storedPath, 'utf8').includes('Writable'), 'saved table edit reaches disk');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
+      await run(`localStorage.setItem('addon-on:flashcards', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
+      const bounds = window.getBounds();
+      window.setBounds({ x: 0, y: 0, width: 850, height: bounds.height });
+      await run('document.querySelector(".chrome-exposition-switch").click()');
+      await waitFor('!!document.querySelector(".exposition-titlebar .manuscript-chooser")', 'manuscript toolbar');
+      assert.ok(await run(`(() => {
+        const bar = document.querySelector('.exposition-titlebar');
+        const title = bar.querySelector('.manuscript-chooser span');
+        const original = title.textContent;
+        title.textContent = 'This is a manuscript with a long title';
+        const rect = bar.getBoundingClientRect();
+        const fits = [...bar.querySelectorAll('button')].every(button => {
+          const box = button.getBoundingClientRect();
+          return box.top >= rect.top && box.bottom <= rect.bottom && box.right <= rect.right;
+        });
+        title.textContent = original;
+        return fits && bar.querySelectorAll('.chrome-type').length === 5 &&
+          bar.querySelector('.chrome-types').getBoundingClientRect().bottom >
+          bar.querySelector('.exposition-controls').getBoundingClientRect().top;
+      })()`), 'manuscript toolbar controls fit at 850px');
+      await run(`localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
+      window.setBounds(bounds);
+      const mouseHistory = button => run(`['mousedown', 'mouseup', 'auxclick'].forEach(type =>
+        document.body.dispatchEvent(new MouseEvent(type, { button: ${button}, bubbles: true, cancelable: true })))`);
+      await mouseHistory(3);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'mouse Back from manuscript');
+      await mouseHistory(3);
+      await waitFor(storedCell + '?.value.includes("Writable")', 'mouse Back to edited table');
+      await mouseHistory(4);
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'mouse Forward to card');
       await waitFor('[...document.querySelectorAll(".inspector-tab")].some(e => /^Backlinks\\s*2$/.test(e.textContent.trim()))', 'the backlinks from Places and the Index subject');
       await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
       await page.insertText(' Added in the smoke test.');
