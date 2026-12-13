@@ -378,3 +378,4 @@ Themes cut to seven families at Wilbur's request, each light and night: Lauds / 
 - Anki import reads Anki's real "Notes in Plain Text (.txt)" export (13 Dec, for Wilbur's screenshot of Anki's export menu): tab separator, header lines, quoted tabs and line breaks; .txt/.tsv in the Mac and mobile open dialogs. Tested against files written by Anki 25.09. .apkg/.colpkg are still not read (would need SQLite and zstd). Not clicked through the native dialog by hand.
 - Mobile print was broken from 1.0.10 to 1.0.15 (card-snippet undefined in the mobile print job); fixed 13 Dec, caught by test:typeset. Not yet printed on a device.
 - 1.0.16 (13 Dec): 1.0.15 plus those two fixes; built for Mac, Windows and Linux for the website.
+- 1.0.17 (13 Dec): 1.0.16 plus the seamless open tab and labels that fold smoothly on narrow windows. Installed in /Applications for Wilbur (ad hoc signed, Apple silicon); not published on the website.
