@@ -926,7 +926,7 @@ if (!process.versions.electron) {
       // connected idea, a card added from the picker and connected; the board keeps the card (Swift sees it),
       // the ideas and their connections go to .notebauer-maps.json.
       let mapsOK = false;
-      let mapPrinted = false;
+      let mapPrinted = false, mapExported = false;
       try {
         await run(`[...document.querySelectorAll('button')].find(b => (b.title || '').startsWith('Maps')).click(); 0`);
         // With no maps yet, New Map is the empty state's button (the bar shows none until there is a map).
@@ -1018,8 +1018,18 @@ if (!process.versions.electron) {
         await run(`[...document.querySelectorAll('.map-menu button')].find(b => b.textContent === 'Print Map…').click(); 0`);
         for (let i = 0; i < 100 && !require('node:fs').existsSync(printFile); i++) await wait(100);
         const mapPDF = require('node:fs').existsSync(printFile) ? readFileSync(printFile).toString('latin1') : '';
-        mapPrinted = mapPDF.startsWith('%PDF-') && /\/FontFile[23]?\b/.test(mapPDF) && !/\/Subtype\s*\/Image/.test(mapPDF) && (mapPDF.match(/\/Type\s*\/Page\b/g) ?? []).length === 1;
+        const isVectorPage = pdf => pdf.startsWith('%PDF-') && /\/FontFile[23]?\b/.test(pdf) && !/\/Subtype\s*\/Image/.test(pdf) && (pdf.match(/\/Type\s*\/Page\b/g) ?? []).length === 1;
+        mapPrinted = isVectorPage(mapPDF);
         if (!mapPrinted) console.log('map print:', mapPDF.length, await run(`document.querySelector('.map-problem')?.textContent ?? ''`));
+        const mapFile = path.join(profile, 'Exported map.pdf');
+        let suggestedName;
+        require('electron').dialog.showSaveDialog = async (_, options) => {
+          suggestedName = options.defaultPath;
+          return { canceled: false, filePath: mapFile };
+        };
+        await mapAction('.map-canvas', 'Map', 'Export PDF…');
+        for (let i = 0; i < 100 && !require('node:fs').existsSync(mapFile); i++) await wait(100);
+        mapExported = suggestedName === 'Smoke map.pdf' && isVectorPage(readFileSync(mapFile, 'latin1'));
       } catch (error) { console.log('maps:', String(error), await run(`[[...document.querySelectorAll('.map-picker option')].map(o => o.text), document.querySelector('.map-name-input')?.value, document.activeElement?.className, document.querySelector('.map-problem')?.textContent]`).catch(() => null)); }
       await run(`document.querySelector('.map-close')?.click(); 0`);
       await waitFor('!document.querySelector(".map-view")', 'the map to close');
@@ -1754,9 +1764,9 @@ if (!process.versions.electron) {
       progress('reporting');
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && addonsTab && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, addonsTab, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, narrowPreview, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && mapExported && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && addonsTab && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, addonsTab, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, narrowPreview, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

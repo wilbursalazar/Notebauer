@@ -412,7 +412,8 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
         item('New Idea', () => addIdea(point)), item('Add Card Here…', () => setAdding({ point })),
         '-', item('Select All', () => pick(nodes.map(n => n.id)), !nodes.length), viewMenu,
         { label: 'Map', children: [item('Rename Map…', () => setRenaming(true)),
-          item('Print Map…', printMap, !nodes.length), item('New Map', createMap)] },
+          item('Print Map…', () => printMap(), !nodes.length), item('Export PDF…', () => printMap(true), !nodes.length),
+          item('New Map', createMap)] },
         '-', item('Undo', () => undo(), !history.current.undo.length),
         item('Redo', () => undo(true), !history.current.redo.length),
       ]);
@@ -587,7 +588,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
   const singleIdea = single && mine.ideas.some(idea => idea.id === single) ? single : null;
   const singleCard = single && nodeById.get(single)?.kind === 'card' ? nodeById.get(single) : null;
   // Print Map…: the whole map, not just what is in view, as a vector drawing on one page.
-  const printMap = async () => {
+  const printMap = async (exportPdf = false) => {
     const context = document.createElement('canvas').getContext('2d');
     const measure = (text, size, weight = 400) => { context.font = `${weight} ${size}px Helvetica, Arial, sans-serif`; return context.measureText(text).width; };
     const drawing = mapPrintSvg({ measure,
@@ -599,8 +600,8 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
         const a = box(from), b = box(to); const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
         return [{ x1, y1, x2, y2, label: link.label ?? '' }]; }) });
     if (!drawing) return;
-    try { await invoke('print_map', { drawing, name: board?.name ?? 'Map' }); }
-    catch (error) { setProblem(`Couldn’t print the map: ${error?.message ?? error}`); }
+    try { await invoke('print_map', { drawing, exportPdf, name: board?.name ?? 'Map' }); }
+    catch (error) { setProblem(`Couldn’t ${exportPdf ? 'export' : 'print'} the map: ${error?.message ?? error}`); }
   };
 
   return (
@@ -621,6 +622,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
           <button type="button" className="map-quiet" aria-label="More map actions" aria-expanded={moreOpen} onClick={() => setMoreOpen(open => !open)}>⋯</button>
           {moreOpen && <div className="map-menu" role="menu" onPointerLeave={() => setMoreOpen(false)}>
             <button type="button" role="menuitem" disabled={!nodes.length} onClick={() => { setMoreOpen(false); void printMap(); }}>Print Map…</button>
+            <button type="button" role="menuitem" disabled={!nodes.length} onClick={() => { setMoreOpen(false); void printMap(true); }}>Export PDF…</button>
             <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); setRenaming(true); }}>Rename Map…</button>
             <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); void deleteMap(); }}>Delete Map…</button>
           </div>}

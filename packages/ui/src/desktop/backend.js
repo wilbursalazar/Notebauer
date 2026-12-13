@@ -304,9 +304,10 @@ const commands = {
   preview_pdf: ({ id, text, portrait, fontSize, color, layout, document, interactive }) =>
     typeset([{ id, text }], { portrait, fontSize, color, layout, document, interactive }),
   // A mind map, drawn as SVG by the map view, on one page of the printer's paper.
-  async print_map({ drawing, name }) {
+  async print_map({ drawing, name, exportPdf }) {
     if (!drawing?.svg) throw new Error('There is nothing on this map to print.');
-    return print(await wasmTypesetter.compile(mapPrintJob(drawing, name, await defaultPaper())));
+    const pdf = await wasmTypesetter.compile(mapPrintJob(drawing, name, await defaultPaper()));
+    return exportPdf ? bridge().exportPdf(new Uint8Array(pdf), name) : print(pdf);
   },
   async print_card({ id, text, portrait, fontSize, color, layout, document }) {
     const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });
