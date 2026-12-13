@@ -265,3 +265,29 @@ body { -webkit-user-select: none; user-select: none; }
 
 /* No card open: a quiet line instead of an empty grey page with idle zoom buttons. */
 .preview-empty { margin: auto; padding: 24px; color: var(--muted); font-size: 12px; text-align: center; }
+
+/* The open tab opens into the page beneath it: the strip's bottom line runs behind the tabs, and the
+   open tab, painted with the window's own background (fixed, so the gradient lines up), covers it. */
+.editor-tab-bar { border-bottom: 0; box-shadow: inset 0 -1px var(--line); }
+.editor-tab-bar[data-quiet] { box-shadow: none; }
+.editor-tab-bar[data-drop-target] { box-shadow: inset 0 -2px var(--accent); }
+.editor-tab-bar:not([data-quiet]) .editor-tab[data-current] {
+  background: linear-gradient(145deg, var(--paper), var(--gradient)) fixed; border-bottom-color: transparent; }
+
+/* Narrow windows: button labels fold away and the side pane's tabs shrink to icons, easing over a
+   moment instead of jumping. */
+.chrome-type { --label-gap: 4px; }
+.chrome-zettel-action, .chrome-menu-button { --label-gap: 5px; }
+.card-inspector .inspector-tab { --label-gap: 5px; }
+:where(.chrome-type > span, .chrome-zettel-action > span, .chrome-ribbon > .chrome-menu-button:not(.bare):not(.manuscript-chooser) > span,
+  .chrome-ribbon > .chrome-menu > .chrome-menu-button:not(.bare) > span, .inspector-tab-label) {
+  min-width: 0; max-width: 9em; overflow: hidden; white-space: nowrap;
+  transition: max-width .26s cubic-bezier(.2, .7, .3, 1), opacity .18s ease, margin-inline-start .26s cubic-bezier(.2, .7, .3, 1); }
+.card-inspector .inspector-tabs { container: inspector-tabs / inline-size; }
+@container inspector-tabs (max-width: 280px) {
+  .card-inspector .inspector-tab:not([aria-selected="true"]) > .inspector-tab-label { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.chrome-type > span, .chrome-zettel-action > span, .chrome-ribbon > .chrome-menu-button:not(.bare):not(.manuscript-chooser) > span,
+  .chrome-ribbon > .chrome-menu > .chrome-menu-button:not(.bare) > span, .inspector-tab-label) { transition: none; }
+}

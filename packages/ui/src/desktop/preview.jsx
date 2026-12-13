@@ -336,8 +336,8 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     </div>;
   const count = value => <span className="inspector-count">{value}</span>;
   const tabButton = (key, icon, label, badge) => <button type="button" role="tab" className="inspector-tab"
-    aria-selected={tab === key} aria-pressed={tab === key} onClick={() => chooseTab(key)}>
-    <Glyph name={icon} size={12} />{label}{badge != null && count(badge)}</button>;
+    aria-selected={tab === key} aria-pressed={tab === key} title={label} onClick={() => chooseTab(key)}>
+    <Glyph name={icon} size={12} /><span className="inspector-tab-label">{label}</span>{badge != null && count(badge)}</button>;
 
   // The pane under the card (Preview · Backlinks · Metadata): one view at a
   // time; the preview shows the printed card on a mat, zoom on its right edge, pages along the bottom.

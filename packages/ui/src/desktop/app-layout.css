@@ -139,7 +139,7 @@
 .exposition-titlebar .exposition-controls > .chrome-icon-button:hover:not(:disabled), .exposition-titlebar .exposition-controls > .chrome-icon-button[aria-pressed="true"] { color: var(--ink); }
 .exposition-controls .chrome-menu-list { width: max-content; min-width: 236px; max-width: min(290px, 75vw); }
 @container ribbon (max-width: 800px) {
-  .exposition-titlebar .chrome-type:not([aria-pressed="true"]) > span { display: none; }
+  .exposition-titlebar .chrome-type:not([aria-pressed="true"]) > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
 }
 @media (max-width: 600px) {
   .exposition-titlebar { flex: 0 0 auto; height: auto; min-height: 40px; padding-block: 4px; }
@@ -149,7 +149,7 @@
 }
 @media (max-width: 790px) {
   .exposition-titlebar .chrome-ribbon { gap: 4px; }
-  .exposition-titlebar .chrome-type > span { display: none; }
+  .exposition-titlebar .chrome-type > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
 }
 @media (max-width: 390px) {
   .exposition-titlebar .chrome-type { padding-inline: 5px; }
@@ -190,9 +190,9 @@
 .chrome-editor-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; container-type: inline-size; }
 .chrome-editor-column > .workspace-split, .chrome-editor-column > :last-child { flex: 1; min-height: 0; }
 @container (max-width: 620px) {
-  .chrome-type > span { display: none; }
+  .chrome-type > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
   .chrome-type { padding: 0 7px; }
-  .chrome-zettel-action > span { display: none; }
+  .chrome-zettel-action > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
   .chrome-zettel-action { padding: 0 6px; }
   .chrome-zettel-id { width: 80px; }
   .chrome-tags .chrome-tag-box { width: 54px; }
@@ -603,7 +603,7 @@ dialog.addon-commands {
    is tight, Continue and Branch drop their words first, then the ID box narrows. */
 .chrome-zettel-tools { flex: none; }
 @container (max-width: 900px) {
-  .chrome-zettel-action > span { display: none; }
+  .chrome-zettel-action > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
   .chrome-zettel-action { padding: 0 6px; }
   .chrome-zettel-id { width: 72px; }
 }
@@ -616,14 +616,14 @@ dialog.addon-commands {
    12 Dec these rules measured the editor column, which the ribbon isn't in, so they never applied. */
 .chrome-ribbon { container: ribbon / inline-size; }
 @container ribbon (max-width: 940px) {
-  .chrome-ribbon > .chrome-menu-button:not(.bare):not(.manuscript-chooser) > span { display: none; }
+  .chrome-ribbon > .chrome-menu-button:not(.bare):not(.manuscript-chooser) > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
 }
 @container ribbon (max-width: 800px) {
-  .chrome-ribbon > .chrome-menu > .chrome-menu-button:not(.bare) > span { display: none; }
+  .chrome-ribbon > .chrome-menu > .chrome-menu-button:not(.bare) > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
   .chrome-ribbon .chrome-tag-box { width: 50px; }
 }
 @container ribbon (max-width: 600px) {
-  .chrome-ribbon .chrome-type:not([aria-pressed="true"]) > span { display: none; }
+  .chrome-ribbon .chrome-type:not([aria-pressed="true"]) > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
   .chrome-ribbon .chrome-type { padding-inline: 7px; }
 }
 .chrome-ribbon { overflow-x: clip; overflow-clip-margin: 0; }
