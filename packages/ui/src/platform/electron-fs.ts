@@ -17,6 +17,8 @@ export interface UniversalBridge {
   fullscreen(value?: boolean): Promise<boolean>;
   reveal(token: number, relative?: string): Promise<void>;
   openExternal(url: string): Promise<void>;
+  /** Card deep links (notebauer://card/…) waiting for the window, oldest first. */
+  takeLinks?(): Promise<string[]>;
   /** Opens the system print dialog for a typeset PDF (its page size in inches); false when cancelled. Absent where printing isn't available. */
   print?(job: { pdf: Uint8Array; width: number; height: number }): Promise<boolean>;
   /** Saves a PDF where the person chooses (desktop: a save dialog; iPhone and iPad: the share sheet). */

@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
+import { cardDeepLink, missedCardLinkMessage, parseCardDeepLink, resolveCardDeepLink } from '@notebauer/core/deep-links.ts';
 import { savedHeaderEdit } from '../desktop/saved-header.js';
 import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
@@ -177,6 +178,34 @@ export default function MobileApp() {
     setWriting({ draft: true, serial: openSerial.current });
     setScreen('card');
   }
+
+  // Deep links (notebauer://card/…) from other apps or a link in a card: the card opens, found by its
+  // uid after a rename or move, else by its path (core/deep-links.ts, as on the desktop).
+  function copyDeepLink(entry) {
+    const link = entry && cardDeepLink(entry, library?.name);
+    if (!link) { setStatus('Only cards in the vault have deep links.'); return; }
+    void navigator.clipboard?.writeText(link).then(() => setStatus('Deep link copied.'), () => setStatus('Could not copy the deep link.'));
+  }
+  const [linkSignal, setLinkSignal] = useState(1);
+  useEffect(() => {
+    const arrived = () => setLinkSignal(value => value + 1);
+    window.addEventListener('notebauer-card-link', arrived); // iOS (capacitor-bridge.ts)
+    let stop = null, live = true;
+    void listen('notebauer-card-link', arrived).then(unlisten => { if (live) stop = unlisten; else unlisten(); }, () => {}); // the desktop shell
+    return () => { live = false; stop?.(); window.removeEventListener('notebauer-card-link', arrived); };
+  }, []);
+  const takingLinks = useRef(false);
+  useEffect(() => {
+    if (!library || takingLinks.current) return;
+    takingLinks.current = true;
+    void invoke('take_card_links').then(values => {
+      const target = (values ?? []).map(parseCardDeepLink).filter(Boolean).at(-1);
+      if (!target) return;
+      const entry = resolveCardDeepLink(target, library.cards);
+      if (!entry) { setStatus(missedCardLinkMessage(target, library.name)); return; }
+      if (entry.manuscript) openManuscript(entry.id); else openCard(entry.id);
+    }, () => {}).finally(() => { takingLinks.current = false; });
+  }, [linkSignal, Boolean(library)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function openCard(id, { besides = false } = {}) {
     if (besides && layout === 'regular' && open?.id && open.id !== id) { setBeside(id); return; }
@@ -420,6 +449,7 @@ export default function MobileApp() {
       ['Open', () => { setMenu(null); if (menu.card.manuscript) openManuscript(menu.card.id); else openCard(menu.card.id); }],
       ...(layout === 'regular' && !menu.card.manuscript && open?.id && open.id !== menu.card.id ? [['Open Beside', () => { setMenu(null); setBeside(menu.card.id); }]] : []),
       ['Share PDF…', () => share(menu.card)],
+      ['Copy Deep Link', () => { setMenu(null); copyDeepLink(menu.card); }],
       ['Move to Trash', () => trash(menu.card), true],
     ]} />}
     {sheet === 'new' && <Sheet title="New Card" close={() => setSheet(null)}>

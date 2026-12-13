@@ -609,6 +609,8 @@ function register(isTrusted) {
     return true;
   });
   handle('universal:open-external', async (_event, value) => {
+    // A notebauer://card link inside a card opens that card here (deep-links.cjs), not via the OS.
+    if (require('./deep-links.cjs').receive(String(value))) return;
     const url = new URL(String(value).trim());
     const web = ['http:', 'https:'].includes(url.protocol) && url.hostname;
     const zotero = url.protocol === 'zotero:' && ['select', 'open-pdf', 'open'].includes(url.hostname.toLowerCase());
@@ -699,6 +701,8 @@ function register(isTrusted) {
     if (!fs) throw new Error('The vault is no longer open.');
     return require('./sent-files.cjs').take(fs.location);
   });
+  // Card deep links waiting for the main window (deep-links.cjs).
+  handle('universal:take-links', async () => require('./deep-links.cjs').take());
   handle('universal:clipper-code', async (_event, enable) => clipper.clipperCode(typeof enable === 'boolean' ? enable : undefined));
   handle('universal:take-capture', async () => clipper.takeCapture());
   // The browser extension ships inside the app (browser-clipper/); Settings shows its folder to load it.

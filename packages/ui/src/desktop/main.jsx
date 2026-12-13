@@ -3,6 +3,7 @@ import { AddonPalette } from './addon-palette.jsx';
 import DiagramEditor from './diagram-editor.jsx';
 import { diagramAt, diagramInsertion, newDiagram } from '@notebauer/core/diagram.ts';
 import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
+import { cardDeepLink, missedCardLinkMessage, parseCardDeepLink, resolveCardDeepLink } from '@notebauer/core/deep-links.ts';
 import { savedHeaderEdit } from './saved-header.js';
 import { applySnippets } from './snippet-styles.js';
 import { createRoot } from 'react-dom/client';
@@ -198,6 +199,7 @@ function Notebauer() {
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
   const [sentSignal, signalSent] = useState(1);
+  const [linkSignal, signalLink] = useState(1);
   const [clipperCode, setClipperCode] = useState(null);
   const takingCapture = useRef(false);
   const [dirty, setDirty] = useState(false);
@@ -398,6 +400,7 @@ function Notebauer() {
       ['notebauer-settings', () => setSettingsOpen(true)],
       ['notebauer-capture-ready', () => signalCapture(value => value + 1)],
       ['notebauer-files-sent', () => signalSent(value => value + 1)],
+      ['notebauer-card-link', () => signalLink(value => value + 1)],
       ['board-window-action', payload => actions.current.answerBoardWindow(payload)],
       ['editor-window-return', payload => actions.current.returnDetachedEditor(payload)],
       ['editor-window-link', ({ id, vaultKey, value, wiki }) => {
@@ -2434,6 +2437,7 @@ function Notebauer() {
       if (event.detail === 'action:new-manuscript' && vault && !busy && expositionFolder) libraryActions.newManuscriptIn(expositionFolder);
       if (event.detail === 'action:choose-vault' && !busy) chooseVault();
       if (event.detail === 'action:reveal-vault' && vault) libraryActions.reveal('');
+      if (event.detail === 'action:copy-deep-link') copyDeepLink(outputEntry);
       // Swift's Open PDF or EPUB in Reader…: choose one (from Attachments, or copied in) and read it.
       if (event.detail === 'action:read-pdf' && vault && !busy) {
         invoke('reader_import', { vaultKey: recovery.current.key })
@@ -2459,6 +2463,28 @@ function Notebauer() {
       .finally(() => { repairingUids.current = false; });
   }, [vault?.cards]); // eslint-disable-line react-hooks/exhaustive-deps
   const pendingImport = useRef(null);
+  // Deep links (notebauer://card/…, from other apps or a link in a card): the card opens here, found
+  // by its uid even after a rename or move, else by its path.
+  const copyDeepLink = entry => {
+    const known = entry?.id ? cardsById.get(entry.id) ?? entry : null; // the library entry carries the uid
+    const link = known && cardDeepLink(known, vault?.name);
+    if (!link) { setStatus('Only cards in the vault have deep links.'); return; }
+    void navigator.clipboard?.writeText(link).then(() => setStatus('Deep link copied. It opens this card from any app.'),
+      () => setStatus('Could not copy the deep link.'));
+  };
+  const takingLinks = useRef(false);
+  useEffect(() => {
+    if (!vault || takingLinks.current) return;
+    takingLinks.current = true;
+    void invoke('take_card_links').then(values => {
+      const targets = (values ?? []).map(parseCardDeepLink).filter(Boolean);
+      const target = targets.at(-1);
+      if (!target) { if (values?.length) setStatus('That link isn’t a notebauer card link.'); return; }
+      const entry = resolveCardDeepLink(target, vault.cards);
+      if (entry) openCard(entry);
+      else setStatus(missedCardLinkMessage(target, vault.name));
+    }, error => setStatus(`Could not open the link: ${error}`)).finally(() => { takingLinks.current = false; });
+  }, [linkSignal, Boolean(vault)]); // eslint-disable-line react-hooks/exhaustive-deps
   // Send to notebauer (Finder): files handed to the app come in once a vault is open; the first opens.
   const takingSent = useRef(false);
   useEffect(() => {
@@ -3450,7 +3476,7 @@ function Notebauer() {
                 : shownManuscriptFolder ? (manuscriptSubfolders.length ? null : 'No manuscripts in this folder.')
                   : vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? 'No Markdown cards here yet.' : null}
               scope={`${vault?.session}|${manuscriptList}|${shownManuscriptFolder ?? shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
-              favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} fileActions={libraryActions} folders={folders}
+              favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} onCopyDeepLink={copyDeepLink} fileActions={libraryActions} folders={folders}
               here={shownManuscriptFolder ?? shownFolder ?? ''}
               onPrint={printSupported && !manuscriptList ? printLibraryCards : null} />
             {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}

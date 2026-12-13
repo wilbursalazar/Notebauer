@@ -24,6 +24,9 @@ module.exports = {
     { from: '../../packages/ui/dist', to: 'ui', filter: ['**/*'] },
     { from: '../..', to: '.', filter: ['LICENSE'] },
   ],
+  // Card deep links (deep-links.cjs): Info.plist URL types on macOS, the registry on Windows, the
+  // .desktop file's x-scheme-handler on Linux.
+  protocols: [{ name: 'Notebauer card link', schemes: ['notebauer'] }],
   asar: false,
   npmRebuild: false,
   publish: null,

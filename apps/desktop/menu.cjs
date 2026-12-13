@@ -95,6 +95,7 @@ function template(captureLabel, showCapture) {
       key('Read from Zotero…', 'cmd+alt+r'),
       action('Open PDF or EPUB in Reader…', 'read-pdf'),
       action('Link to Card…', 'link-card'),
+      action('Copy Deep Link', 'copy-deep-link'),
     ] },
     { label: 'View', submenu: [
       key('Cycle Library and Card List', 'ctrl+cmd+1'),

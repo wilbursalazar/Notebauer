@@ -23,6 +23,15 @@ interface VaultPlugin {
 }
 
 const Vault = registerPlugin<VaultPlugin>('NotebauerVault');
+// Card deep links (notebauer://card/…): iOS hands them to App.swift, which queues them in the links
+// plugin (CapacitorView.swift); "link" says one arrived while the app was running.
+const Links = registerPlugin<{
+  take(): Promise<{ links: string[] }>;
+  addListener(event: 'link', listener: () => void): Promise<{ remove(): Promise<void> }>;
+}>('NotebauerLinks');
+const localLinks: string[] = [];
+const announceLink = () => window.dispatchEvent(new CustomEvent('notebauer-card-link'));
+if (Capacitor.isNativePlatform()) void Links.addListener('link', announceLink).catch(() => {});
 const Native = registerPlugin<{
   openExternal(request: { url: string }): Promise<void>;
   print(request: { uri: string; title: string; width: number; height: number }): Promise<{ printed: boolean }>;
@@ -107,7 +116,15 @@ export const capacitorBridge: UniversalBridge = {
   zoom: async () => {},
   quit: async () => {},
   fullscreen: async () => false,
-  openExternal: async url => { await Native.openExternal({ url }); },
+  // A notebauer://card link inside a card opens that card here rather than going round through iOS.
+  openExternal: async url => {
+    if (/^notebauer:\/\/card(?:[/?]|$)/i.test(String(url).trim())) { localLinks.push(String(url).trim()); announceLink(); return; }
+    await Native.openExternal({ url });
+  },
+  takeLinks: async () => {
+    const native = Capacitor.isNativePlatform() ? (await Links.take().catch(() => ({ links: [] }))).links : [];
+    return [...native, ...localLinks.splice(0)];
+  },
   // AirPrint, on the card's own paper size (the plugin picks the closest paper, as Swift's CardPrinter).
   async print({ pdf, width, height }) {
     const { folder, uri } = await cachedPdf(pdf, 'Notebauer');

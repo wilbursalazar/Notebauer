@@ -137,9 +137,15 @@ if (!process.versions.electron) {
       await run(`(() => { const target = ${row('Places')}; const box = target.getBoundingClientRect();
         target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 9, isPrimary: true, clientX: box.left + 60, clientY: box.top + 20 })); })()`);
       await waitFor(`Boolean(document.querySelector('.m-menu'))`, 'the long-press menu', 30);
-      results.longPress = await run(`JSON.stringify([...document.querySelectorAll('.m-menu button')].map(e => e.textContent)) === JSON.stringify(['Open', 'Share PDF…', 'Move to Trash'])`);
+      results.longPress = await run(`JSON.stringify([...document.querySelectorAll('.m-menu button')].map(e => e.textContent)) === JSON.stringify(['Open', 'Share PDF…', 'Copy Deep Link', 'Move to Trash'])`);
       await shot('phone-menu');
       await run(`document.querySelector('.m-scrim').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 0`);
+      // A deep link (notebauer://card/…, as from another app or a link in a card) opens its card.
+      await run(`window.notebauer.universal.openExternal('notebauer://card/nouid1?path=Quick%2FPlaces.md'); 0`);
+      await waitFor(`document.querySelector('.m-app')?.dataset.screen === 'card' && document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`, 'the linked card', 50).catch(() => {});
+      results.deepLink = await run(`document.querySelector('.m-app')?.dataset.screen === 'card' && document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`);
+      await drag(`document.querySelector('.m-stack')`, [6, 400], [260, 410]);
+      await waitFor(`Boolean(${row('Places')})`, 'the card list again');
       // New Quick Card from the sheet: typed, then saved as a file in Quick.
       await run(`document.querySelector('.m-cards .m-icon[aria-label="New Card"]').click(); 0`);
       await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.includes('New Quick Card'))`, 'the New Card sheet');
@@ -453,7 +459,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

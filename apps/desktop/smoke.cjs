@@ -106,6 +106,18 @@ if (!process.versions.electron) {
       if (process.env.SMOKE_DEBUG) writeFileSync(process.env.SMOKE_DEBUG, (await page.capturePage()).toPNG());
       throw new Error(`Timed out waiting for ${label}`);
     };
+    // ⌘, opens Settings. A dialog closed with close() fires its close event a moment later, and a
+    // reopen before it lands is shut again (Settings builds some tabs only while open): wait for the
+    // close to settle, then press ⌘, until the dialog is really open.
+    const openSettings = async () => {
+      await waitFor('!document.querySelector("dialog.chrome-settings[open]")', 'Settings to close');
+      await wait(150);
+      for (let i = 0; i < 5 && !await run('Boolean(document.querySelector("dialog.chrome-settings[open]"))'); i++) {
+        await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+        await wait(250);
+      }
+      await waitFor('Boolean(document.querySelector("dialog.chrome-settings[open]"))', 'Settings to open');
+    };
     try {
       let railCustomized = false;
       await waitFor('document.body.innerText.includes("Memory palaces")', 'the library to list cards');
@@ -1320,7 +1332,7 @@ if (!process.versions.electron) {
       // Themes (Settings ▸ Themes, Swift's ThemesLibraryTab): a .notebauer-theme file installs, Use
       // applies its colours, Export writes the file as Swift does; the live notebauer Library lists its
       // themes and one installs from it (skipped, and said so, when offline).
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await openSettings();
       await waitFor('Boolean(document.querySelector("#settings-tab-4"))', 'Settings for themes');
       await run('document.querySelector("#settings-tab-4").click(); 0');
       await waitFor('[...document.querySelectorAll("button")].some(b => b.textContent === "Install from File…")', 'the Themes tab');
@@ -1370,7 +1382,7 @@ if (!process.versions.electron) {
       const snippetVar = () => snippetWindow?.webContents.executeJavaScript('getComputedStyle(document.documentElement).getPropertyValue("--smoke-snippet").trim()').catch(() => null);
       let windowSnippet = null;
       for (let i = 0; i < 100 && (windowSnippet = await snippetVar()) !== '7px'; i++) await wait(100);
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await openSettings();
       await waitFor('Boolean(document.querySelector("#settings-tab-4"))', 'Settings for themes again');
       await run('document.querySelector("#settings-tab-4").click(); 0');
       await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke snippet\']"))', 'the snippet in Settings again');
@@ -1417,7 +1429,7 @@ if (!process.versions.electron) {
         } });
         await nb.templates.add({ id: 'smoke-template', name: 'Smoke Template', kind: 'quick', markdown: '# Smoke template\\n' });
       };`);
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await openSettings();
       await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
       await run('document.querySelector("#settings-tab-5").click(); 0');
       await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke Add-on\']"))', 'the add-on in Settings');
@@ -1445,7 +1457,7 @@ if (!process.versions.electron) {
       if (!addons) console.log('addons:', { addonLockedFirst, stamp, addonNotice, addonTemplate, enabledAddons });
       require('node:fs').rmSync(stampFile, { force: true });
       // Turn add-ons off again so later checks see the app as it ships.
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await openSettings();
       await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
       await run('document.querySelector("#settings-tab-5").click(); 0');
       await waitFor('document.querySelector("input[aria-label=\'Run community add-ons\']")?.checked === true', 'the add-ons switch');
@@ -1462,7 +1474,7 @@ if (!process.versions.electron) {
       const staleFolder = path.join(vault, 'Notebauer', 'Add-ons', 'Old-Study');
       require('node:fs').mkdirSync(staleFolder, { recursive: true });
       writeFileSync(path.join(staleFolder, 'install.py'), 'print(1)\n');
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await openSettings();
       await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
       await run('document.querySelector("#settings-tab-5").click(); 0');
       await waitFor('Boolean(document.querySelector(".addon-stale"))', 'the stale-folder notice', 100).catch(() => {});
@@ -1484,7 +1496,7 @@ if (!process.versions.electron) {
       // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await openSettings();
       await waitFor('Boolean(document.querySelector("#settings-tab-3"))', 'Settings');
       await run('document.querySelector("#settings-tab-3").click(); 0');
       await waitFor('[...document.querySelectorAll("button")].some(b => b.textContent === "Take Snapshot Now")', 'the Snapshots section');
@@ -1515,7 +1527,7 @@ if (!process.versions.electron) {
       // card shows the notice with a New linked card offer, and further typing is refused.
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Written outside')).click(); 0`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("From another app.")', 'the outside card to open');
-      await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', metaKey: true, bubbles: true })); 0`);
+      await openSettings();
       await waitFor('Boolean(document.querySelector("#settings-tab-1"))', 'Settings for the editor');
       await run('document.querySelector("#settings-tab-1").click(); 0');
       await waitFor('[...document.querySelectorAll(".chrome-settings-panel select")].some(e => [...e.options].some(o => o.value === "stop"))', 'the card-size setting');

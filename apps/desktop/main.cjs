@@ -5,6 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const bridge = require('./bridge.cjs');
 const sent = require('./sent-files.cjs'); // listens for Finder's open-file before 'ready'
+const links = require('./deep-links.cjs'); // and for notebauer://card links (open-url)
 
 // Release builds (electron-builder.cjs) name their own profile in package.json; checkouts and the
 // Preview test drives use the pre-beta one. A release's first launch starts from a copy of the
@@ -21,6 +22,15 @@ if (!process.argv.some(arg => arg.startsWith('--user-data-dir='))) {
   }
   app.setPath('userData', target);
 }
+
+// One copy per profile: a second launch (Windows and Linux open card links that way) hands its
+// command line to the first and quits.
+if (!app.requestSingleInstanceLock()) { app.quit(); return; }
+app.on('second-instance', (_event, argv) => {
+  if (links.fromArgs(argv)) return;
+  const main = require('./windows.cjs').main();
+  if (main) { if (main.isMinimized()) main.restore(); main.show(); main.focus(); }
+});
 
 // A packaged app (package-mac.cjs) carries the interface in ./ui; a checkout serves packages/ui/dist.
 const bundled = path.join(__dirname, 'ui');
@@ -51,6 +61,14 @@ app.whenReady().then(() => {
     return Boolean(label) && event.senderFrame === event.sender.mainFrame;
   });
   createWindow();
+  links.register();
+  links.onLink(() => {
+    const main = windows.main() ?? createWindow();
+    if (main.isMinimized()) main.restore();
+    main.show();
+    main.focus();
+    main.webContents.send('universal:event', { name: 'notebauer-card-link', payload: null });
+  });
   sent.onSent(() => {
     const main = windows.main() ?? createWindow();
     if (main.isMinimized()) main.restore();

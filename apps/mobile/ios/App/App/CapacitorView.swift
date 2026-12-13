@@ -26,6 +26,7 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(NotebauerPrintPlugin())
         bridge?.registerPluginInstance(NotebauerVaultPlugin())
         bridge?.registerPluginInstance(NotebauerHapticsPlugin())
+        bridge?.registerPluginInstance(NotebauerLinksPlugin())
         // A long press on a link in a card selects or opens the app's own menu, not Safari's preview.
         webView?.allowsLinkPreview = false
     }
@@ -177,5 +178,38 @@ private class NotebauerHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
         default: .success
         }
         DispatchQueue.main.async { UINotificationFeedbackGenerator().notificationOccurred(type); call.resolve() }
+    }
+}
+
+/// Card deep links (notebauer://card/<uid>?path=…): iOS hands them to App.swift's onOpenURL, which
+/// queues them here. The page takes them once a vault is open, and hears "link" for later ones.
+@objc(NotebauerLinksPlugin)
+final class NotebauerLinksPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "NotebauerLinksPlugin"
+    let jsName = "NotebauerLinks"
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "take", returnType: CAPPluginReturnPromise)]
+
+    private static var pending: [String] = []
+    private static weak var live: NotebauerLinksPlugin?
+
+    static func receive(_ url: URL) {
+        guard url.scheme?.lowercased() == "notebauer", url.absoluteString.count <= 4096 else { return }
+        DispatchQueue.main.async {
+            pending.append(url.absoluteString)
+            if pending.count > 10 { pending.removeFirst() }
+            live?.notifyListeners("link", data: [:])
+        }
+    }
+
+    override func load() {
+        DispatchQueue.main.async { Self.live = self }
+    }
+
+    @objc func take(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let links = Self.pending
+            Self.pending = []
+            call.resolve(["links": links])
+        }
     }
 }

@@ -493,6 +493,10 @@ const commands = {
     return null;
   },
   can_print: () => typeof bridge().print === 'function',
+  // Card deep links (notebauer://card/…) waiting in the main process; the window resolves them.
+  async take_card_links() {
+    return typeof bridge().takeLinks === 'function' ? await bridge().takeLinks() : [];
+  },
   // Send to notebauer (Finder): a vault file opens; other Markdown, text and HTML files are copied
   // into the vault's top folder as new cards (HTML turned into Markdown). The originals stay put.
   async take_sent_files() {

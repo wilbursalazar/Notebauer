@@ -309,7 +309,7 @@ export function PopupMenu({ x, y, items, close }) {
 }
 
 export const CardList = memo(function CardList({ entries, allCards = entries, draft, selected, primary, busy, actions, emptyMessage, manuscriptFolder, showColors = true, showTheme = false,
-  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null, fileActions = null, folders = [], here = '' }) {
+  scope = '', onPrint = null, favorites = null, onToggleFavorite = null, onReveal = null, onCopyDeepLink = null, fileActions = null, folders = [], here = '' }) {
   const favoriteSet = useMemo(() => new Set(favorites ?? []), [favorites]);
   const rowRefs = useRef({});
   const list = useRef(null);
@@ -391,6 +391,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     }
     if (onReveal && !entry.external) items.push({ label: REVEAL_LABEL, run: () => onReveal(entry.id) });
     items.push({ label: 'Copy Link', run: () => navigator.clipboard?.writeText(cardLink(entry.id, allCards)) });
+    if (onCopyDeepLink && !entry.external) items.push({ label: 'Copy Deep Link', run: () => onCopyDeepLink(entry) });
     if (entry.manuscript && fileActions?.organizeManuscript) {
       items.push({ label: 'Rename File…', disabled: busy, run: () => fileActions.organizeManuscript('rename', entry.id) },
         { label: 'Move to Manuscript Folder…', disabled: busy, run: () => fileActions.organizeManuscript('move', entry.id) },
