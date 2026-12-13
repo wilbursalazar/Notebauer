@@ -88,7 +88,7 @@ const apply = (view, edit, focus = true) => {
  * an ordinary slash in prose ("and/or", "1/2") never gets in the way. Mid-line, the block goes on its own
  * line below the current one.
  */
-export function slashCompletion(context) {
+export function slashCompletion(context, openNewSource) {
   const line = context.state.doc.lineAt(context.pos);
   const before = context.state.sliceDoc(line.from, context.pos);
   const match = /^([ \t]*)\/([\w-]+(?: [\w-]*){0,3}|)$/.exec(before)
@@ -101,6 +101,7 @@ export function slashCompletion(context) {
   const choices = BLOCK_CHOICES
     .filter(choice => choice.kind !== 'image' || imagePickers.has(context.view))
     .filter(choice => choice.kind !== 'diagram' || diagramOpeners.has(context.view));
+  if (openNewSource) choices.push({ kind: 'citation', label: 'Citation', keywords: 'cite new source bibliography', icon: '§', section: 'Insert', description: 'Open New Source' });
   const found = matchBlockChoices(query, choices);
   if (!found.length && /\s/.test(query)) return null;
   const slash = line.from + match[1].length;
@@ -112,6 +113,12 @@ export function slashCompletion(context) {
         notebauerBlock: choice,
         section: query ? undefined : SECTIONS.find(section => section.name === choice.section),
         apply(view, completion, applyFrom, applyTo) {
+          if (choice.kind === 'citation') {
+            view.dispatch({ changes: { from: applyFrom, to: context.pos, insert: '' }, selection: { anchor: applyFrom },
+              annotations: pickedCompletion.of(completion), userEvent: 'input.complete' });
+            openNewSource();
+            return;
+          }
           if (inline) {
             // Mid-line: the "/query" goes, and the block starts on a new line after this one.
             const { doc } = view.state;

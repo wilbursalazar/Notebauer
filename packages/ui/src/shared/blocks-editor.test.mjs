@@ -100,3 +100,16 @@ test('Enter continues a cell list, resets checks, and ends empty items', async (
   assert.equal(cellContinuation('2) '), '');
   assert.equal(cellContinuation('plain'), null);
 });
+
+test('/citation opens New Source and removes only the command', () => {
+  const view = viewOf('Before /citation after', 16);
+  const context = new CompletionContext(view.state, 16, false);
+  assert.equal(slashCompletion(context).options[0].label, 'Quote');
+  let opened = 0;
+  const result = slashCompletion(context, () => opened++);
+  const [option] = result.options;
+  assert.equal(option.label, 'Citation');
+  option.apply(view, option, result.from, result.to);
+  assert.equal(opened, 1);
+  assert.equal(view.state.doc.toString(), 'Before  after');
+});

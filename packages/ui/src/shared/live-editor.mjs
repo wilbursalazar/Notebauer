@@ -535,7 +535,7 @@ const formatKeys = [
 ];
 
 export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine,
-  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, nativeTyping = false }) {
+  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, openNewSource, nativeTyping = false }) {
   const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
   const editable = new Compartment();
@@ -607,7 +607,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
-    autocompletion({ override: [linkCompletion(candidates), slashCompletion], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
+    autocompletion({ override: [linkCompletion(candidates), context => slashCompletion(context, openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
       addToOptions: blockOptionParts }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);

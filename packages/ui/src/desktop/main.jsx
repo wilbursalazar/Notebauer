@@ -371,6 +371,7 @@ function Notebauer() {
         return pickImage(activeCard.current?.id, setStatus);
       },
       openDiagram: () => diagramOpener.current?.(),
+      openNewSource: () => chrome.current.openNewSource?.(),
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       selectionActions: selection => [
         ...(actions.current.passageActions?.(selection) ?? []),
