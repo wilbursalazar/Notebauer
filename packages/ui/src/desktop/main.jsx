@@ -3582,8 +3582,8 @@ function Notebauer() {
             <button type="button" disabled={busy} onClick={() => ribbonType === 'zettel' ? createRelatedZettel(true) : newLinkedIdea()}>
               {ribbonType === 'zettel' ? 'Continue in a new Zettel' : 'New linked card'}</button>
           </div>}
-          {((hasMetadata && !source) || (dirty && saveProblem)) && <div className="editor-metadata-bar">
-            {hasMetadata && !source && <button type="button" disabled={busy} onClick={() => {
+          {(hasMetadata || (dirty && saveProblem)) && <div className="editor-metadata-bar">
+            {hasMetadata && <button type="button" disabled={busy} onClick={() => {
               const next = !showMetadata;
               localStorage.setItem('show-card-metadata', String(next));
               setShowMetadata(next);

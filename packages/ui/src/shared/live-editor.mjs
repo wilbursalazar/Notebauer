@@ -285,7 +285,7 @@ const protectMetadata = EditorState.changeFilter.of(transaction => {
   transaction.changes.iterChangedRanges(from => { if (from < start) touchesMetadata = true; });
   return !touchesMetadata;
 });
-const liveMode = options => [frontmatterField, titlePlaceholder, protectMetadata, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
+const liveMode = options => [titlePlaceholder, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
 const sourceMode = [
   EditorView.editorAttributes.of({ class: 'nb-source-mode' }),
   EditorView.contentAttributes.of({ autocorrect: 'off', spellcheck: 'false', writingsuggestions: 'false' }),
@@ -562,7 +562,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     customizeSelectionToolbar ? readSelectionToolbar(window.localStorage) : null, selectionIcon);
   const extensions = () => [
     mode.of(source ? sourceMode : live), editable.of([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
-    metadata.of(metadataVisible.of(showMetadata)),
+    frontmatterField, protectMetadata, metadata.of(metadataVisible.of(showMetadata)),
     writingScroll.of(typewriter ? scrollPastEnd() : []),
     EditorView.cspNonce.of(nonce), EditorView.lineWrapping, history(),
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
@@ -724,7 +724,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       if (source === value) return;
       source = value;
       const { doc, selection } = view.state;
-      const start = source || showMetadata ? 0 : frontmatter(doc).to;
+      const start = showMetadata ? 0 : frontmatter(doc).to;
       const visible = selection.ranges.map(range => EditorSelection.range(Math.max(start, range.anchor), Math.max(start, range.head)));
       view.dispatch({ effects: mode.reconfigure(source ? sourceMode : live), selection: EditorSelection.create(visible, selection.mainIndex) });
     },
@@ -733,7 +733,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       if (showMetadata === value) return;
       showMetadata = value;
       const { doc, selection } = view.state;
-      const start = value || source ? 0 : frontmatter(doc).to;
+      const start = value ? 0 : frontmatter(doc).to;
       const visible = selection.ranges.map(range => EditorSelection.range(Math.max(start, range.anchor), Math.max(start, range.head)));
       view.dispatch({ effects: metadata.reconfigure(metadataVisible.of(value)), selection: EditorSelection.create(visible, selection.mainIndex) });
     },
