@@ -1,14 +1,14 @@
-import { encodeCsv, parseCsv } from '../../../../apps/desktop/addon-csv.cjs';
+import { encodeCsv, parseTable } from '../../../../apps/desktop/addon-csv.cjs';
 
 export async function readCsv(file, check) {
   check();
-  if (!/\.csv$/i.test(file.name)) throw new Error('Choose a CSV file.');
+  if (!/\.(csv|txt|tsv)$/i.test(file.name)) throw new Error('Choose a CSV or text file.');
   if (file.size > 1024 * 1024) throw new Error('CSV exceeds 1 MB.');
   const bytes = await file.arrayBuffer();
   check();
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (text.includes('\0')) throw new Error('Choose a UTF-8 CSV file.');
-  return parseCsv(text);
+  return parseTable(text, file.name);
 }
 
 // Use a real file control so the chooser always opens from a user gesture.
@@ -16,14 +16,14 @@ function confirmTable(id, saving, signal, extension) {
   const dialog = document.createElement('dialog');
   const label = document.createElement('p');
   const format = extension.toUpperCase();
-  label.textContent = saving ? `${id} wants to share Table.${extension}.` : `${id} will receive the contents of the ${format} file you choose.`;
+  label.textContent = saving ? `${id} wants to share Table.${extension}.` : `${id} will receive the contents of the ${extension === 'csv' ? 'CSV or text' : format} file you choose.`;
   const cancel = document.createElement('button');
   cancel.textContent = 'Cancel';
   const control = document.createElement(saving ? 'button' : 'input');
   if (saving) control.textContent = `Share ${format}…`;
   else {
     control.type = 'file';
-    control.accept = extension === 'csv' ? '.csv,text/csv' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    control.accept = extension === 'csv' ? '.csv,.txt,.tsv,text/csv,text/plain,text/tab-separated-values' : '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     control.style.maxWidth = '100%';
   }
   dialog.append(label, control, cancel);

@@ -24,7 +24,7 @@ test('Flashcards’ Anki tools (built in, from Codex’s Anki Bridge): transfer 
   const index = new SearchIndex();
   const installedCards = [];
   const saved = [];
-  let source, remaining = Infinity;
+  let source, sourceName = 'notes.csv', remaining = Infinity;
   async function put(path, text) {
     await fs.writeText(path, text, { createOnly: true });
     index.update(describe(path, text, null), text);
@@ -41,7 +41,7 @@ test('Flashcards’ Anki tools (built in, from Codex’s Anki Bridge): transfer 
     },
     file: async (manifest, action, rows) => {
       assert.deepEqual(manifest.permissions.files, ['openCsv', 'saveCsv']);
-      if (action === 'openCsv') return source === null ? null : csv.parseCsv(source);
+      if (action === 'openCsv') return source === null ? null : csv.parseTable(source, sourceName);
       assert.equal(action, 'saveCsv');
       saved.push(csv.parseCsv(csv.encodeCsv(rows).slice(1)));
       return true;
@@ -139,8 +139,8 @@ test('Flashcards’ Anki tools (built in, from Codex’s Anki Bridge): transfer 
     await run('import', 0, 0, 'Study', 0);
     assert.match(notices.pop(), /Imported 1 note into/);
 
-    const directives = '#separator:tab,,,,,\n#html:true,,,,,\n#guid column:1,,,,,\n' +
-      '#notetype column:2,,,,,\n#deck column:3,,,,,\n#tags column:6,,,,,\n';
+    const directives = '#separator:Comma\n#html:true\n#guid column:1\n' +
+      '#notetype column:2\n#deck column:3\n#tags column:6\n';
     const mixed = directives + 'id1,Basic,World::Spain,Capital?,Madrid,geo::cities\n' +
       'id2,Cloze,Languages,{{c1::uno}},one<br>two,words\n' +
       'id3,Custom,Other,Ignored,Answer,';
@@ -161,6 +161,29 @@ test('Flashcards’ Anki tools (built in, from Codex’s Anki Bridge): transfer 
     await run('import');
     assert.match(notices.pop(), /0 new · 2 duplicate · 1 unsupported/);
     assert.equal(installedCards.length, before + 2);
+
+    // Real exports written by Anki 25.09 (Notes in Plain Text with every column, and Cards in Plain Text).
+    const ankiNotes = "#separator:tab\n#html:true\n#guid column:1\n#notetype column:2\n#deck column:3\n#tags column:6\nMv=_yJ?.=:\tBasic\tHistory::Rome\tWho won at the Milvian Bridge?\tConstantine, in <b>312</b>\temperors rome\nhbI_=Ps&)O\tBasic (and reversed card)\tHistory\tNicaea\tFirst council, 325<br>Against Arius\t\nd)L!)N[gzl\tBasic (type in the answer)\tHistory::Rome\tCapital of the East?\tConstantinople\tcities\nEX=CYV|<ve\tCloze\tLatin\t{{c1::Tolle}}, lege\t\"Augustine, \"\"Confessions\"\" 8.12 &amp; more\"\t\nA(5t!Q>MGx\tBasic\tDefault\t\"Has\ta tab; and \"\"quotes\"\"\"\t\"Line one\nline two\"\t\n";
+    const ankiCards = "#separator:tab\n#html:true\nWho won at the Milvian Bridge?\tConstantine, in <b>312</b>\nNicaea\tFirst council, 325<br>Against Arius\nFirst council, 325<br>Against Arius\tNicaea\n\"Capital of the East?\n\n\"\t\n\"<span class=\"\"cloze\"\" data-cloze=\"\"Tolle\"\" data-ordinal=\"\"1\"\">[...]</span>, lege\"\t\"<span class=\"\"cloze\"\" data-ordinal=\"\"1\"\">Tolle</span>, lege<br>\nAugustine, \"\"Confessions\"\" 8.12 &amp; more\"\n\"Has\ta tab; and \"\"quotes\"\"\"\t\"Line one\nline two\"\n";
+    const beforeReal = installedCards.length;
+    source = ankiNotes; sourceName = 'History.txt';
+    await run('import', 0);
+    assert.match(notices.pop(), /Imported 5 notes into 4 decks/);
+    const real = installedCards.slice(beforeReal).map(({path, text}) => parseFlashcard(path, text));
+    assert.deepEqual(real.map(card => [card.deck, card.type]), [['History/Rome', 'basic'], ['History', 'reverse'],
+      ['History/Rome', 'typed'], ['Latin', 'cloze'], ['Default', 'basic']]);
+    assert.equal(real[0].back, 'Constantine, in **312**');
+    assert.equal(real[1].back, 'First council, 325\nAgainst Arius');
+    assert.equal(real[3].back, 'Augustine, "Confessions" 8.12 & more');
+    assert.equal(real[4].front, 'Has\ta tab; and "quotes"');
+    assert.equal(real[4].back, 'Line one\nline two');
+    assert.match(installedCards[beforeReal].text, /anki_tags: "emperors rome"/);
+    await run('import');
+    assert.match(notices.pop(), /0 new · 5 duplicate/);
+    source = ankiCards; sourceName = 'Cards.txt';
+    await run('import');
+    assert.match(notices.pop(), /Notes in Plain Text/);
+    sourceName = 'notes.csv';
 
     const reading = [
       '---', 'title: {{hide:metadata}}', '---',

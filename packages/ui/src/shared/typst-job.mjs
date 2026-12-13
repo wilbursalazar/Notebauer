@@ -67,6 +67,7 @@ function optionsSource(format, options, useGraphics) {
 #let card-size = ${fontSize}pt
 #let card-flow = ${flow}
 #let card-hyphenate = ${options.hyphenate === true}
+#let card-snippet = false
 #let accent = ${black ? 'cmyk(0%, 0%, 0%, 100%)' : 'rgb("#6b40c2")'}
 #let marker = ${black ? 'cmyk(0%, 0%, 0%, 18%)' : 'rgb("#fff3a0")'}
 `;

@@ -4,7 +4,7 @@ const { mkdtemp, readFile, rm, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { tmpdir } = require('node:os');
 const { chooseFile } = require('./addon-files.cjs');
-const { parseCsv, encodeCsv } = require('./addon-csv.cjs');
+const { parseCsv, parseTable, encodeCsv } = require('./addon-csv.cjs');
 
 test('CSV handles quoted delimiters, doubled quotes, CRLF, blank cells, Unicode and multiline values', () => {
   const rows = [['A', 'B', 'C'], ['a,b', 'x"y', ''], ['漢', 'two\nlines', '']];
@@ -15,6 +15,19 @@ test('CSV handles quoted delimiters, doubled quotes, CRLF, blank cells, Unicode 
   assert.throws(() => encodeCsv([['a'.repeat(1048576)]]));
   assert.deepEqual(parseCsv(encodeCsv([['=A1', ' +2', '-2', '@SUM()', '-1+2']]).slice(1)),
     [["'=A1", "' +2", '-2', "'@SUM()", "'-1+2"]]);
+});
+
+test('Anki text exports: header lines, tab or named separators, quoted tabs and line breaks, ragged rows', () => {
+  const anki = '\uFEFF#separator:tab\n#html:true\n#deck column:1\nRome\tWho?\t"Con\tstantine\nthe Great"\nLatin\tshort\n';
+  assert.deepEqual(parseTable(anki, 'x.txt'), [
+    ['#separator:tab', '', ''], ['#html:true', '', ''], ['#deck column:1', '', ''],
+    ['Rome', 'Who?', 'Con\tstantine\nthe Great'], ['Latin', 'short', '']]);
+  assert.deepEqual(parseTable('#separator:Semicolon\na;b\n', 'x.csv'), [['#separator:Semicolon', ''], ['a', 'b']]);
+  assert.deepEqual(parseTable('#separator:|\na|b', 'x.txt'), [['#separator:|', ''], ['a', 'b']]);
+  assert.deepEqual(parseTable('a\tb\nc\td', 'cards.txt'), [['a', 'b'], ['c', 'd']]);
+  assert.deepEqual(parseTable('a,b\nc,d', 'cards.csv'), [['a', 'b'], ['c', 'd']]);
+  assert.throws(() => parseTable('#separator:wave\na', 'x.txt'), /Unknown separator/);
+  assert.throws(() => parseTable('#separator:tab\n#html:true\n', 'x.txt'), /no notes/);
 });
 
 test('CSV dialogs recheck permissions, hide paths, reject oversized input and never overwrite files', async t => {
@@ -31,8 +44,11 @@ test('CSV dialogs recheck permissions, hide paths, reject oversized input and ne
   assert.equal(await readFile(file, 'utf8'), encodeCsv(rows));
   await writeFile(file, Buffer.alloc(1048577));
   await assert.rejects(call('openCsv'), /1 MB/);
+  dialog.showOpenDialog = async () => ({ filePaths: [file + '.json'] });
+  await assert.rejects(call('openCsv'), /\.csv or \.txt/);
+  await writeFile(file + '.txt', '#separator:tab\n#deck column:1\nRome\tWho?\tConstantine\n');
   dialog.showOpenDialog = async () => ({ filePaths: [file + '.txt'] });
-  await assert.rejects(call('openCsv'), /\.csv/);
+  assert.deepEqual(await call('openCsv'), [['#separator:tab', '', ''], ['#deck column:1', '', ''], ['Rome', 'Who?', 'Constantine']]);
   dialog.showOpenDialog = async () => ({ canceled: true });
   assert.equal(await call('openCsv'), null);
 });

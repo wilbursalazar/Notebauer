@@ -3,7 +3,7 @@ const { Worker } = require('node:worker_threads');
 const { existsSync } = require('node:fs');
 const { extname, join } = require('node:path');
 
-const { parseCsv, encodeCsv } = require('./addon-csv.cjs');
+const { parseTable, encodeCsv } = require('./addon-csv.cjs');
 const { convert } = require('./addon-pandoc.cjs');
 
 async function workbook(saving, input, signal) {
@@ -38,8 +38,8 @@ async function chooseFile(dialog, owner, id, action, payload, check, signal) {
       typeof payload.markdown !== 'string' || Buffer.byteLength(payload.markdown) > 1048576)) {
     throw new Error('Choose DOCX or ODT and provide at most 1 MB of Markdown.');
   }
-  const extensions = excel ? ['xlsx'] : csv ? ['csv'] : saving ? [payload.format] : ['docx', 'odt'];
-  const name = excel ? 'Excel workbook' : csv ? 'CSV' : 'Pandoc document';
+  const extensions = excel ? ['xlsx'] : csv ? (saving ? ['csv'] : ['csv', 'txt', 'tsv']) : saving ? [payload.format] : ['docx', 'odt'];
+  const name = excel ? 'Excel workbook' : csv ? (saving ? 'CSV' : 'CSV or text') : 'Pandoc document';
   const options = { title: saving ? 'Save ' + name + ' from ' + id : 'Share ' + name + ' with ' + id,
     filters: [{ name, extensions }] };
   const result = saving ? await dialog.showSaveDialog(owner, { ...options, defaultPath: csv || excel ? 'Table.' + extensions[0] : 'Card.' + payload.format })
@@ -80,7 +80,7 @@ async function chooseFile(dialog, owner, id, action, payload, check, signal) {
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, length));
   if (text.includes('\0')) throw new Error('Choose a UTF-8 CSV file.');
   await check();
-  return parseCsv(text);
+  return parseTable(text, file);
 }
 
 module.exports = { chooseFile };

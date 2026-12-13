@@ -98,7 +98,8 @@ async function exportCards(nb) {
 }
 
 function decode(text) {
-  return text.replace(/<br\s*\/?>/gi, '\n').replace(/&(?:lt|gt|amp|quot|nbsp|#\d{1,7});/gi, entity => {
+  return text.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:div|p)>\s*/gi, '\n').replace(/<(?:div|p)(?:\s[^>]*)?>/gi, '')
+    .replace(/<\/?(?:b|strong)(?:\s[^>]*)?>/gi, '**').replace(/<\/?(?:i|em)(?:\s[^>]*)?>/gi, '*').replace(/&(?:lt|gt|amp|quot|nbsp|#\d{1,7});/gi, entity => {
     if (entity[1] !== '#') return ({ lt: '<', gt: '>', amp: '&', quot: '"', nbsp: ' ' })[entity.slice(1, -1).toLowerCase()];
     const n = Number(entity.slice(2, -1));
     return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : entity;
@@ -123,7 +124,7 @@ function ankiColumns(rows) {
     start++;
   }
   if (!columns.has('notetype') || !columns.has('deck')) {
-    throw Error('Export notes with both deck and note type included.');
+    throw Error('In Anki, export as Notes in Plain Text with "Include deck name" and "Include notetype name" ticked.');
   }
   const fields = rows[0].map((_, i) => i).filter(i => ![...columns.values()].includes(i));
   if (fields.length < 2) throw Error('The export needs front and back fields.');
@@ -148,7 +149,7 @@ async function importCollection(nb, rows) {
 async function importCards(nb) {
   const rows = await nb.files.openCsv();
   if (!rows) return;
-  if (!rows.length || rows[0].length < 2) return nb.ui.notice('Choose a comma-separated CSV with at least two fields.');
+  if (!rows.length || rows[0].length < 2) return nb.ui.notice('Choose a CSV or an Anki text export with at least two fields.');
   if (/^#separator:/i.test(rows[0][0]) && rows[0].slice(1).every(cell => !cell)) return importCollection(nb, rows);
   const mode = await nb.ui.prompt('Map CSV columns', ['Front, back, optional tags (no header)', 'Choose columns by header']);
   if (mode === null) return;
@@ -355,7 +356,7 @@ async function audit(nb) {
 module.exports.onload = async nb => {
   let running = false;
   for (const [id, name, action] of [
-    ['import', 'Import Anki notes from CSV', importCards],
+    ['import', 'Import Anki notes (Notes in Plain Text or CSV)', importCards],
     ['export', 'Export flashcards to Anki CSV', exportCards],
     ['from-note', 'Make flashcards from Q: and A: lines', fromNote],
     ['highlights', 'Make cloze cards from {{hide:answer}}', fromBlanks],

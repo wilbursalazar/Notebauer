@@ -63,3 +63,10 @@ test('mobile abort terminates the workbook worker without sharing', async t => {
   await assert.rejects(exchangeTable('id', 'saveXlsx', [['a']], controller.signal, check, assert.fail, () => true), /cancelled/);
   assert.equal(stopped, true);
 });
+
+test('mobile reads Anki text exports chosen as .txt', async () => {
+  const text = '#separator:tab\n#deck column:1\nRome\tWho?\t"Constantine\nthe Great"\n';
+  const chosen = { name: 'Notes.txt', size: text.length, arrayBuffer: async () => new TextEncoder().encode(text) };
+  assert.deepEqual(await readCsv(chosen, () => {}), [['#separator:tab', '', ''], ['#deck column:1', '', ''], ['Rome', 'Who?', 'Constantine\nthe Great']]);
+  await assert.rejects(readCsv({ ...chosen, name: 'Notes.json' }, () => {}), /CSV or text/);
+});

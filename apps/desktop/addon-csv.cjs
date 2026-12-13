@@ -1,5 +1,6 @@
 const limit = 1024 * 1024;
-function parseCsv(text) {
+function parseCsv(text, delimiter = ',', ragged = false) {
+  const stop = delimiter === ',' ? /[,\r\n]/ : new RegExp('[' + delimiter.replace(/[\\\]^-]/g, '\\$&') + '\\r\\n]');
   const rows = [];
   let row = [], cells = 0, i = 0;
   while (i < text.length) {
@@ -15,28 +16,58 @@ function parseCsv(text) {
         value += '"';
         i++;
       }
-      if (i < text.length && !/[,\r\n]/.test(text[i])) throw new Error('Unexpected text after CSV quote.');
+      if (i < text.length && !stop.test(text[i])) throw new Error('Unexpected text after CSV quote.');
     } else {
       const start = i;
-      while (i < text.length && !/[,\r\n]/.test(text[i])) i++;
+      while (i < text.length && !stop.test(text[i])) i++;
       value = text.slice(start, i);
       if (value.includes('"')) throw new Error('Unexpected CSV quote.');
     }
     row.push(value);
     if (++cells > 100000) throw new Error('Too many CSV cells.');
-    if (text[i] === ',') {
+    if (text[i] === delimiter) {
       if (++i < text.length) continue;
       if (++cells > 100000) throw new Error('Too many CSV cells.');
       row.push('');
     }
     if (text[i] === '\r') i++;
     if (text[i] === '\n') i++;
-    if (rows.length && row.length !== rows[0].length) throw new Error('CSV rows must match the header width.');
+    if (!ragged && rows.length && row.length !== rows[0].length) throw new Error('CSV rows must match the header width.');
     rows.push(row);
     row = [];
   }
   if (!rows.length) throw new Error('The CSV file is empty.');
   return rows;
+}
+
+// Anki's "Notes in Plain Text" and "Cards in Plain Text" exports: header lines such as
+// #separator:tab and #deck column:3, then rows split by that separator (tab unless it says
+// otherwise). The header lines come back as rows of their own, padded to the table's width.
+const SEPARATORS = { comma: ',', semicolon: ';', tab: '\t', space: ' ', pipe: '|', colon: ':' };
+
+function parseTable(text, name = '') {
+  text = text.replace(/^\uFEFF/, '');
+  const directives = [];
+  let delimiter = /\.(txt|tsv)$/i.test(name) ? '\t' : ',';
+  let rest = text;
+  while (/^#[a-z][a-z ]*:[^\r\n]*(\r?\n|$)/i.test(rest)) {
+    const line = /^[^\r\n]*/.exec(rest)[0];
+    rest = rest.slice(line.length).replace(/^\r?\n/, '');
+    const separator = /^#separator:(.+)$/i.exec(line);
+    if (separator) {
+      const value = separator[1].trim();
+      delimiter = SEPARATORS[value.toLowerCase()] ?? (value.length === 1 && !/["\r\n]/.test(value) ? value : null);
+      if (!delimiter) throw new Error('Unknown separator: ' + value + '.');
+    }
+    directives.push(line.trim());
+  }
+  if (!directives.length) return parseCsv(text, delimiter);
+  if (!rest.trim()) throw new Error('The file has no notes.');
+  const rows = parseCsv(rest.replace(/(\r?\n)+$/, ''), delimiter, true);
+  const width = Math.max(...rows.map(row => row.length));
+  const pad = row => row.concat(Array(width - row.length).fill(''));
+  if (directives.length * width > 100000) throw new Error('Too many CSV cells.');
+  return [...directives.map(line => pad([line])), ...rows.map(pad)];
 }
 
 function encodeCsv(rows) {
@@ -63,4 +94,4 @@ function encodeCsv(rows) {
   return output;
 }
 
-module.exports = { parseCsv, encodeCsv };
+module.exports = { parseCsv, parseTable, encodeCsv };
