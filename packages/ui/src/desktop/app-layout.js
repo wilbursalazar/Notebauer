@@ -94,7 +94,8 @@ export const wordLabel = count => count == null ? '— words' : `${count} ${coun
 
 export function displayCardTitle(title) {
   // Inline code loses its single backticks; a run of them (a code fence like ```typst) is kept as typed, as Swift shows it.
-  const plain = title.replace(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/g, '$2')
+  // A cloze shows its answer, as list previews do (clozes are new in this app; Swift has none).
+  const plain = title.replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1').replace(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/g, '$2')
     .replace(/(?<!\x60)\x60([^\x60\s](?:[^\x60]*[^\x60\s])?)\x60(?!\x60)/g, '$1');
   return plainTitle(plain) || title;
 }

@@ -129,6 +129,8 @@ test('tab and sidebar titles show styled headings as readable labels', async () 
   assert.equal(displayCardTitle('```typst'), '```typst', 'a code fence title is shown as Swift shows it');
   assert.equal(displayCardTitle('Use `grep` daily'), 'Use grep daily');
   assert.equal(displayCardTitle('A * B'), 'A * B');
+  assert.equal(displayCardTitle('Chalcedon ({{c1::451}}) defined Christ'), 'Chalcedon (451) defined Christ', 'a cloze shows its answer');
+  assert.equal(displayCardTitle('{{c2::Nicaea::a council}} in {{c1::325}}'), 'Nicaea in 325');
 });
 
 test('keyboard navigation follows existing Zettel ancestors and skips dated IDs', async () => {
