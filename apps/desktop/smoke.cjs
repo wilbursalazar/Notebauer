@@ -62,6 +62,11 @@ if (!process.versions.electron) {
   mkdirSync(path.join(vault, 'Index'));
   writeFileSync(path.join(vault, 'Index', 'Memory.md'), '---\ncardify_index: true\n---\n# Memory\n\n[[21 Memory palaces]]\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n\n## Opening\n\nThe first section.\n');
+  if (process.env.NOTEBAUER_AUTHOR) {
+    mkdirSync(path.join(vault, 'Bibliography'));
+    writeFileSync(path.join(vault, 'Bibliography', 'Augustine.md'), '# Augustine — Confessions\n\nSource: Augustine, *Confessions*.\n');
+    writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Translation.md'), '# Translation\n\nSecond chapter.\n');
+  }
   writeFileSync(path.join(vault, '.kaster-boards.json'), JSON.stringify([{ id: '980E3071-AF1F-43B4-80F9-4CB063FD2DB6', name: 'Smoke board',
     pins: [{ path: 'Zettel/21 Memory palaces', position: [40, 40] }, { path: 'Zettel/Stacked note', position: [0, 0], pileID: 'A1B2C3D4-0000-4000-8000-000000000001' }],
     freeform: true, snap: false, sourceFolder: 'Zettel', groups: [], piles: [{ id: 'A1B2C3D4-0000-4000-8000-000000000001', title: 'Sources', position: [320, 40] }] }]));
@@ -187,6 +192,66 @@ if (!process.versions.electron) {
       })()`), 'manuscript toolbar controls fit at 850px');
       await run(`localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       window.setBounds(bounds);
+      if (process.env.NOTEBAUER_AUTHOR) {
+        await run("for (const id of ['cross-references','writing-history']) localStorage.setItem('addon-on:'+id,'1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0");
+        const click = selector => run('document.querySelector(' + JSON.stringify(selector) + ').click(); 0');
+        const menu = async label => {
+          await click('[aria-label="Manuscript actions"]');
+          const item = '[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent.includes(' + JSON.stringify(label) + '))';
+          await waitFor('!!' + item, label, 25);
+          await run(item + '.click(); 0');
+          await wait(150);
+        };
+        const view = 'document.querySelector(".cm-content").cmTile.view';
+        const append = async text => {
+          await run('(() => {const v = ' + view + '; v.focus(); v.dispatch({ selection: {anchor:v.state.doc.length} }); })()');
+          await page.insertText(text);
+        };
+        const ok = '.author-dialog .primary', cancel = '.author-dialog .library-name-actions button';
+        await append('Quoted by @Augustine');
+        await waitFor('document.querySelector(".cm-tooltip-autocomplete li")?.textContent.includes("Augustine")', 'source lookup');
+        page.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); page.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+        await waitFor('!!document.querySelector(".author-dialog input")', 'page prompt');
+        await page.insertText('22–24');
+        await click(ok);
+        await waitFor(rawCard + '.includes("pp. 22–24")', 'cited range');
+        await menu('Update Bibliography');
+        await waitFor(rawCard + '.includes("# Bibliography")', 'manual bibliography');
+        await menu('Cross-reference');
+        await click(ok);
+        await waitFor(rawCard + '.includes("Chapter 1<!--nb-ref:")', 'insert reference');
+        await run(view + '.dispatch({changes:{from:0,insert:"# Prior chapter\\n\\n"}});0');
+        await waitFor(rawCard + '.includes("Chapter 2<!--nb-ref:")', 'renumber reference');
+        await run(view + '.dispatch({changes:{from:0,insert:"Another[^c]\\n\\n[^c]: Source: Alice, *Example*, p. 9.\\n\\n"}});0');
+        await waitFor(rawCard + '.includes("Alice, *Example*.")', 'automatic bibliography refresh');
+        await menu('Writing History');
+        assert.equal(await run('document.querySelectorAll(".author-heat button").length'), 365 + new Date().getDay());
+        assert.ok(await run('document.querySelector(".author-dialog").textContent.includes("1 active day")'));
+        await click(cancel);
+        await menu('Compare Manuscripts');
+        await click(ok);
+        await waitFor('document.querySelectorAll(".author-panes pre").length === 2', 'comparison');
+        await run('for (const p of document.querySelectorAll(".author-panes pre")) p.style.height="22px"; document.querySelector(".author-panes pre").scrollTop=10000; 0');
+        await waitFor('document.querySelectorAll(".author-panes pre")[1].scrollTop > 0', 'synchronized comparison');
+        await click(cancel);
+        const publication = path.join(profile, 'Publication.pdf');
+        require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: publication });
+        await menu('Compile Manuscripts');
+        await run('const pick = document.querySelector(".author-dialog select"); pick.selectedIndex=1; pick.dispatchEvent(new Event("change",{bubbles:true}));0');
+        assert.equal(await run('document.querySelectorAll(".author-chapter").length'), 2);
+        await run('document.querySelectorAll(".author-dialog textarea")[0].focus()');
+        await page.insertText('Foreword test');
+        await run('document.querySelectorAll(".author-dialog textarea")[1].focus()');
+        await page.insertText('Afterword test');
+        await click(ok);
+        for (let i = 0; i < 100 && !require('node:fs').existsSync(publication); i++) await wait(100);
+        if (!require('node:fs').existsSync(publication)) throw new Error(await run('document.querySelector(".author-dialog")?.innerText'));
+        if (process.env.NOTEBAUER_AUTHOR_PDF) require('node:fs').copyFileSync(publication, process.env.NOTEBAUER_AUTHOR_PDF);
+        assert.equal(readFileSync(publication).slice(0,5).toString(), '%PDF-');
+        console.log('Author workflows passed');
+        app.exit(0);
+        return;
+      }
       const mouseHistory = button => run(`['mousedown', 'mouseup', 'auxclick'].forEach(type =>
         document.body.dispatchEvent(new MouseEvent(type, { button: ${button}, bubbles: true, cancelable: true })))`);
       await mouseHistory(3);

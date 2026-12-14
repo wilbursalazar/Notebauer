@@ -32,7 +32,10 @@ const inlineSyntax = {
           if (hidden < wiki[1].length) return paired('WikiLink', 2 + hidden, 2, wiki[1].length - hidden);
         }
         const note = /^\[\^([^\]\s]+)\](?!:)/.exec(text);
-        if (note) return paired('FootnoteRef', 2, 1, note[1].length);
+        if (note) {
+          const prefix = /^cite-\d+$/.test(note[1]) ? 5 : 0;
+          return paired('FootnoteRef', 2 + prefix, 1, note[1].length - prefix);
+        }
       } else if (first === '<') {
         const match = /^<(u|sc|sup|sub)>([^\n]+?)<\/\1>/.exec(text);
         if (match) {
@@ -127,6 +130,20 @@ function linkAt(event) {
   if (event.button !== 0 || event.detail !== 1 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   const link = event.target instanceof Element ? event.target.closest('[data-live-destination]') : null;
   return link ? { target: link.dataset.liveDestination, wiki: link.dataset.liveWiki === 'true' } : null;
+}
+
+export function sourceCompletion(context, sources) {
+  if (!sources || context.state.readOnly || !context.state.selection.main.empty) return null;
+  const match = context.matchBefore(/(?:^|\s)@[\p{L}\p{M}\d .’'-]*$/u);
+  if (!match || atNode(syntaxTree(context.state), context.pos, ['FencedCode', 'CodeBlock', 'InlineCode'])) return null;
+  const from = match.from + match.text.indexOf('@');
+  const query = match.text.trimStart().slice(1).toLowerCase();
+  const { items, choose } = sources();
+  const options = items.filter(item => item.title.toLowerCase().includes(query)).slice(0, 50).map(item => ({
+    label: item.title, detail: 'Source Library',
+    apply(view, completion, start, end) { choose(item, start, end); },
+  }));
+  return options.length ? { from, filter: false, options } : null;
 }
 
 function linkCompletion(candidates) {
@@ -248,6 +265,10 @@ function createDecorations(view, active) {
       if (!/^ {4}|^\t/.test(line.text)) {
         const comment = /^<!-- cardify:[^\r\n]*-->[ \t]*$/.exec(line.text);
         if (comment) markerRange(line.from, line.to);
+        for (const mark of line.text.matchAll(/<!--(?:nb-(?:target|ref):[\w-]+| \/?notebauer-zotero-bibliography | nb-auto:\w+ )-->/g)) {
+          const pos = line.from + mark.index;
+          if (!atNode(tree, pos, ['FencedCode', 'CodeBlock', 'InlineCode'])) ranges.push(conceal.range(pos, pos + mark[0].length));
+        }
         for (const match of line.text.matchAll(tags)) {
           const from = line.from + match.index;
           let enclosed = tree.resolveInner(from, 1);
@@ -535,7 +556,7 @@ const formatKeys = [
 ];
 
 export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine,
-  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, openNewSource, nativeTyping = false }) {
+  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, openNewSource, citationSources, nativeTyping = false }) {
   const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
   const editable = new Compartment();
@@ -607,10 +628,10 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
-    autocompletion({ override: [linkCompletion(candidates), context => slashCompletion(context, openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
+    autocompletion({ override: [linkCompletion(candidates), context => sourceCompletion(context, citationSources), context => slashCompletion(context, openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
       addToOptions: blockOptionParts }),
     EditorView.updateListener.of(update => {
-      if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc);
+      if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc, update.startState.doc);
       if (onSelectionLine && (update.docChanged || update.selectionSet)) {
         onSelectionLine(update.state.doc.lineAt(update.state.selection.main.head).number, update.state.doc);
       }
@@ -654,6 +675,9 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       synchronizing = true;
       try { view.dispatch({ changes, filter: false, annotations: Transaction.addToHistory.of(false) }); }
       finally { synchronizing = false; }
+    },
+    updateGenerated(changes) {
+      view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
     },
     changeMetadata(change) {
       if (view.state.sliceDoc(change.from, change.to) !== change.insert) view.dispatch({ changes: change, filter: false });

@@ -332,6 +332,10 @@ const commands = {
     }
     return { printed, skipped, cancelled: false };
   },
+  async export_publication({ chapters, color, layout }) {
+    const pdf = await typeset(chapters, { document: true, paper: true, color, layout });
+    return bridge().exportPdf(new Uint8Array(pdf), 'Publication');
+  },
   async export_pdf({ id, text, portrait, fontSize, color, layout, document }) {
     const card = outside(id);
     const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });

@@ -1,6 +1,16 @@
 # Notebauer core workspace handoff
 
-## Start here for desktop 1.0.13 — December 12, 2026
+## Author tools on desktop 1.0.19 — December 13, 2026
+
+Use `origin/codex/author-tools` for this work. It descends from Claude’s `b742789` and includes `6657539` for /citation → New Source. The desktop version remains 1.0.19. This is a test build. No release or merge was made. Earlier entries below are historical.
+
+- In the main editor, type @ followed by part of a Source Library title or author. Select a result and optionally add the page or range. The source must have a Source: line. Cancel preserves the query. Footnotes use cite-N labels.
+- Manuscript actions → Update Bibliography creates a marked section. It refreshes after edits while open. Legacy or manually modified sections require an explicit update. Use Source: in plain-text footnotes that lack a recognizable title. Zotero formatting requires the existing Zotero integration.
+- Compile Manuscripts exports a PDF in the chosen order. Optional front/back matter accepts Markdown. Compare Manuscripts opens two texts read-only with proportional scroll sync.
+- Settings → Add-ons → Built in has two device-local switches. Cross-references tracks top-level headings, subheadings, Markdown images and tables by type inside one manuscript. Keep nb-target and nb-ref comments with the text when moving it in Source mode. Writing History counts net primary manuscript edits per vault on the current device. A 15-minute idle gap starts a new session. It does not reconstruct earlier history.
+- Run `npm test`, `npm run smoke -w @notebauer/desktop` and `NOTEBAUER_AUTHOR=1 node apps/desktop/smoke.cjs` in that order. The last test builds a temporary vault. Set NOTEBAUER_AUTHOR_PDF to a new temporary output path to inspect its four-page sample. Verify mixed Zotero data with a real library before public release.
+
+## Desktop 1.0.13 — December 12, 2026
 
 [GitHub release](https://github.com/wilbursalazar/Notebauer/releases/tag/v1.0.13) at `821a0c0` is installed in Applications. The handoff commit on `codex/maps-and-tables` follows the release and changes only this document. Older sections below are historical.
 

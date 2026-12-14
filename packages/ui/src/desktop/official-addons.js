@@ -3,6 +3,10 @@
 import { useEffect, useState } from 'react';
 
 export const OFFICIAL_ADDONS = [
+  { id: 'cross-references', name: 'Cross-references',
+    summary: 'Insert numbered references to manuscript headings, figures and tables. Numbers follow their order in the document.' },
+  { id: 'writing-history', name: 'Writing History',
+    summary: 'Track manuscript writing sessions and net words by day in a calendar on this device. Open from Manuscript actions.' },
   { id: 'debate', name: 'Debate',
     summary: 'Build an argument map: a resolution, AFF and DEF points, and the objections, evidence and replies under each.' },
   { id: 'flashcards', name: 'Flashcards',

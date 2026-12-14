@@ -139,7 +139,20 @@ export function researchCitations(raw) {
   return fallback ? [{ text: fallback }] : [];
 }
 
-export function bibliographyEdit(text, entries) {
+// A change detector for generated text. Never refresh legacy or hand-edited sections in the background.
+function bibliographyStamp(body) {
+  let hash = 0;
+  for (let i = 0; i < body.length; i++) hash = (Math.imul(31, hash) + body.charCodeAt(i)) | 0;
+  return (hash >>> 0).toString(36);
+}
+
+export function autoBibliography(text) {
+  const block = /<!-- notebauer-zotero-bibliography -->\n<!-- nb-auto:(\w+) -->\n([\s\S]*?)\n<!-- \/notebauer-zotero-bibliography -->/.exec(text);
+  return Boolean(block && block.index === text.indexOf('<!-- notebauer-zotero-bibliography -->') &&
+    bibliographyStamp(block[2]) === block[1]);
+}
+
+export function bibliographyEdit(text, entries, manual = []) {
   const open = '<!-- notebauer-zotero-bibliography -->';
   const close = '<!-- /notebauer-zotero-bibliography -->';
   const start = text.indexOf(open);
@@ -148,8 +161,9 @@ export function bibliographyEdit(text, entries) {
   const refs = entries.map(({ key, library, bib }) => {
     const path = library === 'personal' ? 'library' : `groups/${library}`;
     return `[${linkLabel(zoteroMarkdown(bib))}](zotero://select/${path}/items/${key})`;
-  }).sort((a, b) => a.localeCompare(b));
-  const block = `${open}\n# Bibliography\n\n${refs.join('\n\n')}\n${close}`;
+  }).concat(manual).sort((a, b) => a.replace(/^\[/, '').localeCompare(b.replace(/^\[/, '')));
+  const body = '# Bibliography\n\n' + refs.join('\n\n');
+  const block = open + '\n<!-- nb-auto:' + bibliographyStamp(body) + ' -->\n' + body + '\n' + close;
   if (end !== -1) return { from: start, to: end + close.length, insert: block };
   const notes = /(?:^|\n)(\[\^[^\]\s]+\]:[^\n]*(?:\n(?: {4}|\t)[^\n]*)*(?:\n\[\^[^\]\s]+\]:[^\n]*(?:\n(?: {4}|\t)[^\n]*)*)*\s*)$/.exec(text);
   const from = notes ? text.length - notes[1].length : text.length;

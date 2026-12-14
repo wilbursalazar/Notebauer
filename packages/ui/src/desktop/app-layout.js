@@ -234,7 +234,7 @@ export function manuscriptOutline(text = '') {
     if (fence) continue;
     const heading = /^ {0,3}(#{1,6})[ \t]+(.+)$/.exec(line);
     if (!heading) continue;
-    const title = plainTitle(heading[2].replace(/[ \t]+#+[ \t]*$/, '').replace(/(?<!\\)\[\^[^\]\s]+\](?!:)/g, ''));
+    const title = plainTitle(heading[2].replace(/<!--nb-target:[\w-]+-->/g, '').replace(/[ \t]+#+[ \t]*$/, '').replace(/(?<!\\)\[\^[^\]\s]+\](?!:)/g, ''));
     if (!title) continue;
     let count = (seen.get(title) ?? 0) + 1;
     let key = count === 1 ? title : `${title} (${count})`;

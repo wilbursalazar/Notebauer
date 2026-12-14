@@ -1,3 +1,5 @@
+import { citationEdit, citedWorks, compileBook, targets, refreshReferences, recordSession } from './author-tools.js';
+import AuthorDialog from './author-dialog.jsx';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AddonPalette } from './addon-palette.jsx';
 import DiagramEditor from './diagram-editor.jsx';
@@ -15,7 +17,7 @@ import { replayMenuKey } from './menu-keys.js';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../shared/live-editor.mjs';
-import { SOURCE_FOLDER, sourceCardMarkdown, typedSource } from '../shared/same-source.mjs';
+import { SOURCE_FOLDER, sourceCardMarkdown, typedSource, typedCitation } from '../shared/same-source.mjs';
 import { imageUrl, mathImage, pickImage } from './math-image.js';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
@@ -43,7 +45,7 @@ import { goalEdit, manuscriptWords, readGoals, sectionWordCounts, trackToday, wi
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder, linkFolder, unlinkFolder } from './board-folders.js';
 import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
-import { bibliographyEdit, formatZoteroCitation, researchCitations, zoteroMarkdown } from './zotero-citations.js';
+import { autoBibliography, bibliographyEdit, formatZoteroCitation, researchCitations, zoteroMarkdown } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
 import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, useBoardStacks, useLibraryLists } from './card-library.jsx';
 import { cardKind, isExposition, manuscriptFolderDetails, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, SORTS, validSort } from './card-library.js';
@@ -134,6 +136,9 @@ function Notebauer() {
   // Maps (map-view.jsx) open in the writing area; the last map chosen is remembered.
   // Maps, Debate and Flashcards share the writing area: opening one closes the others.
   const [canvas, setCanvas] = useState(null); // 'map' | 'debate' | 'flashcards' | null
+  const [authorTool, setAuthorTool] = useState(null);
+  const referencesOn = useAddonOn('cross-references');
+  const historyOn = useAddonOn('writing-history');
   const debateOn = useAddonOn('debate');
   const flashcardsOn = useAddonOn('flashcards');
   const canvasSetter = key => next => setCanvas(open => {
@@ -353,10 +358,10 @@ function Notebauer() {
   useLayoutEffect(() => {
     editor.current = createEditor(editorParent.current, {
       nonce: '',
-      changed: (changes, snapshot) => {
+      changed: (changes, snapshot, before) => {
         setHasMetadata(editor.current.hasMetadata());
         sideEditors.current.get(activeCard.current?.id)?.change('primary', changes, snapshot);
-        actions.current.primaryChanged();
+        actions.current.primaryChanged(before, snapshot);
       },
       follow: (...args) => links.current.follow(...args),
       candidates: () => links.current.candidates(),
@@ -372,6 +377,7 @@ function Notebauer() {
       },
       openDiagram: () => diagramOpener.current?.(),
       openNewSource: () => chrome.current.openNewSource?.(),
+      citationSources: () => chrome.current.citationSources(),
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       selectionActions: selection => [
         ...(actions.current.passageActions?.(selection) ?? []),
@@ -969,8 +975,35 @@ function Notebauer() {
     }
   }
 
-  function primaryChanged() {
+  const writingBatch = useRef(null);
+  function flushWriting() {
+    const batch = writingBatch.current;
+    if (!batch) return;
+    writingBatch.current = null;
+    clearTimeout(batch.timer);
+    const count = doc => manuscriptWords(doc.toString().replace(/<!-- notebauer-zotero-bibliography -->[\s\S]*?<!-- \/notebauer-zotero-bibliography -->/g, ''));
+    const delta = count(batch.after) - count(batch.before);
+    try {
+      const rows = JSON.parse(localStorage.getItem(batch.key) ?? '[]');
+      recordSession(rows, batch.time, delta);
+      localStorage.setItem(batch.key, JSON.stringify(rows));
+    } catch { setStatus('Could not store writing history on this device.'); }
+  }
+  useEffect(() => {
+    window.addEventListener('pagehide', flushWriting);
+    return () => window.removeEventListener('pagehide', flushWriting);
+  }, []);
+  function primaryChanged(before, after) {
     if (activeCard.current?.manuscript || activeCard.current?.draftKind === 'manuscript') {
+      if (historyOn && before && recovery.current.key) {
+        const key = 'writing-history:' + recovery.current.key;
+        if (writingBatch.current?.after !== before) flushWriting();
+        const batch = writingBatch.current ??= { key, before };
+        clearTimeout(batch.timer);
+        batch.after = after;
+        batch.time = Date.now();
+        batch.timer = setTimeout(flushWriting, 600);
+      }
       setManuscriptRevision(revision => revision + 1);
     }
     setDirty(Boolean(needsSave()));
@@ -2276,6 +2309,10 @@ function Notebauer() {
     sameBook,
     newCard,
     openNewSource,
+    citationSources: () => ({
+      items: librarySources,
+      choose: (item, from, to) => setAuthorTool({ kind: 'Cite Source', item, from, to, target: citationTarget() }),
+    }),
     openReference,
     webLink: insertWebLink,
     navigateZettel: navigateZettelTree,
@@ -2955,23 +2992,116 @@ function Notebauer() {
     setCitationRequest(citationTarget(focusedSide, focusedGroup));
   }
 
-  function updateZoteroBibliography() {
+  useEffect(() => {
+    if (!referencesOn || !manuscriptOpen) return;
+    const timer = setTimeout(() => {
+      const raw = editor.current.text();
+      if (!raw.includes('<!--nb-ref:')) return;
+      const changes = refreshReferences(raw);
+      if (changes.length) editor.current.updateGenerated(changes);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [referencesOn, manuscriptOpen, manuscriptRevision, card]);
+
+  function openAuthorTool(kind) {
+    const target = citationTarget();
+    const tool = { kind, target, current: target.id };
+    if (kind === 'Cross-reference') tool.targets = targets(target.snapshot.toString());
+    if (kind === 'Writing History') {
+      flushWriting();
+      tool.rows = JSON.parse(localStorage.getItem('writing-history:' + recovery.current.key) ?? '[]');
+    }
+    setAuthorTool(tool);
+  }
+
+  async function submitAuthorTool({ selected, order, front, back, page }) {
+    const { kind, target, item, from, to } = authorTool;
+    function check() {
+      const current = citationTarget();
+      if (!current || current.session !== target.session || current.id !== target.id ||
+        current.draftKey !== target.draftKey || !current.snapshot.eq(target.snapshot)) {
+        throw new Error('The document changed. Reopen this command.');
+      }
+    }
+    check();
+    const read = id => id === target.id ? target.snapshot.toString() : invoke('read_card', { id });
+    if (kind === 'Compare Manuscripts') {
+      return [{ title: target.id ?? 'Current draft', text: target.snapshot.toString() },
+        { title: selected, text: await read(selected) }];
+    }
+    if (kind === 'Compile Manuscripts') {
+      const chapters = await Promise.all(order.map(async id => ({ id, text: await read(id) })));
+      check();
+      const ok = await invoke('export_publication', { chapters: compileBook(chapters, front, back), color, layout: cardLayout });
+      if (ok) setStatus('Publication exported.');
+      return ok;
+    }
+    if (kind === 'Cite Source') {
+      const source = await chooseLibrarySource(item.id);
+      check();
+      const location = /^\d+\s*[-–—]\s*\d+$/.test(page.trim()) ? 'pp. ' + page.trim() : page;
+      target.target.editAtCursor(raw => citationEdit(raw, from, to, typedCitation(source, location)));
+    } else if (kind === 'Cross-reference') {
+      const ref = authorTool.targets.find(t => t.start === selected);
+      const id = ref.id ?? crypto.randomUUID();
+      target.target.editAtCursor((raw, at) => {
+        if (at === ref.start) throw new Error('Place the cursor in the text referring to this item.');
+        const insert = ref.label + '<!--nb-ref:' + id + '-->';
+        const tag = '<!--nb-target:' + id + '-->' + (ref.heading ? '' : '\n');
+        const changes = [{ from: at, insert }];
+        if (!ref.id) changes.push({ from: ref.anchor, insert: tag });
+        return { changes: changes.sort((a,b) => a.from-b.from), caret: at + insert.length + (!ref.id && ref.anchor < at ? tag.length : 0) };
+      });
+    }
+    requestAnimationFrame(() => editor.current.focus());
+    return true;
+  }
+
+  // Once generated, keep the marked section current without blocking typing or polling Zotero.
+  const bibliographyCache = useRef(null);
+  useEffect(() => {
+    if (!manuscriptOpen || busy || authorTool) return;
+    const timer = setTimeout(async () => {
+      const target = citationTarget();
+      if (!target) return;
+      const text = target.snapshot.toString();
+      if (!autoBibliography(text)) return;
+      const { sources, manual } = citedWorks(text);
+      const key = JSON.stringify([target.session, zoteroStyle, sources]);
+      try {
+        let entries = [];
+        if (sources.length) {
+          entries = bibliographyCache.current?.key === key ? bibliographyCache.current.entries
+            : await invoke('zotero_bibliography', { sources, style: zoteroStyle });
+        }
+        if (editor.current !== target.target || target.target.snapshot() !== target.snapshot || watching.current.session !== target.session) return;
+        bibliographyCache.current = { key, entries };
+        const edit = bibliographyEdit(text, entries, manual);
+        if (text.slice(edit.from, edit.to) !== edit.insert) target.target.updateGenerated([edit]);
+      } catch (error) { setStatus('Bibliography unchanged. ' + (error.message ?? error)); }
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [manuscriptOpen, manuscriptRevision, card, busy, authorTool, zoteroStyle]);
+
+  function updateBibliography() {
     return perform(async () => {
       const target = citationTarget();
       if (!target) return false;
       const { snapshot } = target;
       const manuscript = snapshot.toString();
-      const sources = researchCitations(manuscript).filter(source => source.action === 'select')
-        .map(({ library, key }) => ({ library, key }));
-      if (!sources.length) throw new Error('Cite a Zotero item in this manuscript first.');
-      const entries = await invoke('zotero_bibliography', { sources, style: zoteroStyle });
+      const { sources, manual } = citedWorks(manuscript);
+      if (!sources.length && !manual.length) {
+        throw new Error('Cite a source in this manuscript first.');
+      }
+      const entries = sources.length ? await invoke('zotero_bibliography', { sources, style: zoteroStyle }) : [];
       const current = citationTarget();
       if (!current || current.session !== target.session || current.id !== target.id ||
         current.draftKey !== target.draftKey || !current.snapshot.eq(snapshot)) {
         throw new Error('The manuscript changed. Try again.');
       }
-      current.target.changeMetadata(bibliographyEdit(manuscript, entries));
-      setStatus('Updated the Zotero bibliography.');
+      bibliographyCache.current = { key: JSON.stringify([target.session, zoteroStyle, sources]), entries };
+      current.target.changeMetadata(bibliographyEdit(manuscript, entries, manual));
+      setStatus('Updated the bibliography.');
       return true;
     });
   }
@@ -3468,7 +3598,11 @@ function Notebauer() {
     '-',
     { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
-    { label: 'Update Zotero Bibliography…', disabled: busy, run: updateZoteroBibliography },
+    { label: 'Update Bibliography', disabled: busy, run: updateBibliography },
+    { label: 'Compile Manuscripts…', disabled: busy || !manuscripts.length, run: () => openAuthorTool('Compile Manuscripts') },
+    { label: 'Compare Manuscripts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Manuscripts') },
+    ...(referencesOn ? [{ label: 'Cross-reference…', disabled: busy, run: () => openAuthorTool('Cross-reference') }] : []),
+    ...(historyOn ? [{ label: 'Writing History…', run: () => openAuthorTool('Writing History') }] : []),
     { label: 'Open Card Beside…', disabled: busy || !vault, run: () => setQuickOpen({ beside: true }) },
     { label: "Show the Manuscript's Board", disabled: busy || !vault, run: () => void openBoards() },
     '-',
@@ -3849,6 +3983,7 @@ function Notebauer() {
       saved={!dirty} action={statusUndo && status === statusUndo.message ? { label: 'Undo', run: undoMove, disabled: busy } : null}
       goal={manuscriptPath && writingStats ? { open: setManuscriptGoals, manuscript: writingStats.goals.manuscript,
         daily: Number(localStorage.getItem(dailyGoalKey())) || null, today: writingStats.today ?? 0, words: writingStats.words } : null} />}
+    {authorTool && <AuthorDialog tool={authorTool} manuscripts={manuscripts} submit={submitAuthorTool} close={() => setAuthorTool(null)} />}
     {goalRequest && <GoalDialog request={goalRequest} save={goalRequest.save} close={() => setGoalRequest(null)} />}
     <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
       onOpen={entry => { if (!busy) openBeside(entry, null); }} />
