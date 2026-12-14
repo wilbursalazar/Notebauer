@@ -270,7 +270,7 @@ export function StatusBar({ location, locationItems = [], status = '', text = nu
  * layout menu, card actions and Print. On macOS the window buttons share the same row.
  */
 export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleLibrary, canBack = false, canForward = false, onBack, onForward,
-  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, zoom = 1, workspace }) {
+  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, zoom = 1, workspace, historyButton }) {
   const toggle = sidebarButton(libraryVisible);
   const bar = useRef(null);
   const mac = /Mac/i.test(navigator.platform);
@@ -298,6 +298,7 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
     data-mac-inset={mac || undefined}>
     {onToggleLibrary && <button type="button" className="chrome-title-button" title={`${toggle.help} (⌃⌘1)`} aria-label={toggle.help}
       aria-controls="card-library" aria-expanded={libraryVisible} onClick={onToggleLibrary}><ChromeIcon name={toggle.icon} /></button>}
+    {historyButton}
     {workspace ?? <>
     <h1 className="chrome-title" data-window-drag>{title}</h1>
     <span className="chrome-history">

@@ -1,5 +1,4 @@
 import { citationEdit, citedWorks, compileBook, targets, refreshReferences, recordSession } from './author-tools.js';
-import AuthorDialog from './author-dialog.jsx';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AddonPalette } from './addon-palette.jsx';
 import DiagramEditor from './diagram-editor.jsx';
@@ -97,6 +96,8 @@ const builtInTemplates = [
 // Flashcards add-on: a card whose title is the question and whose answer follows %% back %% (an Anki "Basic" note).
 const flashcardTemplate = { key: 'flashcard', kind: 'quick', title: 'Flashcard', markdown: '# \n\n%% back %%\n\n' };
 
+const AuthorDialog = React.lazy(() => import('./author-dialog.jsx'));
+
 function readFolderLabels(key) {
   try {
     const stored = JSON.parse(localStorage.getItem(`folder-colour-labels:${key}`) ?? '{}');
@@ -137,7 +138,8 @@ function Notebauer() {
   // Maps, Debate and Flashcards share the writing area: opening one closes the others.
   const [canvas, setCanvas] = useState(null); // 'map' | 'debate' | 'flashcards' | null
   const [authorTool, setAuthorTool] = useState(null);
-  const referencesOn = useAddonOn('cross-references');
+  const writerOn = useAddonOn('writers-workshop');
+  const researcherOn = useAddonOn('researchers-workshop');
   const historyOn = useAddonOn('writing-history');
   const debateOn = useAddonOn('debate');
   const flashcardsOn = useAddonOn('flashcards');
@@ -376,8 +378,7 @@ function Notebauer() {
         return pickImage(activeCard.current?.id, setStatus);
       },
       openDiagram: () => diagramOpener.current?.(),
-      openNewSource: () => chrome.current.openNewSource?.(),
-      citationSources: () => chrome.current.citationSources(),
+      researchTools: () => chrome.current.researchTools,
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       selectionActions: selection => [
         ...(actions.current.passageActions?.(selection) ?? []),
@@ -2309,10 +2310,11 @@ function Notebauer() {
     sameBook,
     newCard,
     openNewSource,
-    citationSources: () => ({
+    researchTools: researcherOn && {
+      openNewSource: () => chrome.current.openNewSource?.(),
       items: librarySources,
       choose: (item, from, to) => setAuthorTool({ kind: 'Cite Source', item, from, to, target: citationTarget() }),
-    }),
+    },
     openReference,
     webLink: insertWebLink,
     navigateZettel: navigateZettelTree,
@@ -2993,7 +2995,7 @@ function Notebauer() {
   }
 
   useEffect(() => {
-    if (!referencesOn || !manuscriptOpen) return;
+    if (!writerOn || !manuscriptOpen) return;
     const timer = setTimeout(() => {
       const raw = editor.current.text();
       if (!raw.includes('<!--nb-ref:')) return;
@@ -3001,11 +3003,11 @@ function Notebauer() {
       if (changes.length) editor.current.updateGenerated(changes);
     }, 300);
     return () => clearTimeout(timer);
-  }, [referencesOn, manuscriptOpen, manuscriptRevision, card]);
+  }, [writerOn, manuscriptOpen, manuscriptRevision, card]);
 
   function openAuthorTool(kind) {
     const target = citationTarget();
-    const tool = { kind, target, current: target.id };
+    const tool = { kind, target, current: target?.id };
     if (kind === 'Cross-reference') tool.targets = targets(target.snapshot.toString());
     if (kind === 'Writing History') {
       flushWriting();
@@ -3060,7 +3062,8 @@ function Notebauer() {
   // Once generated, keep the marked section current without blocking typing or polling Zotero.
   const bibliographyCache = useRef(null);
   useEffect(() => {
-    if (!manuscriptOpen || busy || authorTool) return;
+    if (!researcherOn || !manuscriptOpen || busy || authorTool) return;
+    let cancelled = false;
     const timer = setTimeout(async () => {
       const target = citationTarget();
       if (!target) return;
@@ -3074,14 +3077,14 @@ function Notebauer() {
           entries = bibliographyCache.current?.key === key ? bibliographyCache.current.entries
             : await invoke('zotero_bibliography', { sources, style: zoteroStyle });
         }
-        if (editor.current !== target.target || target.target.snapshot() !== target.snapshot || watching.current.session !== target.session) return;
+        if (cancelled || editor.current !== target.target || target.target.snapshot() !== target.snapshot || watching.current.session !== target.session) return;
         bibliographyCache.current = { key, entries };
         const edit = bibliographyEdit(text, entries, manual);
         if (text.slice(edit.from, edit.to) !== edit.insert) target.target.updateGenerated([edit]);
-      } catch (error) { setStatus('Bibliography unchanged. ' + (error.message ?? error)); }
+      } catch (error) { if (!cancelled) setStatus('Bibliography unchanged. ' + (error.message ?? error)); }
     }, 900);
-    return () => clearTimeout(timer);
-  }, [manuscriptOpen, manuscriptRevision, card, busy, authorTool, zoteroStyle]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [researcherOn, manuscriptOpen, manuscriptRevision, card, busy, authorTool, zoteroStyle]);
 
   function updateBibliography() {
     return perform(async () => {
@@ -3089,8 +3092,14 @@ function Notebauer() {
       if (!target) return false;
       const { snapshot } = target;
       const manuscript = snapshot.toString();
-      const { sources, manual } = citedWorks(manuscript);
-      if (!sources.length && !manual.length) {
+      if (!researcherOn && manuscript.includes('<!-- nb-auto:')) {
+        throw new Error('Enable Researcher’s Workshop to update this mixed bibliography.');
+      }
+      const { sources, manual } = researcherOn ? citedWorks(manuscript) : {
+        sources: researchCitations(manuscript).filter(s => s.action === 'select').map(({ library, key }) => ({ library, key })),
+        manual: undefined,
+      };
+      if (!sources.length && !manual?.length) {
         throw new Error('Cite a source in this manuscript first.');
       }
       const entries = sources.length ? await invoke('zotero_bibliography', { sources, style: zoteroStyle }) : [];
@@ -3591,6 +3600,9 @@ function Notebauer() {
       onFind={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
       onRemove={tag => actions.current.changeCardMetadata('removeTag', tag)} />;
 
+  const historyButton = historyOn && vault && <button type="button" className={focusWriting ? 'chrome-icon-button' : 'chrome-title-button'}
+    title="Writing History" aria-label="Writing History" onClick={() => openAuthorTool('Writing History')}>
+    <ChromeIcon name="writingHistory" /></button>;
   const expositionChrome = manuscriptOpen && !reading && !media && !focusWriting;
   const manuscriptActions = <ChromeMenu label="Manuscript actions" icon="moreCircle" bare iconSize={16} items={[
     { label: 'Save Manuscript', disabled: busy, run: () => perform(() => persistCard(true)) },
@@ -3598,11 +3610,12 @@ function Notebauer() {
     '-',
     { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
-    { label: 'Update Bibliography', disabled: busy, run: updateBibliography },
-    { label: 'Compile Manuscripts…', disabled: busy || !manuscripts.length, run: () => openAuthorTool('Compile Manuscripts') },
-    { label: 'Compare Manuscripts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Manuscripts') },
-    ...(referencesOn ? [{ label: 'Cross-reference…', disabled: busy, run: () => openAuthorTool('Cross-reference') }] : []),
-    ...(historyOn ? [{ label: 'Writing History…', run: () => openAuthorTool('Writing History') }] : []),
+    { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
+    ...(writerOn ? [
+      { label: 'Compile Manuscripts…', disabled: busy || !manuscripts.length, run: () => openAuthorTool('Compile Manuscripts') },
+      { label: 'Compare Manuscripts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Manuscripts') },
+      { label: 'Cross-reference…', disabled: busy, run: () => openAuthorTool('Cross-reference') },
+    ] : []),
     { label: 'Open Card Beside…', disabled: busy || !vault, run: () => setQuickOpen({ beside: true }) },
     { label: "Show the Manuscript's Board", disabled: busy || !vault, run: () => void openBoards() },
     '-',
@@ -3683,7 +3696,7 @@ function Notebauer() {
   // sections, moves them and takes cards, so the writing has the left and middle to itself.
 
   return <>
-    {!focusWriting && <TitleBar libraryVisible={libraryVisible} onToggleLibrary={() => chrome.current.toggleLibrary()}
+    {!focusWriting && <TitleBar historyButton={historyButton} libraryVisible={libraryVisible} onToggleLibrary={() => chrome.current.toggleLibrary()}
       zoom={interfaceSettings.zoom} workspace={expositionChrome ? cardRibbon : null}
       canBack={Boolean(historyTarget(-1))} canForward={Boolean(historyTarget(1))}
       onBack={() => chrome.current.navigate(-1)} onForward={() => chrome.current.navigate(1)}
@@ -3808,6 +3821,7 @@ function Notebauer() {
       {focusWriting && <>{!(focusPinned && researchVisible) && <div className="exposition-hover-edge" aria-hidden="true"
         onPointerEnter={() => peekResearch(true)} onPointerLeave={() => peekResearch(false)} />}
       <div className="exposition-focus-controls">
+        {historyButton}
         <button type="button" className="chrome-icon-button" aria-label="Full Screen" title="Toggle Full Screen"
           onClick={toggleFullscreen}><ChromeIcon name="fullscreen" /></button>
         <button type="button" className="chrome-icon-button" aria-label="Exit Focus Writing" title="Exit Focus Writing (Esc)"
@@ -3983,7 +3997,7 @@ function Notebauer() {
       saved={!dirty} action={statusUndo && status === statusUndo.message ? { label: 'Undo', run: undoMove, disabled: busy } : null}
       goal={manuscriptPath && writingStats ? { open: setManuscriptGoals, manuscript: writingStats.goals.manuscript,
         daily: Number(localStorage.getItem(dailyGoalKey())) || null, today: writingStats.today ?? 0, words: writingStats.words } : null} />}
-    {authorTool && <AuthorDialog tool={authorTool} manuscripts={manuscripts} submit={submitAuthorTool} close={() => setAuthorTool(null)} />}
+    {authorTool && <React.Suspense fallback={null}><AuthorDialog tool={authorTool} manuscripts={manuscripts} submit={submitAuthorTool} close={() => setAuthorTool(null)} /></React.Suspense>}
     {goalRequest && <GoalDialog request={goalRequest} save={goalRequest.save} close={() => setGoalRequest(null)} />}
     <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
       onOpen={entry => { if (!busy) openBeside(entry, null); }} />

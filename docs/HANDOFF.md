@@ -4,10 +4,11 @@
 
 Use `origin/codex/author-tools` for this work. It descends from Claude’s `b742789` and includes `6657539` for /citation → New Source. The desktop version remains 1.0.19. This is a test build. No release or merge was made. Earlier entries below are historical.
 
-- In the main editor, type @ followed by part of a Source Library title or author. Select a result and optionally add the page or range. The source must have a Source: line. Cancel preserves the query. Footnotes use cite-N labels.
-- Manuscript actions → Update Bibliography creates a marked section. It refreshes after edits while open. Legacy or manually modified sections require an explicit update. Use Source: in plain-text footnotes that lack a recognizable title. Zotero formatting requires the existing Zotero integration.
-- Compile Manuscripts exports a PDF in the chosen order. Optional front/back matter accepts Markdown. Compare Manuscripts opens two texts read-only with proportional scroll sync.
-- Settings → Add-ons → Built in has two device-local switches. Cross-references tracks top-level headings, subheadings, Markdown images and tables by type inside one manuscript. Keep nb-target and nb-ref comments with the text when moving it in Source mode. Writing History counts net primary manuscript edits per vault on the current device. A 15-minute idle gap starts a new session. It does not reconstruct earlier history.
+Settings → Add-ons → Built in has three independent, device-local switches. All default off. Preserve the existing native Source Library and Zotero actions. The old standalone cross-references switch does not activate the larger workshop.
+
+- Writer’s Workshop (`writers-workshop`) adds Compile Manuscripts, Compare Manuscripts and Cross-reference to Manuscript actions. The PDF takes optional Markdown front/back matter. Comparison is read-only with proportional scroll sync. Top-level headings, subheadings, images and tables each have their own numbering. Keep nb-target and nb-ref comments with the text in Source mode.
+- Researcher’s Workshop (`researchers-workshop`) enables /citation, @ lookup and managed bibliographies. Select a library source and optionally enter a page range. Use Source: for plain manual citations. Update Bibliography creates a marked section. Background updates stop when disabled or manually edited. Zotero formatting requires the existing integration.
+- Writing History (`writing-history`) adds a calendar beside the sidebar toggle across main workspaces and in Focus Writing controls. Net manuscript edits are tracked per vault on this device. A 15-minute idle gap starts a new session. No prior history is reconstructed.
 - Run `npm test`, `npm run smoke -w @notebauer/desktop` and `NOTEBAUER_AUTHOR=1 node apps/desktop/smoke.cjs` in that order. The last test builds a temporary vault. Set NOTEBAUER_AUTHOR_PDF to a new temporary output path to inspect its four-page sample. Verify mixed Zotero data with a real library before public release.
 
 ## Desktop 1.0.13 — December 12, 2026

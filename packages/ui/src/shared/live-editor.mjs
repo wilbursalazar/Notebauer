@@ -138,7 +138,7 @@ export function sourceCompletion(context, sources) {
   if (!match || atNode(syntaxTree(context.state), context.pos, ['FencedCode', 'CodeBlock', 'InlineCode'])) return null;
   const from = match.from + match.text.indexOf('@');
   const query = match.text.trimStart().slice(1).toLowerCase();
-  const { items, choose } = sources();
+  const { items, choose } = sources;
   const options = items.filter(item => item.title.toLowerCase().includes(query)).slice(0, 50).map(item => ({
     label: item.title, detail: 'Source Library',
     apply(view, completion, start, end) { choose(item, start, end); },
@@ -556,7 +556,7 @@ const formatKeys = [
 ];
 
 export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine,
-  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, openNewSource, citationSources, nativeTyping = false }) {
+  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, researchTools, nativeTyping = false }) {
   const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
   const editable = new Compartment();
@@ -628,7 +628,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
-    autocompletion({ override: [linkCompletion(candidates), context => sourceCompletion(context, citationSources), context => slashCompletion(context, openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
+    autocompletion({ override: [linkCompletion(candidates), context => sourceCompletion(context, researchTools?.()), context => slashCompletion(context, researchTools?.()?.openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
       addToOptions: blockOptionParts }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc, update.startState.doc);

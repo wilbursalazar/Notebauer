@@ -152,7 +152,7 @@ export function autoBibliography(text) {
     bibliographyStamp(block[2]) === block[1]);
 }
 
-export function bibliographyEdit(text, entries, manual = []) {
+export function bibliographyEdit(text, entries, manual) {
   const open = '<!-- notebauer-zotero-bibliography -->';
   const close = '<!-- /notebauer-zotero-bibliography -->';
   const start = text.indexOf(open);
@@ -161,9 +161,10 @@ export function bibliographyEdit(text, entries, manual = []) {
   const refs = entries.map(({ key, library, bib }) => {
     const path = library === 'personal' ? 'library' : `groups/${library}`;
     return `[${linkLabel(zoteroMarkdown(bib))}](zotero://select/${path}/items/${key})`;
-  }).concat(manual).sort((a, b) => a.replace(/^\[/, '').localeCompare(b.replace(/^\[/, '')));
+  }).concat(manual ?? []).sort((a, b) => a.replace(/^\[/, '').localeCompare(b.replace(/^\[/, '')));
   const body = '# Bibliography\n\n' + refs.join('\n\n');
-  const block = open + '\n<!-- nb-auto:' + bibliographyStamp(body) + ' -->\n' + body + '\n' + close;
+  const stamp = manual ? '<!-- nb-auto:' + bibliographyStamp(body) + ' -->\n' : '';
+  const block = open + '\n' + stamp + body + '\n' + close;
   if (end !== -1) return { from: start, to: end + close.length, insert: block };
   const notes = /(?:^|\n)(\[\^[^\]\s]+\]:[^\n]*(?:\n(?: {4}|\t)[^\n]*)*(?:\n\[\^[^\]\s]+\]:[^\n]*(?:\n(?: {4}|\t)[^\n]*)*)*\s*)$/.exec(text);
   const from = notes ? text.length - notes[1].length : text.length;

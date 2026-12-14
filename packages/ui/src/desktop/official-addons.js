@@ -3,10 +3,12 @@
 import { useEffect, useState } from 'react';
 
 export const OFFICIAL_ADDONS = [
-  { id: 'cross-references', name: 'Cross-references',
-    summary: 'Insert numbered references to manuscript headings, figures and tables. Numbers follow their order in the document.' },
+  { id: 'writers-workshop', name: 'Writer’s Workshop',
+    summary: 'Compile manuscripts into a PDF, compare drafts with synchronized scrolling, and insert numbered cross-references from Manuscript actions.' },
+  { id: 'researchers-workshop', name: 'Researcher’s Workshop',
+    summary: 'Type @ to cite a library source or /citation to add one. Update Bibliography in Manuscript actions collects manual and Zotero sources and keeps the list current.' },
   { id: 'writing-history', name: 'Writing History',
-    summary: 'Track manuscript writing sessions and net words by day in a calendar on this device. Open from Manuscript actions.' },
+    summary: 'Record manuscript writing sessions on this device. Open the calendar in the title bar from any workspace to see daily word counts.' },
   { id: 'debate', name: 'Debate',
     summary: 'Build an argument map: a resolution, AFF and DEF points, and the objections, evidence and replies under each.' },
   { id: 'flashcards', name: 'Flashcards',

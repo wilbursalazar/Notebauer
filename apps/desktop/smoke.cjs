@@ -193,7 +193,20 @@ if (!process.versions.electron) {
       await run(`localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       window.setBounds(bounds);
       if (process.env.NOTEBAUER_AUTHOR) {
-        await run("for (const id of ['cross-references','writing-history']) localStorage.setItem('addon-on:'+id,'1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0");
+        const switchAddon = async (name, on) => {
+          await openSettings();
+          await click('#settings-tab-5');
+          const selector = 'input[aria-label="Use ' + name + '"]';
+          const field = 'document.querySelector(' + JSON.stringify(selector) + ')';
+          await waitFor('!!' + field, name);
+          assert.equal(await run(field + '.checked'), !on);
+          await click(selector);
+          await waitFor(field + '.checked === ' + on, name + ' toggled');
+          await run('document.querySelector("dialog.chrome-settings").close(); 0');
+          await wait(120);
+        };
+        const historyIcon = '.chrome-titlebar [aria-label="Writing History"]';
+        assert.equal(await run('!!document.querySelector(' + JSON.stringify(historyIcon) + ')'), false);
         const click = selector => run('document.querySelector(' + JSON.stringify(selector) + ').click(); 0');
         const menu = async label => {
           await click('[aria-label="Manuscript actions"]');
@@ -208,6 +221,24 @@ if (!process.versions.electron) {
           await page.insertText(text);
         };
         const ok = '.author-dialog .primary', cancel = '.author-dialog .library-name-actions button';
+        const checkTools = async (writer, researcher) => {
+          await click('[aria-label="Manuscript actions"]');
+          await waitFor('!!document.querySelector(".chrome-menu-list")', 'manuscript actions');
+          const labels = await run('document.querySelector(".chrome-menu-list").textContent');
+          for (const label of ['Compile Manuscripts', 'Compare Manuscripts', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
+          assert.equal(labels.includes('Update Bibliography'), researcher);
+          await click('[aria-label="Manuscript actions"]');
+        };
+        await checkTools(false, false);
+        await switchAddon('Writer’s Workshop', true);
+        await checkTools(true, false);
+        await append('@Augustine');
+        await wait(300);
+        assert.equal(await run('!!document.querySelector(".cm-tooltip-autocomplete")'), false);
+        await run(view + '.dispatch({changes:{from:' + view + '.state.doc.length-10,to:' + view + '.state.doc.length}});0');
+        await switchAddon('Researcher’s Workshop', true);
+        await checkTools(true, true);
+        await switchAddon('Writing History', true);
         await append('Quoted by @Augustine');
         await waitFor('document.querySelector(".cm-tooltip-autocomplete li")?.textContent.includes("Augustine")', 'source lookup');
         page.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); page.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
@@ -224,7 +255,8 @@ if (!process.versions.electron) {
         await waitFor(rawCard + '.includes("Chapter 2<!--nb-ref:")', 'renumber reference');
         await run(view + '.dispatch({changes:{from:0,insert:"Another[^c]\\n\\n[^c]: Source: Alice, *Example*, p. 9.\\n\\n"}});0');
         await waitFor(rawCard + '.includes("Alice, *Example*.")', 'automatic bibliography refresh');
-        await menu('Writing History');
+        await click(historyIcon);
+        await waitFor('!!document.querySelector(".author-heat")', 'history from manuscript title bar');
         assert.equal(await run('document.querySelectorAll(".author-heat button").length'), 365 + new Date().getDay());
         assert.ok(await run('document.querySelector(".author-dialog").textContent.includes("1 active day")'));
         await click(cancel);
@@ -248,6 +280,21 @@ if (!process.versions.electron) {
         if (!require('node:fs').existsSync(publication)) throw new Error(await run('document.querySelector(".author-dialog")?.innerText'));
         if (process.env.NOTEBAUER_AUTHOR_PDF) require('node:fs').copyFileSync(publication, process.env.NOTEBAUER_AUTHOR_PDF);
         assert.equal(readFileSync(publication).slice(0,5).toString(), '%PDF-');
+        await switchAddon('Writer’s Workshop', false);
+        await checkTools(false, true);
+        await switchAddon('Researcher’s Workshop', false);
+        await checkTools(false, false);
+        await run(view + '.dispatch({changes:{from:0,insert:"# Earlier chapter\\nSource: Manual test.\\n"}});0');
+        await wait(1200);
+        assert.ok(await run(rawCard + '.includes("Chapter 2<!--nb-ref:")'));
+        assert.equal(await run(rawCard + '.split("Manual test.").length'), 2);
+        await click('.chrome-exposition-switch');
+        await waitFor('!!document.querySelector(".chrome-titlebar:not(.exposition-titlebar)")', 'card title bar');
+        await click(historyIcon);
+        await waitFor('!!document.querySelector(".author-heat")', 'history from cards');
+        await click(cancel);
+        await switchAddon('Writing History', false);
+        assert.equal(await run('!!document.querySelector(' + JSON.stringify(historyIcon) + ')'), false);
         console.log('Author workflows passed');
         app.exit(0);
         return;
@@ -276,6 +323,8 @@ if (!process.versions.electron) {
       await waitFor('document.querySelectorAll(".cm-tooltip-autocomplete .nb-slash-description").length > 10', 'the grouped block menu');
       const slashMenu = await run(`(() => { const rows = [...document.querySelectorAll('.cm-tooltip-autocomplete li')]; return { rows: rows.length, diagram: rows.some(row => row.textContent.startsWith('Diagram')), groups: document.querySelectorAll('.cm-tooltip-autocomplete completion-section').length }; })()`);
       await press('Escape'); await press('Backspace');
+      await run("localStorage.setItem('addon-on:researchers-workshop','1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0");
+      await wait(100);
       await page.insertText('/citation');
       await waitFor('document.querySelector(".cm-tooltip-autocomplete li")?.textContent.includes("Citation")', 'Citation first');
       await press('Enter');
@@ -289,7 +338,7 @@ if (!process.versions.electron) {
       await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].length === 1', 'one match for /heading 2');
       await press('Escape');
       for (let i = 0; i < 10; i++) await press('Backspace');
-      const slashMenuOK = slashMenu.rows === 18 && slashMenu.diagram && slashMenu.groups === 4;
+      const slashMenuOK = slashMenu.rows === 17 && slashMenu.diagram && slashMenu.groups === 4;
       if (!slashMenuOK) console.log('slash menu:', slashMenu);
       await page.insertText('/to');
       await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].some(e => e.textContent.startsWith("To-do"))', 'the block menu after /');
