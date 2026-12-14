@@ -317,7 +317,13 @@ function wrap(open, close = open) {
     if (view.state.readOnly || view.composing) return false;
     const { state } = view;
     const edit = state.changeByRange(range => {
-      const { from, to } = range;
+      // Markers go inside spaces at the edges of a selection (a double-click or a drag often takes them):
+      // " 3 + 4 " becomes " $3 + 4$ ", since "$ 3 + 4 $" isn't math (nor "** a **" bold).
+      let { from, to } = range;
+      if (to > from) {
+        const raw = state.sliceDoc(from, to);
+        if (raw.trim()) { from += raw.length - raw.trimStart().length; to -= raw.length - raw.trimEnd().length; }
+      }
       const selected = state.sliceDoc(from, to);
       const positioned = (start, end) => EditorSelection.range(range.anchor <= range.head ? start : end, range.anchor <= range.head ? end : start);
       if (selected.length >= open.length + close.length && selected.startsWith(open) && selected.endsWith(close)) {
@@ -398,7 +404,7 @@ const cycleHeading = view => {
   return heading(level >= 3 ? 0 : level + 1)(view);
 };
 export const NAMED_FORMATS = {
-  bold: wrap('**'), italic: wrap('*'), strike: wrap('~~'), highlight: wrap('=='), code: wrap('`'), link: wrap('[[', ']]'),
+  bold: wrap('**'), italic: wrap('*'), strike: wrap('~~'), highlight: wrap('=='), code: wrap('`'), math: wrap('$'), link: wrap('[[', ']]'),
   heading: cycleHeading,
   bullet: prefixLines(/^[-+*] +(?!\[[ xX]\])/, () => '- '),
   numbered: prefixLines(/^\d+\. +/, index => `${index + 1}. `),
