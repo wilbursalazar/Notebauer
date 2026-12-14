@@ -29,14 +29,13 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(NotebauerLinksPlugin())
         // A long press on a link in a card selects or opens the app's own menu, not Safari's preview.
         webView?.allowsLinkPreview = false
-        // iPad: the Keyboard plugin measures the keyboard as 0 points here, so the page kept its full height
-        // and the formatting bar sat behind the keyboard. The page now ends where a docked keyboard begins.
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            NotificationCenter.default.addObserver(self, selector: #selector(keyboardFrameWillChange(_:)),
-                                                   name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
-            NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)),
-                                                   name: UIResponder.keyboardWillHideNotification, object: nil)
-        }
+        // The page ends where a docked keyboard begins, on iPhone and iPad. The Keyboard plugin's own resizing
+        // (now "none" in capacitor.config.json) left the page at full height on iOS 27, on iPad and on iPhone,
+        // so the formatting bar sat behind the keyboard; the web view's frame can't be changed under SwiftUI.
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardFrameWillChange(_:)),
+                                               name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)),
+                                               name: UIResponder.keyboardWillHideNotification, object: nil)
     }
 
     private var keyboardOverlap: CGFloat = 0

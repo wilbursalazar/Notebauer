@@ -10,7 +10,7 @@
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
-/* iPad: the native side sets --nb-keyboard to the docked keyboard's height (0 on iPhone, where the web view shrinks). */
+/* The native side sets --nb-keyboard to the docked keyboard's height; the page ends above it. */
 .m-app { bottom: var(--nb-keyboard, 0px); }
 :where(.m-app) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
 .m-app :is(h1, h2) { font-family: inherit; letter-spacing: normal; }
@@ -204,7 +204,7 @@
 /* The bar is placed in document.body, so the room it needs is reserved from there: the card's own column
    keeps its bottom controls (the preview's page buttons) clear of it. */
 body:has(.m-keybar) .m-editor { padding-bottom: 56px; }
-/* iPad with the docked keyboard up (set natively): the bar spans the width just above the keyboard. */
+/* The docked keyboard is up (set natively): the bar spans the width just above it. */
 .nb-keyboard-docked .m-keybar { left: 0 !important; padding-bottom: 0; }
 body:has(.m-keybar) .m-detail { padding-bottom: 46px; }
 body:not(.nb-keyboard-docked *):has(.m-keybar:not(.m-keybar-over-keyboard)) .m-detail { padding-bottom: calc(46px + env(safe-area-inset-bottom, 0px)); }

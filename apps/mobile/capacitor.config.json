@@ -4,7 +4,7 @@
   "webDir": "../../packages/ui/dist",
   "plugins": {
     "Keyboard": {
-      "resize": "native",
+      "resize": "none",
       "resizeOnFullScreen": true
     }
   }

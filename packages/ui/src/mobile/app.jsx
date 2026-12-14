@@ -34,6 +34,7 @@ import './mobile-app.css';
 const KINDS = [['zettel', 'New Zettel Card', '#'], ['research', 'New Research Card', '❝'], ['quick', 'New Quick Card', 'ϟ']];
 const SAVE_DELAY = 900; // Swift's CardDetailView saves 0.9 s after the last change.
 
+
 function useWidth() {
   const [width, setWidth] = useState(() => window.innerWidth);
   useEffect(() => {
@@ -559,9 +560,9 @@ function KeyboardBar({ editor, host }) {
     const focusIn = () => setShown(true);
     const focusOut = () => setTimeout(check, 0);
     const viewport = window.visualViewport;
-    // With the Keyboard plugin's native resize (capacitor.config.json) the web view itself shrinks above
-    // the keyboard, so the bar sits at bottom 0; where only the visual viewport shrinks (Safari, older
-    // builds) it sits on that viewport's bottom edge. The tallest height seen is the no-keyboard height.
+    // The native side sets --nb-keyboard to the docked keyboard's height and the bar sits on it (the style below);
+    // where only the visual viewport shrinks (Safari, older builds) the bar sits on that viewport's bottom edge.
+    // The tallest height seen is the no-keyboard height.
     let tallest = Math.max(window.innerHeight, viewport?.height ?? 0);
     let frame = 0;
     const measure = () => {
