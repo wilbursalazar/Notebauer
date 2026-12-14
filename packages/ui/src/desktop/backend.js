@@ -42,6 +42,7 @@ import typstLayout from '@notebauer/core/typst-layout.typ?raw';
 import darkPlot from '@notebauer/core/dark-plot.typ?raw';
 
 import { addonCapabilities, removeAddon } from './addon-access.js';
+import editorProviders from './editor-providers.json';
 import { BUILTIN_ADDONS } from '../shared/builtin-addons.js';
 import { addonOn } from './official-addons.js';
 
@@ -161,6 +162,7 @@ async function broadcastSnippets(current) {
 // Community add-ons: they reach the vault only through these calls, which go through the open session.
 let installingAddon = false;
 const addons = addonRuntime({
+  editorProviders,
   builtIns: BUILTIN_ADDONS.map(item => ({ ...item, on: () => addonOn(item.feature) })),
   services: fs => {
     const owner = () => {
@@ -684,6 +686,7 @@ const commands = {
     } finally { installingAddon = false; }
   },
   addons_contributions: () => addons.contributions(),
+  editor_provider: ({ id, method, args }) => addons.request(id, method, args),
   addons_allow: ({ on }) => addons.allow(Boolean(on)),
   addon_enable: ({ id, on }) => addons.enable(id, Boolean(on)),
   addons_reload: () => addons.reload(),

@@ -63,6 +63,10 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, 'Index', 'Memory.md'), '---\ncardify_index: true\n---\n# Memory\n\n[[21 Memory palaces]]\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n\n## Opening\n\nThe first section.\n');
   if (process.env.NOTEBAUER_AUTHOR) {
+    const root = process.env.NOTEBAUER_WORKSHOPS || path.join(__dirname, '../../packages/workshops');
+    for (const id of ['writers-workshop', 'researchers-workshop']) {
+      require('node:fs').cpSync(path.join(root, id), path.join(vault, 'Notebauer', 'Add-ons', id), { recursive: true });
+    }
     mkdirSync(path.join(vault, 'Bibliography'));
     writeFileSync(path.join(vault, 'Bibliography', 'Augustine.md'), '# Augustine — Confessions\n\nSource: Augustine, *Confessions*.\n');
     writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Translation.md'), '# Translation\n\nSecond chapter.\n');
@@ -192,6 +196,7 @@ if (!process.versions.electron) {
       })()`), 'manuscript toolbar controls fit at 850px');
       await run(`localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       window.setBounds(bounds);
+      const press = async keyCode => { page.sendInputEvent({ type: 'keyDown', keyCode }); page.sendInputEvent({ type: 'keyUp', keyCode }); await wait(80); };
       if (process.env.NOTEBAUER_AUTHOR) {
         const switchAddon = async (name, on) => {
           await openSettings();
@@ -199,6 +204,10 @@ if (!process.versions.electron) {
           const selector = 'input[aria-label="Use ' + name + '"]';
           const field = 'document.querySelector(' + JSON.stringify(selector) + ')';
           await waitFor('!!' + field, name);
+          if (await run(field + '.disabled')) {
+            await click('input[aria-label="Run community add-ons"]');
+            await waitFor('!' + field + '.disabled', 'allow workshops');
+          }
           assert.equal(await run(field + '.checked'), !on);
           await click(selector);
           await waitFor(field + '.checked === ' + on, name + ' toggled');
@@ -282,6 +291,14 @@ if (!process.versions.electron) {
         assert.equal(readFileSync(publication).slice(0,5).toString(), '%PDF-');
         await switchAddon('Writer’s Workshop', false);
         await checkTools(false, true);
+        await append(' /citation');
+        await waitFor('document.querySelector(".cm-tooltip-autocomplete li")?.textContent.includes("Citation")', 'Citation first');
+        await press('Enter');
+        await waitFor('!!document.querySelector(".source-dialog[open]")', 'New Source from /citation');
+        assert.ok(!await run('document.querySelector(".cm-content").textContent.includes("/citation")'));
+        await press('Escape');
+        await waitFor('!document.querySelector(".source-dialog[open]")', 'close New Source');
+        await waitFor('!document.querySelector(".source-dialog") && document.activeElement?.classList.contains("cm-content")', 'editor focus after New Source');
         await switchAddon('Researcher’s Workshop', false);
         await checkTools(false, false);
         await run(view + '.dispatch({changes:{from:0,insert:"# Earlier chapter\\nSource: Manual test.\\n"}});0');
@@ -316,24 +333,12 @@ if (!process.versions.electron) {
       const savedOK = saved.includes('Added in the smoke test.');
       // Blocks (new): "/" opens the block menu; To-do inserts "- [ ] "; the box ticks with a click;
       // the handle's menu duplicates a block. The card stays Markdown on disk.
-      const press = async keyCode => { page.sendInputEvent({ type: 'keyDown', keyCode }); page.sendInputEvent({ type: 'keyUp', keyCode }); await wait(80); };
       await press('Enter'); await press('Enter');
       // The whole menu, grouped, each row with its description (Diagram, the 17th, used to be cut off).
       await page.insertText('/');
       await waitFor('document.querySelectorAll(".cm-tooltip-autocomplete .nb-slash-description").length > 10', 'the grouped block menu');
       const slashMenu = await run(`(() => { const rows = [...document.querySelectorAll('.cm-tooltip-autocomplete li')]; return { rows: rows.length, diagram: rows.some(row => row.textContent.startsWith('Diagram')), groups: document.querySelectorAll('.cm-tooltip-autocomplete completion-section').length }; })()`);
       await press('Escape'); await press('Backspace');
-      await run("localStorage.setItem('addon-on:researchers-workshop','1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0");
-      await wait(100);
-      await page.insertText('/citation');
-      await waitFor('document.querySelector(".cm-tooltip-autocomplete li")?.textContent.includes("Citation")', 'Citation first');
-      await press('Enter');
-      await waitFor('!!document.querySelector(".source-dialog[open]")', 'New Source from /citation');
-      assert.ok(!await run('document.querySelector(".cm-content").textContent.includes("/citation")'));
-      await press('Escape');
-      await waitFor('!document.querySelector(".source-dialog[open]")', 'close New Source');
-      await waitFor('!document.querySelector(".source-dialog") && document.activeElement?.classList.contains("cm-content")', 'editor focus after New Source');
-      await press('Enter');
       await page.insertText('/heading 2');
       await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].length === 1', 'one match for /heading 2');
       await press('Escape');

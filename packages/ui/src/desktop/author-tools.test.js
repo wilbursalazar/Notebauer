@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { citationEdit, citedWorks, compileBook, targets, refreshReferences, recordSession } from './author-tools.js';
+import { citationEdit, citedWorks } from '../../../workshops/src/researchers-workshop.js';
+import { compileBook, targets, refreshReferences } from '../../../workshops/src/writers-workshop.js';
+import { recordSession } from './writing-history.js';
 import { autoBibliography, bibliographyEdit } from './zotero-citations.js';
 
 test('citation removes only the query, adds a locator and preserves old notes', () => {

@@ -1,13 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { dayKey } from './author-tools.js';
+import { dayKey } from './writing-history.js';
 import './author-dialog.css';
-
-function readingText(raw) {
-  return raw.replace(/^﻿?---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*\r?\n/, '')
-    .replace(/^<!-- (?:\/?notebauer-zotero-bibliography|nb-auto:\w+) -->\r?\n?/gm, '')
-    .replace(/<!--nb-(?:target|ref):[\w-]+-->/g, '')
-    .replace(/\[\^cite-(\d+)\]/g, '[^$1]');
-}
 
 function Comparison({ left, right }) {
   const panes = useRef([]);
@@ -23,7 +16,7 @@ function Comparison({ left, right }) {
     <label><input type="checkbox" checked={sync} onChange={e => setSync(e.target.checked)} /> Scroll together</label>
     <div className="author-panes">{[left, right].map(({ title, text }, i) => <section key={i}>
       <strong>{title}</strong>
-      <pre ref={node => { panes.current[i] = node; }} tabIndex={0} onScroll={() => scroll(i)}>{readingText(text)}</pre>
+      <pre ref={node => { panes.current[i] = node; }} tabIndex={0} onScroll={() => scroll(i)}>{text}</pre>
     </section>)}</div>
   </>;
 }

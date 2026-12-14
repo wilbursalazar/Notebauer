@@ -1,4 +1,4 @@
-import { citationEdit, citedWorks, compileBook, targets, refreshReferences, recordSession } from './author-tools.js';
+import { recordSession } from './writing-history.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AddonPalette } from './addon-palette.jsx';
 import DiagramEditor from './diagram-editor.jsx';
@@ -16,7 +16,7 @@ import { replayMenuKey } from './menu-keys.js';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../shared/live-editor.mjs';
-import { SOURCE_FOLDER, sourceCardMarkdown, typedSource, typedCitation } from '../shared/same-source.mjs';
+import { SOURCE_FOLDER, sourceCardMarkdown, typedSource } from '../shared/same-source.mjs';
 import { imageUrl, mathImage, pickImage } from './math-image.js';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
@@ -96,6 +96,8 @@ const builtInTemplates = [
 // Flashcards add-on: a card whose title is the question and whose answer follows %% back %% (an Anki "Basic" note).
 const flashcardTemplate = { key: 'flashcard', kind: 'quick', title: 'Flashcard', markdown: '# \n\n%% back %%\n\n' };
 
+const writer = (method, ...args) => invoke('editor_provider', { id: 'writers-workshop', method, args });
+const researcher = (method, ...args) => invoke('editor_provider', { id: 'researchers-workshop', method, args });
 const AuthorDialog = React.lazy(() => import('./author-dialog.jsx'));
 
 function readFolderLabels(key) {
@@ -138,8 +140,6 @@ function Notebauer() {
   // Maps, Debate and Flashcards share the writing area: opening one closes the others.
   const [canvas, setCanvas] = useState(null); // 'map' | 'debate' | 'flashcards' | null
   const [authorTool, setAuthorTool] = useState(null);
-  const writerOn = useAddonOn('writers-workshop');
-  const researcherOn = useAddonOn('researchers-workshop');
   const historyOn = useAddonOn('writing-history');
   const debateOn = useAddonOn('debate');
   const flashcardsOn = useAddonOn('flashcards');
@@ -258,6 +258,8 @@ function Notebauer() {
   const [themePacks, setThemePacks] = useState(() => readThemePacks(localStorage));
   const [cardAddons, setCardAddons] = useState(() => readCardAddons(localStorage));
   const [community, setCommunity] = useState({ commands: [], templates: [] });
+  const writerOn = community.providers?.includes('writers-workshop');
+  const researcherOn = community.providers?.includes('researchers-workshop');
   const [addonPicker, setAddonPicker] = useState(false);
   const cardTemplates = useMemo(() => {
     const all = [...builtInTemplates, ...(flashcardsOn ? [flashcardTemplate] : []), ...addonTemplates(cardAddons),
@@ -2999,8 +3001,10 @@ function Notebauer() {
     const timer = setTimeout(() => {
       const raw = editor.current.text();
       if (!raw.includes('<!--nb-ref:')) return;
-      const changes = refreshReferences(raw);
-      if (changes.length) editor.current.updateGenerated(changes);
+      const target = citationTarget();
+      void writer('refreshReferences', raw).then(changes => {
+        if (changes.length && target && editor.current?.snapshot() === target.snapshot) editor.current.updateGenerated(changes);
+      }).catch(error => setStatus(error.message));
     }, 300);
     return () => clearTimeout(timer);
   }, [writerOn, manuscriptOpen, manuscriptRevision, card]);
@@ -3008,7 +3012,12 @@ function Notebauer() {
   function openAuthorTool(kind) {
     const target = citationTarget();
     const tool = { kind, target, current: target?.id };
-    if (kind === 'Cross-reference') tool.targets = targets(target.snapshot.toString());
+    if (kind === 'Cross-reference') {
+      void writer('targets', target.snapshot.toString()).then(targets => {
+        if (editor.current?.snapshot() === target.snapshot) setAuthorTool({ ...tool, targets });
+      }).catch(error => setStatus(error.message));
+      return;
+    }
     if (kind === 'Writing History') {
       flushWriting();
       tool.rows = JSON.parse(localStorage.getItem('writing-history:' + recovery.current.key) ?? '[]');
@@ -3028,32 +3037,30 @@ function Notebauer() {
     check();
     const read = id => id === target.id ? target.snapshot.toString() : invoke('read_card', { id });
     if (kind === 'Compare Manuscripts') {
-      return [{ title: target.id ?? 'Current draft', text: target.snapshot.toString() },
-        { title: selected, text: await read(selected) }];
+      const right = await read(selected);
+      check();
+      return writer('compare', { title: target.id ?? 'Current draft', text: target.snapshot.toString() }, { title: selected, text: right });
     }
     if (kind === 'Compile Manuscripts') {
       const chapters = await Promise.all(order.map(async id => ({ id, text: await read(id) })));
       check();
-      const ok = await invoke('export_publication', { chapters: compileBook(chapters, front, back), color, layout: cardLayout });
+      const pages = await writer('compileBook', chapters, front, back);
+      check();
+      const ok = await invoke('export_publication', { chapters: pages, color, layout: cardLayout });
       if (ok) setStatus('Publication exported.');
       return ok;
     }
     if (kind === 'Cite Source') {
       const source = await chooseLibrarySource(item.id);
       check();
-      const location = /^\d+\s*[-–—]\s*\d+$/.test(page.trim()) ? 'pp. ' + page.trim() : page;
-      target.target.editAtCursor(raw => citationEdit(raw, from, to, typedCitation(source, location)));
+      const edit = await researcher('cite', target.snapshot.toString(), from, to, source, page);
+      check();
+      target.target.editAtCursor(() => edit);
     } else if (kind === 'Cross-reference') {
       const ref = authorTool.targets.find(t => t.start === selected);
-      const id = ref.id ?? crypto.randomUUID();
-      target.target.editAtCursor((raw, at) => {
-        if (at === ref.start) throw new Error('Place the cursor in the text referring to this item.');
-        const insert = ref.label + '<!--nb-ref:' + id + '-->';
-        const tag = '<!--nb-target:' + id + '-->' + (ref.heading ? '' : '\n');
-        const changes = [{ from: at, insert }];
-        if (!ref.id) changes.push({ from: ref.anchor, insert: tag });
-        return { changes: changes.sort((a,b) => a.from-b.from), caret: at + insert.length + (!ref.id && ref.anchor < at ? tag.length : 0) };
-      });
+      const edit = await writer('referenceEdit', ref, target.target.selectionRange().to);
+      check();
+      target.target.editAtCursor(() => edit);
     }
     requestAnimationFrame(() => editor.current.focus());
     return true;
@@ -3069,9 +3076,10 @@ function Notebauer() {
       if (!target) return;
       const text = target.snapshot.toString();
       if (!autoBibliography(text)) return;
-      const { sources, manual } = citedWorks(text);
-      const key = JSON.stringify([target.session, zoteroStyle, sources]);
       try {
+        const { sources, manual } = await researcher('citedWorks', text);
+        if (cancelled) return;
+        const key = JSON.stringify([target.session, zoteroStyle, sources]);
         let entries = [];
         if (sources.length) {
           entries = bibliographyCache.current?.key === key ? bibliographyCache.current.entries
@@ -3095,7 +3103,7 @@ function Notebauer() {
       if (!researcherOn && manuscript.includes('<!-- nb-auto:')) {
         throw new Error('Enable Researcher’s Workshop to update this mixed bibliography.');
       }
-      const { sources, manual } = researcherOn ? citedWorks(manuscript) : {
+      const { sources, manual } = researcherOn ? await researcher('citedWorks', manuscript) : {
         sources: researchCitations(manuscript).filter(s => s.action === 'select').map(({ library, key }) => ({ library, key })),
         manual: undefined,
       };

@@ -3,10 +3,6 @@
 import { useEffect, useState } from 'react';
 
 export const OFFICIAL_ADDONS = [
-  { id: 'writers-workshop', name: 'Writer’s Workshop',
-    summary: 'Compile manuscripts into a PDF, compare drafts with synchronized scrolling, and insert numbered cross-references from Manuscript actions.' },
-  { id: 'researchers-workshop', name: 'Researcher’s Workshop',
-    summary: 'Type @ to cite a library source or /citation to add one. Update Bibliography in Manuscript actions collects manual and Zotero sources and keeps the list current.' },
   { id: 'writing-history', name: 'Writing History',
     summary: 'Record manuscript writing sessions on this device. Open the calendar in the title bar from any workspace to see daily word counts.' },
   { id: 'debate', name: 'Debate',

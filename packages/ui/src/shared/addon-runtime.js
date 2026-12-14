@@ -3,7 +3,7 @@
 // no other script; it has no DOM, no Node and no Electron, only the add-on API the host answers.
 // Community add-ons stay off until the person turns them on (as Obsidian's Restricted mode), and that
 // choice is kept on this device, not in the vault, so a vault from elsewhere can't turn code on.
-import { AddonHost, addonScript, ensureAddonsFolder, listAddons, readAddonCode, removeAddon, setAddonEnabled } from '@notebauer/core/addons.ts';
+import { AddonHost, addonDigest, addonScript, ensureAddonsFolder, listAddons, readAddonCode, removeAddon, setAddonEnabled } from '@notebauer/core/addons.ts';
 
 export const COMMUNITY_ADDONS_KEY = 'notebauer-community-addons';
 
@@ -14,6 +14,20 @@ function browserWorker(script) {
   return worker;
 }
 
+// Only reviewed, digest-matched packages may receive unsaved editor text. Add-on code
+// stays in its original worker. Each request has a private reply port and no host callbacks.
+const providerPrelude = `
+self.registerEditorProvider = methods => {
+  self.addEventListener('message', async ({data, ports}) => {
+    if (data?.type !== 'editor-request' || !ports[0]) return;
+    try {
+      if (!Object.hasOwn(methods, data.method)) throw Error('Unknown editor operation.');
+      ports[0].postMessage({value: await methods[data.method](...data.args)});
+    } catch (error) { ports[0].postMessage({error: String(error.message ?? error)}); }
+  });
+};
+`;
+
 /**
  * services(fs) gives the vault calls (listCards, readCard, createCard, modifyCard, notice);
  * changed({ commands, templates }) is told whenever the add-ons' commands or templates change.
@@ -23,15 +37,17 @@ function browserWorker(script) {
  * same worker sandbox, but start when their feature is on (on()), not with the community add-ons switch,
  * and never appear among the vault's add-ons.
  */
-export function addonRuntime({ services, changed = () => {}, storage = globalThis.localStorage, makeWorker = browserWorker, builtIns = [] }) {
+export function addonRuntime({ services, changed = () => {}, storage = globalThis.localStorage, makeWorker = browserWorker, builtIns = [], editorProviders = {} }) {
   let fs = null;
   const hosts = new Map();
+  const providers = new Map();
   // A reload replaces the map. A toggle supersedes pending reads for just that ID.
   let changes = new Map();
   const failures = new Map();
 
   const allowed = () => storage?.getItem(COMMUNITY_ADDONS_KEY) === 'on';
   const contributions = () => ({
+    ...(providers.size ? { providers: [...providers.keys()] } : {}),
     commands: [...hosts.values()].flatMap(host => [...host.commands.values()].map(command => ({ ...command, addonName: host.manifest.name }))),
     templates: [...hosts.values()].flatMap(host => [...host.templates.values()]),
   });
@@ -48,9 +64,15 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
     try {
       const code = own ? own.code : await readAddonCode(opened, manifest.id, manifest);
       if (!valid() || hosts.has(manifest.id)) return;
-      const host = new AddonHost(manifest, makeWorker(addonScript(code, manifest.apiVersion)), services(opened), announce);
+      const digest = editorProviders[manifest.id];
+      if (digest && await addonDigest(code) !== digest) throw Error('This package does not match the editor provider for this build.');
+      if (!valid() || hosts.has(manifest.id)) return;
+      const port = makeWorker((digest ? providerPrelude : '') + addonScript(code, manifest.apiVersion));
+      const host = new AddonHost(manifest, port, services(opened), announce);
       hosts.set(manifest.id, host);
-      if (!(await host.start()) && hosts.get(manifest.id) === host) {
+      const loaded = await host.start();
+      if (digest && loaded && valid() && hosts.get(manifest.id) === host) providers.set(manifest.id, port);
+      if (!loaded && hosts.get(manifest.id) === host) {
         failures.set(manifest.id, host.problems.join(' ') || 'It did not load.');
         await stop(manifest.id);
       }
@@ -64,6 +86,7 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
   async function stop(id) {
     const host = hosts.get(id);
     hosts.delete(id);
+    providers.delete(id);
     if (host) await host.stop();
   }
 
@@ -141,6 +164,23 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
       };
     },
     openFolder() { return ensureAddonsFolder(fs); },
+    async request(id, method, args) {
+      const worker = providers.get(id);
+      if (!worker || !allowed()) throw Error('Enable the add-on first.');
+      const { port1, port2 } = new MessageChannel();
+      let timer;
+      try {
+        return await new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(Error('The add-on did not respond.')), 10000);
+          port1.onmessage = ({ data }) => {
+            if (providers.get(id) !== worker || !allowed()) return reject(Error('The add-on was stopped.'));
+            if (data.error) reject(Error(data.error));
+            else resolve(data.value);
+          };
+          worker.postMessage({ type: 'editor-request', method, args }, [port2]);
+        });
+      } finally { clearTimeout(timer); port1.close(); }
+    },
     run(commandId) {
       const host = hosts.get(commandId.slice(0, commandId.indexOf(':')));
       return host ? host.run(commandId) : Promise.resolve();
