@@ -92,3 +92,8 @@ test('table cells are set ragged-right even when the card is justified', async (
   const layout = (await import('node:fs')).readFileSync(new URL('./typst-layout.typ', import.meta.url), 'utf8');
   assert.match(layout, /#show table\.cell: set par\(justify: false\)/);
 });
+
+test('a flashcard back marker prints as a divider and %% comments are left off', () => {
+  const [source] = prepare('Question?\n%% back %%\nAnswer %%hidden note%% here `%%kept%%`.', 'Quick/Card.md', false);
+  assert.equal(source, 'Question?\n\n***\n\nAnswer  here `%%kept%%`.');
+});

@@ -58,6 +58,7 @@ const INLINE_SOURCE = String.raw`\\.|` + '`+[^`\\n]*`+' + String.raw`|(!?)\[\[([
 const INLINE = new RegExp(INLINE_SOURCE, 'g');
 const PREVIEW_INLINE = new RegExp(`${INLINE_SOURCE}|(\\[[^\\]\\n]+\\]\\([ \\t]*)(<[^>\\n]+>|[^<>()\\s]+)([ \\t]*(?:"[^"\\n]*"|'[^'\\n]*')?[ \\t]*\\))`, 'g');
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const BACK_MARKER = /^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/i;
 
 export function portraitFrom(text: string, fallback: boolean): boolean {
   const header = HEADER.exec(text)?.[0];
@@ -122,6 +123,10 @@ export function prepare(text: string, id: string, interactive: boolean, links: S
       return line;
     }
     if (fence || line.startsWith('    ') || line.startsWith('\t')) return line;
+    // A flashcard's back marker prints as a divider between question and answer; other %% comments
+    // (Obsidian's) are left off the card, except inside code spans (universal 1.0.19).
+    if (BACK_MARKER.test(line)) return '\n***\n';
+    if (line.includes('%%')) line = line.split(/(`+[^`\n]*`+)/).map((part, index) => index % 2 ? part : part.replace(/%%[^\n]*?%%/g, '')).join('');
     line = printedCalloutLine(line) ?? line;
     if (line.trimStart().startsWith('|') && !/^[ |:-]+$/.test(line)) {
       line = line.replace(/((?<!\\)\| *|(?<!\\)<br\s*\/?> *)(?:[-*+] +(?:\[([ xX])\] +)?)(?=[^|\s])/gi,

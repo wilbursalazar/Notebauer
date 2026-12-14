@@ -191,7 +191,10 @@ export function previewText(text: string): string {
     // Block syntax says nothing in a one-line preview (new; Swift shows it): fences, $$, rules, a table's
     // separator row; pipes, list and to-do markers and callout tags go, keeping the words.
     if (/^(```|~~~|\$\$|-{3,}$|\*{3,}$|_{3,}$)/.test(trimmed) || /^\|?[\s:|-]+\|[\s:|-]*$/.test(trimmed) && trimmed.includes('-')) continue;
+    // A flashcard's back marker becomes a dash; other %% comments and cloze markup keep only their words (1.0.19).
+    if (/^%%\s*back\s*%%$/i.test(trimmed)) { if (kept.length) kept.push('—'); continue; }
     const words = trimmed
+      .replace(/%%.*?%%/g, '').replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1')
       .replace(/^(>\s*)+/, '').replace(/^\[![\w-]+\][+-]?\s*/, '')
       .replace(/^([-*+]|\d{1,9}[.)])\s+(\[[ xX]\]\s+)?/, '')
       .replace(/^\|\s*|\s*\|$/g, '').replace(/\s*\|\s*/g, ' · ').replace(/(· )+·/g, '·').replace(/^[·\s]+|[·\s]+$/g, '');

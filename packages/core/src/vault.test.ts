@@ -47,6 +47,8 @@ test('preview skips title, footnotes and Markdown', () => {
   const body = '\n# Eco on reading cards\n\nRead **slowly** and see [[21/3a]] or [the note](x.md).\n[^1]: A footnote.\n## Part\nMore `code` here.';
   assert.equal(previewText(body), 'Read slowly and see 21/3a or the note. Part More code here.');
   assert.equal(previewText('# Only a title\n'), '');
+  assert.equal(previewText('Athanasius\n\n%% back %%\n\nBishop %%note%% of Alexandria'), 'Athanasius — Bishop of Alexandria');
+  assert.equal(previewText('Chalcedon ({{c1::451}}) in {{c2::two natures::hint}}.'), 'Chalcedon (451) in two natures.');
   assert.equal(previewText('a\nb\nc\nd\ne'), 'a b c d');
   assert.equal(previewText('# T\n\n| A | B |\n| --- | --- |\n| 1 | 2 |'), 'A · B 1 · 2', 'a table reads as its cells');
   assert.equal(previewText('# T\n\n- [ ] Buy ink\n1. First\n> [!note]\n> Careful\n---\n```\nprint\n```'), 'Buy ink First Careful print');

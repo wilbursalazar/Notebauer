@@ -29,6 +29,49 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(NotebauerLinksPlugin())
         // A long press on a link in a card selects or opens the app's own menu, not Safari's preview.
         webView?.allowsLinkPreview = false
+        // iPad: the Keyboard plugin measures the keyboard as 0 points here, so the page kept its full height
+        // and the formatting bar sat behind the keyboard. The page now ends where a docked keyboard begins.
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardFrameWillChange(_:)),
+                                                   name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)),
+                                                   name: UIResponder.keyboardWillHideNotification, object: nil)
+        }
+    }
+
+    private var keyboardOverlap: CGFloat = 0
+
+    @objc private func keyboardFrameWillChange(_ notification: Notification) {
+        guard let webView, let window = webView.window,
+              let end = (notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        let keyboard = window.convert(end, from: window.screen.coordinateSpace)
+        let page = webView.convert(webView.bounds, to: window)
+        // A floating or undocked keyboard doesn't reach the bottom edge: the page keeps its height.
+        let docked = keyboard.height > 0 && keyboard.maxY >= window.bounds.maxY - 1
+            && keyboard.minX <= page.minX + 1 && keyboard.maxX >= page.maxX - 1
+        setKeyboardOverlap(docked ? max(0, page.maxY - keyboard.minY) : 0)
+    }
+
+    @objc private func keyboardWillHide(_ notification: Notification) {
+        setKeyboardOverlap(0)
+    }
+
+    /// The page leaves this much room at the bottom (--nb-keyboard) and the formatting bar sits on it. The web
+    /// view's own frame can't be changed here: the SwiftUI host lays it out again at full height.
+    private func setKeyboardOverlap(_ overlap: CGFloat) {
+        guard let webView, abs(overlap - keyboardOverlap) >= 1 || overlap == 0 else { return }
+        keyboardOverlap = overlap
+        let points = Int(overlap.rounded())
+        webView.evaluateJavaScript("""
+        document.documentElement.style.setProperty('--nb-keyboard', '\(points)px');
+        document.documentElement.classList.toggle('nb-keyboard-docked', \(points) > 0);
+        window.dispatchEvent(new CustomEvent('notebauer-keyboard', { detail: { overlap: \(points) } }));
+        """)
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        keyboardOverlap = -1 // the next keyboard notification measures again in the new size
     }
 
     /// The app's shortcuts, as iPadOS lists them while ⌘ is held on a hardware keyboard. Each one is

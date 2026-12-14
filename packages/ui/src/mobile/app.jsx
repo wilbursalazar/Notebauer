@@ -107,6 +107,13 @@ export default function MobileApp() {
   const [status, setStatus] = useState('');
   const openSerial = useRef(0);
 
+  // A card the editor saved, created or renamed: its row in the list shows the new text and date at once.
+  const cardSaved = useCallback((entry, previousId = null) => {
+    if (!entry?.id) return;
+    setLibrary(state => state && ({ ...state,
+      cards: [...state.cards.filter(item => item.id !== entry.id && item.id !== previousId), entry] }));
+  }, []);
+
   const loadVault = useCallback(result => {
     setLibrary(result ? { session: result.session, key: result.recovery_key, name: result.name, cards: result.cards, folders: result.folders } : null);
     if (result) setProblem('');
@@ -404,10 +411,10 @@ export default function MobileApp() {
 
   const detail = open
     ? <div className="m-column m-detail">
-      <CardDetail key={open.serial} entry={open} library={library} width={layout === 'regular' ? (cardOnly ? width : width - 600) / (beside ? 2 : 1) : width} compact={layout === 'compact'}
+      <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={layout === 'regular' ? (cardOnly ? width : width - 600) / (beside ? 2 : 1) : width} compact={layout === 'compact'}
         back={() => setScreen('cards')} cardOnly={layout === 'regular' ? cardOnly : null} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink} opened={id => setOpen(current => ({ ...current, id, draft: undefined }))}
         newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} />
-      {beside && layout === 'regular' && <CardDetail key={`beside-${beside}`} entry={{ id: beside }} library={library} width={(cardOnly ? width : width - 600) / 2} besides
+      {beside && layout === 'regular' && <CardDetail key={`beside-${beside}`} entry={{ id: beside }} library={library} saved={cardSaved} width={(cardOnly ? width : width - 600) / 2} besides
         close={() => setBeside(null)} setStatus={setStatus} followLink={followLink} />}
     </div>
     : <div className="m-column m-detail m-unavailable"><div className="m-empty">
@@ -428,7 +435,7 @@ export default function MobileApp() {
     : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">≡</div>
       <h2>No Manuscript Selected</h2><p className="m-secondary">Choose a manuscript, or start a new one.</p></div></div>;
   const regularDetail = exposition ? manuscriptDetail : placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
-    : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} width={(cardOnly ? width : width - 600) / 2}
+    : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={(cardOnly ? width : width - 600) / 2}
       back={() => setScreen('cards')} cardOnly={cardOnly} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink}
       opened={id => setOpen(current => ({ ...current, id, draft: undefined }))} newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} />}{reader}</div>
     : detail;
@@ -544,7 +551,7 @@ const keyFace = label => (label.length === 1 ? label : <Glyph name={label} size=
 
 function KeyboardBar({ editor, host }) {
   const [shown, setShown] = useState(false);
-  const [place, setPlace] = useState({ bottom: 0, keyboard: false });
+  const [place, setPlace] = useState({ bottom: 0, keyboard: false, left: 0 });
   useEffect(() => {
     const node = host.current;
     if (!node) return undefined;
@@ -563,9 +570,13 @@ function KeyboardBar({ editor, host }) {
         const height = viewport?.height ?? window.innerHeight;
         tallest = Math.max(tallest, window.innerHeight, height);
         const bottom = viewport ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)) : 0;
+        const keyboard = tallest - height > 120;
+        // With the on-screen keyboard hidden (an iPad with a hardware keyboard, or after Hide Keyboard) the bar
+        // stays under the card's own column, so it doesn't cover the card list beside it.
+        const left = keyboard ? 0 : Math.max(0, Math.round(node.closest('.m-column')?.getBoundingClientRect().left ?? 0));
         setPlace(previous => {
-          const next = { bottom, keyboard: tallest - height > 120 };
-          return previous.bottom === next.bottom && previous.keyboard === next.keyboard ? previous : next;
+          const next = { bottom, keyboard, left };
+          return previous.bottom === next.bottom && previous.keyboard === next.keyboard && previous.left === next.left ? previous : next;
         });
       });
     };
@@ -575,6 +586,7 @@ function KeyboardBar({ editor, host }) {
     viewport?.addEventListener('resize', measure);
     viewport?.addEventListener('scroll', measure);
     window.addEventListener('resize', measure);
+    window.addEventListener('notebauer-keyboard', measure); // iPad: the docked keyboard's height, from the native side
     measure();
     check(); // already focused (a new card opens with the caret in it)
     return () => {
@@ -585,18 +597,26 @@ function KeyboardBar({ editor, host }) {
       viewport?.removeEventListener('resize', measure);
       viewport?.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
+      window.removeEventListener('notebauer-keyboard', measure);
     };
   }, [host]);
   if (!shown) return null;
-  const keep = event => event.preventDefault(); // tapping a tool keeps the keyboard up
+  // Tapping a tool keeps the keyboard up: iOS moves focus on the mousedown it sends after a tap, not on
+  // pointerdown, so both are stopped; if focus left anyway, the tool hands it back to the card (in the tap).
+  const keep = event => event.preventDefault();
+  const tool = name => {
+    editor.current?.format(name);
+    if (!host.current?.contains(document.activeElement)) editor.current?.focus();
+  };
   // In document.body: a transformed ancestor (the screen's slide-in, the edge swipe) would otherwise
   // make "fixed" relative to it and float the bar away from the keyboard.
-  return createPortal(<div className={`m-keybar${place.keyboard ? ' m-keybar-over-keyboard' : ''}`} role="toolbar" aria-label="Formatting" style={{ bottom: place.bottom }}>
+  return createPortal(<div className={`m-keybar${place.keyboard ? ' m-keybar-over-keyboard' : ''}`} role="toolbar" aria-label="Formatting"
+    style={{ bottom: `max(${place.bottom}px, var(--nb-keyboard, 0px))`, left: place.left }}>
     <div className="m-keybar-tools">
       {KEYBOARD_TOOLS.map(([name, label, title]) => <button key={name} type="button" className={`m-key m-key-${name}`} aria-label={title} title={title}
-        onPointerDown={keep} onClick={() => editor.current?.format(name)}>{keyFace(label)}</button>)}
+        tabIndex={-1} onPointerDown={keep} onMouseDown={keep} onClick={() => tool(name)}>{keyFace(label)}</button>)}
     </div>
-    <button type="button" className="m-key m-key-hide" aria-label="Hide Keyboard" title="Hide Keyboard" onPointerDown={keep}
+    <button type="button" className="m-key m-key-hide" aria-label="Hide Keyboard" title="Hide Keyboard" tabIndex={-1} onPointerDown={keep} onMouseDown={keep}
       onClick={() => document.activeElement?.blur?.()}><Glyph name="hideKeyboard" size={22} /></button>
   </div>, document.querySelector('.m-app') ?? document.body);
 }
@@ -1015,7 +1035,7 @@ function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, se
   </aside>;
 }
 
-function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated }) {
+function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated, saved: cardSaved = null }) {
   const host = useRef(null);
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, failed: false });
@@ -1054,13 +1074,15 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
           current.id = created.card.id;
           current.raw = created.text;
           adoptHeader(value, created.text);
+          cardSaved?.(created.card);
           setCard({ id: created.card.id });
           opened?.(created.card.id);
         } else {
           const saved = await invoke('save_card', { id: current.id, expected: current.raw, text: value });
           current.raw = saved.text;
           adoptHeader(value, saved.text);
-          await followTitle(current, saved.text);
+          cardSaved?.(saved.card);
+          await followTitle(current, saved.text, saved.card);
         }
         current.failed = false;
         return true;
@@ -1082,13 +1104,14 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
 
   /** Swift's followSavedTitle (the Mac's rule, used here too): a card whose filename follows its
    * title ("kaster_filename: automatic") is renamed after a save; links follow. Chosen names stay. */
-  async function followTitle(current, raw) {
+  async function followTitle(current, raw, described = null) {
     if (!titleFollowingName(current.id, raw)) return;
     try {
       const result = await invoke('relocate', { request: { kind: 'followTitle', id: current.id }, expected: { [current.id]: raw } });
       const moved = result.moved.find(item => item.from === current.id);
       if (!moved) return;
       current.id = moved.to;
+      if (described) cardSaved?.({ ...described, id: moved.to }, moved.from);
       setCard({ id: moved.to });
       opened?.(moved.to);
       const others = result.updated.filter(item => item.id !== moved.to).length;
