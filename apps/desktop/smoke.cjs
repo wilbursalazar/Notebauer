@@ -171,6 +171,45 @@ if (!process.versions.electron) {
       assert.ok(readFileSync(storedPath, 'utf8').includes('Writable'), 'saved table edit reaches disk');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
+      if (process.env.NOTEBAUER_SETTINGS) {
+        await openSettings();
+        const find = 'document.querySelector(".settings-search input")';
+        await waitFor(`!!${find}`, 'settings search');
+        const tabs = 'document.querySelectorAll(".chrome-settings-tabs [role=tab]")';
+        const shot = async name => {
+          await wait(250);
+          if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT + name + '.png', (await page.capturePage()).toPNG());
+        };
+        assert.equal(await run(tabs + '.length'), 11);
+        await shot('general');
+        await run(`document.querySelector('#settings-tab-general').dispatchEvent(new KeyboardEvent('keydown', { key:'ArrowDown', bubbles:true }));0`);
+        await waitFor('document.activeElement.id === "settings-tab-library"', 'keyboard navigation');
+        await run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key:'f', metaKey:true, bubbles:true }));0`);
+        await waitFor(`document.activeElement === ${find}`, 'settings search shortcut');
+        for (const [term, label] of [['outline','Manuscripts'], ['margins','Printing'], ['Zotero','Reader'], ['snapshots','Vault'], ['shortcut','Capture'], ['writing history','Add-ons']]) {
+          await run(find + '.focus();0');
+          await page.insertText(term);
+          await waitFor(`${tabs}.length === 1 && ${tabs}[0].textContent.includes("${label}")`, term + ' category');
+          await run(`${find}.dispatchEvent(new KeyboardEvent('keydown', { key:'Enter', bubbles:true }));0`);
+          await waitFor(`document.querySelector("#settings-panel h2")?.textContent.includes("${label}")`, term + ' panel');
+          if (term === 'outline') await shot('manuscripts');
+        }
+        window.setBounds({ x: 0, y: 0, width: 740, height: 540 });
+        await wait(300);
+        for (const index of [0,1,2,3,4,5,6,7,8,9,10]) {
+          await run(`${tabs}[${index}].click();0`);
+          await wait(130);
+          assert.ok(await run(`(() => {
+            const panel = document.querySelector('#settings-panel');
+            const dialog = document.querySelector('.chrome-settings');
+            return panel.scrollWidth <= panel.clientWidth + 1 && dialog.querySelector('footer button').getBoundingClientRect().bottom <= innerHeight;
+          })()`), 'settings fit in a small window, tab ' + index);
+        }
+        await shot('compact');
+        console.log('Settings search, category selection and layout passed');
+        app.exit(0);
+        return;
+      }
       if (process.env.NOTEBAUER_FOLDERS) {
         const click = selector => run('document.querySelector(' + JSON.stringify(selector) + ').click();0');
         const key = letter => run(`window.dispatchEvent(new KeyboardEvent("keydown",{key:"${letter}",code:"Key${letter.toUpperCase()}",metaKey:true,altKey:true,bubbles:true}));0`);
@@ -307,7 +346,7 @@ if (!process.versions.electron) {
         assert.equal(await run('!!document.querySelector(".manuscript-chapter-tabs")'), false);
         const toggleOutline = async enabled => {
           await openSettings();
-          await run('document.querySelector("#settings-tab-2").click();0');
+          await run('document.querySelector("#settings-tab-manuscripts").click();0');
           await waitFor('!!document.querySelector("#settings-panel input[role=switch]")', 'outline preference');
           await run('document.querySelector("#settings-panel input[role=switch]").click();0');
           await waitFor(`!!document.querySelector(".section-nav") === ${enabled}`, 'outline preference applied');
@@ -321,7 +360,7 @@ if (!process.versions.electron) {
           await waitFor('!document.querySelector(".cm-foldPlaceholder")', 'hidden outline leaves no folded prose');
           await waitFor('document.querySelector("#exposition-research")?.innerText.includes("Opening")', 'Research outline kept');
           await openSettings();
-          await run(`document.querySelector("#settings-tab-0").click();0`);
+          await run(`document.querySelector("#settings-tab-general").click();0`);
           await run(`(() => {
             const select = [...document.querySelectorAll("#settings-panel select")].find(el => el.parentElement.textContent.includes("Interface zoom"));
             select.value = "1.5";
@@ -397,7 +436,7 @@ if (!process.versions.electron) {
       if (process.env.NOTEBAUER_AUTHOR) {
         const switchAddon = async (name, on) => {
           await openSettings();
-          await click('#settings-tab-5');
+          await click('#settings-tab-addons');
           const selector = 'input[aria-label="Use ' + name + '"]';
           const field = 'document.querySelector(' + JSON.stringify(selector) + ')';
           await waitFor('!!' + field, name);
@@ -524,7 +563,7 @@ if (!process.versions.electron) {
       await waitFor('[...document.querySelectorAll(".inspector-tab")].some(e => /^Backlinks\\s*2$/.test(e.textContent.trim()))', 'the backlinks from Places and the Index subject');
       if (process.env.NOTEBAUER_TRUST) {
         await openSettings();
-        await run('document.querySelector("#settings-tab-3").click(); 0');
+        await run('document.querySelector("#settings-tab-vault").click(); 0');
         await waitFor('[...document.querySelectorAll("button")].some(b => b.textContent === "Take Snapshot Now")', 'snapshot controls');
         await run('[...document.querySelectorAll("button")].find(b => b.textContent === "Take Snapshot Now").click(); 0');
         await waitFor('document.querySelector(".chrome-snapshot-message")?.textContent === "Snapshot saved."', 'saved the old version');
@@ -1920,8 +1959,8 @@ if (!process.versions.electron) {
       // applies its colours, Export writes the file as Swift does; the live notebauer Library lists its
       // themes and one installs from it (skipped, and said so, when offline).
       await openSettings();
-      await waitFor('Boolean(document.querySelector("#settings-tab-4"))', 'Settings for themes');
-      await run('document.querySelector("#settings-tab-4").click(); 0');
+      await waitFor('Boolean(document.querySelector("#settings-tab-themes"))', 'Settings for themes');
+      await run('document.querySelector("#settings-tab-themes").click(); 0');
       await waitFor('[...document.querySelectorAll("button")].some(b => b.textContent === "Install from File…")', 'the Themes tab');
       const oliveTheme = '{ "format": 1, "id": "olive-paper", "name": "Olive Paper", "author": "Someone", "description": "Warm paper, olive links", "version": "1.0.0", "license": "CC-BY-4.0", "appearance": "light", "colors": { "background": "#F3F0E6", "gradientEnd": "#ECE7DA", "text": "#2E2D22", "accent": "#5F6A1E", "onAccent": "#F7F5EE" } }';
       await run(`(() => { const input = [...document.querySelectorAll('input[type=file]')].find(e => e.accept.includes('notebauer-theme'));
@@ -1970,8 +2009,8 @@ if (!process.versions.electron) {
       let windowSnippet = null;
       for (let i = 0; i < 100 && (windowSnippet = await snippetVar()) !== '7px'; i++) await wait(100);
       await openSettings();
-      await waitFor('Boolean(document.querySelector("#settings-tab-4"))', 'Settings for themes again');
-      await run('document.querySelector("#settings-tab-4").click(); 0');
+      await waitFor('Boolean(document.querySelector("#settings-tab-themes"))', 'Settings for themes again');
+      await run('document.querySelector("#settings-tab-themes").click(); 0');
       await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke snippet\']"))', 'the snippet in Settings again');
       await run('document.querySelector("input[aria-label=\'Use Smoke snippet\']").click(); 0');
       let windowCleared = null;
@@ -1982,7 +2021,7 @@ if (!process.versions.electron) {
       snippets = snippets && snippetsInWindows;
       if (!snippets) console.log('snippets:', require('node:fs').existsSync(appearanceFile) && readFileSync(appearanceFile, 'utf8'));
       if (process.env.NOTEBAUER_SMOKE_THEME_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_THEME_SHOT, (await page.capturePage()).toPNG());
-      await run('document.querySelector("#settings-tab-0").click(); 0');
+      await run('document.querySelector("#settings-tab-general").click(); 0');
       // Settings ▸ General ▸ Updates: the version, and the automatic-check switch kept by the main process.
       await waitFor('[...document.querySelectorAll(".chrome-settings-panel h3")].some(h => h.textContent === "Updates")', 'the Updates setting');
       const updatesBox = 'document.querySelector(".chrome-settings-panel section:has(> h3) input[type=checkbox]") && [...document.querySelectorAll(".chrome-settings-panel section")].find(e => e.querySelector("h3")?.textContent === "Updates")';
@@ -2017,8 +2056,8 @@ if (!process.versions.electron) {
         await nb.templates.add({ id: 'smoke-template', name: 'Smoke Template', kind: 'quick', markdown: '# Smoke template\\n' });
       };`);
       await openSettings();
-      await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
-      await run('document.querySelector("#settings-tab-5").click(); 0');
+      await waitFor('Boolean(document.querySelector("#settings-tab-addons"))', 'Settings for add-ons');
+      await run('document.querySelector("#settings-tab-addons").click(); 0');
       await waitFor('Boolean(document.querySelector("input[aria-label=\'Use Smoke Add-on\']"))', 'the add-on in Settings');
       const addonLockedFirst = await run('document.querySelector("input[aria-label=\'Use Smoke Add-on\']").disabled');
       await run('document.querySelector("input[aria-label=\'Run community add-ons\']").click(); 0');
@@ -2045,8 +2084,8 @@ if (!process.versions.electron) {
       require('node:fs').rmSync(stampFile, { force: true });
       // Turn add-ons off again so later checks see the app as it ships.
       await openSettings();
-      await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
-      await run('document.querySelector("#settings-tab-5").click(); 0');
+      await waitFor('Boolean(document.querySelector("#settings-tab-addons"))', 'Settings for add-ons');
+      await run('document.querySelector("#settings-tab-addons").click(); 0');
       await waitFor('document.querySelector("input[aria-label=\'Run community add-ons\']")?.checked === true', 'the add-ons switch');
       await run('document.querySelector("input[aria-label=\'Run community add-ons\']").click(); 0');
       await waitFor('!document.querySelector("input[aria-label=\'Use Smoke Add-on\']").checked', 'the add-on to stop');
@@ -2062,8 +2101,8 @@ if (!process.versions.electron) {
       require('node:fs').mkdirSync(staleFolder, { recursive: true });
       writeFileSync(path.join(staleFolder, 'install.py'), 'print(1)\n');
       await openSettings();
-      await waitFor('Boolean(document.querySelector("#settings-tab-5"))', 'Settings for add-ons');
-      await run('document.querySelector("#settings-tab-5").click(); 0');
+      await waitFor('Boolean(document.querySelector("#settings-tab-addons"))', 'Settings for add-ons');
+      await run('document.querySelector("#settings-tab-addons").click(); 0');
       await waitFor('Boolean(document.querySelector(".addon-stale"))', 'the stale-folder notice', 100).catch(() => {});
       await waitFor('[...document.querySelectorAll(".addons-community button")].some(b => b.textContent === "Install") || /Library couldn/.test(document.querySelector(".addons-community")?.textContent ?? "")', 'the Library add-ons', 150).catch(() => {});
       const addonLibrary = await run(`(() => {
@@ -2080,12 +2119,12 @@ if (!process.versions.electron) {
       else if (addonLibrary.offline) console.log('addonsTab: the Library was not reachable; listed nothing (as designed).');
       await run('document.querySelector("dialog[open]")?.close(); 0');
       require('node:fs').rmSync(staleFolder, { recursive: true, force: true });
-      // Snapshots (Settings ▸ Folders): Take Snapshot Now zips the vault into the app's data folder;
+      // Snapshots (Settings ▸ Vault & Backups): Take Snapshot Now zips the vault into the app's data folder;
       // Restore brings it back after setting the current vault aside, and the library reopens.
       const fsm = require('node:fs');
       await openSettings();
-      await waitFor('Boolean(document.querySelector("#settings-tab-3"))', 'Settings');
-      await run('document.querySelector("#settings-tab-3").click(); 0');
+      await waitFor('Boolean(document.querySelector("#settings-tab-vault"))', 'Settings');
+      await run('document.querySelector("#settings-tab-vault").click(); 0');
       await waitFor('[...document.querySelectorAll("button")].some(b => b.textContent === "Take Snapshot Now")', 'the Snapshots section');
       await run('[...document.querySelectorAll("button")].find(b => b.textContent === "Take Snapshot Now").click(); 0');
       await waitFor('document.querySelector(".chrome-snapshot-message")?.textContent === "Snapshot saved." && Boolean(document.querySelector(".chrome-snapshot"))', 'the snapshot');
@@ -2115,8 +2154,8 @@ if (!process.versions.electron) {
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Written outside')).click(); 0`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("From another app.")', 'the outside card to open');
       await openSettings();
-      await waitFor('Boolean(document.querySelector("#settings-tab-1"))', 'Settings for the editor');
-      await run('document.querySelector("#settings-tab-1").click(); 0');
+      await waitFor('Boolean(document.querySelector("#settings-tab-cards"))', 'Settings for the editor');
+      await run('document.querySelector("#settings-tab-cards").click(); 0');
       await waitFor('[...document.querySelectorAll(".chrome-settings-panel select")].some(e => [...e.options].some(o => o.value === "stop"))', 'the card-size setting');
       await run(`(() => { const select = [...document.querySelectorAll('.chrome-settings-panel select')].find(e => [...e.options].some(o => o.value === 'stop'));
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'stop'); select.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);

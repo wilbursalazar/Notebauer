@@ -6,10 +6,23 @@ import { accentColor, CARD_OVERFLOW, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_
 import { appearanceOptions, parseThemePack } from './appearance.js';
 import { CommunityAddons, LibraryAddons, SnippetsSection, ThemesTab } from './theme-library.jsx';
 import { parseCardAddon, readTemplateEdits, TEMPLATE_EDITS_KEY, templateBody } from './card-addons.js';
+import { OFFICIAL_ADDONS } from './official-addons.js';
 import { zoteroStyles } from './zotero-dialog.jsx';
 import { readSelectionToolbar, SELECTION_TOOLBAR_KEY } from '../shared/selection-toolbar.mjs';
 
-const tabs = [['General', 'settings'], ['Cards', 'cards'], ['Workspaces', 'workspaces'], ['Folders', 'folder'], ['Themes', 'tag'], ['Add-ons', 'plus']];
+const tabs = [
+  ['general', 'General', 'settings', 'appearance theme accent colour color interface zoom layout window updates version'],
+  ['library', 'Library', 'showLibrary', 'sidebar icons rail inbox folder labels colour color research'],
+  ['cards', 'Cards', 'cards', 'new type zettel id format overflow text outgrows template markdown'],
+  ['editor', 'Editor', 'compose', 'typewriter typing centred centered selection toolbar formatting'],
+  ['manuscripts', 'Manuscripts', 'exposition', 'writing workspace outline bar chapter font typeface line width paragraph spacing text size zoom'],
+  ['reader', 'Reader & Zotero', 'bibliography', 'pdf ebook highlight card citation style research'],
+  ['capture', 'Capture', 'bolt', 'quick shortcut hotkey clipper browser extension pairing code chrome firefox'],
+  ['printing', 'Printing', 'printer', 'card preview output document page margins theme placement justify hyphenate grid dot links numbers typst typesetting'],
+  ['vault', 'Vault & Backups', 'folder', 'files folder finder location snapshots history restore recovery'],
+  ['themes', 'Themes', 'tag', 'appearance packs css snippets customize colors install import'],
+  ['addons', 'Add-ons', 'plus', 'addons plugins community extensions commands templates install import anki calendar ' + OFFICIAL_ADDONS.map(addon => addon.name.toLowerCase()).join(' ')],
+];
 const margins = [[2, '2/8 in'], [3, '3/8 in'], [4, '4/8 in']];
 
 const cardTypeTemplates = [
@@ -18,7 +31,7 @@ const cardTypeTemplates = [
   { key: 'zettel', title: 'New Zettel' },
 ];
 
-// Swift's Settings ▸ General ▸ Quick capture: the shortcut that opens the capture panel from any app.
+// Swift's Settings ▸ Capture ▸ Quick capture: the shortcut that opens the capture panel from any app.
 const CAPTURE_SHORTCUTS = [['controlOptionSpace', '⌃⌥Space'], ['controlOptionN', '⌃⌥N'], ['controlOptionK', '⌃⌥K'], ['controlShiftSpace', '⌃⇧Space'], ['off', 'Off']];
 function CaptureShortcutSetting() {
   const [state, setState] = useState(null);
@@ -34,7 +47,7 @@ function CaptureShortcutSetting() {
         {CAPTURE_SHORTCUTS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select></label>
     {!state.available && <p className="chrome-setting-note" role="alert">Another app uses this shortcut. Choose a different one.</p>}
-    <p className="chrome-setting-note">Opens a small panel over whatever you're doing: type a title and a thought, press Return, and it's saved as a Quick card. Works while Notebauer is running; the Notebauer icon in the menu bar does the same.</p>
+    <p className="chrome-setting-note">While Notebauer is running, use this shortcut in any app to start a Quick card. Press Return to save.</p>
   </section>;
 }
 
@@ -60,7 +73,7 @@ function UpdatesSetting() {
   </section>;
 }
 
-// Swift's Settings ▸ Folders ▸ Snapshots: a compressed copy of the vault each day, the last 30 kept.
+// Swift's Settings ▸ Vault & Backups ▸ Snapshots: a compressed copy of the vault each day, the last 30 kept.
 const snapshotDate = (date, style) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined,
   style === 'complete' ? { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' } : { year: 'numeric', month: 'long', day: 'numeric' });
 export function fileSize(bytes) {
@@ -243,7 +256,17 @@ function ImportList({ items, add, remove, parse, label }) {
 export default function SettingsDialog({ open, close, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel, onBeforeRestore, onRestored,
   themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper, showClipperExtension, railChoices, railKeys, onRailKeys }) {
   const dialog = useRef(null);
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState('general');
+  const [query, setQuery] = useState('');
+  const search = useRef(null);
+  const words = query.trim().toLowerCase().split(/\s+/);
+  const matches = tabs.filter(([, label, , terms]) => words.every(word => (label.toLowerCase() + ' ' + terms).includes(word)));
+  const active = tabs.find(([id]) => id === tab);
+  const choose = id => {
+    setTab(id);
+    setQuery('');
+    requestAnimationFrame(() => document.getElementById('settings-tab-' + id)?.focus());
+  };
   // Which version this is, on every tab (it was only a line inside General ▸ Updates).
   const [version, setVersion] = useState('');
   useEffect(() => {
@@ -258,7 +281,10 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       // chosen. The chosen tab takes focus instead, without a ring unless the keyboard moves it.
       document.getElementById(`settings-tab-${tab}`)?.focus({ focusVisible: false });
     }
-    if (!open && node.open) node.close();
+    if (!open) {
+      setQuery('');
+      if (node.open) node.close();
+    }
   }, [open]);
 
   const select = (key, label, options) => <label className="chrome-setting">
@@ -272,43 +298,104 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
   </label>;
 
   return <dialog ref={dialog} className="chrome-settings" aria-label="Settings" onClose={close} onCancel={close}
-    style={{ zoom: 1 / values.zoom }}>
-    <div className="chrome-settings-tabs" role="tablist" aria-label="Settings categories" onKeyDown={event => {
-      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-      if (!step) return;
-      event.preventDefault();
-      const next = (tab + step + tabs.length) % tabs.length;
-      setTab(next);
-      event.currentTarget.children[next].focus();
+    style={{ zoom: 1 / values.zoom }} onKeyDown={event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        event.stopPropagation();
+        search.current.focus();
+        search.current.select();
+      } else if (event.key === 'Escape' && query) {
+        event.preventDefault();
+        setQuery('');
+        search.current.focus();
+      }
     }}>
-      {tabs.map(([label, icon], index) => <button key={label} id={`settings-tab-${index}`} type="button" role="tab"
-        aria-selected={tab === index} aria-controls="settings-panel" tabIndex={tab === index ? 0 : -1} onClick={event => { setTab(index); event.currentTarget.focus(); }}>
-        <ChromeIcon name={icon} size={20} /><span>{label}</span>
-      </button>)}
-    </div>
-    <div key={tab} className="chrome-settings-panel" id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${tab}`}>
-      {tab === 0 && <>
-        <section><h3>Appearance</h3>
+    <aside className="settings-sidebar">
+      <h2>Settings</h2>
+      <label className="settings-search">
+        <ChromeIcon name="search" size={15} />
+        <input type="search" ref={search} placeholder="Search settings" aria-label="Search settings"
+          value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+            if (event.key === 'Enter' && matches.length) choose(matches[0][0]);
+            if (event.key === 'ArrowDown' && matches.length) {
+              event.preventDefault();
+              document.getElementById('settings-tab-' + matches[0][0])?.focus();
+            }
+          }} />
+      </label>
+      <div className="chrome-settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Settings categories" onKeyDown={event => {
+        const step = ['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : ['ArrowUp', 'ArrowLeft'].includes(event.key) ? -1 : 0;
+        if (!step) return;
+        event.preventDefault();
+        const index = matches.findIndex(([id]) => event.target.id === 'settings-tab-' + id);
+        const next = matches[(index + step + matches.length) % matches.length][0];
+        if (query) document.getElementById('settings-tab-' + next)?.focus();
+        else choose(next);
+      }}>
+        {matches.map(([id, label, icon], index) => <button key={id} id={'settings-tab-' + id} type="button" role="tab"
+          aria-selected={tab === id} aria-controls="settings-panel" tabIndex={(query ? index === 0 : tab === id) ? 0 : -1} onClick={() => choose(id)}>
+          <ChromeIcon name={icon} size={17} /><span>{label}</span>
+        </button>)}
+      </div>
+      {!matches.length && <p role="status">No matching settings. Try a different word.</p>}
+    </aside>
+    <div key={tab} className="chrome-settings-panel" id="settings-panel" role="tabpanel" aria-label={active[1]}>
+      <h2>{active[1]}</h2>
+      {tab === 'general' && <>
+        <section><h3>Display</h3>
           {select('appearance', 'Appearance', appearanceOptions(themePacks))}
           <AccentSetting value={values.accent} change={value => change('accent', value)} />
-          {select('output', 'Card preview and output', [['card', 'Index Card'], ['document', 'Document']])}
-          {toggle('dotGrid', 'Dot grid on cards')}
           {select('zoom', 'Interface zoom', ZOOM_OPTIONS)}
+          {select('arrangement', 'Window layout', arrangements)}
+        </section>
+        <UpdatesSetting />
+      </>}
+      {tab === 'library' && <>
+        <section><h3>Labels and Inbox</h3>
+          {select('colourMark', 'Card colour label style', COLOUR_MARKS)}
+          {toggle('researchColors', 'Show colour labels in Research')}
+          {toggle('inbox', 'Show Inbox (cards not yet linked, tagged or on a board)')}
         </section>
         {railChoices && <RailIconsSetting items={railChoices} layout={railKeys} onLayout={onRailKeys} />}
-        <CaptureShortcutSetting />
-        <UpdatesSetting />
+      </>}
+      {tab === 'cards' && <>
+        <section><h3>Card types</h3>
+          {select('newCardType', 'New card type', NEW_CARD_TYPES)}
+          {select('zettelIdStyle', 'Zettel ID format', ZETTEL_ID_STYLES)}
+          {select('cardOverflow', 'When text outgrows the card', CARD_OVERFLOW)}
+        </section>
+        {open && <TemplateEditor templates={templates} />}
+      </>}
+      {tab === 'editor' && <>
+        <section><h3>Typing</h3>
+          {toggle('typewriter', 'Keep the current line centred (typewriter mode)')}
+        </section>
+        {open && <SelectionToolbarSettings />}
+      </>}
+      {tab === 'reader' && <>
+        <section><h3>Highlights</h3>{select('highlightCard', 'Cards from highlights', [['quick', 'Quick card'], ['research', 'Research card'], ['zettel', 'Numbered card']])}</section>
         <section><h3>Zotero</h3>{select('zoteroStyle', 'Citation style', zoteroStyles)}</section>
+      </>}
+      {tab === 'capture' && <>
+        <CaptureShortcutSetting />
         <section><h3>Browser Clipper</h3>
           <label className="chrome-setting"><span>Accept clips from a paired browser</span>
             <input type="checkbox" role="switch" checked={Boolean(clipperCode)} onChange={event => void changeClipper(event.target.checked)} /></label>
           {clipperCode && <label className="chrome-setting"><span>Pairing code</span>
             <input type="text" readOnly value={clipperCode} onFocus={event => event.currentTarget.select()} /></label>}
-          <p className="chrome-setting-note">Right-click any web page ▸ Notebauer ▸ Clip Page or Clip Selection. Load the extension once:
-            Chrome, Edge, Brave or Arc ▸ chrome://extensions ▸ Developer mode ▸ Load unpacked ▸ the chromium folder; Firefox ▸ about:debugging ▸ the firefox folder.
-            Then paste the pairing code into it.</p>
+          <details><summary>How to connect your browser</summary>
+            <p>In Chrome, Edge, Brave or Arc, open Extensions, enable Developer mode and use Load unpacked to select the chromium folder.</p>
+            <p>In Firefox, open about:debugging and load the extension from the firefox folder.</p>
+            <p>Enable browser clips above, paste the pairing code into the extension, then right-click a page and choose Notebauer → Clip Page or Clip Selection.</p>
+          </details>
           {showClipperExtension && <div className="chrome-setting"><span>Browser extension</span>
             <button type="button" onClick={() => void showClipperExtension()}>Show Extension Folder</button></div>}
+        </section>
+      </>}
+      {tab === 'printing' && <>
+        <section><h3>Preview and output</h3>
+          {select('output', 'Page format', [['card', 'Index Card'], ['document', 'Document']])}
+          {toggle('dotGrid', 'Dot grid on cards')}
         </section>
         <section><h3>Text on cards</h3>
           {select('margin', 'Margins', margins)}
@@ -316,53 +403,36 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
           {toggle('justify', 'Justify text')}
           {toggle('hyphenate', 'Hyphenate words')}
         </section>
+        <section><h3>Links</h3>{toggle('linkNumbers', 'Print card numbers after links')}</section>
         <section><h3>Typesetting</h3><div className="chrome-setting"><span>Engine</span><span>Typst</span></div></section>
       </>}
-      {tab === 1 && <>
-        <section><h3>Card types</h3>
-          {select('newCardType', 'New card type', NEW_CARD_TYPES)}
-          {select('zettelIdStyle', 'Zettel ID format', ZETTEL_ID_STYLES)}
-          {select('cardOverflow', 'When text outgrows the card', CARD_OVERFLOW)}
-        </section>
-        <section><h3>Library</h3>
-          {select('colourMark', 'Card colour label style', COLOUR_MARKS)}
-          {toggle('researchColors', 'Show colour labels in Research')}
-          {toggle('inbox', 'Show Inbox (cards not yet linked, tagged or on a board)')}
-        </section>
-        <section><h3>Editor</h3>
-          {toggle('typewriter', 'Typewriter mode: keep the line you’re typing centred')}
-          {select('arrangement', 'Window layout', arrangements)}
-        </section>
-        {open && <TemplateEditor templates={templates} />}
-        {open && <SelectionToolbarSettings />}
-        <section><h3>Reader</h3>{select('highlightCard', 'Cards from highlights', [['quick', 'Quick card'], ['research', 'Research card'], ['zettel', 'Numbered card']])}</section>
-        <section><h3>Links</h3>{toggle('linkNumbers', 'Print card numbers after links')}</section>
-      </>}
-      {tab === 2 && <section><h3>Manuscripts</h3>
+      {tab === 'manuscripts' && <section><h3>Navigation</h3>
         {toggle('manuscriptOutlineBar', 'Show outline bar above the manuscript')}
         <p>The Research outline stays available when this is off.</p>
+      </section>}
+      {tab === 'manuscripts' && <section><h3>Writing area</h3>
         {select('expositionFont', 'Typeface', EXPOSITION_FONTS)}
         {select('expositionWidth', 'Line width', EXPOSITION_WIDTHS)}
         {select('expositionSpacing', 'Paragraph spacing', EXPOSITION_SPACING)}
         {select('expositionTextSize', 'Text size', ZOOM_OPTIONS)}
         <p>While writing a manuscript, zoom shortcuts change the text size.</p>
       </section>}
-      {tab === 3 && <section><h3>Vault</h3>
+      {tab === 'vault' && <section><h3>Vault</h3>
         <div className="chrome-setting"><span>Vault folder</span><strong title={vaultPath}>{vaultPath || vaultName || 'None chosen'}</strong></div>
         <div className="chrome-setting-actions">
           {onShowFolder && <button type="button" onClick={onShowFolder}>{revealLabel}</button>}
-          <button type="button" onClick={onChooseFolder}>Choose…</button>
+          <button type="button" onClick={onChooseFolder}>Choose Vault…</button>
         </div>
       </section>}
-      {tab === 3 && vaultPath && onRestored && <SnapshotsSetting vaultName={vaultName} onBeforeRestore={onBeforeRestore} onRestored={onRestored} />}
-      {tab === 4 && <>
+      {tab === 'vault' && vaultPath && onRestored && <SnapshotsSetting vaultName={vaultName} onBeforeRestore={onBeforeRestore} onRestored={onRestored} />}
+      {tab === 'themes' && <>
         <ThemesTab appearance={values.appearance} use={id => change('appearance', id)} />
         {vaultPath && <SnippetsSection appearance={values.appearance} />}
         {themePacks.length > 0 && <section><h3>Theme packs (from the 2.0 beta)</h3>
           <ImportList items={themePacks} add={importPack} remove={removePack} parse={parseThemePack} label="Import Theme Pack…" />
         </section>}
       </>}
-      {tab === 5 && <section>
+      {tab === 'addons' && <section>
         <LibraryAddons />
         {/* Remounted on every opening, so it reads the vault's add-ons and the Library afresh. */}
         {vaultPath && open && <CommunityAddons />}

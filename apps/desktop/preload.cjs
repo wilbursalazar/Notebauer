@@ -5,7 +5,12 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 // moves only those; the page gets the paths and the drop point.
 let dropHandler = null;
 window.addEventListener('dragover', event => {
-  if (event.dataTransfer?.types?.includes('Files')) event.preventDefault();
+  if (!event.dataTransfer?.types?.includes('Files')) return;
+  event.preventDefault();
+  if ([...event.dataTransfer.items].some(item => item.type === 'application/pdf')) {
+    event.dataTransfer.dropEffect = 'copy';
+    event.target.closest?.('.library-folder[data-place]')?.classList.add('library-drop-target');
+  }
 }, true);
 window.addEventListener('drop', event => {
   const files = [...(event.dataTransfer?.files ?? [])];
@@ -15,7 +20,9 @@ window.addEventListener('drop', event => {
   const paths = files.map(file => webUtils.getPathForFile(file)).filter(Boolean);
   if (!paths.length) return;
   const { clientX: x, clientY: y } = event;
-  const folderPath = event.target.closest?.('.library-folders [data-path]')?.dataset.path;
+  const row = event.target.closest?.('.library-folders [data-path]');
+  const folderPath = row?.dataset.path;
+  row?.classList.remove('library-drop-target');
   void ipcRenderer.invoke('universal:dropped', paths).then(() => dropHandler?.({ paths, x, y, folderPath }));
 }, true);
 
