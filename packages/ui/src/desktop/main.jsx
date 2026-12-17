@@ -1610,6 +1610,7 @@ function Notebauer() {
       const previous = focusedSide ?? openTabs.findLast(tab => !tab.manuscript && !tab.external) ??
         sideGroups[0]?.tabs.find(tab => tab.id === sideGroups[0].selected);
       if (previous && !(await loadCard(previous))) return false;
+      if (isExposition(folder ?? '')) chooseFolder(previous?.id ? parentOf(previous.id) || null : null);
       if (!previous) {
         await checkpoint(true);
         saved.current = editor.current.load('');
@@ -3760,7 +3761,9 @@ function Notebauer() {
   const historyButton = historyOn && vault && <button type="button" className={focusWriting ? 'chrome-icon-button' : 'chrome-title-button'}
     title="Writing History" aria-label="Writing History" onClick={() => openAuthorTool('Writing History')}>
     <ChromeIcon name="writingHistory" /></button>;
-  const expositionChrome = manuscriptOpen && !reading && !media && !focusWriting;
+  // A manuscript keeps the cards' layout (ribbon under the title bar, tabs over the writing): before 17 Dec opening
+  // one moved the ribbon into the title bar and the tabs above the sidebar, and the window jumped each way.
+  const expositionChrome = false;
   const manuscriptActions = <ChromeMenu label="Manuscript actions" icon="moreCircle" bare iconSize={16} items={[
     { label: 'Save Manuscript', disabled: busy, run: () => perform(() => persistCard(true)) },
     { label: 'Save a Copy', disabled: busy || !vault, run: saveManuscriptCopy },
@@ -3784,7 +3787,7 @@ function Notebauer() {
     ...(printSupported ? [{ label: 'Print or Save PDF…', disabled: busy, run: showPrintDialog }] : []),
   ]} />;
   const primaryTabs = <EditorTabs tabs={editorTabs} active={card?.id} busy={busy} manuscript={manuscriptTabs}
-          quiet={manuscriptTabs && !expositionChrome} label="Open tabs"
+          quiet={false} label="Open tabs"
           focused={focusedPane === 'primary'} onTearOff={detachEditor}
           onManuscriptDrag={(transfer, tab) => writeManuscriptDrag(transfer, [tab.id], allCards)}
           onReturnTab={label => {
@@ -3811,8 +3814,6 @@ function Notebauer() {
         onType={changeRibbonType}
         onExposition={showExposition} flashcards={flashcardsOn && vault ? { open: flashcardsOpen, toggle: () => setFlashcardsOpen(open => !open) } : null}
         trailing={manuscriptOpen && !flashcardsOpen && <div className="exposition-controls">
-          {expositionChrome && <button type="button" className="chrome-icon-button" aria-label="Go to a card" title="Go to a card (⌘O)"
-            onClick={() => setQuickOpen({ pane: focusedPane, append: false })}><ChromeIcon name="search" /></button>}
           {sideGroups.length > 0 && <div className="exposition-pane-tabs" role="group" aria-label="Research pane">
             <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
             <button type="button" aria-pressed={rightMode === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>

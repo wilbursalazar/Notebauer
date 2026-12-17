@@ -795,3 +795,6 @@ dialog.addon-commands {
 .library-path button:hover:enabled { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .library-path [aria-current] { padding: 1px 4px; color: var(--ink); font-weight: 500; }
 .file-crumbs-file { flex: 0 1 auto; min-width: 0; max-width: 200px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px; color: var(--muted); }
+/* The card's type menu keeps its word in a tight ribbon: the word is what the menu says (17 Dec). */
+.chrome-ribbon > .chrome-menu > .chrome-menu-button > span.chrome-type-name { max-width: none; opacity: 1; margin-inline-start: 0; }
+.chrome-places + .chrome-menu { margin-inline-start: 2px; }

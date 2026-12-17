@@ -201,35 +201,38 @@ export function ZettelControls({ number, busy, onNumber, onAutoNumber, onBranch,
   </div>;
 }
 
-/** Swift's card-type ribbon: Research, Zettel, Quick | Exposition, then the current card's controls. */
-// flashcards: { open, toggle } while the Flashcards add-on is on; its switch sits beside Manuscripts. While it is
-// open, the card types read as "back to your cards" (as in Manuscripts) instead of changing the card behind it.
+/**
+ * The ribbon. First a switch that always says where you are: Cards, Manuscripts, Flashcards (it never changes
+ * meaning; before 17 Dec the card types sat in the same row and, inside a manuscript, meant "back to cards").
+ * Then, while a card is being edited, its type as a small menu, and the card's own controls.
+ */
+// flashcards: { open, toggle } while the Flashcards add-on is on.
 export function CardTypeBar({ current, exposition = false, editingReference = false, onType, onExposition, flashcards = null, labels = true, children = null, trailing = null, titleRow = false }) {
-  const away = Boolean(flashcards?.open) || (exposition && !editingReference);
+  const place = flashcards?.open ? 'flashcards' : exposition ? 'manuscripts' : 'cards';
+  const goTo = target => {
+    if (target === place) return;
+    if (place === 'flashcards') flashcards.toggle();
+    if (target === 'flashcards') { flashcards.toggle(); return; }
+    // Manuscripts toggles: from Cards it opens the last manuscript, from Manuscripts it returns to the cards.
+    if ((target === 'manuscripts') !== exposition) onExposition();
+  };
+  const places = [
+    { key: 'cards', title: 'Cards', icon: 'cards', help: 'Your cards' },
+    { key: 'manuscripts', title: 'Manuscripts', icon: 'exposition', help: 'Write manuscripts' },
+    ...(flashcards ? [{ key: 'flashcards', title: 'Flashcards', icon: 'flashcards', help: 'Review flashcards' }] : []),
+  ];
+  const type = CARD_TYPES.find(entry => entry.key === current);
+  const showType = place !== 'flashcards' && (!exposition || editingReference) && type;
   return <div className="chrome-ribbon">
-    <div className="chrome-types" role="group" aria-label="Card type">
-      {CARD_TYPES.map(type => {
-        const selected = !away && current === type.key;
-        return <button key={type.key} type="button" className="chrome-type" aria-pressed={selected}
-          aria-label={type.title} title={away ? 'Back to your cards' : `${type.title}: ${type.summary}`}
-          onClick={() => {
-            if (!flashcards?.open) return onType(type.key);
-            flashcards.toggle();
-            if (exposition && !editingReference) onType(type.key); // leaves Manuscripts too, as from a manuscript
-          }}>
-          <ChromeIcon name={type.icon} size={16} />{labels && <span>{type.title}</span>}
-        </button>;
-      })}
-      <button type="button" className="chrome-type chrome-exposition-switch" aria-pressed={exposition && !flashcards?.open} aria-label="Manuscripts"
-        title={exposition && !flashcards?.open ? 'Return to cards' : 'Open Manuscripts'}
-        onClick={() => { if (flashcards?.open) { flashcards.toggle(); if (exposition) return; } onExposition(); }}>
-        <ChromeIcon name="exposition" size={15} />{labels && <span>Manuscripts</span>}
-      </button>
-      {flashcards && <button type="button" className="chrome-type chrome-flashcards-switch" aria-pressed={flashcards.open} aria-label="Flashcards"
-        title={flashcards.open ? 'Return to cards' : 'Review flashcards'} onClick={flashcards.toggle}>
-        <ChromeIcon name="flashcards" size={16} />{labels && <span>Flashcards</span>}
-      </button>}
+    <div className="chrome-types chrome-places" role="group" aria-label="Workspace">
+      {places.map(entry => <button key={entry.key} type="button" className="chrome-type" aria-pressed={place === entry.key}
+        aria-label={entry.title} title={entry.help} onClick={() => goTo(entry.key)}>
+        <ChromeIcon name={entry.icon} size={15} />{labels && <span>{entry.title}</span>}
+      </button>)}
     </div>
+    {showType && <ChromeMenu label={`Card type: ${type.title}`}
+      trigger={<><ChromeIcon name={type.icon} size={14} /><span className="chrome-type-name">{type.title}</span><ChromeIcon name="chevron" size={10} /></>}
+      items={CARD_TYPES.map(entry => ({ label: entry.title, checked: entry.key === current, run: () => onType(entry.key) }))} />}
     {!flashcards?.open && children}
     <span className="chrome-ribbon-spacer" data-window-drag={titleRow || undefined} />
     {trailing}

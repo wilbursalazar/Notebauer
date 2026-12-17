@@ -325,10 +325,11 @@ if (!process.versions.electron) {
       if (process.env.NOTEBAUER_TOOLBAR) await run(`localStorage.setItem('addon-on:writing-history', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       const bounds = window.getBounds();
       window.setBounds({ x: 0, y: 0, width: 850, height: bounds.height });
-      await run('document.querySelector(".chrome-exposition-switch").click()');
-      await waitFor('!!document.querySelector(".exposition-titlebar .manuscript-chooser")', 'manuscript toolbar');
+      // The workspace switch (Cards, Manuscripts, Flashcards) stays in the ribbon; a manuscript keeps the same layout.
+      await run('document.querySelector(".chrome-places [aria-label=\\"Manuscripts\\"]").click()');
+      await waitFor('!!document.querySelector(".chrome-ribbon .manuscript-chooser")', 'manuscript toolbar');
       assert.ok(await run(`(() => {
-        const bar = document.querySelector('.exposition-titlebar');
+        const bar = document.querySelector('.chrome-ribbon');
         const title = bar.querySelector('.manuscript-chooser span');
         const original = title.textContent;
         title.textContent = 'This is a manuscript with a long title';
@@ -338,9 +339,9 @@ if (!process.versions.electron) {
           return box.top >= rect.top && box.bottom <= rect.bottom && box.right <= rect.right;
         });
         title.textContent = original;
-        return fits && bar.querySelectorAll('.chrome-type').length === 5 &&
-          bar.querySelector('.chrome-types').getBoundingClientRect().bottom >
-          bar.querySelector('.exposition-controls').getBoundingClientRect().top;
+        return fits && bar.querySelectorAll('.chrome-places .chrome-type').length === 3 &&
+          bar.querySelector('.chrome-places [aria-label="Manuscripts"]').getAttribute('aria-pressed') === 'true' &&
+          !document.querySelector('.exposition-titlebar');
       })()`), 'manuscript toolbar controls fit at 850px');
       if (process.env.NOTEBAUER_TOOLBAR || process.env.NOTEBAUER_PRODUCTION) {
         assert.equal(await run('!!document.querySelector(".manuscript-chapter-tabs")'), false);
@@ -372,7 +373,7 @@ if (!process.versions.electron) {
             window.setBounds({ x: 0, y: 0, width, height: bounds.height });
             await wait(450);
             const layout = await run(`(() => {
-              const bar = document.querySelector('.exposition-titlebar');
+              const bar = document.querySelector('.chrome-ribbon');
               const rect = bar.getBoundingClientRect();
               const modes = bar.querySelector('.chrome-types').getBoundingClientRect();
               const buttons = [...bar.querySelectorAll('button')].map(b => b.getBoundingClientRect());
@@ -541,8 +542,8 @@ if (!process.versions.electron) {
         await wait(1200);
         assert.ok(await run(rawCard + '.includes("Chapter 2<!--nb-ref:")'));
         assert.equal(await run(rawCard + '.split("Manual test.").length'), 2);
-        await click('.chrome-exposition-switch');
-        await waitFor('!!document.querySelector(".chrome-titlebar:not(.exposition-titlebar)")', 'card title bar');
+        await click('.chrome-places [aria-label="Cards"]');
+        await waitFor('document.querySelector(".chrome-places [aria-label=\\"Cards\\"]")?.getAttribute("aria-pressed") === "true"', 'back in Cards');
         await click(historyIcon);
         await waitFor('!!document.querySelector(".author-heat")', 'history from cards');
         await click(cancel);
