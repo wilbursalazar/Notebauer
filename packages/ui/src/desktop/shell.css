@@ -518,3 +518,13 @@
 .reader-highlight-menu :is(.reader-highlight-card, .reader-highlight-icon) { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; padding: 3px 6px; border-radius: 5px; }
 .reader-highlight-menu :is(.reader-highlight-card, .reader-highlight-icon):hover:enabled { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .reader-highlight-menu .reader-highlight-colors { padding-right: 8px; margin-right: 2px; border-right: 1px solid var(--line); }
+
+dialog.library-name-dialog.file-history { width: min(880px, 90vw); max-width: 90vw; max-height: 88vh; overflow: auto; }
+.history-path { color: var(--muted); overflow-wrap: anywhere; margin-bottom: 10px; }
+.history-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.history-columns pre { font: 14px/1.55 system-ui; white-space: pre-wrap; overflow-wrap: anywhere; height: 42vh; overflow: auto;
+  padding: 10px; background: var(--sidebar); border: 1px solid var(--line); border-radius: 6px; margin: 5px 0; user-select: text; }
+@media (max-width: 690px) {
+  .history-columns { grid-template-columns: minmax(0, 1fr); }
+  .history-columns pre { height: 22vh; }
+}

@@ -325,12 +325,40 @@ if (!process.versions.electron) {
       await mouseHistory(4);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'mouse Forward to card');
       await waitFor('[...document.querySelectorAll(".inspector-tab")].some(e => /^Backlinks\\s*2$/.test(e.textContent.trim()))', 'the backlinks from Places and the Index subject');
+      if (process.env.NOTEBAUER_TRUST) {
+        await openSettings();
+        await run('document.querySelector("#settings-tab-3").click(); 0');
+        await waitFor('[...document.querySelectorAll("button")].some(b => b.textContent === "Take Snapshot Now")', 'snapshot controls');
+        await run('[...document.querySelectorAll("button")].find(b => b.textContent === "Take Snapshot Now").click(); 0');
+        await waitFor('document.querySelector(".chrome-snapshot-message")?.textContent === "Snapshot saved."', 'saved the old version');
+        await run('document.querySelector("dialog.chrome-settings").close(); 0');
+        await wait(200);
+      }
       await run(`(() => { const content = document.querySelector('.cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`);
       await page.insertText(' Added in the smoke test.');
       const file = path.join(vault, 'Zettel', '21 Memory palaces.md');
       for (let i = 0; i < 60 && !readFileSync(file, 'utf8').includes('Added in the smoke test.'); i++) await wait(100);
       const saved = readFileSync(file, 'utf8');
       const savedOK = saved.includes('Added in the smoke test.');
+      if (process.env.NOTEBAUER_TRUST) {
+        assert.ok(savedOK);
+        await run(`document.querySelector('button[aria-label="Card actions"]').click(); 0`);
+        await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "File History…")', 'file history command');
+        await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "File History…").click(); 0');
+        await waitFor('document.querySelector(".history-columns pre")?.textContent.includes("Loci turn places")', 'snapshot text preview');
+        assert.ok(!await run('document.querySelector(".history-columns pre").textContent.includes("Added in the smoke test.")'));
+        await run('window.confirm = () => true; document.querySelector(".file-history button.primary").click(); 0');
+        await waitFor('!document.querySelector(".file-history")', 'single file restored');
+        assert.ok(!readFileSync(file, 'utf8').includes('Added in the smoke test.'));
+        assert.equal(readFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), 'utf8'), eco);
+        await run('document.querySelector(".cm-content").focus(); 0');
+        page.sendInputEvent({ type: 'keyDown', keyCode: 'Z', modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] });
+        page.sendInputEvent({ type: 'keyUp', keyCode: 'Z' });
+        await waitFor('document.querySelector(".cm-content").textContent.includes("Added in the smoke test.")', 'undo file restore');
+        console.log('File history passed');
+        app.exit(0);
+        return;
+      }
       // Blocks (new): "/" opens the block menu; To-do inserts "- [ ] "; the box ticks with a click;
       // the handle's menu duplicates a block. The card stays Markdown on disk.
       await press('Enter'); await press('Enter');

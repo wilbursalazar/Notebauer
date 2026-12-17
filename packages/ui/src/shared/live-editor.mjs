@@ -709,6 +709,10 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       const { from, to } = view.state.selection.main;
       return { from, to };
     },
+    restoreBody(from, insert) {
+      view.dispatch({ changes: { from, to: view.state.doc.length, insert }, selection: { anchor: from },
+        annotations: isolateHistory.of('full'), filter: false, scrollIntoView: true });
+    },
     /** Replaces from..to (offsets into text()) and puts the caret after the new text. */
     replaceRange(from, to, insert) {
       view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, scrollIntoView: true, userEvent: 'input' });

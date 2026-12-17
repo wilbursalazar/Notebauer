@@ -1,3 +1,4 @@
+import FileHistory from './file-history.jsx';
 import { restoreWorkspace } from './workspace-session.js';
 import { recordSession } from './writing-history.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import DiagramEditor from './diagram-editor.jsx';
 import { diagramAt, diagramInsertion, newDiagram } from '@notebauer/core/diagram.ts';
 import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
 import { cardDeepLink, missedCardLinkMessage, parseCardDeepLink, resolveCardDeepLink } from '@notebauer/core/deep-links.ts';
-import { savedHeaderEdit } from './saved-header.js';
+import { headerOf, savedHeaderEdit } from './saved-header.js';
 import { applySnippets } from './snippet-styles.js';
 import { createRoot } from 'react-dom/client';
 import { invoke } from './backend.js';
@@ -140,6 +141,7 @@ function Notebauer() {
   // Maps (map-view.jsx) open in the writing area; the last map chosen is remembered.
   // Maps, Debate and Flashcards share the writing area: opening one closes the others.
   const [canvas, setCanvas] = useState(null); // 'map' | 'debate' | 'flashcards' | null
+  const [historyFile, setHistoryFile] = useState(null);
   const [authorTool, setAuthorTool] = useState(null);
   const historyOn = useAddonOn('writing-history');
   const debateOn = useAddonOn('debate');
@@ -1674,6 +1676,24 @@ function Notebauer() {
 
   function rememberClosed(tab) {
     if (tab.id && !tab.external) closedTabs.current = [...closedTabs.current.filter(id => id !== tab.id), tab.id].slice(-20);
+  }
+
+  function showFileHistory() {
+    const current = activeCard.current;
+    if (current?.id && !current.external) setHistoryFile({ id: current.id, snapshot: editor.current.snapshot() });
+  }
+
+  async function restoreFileText(text) {
+    const ok = await perform(async () => {
+      if (autosave.current.pending) await autosave.current.pending;
+      const current = activeCard.current;
+      if (current?.id !== historyFile.id || editor.current.snapshot() !== historyFile.snapshot ||
+          current.raw !== await invoke('read_card', { id: current.id })) return false;
+      const from = headerOf(editor.current.text()).length;
+      editor.current.restoreBody(from, text);
+      return persistCard(true);
+    });
+    if (!ok) throw new Error('Could not save the restored version. Close history and check the current file before retrying.');
   }
 
   function closeTab(tab) {
@@ -3659,6 +3679,7 @@ function Notebauer() {
   const manuscriptActions = <ChromeMenu label="Manuscript actions" icon="moreCircle" bare iconSize={16} items={[
     { label: 'Save Manuscript', disabled: busy, run: () => perform(() => persistCard(true)) },
     { label: 'Save a Copy', disabled: busy || !vault, run: saveManuscriptCopy },
+    { label: 'File History…', disabled: busy || !card?.id || card.external, run: showFileHistory },
     '-',
     { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
@@ -3760,6 +3781,7 @@ function Notebauer() {
         if (manuscriptOpen && !reading) showManuscriptPane('preview');
       }}
       cardActions={[
+        ...(card?.id && !card.external && !focusedSide ? [{ label: 'File History…', disabled: busy, run: showFileHistory }] : []),
         { label: 'Save PDF', disabled: !outputEntry?.id || busy, run: () => void savePdfBeside() },
         { label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') },
         '-',
@@ -4050,6 +4072,7 @@ function Notebauer() {
       saved={!dirty} action={statusUndo && status === statusUndo.message ? { label: 'Undo', run: undoMove, disabled: busy } : null}
       goal={manuscriptPath && writingStats ? { open: setManuscriptGoals, manuscript: writingStats.goals.manuscript,
         daily: Number(localStorage.getItem(dailyGoalKey())) || null, today: writingStats.today ?? 0, words: writingStats.words } : null} />}
+    {historyFile && <FileHistory file={historyFile} close={() => setHistoryFile(null)} restore={restoreFileText} />}
     {authorTool && <React.Suspense fallback={null}><AuthorDialog tool={authorTool} manuscripts={manuscripts} submit={submitAuthorTool} close={() => setAuthorTool(null)} /></React.Suspense>}
     {goalRequest && <GoalDialog request={goalRequest} save={goalRequest.save} close={() => setGoalRequest(null)} />}
     <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
