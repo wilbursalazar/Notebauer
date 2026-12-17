@@ -339,6 +339,8 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         <section><h3>Links</h3>{toggle('linkNumbers', 'Print card numbers after links')}</section>
       </>}
       {tab === 2 && <section><h3>Manuscripts</h3>
+        {toggle('manuscriptOutlineBar', 'Show outline bar above the manuscript')}
+        <p>The Research outline stays available when this is off.</p>
         {select('expositionFont', 'Typeface', EXPOSITION_FONTS)}
         {select('expositionWidth', 'Line width', EXPOSITION_WIDTHS)}
         {select('expositionSpacing', 'Paragraph spacing', EXPOSITION_SPACING)}

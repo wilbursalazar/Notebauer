@@ -419,6 +419,9 @@ function Notebauer() {
 
   useLayoutEffect(() => { editor.current.setSource(source); }, [source]);
   useLayoutEffect(() => { editor.current.setMetadataVisible(showMetadata); }, [showMetadata]);
+  useEffect(() => {
+    if (!interfaceSettings.manuscriptOutlineBar && folds.length) editor.current?.expandSections();
+  }, [interfaceSettings.manuscriptOutlineBar, folds]);
   useLayoutEffect(() => { editor.current.setTypewriter(interfaceSettings.typewriter); }, [interfaceSettings.typewriter]);
 
   useLayoutEffect(() => {
@@ -3654,7 +3657,7 @@ function Notebauer() {
       return;
     }
     const setting = {
-      zoom: 'interface-zoom', accent: 'accent-color', typewriter: 'typewriter-mode', expositionFont: 'exposition-font',
+      zoom: 'interface-zoom', accent: 'accent-color', typewriter: 'typewriter-mode', manuscriptOutlineBar: 'manuscript-outline-bar', expositionFont: 'exposition-font',
       expositionWidth: 'exposition-width', expositionSpacing: 'exposition-spacing', expositionTextSize: 'exposition-text-size',
       researchColors: 'research-colour-labels', inbox: 'show-inbox',
       colourMark: 'colour-mark', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
@@ -4050,11 +4053,11 @@ function Notebauer() {
         <ManuscriptEditorRow hidden={!card} outline={null}>
         <div className="editor">
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
-          <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection}
+          {interfaceSettings.manuscriptOutlineBar && <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection}
             folds={folds} jump={section => {
               setOutlineCurrent(section.key);
               editor.current.revealLine(section.line, true);
-            }} toggle={(line, next) => editor.current.toggleSection(line, next)} expand={() => editor.current.expandSections()} />
+            }} toggle={(line, next) => editor.current.toggleSection(line, next)} expand={() => editor.current.expandSections()} />}
           {/* Swift's colour label along the top of the writing (Cardify.swift, MarkdownEditor overlay). */}
           {/* The main card's own colour, whichever pane has focus (the ribbon follows focus; this bar doesn't). */}
           {card && !manuscriptOpen && mainColor && <div className="editor-color-bar" data-color={mainColor} aria-hidden="true" />}

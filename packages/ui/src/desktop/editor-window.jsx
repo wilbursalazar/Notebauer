@@ -22,7 +22,7 @@ import ZoteroPicker, { CitationChoice } from './zotero-dialog.jsx';
 
 const paperOrientation = raw => initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait');
 const writingSettings = new Set(['exposition-font', 'exposition-width', 'exposition-spacing', 'exposition-text-size',
-  'typewriter-mode', 'research-colour-labels']);
+  'typewriter-mode', 'research-colour-labels', 'manuscript-outline-bar']);
 
 export default function EditorWindow() {
   const [card, setCard] = useState(null);
@@ -44,7 +44,7 @@ export default function EditorWindow() {
   const [manuscriptText, setManuscriptText] = useState(null);
   const [folds, setFolds] = useState([]);
   const [manuscriptLine, setManuscriptLine] = useState(1);
-  const [showOutline, setShowOutline] = useState(true);
+  const [showOutline, setShowOutline] = useState(false);
   const [showResearch, setShowResearch] = useState(true);
   const [vaultCards, setVaultCards] = useState(null);
   const cardsForLinks = useRef(null);
@@ -65,6 +65,9 @@ export default function EditorWindow() {
     window.addEventListener('storage', update);
     return () => window.removeEventListener('storage', update);
   }, []);
+  useEffect(() => {
+    if (!expositionStyle.manuscriptOutlineBar && folds.length) current.current?.view('detached')?.expandSections();
+  }, [expositionStyle.manuscriptOutlineBar, folds]);
   const [arrangement] = useState(() => {
     const stored = localStorage.getItem('workspace-arrangement');
     return arrangements.some(([mode]) => mode === stored) ? stored : 'editor-left';
@@ -472,9 +475,9 @@ export default function EditorWindow() {
               ? (key, payload) => placeResearch(key, payload, undefined, false, true) : null,
           } : null}>
             <div className="editor">
-              <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection}
+              {expositionStyle.manuscriptOutlineBar && <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection}
                 folds={folds} jump={selectSection} toggle={(line, next) => current.current?.view('detached')?.toggleSection(line, next)}
-                expand={() => current.current?.view('detached')?.expandSections()} />
+                expand={() => current.current?.view('detached')?.expandSections()} />}
               {editor}
             </div>
           </ManuscriptEditorRow> : editor}

@@ -162,6 +162,7 @@ export function interfacePreferences(storage) {
   return {
     zoom: INTERFACE_ZOOM.includes(scale) ? scale : 1,
     accent: accentColor(storage.getItem('accent-color')),
+    manuscriptOutlineBar: storage.getItem('manuscript-outline-bar') === 'true',
     typewriter: storage.getItem('typewriter-mode') === 'true',
     researchColors: storage.getItem('research-colour-labels') !== 'false',
     inbox: storage.getItem('show-inbox') !== 'false',

@@ -76,6 +76,9 @@ test('interface zoom and Exposition text zoom use the Swift stops independently'
   const storage = new Map([['interface-zoom', '1.3'], ['exposition-text-size', '1.5'], ['accent-color', '#bea8ff']]);
   const read = () => interfacePreferences({ getItem: key => storage.get(key) ?? null });
   const preferences = read();
+  assert.equal(preferences.manuscriptOutlineBar, false);
+  storage.set('manuscript-outline-bar', 'true');
+  assert.equal(read().manuscriptOutlineBar, true);
   assert.equal(preferences.zoom, 1.3);
   assert.equal(preferences.expositionTextSize, 1.5);
   assert.equal(preferences.accent, '#BEA8FF');

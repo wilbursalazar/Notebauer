@@ -209,7 +209,7 @@ if (!process.versions.electron) {
         assert.match(readFileSync(quick, 'utf8'), /notebauer_kind: quick/);
         await click('[data-path="Project"]');
         await click('.library-card[title="Project/Project chapter.md"]');
-        await waitFor('!!document.querySelector(".section-nav select")', 'project manuscript reopened with its outline');
+        await waitFor('document.querySelector("#exposition-research")?.innerText.includes("Project chapter")', 'project manuscript reopened with its Research outline');
         if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
         assert.ok(await run(`document.querySelector('.media-actions button').getBoundingClientRect().top
           < document.querySelector('.library-results').getBoundingClientRect().bottom`), 'folder import button visible after one note');
@@ -265,6 +265,7 @@ if (!process.versions.electron) {
       await waitFor('!!document.querySelector(".nb-live-mode")', 'return to live mode');
       assert.equal(await run(rawCard), originalCard, 'metadata visibility preserves the full card');
       await run(`localStorage.setItem('addon-on:flashcards', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
+      if (process.env.NOTEBAUER_TOOLBAR) await run(`localStorage.setItem('addon-on:writing-history', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       const bounds = window.getBounds();
       window.setBounds({ x: 0, y: 0, width: 850, height: bounds.height });
       await run('document.querySelector(".chrome-exposition-switch").click()');
@@ -284,6 +285,51 @@ if (!process.versions.electron) {
           bar.querySelector('.chrome-types').getBoundingClientRect().bottom >
           bar.querySelector('.exposition-controls').getBoundingClientRect().top;
       })()`), 'manuscript toolbar controls fit at 850px');
+      if (process.env.NOTEBAUER_TOOLBAR || process.env.NOTEBAUER_PRODUCTION) {
+        assert.equal(await run('!!document.querySelector(".manuscript-chapter-tabs")'), false);
+        const toggleOutline = async enabled => {
+          await openSettings();
+          await run('document.querySelector("#settings-tab-2").click();0');
+          await waitFor('!!document.querySelector("#settings-panel input[role=switch]")', 'outline preference');
+          await run('document.querySelector("#settings-panel input[role=switch]").click();0');
+          await waitFor(`!!document.querySelector(".section-nav") === ${enabled}`, 'outline preference applied');
+          await run('document.querySelector("dialog.chrome-settings").close();0');
+        };
+        await toggleOutline(true);
+        if (process.env.NOTEBAUER_TOOLBAR) {
+          await run('document.querySelector(".section-nav .toggle-fold").click();0');
+          await waitFor('!!document.querySelector(".cm-foldPlaceholder")', 'fold before hiding outline');
+          await toggleOutline(false);
+          await waitFor('!document.querySelector(".cm-foldPlaceholder")', 'hidden outline leaves no folded prose');
+          await waitFor('document.querySelector("#exposition-research")?.innerText.includes("Opening")', 'Research outline kept');
+          await openSettings();
+          await run(`document.querySelector("#settings-tab-0").click();0`);
+          await run(`(() => {
+            const select = [...document.querySelectorAll("#settings-panel select")].find(el => el.parentElement.textContent.includes("Interface zoom"));
+            select.value = "1.5";
+            select.dispatchEvent(new Event("change", { bubbles:true }));
+          })()`);
+          await run('document.querySelector("dialog.chrome-settings").close();0');
+          await waitFor('localStorage.getItem("interface-zoom") === "1.5"', '150% interface zoom');
+          for (const width of [1564, 1050, 850]) {
+            window.setBounds({ x: 0, y: 0, width, height: bounds.height });
+            await wait(450);
+            const layout = await run(`(() => {
+              const bar = document.querySelector('.exposition-titlebar');
+              const rect = bar.getBoundingClientRect();
+              const modes = bar.querySelector('.chrome-types').getBoundingClientRect();
+              const buttons = [...bar.querySelectorAll('button')].map(b => b.getBoundingClientRect());
+              return { width: rect.width, inset: Math.min(modes.top - rect.top, rect.bottom - modes.bottom),
+                fits: buttons.every(b => b.left >= 0 && b.right <= rect.right && b.bottom <= rect.bottom && b.top >= rect.top) };
+            })()`);
+            console.log(width, layout);
+            if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT + width + '.png', (await page.capturePage()).toPNG());
+            assert.ok(layout.inset >= 2 && layout.fits, 'button margins at ' + width);
+          }
+          app.exit(0);
+          return;
+        }
+      }
       await run(`localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       window.setBounds(bounds);
       const press = async keyCode => { page.sendInputEvent({ type: 'keyDown', keyCode }); page.sendInputEvent({ type: 'keyUp', keyCode }); await wait(80); };
