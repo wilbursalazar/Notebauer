@@ -961,6 +961,11 @@ if (!process.versions.electron) {
         && /"created" : "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"/.test(readerNotes)
         && readerCard.includes('> Smoke passage for the reader.[^1]') && readerCard.includes('[^1]: Smoke Author, *Reading list* (2026), [1](') && /\[1\]\(\/Attachments\/Reading%20list\.pdf#page=1&highlight=[0-9A-F-]{36}\)/.test(readerCard);
       if (!reader) console.log('reader:', { readerNotes: readerNotes.slice(0, 300), quickCards, readerCard });
+      await run(`document.querySelector('[aria-label="Close Reader"]').click(); 0`);
+      await waitFor(`!document.querySelector('.reader') && !!document.querySelector('[data-live-destination*="highlight="]')`, 'source link in captured card');
+      await run(`document.querySelector('[data-live-destination*="highlight="]').dispatchEvent(new MouseEvent('mousedown',{button:0,detail:1,bubbles:true,cancelable:true}));0`);
+      await waitFor('!!document.querySelector(".reader-mark.active")', 'return to original PDF highlight');
+      assert.ok(await run('!!document.querySelector(".pdf-sections option[value=p1]")'), 'bookmark persisted after reopening');
       // Figure Tool: a box dragged on the page (real mouse input) becomes a figure card, its picture
       // saved in Attachments as "<title> p<page> figure.png".
       await waitFor('[...document.querySelectorAll("button")].some(e => e.getAttribute("aria-label") === "Figure Tool" && !e.disabled)', 'the Figure Tool');
