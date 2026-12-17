@@ -1,7 +1,7 @@
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore, isolateHistory, redo, undo } from '@codemirror/commands';
 import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
-import { syntaxTree } from '@codemirror/language';
+import { codeFolding, foldedRanges, foldEffect, unfoldEffect, unfoldAll, syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin, WidgetType } from '@codemirror/view';
 import { blockOptionParts, blocks, slashCompletion } from './blocks-editor.mjs';
@@ -563,7 +563,7 @@ const formatKeys = [
   } },
 ];
 
-export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine, onCaret,
+export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine, onCaret, onFolds,
   customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, researchTools, nativeTyping = false }) {
   const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
@@ -638,7 +638,15 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     linkTitles.of(linkTitle ?? null),
     autocompletion({ override: [linkCompletion(candidates), context => sourceCompletion(context, researchTools?.()), context => slashCompletion(context, researchTools?.()?.openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
       addToOptions: blockOptionParts }),
+    onFolds ? codeFolding() : [],
     EditorView.updateListener.of(update => {
+      if (onFolds && foldedRanges(update.startState) !== foldedRanges(update.state)) {
+        const lines = [];
+        foldedRanges(update.state).between(0, update.state.doc.length, from => {
+          lines.push(update.state.doc.lineAt(from).number);
+        });
+        onFolds(lines);
+      }
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc, update.startState.doc);
       if (onCaret && (update.selectionSet || update.docChanged)) onCaret(update.state.selection.main.head);
       if (onSelectionLine && (update.docChanged || update.selectionSet)) {
@@ -675,6 +683,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       try { view.observer?.forceFlush?.(); } catch { /* internal API; nothing pending to read */ }
     },
     load(doc, caret) {
+      onFolds?.([]);
       const normalized = doc.replace(/\r\n?/g, '\n');
       view.setState(EditorState.create({ doc: normalized, extensions: extensions(), selection: { anchor: normalized.length } }));
       if (Number.isInteger(caret) && caret >= 0 && caret <= normalized.length) {
@@ -751,6 +760,20 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     },
     text() { return view.state.doc.toString(); },
     snapshot() { return view.state.doc; },
+    expandSections() { unfoldAll(view); },
+    toggleSection(number, next) {
+      const { doc } = view.state;
+      const from = doc.line(number).to;
+      const to = next ? doc.line(next).from - 1 : doc.length;
+      if (to <= from) return;
+      let existing;
+      foldedRanges(view.state).between(from, from, (start, end) => {
+        if (start === from) existing = { from, to: end };
+      });
+      view.dispatch({ selection: { anchor: from }, scrollIntoView: true,
+        effects: existing ? unfoldEffect.of(existing) : foldEffect.of({ from, to }) });
+      view.focus();
+    },
     revealLine(number, atEnd = false, selectTitle = false) {
       const line = view.state.doc.line(number);
       const marker = /^\s*#{1,6}\s+/.exec(line.text)?.[0].length ?? 0;

@@ -220,6 +220,24 @@ if (!process.versions.electron) {
       await run(`localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       window.setBounds(bounds);
       const press = async keyCode => { page.sendInputEvent({ type: 'keyDown', keyCode }); page.sendInputEvent({ type: 'keyUp', keyCode }); await wait(80); };
+      if (process.env.NOTEBAUER_PRODUCTION) {
+        const click = selector => run('document.querySelector(' + JSON.stringify(selector) + ').click(); 0');
+        const view = 'document.querySelector(".cm-content").cmTile.view';
+        const draft = '# Book\n' + Array.from({ length: 100 }, (_, i) => '## Section ' + i + '\n\n' + 'Body text. '.repeat(100) + '\n').join('');
+        await run(`${view}.dispatch({changes:{from:0,to:${view}.state.doc.length,insert:${JSON.stringify(draft)}},selection:{anchor:0}});0`);
+        const picker = 'document.querySelector(".section-nav select")';
+        await waitFor(`${picker}?.options.length === 101`, 'long draft outline');
+        await click('.section-nav .toggle-fold');
+        await waitFor('!!document.querySelector(".cm-foldPlaceholder")', 'folded book');
+        assert.equal(await run(view + '.state.doc.toString()'), draft);
+        await run(`${picker}.selectedIndex=99; ${picker}.dispatchEvent(new Event("change",{bubbles:true}));0`);
+        await waitFor(`${view}.state.doc.lineAt(${view}.state.selection.main.head).text === "## Section 98" && !document.querySelector(".cm-foldPlaceholder")`, 'jump into folded text');
+        await click('.section-nav .next-section');
+        await page.insertText(' revised');
+        await waitFor(`${view}.state.doc.toString().includes("## Section 99 revised")`, 'edit final heading');
+        app.exit(0);
+        return;
+      }
       if (process.env.NOTEBAUER_AUTHOR) {
         const switchAddon = async (name, on) => {
           await openSettings();

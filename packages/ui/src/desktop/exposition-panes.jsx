@@ -162,12 +162,28 @@ export function ManuscriptOutlinePane({ sections, current, select, moveSection, 
   </nav>;
 }
 
-export function ManuscriptChapterTabs({ sections, current, select }) {
+export function ManuscriptChapterTabs({ sections, current, select, jump, folds, toggle, expand }) {
   const chapters = sections.filter(section => section.level === 1);
-  if (chapters.length < 2) return null;
+  if (!current) return null;
+  const index = sections.indexOf(current);
+  const next = sections.find(section => section.line > current.line && section.level <= current.level);
+  const folded = new Set(folds);
   const active = chapters.findLast(chapter => chapter.line <= (current?.line ?? 1)) ?? chapters[0];
   return <nav className="manuscript-chapter-tabs" aria-label="Manuscript chapters">
-    {chapters.map(chapter => <button type="button" key={chapter.key}
+    <div className="section-nav">
+      <select aria-label="Go to section" value={index} onChange={event => jump(sections[event.target.selectedIndex])}>
+        {sections.map((section, i) => <option key={section.key} value={i}>
+          {' '.repeat(section.level - 1)}{folded.has(section.line) ? '▸ ' : ''}{section.title}
+        </option>)}
+      </select>
+      <button title="Previous section" disabled={!index} onClick={() => jump(sections[index - 1])}>↑</button>
+      <button className="next-section" title="Next section" disabled={index === sections.length - 1} onClick={() => jump(sections[index + 1])}>↓</button>
+      <button className="toggle-fold" disabled={next?.line === current.line + 1} onClick={() => toggle(current.line, next?.line)}>
+        {folded.has(current.line) ? 'Expand' : 'Fold'}
+      </button>
+      {!!folds.length && <button onClick={expand}>Expand all</button>}
+    </div>
+    {chapters.length > 1 && chapters.map(chapter => <button type="button" key={chapter.key}
       aria-current={chapter === active ? 'location' : undefined} onClick={() => select(chapter)}>{chapter.title}</button>)}
   </nav>;
 }

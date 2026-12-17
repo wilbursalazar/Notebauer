@@ -298,6 +298,7 @@ function Notebauer() {
   const diagramOpener = useRef(null); // "/" then Diagram opens the diagram sheet
   const [showMetadata, setShowMetadata] = useState(() => localStorage.getItem('show-card-metadata') === 'true');
   const [manuscriptRevision, setManuscriptRevision] = useState(0);
+  const [folds, setFolds] = useState([]);
   const [outlineCurrent, setOutlineCurrent] = useState(null);
   const cursorSection = useRef(null);
   const [manuscriptStacks, setManuscriptStacks] = useState(null);
@@ -377,6 +378,7 @@ function Notebauer() {
 
   useLayoutEffect(() => {
     editor.current = createEditor(editorParent.current, {
+      onFolds: setFolds,
       nonce: '',
       onCaret(head) {
         const entry = activeCard.current;
@@ -4039,7 +4041,11 @@ function Notebauer() {
         <ManuscriptEditorRow hidden={!card} outline={null}>
         <div className="editor">
           <div className="chrome-visually-hidden"><p id="card-path">{card?.id}</p><h1 id="card-title">{card?.title}</h1></div>
-          <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />
+          <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection}
+            folds={folds} jump={section => {
+              setOutlineCurrent(section.key);
+              editor.current.revealLine(section.line, true);
+            }} toggle={(line, next) => editor.current.toggleSection(line, next)} expand={() => editor.current.expandSections()} />
           {/* Swift's colour label along the top of the writing (Cardify.swift, MarkdownEditor overlay). */}
           {/* The main card's own colour, whichever pane has focus (the ribbon follows focus; this bar doesn't). */}
           {card && !manuscriptOpen && mainColor && <div className="editor-color-bar" data-color={mainColor} aria-hidden="true" />}

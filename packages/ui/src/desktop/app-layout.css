@@ -748,3 +748,7 @@ dialog.addon-commands {
 /* The chosen tab is already highlighted; no focus ring on it (⌘, focused it, and the ring read as a bug). */
 .chrome-settings-tabs button[aria-selected="true"]:focus-visible { outline: none; box-shadow: none; }
 .snapshot-date { display: inline-flex; align-items: center; gap: 6px; }
+
+.section-nav { display: flex; align-items: center; flex: none; gap: 2px; }
+.section-nav select { width: clamp(96px, 14vw, 210px); font: inherit; color: var(--ink); background: transparent; border: 0; }
+.section-nav button:disabled { opacity: .4; }
