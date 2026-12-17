@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Release D folder test drive — December 17, 2026
+
+Commits 129933e, 753c68d and cfde71e. Signed locally and launched `~/Developer/Notebauer Test Drives/Release D/mac-arm64/Notebauer D.app` with Notebauer Test D and its own Practice Vault. Applications and the personal vault were left alone. No publishing or migration.
+
+Open Book Project → Sources, select Field notes, then try the footer path. Search for memory with ⌘⌥F and switch between This Folder (includes descendants) and Entire Vault. PDF matches in library search use paths, while Find in the reader searches page text. Add PDFs Here copies outside files. Files already in the vault open in place. Try ⌘N and ⌘⌥N in a project. Unfiled keeps root notes and the default loose cards in the top-level type folders. A filing move preserves type. Move to Library as Card explicitly converts a manuscript.
+
+When the normal folder inference would change a document's type, new or deliberately moved files can carry notebauer_kind in front matter. Older builds may interpret these files differently. Keep the demo in its own vault. No bulk rewrites. Full desktop smoke and 427 automated tests passed with nine add-on tests skipped. After the final CSS adjustment the focused test verified visible import, opening an imported PDF and byte equality. Re-run with NOTEBAUER_FOLDERS=1 node apps/desktop/smoke.cjs after building the bridge and UI.
+
 ## Release C test drive — December 17, 2026
 
 Apple silicon package at `~/Developer/Notebauer Test Drives/Release C/mac-arm64/Notebauer C.app`, from 835f00a and 5b56565. Local test build with profile Notebauer Test C and a separate Practice Vault. Ad hoc signature, packaged UI and filesystem bridge verified. Launched and visually checked the practice library. A and B remain separate. No publishing or Applications replacement.
