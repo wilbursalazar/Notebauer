@@ -457,7 +457,7 @@ const commands = {
     return texts;
   },
   checkpoint_draft: ({ key, draft }) => electronRecovery(bridge()).write(key, draft ?? null),
-  search_cards: ({ query, manuscripts }) => active().search(query, Boolean(manuscripts)),
+  search_cards: ({ query, manuscripts }) => active().search(query, manuscripts === null ? null : Boolean(manuscripts)),
   // Go to Card: Swift's QuickOpen matching and ranking (every word anywhere), in the core index.
   quick_open: ({ query, cardsOnly, limit }) => active().index.quickOpen(query, cardsOnly ? false : null, limit ?? 40),
   card_links({ vaultKey, id, includeTitles }) {
@@ -912,10 +912,10 @@ function readerCommands() {
       current.remember(made.card.id, await current.vault.read(made.card.id));
       return made;
     },
-    async reader_import({ vaultKey }) {
+    async reader_import({ vaultKey, folder }) {
       const current = active(vaultKey);
       if (typeof bridge().importPdfs !== 'function') throw new Error('Adding PDFs is available on desktop.');
-      return bridge().importPdfs(current.vault.fs.token);
+      return bridge().importPdfs(current.vault.fs.token, folder);
     },
     async reader_window_open({ vaultKey, target, launch }, context) {
       requireMain(context);

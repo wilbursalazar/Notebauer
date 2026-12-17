@@ -52,6 +52,12 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), "---\ncard_id: '21'\ncolor: blue\n---\n# Memory palaces\n\n#memory Loci turn places into an index.\n");
   writeFileSync(path.join(vault, 'Zettel', 'Stacked note.md'), '# Stacked note\n\nIn a stack on the board.\n\n| Notes | Tasks |\n| --- | --- |\n|  | - [ ] Read |\n');
   writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n');
+  if (process.env.NOTEBAUER_FOLDERS) {
+    mkdirSync(path.join(vault, 'Project', 'Sources'), { recursive: true });
+    writeFileSync(path.join(vault, 'Project', 'Sources', 'Interior.md'), '# Waypoint inside');
+    writeFileSync(path.join(vault, 'Project', 'Sources', 'Waypoint.pdf'), '%PDF-1.4');
+    writeFileSync(path.join(vault, 'Outside.md'), '# Waypoint outside');
+  }
   if (process.env.NOTEBAUER_PRODUCTION) {
     mkdirSync(path.join(vault, 'Proofs'));
     writeFileSync(path.join(vault, 'Proofs', 'Long.md'), '# Long\n\n' + 'A paragraph for review. '.repeat(130));
@@ -146,7 +152,7 @@ if (!process.versions.electron) {
       const text = await run('document.body.innerText');
       assert.ok(text.includes('Eco on reading cards'), 'Research card listed');
       // The status bar names the open card's folder, as Swift's statusLocation does (the recovered card is in Research).
-      assert.equal(await run('document.querySelector(".chrome-status-location, .chrome-status .chrome-menu-button")?.textContent.trim()'), 'Research', 'status bar shows the card\'s folder');
+      assert.equal(await run('document.querySelector(".file-crumbs button:last-child")?.textContent.trim()'), 'Research', 'status bar shows the card\'s folder');
       // Leaving the recovered draft asks before discarding it; answer yes so the test can go on.
       await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
       const openStoredTable = async () => {
@@ -165,6 +171,38 @@ if (!process.versions.electron) {
       assert.ok(readFileSync(storedPath, 'utf8').includes('Writable'), 'saved table edit reaches disk');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
+      if (process.env.NOTEBAUER_FOLDERS) {
+        const click = selector => run('document.querySelector(' + JSON.stringify(selector) + ').click();0');
+        const key = letter => run(`window.dispatchEvent(new KeyboardEvent("keydown",{key:"${letter}",code:"Key${letter.toUpperCase()}",metaKey:true,altKey:true,bubbles:true}));0`);
+        assert.ok(await run(`!!document.querySelector('.chrome-rail-button[aria-label^="Unfiled"]')`));
+        assert.ok(!await run('document.querySelector("#cards").innerText.includes("Waypoint inside")'));
+        await click('[data-path="Project"] .library-disclosure');
+        await click('[data-path="Project/Sources"]');
+        await waitFor('!!document.querySelector(".folder-media li")', 'project PDF beside notes');
+        await click('.library-card[title="Project/Sources/Interior.md"]');
+        await waitFor('document.querySelector(".file-crumbs button:last-child")?.title === "Project/Sources"', 'nested breadcrumbs');
+        await key('f');
+        await waitFor('document.activeElement.id === "search"', 'folder search');
+        await page.insertText('Waypoint');
+        await waitFor('document.querySelector("#cards").innerText.includes("Waypoint inside")', 'local match');
+        assert.ok(!await run('document.querySelector("#cards").innerText.includes("Waypoint outside")'));
+        await click('.search-scope button:last-child');
+        await waitFor('document.querySelector("#cards").innerText.includes("Waypoint outside")', 'vault match');
+        await click('.file-crumbs button[title="Project"]');
+        await waitFor(`!!document.querySelector('[data-path="Project"][aria-selected="true"]')`, 'parent folder');
+        await key('n');
+        await waitFor('document.querySelector(".cm-content").cmTile.view.state.doc.length === 0', 'new project manuscript');
+        await page.insertText('# Project chapter');
+        await waitFor('document.querySelector("#cards").innerText.includes("Project chapter")', 'project manuscript listed');
+        const chapter = path.join(vault, 'Project', 'Project chapter.md');
+        assert.match(readFileSync(chapter, 'utf8'), /notebauer_kind: manuscript/);
+        await click('.chrome-rail-button[aria-label^="Unfiled"]');
+        await waitFor('document.querySelector("#cards").innerText.includes("Waypoint outside")', 'unfiled notes');
+        assert.ok(!await run('document.querySelector("#cards").innerText.includes("Project chapter")'));
+        console.log('Mixed project, breadcrumbs, scoped search, manuscript creation and Unfiled passed');
+        app.exit(0);
+        return;
+      }
       if (process.env.NOTEBAUER_RESEARCH) {
         await run(`(() => {
           Object.defineProperty(navigator, 'clipboard', { value: { writeText: async link => { window.copied = link; } } });
@@ -928,7 +966,7 @@ if (!process.versions.electron) {
       });
       await new Promise(resolve => zoteroServer.listen(0, '127.0.0.1', resolve));
       process.env.NOTEBAUER_ZOTERO_PORT = String(zoteroServer.address().port);
-      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('All')).click(); 0`);
+      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Unfiled')).click(); 0`);
       await waitFor(`[...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith('Eco on reading cards'))`, 'the Eco card in the library');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Eco on reading cards')).click(); 0`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Read slowly")', 'the Research card to open');
@@ -1103,7 +1141,7 @@ if (!process.versions.electron) {
         && /\(\/Attachments\/Reading%20notes\.pdf#page=1&highlight=[0-9A-F-]{36}\)/.test(renamedCard)
         && readFileSync(readerFile, 'utf8').includes('"Attachments\\/Reading notes.pdf" : {') && !readFileSync(readerFile, 'utf8').includes('Reading list.pdf');
       if (!attachmentRenamed) console.log('attachment rename:', { renamedCard, notes: readFileSync(readerFile, 'utf8').slice(0, 200) });
-      await run(`document.querySelector('.chrome-rail-button[aria-label^="All"]').click(); 0`);
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="Unfiled"]').click(); 0`);
       // The Attachments folder lists its PDFs straight under the folders, not a pane further down
       // (12 Dec: the empty card list kept its full height above them).
       await run(`[...document.querySelectorAll('button, [role=treeitem]')].find(e => e.textContent.trim() === 'Attachments')?.click(); 0`);
@@ -1111,7 +1149,7 @@ if (!process.versions.electron) {
       const folderPdfGap = await run('(() => { const list = document.querySelector("#cards")?.getBoundingClientRect(); const row = document.querySelector(".folder-media li")?.getBoundingClientRect(); return list && row ? Math.round(row.top - list.top) : null; })()');
       const folderPdfs = folderPdfGap != null && folderPdfGap < 120;
       if (!folderPdfs) console.log('folder PDFs:', folderPdfGap);
-      await run(`document.querySelector('.chrome-rail-button[aria-label^="All"]').click(); 0`);
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="Unfiled"]').click(); 0`);
       // Web capture: the paired extension posts a clip; the capture dialog saves a Research card
       // with a PDF snapshot of the page in Attachments/Web Clips, cited in the Reader.
       const clipBody = JSON.stringify({ title: 'Smoke article', text: 'A clipped sentence.', selection: true, source: 'https://example.com/smoke',
@@ -1144,7 +1182,7 @@ if (!process.versions.electron) {
       await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Source Library"))', 'the icon menu');
       await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Source Library")).click(); 0');
       await waitFor('Boolean(document.querySelector(\'.chrome-rail-button[aria-label^="Source Library"]\'))', 'the Source Library icon');
-      railCustomized = railDefault === 'All Cards|Inbox|Favorites|Maps|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
+      railCustomized = railDefault === 'Unfiled|Inbox|Favorites|Maps|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
       if (!railCustomized) console.log('rail icons:', railDefault);
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Source Library"]').click(); 0`);
       await waitFor('[...document.querySelectorAll("dialog.reference-sheet[open] button")].some(b => b.textContent === "Print Bibliography Cards" && !b.disabled)', 'the Bibliography sheet');
@@ -1982,7 +2020,7 @@ if (!process.versions.electron) {
         && /^Restore the vault as it was on /.test(restoreAsked) && restoredClean && restoredListed;
       if (!vaultSnapshots) console.log('snapshots:', { snapshotFolders, snapshotFiles, asides, restoredClean, restoredListed, restoreAsked, message: await run('document.querySelector(".chrome-snapshot-message")?.textContent ?? null') });
       // A card written by another app appears in the library without a refresh.
-      writeFileSync(path.join(vault, 'Quick', 'Outside.md'), '# Written outside\n\nFrom another app.\n');
+      writeFileSync(path.join(vault, 'Outside.md'), '# Written outside\n\nFrom another app.\n');
       await waitFor('document.body.innerText.includes("Written outside")', 'the outside card to appear');
       await wait(300);
       // Card size (Settings ▸ Editor): with "Stop at the card's edge", text that runs past one printed

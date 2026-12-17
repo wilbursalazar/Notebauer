@@ -242,6 +242,7 @@ function Notebauer() {
   const [busy, setBusy] = useState(true);
   const [source, setSource] = useState(() => localStorage.getItem('editor-source-mode') === 'source');
   const [query, setQuery] = useState('');
+  const [entireVault, setEntireVault] = useState(false);
   const [searchResults, setSearchResults] = useState(null);
   const [writing, setWriting] = useState(false);
   const [media, setMedia] = useState(false);
@@ -838,7 +839,7 @@ function Notebauer() {
     if (!vault || !searchQuery || media) return;
     let current = true;
     const timer = setTimeout(() => {
-      invoke('search_cards', { query: searchQuery, manuscripts: writing }).then(ids => {
+      invoke('search_cards', { query: searchQuery, manuscripts: null }).then(ids => {
         if (current) setSearchResults(new Set(ids));
       }, error => {
         if (current) setStatus(String(error));
@@ -1241,6 +1242,7 @@ function Notebauer() {
     setWriting(false);
     setMedia(false);
     setFolder(null);
+    setEntireVault(false);
     setSmartList(null);
     closeReader();
     readerPages.current.clear();
@@ -1551,7 +1553,7 @@ function Notebauer() {
   }
 
   function newCard(manuscript = writing || isExposition(folder), destination = folder) {
-    if (manuscript) return beginDraft('manuscript', isExposition(destination) ? destination : null);
+    if (manuscript) return beginDraft('manuscript', destination);
     // Settings ▸ Cards ▸ New card type (Swift): Last used, a fixed type, or ask with the dialog.
     const kind = newCardKind(readPreferences(localStorage), destination);
     if (kind) return beginDraft(kind, destination);
@@ -1575,9 +1577,7 @@ function Notebauer() {
       raw += `Related: ${link} — ${continuation ? 'continues' : 'branches from'} this card.\n`;
     }
     const selectedFolder = folders?.includes(destination) && !media ? destination : null;
-    const folderKind = selectedFolder?.split('/')[0].toLowerCase();
-    const draftFolder = kind === 'manuscript' ? (isExposition(selectedFolder) ? selectedFolder : null) : related ? parentOf(related.id)
-      : ['research', 'zettel', 'quick', 'bibliography'].includes(folderKind) && folderKind !== kind ? null : selectedFolder;
+    const draftFolder = related ? parentOf(related.id) : selectedFolder;
     if (kind !== 'manuscript') localStorage.setItem('last-card-type', kind); // Settings: "Last used"
     await checkpoint(true);
     setStatus('');
@@ -1643,7 +1643,7 @@ function Notebauer() {
       const text = editor.current.text();
       const untouched = !needsSave();
       const updated = await invoke('change_draft_type', { kind, text, parent, timestamp });
-      showCard({ ...current, draftKind: kind, draftFolder: null, draftParent: parent, continuation: false,
+      showCard({ ...current, draftKind: kind, draftParent: parent, continuation: false,
         raw: untouched ? updated : current.raw, proposedNumber: draftFields(updated).number });
       if (untouched) saved.current = editor.current.load(updated);
       else editor.current.changeMetadata({ from: 0, to: text.length, insert: updated });
@@ -2323,18 +2323,20 @@ function Notebauer() {
   const expositionCardsFolder = folders?.find(path => path.toLowerCase() === 'exposition') ?? 'Exposition';
   const shownManuscriptFolder = !media && !searching && !searchQuery && isExposition(folder) ? folder : null;
   const manuscriptList = Boolean(shownManuscriptFolder) || writing;
-  // Swift's statusLocation: the open card's folder (the vault's name at its root), an outside file's
-  // folder, "Draft" for a card not saved yet; with nothing open, the folder shown in the library.
-  const statusLocation = (() => {
-    const entry = focusedSide ?? card;
-    if (entry?.external) return entry.id?.split('/').slice(-2, -1)[0] || 'Draft';
-    if (entry?.id) { const parent = entry.id.split('/').slice(0, -1).join(' › '); return parent || vault?.name || 'Draft'; }
-    if (entry) return 'Draft';
-    return null;
-  })();
+  const locationEntry = reading ?? focusedSide ?? card;
+  const locationPath = locationEntry?.external ? null : locationEntry?.id
+    ? parentOf(locationEntry.id) : locationEntry?.draftFolder ?? folder;
+  const crumbs = locationPath?.split('/').filter(Boolean) ?? [];
+  function visitFolder(path) {
+    setLibraryVisible(true);
+    setCardListVisible(true);
+    setReaderExpanded(false);
+    chooseFolder(path);
+  }
   const shownFolder = !media && !writing && !searchQuery && !isExposition(folder) && folders?.includes(folder) ? folder : null;
   const chooseFolder = useCallback(path => {
     setFolder(path);
+    setEntireVault(false);
     setSmartList(null);
     setSearching(false);
     setSearchResults(null);
@@ -2367,7 +2369,7 @@ function Notebauer() {
     Boolean(manuscriptParent && libraryVisible && cardListVisible && !focusWriting && !readerExpanded && !busy),
     interfaceSettings.zoom, openParentManuscriptFolder);
 
-  // ⌘↑ (Ctrl+↑ elsewhere) in a library folder goes to the enclosing folder, then to All Cards, as in Finder.
+  // ⌘↑ (Ctrl+↑ elsewhere) in a library folder goes to the enclosing folder, then to Unfiled, as in Finder.
   function browseParentLibraryFolder(event) {
     if (!shownFolder || busy || event.target.closest?.('dialog, [role="menu"], input, textarea, [contenteditable="true"]')) return;
     const mac = /Mac/i.test(navigator.platform);
@@ -2461,6 +2463,7 @@ function Notebauer() {
       setMedia(false);
       setWriting(false);
       setReaderExpanded(false);
+      if (!searching) setEntireVault(false);
       setSearching(true);
       if (searchField.current && !readerExpanded && libraryVisible) searchField.current.focus();
       else focusSearchOnMount.current = true;
@@ -2476,10 +2479,13 @@ function Notebauer() {
   }, [busy, folder, folders, expositionFolder]);
 
   const matches = searchQuery ? searchResults : null;
-  const filtered = useMemo(() => vault?.cards.filter(entry => entry.manuscript === manuscriptList &&
-    (!shownManuscriptFolder || parentOf(entry.id) === shownManuscriptFolder) &&
-    (!shownFolder || parentOf(entry.id) === shownFolder) && (!matches || matches.has(entry.id))) ?? [],
-  [vault, manuscriptList, shownManuscriptFolder, shownFolder, matches]);
+  const searchFolder = !entireVault && folder && !media ? folder : null;
+  const filtered = useMemo(() => vault?.cards.filter(entry => {
+    if (searchQuery) return matches?.has(entry.id) && (!searchFolder || entry.id.startsWith(searchFolder + '/'));
+    if (shownFolder) return parentOf(entry.id) === shownFolder;
+    if (shownManuscriptFolder) return parentOf(entry.id) === shownManuscriptFolder;
+    return entry.manuscript === manuscriptList;
+  }) ?? [], [vault, manuscriptList, shownManuscriptFolder, shownFolder, matches, searchFolder, searchQuery]);
   const vaultKey = vault ? recovery.current.key ?? vault.name : '';
   useEffect(() => {
     if (!vaultKey || busy) return;
@@ -2771,7 +2777,7 @@ function Notebauer() {
       if (event.detail === 'action:new-source') chrome.current.openNewSource?.();
       if (event.detail === 'action:source-library') chrome.current.openReference?.('bibliography');
       if (event.detail === 'action:diagram') editDiagram();
-      if (event.detail === 'action:new-manuscript' && vault && !busy && expositionFolder) libraryActions.newManuscriptIn(expositionFolder);
+      if (event.detail === 'action:new-manuscript' && vault && !busy && expositionFolder) libraryActions.newManuscriptIn(folder ?? expositionFolder);
       if (event.detail === 'action:choose-vault' && !busy) chooseVault();
       if (event.detail === 'action:reveal-vault' && vault) libraryActions.reveal('');
       if (event.detail === 'action:copy-deep-link') copyDeepLink(outputEntry);
@@ -3406,7 +3412,7 @@ function Notebauer() {
     } : null,
     addToIndex: entry => { setStatus(''); setIndexRequest({ entry }); },
     renameCard: (id, title) => perform(() => relocateFile({ kind: 'renameCard', id, title })),
-    moveCards: (ids, folder) => perform(async () => Boolean(await relocateFile({ kind: 'moveCards', ids, folder }))),
+    moveCards: (ids, folder) => perform(async () => Boolean(await relocateFile({ kind: 'moveCards', ids, folder, preserveKind: true }))),
     convertCards: (ids, destination = expositionFolder, dragged = false) => perform(async () => {
       if (dragged && !(await confirmExpositionConversion(ids))) return false;
       if (!(await canSwitch())) return false;
@@ -3506,7 +3512,6 @@ function Notebauer() {
     setWriting(false);
     if (!libraryVisible) chrome.current.toggleLibrary();
     if (manuscriptOpen) { void leaveExposition(); return; }
-    if (!isExposition(folder) && (!folder || !inFolder(folder, expositionCardsFolder))) chooseFolder(null);
     const remembered = localStorage.getItem(lastManuscriptKey(recovery.current.key));
     const entry = manuscripts.find(manuscript => manuscript.id === remembered) ?? manuscripts[0];
     if (entry) void openCard(entry);
@@ -3518,7 +3523,7 @@ function Notebauer() {
     const subject = paths.length === 1 ? `“${entryName(paths[0]).replace(/\.md$/i, '')}”` : `${paths.length} items`;
     return new Promise(resolve => setConversionPrompt({
       title: `Convert ${subject} to Manuscripts?`,
-      message: 'The Markdown becomes manuscript text and leaves the card library. Move it back into a library folder to make it a card again.',
+      message: 'The Markdown becomes manuscript text and leaves the card library. Moving it to a project folder later keeps it a manuscript.',
       confirm: 'Convert',
       suppression: "Don't remind me again",
       resolve,
@@ -3918,12 +3923,16 @@ function Notebauer() {
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
-          title={media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Manuscripts' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'All Cards' : 'Card Library')}
+          title={media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Manuscripts' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
           newLabel={manuscriptList ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
-          onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed) : null} printDisabled={busy || !listed.length}
+          onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed.filter(entry => !entry.manuscript)) : null} printDisabled={busy || !listed.some(entry => !entry.manuscript)}
           sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault ? chooseSort : null} />
+        {search.cardSearch && <div className="search-scope" role="group" aria-label="Search scope">
+          {folder && <button aria-pressed={!entireVault} title={folder + ' and subfolders'} onClick={() => setEntireVault(false)}>This Folder</button>}
+          <button aria-pressed={!searchFolder} onClick={() => setEntireVault(true)}>Entire Vault</button>
+        </div>}
         {search.field && <div className="chrome-search-row">
           <input id="search" className="chrome-search" ref={searchField} type="search" title={media ? 'Find a PDF' : 'Combine text, #tags, folder:"Church Fathers", type:research and source:Augustine'}
             placeholder={media ? 'Find a PDF' : 'Text, #tag, folder:, type:, source:'}
@@ -3939,7 +3948,7 @@ function Notebauer() {
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : browseParentLibraryFolder}>
             {vault && <FolderBrowser key={vault.session} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
               storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
-              onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.length} expositionCards={expositionCardsFolder}
+              onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.filter(entry => isExposition(entry.id)).length} expositionCards={expositionCardsFolder}
               expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
               choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
             {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
@@ -3957,15 +3966,15 @@ function Notebauer() {
               manuscriptFolder={shownManuscriptFolder}
               showColors={!/^Research(?:\/|$)/i.test(shownFolder ?? '') || interfaceSettings.researchColors}
               showTheme={!manuscriptList}
-              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching cards.' : 'Search text or combine #tags, folder:, type: and source:.')
+              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching notes or manuscripts.' : 'Search text or combine #tags, folder:, type: and source:.')
                 : shownManuscriptFolder ? (manuscriptSubfolders.length ? null : 'No manuscripts in this folder.')
                   : vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? 'No Markdown cards here yet.' : null}
               scope={`${vault?.session}|${manuscriptList}|${shownManuscriptFolder ?? shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
               favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} onCopyDeepLink={copyDeepLink} fileActions={libraryActions} folders={folders}
               here={shownManuscriptFolder ?? shownFolder ?? ''}
               onPrint={printSupported && !manuscriptList ? printLibraryCards : null} />
-            {shownFolder && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
-              folder={shownFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy}
+            {vault && (shownFolder || shownManuscriptFolder || searchQuery) && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
+              results={Boolean(searchQuery)} query={searchQuery} folder={searchQuery ? searchFolder : shownFolder ?? shownManuscriptFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy}
               rename={renameAttachment} reveal={libraryActions.reveal} />}
           </div>}
         </div>
@@ -4143,7 +4152,14 @@ function Notebauer() {
       </WorkspaceSplit>
       </div>
     </main>
-    {!focusWriting && <StatusBar location={expositionChrome ? 'Manuscripts' : statusLocation ?? (shownFolder?.replaceAll('/', ' › ') || vault?.name || 'No vault')} locationItems={[
+    {!focusWriting && <StatusBar location={vault?.name ?? 'No vault'}
+      breadcrumbs={vault && !locationEntry?.external && !reading?.zotero && <nav className="file-crumbs" aria-label="File location">
+        <button disabled={busy} onClick={() => visitFolder(null)} title="Unfiled">{vault.name}</button>
+        {crumbs.map((name, i) => {
+          const path = crumbs.slice(0, i + 1).join('/');
+          return <React.Fragment key={path}><span>›</span><button disabled={busy} title={path} onClick={() => visitFolder(path)}>{name}</button></React.Fragment>;
+        })}
+      </nav>} locationItems={[
       { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
       // The open card first: this menu sits under the card being written (Wilbur's bug list).
       ...(vault && outputEntry?.id && cardsById.has(outputEntry.id) ? [{ label: `${REVEAL_LABEL}: “${(cardsById.get(outputEntry.id).title || entryName(outputEntry.id).replace(/\.md$/i, '')).slice(0, 40)}”`, run: () => revealLibraryItem(outputEntry.id) }] : []),

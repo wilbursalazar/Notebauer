@@ -181,7 +181,7 @@ export class SearchIndex {
   }
 
   /** Cards matching every #tag and containing the remaining words as a phrase, sorted by ID. */
-  find(query: string, manuscripts: boolean): string[] {
+  find(query: string, manuscripts: boolean | null): string[] {
     const wanted: string[] = [];
     const words: string[] = [];
     const filters: Array<(entry: Entry) => boolean> = [];
@@ -205,7 +205,7 @@ export class SearchIndex {
     const phrase = folded(words.join(' '));
     const found: string[] = [];
     for (const [id, entry] of this.entries) {
-      if (entry.manuscript !== manuscripts || !filters.every(test => test(entry)) || !wanted.every(tag => entry.tags.has(tag))) continue;
+      if ((manuscripts !== null && entry.manuscript !== manuscripts) || !filters.every(test => test(entry)) || !wanted.every(tag => entry.tags.has(tag))) continue;
       if (!phrase || entry.path.includes(phrase) || entry.title.includes(phrase) || entry.cardId?.includes(phrase) || entry.body.includes(phrase)) found.push(id);
     }
     return found.sort();

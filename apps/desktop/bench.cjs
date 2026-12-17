@@ -116,10 +116,10 @@ if (!process.versions.electron) {
         await wait(300);
       }
       results.folderSwitchMs = { ...stats(folders.filter(t => t >= 0)), failed: folders.filter(t => t < 0).length };
-      await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('All')); all?.click(); })(); 0`);
+      await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Unfiled')); all?.click(); })(); 0`);
       await wait(500);
       const open = async title => {
-        await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('All')); all?.click(); })(); 0`);
+        await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Unfiled')); all?.click(); })(); 0`);
         await waitFor(`[...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith(${JSON.stringify(title)}))`, title);
         await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith(${JSON.stringify(title)})).click(); 0`);
         // Scrolled to the top first: CodeMirror only draws what's in view, and a long card may open scrolled down.

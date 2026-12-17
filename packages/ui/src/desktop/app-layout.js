@@ -6,7 +6,7 @@ export { accentColor };
 /** Swift's railNodes, in order. Media, Index and Bibliography appear only when available. */
 export function railItems({ counts = {}, media = true, index = false, bibliography = false, debate = false, flashcards = false, inbox = false } = {}) {
   return [
-    { key: 'all', title: 'All Cards', icon: 'cards', count: counts.all },
+    { key: 'all', title: 'Unfiled', icon: 'cards', count: counts.all },
     { key: 'recent', title: 'Recent', icon: 'clock', count: counts.recent },
     { key: 'favorites', title: 'Favorites', icon: 'star', count: counts.favorites },
     { key: 'unprinted', title: 'Unprinted', icon: 'printer', count: counts.unprinted },

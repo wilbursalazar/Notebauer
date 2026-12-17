@@ -70,7 +70,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     openBluetoothSettings: () => request('universal:open-bluetooth-settings'),
     saveAs: (token, folder, suggestion, from) => request('universal:save-as', token, folder, suggestion, from),
     openMarkdown: token => request('universal:open-markdown', token),
-    importPdfs: token => request('universal:import-pdfs', token),
+    importPdfs: (token, folder) => request('universal:import-pdfs', token, folder),
     openBook: (token, id, script) => request('universal:book-open', token, id, script),
     zotero: (path, params) => request('universal:zotero', path, params),
     zoteroRequest: request_ => request('universal:zotero-request', request_),

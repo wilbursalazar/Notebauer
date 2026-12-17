@@ -395,9 +395,9 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     if (entry.manuscript && fileActions?.organizeManuscript) {
       items.push({ label: 'Rename File…', disabled: busy, run: () => fileActions.organizeManuscript('rename', entry.id) },
         { label: 'Move to Manuscript Folder…', disabled: busy, run: () => fileActions.organizeManuscript('move', entry.id) },
-        { label: 'Move to Library as Card…', disabled: busy, run: () => setFolderPrompt({
-          title: `Move “${manuscriptName(entry.id)}” to the Library`,
-          message: 'The manuscript becomes a card. Its research stacks are kept if you move it back to Manuscripts.',
+        { label: 'Move to Project Folder…', disabled: busy, run: () => setFolderPrompt({
+          title: `Move “${manuscriptName(entry.id)}” to a Folder`,
+          message: 'The file stays a manuscript.',
           ids: [entry.id], folders: folders.filter(path => !isExposition(path)),
         }) });
       if (fileActions.reorderManuscripts) {
@@ -521,7 +521,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     event.preventDefault();
     const items = [];
     if (fileActions.newCardIn && !manuscriptFolder) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(here) });
-    if (fileActions.newManuscriptIn && manuscriptFolder) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => fileActions.newManuscriptIn(manuscriptFolder) });
+    if (fileActions.newManuscriptIn && (manuscriptFolder || here)) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => fileActions.newManuscriptIn(manuscriptFolder || here) });
     items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(here) });
     setMenu({ x: event.clientX, y: event.clientY, items, index: -1 });
   }

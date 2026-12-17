@@ -130,7 +130,7 @@ export class Session {
     return change;
   }
 
-  search(query: string, manuscripts: boolean): string[] {
+  search(query: string, manuscripts: boolean | null): string[] {
     return this.index.find(query, manuscripts);
   }
 }

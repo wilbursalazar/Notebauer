@@ -161,7 +161,7 @@ test('board stacks sit in their folders like Swift, and list cards in stack orde
   assert.equal(rows[1].children, true);
 });
 
-test('Manual sort follows Swift: order values first, then Card ID; All Cards counts root cards', async () => {
+test('Manual sort follows Swift: order values first, then Card ID; Unfiled counts root cards', async () => {
   const { sortCards, smartCounts, SORTS } = await import('./card-library.js');
   assert.equal(SORTS[0][0], 'manual');
   const cards = [
@@ -184,7 +184,7 @@ test('the Inbox: untagged, unlinked cards on no board; sources and manuscripts l
   assert.deepEqual(inboxCards(cards, { connected: new Set(['Research/Linked.md']), boards }).map(item => item.id), ['Research/New.md']);
 });
 
-test('filing a card removes it from All Cards but preserves favorites and recents', async () => {
+test('filing a card removes it from Unfiled but preserves favorites and recents', async () => {
   const { smartListCards, smartCounts } = await import('./card-library.js');
   const entries = ['Loose.md', 'Research/Note.md', 'Books/A.md', 'Quick/Ideas/B.md'].map(id => ({ id }));
   const saved = ['Books/A.md'];

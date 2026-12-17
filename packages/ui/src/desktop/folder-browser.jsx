@@ -26,7 +26,7 @@ function writeStored(key, value) {
 export default memo(function FolderBrowser({ folders, cards, selected, choose, busy, hidden, storageKey = '',
   smart = null, chooseSmart = null, counts = {}, actions = null, boards = null, lists = true, onExposition, manuscriptCount,
   expositionCards = null, expositionRoot, expositionSelected = false, colours = {}, layout = 'tree', searching = false }) {
-  // lists={false}: the icon rail shows All Cards, Recent, Favorites and Unprinted (Swift), so the tree starts at Folders.
+  // lists={false}: the icon rail shows Unfiled, Recent, Favorites and Unprinted (Swift), so the tree starts at Folders.
   const groups = useMemo(() => folderGroups(folders, cards), [folders, cards]);
   const expandedKey = `${EXPANDED_KEY}:${storageKey}`;
   const [expanded, setExpanded] = useState(() => new Set(readStored(expandedKey, [])));
@@ -56,7 +56,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       smart: 'exposition', count: manuscriptCount }] : [];
     return [...smartRows, ...exposition, ...visibleFolders(root, expanded, '', 0, [], stacks)];
   }, [smartRows, groups, expanded, stacks, Boolean(onExposition), manuscriptCount]);
-  // All Cards is current when no list or folder is chosen.
+  // Unfiled is current when no list or folder is chosen.
   const isCurrent = row => row.smart === 'all' ? (smart === 'all' || (!smart && selected == null))
     : row.smart === 'exposition' ? expositionSelected || smart === 'exposition' : row.smart ? row.smart === smart : !smart && row.path === selected;
   const focused = rows.find(row => row.path === focusPath) ?? rows.find(isCurrent) ?? rows[0];
@@ -159,6 +159,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       const name = row.name, count = actions.countIn?.(row.path) ?? 0;
       if (actions.printFolder) items.push({ label: `Print All Cards in ${name} (${count})`, disabled: busy || !count, run: () => actions.printFolder(row.path) }, '-');
       if (actions.newCardIn) items.push({ label: 'New Card Here', disabled: busy, run: () => actions.newCardIn(row.path) });
+      if (actions.newManuscriptIn && folders.includes(row.path)) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => actions.newManuscriptIn(row.path) });
       if (actions.openBoard && folders.includes(row.path)) items.push({ label: 'Open Folder as Board', disabled: busy, run: () => actions.openBoard(row.path) });
       items.push({ label: 'New Folder Inside…', disabled: busy, run: () => newFolder(row.path) });
       if (actions.renameFolder && !row.collection) items.push({ label: 'Rename Folder…', disabled: busy, run: () => setNameRequest({
@@ -172,7 +173,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
         items.push({ label: 'Convert Folder to Manuscripts', disabled: busy, run: () => actions.convertFolder(row.path) });
       }
     } else {
-      // Empty space or a smart row (All Cards, Favorites…): a new top-level folder, as in Swift.
+      // Empty space or a smart row (Unfiled, Favorites…): a new top-level folder, as in Swift.
       items.push({ label: 'New Folder…', disabled: busy, run: () => newFolder('') });
       if (selected) items.push({ label: `New Folder Inside ${selected.split('/').at(-1)}…`, disabled: busy, run: () => newFolder(selected) });
       if (actions.reveal) items.push('-', { label: REVEAL_LABEL, run: () => actions.reveal(selected ?? '') });
@@ -239,7 +240,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   }
 
   // Finder-style (layout="list"): the open folder's path and its subfolders sit atop the card list, in the
-  // same scroll. All Cards is the top; a folder row opens like a folder in Finder, and the back button or ⌘↑ goes up.
+  // same scroll. Unfiled is the top; a folder row opens like a folder in Finder, and the back button or ⌘↑ goes up.
   if (layout === 'list') {
     const location = searching || (smart && smart !== 'all') || isExposition(selected ?? '') ? null : selected ?? '';
     const crumbs = location ? location.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/')) : [];
@@ -264,7 +265,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
           <button type="button" aria-label="Enclosing folder" title={mac ? 'Enclosing folder (⌘↑)' : 'Enclosing folder (Ctrl+↑)'}
             aria-keyshortcuts={mac ? 'Meta+ArrowUp' : 'Control+ArrowUp'} disabled={busy}
             onClick={() => choose(parentOf(location) || null)} {...dropProps(parentOf(location))}><Icon name="back" /></button>
-          <button type="button" disabled={busy} onClick={() => choose(null)} {...dropProps('')}>All Cards</button>
+          <button type="button" disabled={busy} onClick={() => choose(null)} {...dropProps('')}>Unfiled</button>
           {crumbs.map(path => <React.Fragment key={path}>
             <Icon name="disclosure" className="library-crumb-separator" />
             <button type="button" disabled={busy} aria-current={path === location ? 'location' : undefined}

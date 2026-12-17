@@ -41,7 +41,7 @@ function template(captureLabel, showCapture) {
       { label: `New Quick Card… (${captureLabel()})`, click: showCapture },
       key('Go to Card…', 'cmd+o'),
       { type: 'separator' },
-      key('Search All Cards…', 'cmd+alt+f'),
+      key('Search Library…', 'cmd+alt+f'),
       key('Open Markdown File…', 'cmd+shift+o'),
       { type: 'separator' },
       action('Choose Another Folder…', 'choose-vault'),

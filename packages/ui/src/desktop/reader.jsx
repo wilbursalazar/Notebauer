@@ -19,7 +19,7 @@ const bookTitle = path => filename(path).replace(/\.(pdf|epub)$/i, '');
 const isBookFile = path => /\.epub$/i.test(path);
 const bookSetting = (key, fallback) => localStorage.getItem(`book-${key}`) ?? fallback;
 
-export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeading, active, open, busy, rename, reveal }) {
+export function MediaLibrary({ vaultKey, revision, query = '', folder, results = false, showHeading, active, open, busy, rename, reveal }) {
   const [files, setFiles] = useState([]);
   const [menu, setMenu] = useState(null);
   const [naming, setNaming] = useState(null);
@@ -41,7 +41,7 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeadi
   async function add() {
     setAdding(true);
     try {
-      const paths = await invoke('reader_import', { vaultKey });
+      const paths = await invoke('reader_import', { vaultKey, folder });
       if (paths.length) {
         setImported(previous => previous + 1);
         open({ id: paths[0] });
@@ -50,11 +50,13 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeadi
     finally { setAdding(false); }
   }
 
-  const visible = files.filter(file => (folder ? parentOf(file.path) === folder : file.path.toLowerCase().includes(query.toLowerCase())));
+  const visible = files.filter(file => (!folder || (results ? file.path.startsWith(folder + '/') : parentOf(file.path) === folder))
+    && file.path.toLowerCase().includes(query.toLowerCase()));
+  if (results && !visible.length) return null;
   return <>
-    {!folder && <div className="media-actions"><button disabled={!vaultKey || busy || adding} onClick={add}>Add PDFs…</button></div>}
+    {!results && <div className="media-actions"><button disabled={!vaultKey || busy || adding} onClick={add}>{folder ? 'Add PDFs Here…' : 'Add PDFs…'}</button></div>}
     {showHeading && visible.length > 0 && <h3 className="folder-media-heading">Media</h3>}
-    {visible.length > 0 && <ul id={folder ? undefined : 'cards'} className={`media-list${folder ? ' folder-media' : ''}`}>{visible.map(file =>
+    {visible.length > 0 && <ul id={folder || results ? undefined : 'cards'} className={`media-list${folder ? ' folder-media' : ''}`}>{visible.map(file =>
       <li key={file.path}><button aria-current={active === file.path ? 'true' : undefined}
         title={file.path} disabled={busy} onClick={() => open({ id: file.path })}
         onContextMenu={event => {

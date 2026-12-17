@@ -89,14 +89,14 @@ export function IconRail({ items, current, onSelect, onRefresh, onSettings, refr
 
 /**
  * The list header: its title, New, and one menu holding what used to be separate buttons (sort,
- * print the list, filter by tag, back to All Cards).
+ * print the list, filter by tag, back to Unfiled).
  */
 export function LibraryHeader({ title, newLabel = 'New Card', onNew, onPrint, onAllCards, printDisabled = false, sorts = [], sort, onSort, tags = [], onTag, busy = false }) {
   const items = [
     ...(onSort ? sorts.map(([key, label]) => ({ label: `Sort by ${label}`, checked: sort === key, run: () => onSort(key) })) : []),
     ...(onPrint ? ['-', { label: 'Print Every Card in This List', disabled: printDisabled, run: onPrint }] : []),
     ...(onTag && tags.length ? ['-', ...tags.map(tag => ({ label: `Show #${tag}`, run: () => onTag(tag) }))] : []),
-    ...(onAllCards ? ['-', { label: 'Show All Cards', run: onAllCards }] : []),
+    ...(onAllCards ? ['-', { label: 'Show Unfiled', run: onAllCards }] : []),
   ].filter((item, index, all) => item !== '-' || (index > 0 && all[index - 1] !== '-'));
   return <div className="chrome-list-header">
     <h2 className="chrome-list-title" title={title}>{title}</h2>
@@ -241,15 +241,16 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
  * `text`, or from `getText()` re-read when `version` changes (so typing does not re-render the app).
  * `liveStatus` keeps the app's existing #status live region (its exact text) for assistive tech and tests.
  */
-export function StatusBar({ location, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null, action = null, goal = null }) {
+export function StatusBar({ location, breadcrumbs, locationItems = [], status = '', text = null, getText = null, version = '', saved = true, liveStatus = null, action = null, goal = null }) {
   const [words, setWords] = useState(null);
   useEffect(() => {
     const timer = setTimeout(() => setWords(wordCount(text ?? getText?.() ?? '')), words == null ? 0 : 300);
     return () => clearTimeout(timer);
   }, [text, version]); // eslint-disable-line react-hooks/exhaustive-deps
   return <footer className="chrome-status">
-    {locationItems.length ? <ChromeMenu label={location} icon="folder" items={locationItems} /> :
+    {locationItems.length ? <ChromeMenu label={location} compact={Boolean(breadcrumbs)} icon="folder" items={locationItems} /> :
       <span className="chrome-status-location"><ChromeIcon name="folder" size={11} />{location}</span>}
+    {breadcrumbs}
     <span className="chrome-status-message" aria-hidden={liveStatus != null || undefined} role={liveStatus == null ? 'status' : undefined}>{status}</span>
     {liveStatus != null && <span id="status" role="status" className="chrome-visually-hidden">{liveStatus}</span>}
     {action && <button type="button" className="chrome-status-action" disabled={action.disabled} onClick={action.run}>{action.label}</button>}

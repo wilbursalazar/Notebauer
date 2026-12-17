@@ -6,7 +6,7 @@ test('the icon rail follows Swift: lists first, then Search and Boards, optional
   assert.deepEqual(railItems().map(item => item.key), ['all', 'recent', 'favorites', 'unprinted', 'media', 'search', 'boards']);
   assert.deepEqual(railItems({ media: false, index: true, bibliography: true }).map(item => item.key).slice(-3), ['boards', 'index', 'bibliography']);
   const [all, recent] = railItems({ counts: { all: 17, recent: 3 } });
-  assert.equal(railHelp(all), 'All Cards (17)');
+  assert.equal(railHelp(all), 'Unfiled (17)');
   assert.equal(railHelp(recent), 'Recent (3)');
   assert.equal(railHelp(railItems().find(item => item.key === 'search')), 'Search  ⌥⌘F');
 });

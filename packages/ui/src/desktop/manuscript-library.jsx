@@ -5,7 +5,8 @@ import { Glyph } from './icons.jsx';
 import { DRAG_TYPE, folderDrop, parentOf, readCardDrag, reorderedIds } from './library-file-ops.js';
 import { isExposition, manuscriptName } from './card-library.js';
 
-const folderLabel = (path, root) => path === root ? 'Manuscripts' : path.slice(root.length + 1).replaceAll('/', ' › ');
+const relativePath = (path, root) => path.startsWith(root + '/') ? path.slice(root.length + 1) : path;
+const folderLabel = (path, root) => path === root ? 'Manuscripts' : relativePath(path, root).replaceAll('/', ' › ') || 'Vault';
 const titleOrder = new Intl.Collator(undefined, { numeric: true });
 export const entryName = path => path.split('/').at(-1);
 
@@ -160,7 +161,7 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
   const [query, setQuery] = useState('');
   const terms = query.normalize('NFC').toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches = picking ? manuscripts.filter(({ id }) => {
-    const path = id.slice(root.length + 1).normalize('NFC').toLocaleLowerCase();
+    const path = relativePath(id, root).normalize('NFC').toLocaleLowerCase();
     return terms.every(word => path.includes(word));
   }).sort((a, b) => Number(b.id === initial.id) - Number(a.id === initial.id)
     || titleOrder.compare(manuscriptName(a.id), manuscriptName(b.id))

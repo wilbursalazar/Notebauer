@@ -692,7 +692,7 @@ function register(isTrusted) {
     return `notebauer://book/${key}/`;
   }
   // Add PDFs (reader.rs reader_import): copies into Attachments; PDFs already inside are linked.
-  handle('universal:import-pdfs', async (event, token) => {
+  handle('universal:import-pdfs', async (event, token, folder) => {
     const fs = vaults.get(token);
     if (!fs) throw new Error('The vault is no longer open.');
     const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
@@ -700,7 +700,7 @@ function register(isTrusted) {
       properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF or EPUB', extensions: ['pdf', 'epub'] }],
     });
     if (result.canceled) return [];
-    return copyPdfsIntoVault(fs.location, result.filePaths);
+    return copyPdfsIntoVault(fs.location, result.filePaths, folder);
   });
   // Web capture (capture.rs): the clipper endpoint and its queue live here; the main page takes clips.
   const clipper = require('./clipper.cjs');
