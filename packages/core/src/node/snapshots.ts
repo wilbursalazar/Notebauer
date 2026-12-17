@@ -78,6 +78,15 @@ export class VaultSnapshots {
   }
 
   /** Removes all but the newest `keep` snapshots. */
+  async readMarkdown(archive: string, id: string): Promise<string | null> {
+    if (!/\.md$/i.test(id) || id.includes('\\') || id.split('/').some(part => !part || part === '.' || part === '..')) {
+      throw new Error('Choose a Markdown file inside the vault.');
+    }
+    const entry = path.basename(this.root) + '/' + id;
+    const bytes = await readArchive(archive, null, entry);
+    return bytes ? new TextDecoder('utf-8', { fatal: true }).decode(bytes) : null;
+  }
+
   async prune(): Promise<void> {
     for (const old of (await this.list()).slice(this.keep)) await rm(old.file, { force: true });
   }
@@ -215,6 +224,10 @@ async function readAt(handle: FileHandle, position: number, length: number): Pro
 /** Unpacks a zip (this app's or the system's, e.g. ditto's) into `destination`, which must exist.
  * Entries that would land outside it, and macOS resource-fork folders, are skipped. */
 export async function unzipInto(archive: string, destination: string): Promise<void> {
+  await readArchive(archive, destination);
+}
+
+async function readArchive(archive: string, destination: string | null, entry?: string): Promise<Buffer | null> {
   const handle = await open(archive, 'r');
   try {
     const size = (await handle.stat()).size;
@@ -223,7 +236,7 @@ export async function unzipInto(archive: string, destination: string): Promise<v
     if (at < 0) throw new Error('Not a zip archive.');
     const count = tail.readUInt16LE(at + 10);
     let cursor = tail.readUInt32LE(at + 16);
-    const target = await realpath(destination);
+    const target = destination === null ? null : await realpath(destination);
     for (let index = 0; index < count; index++) {
       const central = await readAt(handle, cursor, 46);
       if (central.readUInt32LE(0) !== 0x02014b50) throw new Error('The archive is damaged.');
@@ -233,25 +246,31 @@ export async function unzipInto(archive: string, destination: string): Promise<v
       const external = central.readUInt32LE(38), local = central.readUInt32LE(42);
       const name = (await readAt(handle, cursor + 46, nameLength)).toString('utf8');
       cursor += 46 + nameLength + extraLength + commentLength;
+      if (target === null) {
+        if (name !== entry) continue;
+        if (length > 32 * 1024 * 1024 || compressed > 34 * 1024 * 1024) throw new Error('Too large to preview.');
+      }
       if (compressed === LIMIT || length === LIMIT || local === LIMIT) throw new Error('Zip64 archives are not supported.');
       const parts = name.split('/').filter(Boolean);
       if (!parts.length || parts[0] === '__MACOSX' || parts.some(part => part === '..' || part === '.') || name.startsWith('/') || name.includes('\\')) continue;
-      const output = path.join(target, ...parts);
-      if (!output.startsWith(target + path.sep)) continue;
+      const output = target === null ? null : path.join(target, ...parts);
+      if (output && !output.startsWith(target + path.sep)) continue;
       const mode = external >>> 16;
       if ((mode & 0o170000) === 0o120000) continue; // symbolic links are not restored
-      if (name.endsWith('/')) { await mkdir(output, { recursive: true }); continue; }
+      if (name.endsWith('/')) { if (output) await mkdir(output, { recursive: true }); continue; }
       const header = await readAt(handle, local, 30);
       if (header.readUInt32LE(0) !== 0x04034b50) throw new Error('The archive is damaged.');
       const start = local + 30 + header.readUInt16LE(26) + header.readUInt16LE(28);
       const body = compressed ? await readAt(handle, start, compressed) : Buffer.alloc(0);
-      const data = method === 0 ? body : method === 8 ? await inflateRaw(body) : null;
+      const data = method === 0 ? body : method === 8 ? await inflateRaw(body, { maxOutputLength: Math.max(1, length) }) : null;
       if (!data) throw new Error('The archive uses an unsupported compression method.');
       if (data.length !== length || ((crc32(data) >>> 0) !== crc && length > 0)) throw new Error('The archive is damaged.');
+      if (output === null) return data;
       await mkdir(path.dirname(output), { recursive: true });
       const file = await open(output, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, (mode & 0o777) || 0o644);
       try { await file.writeFile(data); } finally { await file.close(); }
     }
+    return null;
   } finally {
     await handle.close();
   }

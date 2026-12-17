@@ -539,7 +539,7 @@ function register(isTrusted) {
   });
   handle('universal:default-paper', async () => defaultPaper());
   // Daily snapshots of the vault (Swift's VaultSnapshots), kept in the app's data folder.
-  handle('universal:snapshots', async (event, op, name) => {
+  handle('universal:snapshots', async (event, op, name, id) => {
     const snapshots = await currentSnapshots();
     if (!snapshots) throw new Error('Choose a vault in Notebauer first.');
     if (op === 'list') return (await snapshots.list()).map(({ name: file, date, bytes }) => ({ name: file, date, bytes }));
@@ -552,6 +552,7 @@ function register(isTrusted) {
     }
     const chosen = (await snapshots.list()).find(snapshot => snapshot.name === name);
     if (!chosen) throw new Error('That snapshot is gone.');
+    if (op === 'readMarkdown') return snapshots.readMarkdown(chosen.file, id);
     if (op === 'reveal') { shell.showItemInFolder(chosen.file); return true; }
     if (op === 'restore') {
       // The page has saved its writing; stop watching while the folders change places.

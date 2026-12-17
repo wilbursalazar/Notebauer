@@ -613,6 +613,7 @@ const commands = {
   ...zoteroCommands(),
   // Web capture (capture.rs): the snapshot is typeset here; the platform runs the clipper endpoint.
   // Vault snapshots live with the main process; Restore is followed by reopening the vault.
+  snapshot_markdown: ({ name, id }) => bridge().snapshots('readMarkdown', name, id),
   snapshots_list: () => (bridge().snapshots ? bridge().snapshots('list') : null),
   snapshot_take: () => bridge().snapshots('take'),
   snapshot_reveal: ({ name }) => bridge().snapshots('reveal', name),

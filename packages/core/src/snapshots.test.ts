@@ -93,3 +93,20 @@ test('the zips are standard: the system reads ours, and ditto zips restore here'
     await rm(work, { recursive: true, force: true });
   }
 });
+
+test('a single Markdown version can be previewed without changing the vault', async () => {
+  const { work, vault } = await workspace();
+  try {
+    const snapshots = new VaultSnapshots(vault, path.join(work, 'Snapshots'));
+    await snapshots.takeIfDue();
+    const [first] = await snapshots.list();
+    const id = 'Quick/Café ☕.md';
+    await writeFile(path.join(vault, id), 'New draft');
+    assert.equal(await snapshots.readMarkdown(first.file, id), '# Café\n');
+    assert.equal(await snapshots.readMarkdown(first.file, 'Quick/Missing.md'), null);
+    assert.equal(await readFile(path.join(vault, id), 'utf8'), 'New draft');
+    for (const invalid of ['../Other.md', '/Notes.md', '.kaster-boards.json', 'Quick/../Secret.md']) {
+      await assert.rejects(snapshots.readMarkdown(first.file, invalid));
+    }
+  } finally { await rm(work, { recursive: true, force: true }); }
+});
