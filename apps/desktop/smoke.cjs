@@ -199,7 +199,30 @@ if (!process.versions.electron) {
         await click('.chrome-rail-button[aria-label^="Unfiled"]');
         await waitFor('document.querySelector("#cards").innerText.includes("Waypoint outside")', 'unfiled notes');
         assert.ok(!await run('document.querySelector("#cards").innerText.includes("Project chapter")'));
-        console.log('Mixed project, breadcrumbs, scoped search, manuscript creation and Unfiled passed');
+        await click('[data-path="Research"]');
+        await run(`localStorage.setItem('new-card-type','quick'); window.dispatchEvent(new KeyboardEvent('keydown',{key:'n',code:'KeyN',metaKey:true,bubbles:true}));0`);
+        const editor = 'document.querySelector(".cm-content").cmTile.view';
+        await waitFor(`${editor}.state.doc.toString().trim().endsWith("#")`, 'quick draft in research');
+        await page.insertText('Filed quick');
+        await waitFor('document.querySelector("#cards").innerText.includes("Filed quick")', 'saved quick card');
+        const quick = path.join(vault, 'Research', 'Filed quick.md');
+        assert.match(readFileSync(quick, 'utf8'), /notebauer_kind: quick/);
+        await click('[data-path="Project"]');
+        await click('.library-card[title="Project/Project chapter.md"]');
+        await waitFor('!!document.querySelector(".section-nav select")', 'project manuscript reopened with its outline');
+        if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
+        assert.ok(await run(`document.querySelector('.media-actions button').getBoundingClientRect().top
+          < document.querySelector('.library-results').getBoundingClientRect().bottom`), 'folder import button visible after one note');
+        const source = path.join(profile, 'Project source.pdf');
+        const paper = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
+        await paper.loadURL('data:text/html,' + encodeURIComponent('<p>Local project source</p>'));
+        writeFileSync(source, await paper.webContents.printToPDF({}));
+        paper.destroy();
+        require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] });
+        await click('.media-actions button');
+        await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Local project source"))', 'project PDF opened');
+        assert.deepEqual(readFileSync(path.join(vault, 'Project', 'Project source.pdf')), readFileSync(source));
+        console.log('Mixed project, breadcrumbs, scoped search, draft destinations, reopening, PDF import and Unfiled passed');
         app.exit(0);
         return;
       }

@@ -171,7 +171,7 @@ test('Manual sort follows Swift: order values first, then Card ID; Unfiled count
   ];
   assert.deepEqual(sortCards(cards.slice(0, 5), 'manual').map(c => c.id), ['c.md', 'b.md', 'e.md', 'a.md', 'd.md']);
   const counts = smartCounts(cards, { lastPrint: Infinity });
-  assert.equal(counts.all, 5);
+  assert.equal(counts.all, 6, 'root manuscripts remain reachable');
   assert.equal(counts.unprinted, 0);
 });
 

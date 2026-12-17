@@ -49,7 +49,7 @@
 /* ---- Card list ---- */
 #cards.library-cards { box-sizing: border-box; min-height: 100%; padding: 4px 0 8px; outline: none; }
 /* A folder's PDFs follow its cards straight away, not one screen down (12 Dec: Attachments showed its PDF after a pane of nothing). */
-#cards.library-cards:has(~ .folder-media) { min-height: 0; }
+#cards.library-cards:has(~ .folder-media, ~ .media-actions) { min-height: 0; }
 #cards.library-cards li + li { margin-top: 0; }
 #cards.library-cards .library-card-row { position: relative; display: block; }
 /* Large vaults: rows off screen skip layout and paint (5,000 cards: the list redrew every row on each search). */

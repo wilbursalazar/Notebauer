@@ -191,10 +191,8 @@ export function readPreferences(storage) {
 }
 
 /** What ⌘N / New Card does: a draft of this type, or null to ask with the type dialog.
- *  Swift's newCardHere: inside a card-type folder (Research, Zettel, Quick) the card takes that type. */
-export function newCardKind({ newCardType, lastCardType }, folder = null) {
-  const top = folder?.split('/')[0].toLowerCase();
-  if (['research', 'zettel', 'quick'].includes(top)) return top;
+ *  Only use the last-used type when no fixed type or prompt has been requested. */
+export function newCardKind({ newCardType, lastCardType }) {
   if (newCardType === 'ask') return null;
   if (newCardType === 'last') return lastCardType ?? null;
   return newCardType;

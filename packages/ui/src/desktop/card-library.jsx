@@ -397,7 +397,12 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
         { label: 'Move to Manuscript Folder…', disabled: busy, run: () => fileActions.organizeManuscript('move', entry.id) },
         { label: 'Move to Project Folder…', disabled: busy, run: () => setFolderPrompt({
           title: `Move “${manuscriptName(entry.id)}” to a Folder`,
-          message: 'The file stays a manuscript.',
+          message: 'The file stays a manuscript.', exclude: parentOf(entry.id),
+          ids: [entry.id], folders: folders.filter(path => !isExposition(path)),
+        }) },
+        { label: 'Move to Library as Card…', disabled: busy, run: () => setFolderPrompt({
+          title: `Convert “${manuscriptName(entry.id)}” to a card`,
+          message: 'This moves the manuscript and changes it into a card.', asCard: true, exclude: parentOf(entry.id),
           ids: [entry.id], folders: folders.filter(path => !isExposition(path)),
         }) });
       if (fileActions.reorderManuscripts) {
@@ -618,7 +623,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     <FolderPickerDialog request={folderPrompt} done={folder => {
       const request = folderPrompt;
       setFolderPrompt(null);
-      if (folder != null && request) fileActions.moveCards(request.ids.filter(id => parentOf(id) !== folder), folder);
+      if (folder != null && request) fileActions.moveCards(request.ids.filter(id => parentOf(id) !== folder), folder, request.asCard);
     }} />
   </>;
 });

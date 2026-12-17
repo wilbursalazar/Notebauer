@@ -1555,7 +1555,7 @@ function Notebauer() {
   function newCard(manuscript = writing || isExposition(folder), destination = folder) {
     if (manuscript) return beginDraft('manuscript', destination);
     // Settings ▸ Cards ▸ New card type (Swift): Last used, a fixed type, or ask with the dialog.
-    const kind = newCardKind(readPreferences(localStorage), destination);
+    const kind = newCardKind(readPreferences(localStorage));
     if (kind) return beginDraft(kind, destination);
     newCardDialog.current.dataset.folder = destination ?? '';
     newCardDialog.current.showModal();
@@ -1795,7 +1795,7 @@ function Notebauer() {
         const edited = result?.updated?.find(item => item.id === (destination ?? id));
         const entry = result?.cards?.find(item => item.id === (destination ?? id));
         const update = (destination || edited) && entry ? { card: entry, text: edited?.text ?? expected } : null;
-        const converted = Boolean(destination && entry?.manuscript && !isExposition(id));
+        const converted = Boolean(destination && entry?.manuscript && !cardsById.get(id)?.manuscript);
         const removed = result?.deletedId === id || converted;
         if (detachedEditors.current.get(id) === label && (destination || removed)) {
           detachedEditors.current.delete(id);
@@ -1825,7 +1825,7 @@ function Notebauer() {
     const details = new Map(cards.map(entry => [entry.id, entry]));
     const convertedEditors = new Map(moved.flatMap(({ from, to }) => {
       const entry = details.get(to);
-      return entry?.manuscript && !isExposition(from) &&
+      return entry?.manuscript && !cardsById.get(from)?.manuscript &&
         (sideEditors.current.has(from) || detachedEditors.current.has(from)) ? [[from, entry]] : [];
     }));
     const retarget = id => moves.get(id) ?? id;
@@ -1879,7 +1879,7 @@ function Notebauer() {
       if (moves.size) setVisited(previous => ({ ...previous, ids: previous.ids.map(retarget) }));
       const key = lastManuscriptKey(recovery.current.key);
       const remembered = localStorage.getItem(key);
-      if (removed.has(remembered) || (moves.has(remembered) && !isExposition(retarget(remembered)))) localStorage.removeItem(key);
+      if (removed.has(remembered) || (moves.has(remembered) && !details.get(retarget(remembered))?.manuscript)) localStorage.removeItem(key);
       else if (moves.has(remembered)) localStorage.setItem(key, retarget(remembered));
     }
     if (movedFolder) {
@@ -2784,7 +2784,7 @@ function Notebauer() {
       if (event.detail === 'action:reveal-card' && vault && outputEntry?.id && cardsById.has(outputEntry.id)) revealLibraryItem(outputEntry.id);
       // Swift's Open PDF or EPUB in Reader…: choose one (from Attachments, or copied in) and read it.
       if (event.detail === 'action:read-pdf' && vault && !busy) {
-        invoke('reader_import', { vaultKey: recovery.current.key })
+        invoke('reader_import', { vaultKey: recovery.current.key, folder: !media && folder && folders?.includes(folder) ? folder : undefined })
           .then(paths => { if (paths.length) void openPdf({ id: paths[0] }); }, error => setStatus(String(error)));
       }
     };
@@ -3412,7 +3412,7 @@ function Notebauer() {
     } : null,
     addToIndex: entry => { setStatus(''); setIndexRequest({ entry }); },
     renameCard: (id, title) => perform(() => relocateFile({ kind: 'renameCard', id, title })),
-    moveCards: (ids, folder) => perform(async () => Boolean(await relocateFile({ kind: 'moveCards', ids, folder, preserveKind: true }))),
+    moveCards: (ids, folder, asCard = false) => perform(async () => Boolean(await relocateFile({ kind: 'moveCards', ids, folder, preserveKind: !asCard, asCard }))),
     convertCards: (ids, destination = expositionFolder, dragged = false) => perform(async () => {
       if (dragged && !(await confirmExpositionConversion(ids))) return false;
       if (!(await canSwitch())) return false;
@@ -3433,8 +3433,8 @@ function Notebauer() {
       setStatus('Moved the folder into Manuscripts. Its Markdown files are now manuscripts.');
       return true;
     }),
-    renameFolder: (path, name) => perform(() => relocateFile({ kind: 'renameFolder', path, name })),
-    moveFolder: (path, into) => perform(() => relocateFile({ kind: 'moveFolder', path, into })),
+    renameFolder: (path, name) => perform(() => relocateFile({ kind: 'renameFolder', path, name, preserveKind: true })),
+    moveFolder: (path, into) => perform(() => relocateFile({ kind: 'moveFolder', path, into, preserveKind: true })),
     trashCard: trashLibraryCard,
     reorderCards: reorderLibraryCards,
   };
@@ -3923,7 +3923,7 @@ function Notebauer() {
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
-          title={media ? 'Media' : search.cardSearch ? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Manuscripts' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
+          title={media ? 'Media' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Manuscripts' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
           newLabel={manuscriptList ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}

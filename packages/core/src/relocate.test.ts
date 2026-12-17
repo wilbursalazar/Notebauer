@@ -381,4 +381,8 @@ test('a filing move preserves manuscript identity and research type across folde
     const result = await r.relocate({ kind: 'moveCards', ids: ['Manuscripts/Chapter.md', 'Research/Source.md'], folder: 'Quick/Project', preserveKind: true });
     assert.equal(result.cards.find(c => c.id === 'Quick/Project/Chapter.md')?.manuscript, true);
     assert.equal(result.cards.find(c => c.id === 'Quick/Project/Source.md')?.kind, 'research');
+    const back = await r.relocate({ kind: 'moveCards', ids: ['Quick/Project/Chapter.md'], folder: 'Research', asCard: true });
+    assert.equal(back.cards.find(c => c.id === 'Research/Chapter.md')?.kind, 'research');
+    const moved = await r.relocate({ kind: 'moveFolder', path: 'Quick/Project', into: 'Research', preserveKind: true });
+    assert.equal(moved.cards.find(c => c.id === 'Research/Project/Here.md')?.kind, 'quick');
   }));

@@ -192,7 +192,7 @@ export function toggleListed(list, id) {
 }
 
 /**
- * The cards in a smart list. Manuscripts are never listed (Swift's library holds only cards).
+ * Root manuscripts are visible in Unfiled. Other smart lists contain only cards.
  * Recent keeps opening order and is never re-sorted (`sorted: false`); the others follow the sort.
  */
 export function smartListCards(key, cards, { recents = [], favorites = [], lastPrint = 0, boards = [], connected = new Set() } = {}) {
@@ -201,7 +201,7 @@ export function smartListCards(key, cards, { recents = [], favorites = [], lastP
   switch (key) {
     case 'all':
       // New cards are stored in type folders automatically. Only user filing removes them here.
-      return { entries: library.filter(({ id, external }) => external || !id.includes('/') ||
+      return { entries: cards.filter(({ id, external, manuscript }) => external || !id.includes('/') || !manuscript &&
         /^(Quick|Research|Zettel|Bibliography)\/[^/]+$/i.test(id)), sorted: true };
     case 'recent': {
       const byId = new Map(library.map(card => [card.id, card]));

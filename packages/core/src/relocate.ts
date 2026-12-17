@@ -16,13 +16,13 @@ import { describe, isManuscript, isManuscriptFolder, LEGACY_MANUSCRIPT_ROOT, MAN
 
 export type Relocation =
   | { kind: 'moveCard'; id: string; folder: string }
-  | { kind: 'moveCards'; ids: string[]; folder: string; preserveKind?: boolean }
+  | { kind: 'moveCards'; ids: string[]; folder: string; preserveKind?: boolean; asCard?: boolean }
   | { kind: 'moveManuscripts'; ids: string[]; folder: string; entries: string[]; expectedOrder?: string | null }
   | { kind: 'renameCard'; id: string; title: string }
   | { kind: 'followTitle'; id: string }
   | { kind: 'changeCardType'; id: string; cardType: string; parent?: string | null; timestamp?: string | null; confirmedDestination?: string | null }
-  | { kind: 'moveFolder'; path: string; into: string }
-  | { kind: 'renameFolder'; path: string; name: string }
+  | { kind: 'moveFolder'; path: string; into: string; preserveKind?: boolean }
+  | { kind: 'renameFolder'; path: string; name: string; preserveKind?: boolean }
   /** Only for moving the old manuscript folder to the new one; see migrateManuscripts. */
   | { kind: 'moveLegacyManuscripts'; path: string; to: string };
 
@@ -442,10 +442,12 @@ export class Relocator {
       const original = texts.get(id)!;
       let base = renamed && renamed[0] === id ? renamed[1] : original;
       const destination = destinations.get(id);
-      if (destination && request.kind === 'moveCards' && request.preserveKind) {
+      if (destination && 'preserveKind' in request && request.preserveKind) {
         base = keepKind(destination, base, describe(id, original, null).kind);
-      } else if (destination && request.kind === 'changeCardType') {
-        base = keepKind(destination, base, request.cardType);
+      } else if (destination && request.kind === 'moveCards' && request.asCard) {
+        base = keepKind(destination, base, folderCardKind(destination) ?? 'quick');
+      } else if (request.kind === 'changeCardType' && request.id === id) {
+        base = keepKind(destination ?? id, base, request.cardType);
       } else if (destination && isManuscript(destination) && !isManuscript(id)) {
         base = keepKind(destination, base, 'manuscript');
       } else if (destination !== undefined && folderCardKind(destination) === null && !isManuscript(destination)) {
