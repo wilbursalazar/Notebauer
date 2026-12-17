@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Release A test drive — December 16, 2026
+
+The current scope supersedes the five-pass plan. A covers trust, B research and C production. The Apple silicon build at `~/Developer/Notebauer Test Drives/Release A/mac-arm64/Notebauer A.app` uses profile Notebauer Test A and its practice vault. Built from 4e911cd with a distinct app ID, no file associations or URL scheme. Keep Applications and the personal vault separate. No public release.
+
+Checkpoints 1f8de8e, 3e770a5, 14958df and 4e911cd restore primary tabs, folder, caret, main bounds and local reading position. Use ⇧⌘T, Reveal in Library and File History. File History previews a same-path Markdown file from daily ZIPs and restores the body through the existing guarded save. It preserves current metadata. Test with `NOTEBAUER_TRUST=1 node apps/desktop/smoke.cjs` after building the bridge and UI. Single file recovery, undo, folder reveal, tab reopen, renderer reload with positions and full smoke passed. The full smoke also exercises draft priority and relaunch. Detached windows, split groups, external files and history across renames are outside this checkpoint.
+
+5,001-card benchmark medians in milliseconds were 68.8 folder change, 276.2 search including debounce, 0.7 short and 0.9 long card keystroke handling. Address search timing in B. The independent PDF navigation drafts are for B and are not imported by A.
+
 ## Desktop folders and PDF reader — December 16, 2026
 
 Branch `codex/desktop-folder-reader` starts at `95ae53d`. All Cards keeps root cards, external entries and direct children of Quick, Research, Zettel and Bibliography. User folders show direct children. Search, Recent, Favorites and folder printing still include filed items. No files migrated.
