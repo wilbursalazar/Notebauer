@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Release B test drive — December 16, 2026
+
+The isolated arm64 app is in `~/Developer/Notebauer Test Drives/Release B/mac-arm64/Notebauer B.app`. Profile Notebauer Test B contains a disposable practice vault with a 600-page generated text PDF. The app launched, created the vault snapshot and registered a main window. System window capture was unavailable for this build.
+
+Commits 8962d95, 4739a40 and 50f18fb cover reader controls, deferred citation, exact highlight return, paragraph links and combined library search. The 600-page fixture reached the last match in 422 ms on this Mac, including debounce. Six outline entries, jump to chapter three and page 600 bookmark passed. Text search requires a PDF text layer. Bookmarks and reading positions are local to this vault path and device. Copy Passage Link adds a trailing ^nb- identifier to saved prose. Keep it with the paragraph when moving text. Search accepts folder:, type:, source: and #tags. Source searches scan source lines and footnotes. A 5,001-card library measured 223.5 ms median search, slower than the proposed 200 ms goal. Full desktop smoke passed including capture, bookmark persistence, linked highlight return, detached reader and figures. Run `NOTEBAUER_RESEARCH=1 node apps/desktop/smoke.cjs` for the isolated context menu and passage test. Next is Release C.
+
 ## Release A test drive — December 16, 2026
 
 The current scope supersedes the five-pass plan. A covers trust, B research and C production. The Apple silicon build at `~/Developer/Notebauer Test Drives/Release A/mac-arm64/Notebauer A.app` uses profile Notebauer Test A and its practice vault. Built from 4e911cd with a distinct app ID, no file associations or URL scheme. Keep Applications and the personal vault separate. No public release.
