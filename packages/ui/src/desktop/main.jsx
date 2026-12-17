@@ -1977,8 +1977,8 @@ function Notebauer() {
         id: outputEntry.id ?? 'Draft.md', text: getOutputText(), portrait: outputPortrait, fontSize, color, layout: cardLayout, document: outputDocument,
       });
       if (completed) {
-        if (command === 'print_card') rememberPrint();
-        setStatus(command === 'print_card' ? 'Print job completed' : 'PDF exported');
+        if (command === 'review_card') rememberPrint();
+        setStatus(command === 'review_card' ? 'Print job completed' : 'PDF exported');
       }
     });
   }
@@ -2030,7 +2030,7 @@ function Notebauer() {
         layout: cardLayout,
       });
       const count = result.printed;
-      if (count) rememberPrint(true);
+      if (count && !result.skipped && !result.cancelled) rememberPrint(true);
       const printed = count ? `Printed ${count} ${count === 1 ? 'card' : 'cards'}.` : '';
       const skipped = result.skipped ? `Skipped ${result.skipped} unreadable.` : '';
       setStatus([printed, skipped, result.cancelled ? 'Batch print cancelled.' : ''].filter(Boolean).join(' '));
@@ -3665,7 +3665,7 @@ function Notebauer() {
   function submitPrint(event) {
     event.preventDefault();
     printDialog.current.close();
-    if (printScope === 'current') outputCard('print_card');
+    if (printScope === 'current') outputCard('review_card');
     else if (printScope === 'changed') printBatch(changedCards);
     else if (printFolder) printBatch(printable.filter(entry => entry.id.startsWith(printFolder + '/')));
   }

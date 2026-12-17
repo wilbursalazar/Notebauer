@@ -12,3 +12,13 @@ export async function pdfPageSize(pdf) {
     await task.destroy();
   }
 }
+
+export async function pdfPageCount(pdf) {
+  const { getDocument, worker } = await loadPdfLibrary();
+  const task = getDocument({ worker, data: Uint8Array.from(pdf) });
+  try {
+    return (await task.promise).numPages;
+  } finally {
+    await task.destroy();
+  }
+}

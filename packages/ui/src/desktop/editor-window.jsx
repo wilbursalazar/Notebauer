@@ -42,6 +42,7 @@ export default function EditorWindow() {
   const [layout, setLayout] = useState(savedCardLayout);
   const [documentOutput, setDocumentOutput] = useState(() => localStorage.getItem('card-output-mode') === 'document');
   const [manuscriptText, setManuscriptText] = useState(null);
+  const [folds, setFolds] = useState([]);
   const [manuscriptLine, setManuscriptLine] = useState(1);
   const [showOutline, setShowOutline] = useState(true);
   const [showResearch, setShowResearch] = useState(true);
@@ -152,8 +153,8 @@ export default function EditorWindow() {
         id: card.id, text, portrait, fontSize, color, layout, document: documentOutputSelected,
       });
       if (completed) {
-        if (command === 'print_card' && !card.manuscript) await invoke('editor_window_printed');
-        setStatus(command === 'print_card' ? 'Print job completed' : 'PDF exported');
+        if (command === 'review_card' && !card.manuscript) await invoke('editor_window_printed');
+        setStatus(command === 'review_card' ? 'Print job completed' : 'PDF exported');
       }
       return completed;
     });
@@ -166,7 +167,7 @@ export default function EditorWindow() {
         fallbackPortrait: localStorage.getItem('card-orientation') === 'portrait',
         fontSize, color, layout,
       });
-      if (printed) await invoke('editor_window_printed');
+      if (printed && !skipped && !cancelled) await invoke('editor_window_printed');
       setStatus([
         printed ? `Printed ${printed} ${printed === 1 ? 'card' : 'cards'}.` : '',
         skipped ? `Skipped ${skipped} unreadable.` : '',
@@ -390,7 +391,7 @@ export default function EditorWindow() {
       if (!busy) void run(document => document.flush(true));
     } else if (key === 'p' && printSupported) {
       event.preventDefault();
-      if (card) void output('print_card');
+      if (card) void output('review_card');
     } else if (key === 'q') {
       event.preventDefault();
       void invoke('request_quit').catch(error => setStatus(String(error)));
@@ -414,7 +415,7 @@ export default function EditorWindow() {
   }
   const editor = card && <SideEditor tab={card} group="detached" active busy={busy} color={vaultCards?.find(entry => entry.id === card.id)?.color ?? null} source={source} document={current.current}
     actions={actions} saveLabel="Save" window typewriter={expositionStyle.typewriter}
-    onSelectionLine={manuscript ? trackManuscript : undefined} />;
+    onFolds={manuscript ? setFolds : undefined} onSelectionLine={manuscript ? trackManuscript : undefined} />;
 
   // Swift's torn-off window: the tab sits in the title bar beside the window buttons (Mac), with
   // "Move to Main Window" as the one visible action; Source, Export PDF and Print are in the ⋯ menu.
@@ -456,7 +457,7 @@ export default function EditorWindow() {
       { label: source ? 'Show Live Text' : 'Show Markdown Source', disabled: !card || busy, run: () => setSource(value => !value) },
       '-',
       { label: 'Export PDF…', disabled: !card || busy, run: () => output('export_pdf') },
-      ...(printSupported ? [{ label: 'Print…', disabled: !card || busy, run: () => output('print_card') }] : []),
+      ...(printSupported ? [{ label: 'Print…', disabled: !card || busy, run: () => output('review_card') }] : []),
     ]} />}
     <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
       writingOnly={!researchVisible && !inspector}>
@@ -471,7 +472,9 @@ export default function EditorWindow() {
               ? (key, payload) => placeResearch(key, payload, undefined, false, true) : null,
           } : null}>
             <div className="editor">
-              <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection} />
+              <ManuscriptChapterTabs sections={outline} current={currentSection} select={selectSection}
+                folds={folds} jump={selectSection} toggle={(line, next) => current.current?.view('detached')?.toggleSection(line, next)}
+                expand={() => current.current?.view('detached')?.expandSections()} />
               {editor}
             </div>
           </ManuscriptEditorRow> : editor}

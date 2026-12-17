@@ -21,7 +21,8 @@ import { convertRegister, planRegister } from '@notebauer/core/register.ts';
 import { repairDuplicateUids } from '@notebauer/core/uid-repair.ts';
 import { electronFileSystem, electronRecovery } from '../platform/electron-fs.ts';
 import { buildJob, DEFAULT_LAYOUT, portraitFrom } from '@notebauer/core/typeset.ts';
-import { pdfPageSize } from './print-pages.js';
+import { reviewPrint } from './print-review.jsx';
+import { pdfPageSize, pdfPageCount } from './print-pages.js';
 import { mapPrintJob } from './map-print.js';
 import { htmlToMarkdown } from './html-markdown.js';
 import { IMAGE_FORMATS, locateAsset, stageImages } from '@notebauer/core/assets.ts';
@@ -82,13 +83,20 @@ async function defaultPaper() {
 }
 
 /** Typesets cards with the shared layout; index subjects resolve against the open vault. */
-async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper, snippet }) {
+async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper, snippet, warnings }) {
   const benchStart = performance.now();
   const page = snippet ? { kind: 'snippet', fontSize } : document ? { kind: 'document', ...(paper ? { paper: await defaultPaper() } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
   const jobCards = cards.map(({ id, text }) => ({ id, text, links: session ? session.index.indexLinks(id, text) : [] }));
   const lone = cards.length === 1 ? outside(cards[0].id) : null;
   const images = lone ? await stageImages(lone.vault.fs, [{ id: lone.name, text: cards[0].text }], Boolean(color), canvasGrayscaler)
     : session ? await stageImages(session.vault.fs, cards, Boolean(color), canvasGrayscaler) : undefined;
+  if (warnings) jobCards.forEach((card, index) => {
+    card.image = location => {
+      const name = images?.names[index]?.get(location);
+      if (!name) warnings.push(card.id + ' — image unavailable: ' + location);
+      return name ?? null;
+    };
+  });
   const job = buildJob(jobCards, page, Boolean(color), { ...DEFAULT_LAYOUT, ...layout }, typstLayout, darkPlot, { interactive: Boolean(interactive), images });
   const bench = globalThis.notebauerBench;
   if (!bench?.phases) return wasmTypesetter.compile(job);
@@ -96,6 +104,26 @@ async function typeset(cards, { portrait, fontSize, color, layout, document, int
   const pdf = await wasmTypesetter.compile(job);
   bench.phases.push({ prep: built - benchStart, compile: performance.now() - built });
   return pdf;
+}
+
+async function prepareJob(cards, options, warnings) {
+  const pdf = await typeset(cards, { ...options, warnings });
+  // Every card starts a page. Only subdivide batches with spillover to locate the extra pages.
+  async function counts(part, pages) {
+    if (part.length === 1) return [pages];
+    if (pages === part.length) return part.map(() => 1);
+    if (pages < part.length) throw new Error('Unable to match printed pages to cards. Review the batch individually.');
+    const middle = Math.floor(part.length / 2);
+    const left = part.slice(0, middle);
+    const split = await pdfPageCount(await typeset(left, options));
+    return [...await counts(left, split), ...await counts(part.slice(middle), pages - split)];
+  }
+  const sizes = await counts(cards, await pdfPageCount(pdf));
+  const entries = cards.map(({ id }, i) => {
+    if (!options.document && sizes[i] > 1) warnings.push(id + ' spans ' + sizes[i] + ' pages');
+    return { id, pages: sizes[i] };
+  });
+  return { pdf, entries };
 }
 
 /** Opens the system print dialog for a PDF; false when the person cancels. */
@@ -315,24 +343,30 @@ const commands = {
     const pdf = await typeset([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) });
     return print(pdf);
   },
-  async print_batch({ ids, fallbackPortrait, fontSize, color, layout }) {
+  async prepare_card({ id, text, portrait, fontSize, color, layout, document }) {
+    const warnings = [];
+    const job = await prepareJob([{ id, text }], { portrait, fontSize, color, layout, document, paper: Boolean(document) }, warnings);
+    return { jobs: [job], warnings, skipped: 0 };
+  },
+  async prepare_batch({ ids, fallbackPortrait, fontSize, color, layout }) {
     const current = active();
     const groups = [[], []];
+    const warnings = [];
     let skipped = 0;
     for (const id of ids) {
       try {
         const text = await current.vault.read(id);
         groups[Number(portraitFrom(text, Boolean(fallbackPortrait)))].push({ id, text });
-      } catch { skipped++; }
+      } catch {
+        skipped++;
+        warnings.push('Skipped unreadable file: ' + id);
+      }
     }
-    let printed = 0;
+    const jobs = [];
     for (const [index, cards] of groups.entries()) {
-      if (!cards.length) continue;
-      const pdf = await typeset(cards, { portrait: index === 1, fontSize, color, layout });
-      if (!(await print(pdf))) return { printed, skipped, cancelled: true };
-      printed += cards.length;
+      if (cards.length) jobs.push(await prepareJob(cards, { portrait: index === 1, fontSize, color, layout }, warnings));
     }
-    return { printed, skipped, cancelled: false };
+    return { jobs, warnings, skipped };
   },
   async export_publication({ chapters, color, layout }) {
     const pdf = await typeset(chapters, { document: true, paper: true, color, layout });
@@ -732,6 +766,19 @@ function run(command, args, label) {
 const LOCAL = new Set(['quick_capture', 'enable_file_drops', 'set_title_drag_regions', 'set_manuscript_scroll_region']);
 
 export async function invoke(command, args = {}) {
+  if (command === 'review_card' || command === 'print_batch') {
+    const single = command === 'review_card';
+    const { jobs, warnings, skipped } = await invoke(single ? 'prepare_card' : 'prepare_batch', args);
+    if (!jobs.length) throw new Error(warnings.join('\n') || 'Nothing to print.');
+    let printed = 0;
+    if (await reviewPrint(jobs, warnings)) {
+      for (const job of jobs) {
+        if (!await print(job.pdf)) break;
+        printed += job.entries.length;
+      }
+    }
+    return single ? printed > 0 : { printed, skipped, cancelled: printed + skipped < args.ids.length };
+  }
   if (windowLabel !== 'main' && !LOCAL.has(command)) return bridge().relay(command, args);
   return run(command, args, windowLabel);
 }

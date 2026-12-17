@@ -52,6 +52,12 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), "---\ncard_id: '21'\ncolor: blue\n---\n# Memory palaces\n\n#memory Loci turn places into an index.\n");
   writeFileSync(path.join(vault, 'Zettel', 'Stacked note.md'), '# Stacked note\n\nIn a stack on the board.\n\n| Notes | Tasks |\n| --- | --- |\n|  | - [ ] Read |\n');
   writeFileSync(path.join(vault, 'Research', 'Eco on reading cards.md'), '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n');
+  if (process.env.NOTEBAUER_PRODUCTION) {
+    mkdirSync(path.join(vault, 'Proofs'));
+    writeFileSync(path.join(vault, 'Proofs', 'Long.md'), '# Long\n\n' + 'A paragraph for review. '.repeat(130));
+    writeFileSync(path.join(vault, 'Proofs', 'Short.md'), '# Short\n\n![Absent](absent.png)');
+    writeFileSync(path.join(vault, 'Proofs', 'Upright.md'), '---\norientation: portrait\n---\n# Upright');
+  }
   mkdirSync(path.join(vault, 'Quick'));
   writeFileSync(path.join(vault, 'Quick', 'Diagram card.md'), '# Diagram card\n\nBefore the drawing.\n');
   writeFileSync(path.join(vault, 'Quick', 'Places.md'), '# Places\n\nSee [[21 Memory palaces]] for the method.\n');
@@ -235,6 +241,31 @@ if (!process.versions.electron) {
         await click('.section-nav .next-section');
         await page.insertText(' revised');
         await waitFor(`${view}.state.doc.toString().includes("## Section 99 revised")`, 'edit final heading');
+        const review = async () => {
+          await run("window.dispatchEvent(new KeyboardEvent('keydown',{key:'p',code:'KeyP',metaKey:true,bubbles:true}));0");
+          await waitFor('!!document.querySelector("dialog.print-dialog[open]")', 'print choices');
+          await click('dialog.print-dialog fieldset label:nth-of-type(3) input');
+          await waitFor('!!document.querySelector(".print-folder select")', 'folder selection');
+          await run(`var f = document.querySelector(".print-folder select"); f.value="Proofs"; f.dispatchEvent(new Event("change",{bubbles:true}));0`);
+          await click('dialog.print-dialog button.primary');
+          await waitFor('!!document.querySelector(".print-review button.primary:enabled")', 'batch review');
+        };
+        await review();
+        const proof = await run('document.querySelector(".print-review").innerText');
+        assert.match(proof, /absent.png/);
+        assert.match(proof, /Long.md.*pages/);
+        assert.match(proof, /2 print jobs/);
+        await click('.print-review .cancel');
+        await waitFor('document.body.innerText.includes("Batch print cancelled")', 'review cancellation');
+        assert.ok(!require('node:fs').existsSync(printFile));
+        await review();
+        await click('.print-review .next');
+        await waitFor('document.querySelector(".print-review canvas")?.dataset.page === "2"', 'second page rendered');
+        await run(`var list = document.querySelector(".proof-controls select"); list.selectedIndex = list.options.length - 1; list.dispatchEvent(new Event("change",{ bubbles:true }));0`);
+        await waitFor('document.querySelector(".print-review canvas")?.dataset.page && document.querySelector(".print-review .actions").innerText.includes("3.00 × 5.00")', 'portrait proof');
+        await click('.print-review button.primary');
+        await waitFor('document.body.innerText.includes("Printed 3 cards")', 'both jobs printed');
+        assert.match(readFileSync(printFile).toString('latin1'), /FontFile/);
         app.exit(0);
         return;
       }
@@ -707,6 +738,8 @@ if (!process.versions.electron) {
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', code: 'KeyP', metaKey: true, bubbles: true })); 0`);
       await waitFor('Boolean(document.querySelector("dialog.print-dialog[open]"))', 'the print dialog');
       await run(`(() => { const form = document.querySelector('dialog.print-dialog[open] form'); form.requestSubmit([...form.querySelectorAll('button')].find(b => b.classList.contains('primary') || (b.type === 'submit' && b.value !== 'cancel'))); })(); 0`);
+      await waitFor('!!document.querySelector(".print-review button.primary:enabled")', 'single card review');
+      await run('document.querySelector(".print-review button.primary").click();0');
       await waitFor('document.body.innerText.includes("Print job completed")', 'the print job');
       const printedPDF = readFileSync(printFile);
       const box = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/.exec(printedPDF.toString('latin1'));

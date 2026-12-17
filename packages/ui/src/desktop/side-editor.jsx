@@ -173,7 +173,7 @@ export function sideDocument(id, initial, actions) {
   };
 }
 
-export default function SideEditor({ tab, group, active, busy, source, color = null, typewriter = false, document, actions, saveLabel = 'Save beside card', onSelectionLine, window: inWindow = false }) {
+export default function SideEditor({ tab, group, active, busy, source, color = null, typewriter = false, document, actions, saveLabel = 'Save beside card', onFolds, onSelectionLine, window: inWindow = false }) {
   const parent = useRef(null);
   const [dirty, setDirty] = useState(false);
   // In a card window (Swift's torn-off window): the Show Metadata bar on top, as in the main editor, and no Save footer.
@@ -197,7 +197,7 @@ export default function SideEditor({ tab, group, active, busy, source, color = n
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
       selectionActions: () => [{ title: 'Zotero source', run: () => actions.current.selectionZotero?.(tab.id, group) }],
-      onSelectionLine,
+      onFolds, onSelectionLine,
     });
     const detach = document.attach(group, editor, (modified, message) => {
       setDirty(modified);
@@ -206,7 +206,7 @@ export default function SideEditor({ tab, group, active, busy, source, color = n
     });
     if (inWindow) setHasMeta(editor.hasMetadata());
     return () => { detach(); editor.destroy(); };
-  }, [tab.id, group, document, actions, onSelectionLine]);
+  }, [tab.id, group, document, actions, onFolds, onSelectionLine]);
 
   useLayoutEffect(() => { document.view(group)?.setDisabled(busy); }, [busy, document, group]);
   useLayoutEffect(() => { document.view(group)?.setSource(source); }, [source, document, group]);

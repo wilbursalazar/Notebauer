@@ -535,3 +535,11 @@ dialog.library-name-dialog.file-history { width: min(880px, 90vw); max-width: 90
 .reader-pages .pdf-find input { flex: 1 1 90px; min-width: 0; }
 ::highlight(pdf-result) { background-color: #ffdc4788; }
 ::highlight(pdf-current) { background-color: #ff8e36be; }
+
+dialog.print-review[open] { display: flex; flex-direction: column; gap: 12px; width: min(720px, 88vw); height: min(850px, 86vh); }
+.print-review ul { max-height: 15vh; overflow: auto; margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.proof-sheet { flex: 1; min-height: 0; display: grid; place-items: center; grid-template: 100% / 100%; background: #7773; padding: 10px; }
+.proof-sheet canvas { max-width: 100%; max-height: 100%; box-shadow: 0 2px 8px #0003; }
+.proof-controls, .print-review .actions { display: flex; align-items: center; gap: 8px; }
+.proof-controls select { flex: 1; min-width: 0; }
+.print-review .actions span { margin-right: auto; }
