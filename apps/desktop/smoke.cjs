@@ -841,6 +841,22 @@ if (!process.versions.electron) {
       await wait(100);
       await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
       await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the PDF text in the reader', 250);
+      assert.deepEqual(readFileSync(path.join(vault, 'Attachments', 'Reading list.pdf')), readFileSync(readerSource));
+      assert.ok(await run(`Promise.all(['cmaps/78-H.bcmap', 'standard_fonts/LiberationSans-Regular.ttf', 'wasm/openjpeg.wasm']
+        .map(async file => (await fetch('./typst-mobile/pdfjs/' + file)).ok)).then(results => results.every(Boolean))`), 'offline PDF resources');
+      for (const width of ['320px', '']) {
+        await run(`document.querySelector('.reader').style.width = '${width}'; 0`);
+        await wait(150);
+        await waitFor(`!!document.querySelector('.reader-sheet[aria-busy="false"] .textLayer span')`, 'PDF redrawn after resize');
+        assert.ok(await run(`(() => {
+          const reader = document.querySelector('.reader');
+          const bounds = reader.getBoundingClientRect();
+          return [...reader.querySelectorAll('.reader-toolbar button, .reader-pages button, .reader-sheet canvas')].every(el => {
+            const box = el.getBoundingClientRect();
+            return box.width > 0 && box.left >= bounds.left - 1 && box.right <= Math.min(innerWidth, bounds.right) + 1;
+          });
+        })()`), 'PDF controls and page fit ' + width);
+      }
       await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Smoke passage'));
         const range = document.createRange(); range.selectNodeContents(span); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })(); 0`);
       await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card to be offered');

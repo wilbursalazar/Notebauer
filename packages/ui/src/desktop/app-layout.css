@@ -657,6 +657,16 @@ dialog.addon-commands {
 .chrome-layout .reader-capture select, .chrome-layout .reader-pages input { height: 22px; padding: 0 6px; line-height: 20px; box-sizing: border-box; }
 .chrome-layout .reader-highlights .reader-highlights-hint { margin: 6px 12px; padding: 0; }
 
+@container (max-width: 580px) {
+  .reader .reader-content, .reader.reader-expanded .reader-content.reader-with-cards {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(90px, 26%);
+  }
+  .reader.reader-expanded .reader-content.reader-with-cards { grid-template-rows: minmax(0, 1fr) 22% 18%; }
+  .reader .reader-toolbar h2 { flex-basis: 100%; }
+  .reader .reader-highlights { border-left: 0; border-top: 1px solid var(--line); }
+}
+
 /* Link peek: a card link shows its card after the pointer rests on it. */
 .link-peek { position: fixed; z-index: 60; width: 300px; max-width: calc(100vw - 16px); padding: 12px 14px 10px; border-radius: 10px;
   background: var(--surface, var(--paper)); color: var(--ink); font: 13px/1.45 system-ui, sans-serif;

@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Desktop folders and PDF reader — December 16, 2026
+
+Branch `codex/desktop-folder-reader` starts at `95ae53d`. All Cards keeps root cards, external entries and direct children of Quick, Research, Zettel and Bibliography. User folders show direct children. Search, Recent, Favorites and folder printing still include filed items. No files migrated.
+
+The reader uses packaged PDF.js fonts, character maps and decoders. It paints the canvas independently of text selection and stacks highlights below narrow pages. Desktop smoke verifies byte-preserving import, offline assets, controls at 320px and normal width, selection and card creation. Retest with the original PDF if available. Local arm64 test build only, still 1.0.19.
+
 ## Author tools on desktop 1.0.19 — December 13, 2026
 
 Use `origin/codex/author-tools` for this work. It descends from Claude’s `b742789` and includes `6657539` for /citation → New Source. The desktop version remains 1.0.19. This is a test build. No release or merge was made. Earlier entries below are historical.

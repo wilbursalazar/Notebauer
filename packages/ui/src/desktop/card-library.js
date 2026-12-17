@@ -199,6 +199,10 @@ export function smartListCards(key, cards, { recents = [], favorites = [], lastP
   if (isStackKey(key)) return { entries: stackCards(boards, key, cards), sorted: false };
   const library = cards.filter(card => !card.manuscript);
   switch (key) {
+    case 'all':
+      // New cards are stored in type folders automatically. Only user filing removes them here.
+      return { entries: library.filter(({ id, external }) => external || !id.includes('/') ||
+        /^(Quick|Research|Zettel|Bibliography)\/[^/]+$/i.test(id)), sorted: true };
     case 'recent': {
       const byId = new Map(library.map(card => [card.id, card]));
       return { entries: recents.map(id => byId.get(id)).filter(Boolean), sorted: false };

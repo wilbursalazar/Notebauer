@@ -6,7 +6,7 @@ import ReaderPages, { markRect, pdfRect } from './reader-pages.jsx';
 import ReaderHighlightMenu from './reader-highlight-menu.jsx';
 import BookPages from './book-pages.jsx';
 import { locationLabel } from '@notebauer/core/epub.ts';
-import { inFolder } from './board-folders.js';
+import { parentOf } from './library-file-ops.js';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 
 const colors = [['Yellow', '#ffd400'], ['Red', '#ff6666'], ['Green', '#5fb236'], ['Blue', '#2ea8e5'], ['Purple', '#a28ae5']];
@@ -49,7 +49,7 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeadi
     finally { setAdding(false); }
   }
 
-  const visible = files.filter(file => (folder ? inFolder(file.path, folder) : file.path.toLowerCase().includes(query.toLowerCase())));
+  const visible = files.filter(file => (folder ? parentOf(file.path) === folder : file.path.toLowerCase().includes(query.toLowerCase())));
   return <>
     {!folder && <div className="media-actions"><button disabled={!vaultKey || busy || adding} onClick={add}>Add PDFs…</button></div>}
     {showHeading && visible.length > 0 && <h3 className="folder-media-heading">Media</h3>}
@@ -226,7 +226,13 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
           invoke('reader_pdf', { vaultKey, id, zotero }), loadPdfLibrary(),
         ]);
         if (disposed) return;
-        task = library.getDocument({ worker: library.worker, data: new Uint8Array(data) });
+        const assets = new URL('./typst-mobile/pdfjs/', window.location.href);
+        task = library.getDocument({
+          worker: library.worker, data: new Uint8Array(data),
+          cMapUrl: new URL('cmaps/', assets).href, cMapPacked: true,
+          standardFontDataUrl: new URL('standard_fonts/', assets).href,
+          wasmUrl: new URL('wasm/', assets).href, useWorkerFetch: true,
+        });
         const document = await task.promise;
         const pageLabels = await document.getPageLabels();
         if (disposed) return;

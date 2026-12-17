@@ -56,7 +56,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       smart: 'exposition', count: manuscriptCount }] : [];
     return [...smartRows, ...exposition, ...visibleFolders(root, expanded, '', 0, [], stacks)];
   }, [smartRows, groups, expanded, stacks, Boolean(onExposition), manuscriptCount]);
-  // All Cards is the unfiltered library: current when no list or folder is chosen.
+  // All Cards is current when no list or folder is chosen.
   const isCurrent = row => row.smart === 'all' ? (smart === 'all' || (!smart && selected == null))
     : row.smart === 'exposition' ? expositionSelected || smart === 'exposition' : row.smart ? row.smart === smart : !smart && row.path === selected;
   const focused = rows.find(row => row.path === focusPath) ?? rows.find(isCurrent) ?? rows[0];

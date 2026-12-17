@@ -93,12 +93,15 @@ function Page({ pdf, page, width, placeholder, marks, activeMark, figure, viewpo
         text.style.setProperty('--scale-round-x', '1px');
         text.style.setProperty('--scale-round-y', '1px');
         render = pdfPage.render({ canvas, viewport, transform: [ratio, 0, 0, ratio, 0, 0] });
-        layer = new TextLayer({ textContentSource: pdfPage.streamTextContent(), container: text, viewport });
-        await Promise.all([render.promise, layer.render()]);
+        await render.promise;
         if (disposed) return;
-        content.replaceChildren(canvas, text);
+        content.replaceChildren(canvas);
         setSize(original);
         setPainted({ width, viewport });
+        // A broken selection layer must never hide the page itself.
+        layer = new TextLayer({ textContentSource: pdfPage.streamTextContent(), container: text, viewport });
+        await layer.render();
+        if (!disposed) content.append(text);
       } catch (error) {
         if (!disposed) onError(page, String(error));
       }

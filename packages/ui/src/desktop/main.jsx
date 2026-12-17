@@ -2383,7 +2383,7 @@ function Notebauer() {
   const matches = searchQuery ? searchResults : null;
   const filtered = useMemo(() => vault?.cards.filter(entry => entry.manuscript === manuscriptList &&
     (!shownManuscriptFolder || parentOf(entry.id) === shownManuscriptFolder) &&
-    (!shownFolder || inFolder(entry.id, shownFolder)) && (!matches || matches.has(entry.id))) ?? [],
+    (!shownFolder || parentOf(entry.id) === shownFolder) && (!matches || matches.has(entry.id))) ?? [],
   [vault, manuscriptList, shownManuscriptFolder, shownFolder, matches]);
   const vaultKey = vault ? recovery.current.key ?? vault.name : '';
   const shownOrder = useManuscriptOrder(vaultKey, shownManuscriptFolder, orderRevision, setStatus);
@@ -2395,7 +2395,7 @@ function Notebauer() {
   [manuscriptSubfolders, folders, manuscripts]);
   const folderLabels = useMemo(() => folderLabelState.key === vaultKey ? folderLabelState.labels : readFolderLabels(vaultKey),
     [folderLabelState, vaultKey]);
-  const shownSmart = vault && !media && !writing && !searchQuery ? smartList : null;
+  const shownSmart = vault && !media && !writing && !searchQuery ? smartList ?? (shownFolder || manuscriptList ? null : 'all') : null;
   const { recents, favorites, toggleFavorite, remapLibraryLists } = useLibraryLists(vaultKey,
     outputEntry?.id && !outputEntry.manuscript && !outputEntry.external ? outputEntry.id : null);
   const boards = useBoardStacks(vault && recovery.current.key, boardChanges);
