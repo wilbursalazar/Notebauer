@@ -86,15 +86,20 @@ if (!process.versions.electron) {
           if ((last ?? start) + quiet < t) return resolve(last == null ? -2 : last - start); requestAnimationFrame(tick); };
         requestAnimationFrame(tick);
       }); window.benchRows = () => [...document.querySelectorAll('button.library-card')].map(e => e.textContent.slice(0, 30)).join('|'); 0`);
-      page.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: ['meta', 'alt'] });
-      page.sendInputEvent({ type: 'keyUp', keyCode: 'F', modifiers: ['meta', 'alt'] });
-      await waitFor('Boolean(document.querySelector("input.chrome-search"))', 'the search field');
+      async function focusSearch() {
+        if (await run('!!document.querySelector("input.chrome-search")')) return;
+        page.sendInputEvent({ type: 'keyDown', keyCode: 'F', modifiers: ['meta', 'alt'] });
+        page.sendInputEvent({ type: 'keyUp', keyCode: 'F', modifiers: ['meta', 'alt'] });
+        await waitFor('Boolean(document.querySelector("input.chrome-search"))', 'the search field');
+      }
       const searches = [];
       for (const term of ['memory', 'Card 4217', 'loci archive', '#nothing-here', 'thought']) {
+        await focusSearch();
         searches.push(await run(`(() => { const field = document.querySelector('input.chrome-search');
           const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
           return benchSettle(() => { set.call(field, ${JSON.stringify(term)}); field.dispatchEvent(new Event('input', { bubbles: true })); });
         })()`));
+        await focusSearch();
         await run(`(() => { const field = document.querySelector('input.chrome-search'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(field, ''); field.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
         await wait(400);
       }

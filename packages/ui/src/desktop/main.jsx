@@ -160,6 +160,18 @@ function Notebauer() {
   const [boardChanges, setBoardChanges] = useState(0);
   const [card, setCard] = useState(null);
   const closedTabs = useRef([]);
+  const caretWrite = useRef(null);
+  function saveCaret() {
+    const pending = caretWrite.current;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    caretWrite.current = null;
+    try { localStorage.setItem(pending.key, String(pending.head)); } catch { /* Position is optional. */ }
+  }
+  useEffect(() => {
+    window.addEventListener('pagehide', saveCaret);
+    return () => window.removeEventListener('pagehide', saveCaret);
+  }, []);
   const [openTabs, setOpenTabs] = useState([]);
   const [sideGroups, setSideGroups] = useState([]);
   const [focusedPane, setFocusedPane] = useState('primary');
@@ -234,7 +246,7 @@ function Notebauer() {
   const [writing, setWriting] = useState(false);
   const [media, setMedia] = useState(false);
   const [folder, setFolder] = useState(null);
-  const [librarySort, setLibrarySort] = useState(() => validSort(localStorage.getItem('library-sort')));
+  const [defaultSort, setDefaultSort] = useState(() => validSort(localStorage.getItem('library-sort')));
   const [smartList, setSmartList] = useState(null);
   const [libraryVisible, setLibraryVisible] = useState(() => {
     const stored = localStorage.getItem('library-visible');
@@ -366,6 +378,14 @@ function Notebauer() {
   useLayoutEffect(() => {
     editor.current = createEditor(editorParent.current, {
       nonce: '',
+      onCaret(head) {
+        const entry = activeCard.current;
+        if (!entry?.id || entry.external || working.current) return;
+        const key = 'caret:' + JSON.stringify([recovery.current.key, entry.id]);
+        if (caretWrite.current?.key !== key) saveCaret();
+        clearTimeout(caretWrite.current?.timer);
+        caretWrite.current = { key, head, timer: setTimeout(saveCaret, 400) };
+      },
       changed: (changes, snapshot, before) => {
         setHasMetadata(editor.current.hasMetadata());
         sideEditors.current.get(activeCard.current?.id)?.change('primary', changes, snapshot);
@@ -1263,7 +1283,9 @@ function Notebauer() {
     const line = headingLine(raw, heading);
     await checkpoint(true);
     setStatus('');
-    saved.current = editor.current.load(raw.replace(/^\uFEFF/, ''));
+    saveCaret();
+    const caret = !line && !entry.external ? localStorage.getItem('caret:' + JSON.stringify([recovery.current.key, entry.id])) : null;
+    saved.current = editor.current.load(raw.replace(/^\uFEFF/, ''), caret === null ? undefined : Number(caret));
     showCard({ ...entry, raw });
     setFocusedPane('primary');
     setPortrait(initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait'));
@@ -1941,8 +1963,7 @@ function Notebauer() {
         return invoke('save_manual_order', { ids, expected: savedTexts(ids) });
       });
       if (!result) return false;
-      setLibrarySort('manual');
-      localStorage.setItem('library-sort', 'manual');
+      chooseSort('manual');
       return true;
     });
   }
@@ -2271,6 +2292,7 @@ function Notebauer() {
     reopenVault: () => perform(async () => loadVault(await invoke('reopen_vault'))),
     returnDetachedEditor,
     prepareClose: () => perform(async () => {
+      saveCaret();
       if (!(await canLeaveWorkspace())) return false;
       if (!(await canSwitch()) || !(await flushBeside())) return false;
       await checkpoint(true);
@@ -2316,6 +2338,19 @@ function Notebauer() {
     setMedia(false);
     setWriting(false);
   }, []);
+  function revealInLibrary(entry) {
+    setLibraryVisible(true);
+    setCardListVisible(true);
+    setFocusWriting(false);
+    setReaderExpanded(false);
+    localStorage.setItem('library-visible', 'true');
+    chooseFolder(parentOf(entry.id) || null);
+    requestAnimationFrame(() => {
+      const row = [...document.querySelectorAll('.library-card')].find(item => item.title === entry.id);
+      row?.scrollIntoView({ block: 'nearest' });
+      row?.focus({ preventScroll: true });
+    });
+  }
   const manuscriptParent = shownManuscriptFolder && shownManuscriptFolder !== expositionFolder
     ? parentOf(shownManuscriptFolder) : null;
   const openParentManuscriptFolder = useCallback(() => {
@@ -2450,6 +2485,19 @@ function Notebauer() {
       localStorage.setItem('workspace:' + vaultKey, JSON.stringify({ tabs, folder, reader, expanded: readerExpanded }));
     } catch { setStatus('Could not remember this workspace.'); }
   }, [busy, vaultKey, openTabs, folder, reading, readerExpanded]);
+  const folderSortKey = shownFolder && 'folder-sort:' + JSON.stringify([vaultKey, shownFolder]);
+  const [sortChoice, setSortChoice] = useState(null);
+  const librarySort = useMemo(() => {
+    if (!folderSortKey) return defaultSort;
+    if (sortChoice?.key === folderSortKey) return sortChoice.value;
+    return validSort(localStorage.getItem(folderSortKey) ?? defaultSort);
+  }, [defaultSort, folderSortKey, sortChoice]);
+  function chooseSort(value) {
+    if (folderSortKey) setSortChoice({ key: folderSortKey, value });
+    else setDefaultSort(value);
+    localStorage.setItem(folderSortKey || 'library-sort', value);
+  }
+
   const shownOrder = useManuscriptOrder(vaultKey, shownManuscriptFolder, orderRevision, setStatus);
   const manuscriptSubfolders = useMemo(() => shownManuscriptFolder
     ? arrangeManuscripts(folders.filter(path => parentOf(path) === shownManuscriptFolder), shownOrder?.order) : [],
@@ -3679,6 +3727,7 @@ function Notebauer() {
   const manuscriptActions = <ChromeMenu label="Manuscript actions" icon="moreCircle" bare iconSize={16} items={[
     { label: 'Save Manuscript', disabled: busy, run: () => perform(() => persistCard(true)) },
     { label: 'Save a Copy', disabled: busy || !vault, run: saveManuscriptCopy },
+    { label: 'Reveal in Library', disabled: busy || !card?.id || card.external, run: () => revealInLibrary(card) },
     { label: 'File History…', disabled: busy || !card?.id || card.external, run: showFileHistory },
     '-',
     { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
@@ -3717,6 +3766,7 @@ function Notebauer() {
             ] : []),
             ...(tab.id && !tab.manuscript && !tab.external ? [['Open Beside', () => openBeside(tab, null, null, tab.id === card?.id ? 'mirror' : undefined)]] : []),
             ...(tab.id && !tab.external ? [['Move to New Window', () => detachEditor(tab)]] : []),
+            ...(tab.id && !tab.external ? [['Reveal in Library', () => revealInLibrary(tab)]] : []),
             ['Close Tab', () => closeTab(tab)],
             ...(closedTabs.current.length ? [['Reopen Closed Tab', () => chrome.current.reopenTab()]] : []),
           ])} />;
@@ -3794,6 +3844,7 @@ function Notebauer() {
         { label: 'Save', disabled: !outputEntry || busy, run: () => focusedSide ? sideEditors.current.get(focusedSide.id)?.save(true) : saveCard() },
         ...(card && !focusedSide && !documentOnly ? [{ label: 'Save As…', disabled: busy, run: saveCardAs }] : []),
         ...(outputEntry?.id && !outputEntry?.external && !documentOnly ? [
+          { label: 'Reveal in Library', disabled: busy, run: () => revealInLibrary(outputEntry) },
           { label: 'Add This Card to Index…', disabled: busy, run: () => libraryActions.addToIndex(outputEntry) },
         ] : []),
       ]}
@@ -3843,10 +3894,7 @@ function Notebauer() {
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed) : null} printDisabled={busy || !listed.length}
-          sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault ? value => {
-            setLibrarySort(value);
-            localStorage.setItem('library-sort', value);
-          } : null} />
+          sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault ? chooseSort : null} />
         {search.field && <div className="chrome-search-row">
           <input id="search" className="chrome-search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}

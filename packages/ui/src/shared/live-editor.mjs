@@ -561,7 +561,7 @@ const formatKeys = [
   } },
 ];
 
-export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine,
+export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine, onCaret,
   customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, researchTools, nativeTyping = false }) {
   const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
@@ -638,6 +638,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       addToOptions: blockOptionParts }),
     EditorView.updateListener.of(update => {
       if (update.docChanged && !synchronizing) changed(update.changes, update.state.doc, update.startState.doc);
+      if (onCaret && (update.selectionSet || update.docChanged)) onCaret(update.state.selection.main.head);
       if (onSelectionLine && (update.docChanged || update.selectionSet)) {
         onSelectionLine(update.state.doc.lineAt(update.state.selection.main.head).number, update.state.doc);
       }
@@ -671,10 +672,14 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     flushInput() {
       try { view.observer?.forceFlush?.(); } catch { /* internal API; nothing pending to read */ }
     },
-    load(doc) {
+    load(doc, caret) {
       const normalized = doc.replace(/\r\n?/g, '\n');
       view.setState(EditorState.create({ doc: normalized, extensions: extensions(), selection: { anchor: normalized.length } }));
-      onSelectionLine?.(view.state.doc.lines, view.state.doc);
+      if (Number.isInteger(caret) && caret >= 0 && caret <= normalized.length) {
+        const anchor = Math.max(frontmatter(view.state.doc).to, caret);
+        view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
+      }
+      onSelectionLine?.(view.state.doc.lineAt(view.state.selection.main.head).number, view.state.doc);
       return view.state.doc;
     },
     syncChanges(changes) {
