@@ -177,6 +177,9 @@ export function useBoardStacks(vaultKey, boardChanges) {
 
 const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Manuscript' };
 
+/** Rows drawn at first and added per step; extra rows drawn past the open card; a row's usual height. */
+const LIST_PAGE = 200, LIST_MARGIN = 40, LIST_ROW = 94;
+
 const CardRow = memo(function CardRow({ entry, index, current, tabStop, picked, favorite, primary, busy, now, actions, rowRefs, onRowClick, onRowMenu, drag, showColors, showTheme }) {
   const kind = cardKind(entry);
   const meta = rowMeta(entry, now);
@@ -335,8 +338,54 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
 
   // The open card is scrolled into view when it changes, as Swift's list does.
   const selectedIndex = useMemo(() => entries.findIndex(entry => entry.id === selected), [entries, selected]);
+
+  // Large lists are drawn a page at a time: the first rows, more as the list scrolls near its end or the
+  // keyboard moves past them, and always through the open card. Every drawn row costs the browser work
+  // on each frame (5,000 rows added about 20 ms to every preview, 17 Dec), so rows far below are left out;
+  // a spacer keeps the scroll bar the length of the whole list.
+  const [shown, setShown] = useState(LIST_PAGE);
+  const want = useRef(null); // { index, focus } to scroll to (and focus) once that row is drawn
+  const [reveal, setReveal] = useState(null);
+  useEffect(() => { setShown(LIST_PAGE); }, [scope]);
+  const revealIndex = reveal ? entries.findIndex(entry => entry.id === reveal) : -1;
+  const limit = Math.min(entries.length, Math.max(shown, selectedIndex + 1 + LIST_MARGIN, revealIndex + 1 + LIST_MARGIN));
+  const drawn = useMemo(() => limit < entries.length ? entries.slice(0, limit) : entries, [entries, limit]);
   useEffect(() => {
-    if (selectedIndex >= 0) rowRefs.current[selectedIndex]?.scrollIntoView({ block: 'nearest' });
+    const viewport = list.current?.closest('.library-results') ?? list.current?.parentElement;
+    if (!viewport || limit >= entries.length) return;
+    const more = () => {
+      const bottom = viewport.scrollTop + viewport.clientHeight;
+      const end = list.current?.querySelector(':scope > .library-list-spacer')?.offsetTop ?? Infinity;
+      if (bottom + 1200 < end) return;
+      const row = list.current?.querySelector('.library-card-row:not(.library-draft-row)')?.offsetHeight || LIST_ROW;
+      setShown(count => Math.max(count, limit + LIST_PAGE, Math.ceil(bottom / row) + LIST_PAGE));
+    };
+    more();
+    viewport.addEventListener('scroll', more, { passive: true });
+    return () => viewport.removeEventListener('scroll', more);
+  }, [limit, entries.length]);
+  useLayoutEffect(() => {
+    const target = want.current;
+    if (!target || !rowRefs.current[target.index]) return;
+    want.current = null;
+    if (target.focus) rowRefs.current[target.index].focus({ preventScroll: true });
+    rowRefs.current[target.index].scrollIntoView({ block: 'nearest' });
+  });
+  // Show in Library (main.jsx) asks for a card that may be past the drawn rows.
+  useEffect(() => {
+    const onReveal = event => setReveal(event.detail?.id ?? null);
+    window.addEventListener('notebauer-reveal-card', onReveal);
+    return () => window.removeEventListener('notebauer-reveal-card', onReveal);
+  }, []);
+  useEffect(() => {
+    if (revealIndex < 0) return;
+    want.current = { index: revealIndex, focus: true };
+    setReveal(null);
+  }, [revealIndex]);
+  useEffect(() => {
+    if (selectedIndex < 0) return;
+    if (rowRefs.current[selectedIndex]) rowRefs.current[selectedIndex].scrollIntoView({ block: 'nearest' });
+    else want.current = { index: selectedIndex, focus: false };
   }, [selectedIndex]);
 
   const printable = entry => Boolean(onPrint) && !entry.manuscript;
@@ -565,8 +614,13 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     if (next === index || busy) return;
     setPicked(new Set());
     anchor.current = entries[next].id;
-    rowRefs.current[next]?.focus();
-    rowRefs.current[next]?.scrollIntoView({ block: 'nearest' });
+    if (rowRefs.current[next]) {
+      rowRefs.current[next].focus();
+      rowRefs.current[next].scrollIntoView({ block: 'nearest' });
+    } else {
+      want.current = { index: next, focus: true };
+      setShown(count => Math.max(count, next + 1 + LIST_MARGIN));
+    }
     actions.current.openFromLibrary(entries[next], true);
   }
 
@@ -586,9 +640,11 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
           </span>
         </div>
       </li>}
-      {entries.map((entry, index) => <CardRow key={entry.id} entry={entry} index={index} current={selected === entry.id} tabStop={index === tabStop}
+      {drawn.map((entry, index) => <CardRow key={entry.id} entry={entry} index={index} current={selected === entry.id} tabStop={index === tabStop}
         picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs} showColors={showColors}
         onRowClick={onRowClick} onRowMenu={onRowMenu} drag={drag} showTheme={showTheme} />)}
+      {limit < entries.length && <li className="library-list-spacer" role="presentation" aria-hidden="true"
+        style={{ height: (entries.length - limit) * LIST_ROW }} />}
       {manuscriptFolder && fileActions?.moveManuscripts && drag ? <li className={endLabel ? 'library-empty library-manuscript-end' : 'library-manuscript-end'}
         role={endLabel ? undefined : 'presentation'} onDragOver={event => drag.over(event, null)}
         onDragLeave={drag.leave} onDrop={event => drag.drop(event, null)}>{endLabel}</li>

@@ -401,3 +401,13 @@ Themes cut to seven families at Wilbur's request, each light and night: Lauds / 
   - Formatting buttons put their marks inside spaces at a selection's edges (" $3 + 4$ ", not "$ 3 + 4 $", which wasn't math). Unit-tested.
   - Installed on Wilbur's iPhone 15 Pro (Release, development-signed, team JYWCN7XCS7) on 13 Dec; not yet opened on the phone by me.
   - Website add-ons: Writer's and Researcher's Workshop aren't in the Library yet; they need a build newer than the site's 1.0.16 (waiting on Wilbur: publish now or with the next release).
+
+**Polish phase, 17 Dec (Wilbur: "move to the polish, efficiency, speed, and visual polish phase. Only then we can move to add ons"):**
+- Website add-ons line above is out of date: both Workshops went into the Library on 17 Dec with 1.0.20.
+- Speed on 1.0.20 (bench.cjs, Apple silicon, Electron 45.5): 501 cards: keystroke 0.8 ms; preview 31.5 ms short, 52.9 ms long (p90 59.1). 5,000 cards: preview 51.7 ms short and 65.8 ms long (over 60 ms), search 196 ms, folder switch 63 ms.
+- Cause of the slowdown with card count: every card row had `content-visibility: auto`, which Chromium tracks with one intersection observer per element; with 5,000 rows it recomputed them on every frame (about 23 ms per preview in a timeline trace). Removing just the row buttons did not help (the rows and their Open Beside buttons stayed: 22,000 elements).
+- Fix: the card list draws 200 rows at first and 200 more when scrolled within about 1,200 px of the end, always through the open card plus 40; a spacer keeps the scroll bar the length of the whole list. Arrow keys past the drawn rows draw them, then focus; Show in Library asks the list to reveal the card (an event) instead of searching the DOM.
+- After: 501 cards: preview 25.2 ms short, 46.4 ms long (p90 59.4); search 64 ms; folder switch 9 ms. 5,000 cards: preview 35.6 ms short, 52.8 ms long (p90 60.1); search 75 ms; folder switch 25 ms; library shown 1.7 s. Keystroke 0.8–0.9 ms throughout. The long card's slowest tenth is still at the 60 ms line: typesetting is 31.7 ms against a 15.7 ms compile, so about 16 ms waits on the main thread. Next to investigate.
+- bench.cjs: scrolls the list to find a card's row; NOTEBAUER_BENCH_PROFILE / _PROFILE_LONG write CPU profiles of the short and long previews; NOTEBAUER_BENCH_TRACE writes a timeline trace; the stage breakdown adds toTick, queued and toPainted.
+- Checked: UI 178, core 218, typeset 7, desktop 24 tests; smoke passes. Not yet checked by hand: arrow keys and Show in Library past the first 200 rows of a long list; dragging the scroll bar to the bottom of a 5,000-card list.
+- Icons (Wilbur): Settings is now a cog; Maps is a central node with three branches (was four dots). Both shared by desktop and mobile.

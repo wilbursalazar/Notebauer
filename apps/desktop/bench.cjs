@@ -120,7 +120,10 @@ if (!process.versions.electron) {
       await wait(500);
       const open = async title => {
         await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Unfiled')); all?.click(); })(); 0`);
-        await waitFor(`[...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith(${JSON.stringify(title)}))`, title);
+        // Long lists draw a page of rows at a time (card-library.jsx): scroll down until the card's row is drawn.
+        await waitFor(`(() => { const hit = [...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith(${JSON.stringify(title)}));
+          const cards = document.querySelector('#cards'); const viewport = cards?.closest('.library-results') ?? cards?.parentElement;
+          if (!hit && viewport) viewport.scrollTop += 3000; return hit; })()`, title);
         await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith(${JSON.stringify(title)})).click(); 0`);
         // Scrolled to the top first: CodeMirror only draws what's in view, and a long card may open scrolled down.
         await waitFor(`(() => { const scroller = document.querySelector('.cm-scroller'); if (scroller) scroller.scrollTop = 0; return document.querySelector('.cm-content')?.textContent.includes(${JSON.stringify(title)}); })()`, `${title} to open`);
@@ -151,10 +154,10 @@ if (!process.versions.electron) {
         for (let i = 0; i < count; i++) {
           const time = await run(`new Promise(resolve => {
             const stage = document.querySelector('.preview-stage');
-            const start = performance.now();
+            const start = performance.now(); window.notebauerBench.edit = start;
             const observer = new MutationObserver(records => {
               if (records.some(record => [...record.addedNodes].some(node => node.nodeName === 'CANVAS'))) {
-                observer.disconnect();
+                observer.disconnect(); window.notebauerBench.added = performance.now();
                 requestAnimationFrame(() => resolve(performance.now() - start));
               }
             });
@@ -173,17 +176,40 @@ if (!process.versions.electron) {
         const part = (from, to) => stats(list.map(item => item[to] - item[from]));
         const phases = await run('window.notebauerBench.phases.splice(0)');
         const phase = key => stats(phases.map(item => item[key]));
-        return list.length ? { typeset: part('start', 'typeset'), prepare: phase('prep'), compile: phase('compile'), pdfLoad: part('typeset', 'parsed'), paint: part('parsed', 'painted') } : null;
+        const edits = await run('window.notebauerBench.edits ?? []');
+        return list.length ? { toTick: part('edit', 'tick'), queued: part('tick', 'start'), toPainted: part('edit', 'painted'), typeset: part('start', 'typeset'), prepare: phase('prep'), compile: phase('compile'), pdfLoad: part('typeset', 'parsed'), paint: part('parsed', 'painted') } : null;
       };
       await open('Card 2');
       results.keystrokeShortCard = await keystrokes(200);
       await run('window.notebauerBench.refreshes.length = 0; 0');
+      // NOTEBAUER_BENCH_PROFILE=file.cpuprofile records the renderer's CPU profile during the short-card previews.
+      const profiling = process.env.NOTEBAUER_BENCH_PROFILE;
+      if (profiling) { page.debugger.attach('1.3'); await page.debugger.sendCommand('Profiler.enable'); await page.debugger.sendCommand('Profiler.setSamplingInterval', { interval: 100 }); await page.debugger.sendCommand('Profiler.start'); }
       results.previewShortCard = await previews(40);
+      if (profiling) { const { profile } = await page.debugger.sendCommand('Profiler.stop'); writeFileSync(profiling, JSON.stringify(profile)); page.debugger.detach(); }
+      // NOTEBAUER_BENCH_TRACE=file.json records a timeline trace (style, layout, paint) of 10 short-card previews.
+      if (process.env.NOTEBAUER_BENCH_TRACE) {
+        const events = [];
+        if (!page.debugger.isAttached()) page.debugger.attach('1.3');
+        const done = new Promise(resolve => page.debugger.on('message', (_, method, params) => {
+          if (method === 'Tracing.dataCollected') events.push(...params.value);
+          if (method === 'Tracing.tracingComplete') resolve();
+        }));
+        await page.debugger.sendCommand('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline', transferMode: 'ReportEvents' });
+        await previews(10);
+        await page.debugger.sendCommand('Tracing.end');
+        await done;
+        writeFileSync(process.env.NOTEBAUER_BENCH_TRACE, JSON.stringify(events));
+        page.debugger.detach();
+      }
       results.previewShortCardStages = await breakdown();
       await open('Long card');
       results.keystrokeLongCard = await keystrokes(200);
       await run('window.notebauerBench.refreshes.length = 0; 0');
+      const profilingLong = process.env.NOTEBAUER_BENCH_PROFILE_LONG;
+      if (profilingLong) { page.debugger.attach('1.3'); await page.debugger.sendCommand('Profiler.enable'); await page.debugger.sendCommand('Profiler.setSamplingInterval', { interval: 100 }); await page.debugger.sendCommand('Profiler.start'); }
       results.previewLongCard = await previews(30);
+      if (profilingLong) { const { profile } = await page.debugger.sendCommand('Profiler.stop'); writeFileSync(profilingLong, JSON.stringify(profile)); page.debugger.detach(); }
       results.previewLongCardStages = await breakdown();
       if (process.env.NOTEBAUER_BENCH_SHOT) {
         const box = await run('(() => { const b = document.querySelector(".preview-stage canvas").getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })()');

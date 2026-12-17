@@ -2354,11 +2354,8 @@ function Notebauer() {
     setReaderExpanded(false);
     localStorage.setItem('library-visible', 'true');
     chooseFolder(parentOf(entry.id) || null);
-    requestAnimationFrame(() => {
-      const row = [...document.querySelectorAll('.library-card')].find(item => item.title === entry.id);
-      row?.scrollIntoView({ block: 'nearest' });
-      row?.focus({ preventScroll: true });
-    });
+    // The list may not have drawn the row yet (long lists are drawn a page at a time); it reveals it when it can.
+    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('notebauer-reveal-card', { detail: { id: entry.id } })));
   }
   const manuscriptParent = shownManuscriptFolder && shownManuscriptFolder !== expositionFolder
     ? parentOf(shownManuscriptFolder) : null;
