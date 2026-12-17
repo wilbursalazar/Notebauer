@@ -113,6 +113,9 @@ test('Add PDFs copies into Attachments and links PDFs already inside', async () 
     await writeFile(path.join(outside, 'notes.txt'), 'skip');
     const added = await copyPdfsIntoVault(root, [path.join(outside, 'Paper.pdf'), path.join(outside, 'notes.txt'), path.join(root, 'Inside.pdf')]);
     assert.deepEqual(added, ['Attachments/Paper 2.pdf', 'Inside.pdf']);
+    await mkdir(path.join(root, 'Project', 'Sources'), { recursive: true });
+    assert.deepEqual(await copyPdfsIntoVault(root, [path.join(outside, 'Paper.pdf')], 'Project/Sources'), ['Project/Sources/Paper.pdf']);
+    await assert.rejects(copyPdfsIntoVault(root, [path.join(outside, 'Paper.pdf')], '../outside'));
     assert.equal(await readFile(path.join(root, 'Attachments', 'Paper 2.pdf'), 'utf8'), 'new');
     assert.equal(await readFile(path.join(outside, 'Paper.pdf'), 'utf8'), 'new', 'the original stays');
   } finally { await rm(base, { recursive: true, force: true }); }

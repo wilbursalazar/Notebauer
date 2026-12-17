@@ -375,3 +375,10 @@ test('stacks left naming Workspaces/Exposition after an interrupted move are poi
   assert.equal(boards[1].manuscript, 'Workspaces/Exposition/Gone.md');
   assert.equal(await r.repairLegacyBoardPaths(), false);
 }));
+
+test('a filing move preserves manuscript identity and research type across folders', () =>
+  fixture({ 'Manuscripts/Chapter.md': '# Chapter', 'Research/Source.md': '# Source', 'Quick/Project/Here.md': '# Here' }, async r => {
+    const result = await r.relocate({ kind: 'moveCards', ids: ['Manuscripts/Chapter.md', 'Research/Source.md'], folder: 'Quick/Project', preserveKind: true });
+    assert.equal(result.cards.find(c => c.id === 'Quick/Project/Chapter.md')?.manuscript, true);
+    assert.equal(result.cards.find(c => c.id === 'Quick/Project/Source.md')?.kind, 'research');
+  }));

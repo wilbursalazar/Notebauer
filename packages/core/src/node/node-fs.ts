@@ -177,9 +177,10 @@ export async function moveIntoVault(folder: string, moves: { from: string; to: s
  * copy_selected does. PDFs already in the vault are not copied; their vault paths come last.
  * A failure removes the copies made so far.
  */
-export async function copyPdfsIntoVault(folder: string, paths: string[]): Promise<string[]> {
+export async function copyPdfsIntoVault(folder: string, paths: string[], destination?: string): Promise<string[]> {
   const root = await realpath(folder);
-  const attachments = path.join(root, 'Attachments');
+  const directory = destination === undefined ? 'Attachments' : checkPath(destination, 'Invalid import folder.');
+  const attachments = path.join(root, directory);
   const { copyFile } = await import('node:fs/promises');
   const added: string[] = [];
   const existing: string[] = [];
@@ -195,15 +196,15 @@ export async function copyPdfsIntoVault(folder: string, paths: string[]): Promis
         existing.push(id);
         continue;
       }
-      await mkdir(attachments, { recursive: true });
-      if ((await realpath(attachments)) !== attachments) throw new Error('Attachments must be a folder inside the vault.');
+      if (destination === undefined) await mkdir(attachments, { recursive: true });
+      if ((await realpath(attachments)) !== attachments) throw new Error('Choose a folder inside the vault.');
       if (!(await stat(source)).isFile()) throw new Error('Choose a regular PDF file.');
       const dot = name.lastIndexOf('.');
       for (let number = 1; ; number++) {
         const target = number === 1 ? name : `${name.slice(0, dot)} ${number}${name.slice(dot)}`;
         try {
           await copyFile(source, path.join(attachments, target), constants.COPYFILE_EXCL);
-          added.push(`Attachments/${target}`);
+          added.push(`${directory}/${target}`);
           break;
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;

@@ -215,3 +215,17 @@ test('creates folders inside the vault only', () => withVault(async root => {
   await assert.rejects(drafts.createFolder('Zettel/Card.md', 'x'));
   await assert.rejects(drafts.createFolder('Missing', 'x'));
 }));
+
+test('mixed project folders keep draft kind on disk without reclassifying older notes', () => withVault(async root => {
+  await put(root, 'Research/Book/Legacy.md', '# Legacy');
+}, async (drafts, root) => {
+  for (const kind of ['quick', 'research', 'zettel', 'manuscript'] as const) {
+    const { card, text } = await drafts.createCard(kind, '# Draft ' + kind, 'Research/Book');
+    assert.ok(card.id.startsWith('Research/Book/'));
+    assert.equal(describe(card.id, text, null).kind, kind);
+    assert.equal(card.manuscript, kind === 'manuscript');
+  }
+  const old = await readFile(path.join(root, 'Research/Book/Legacy.md'), 'utf8');
+  assert.equal(old, '# Legacy');
+  assert.equal(describe('Research/Book/Legacy.md', old, null).kind, 'research');
+}));

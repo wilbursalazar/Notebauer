@@ -9,14 +9,14 @@
 // - All or nothing: on a failure, finished steps are undone.
 import { ConflictError, visible } from './fs.ts';
 import { cardId, folded, HEADER, OPENING, authoredTitle } from './text.ts';
-import { cleanTitle, draftKind, Drafts, FOLDERS, setField, fieldRange, type DraftKind } from './drafts.ts';
+import { cleanTitle, draftKind, Drafts, FOLDERS, keepKind, setField, fieldRange, type DraftKind } from './drafts.ts';
 import { linkMapping, rewriteLinks } from './relink.ts';
 import { titleFollowingName } from './filename-policy.ts';
 import { describe, isManuscript, isManuscriptFolder, LEGACY_MANUSCRIPT_ROOT, MANUSCRIPT_ROOT, type Card, type Vault } from './vault.ts';
 
 export type Relocation =
   | { kind: 'moveCard'; id: string; folder: string }
-  | { kind: 'moveCards'; ids: string[]; folder: string }
+  | { kind: 'moveCards'; ids: string[]; folder: string; preserveKind?: boolean }
   | { kind: 'moveManuscripts'; ids: string[]; folder: string; entries: string[]; expectedOrder?: string | null }
   | { kind: 'renameCard'; id: string; title: string }
   | { kind: 'followTitle'; id: string }
@@ -350,7 +350,7 @@ export class Relocator {
         const title = request.title.trim();
         await this.cardPath(id);
         let name: string;
-        if (isManuscript(id)) {
+        if (describe(id, await read(id), null).manuscript) {
           const clean = cleanTitle(withoutMd(title));
           if (!clean) throw invalid('Enter a manuscript filename.');
           name = `${clean}.md`;
@@ -371,7 +371,7 @@ export class Relocator {
         // and the card stays automatic. Nothing moves when it's explicit or already so named.
         const { id } = request;
         await this.cardPath(id);
-        if (isManuscript(id)) break;
+        if (describe(id, await read(id), null).manuscript) break;
         const name = titleFollowingName(id, await read(id));
         if (!name) break;
         const to = join(parentOf(id), await this.uniqueName(parentOf(id), name, id));
@@ -442,7 +442,13 @@ export class Relocator {
       const original = texts.get(id)!;
       let base = renamed && renamed[0] === id ? renamed[1] : original;
       const destination = destinations.get(id);
-      if (destination !== undefined && folderCardKind(destination) === null && !isManuscript(destination)) {
+      if (destination && request.kind === 'moveCards' && request.preserveKind) {
+        base = keepKind(destination, base, describe(id, original, null).kind);
+      } else if (destination && request.kind === 'changeCardType') {
+        base = keepKind(destination, base, request.cardType);
+      } else if (destination && isManuscript(destination) && !isManuscript(id)) {
+        base = keepKind(destination, base, 'manuscript');
+      } else if (destination !== undefined && folderCardKind(destination) === null && !isManuscript(destination)) {
         const kind = describe(id, original, null).kind;
         if ((kind === 'research' || kind === 'bibliography') && describe(destination, base, null).kind !== kind) {
           base = setField(base, CARD_TYPE, `card_type: ${kind}`);

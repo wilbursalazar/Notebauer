@@ -47,8 +47,14 @@ function safeCardId(text: string): string | null {
   try { return cardId(text); } catch { return null; }
 }
 
+function kindOverride(text: string) {
+  const stored = metadata(text, 'notebauer_kind:');
+  return stored && ['quick', 'research', 'zettel', 'bibliography', 'manuscript'].includes(stored) ? stored : null;
+}
+
 export function describe(id: string, text: string, modifiedAt: number | null): Card {
-  const manuscript = isManuscript(id);
+  const override = kindOverride(text);
+  const manuscript = override ? override === 'manuscript' : isManuscript(id);
   const stem = stemOf(id);
   const title = authoredTitle(text, manuscript) ?? stem;
   const metadataId = safeCardId(text);
@@ -56,8 +62,8 @@ export function describe(id: string, text: string, modifiedAt: number | null): C
   const number = metadataId ?? legacyFilenameId(stem);
   const known = ['quick', 'research', 'zettel', 'bibliography'];
   const declared = metadata(text, 'card_type:');
-  const kind = manuscript ? 'manuscript'
-    : folderCardKind(id) ?? (declared && known.includes(declared) ? declared : inferredZettel ? 'zettel' : 'quick');
+  const kind = override ?? (manuscript ? 'manuscript'
+    : folderCardKind(id) ?? (declared && known.includes(declared) ? declared : inferredZettel ? 'zettel' : 'quick'));
   const orientation = metadata(text, 'orientation:');
   const orderValue = metadata(text, 'order:');
   const order = orderValue !== null && /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(orderValue) ? Number(orderValue) : null;
@@ -160,13 +166,15 @@ export class Vault {
     const incoming = text.replace(/^﻿/, '');
     const normalized = incoming.replaceAll('\r\n', '\n');
     if (original.replaceAll('\r\n', '\n') === normalized) return expected;
-    if (!isManuscript(id)) {
+    const override = kindOverride(original);
+    const manuscript = override ? override === 'manuscript' : isManuscript(id);
+    if (!manuscript) {
       const number = cardId(incoming);
       if (number !== null && validNumber(number) && safeCardId(original) !== number) await this.checkNumber(number, id);
     }
     const crlf = original.includes('\r\n') && !original.replaceAll('\r\n', '').includes('\n');
     // Swift records whether the filename follows the title (CardStore, trackCardFilename).
-    const tracked = !trackFilename || isManuscript(id) ? normalized : withFilenamePolicy(normalized, filenamePolicy(id, original));
+    const tracked = !trackFilename || manuscript ? normalized : withFilenamePolicy(normalized, filenamePolicy(id, original));
     const body = crlf ? tracked.replaceAll('\n', '\r\n') : tracked;
     const content = expected.startsWith('﻿') ? `﻿${body}` : body;
     try {

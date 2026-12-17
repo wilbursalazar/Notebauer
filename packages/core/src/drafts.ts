@@ -104,6 +104,12 @@ export function setField(text: string, field: RegExp, line: string): string {
   return change ? text.slice(0, change[0][0]) + change[1] + text.slice(change[0][1]) : text;
 }
 
+// Only record an override when the existing path and metadata would imply another kind.
+export function keepKind(id: string, text: string, kind: string): string {
+  if (describe(id, text, null).kind === kind) return text;
+  return setField(text, /^notebauer_kind:[^\r\n]*/m, `notebauer_kind: ${kind}`);
+}
+
 function numberIn(text: string): string | null {
   const header = HEADER.exec(text);
   const value = header && CARD_ID.exec(header[0]);
@@ -361,9 +367,6 @@ export class Drafts {
   /** Creates the card file from a draft. Throws InputError when the draft has no title yet. */
   async createCard(kind: DraftKind, draft: string, folder: string | null = null,
     zettel: { parent?: string | null; continuation?: boolean; proposed?: string | null } = {}): Promise<{ card: Card; text: string }> {
-    if (folder != null && (kind === 'manuscript') !== isManuscriptFolder(folder)) {
-      throw new Error(kind === 'manuscript' ? 'Choose a folder in Manuscripts for the manuscript.' : 'Choose a card folder outside Manuscripts.');
-    }
     let text = draft;
     const title = authoredTitle(text, kind === 'manuscript');
     if (!title) throw new InputError('Enter a title or some text before saving.');
@@ -386,6 +389,7 @@ export class Drafts {
     const top = folder?.split('/')[0].toLowerCase();
     if (kind === 'research' && folder != null && top !== 'research') text = setField(text, CARD_TYPE, 'card_type: research');
     if (kind === 'zettel' && folder != null && top !== 'zettel') text = setField(text, CARD_TYPE, 'card_type: zettel');
+    if (folder != null) text = keepKind(folder + '/' + name + '.md', text, kind);
     // A new card's filename follows its title (Swift's CardStore: new files are "automatic").
     if (kind !== 'manuscript') text = withFilenamePolicy(text, 'automatic');
     const card = await this.publish(folder ?? FOLDERS[kind], name, text, folder == null, false);
