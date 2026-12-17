@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Release C test drive — December 17, 2026
+
+Apple silicon package at `~/Developer/Notebauer Test Drives/Release C/mac-arm64/Notebauer C.app`, from 835f00a and 5b56565. Local test build with profile Notebauer Test C and a separate Practice Vault. Ad hoc signature, packaged UI and filesystem bridge verified. Launched and visually checked the practice library. A and B remain separate. No publishing or Applications replacement.
+
+Open Manuscripts → Field notes. Fold a chapter, jump inside it with the heading picker, step to another heading and edit. Folding is temporary per editor and leaves the full text in print. Press ⌘P and choose All cards in a folder → Proofs. The deliberately missing image and multi-page card should appear in review. The last page is portrait. Mixed orientations use separate system jobs. Cancelling a later system dialog cannot retract an earlier job.
+
+After building the bridge and UI, run `NOTEBAUER_PRODUCTION=1 node apps/desktop/smoke.cjs` for the 100-heading edit, fold, review, cancellation, page navigation and mixed vector print checks. This passed along with the full desktop smoke and npm test (425 passed, nine add-on checks skipped). Printing was tested with Chromium's PDF destination. Physical margins and printer driver scaling remain unverified. Preflight checks unreadable files, missing images and extra card pages. Large batches with spillover require additional typesetting to locate the affected cards.
+
 ## Release B test drive — December 16, 2026
 
 The isolated arm64 app is in `~/Developer/Notebauer Test Drives/Release B/mac-arm64/Notebauer B.app`. Profile Notebauer Test B contains a disposable practice vault with a 600-page generated text PDF. The app launched, created the vault snapshot and registered a main window. System window capture was unavailable for this build.
