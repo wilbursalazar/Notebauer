@@ -1,3 +1,4 @@
+import { restoreWorkspace } from './workspace-session.js';
 import { recordSession } from './writing-history.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AddonPalette } from './addon-palette.jsx';
@@ -156,6 +157,7 @@ function Notebauer() {
   const [vault, setVault] = useState(null);
   const [boardChanges, setBoardChanges] = useState(0);
   const [card, setCard] = useState(null);
+  const closedTabs = useRef([]);
   const [openTabs, setOpenTabs] = useState([]);
   const [sideGroups, setSideGroups] = useState([]);
   const [focusedPane, setFocusedPane] = useState('primary');
@@ -500,6 +502,11 @@ function Notebauer() {
           chrome.current.navigateZettel?.(key)) { event.preventDefault(); return; }
       if (!(event.metaKey || event.ctrlKey)) return;
       if (key === 'enter' && event.shiftKey && !event.altKey && chrome.current.toggleWritingFocus?.()) { event.preventDefault(); return; }
+      if (key === 't' && event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        void chrome.current.reopenTab();
+        return;
+      }
       const pressedF = key === 'f' || event.code === 'KeyF';
       if (pressedF && !event.altKey && event.shiftKey && outputEntry) { event.preventDefault(); chrome.current.citeZotero(); return; }
       if (outputEntry && pressedF && (event.altKey === event.shiftKey)) {
@@ -821,13 +828,15 @@ function Notebauer() {
 
   const rememberReaderPage = useCallback((id, page) => readerPages.current.set(id, page), []);
 
-  async function openPdf(target) {
+  async function openPdf(target, restoreExpanded = false) {
     const vaultKey = recovery.current.key;
     const key = ++readerSerial.current;
     try {
       if (await invoke('reader_window_open', { vaultKey, target })) return;
       if (vaultKey !== recovery.current.key || key !== readerSerial.current) return;
-      setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ?? 1, key });
+      if (restoreExpanded === true) setReaderExpanded(true);
+      setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ??
+        (Number(localStorage.getItem('reading-page:' + JSON.stringify([vaultKey, target.id]))) || 1), key });
     } catch (error) {
       if (key === readerSerial.current) setStatus(String(error));
     }
@@ -1190,7 +1199,9 @@ function Notebauer() {
     watch.reload = null;
     setVault({ name: next.name, path: next.path, cards: next.cards, folders: next.folders, session: next.session });
     setVisited({ ids: [], index: -1 });
-    setOpenTabs([]);
+    closedTabs.current = [];
+    const workspace = restoreWorkspace(localStorage.getItem('workspace:' + next.recovery_key), next.cards, next.folders);
+    setOpenTabs(workspace.tabs);
     for (const document of sideEditors.current.values()) document.dispose();
     sideEditors.current.clear();
     setSideGroups([]);
@@ -1215,6 +1226,15 @@ function Notebauer() {
     const last = !sameVault && !activeCard.current && localStorage.getItem(lastCardKey(next.recovery_key));
     const lastEntry = last && next.cards.find(entry => entry.id === last);
     if (lastEntry && await loadCard(lastEntry).catch(() => false)) setStatus(`Reopened ${lastEntry.id.split('/').at(-1)}.`);
+    if (!next.recovery) {
+      setFolder(workspace.folder);
+      if (workspace.reader) {
+        const files = await invoke('reader_media', { vaultKey: next.recovery_key }).catch(() => []);
+        if (files.some(file => file.path === workspace.reader)) {
+          await openPdf({ id: workspace.reader }, workspace.expanded);
+        }
+      }
+    }
     const queued = watch.queued;
     watch.queued = queued.filter(change => change.session > next.session);
     queued.filter(change => change.session === next.session).forEach(applyVaultChanges);
@@ -1652,8 +1672,13 @@ function Notebauer() {
     });
   }
 
+  function rememberClosed(tab) {
+    if (tab.id && !tab.external) closedTabs.current = [...closedTabs.current.filter(id => id !== tab.id), tab.id].slice(-20);
+  }
+
   function closeTab(tab) {
     if (activeCard.current?.id !== tab.id) {
+      rememberClosed(tab);
       setOpenTabs(previous => previous.filter(open => open.id !== tab.id));
       return;
     }
@@ -1664,6 +1689,7 @@ function Notebauer() {
       const closed = activeCard.current?.id;
       const opened = next?.id ? await loadCard(next) : await loadDraft(manuscriptTabs ? 'manuscript'
         : cardTemplates.find(template => template.key === cardType)?.kind ?? cardType);
+      if (opened && closed) rememberClosed(tab);
       if (opened && closed) setOpenTabs(previous => previous.filter(open => open.id !== closed));
       return opened;
     });
@@ -2308,6 +2334,16 @@ function Notebauer() {
     return null;
   };
   chrome.current = {
+    async reopenTab() {
+      while (closedTabs.current.length) {
+        const id = closedTabs.current.pop();
+        const entry = cardsById.get(id);
+        if (!entry || openTabs.some(tab => tab.id === id)) continue;
+        if (!await openCard(entry)) closedTabs.current.push(id);
+        return;
+      }
+      setStatus('No recently closed tabs.');
+    },
     citeZotero: showZoteroPicker,
     sameBook,
     newCard,
@@ -2386,6 +2422,14 @@ function Notebauer() {
     (!shownFolder || parentOf(entry.id) === shownFolder) && (!matches || matches.has(entry.id))) ?? [],
   [vault, manuscriptList, shownManuscriptFolder, shownFolder, matches]);
   const vaultKey = vault ? recovery.current.key ?? vault.name : '';
+  useEffect(() => {
+    if (!vaultKey || busy) return;
+    const tabs = openTabs.filter(tab => !tab.external).map(tab => tab.id);
+    const reader = reading && !reading.zotero ? reading.id : null;
+    try {
+      localStorage.setItem('workspace:' + vaultKey, JSON.stringify({ tabs, folder, reader, expanded: readerExpanded }));
+    } catch { setStatus('Could not remember this workspace.'); }
+  }, [busy, vaultKey, openTabs, folder, reading, readerExpanded]);
   const shownOrder = useManuscriptOrder(vaultKey, shownManuscriptFolder, orderRevision, setStatus);
   const manuscriptSubfolders = useMemo(() => shownManuscriptFolder
     ? arrangeManuscripts(folders.filter(path => parentOf(path) === shownManuscriptFolder), shownOrder?.order) : [],
@@ -3653,6 +3697,7 @@ function Notebauer() {
             ...(tab.id && !tab.manuscript && !tab.external ? [['Open Beside', () => openBeside(tab, null, null, tab.id === card?.id ? 'mirror' : undefined)]] : []),
             ...(tab.id && !tab.external ? [['Move to New Window', () => detachEditor(tab)]] : []),
             ['Close Tab', () => closeTab(tab)],
+            ...(closedTabs.current.length ? [['Reopen Closed Tab', () => chrome.current.reopenTab()]] : []),
           ])} />;
   const cardRibbon = <CardTypeBar current={ribbonType} exposition={manuscriptOpen} editingReference={Boolean(focusedSide)} titleRow={expositionChrome}
         onType={changeRibbonType}

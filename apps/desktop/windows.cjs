@@ -1,8 +1,9 @@
 // Windows of the universal app. The main window's page hosts the shared core (one vault session,
 // as Tauri's single Rust state); card, board and reader windows run the same interface and relay
 // their commands to it through here, and the main page sends them events back.
-const { BrowserWindow, ipcMain, shell } = require('electron');
+const { app, screen, BrowserWindow, ipcMain, shell } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs');
 
 const windows = new Map(); // label -> BrowserWindow
 let attachWindow = () => {};
@@ -12,6 +13,18 @@ const relays = new Map(); // id -> { resolve, reject, child }
 const LABEL = /^(main|boards|capture|editor-\d+|reader-[\w-]{1,64})$/;
 
 function create(label, options = {}) {
+  const boundsFile = label === 'main' && path.join(app.getPath('userData'), 'main-bounds.json');
+  if (boundsFile && fs.existsSync(boundsFile)) {
+    try {
+      const { x, y, width, height } = JSON.parse(fs.readFileSync(boundsFile, 'utf8'));
+      if ([x, y, width, height].every(Number.isInteger) && width >= 610 && height >= 460) {
+        const area = screen.getDisplayMatching({ x, y, width, height }).workArea;
+        options = { ...options, width: Math.min(width, area.width), height: Math.min(height, area.height),
+          x: Math.max(area.x, Math.min(x, area.x + area.width - width)),
+          y: Math.max(area.y, Math.min(y, area.y + area.height - height)) };
+      }
+    } catch { /* Use default bounds if preferences cannot be read. */ }
+  }
   const window = new BrowserWindow({
     width: options.width ?? 1120, height: options.height ?? 760,
     minWidth: options.minWidth ?? 610, minHeight: options.minHeight ?? 460,
@@ -28,6 +41,10 @@ function create(label, options = {}) {
       preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false,
       additionalArguments: [`--notebauer-window=${label}`],
     },
+  });
+  if (boundsFile) window.on('close', () => {
+    try { fs.writeFileSync(boundsFile, JSON.stringify(window.getNormalBounds())); }
+    catch { /* Closing must work even on a full disk. */ }
   });
   const contents = window.webContents;
   contents.setWindowOpenHandler(({ url }) => {

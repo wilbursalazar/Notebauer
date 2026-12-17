@@ -187,7 +187,9 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   const displayedPage = useCallback(number => {
     setPage(number);
     rememberPage(id, number);
-  }, [id, rememberPage]);
+    try { localStorage.setItem('reading-page:' + JSON.stringify([vaultKey, id]), String(number)); }
+    catch { /* Keep the in-memory page when preferences are full. */ }
+  }, [vaultKey, id, rememberPage]);
 
   useEffect(() => {
     mounted.current = true;
