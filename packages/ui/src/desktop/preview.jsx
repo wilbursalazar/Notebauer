@@ -231,9 +231,10 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         if (stale || revision !== requested) return;
         const unit = sheetPage.getViewport({ scale: 1 });
         let inset = compact ? 14 : 26, insetY = inset;
-        // The iPhone and iPad float the zoom and card controls over the preview and pad the stage to keep the page
-        // clear of them (mobile-app.css); fit inside that padding there. The desktop keeps its own fit.
-        if (stage.current.closest('.m-preview')) {
+        // The zoom, card-shape and page controls float over the preview; the stage's padding keeps room for
+        // them (app-layout.css .preview-mat, mobile-app.css), so the page fits inside that padding. Fitting to the
+        // whole stage put the page under the "1/2 cards" pager (17 Dec).
+        {
           const box = getComputedStyle(stage.current);
           inset = Math.max(inset, parseFloat(box.paddingLeft) + parseFloat(box.paddingRight));
           insetY = Math.max(insetY, parseFloat(box.paddingTop) + parseFloat(box.paddingBottom));

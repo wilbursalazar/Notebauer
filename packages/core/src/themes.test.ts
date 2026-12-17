@@ -90,6 +90,13 @@ test('the Library catalog and its links', () => {
   assert.equal(checkedLibraryTheme(catalog.themes[0], olive).id, 'olive-paper');
 });
 
+test('a Library deck without a folder (catalogs of 14–17 Dec) does not hide the whole catalog', () => {
+  const deck = { id: 'councils', name: 'The 21 Ecumenical Councils', author: 'notebauer', license: 'CC-BY-4.0', version: '1.0.0', description: 'Councils', cards: 28, download: 'https://notebauer.com/download/decks/councils.zip' };
+  const catalog = decodeCatalog(JSON.stringify({ format: 1, themes: [], addons: [], decks: [deck, { ...deck, id: 'canon', folder: 'Canon' }] }));
+  assert.deepEqual(catalog.decks.map(d => d.folder), ['The 21 Ecumenical Councils', 'Canon']);
+  assert.throws(() => decodeCatalog(JSON.stringify({ format: 1, themes: [], addons: [], decks: [{ ...deck, cards: 'many' }] })));
+});
+
 // Swift's ThemeCatalog.swift is the reference for the five themes they share (Paper was retired for Rome on 11 Dec). Skipped where the Swift repo isn't checked out.
 test('the four families: each has a light and a night theme, and every built-in is in the CSS and the Settings list', async () => {
   const fs = await import('node:fs');

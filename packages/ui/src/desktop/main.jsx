@@ -2558,6 +2558,7 @@ function Notebauer() {
   const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
   const watchCardSize = interfaceSettings.cardOverflow !== 'off' && !manuscriptOpen && !focusedSide && Boolean(card) && !card.external;
   const cardOverflowing = watchCardSize && cardPages > 1;
+  const overflowNote = <div className="card-overflow-note" role="status" title="The text runs past one printed card">{cardPages} cards</div>;
   useLayoutEffect(() => { editor.current.setGrowthBlocked(cardOverflowing && interfaceSettings.cardOverflow === 'stop'); },
     [cardOverflowing, interfaceSettings.cardOverflow]);
   const outline = useMemo(() => manuscriptOpen && editor.current ? manuscriptOutline(editor.current.text()) : [],
@@ -4060,8 +4061,8 @@ function Notebauer() {
           {/* Swift's colour label along the top of the writing (Cardify.swift, MarkdownEditor overlay). */}
           {/* The main card's own colour, whichever pane has focus (the ribbon follows focus; this bar doesn't). */}
           {card && !manuscriptOpen && mainColor && <div className="editor-color-bar" data-color={mainColor} aria-hidden="true" />}
-          {cardOverflowing && interfaceSettings.cardOverflow === 'note' && <div className="card-overflow-note" role="status"
-            title="The text runs past one printed card">{cardPages} cards</div>}
+          {/* The quiet card count sits in the corner, or beside Show Metadata when that bar is there (it covered it, 17 Dec). */}
+          {cardOverflowing && interfaceSettings.cardOverflow === 'note' && !(hasMetadata || (dirty && saveProblem)) && overflowNote}
           {cardOverflowing && interfaceSettings.cardOverflow !== 'note' && <div className="card-overflow-notice" role="status">
             <span>{interfaceSettings.cardOverflow === 'stop'
               ? `The card is full (${cardPages} cards printed). Typing is paused; delete text or continue on a new card.`
@@ -4070,6 +4071,7 @@ function Notebauer() {
               {ribbonType === 'zettel' ? 'Continue in a new Zettel' : 'New linked card'}</button>
           </div>}
           {(hasMetadata || (dirty && saveProblem)) && <div className="editor-metadata-bar">
+            {cardOverflowing && interfaceSettings.cardOverflow === 'note' && overflowNote}
             {hasMetadata && <button type="button" disabled={busy} onClick={() => {
               const next = !showMetadata;
               localStorage.setItem('show-card-metadata', String(next));

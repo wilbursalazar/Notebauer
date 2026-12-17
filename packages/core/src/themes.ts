@@ -266,10 +266,12 @@ export function decodeCatalog(text: string): LibraryCatalog {
     return { id: entry.id, name: entry.name, summary: entry.summary, details: entry.details, status: entry.status, minimumVersion: entry.minimumVersion };
   });
   const decks = value.decks.map((entry: any) => {
-    if (!['id', 'name', 'author', 'description', 'license', 'folder'].every(key => typeof entry?.[key] === 'string') || !Number.isInteger(entry.cards)) {
+    // The Library's catalogs from 14 to 17 Dec had no deck folder; reading them rejected the whole catalog.
+    if (!['id', 'name', 'author', 'description', 'license'].every(key => typeof entry?.[key] === 'string') || !Number.isInteger(entry.cards)) {
       throw new Error("The library's catalog couldn't be read.");
     }
-    return { id: entry.id, name: entry.name, author: entry.author, description: entry.description, license: entry.license, cards: entry.cards, folder: entry.folder };
+    const folder = typeof entry.folder === 'string' && entry.folder ? entry.folder : entry.name;
+    return { id: entry.id, name: entry.name, author: entry.author, description: entry.description, license: entry.license, cards: entry.cards, folder };
   });
   return { format: value.format, updated: value.updated, themes, addons, decks };
 }

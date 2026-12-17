@@ -617,6 +617,7 @@ dialog.addon-commands {
 .chrome-layout #writing-pane .editor { position: relative; }
 .card-overflow-note { position: absolute; top: 8px; right: 14px; z-index: 2; padding: 1px 7px; border-radius: 8px; font-size: 10.5px;
   font-weight: 600; color: var(--muted); background: color-mix(in srgb, var(--ink) 8%, transparent); pointer-events: auto; }
+.editor-metadata-bar .card-overflow-note { position: static; margin-right: auto; }
 /* Section icons: one row, icons only (names in the tooltip). */
 .chrome-library > .chrome-rail { grid-template-columns: repeat(auto-fit, minmax(34px, 1fr)); padding: 6px 8px; }
 .chrome-library > .chrome-rail .chrome-rail-button, .chrome-library > .chrome-rail .chrome-rail-small { height: 30px; }

@@ -20,7 +20,7 @@ const tabs = [
   ['capture', 'Capture', 'bolt', 'quick shortcut hotkey clipper browser extension pairing code chrome firefox'],
   ['printing', 'Printing', 'printer', 'card preview output document page margins theme placement justify hyphenate grid dot links numbers typst typesetting'],
   ['vault', 'Vault & Backups', 'folder', 'files folder finder location snapshots history restore recovery'],
-  ['themes', 'Themes', 'tag', 'appearance packs css snippets customize colors install import'],
+  ['themes', 'Themes', 'palette', 'appearance packs css snippets customize colors install import'],
   ['addons', 'Add-ons', 'plus', 'addons plugins community extensions commands templates install import anki calendar ' + OFFICIAL_ADDONS.map(addon => addon.name.toLowerCase()).join(' ')],
 ];
 const margins = [[2, '2/8 in'], [3, '3/8 in'], [4, '4/8 in']];
