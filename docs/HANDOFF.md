@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Release E manuscript toolbar — December 17, 2026
+
+90c0b3f. Verified and launched the separate Apple silicon build at `~/Developer/Notebauer Test Drives/Release E/mac-arm64/Notebauer E.app` in its own practice vault. Open Book Project → Sources → Chapter one. Settings → Workspaces → Manuscripts → Show outline bar above the manuscript defaults off. The Research outline stays available. Turning off the bar expands folded sections. The detached window's left outline starts closed and has its own toggle.
+
+427 automated tests passed, nine add-on checks skipped. The NOTEBAUER_TOOLBAR, NOTEBAUER_PRODUCTION and NOTEBAUER_FOLDERS smoke runs passed separately. Checked 150% zoom at 1564, 1050 and 850 pixels with Writing History and Flashcards enabled. No Applications replacement or personal vault changes.
+
 ## Release D folder test drive — December 17, 2026
 
 Commits 129933e, 753c68d and cfde71e. Signed locally and launched `~/Developer/Notebauer Test Drives/Release D/mac-arm64/Notebauer D.app` with Notebauer Test D and its own Practice Vault. Applications and the personal vault were left alone. No publishing or migration.
