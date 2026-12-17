@@ -127,3 +127,16 @@ test('connected cards: linked either way, but a link to a Bibliography source do
 }, async session => {
   assert.deepEqual(session.index.connectedIds().sort(), ['Research/Linked.md', 'Zettel/Answer.md']);
 }));
+
+test('filter a research query by folder, type, source and tags without matching prose as a citation', () =>
+  withSession({
+    'Research/Church Fathers/Grace.md': '# Grace\n#patristics #latin\nSource: Augustine, Confessions\n',
+    'Research/Church Fathers/Other.md': '# Grace\n#patristics #latin\nAugustine\n',
+    'Quick/Loose.md': '# Grace\n#patristics #latin\n[^1]: Augustine, Confessions\n',
+  }, async session => {
+    assert.deepEqual(session.search('folder:"Research/Church Fathers" type:research source:Augustine #latin #patristics grace', false),
+      ['Research/Church Fathers/Grace.md']);
+    assert.deepEqual(session.search('type:quick source:"Augustine, Confessions"', false), ['Quick/Loose.md']);
+    assert.deepEqual(session.search('folder:Research/Church', false), []);
+    assert.deepEqual(session.index.quickOpen('grce', null).length, 3);
+  }));

@@ -123,6 +123,7 @@ export function prepare(text: string, id: string, interactive: boolean, links: S
       return line;
     }
     if (fence || line.startsWith('    ') || line.startsWith('\t')) return line;
+    line = line.replace(/ \^nb-[\w-]+$/, '');
     // A flashcard's back marker prints as a divider between question and answer; other %% comments
     // (Obsidian's) are left off the card, except inside code spans (universal 1.0.19).
     if (BACK_MARKER.test(line)) return '\n***\n';

@@ -263,6 +263,8 @@ function createDecorations(view, active) {
     let line = state.doc.lineAt(Math.max(source, visible.from));
     while (line.from < visible.to) {
       if (!/^ {4}|^\t/.test(line.text)) {
+        const passage = / \^nb-[\w-]+$/.exec(line.text);
+        if (passage && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) markerRange(line.from + passage.index, line.to);
         const comment = /^<!-- cardify:[^\r\n]*-->[ \t]*$/.exec(line.text);
         if (comment) markerRange(line.from, line.to);
         for (const mark of line.text.matchAll(/<!--(?:nb-(?:target|ref):[\w-]+| \/?notebauer-zotero-bibliography | nb-auto:\w+ )-->/g)) {

@@ -97,3 +97,10 @@ test('a flashcard back marker prints as a divider and %% comments are left off',
   const [source] = prepare('Question?\n%% back %%\nAnswer %%hidden note%% here `%%kept%%`.', 'Quick/Card.md', false);
   assert.equal(source, 'Question?\n\n***\n\nAnswer  here `%%kept%%`.');
 });
+
+test('passage identifiers stay out of print and preview except in literal examples', () => {
+  for (const preview of [false, true]) {
+    const [text] = prepare('Quote. ^nb-1234\n\n~~~\nExample ^nb-1234\n~~~', 'Quick/Test.md', preview);
+    assert.equal(text, 'Quote.\n\n~~~\nExample ^nb-1234\n~~~');
+  }
+});

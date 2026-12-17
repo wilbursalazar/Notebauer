@@ -35,7 +35,7 @@ import FolderBrowser from './folder-browser.jsx';
 import EditorTabs from './editor-tabs.jsx';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
-import { cardLink, headingLine, linkPickerItems, linkTitleLookup, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
+import { cardLink, passageLink, headingLine, linkPickerItems, linkTitleLookup, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
@@ -410,7 +410,7 @@ function Notebauer() {
         ...(actions.current.passageActions?.(selection) ?? []),
         { title: 'Zotero source', run: () => actions.current.selectionZotero() },
       ],
-      selectionContext: (event, selection, trigger) => actions.current.passageContext?.(event, selection, trigger),
+      selectionContext: (...args) => actions.current.passageContext?.(...args),
     });
   }, []);
 
@@ -841,7 +841,7 @@ function Notebauer() {
       }, error => {
         if (current) setStatus(String(error));
       });
-    }, 120);
+    }, 55);
     return () => {
       current = false;
       clearTimeout(timer);
@@ -2268,9 +2268,11 @@ function Notebauer() {
     },
     passageContext(event, selection, trigger, clipboard) {
       const items = passageActions(selection);
-      if (!items.length || busy) return false;
+      if (busy || (!items.length && !activeCard.current?.id)) return false;
       showWorkspaceMenu(event, [
         ...clipboard.map(([label, run]) => [label, () => run().catch(error => setStatus(String(error)))]),
+        ...(activeCard.current?.id && !activeCard.current.external
+          ? [['Copy Passage Link', () => copyPassageLink(selection)]] : []),
         ...items.slice(0, 3).map(item => [item.title, item.run]),
       ], trigger);
       return true;
@@ -3264,6 +3266,31 @@ function Notebauer() {
     return createResearchSection({ entry, title: entry.title, level });
   }
 
+  function copyPassageLink(selection) {
+    const entry = activeCard.current;
+    const snapshot = editor.current.snapshot();
+    const line = snapshot.line(selection.line);
+    if (!selection.text.trim() || !line.text.trim() || /^(?: {4}|\t|\s*(?:#{1,6}\s|\||```|~~~|\$\$|---))/.test(line.text)) {
+      setStatus('Select text in a paragraph to link to it.');
+      return;
+    }
+    const { link, insert, anchor } = passageLink(entry.id, allCards, line.text, 'nb-' + crypto.randomUUID().slice(0, 12));
+    const text = snapshot.toString();
+    try {
+      const proposed = text.slice(0, line.to) + insert + text.slice(line.to);
+      if (headingLine(proposed, anchor) !== selection.line || line.from < headerOf(text).length) throw new Error('Select a paragraph in the document body.');
+    } catch (error) { setStatus(error.message); return; }
+    void perform(async () => {
+      if (autosave.current.pending) await autosave.current.pending;
+      if (editor.current.snapshot() !== snapshot || activeCard.current?.id !== entry.id) throw new Error('The document changed. Select the passage again.');
+      if (insert) editor.current.replaceRange(line.to, line.to, insert);
+      if (!await persistCard(true)) return false;
+      await navigator.clipboard.writeText(link);
+      setStatus('Passage link copied.');
+      return true;
+    });
+  }
+
   function passageActions(selection) {
     if (!manuscriptOpen || !selection.text.trim()) return [];
     return [
@@ -3896,7 +3923,8 @@ function Notebauer() {
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed) : null} printDisabled={busy || !listed.length}
           sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault ? chooseSort : null} />
         {search.field && <div className="chrome-search-row">
-          <input id="search" className="chrome-search" ref={searchField} type="search" placeholder={media ? 'Find a PDF' : 'Search titles, IDs, text, or #tags'}
+          <input id="search" className="chrome-search" ref={searchField} type="search" title={media ? 'Find a PDF' : 'Combine text, #tags, folder:"Church Fathers", type:research and source:Augustine'}
+            placeholder={media ? 'Find a PDF' : 'Text, #tag, folder:, type:, source:'}
             aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); setSearching(false); event.currentTarget.blur(); } }} />
           {!media && <button type="button" className="chrome-icon-button chrome-search-end" title="End search" aria-label="End search"
@@ -3927,7 +3955,7 @@ function Notebauer() {
               manuscriptFolder={shownManuscriptFolder}
               showColors={!/^Research(?:\/|$)/i.test(shownFolder ?? '') || interfaceSettings.researchColors}
               showTheme={!manuscriptList}
-              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching cards.' : 'Type to search every card.')
+              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching cards.' : 'Search text or combine #tags, folder:, type: and source:.')
                 : shownManuscriptFolder ? (manuscriptSubfolders.length ? null : 'No manuscripts in this folder.')
                   : vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? 'No Markdown cards here yet.' : null}
               scope={`${vault?.session}|${manuscriptList}|${shownManuscriptFolder ?? shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}

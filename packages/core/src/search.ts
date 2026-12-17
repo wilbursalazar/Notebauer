@@ -184,14 +184,28 @@ export class SearchIndex {
   find(query: string, manuscripts: boolean): string[] {
     const wanted: string[] = [];
     const words: string[] = [];
-    for (const word of query.split(/\s+/).filter(Boolean)) {
-      if (word.startsWith('#') && word.length > 1) wanted.push(folded(word.slice(1)));
+    const filters: Array<(entry: Entry) => boolean> = [];
+    for (const token of query.matchAll(/(?:^|\s)(?:(folder|type|source):(?:"([^"]+)"|(\S+))|(\S+))/gi)) {
+      const word = token[4];
+      if (token[1]) {
+        const value = folded(token[2] ?? token[3]);
+        switch (token[1].toLowerCase()) {
+          case 'folder': {
+            const prefix = value.replace(/^\/+|\/+$/g, '') + '/';
+            filters.push(entry => entry.path.startsWith(prefix));
+            break;
+          }
+          case 'type': filters.push(entry => entry.kind === value); break;
+          case 'source': filters.push(entry => entry.body.split('\n').some(line =>
+            /^(?:\[\d+\]\s*)?source(?: card)?:|^\[\^[^\]]+\]:/.test(line) && line.includes(value))); break;
+        }
+      } else if (word.startsWith('#') && word.length > 1) wanted.push(folded(word.slice(1)));
       else words.push(word);
     }
     const phrase = folded(words.join(' '));
     const found: string[] = [];
     for (const [id, entry] of this.entries) {
-      if (entry.manuscript !== manuscripts || !wanted.every(tag => entry.tags.has(tag))) continue;
+      if (entry.manuscript !== manuscripts || !filters.every(test => test(entry)) || !wanted.every(tag => entry.tags.has(tag))) continue;
       if (!phrase || entry.path.includes(phrase) || entry.title.includes(phrase) || entry.cardId?.includes(phrase) || entry.body.includes(phrase)) found.push(id);
     }
     return found.sort();
@@ -209,7 +223,18 @@ export class SearchIndex {
     for (const [id, entry] of this.entries) {
       if (manuscripts !== null && entry.manuscript !== manuscripts) continue;
       const cardId = entry.cardId ?? '';
-      if (!words.every(word => entry.title.includes(word) || cardId.includes(word) || entry.path.includes(word) || entry.body.includes(word))) continue;
+      if (!words.every(word => entry.title.includes(word) || cardId.includes(word) || entry.path.includes(word) || entry.body.includes(word))) {
+        // Abbreviated titles come after all literal results, with closer matches first.
+        if (words.length === 1 && phrase.length >= 3) {
+          let at = -1;
+          for (const letter of phrase) {
+            at = entry.title.indexOf(letter, at + 1);
+            if (at < 0) break;
+          }
+          if (at >= 0) scored.push({ id, score: 8 + at, title: entry.displayTitle });
+        }
+        continue;
+      }
       let score: number;
       if (entry.title === phrase || cardId === phrase) score = 0;
       else if (entry.title.startsWith(phrase)) score = 1;

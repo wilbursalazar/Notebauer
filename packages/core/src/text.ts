@@ -104,7 +104,7 @@ export function authoredTitle(text: string, manuscript: boolean): string | null 
     rest = text.replace(/^﻿+/, '');
   }
   for (const raw of lines(rest)) {
-    const line = raw.trim();
+    const line = raw.trim().replace(/ \^nb-[\w-]+$/, '');
     if (!line || (line.startsWith('<!--') && line.endsWith('-->'))) continue;
     if (!manuscript && ((line.startsWith('Related: ') && line.endsWith(' this card.'))
       || line.split(/\s+/).every(word => word.startsWith('#') && tags(word).some(tag => tag.length + 1 === word.length)))) continue;
@@ -194,7 +194,7 @@ export function previewText(text: string): string {
     // A flashcard's back marker becomes a dash; other %% comments and cloze markup keep only their words (1.0.19).
     if (/^%%\s*back\s*%%$/i.test(trimmed)) { if (kept.length) kept.push('—'); continue; }
     const words = trimmed
-      .replace(/%%.*?%%/g, '').replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1')
+      .replace(/ \^nb-[\w-]+$/, '').replace(/%%.*?%%/g, '').replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1')
       .replace(/^(>\s*)+/, '').replace(/^\[![\w-]+\][+-]?\s*/, '')
       .replace(/^([-*+]|\d{1,9}[.)])\s+(\[[ xX]\]\s+)?/, '')
       .replace(/^\|\s*|\s*\|$/g, '').replace(/\s*\|\s*/g, ' · ').replace(/(· )+·/g, '·').replace(/^[·\s]+|[·\s]+$/g, '');

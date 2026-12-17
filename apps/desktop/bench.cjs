@@ -103,10 +103,10 @@ if (!process.versions.electron) {
         await run(`(() => { const field = document.querySelector('input.chrome-search'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(field, ''); field.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
         await wait(400);
       }
-      // Until the results stop changing; includes the 120 ms the search field waits for typing to pause.
+      // Until the results stop changing; includes the 55 ms the search field waits for typing to pause.
       // unchanged: the list looked the same before and after (an empty search box and a search with no matches both show no cards).
       results.searchMs = { ...stats(searches.filter(t => t >= 0)), timeouts: searches.filter(t => t === -1).length,
-        unchanged: searches.filter(t => t === -2).length, includesDebounceMs: 120 };
+        unchanged: searches.filter(t => t === -2).length, includesDebounceMs: 55 };
       await run(`(() => { const field = document.querySelector('input.chrome-search'); field.focus(); field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); })(); 0`);
       await wait(300);
       const folders = [];

@@ -159,6 +159,29 @@ if (!process.versions.electron) {
       assert.ok(readFileSync(storedPath, 'utf8').includes('Writable'), 'saved table edit reaches disk');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Memory palaces')).click()`);
       await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'the card to open in the editor');
+      if (process.env.NOTEBAUER_RESEARCH) {
+        await run(`(() => {
+          Object.defineProperty(navigator, 'clipboard', { value: { writeText: async link => { window.copied = link; } } });
+          const view = document.querySelector('.cm-content').cmTile.view;
+          const anchor = view.state.doc.toString().indexOf('Loci turn');
+          view.focus();
+          view.dispatch({ selection: { anchor, head: anchor + 9 } });
+        })()`);
+        await wait(180);
+        await run(`(() => {
+          const view = document.querySelector('.cm-content').cmTile.view;
+          const box = view.coordsAtPos(view.state.selection.main.from + 2);
+          view.contentDOM.dispatchEvent(new MouseEvent('contextmenu', { bubbles:true, cancelable:true, button:2, clientX:box.left, clientY:box.top+4 }));
+        })()`);
+        await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(b => b.textContent === "Copy Passage Link")', 'copy passage command');
+        await run('[...document.querySelectorAll("[role=menuitem]")].find(b => b.textContent === "Copy Passage Link").click(); 0');
+        await waitFor('window.copied?.includes("#^nb-")', 'copied passage');
+        const anchor = (await run('window.copied')).split('#')[1].slice(0, -2);
+        assert.ok(readFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), 'utf8').includes(anchor));
+        console.log('Passage link saved and copied');
+        app.exit(0);
+        return;
+      }
       const toggleSource = () => run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'u', altKey: true, metaKey: true })); 0`);
       const metadataButton = 'document.querySelector(".editor-metadata-bar button")';
       const rawCard = 'document.querySelector(".cm-content").cmTile.view.state.doc.toString()';

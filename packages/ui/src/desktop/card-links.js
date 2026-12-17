@@ -67,7 +67,7 @@ export function resolveCardLink(value, wiki, source, cards) {
     }
   }
   if (heading === '') throw new Error('The linked heading is empty.');
-  if (heading?.startsWith('^')) throw new Error('Block links are not supported yet.');
+  if (heading?.startsWith('^') && !/^\^[\w-]+$/.test(heading)) throw new Error('Invalid passage identifier.');
   if (!path && heading) return { heading };
   if (!path || /[\\:\p{Cc}]/u.test(path) || (!wiki && !/\.md$/i.test(path))) {
     throw new Error('This note path is not supported.');
@@ -105,11 +105,21 @@ export function resolveCardLink(value, wiki, source, cards) {
   }
   if (!matches.length) {
     const title = components.at(-1).trim();
-    if (wiki && title && title !== '.' && !/\.(pdf|epub)$/i.test(title)) return { newTitle: title };
+    if (!heading?.startsWith('^') && wiki && title && title !== '.' && !/\.(pdf|epub)$/i.test(title)) return { newTitle: title };
     throw new Error('The linked note was not found.');
   }
   if (matches.length > 1) throw new Error('More than one note matches this link. Use a folder path.');
   return { entry: matches[0], heading };
+}
+
+const passageId = /(?:^|[ \t])\^([\w-]+)[ \t]*$/;
+
+export function passageLink(id, cards, line, token) {
+  const existing = passageId.exec(line)?.[1];
+  const anchor = '^' + (existing || token);
+  const base = cardLink(id, cards);
+  const link = base.startsWith('[[') ? base.slice(0, -2) + '#' + anchor + ']]' : base.slice(0, -1) + '#' + anchor + ')';
+  return { link, anchor, insert: existing ? '' : ' ' + anchor };
 }
 
 export function headingLine(text, heading) {
@@ -121,6 +131,7 @@ export function headingLine(text, heading) {
     const end = lines.findIndex((line, index) => index > 0 && /^(?:---|\.\.\.)[ \t]*$/.test(line));
     if (end > 0 && lines.slice(1, end).some(line => /^[A-Za-z_][A-Za-z0-9_. -]*:/.test(line))) first = end + 1;
   }
+  let passage = null;
   let fence;
   for (let index = first; index < lines.length; index++) {
     const line = lines[index];
@@ -129,10 +140,19 @@ export function headingLine(text, heading) {
       if (!fence) fence = marker;
       else if (marker === fence) fence = null;
     } else if (!fence) {
+      if (target.startsWith('^')) {
+        if (!/^(?: {4}|\t)/.test(line) && passageId.exec(line)?.[1]?.toLowerCase() === target.slice(1)) {
+          if (passage) throw new Error('More than one passage has this identifier.');
+          passage = index + 1;
+        }
+        continue;
+      }
       const title = /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(line)?.[1];
       if (title && key(title.trim()) === target) return index + 1;
     }
   }
+  if (passage) return passage;
+  if (target.startsWith('^')) throw new Error('The linked passage was not found.');
   throw new Error('The linked heading was not found.');
 }
 

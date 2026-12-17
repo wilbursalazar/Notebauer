@@ -38,7 +38,7 @@ test('relative Markdown and explicit wiki links resolve in the source pane’s f
 test('same-card headings work in drafts and malformed fragments are rejected', () => {
   assert.deepEqual(resolveCardLink('#A%20heading', false, null, cards), { heading: 'A heading' });
   assert.throws(() => resolveCardLink('#', true, source, cards), /heading is empty/);
-  assert.throws(() => resolveCardLink('#^paragraph', true, source, cards), /Block links/);
+  assert.deepEqual(resolveCardLink('#^paragraph', true, source, cards), { heading: '^paragraph' });
   assert.throws(() => resolveCardLink('#%zz', false, source, cards), /link is invalid/);
 });
 
@@ -96,4 +96,18 @@ test('the link picker lists titles with their folder and writes the shortest lin
   assert.equal(title(cards, '1-cumulative vs suspensive sentence'), 'cumulative vs suspensive sentence.');
   assert.equal(title(cards, 'Faith'), null);
   assert.equal(title(cards, 'Research/Faith'), 'Faith (notes)');
+});
+
+test('passage IDs remain resolvable after moving a paragraph and never silently resolve ambiguous IDs', async () => {
+  const { passageLink } = await import('./card-links.js');
+  const result = passageLink(local.id, cards, 'An important fact.', 'nb-abc');
+  assert.equal(result.link, '[[Quick/Next Card#^nb-abc]]');
+  const { entry, heading } = resolveCardLink(result.link.slice(2,-2), true, source, cards);
+  assert.equal(entry, local);
+  const marked = 'An important fact.' + result.insert;
+  assert.equal(headingLine('Intro\n\n' + marked, heading), 3);
+  assert.equal(passageLink(local.id, cards, marked, 'fresh').insert, '');
+  assert.throws(() => headingLine(marked + '\n' + marked, heading), /More than one/);
+  assert.throws(() => headingLine('~~~\n' + marked + '\n~~~', heading), /not found/);
+  assert.throws(() => resolveCardLink('Missing#^nb-abc', true, source, cards), /not found/);
 });
