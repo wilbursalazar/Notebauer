@@ -147,3 +147,22 @@
 .library-folder.library-drop-target { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .library-section-heading.library-drop-target { color: var(--accent); }
 .library-name-dialog select { width: 100%; min-height: 30px; }
+
+/* ---- One line per card (the default since 17 Dec): the title, a favourite star, and the card's colour
+   as a thin bar at the row's left edge when it has one. Settings ▸ Library ▸ Card List brings back the
+   title, preview and date. ---- */
+[data-card-rows="line"] #cards.library-cards .library-card-row { contain-intrinsic-size: auto 30px; }
+[data-card-rows="line"] #cards.library-cards .library-card { display: flex; align-items: center; min-height: 28px; margin: 1px 8px;
+  padding: 4px 30px 4px 12px; border-radius: 6px; }
+[data-card-rows="line"] #cards.library-cards .library-card-heading { flex: 1; }
+[data-card-rows="line"] #cards.library-cards .library-card-title { font-size: 13px; font-weight: 500; }
+[data-card-rows="line"] #cards.library-cards :is(.library-card-preview, .library-card-meta, .library-card-theme) { display: none; }
+[data-card-rows="line"] #cards.library-cards .library-card-row::after { display: none; }
+[data-card-rows="line"] #cards.library-cards .library-card .card-label-mark { position: absolute; left: 3px; top: 6px; bottom: 6px; right: auto;
+  width: 3px; height: auto; margin: 0; border-radius: 2px; opacity: 1; }
+[data-card-rows="line"] #cards.library-cards .library-open-beside { top: 50%; right: 12px; transform: translateY(-50%); min-height: 20px; height: 20px; }
+[data-card-rows="line"] #cards.library-cards .library-draft-row .library-card { min-height: 28px; }
+/* A new card's row keeps its "Unsaved draft" note, on the same line after the title. */
+[data-card-rows="line"] #cards.library-cards .library-draft-row .library-card { gap: 8px; }
+[data-card-rows="line"] #cards.library-cards .library-draft-row .library-card-title { flex: 0 1 auto; min-width: 0; }
+[data-card-rows="line"] #cards.library-cards .library-draft-row .library-card-meta { display: flex; flex: 0 1 auto; align-self: center; }

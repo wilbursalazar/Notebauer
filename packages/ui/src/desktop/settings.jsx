@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { ChromeIcon, RailIconsSetting } from './app-layout.jsx';
 import { themePositions } from './card-formatting.jsx';
-import { accentColor, CARD_OVERFLOW, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
+import { accentColor, CARD_OVERFLOW, CARD_ROWS, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
 import { appearanceOptions, parseThemePack } from './appearance.js';
 import { CommunityAddons, LibraryAddons, SnippetsSection, ThemesTab } from './theme-library.jsx';
 import { parseCardAddon, readTemplateEdits, TEMPLATE_EDITS_KEY, templateBody } from './card-addons.js';
@@ -351,6 +351,9 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         <UpdatesSetting />
       </>}
       {tab === 'library' && <>
+        <section><h3>Card List</h3>
+          {select('cardRows', 'Each card shows', CARD_ROWS)}
+        </section>
         <section><h3>Labels and Inbox</h3>
           {select('colourMark', 'Card colour label style', COLOUR_MARKS)}
           {toggle('researchColors', 'Show colour labels in Research')}

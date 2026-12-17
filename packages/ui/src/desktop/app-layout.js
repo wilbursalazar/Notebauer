@@ -135,6 +135,8 @@ export const EXPOSITION_SPACING = [['tight', 'Tight'], ['comfortable', 'Comforta
 // When the text no longer fits one printed card: say nothing, offer a new card, or stop typing.
 export const CARD_OVERFLOW = [['off', 'Off'], ['note', 'Quietly show the card count'], ['warn', 'Offer a new card'], ['stop', 'Stop at the card\u2019s edge']];
 export const ZETTEL_ID_STYLES = [['luhmann', 'Luhmann'], ['date', 'DD-MM-YY'], ['minute', 'DD-MM-YY-HHmm']];
+// The card list: one line per card (Wilbur, 17 Dec: "minimalist and nicer"), or Swift's title, preview and date.
+export const CARD_ROWS = [['line', 'One line'], ['detailed', 'Title, preview and date']];
 export const COLOUR_MARKS = [['bar', 'Bar along the top'], ['dot', 'Dot']];
 
 export function zettelTimestamp(style, at = new Date()) {
@@ -167,6 +169,7 @@ export function interfacePreferences(storage) {
     researchColors: storage.getItem('research-colour-labels') !== 'false',
     inbox: storage.getItem('show-inbox') !== 'false',
     colourMark: valid(COLOUR_MARKS, storage.getItem('colour-mark'), 'bar'),
+    cardRows: valid(CARD_ROWS, storage.getItem('card-rows'), 'line'),
     zettelIdStyle: valid(ZETTEL_ID_STYLES, storage.getItem('zettel-id-style'), 'luhmann'),
     cardOverflow: valid(CARD_OVERFLOW, storage.getItem('card-overflow'), 'warn'),
     expositionFont: valid(EXPOSITION_FONTS, storage.getItem('exposition-font'), 'sans'),

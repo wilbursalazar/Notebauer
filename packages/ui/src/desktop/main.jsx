@@ -3660,7 +3660,7 @@ function Notebauer() {
       zoom: 'interface-zoom', accent: 'accent-color', typewriter: 'typewriter-mode', manuscriptOutlineBar: 'manuscript-outline-bar', expositionFont: 'exposition-font',
       expositionWidth: 'exposition-width', expositionSpacing: 'exposition-spacing', expositionTextSize: 'exposition-text-size',
       researchColors: 'research-colour-labels', inbox: 'show-inbox',
-      colourMark: 'colour-mark', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
+      colourMark: 'colour-mark', cardRows: 'card-rows', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
     }[key];
     if (setting) {
       localStorage.setItem(setting, key === 'accent' ? accentColor(value) : String(value));
@@ -3895,7 +3895,7 @@ function Notebauer() {
         }))}
         openCard={entry => openResearchCard(entry, false, null)} color={color} fontSize={fontSize} portrait={portrait} layout={cardLayout} />
     {expositionChrome && vault && primaryTabs}
-    <main data-colour-mark={interfaceSettings.colourMark} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
+    <main data-colour-mark={interfaceSettings.colourMark} data-card-rows={interfaceSettings.cardRows} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
       <aside id="card-library" className="library chrome-library" aria-label="Card library" hidden={readerExpanded || !libraryVisible || focusWriting}>
         <IconRail items={railList}
           current={canvasOpen ? (flashcardsOpen && flashcardsOn ? 'flashcards' : debateOpen && debateOn ? 'debate' : 'boards') : media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null)}
