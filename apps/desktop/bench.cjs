@@ -175,13 +175,13 @@ if (!process.versions.electron) {
         const list = await run('window.notebauerBench.refreshes.splice(0)');
         const part = (from, to) => stats(list.map(item => item[to] - item[from]));
         const phases = await run('window.notebauerBench.phases.splice(0)');
-        const phase = key => stats(phases.map(item => item[key]));
+        const phase = key => stats(phases.filter(item => item.kind !== 'snippet').map(item => item[key]));
         const edits = await run('window.notebauerBench.edits ?? []');
         return list.length ? { toTick: part('edit', 'tick'), queued: part('tick', 'start'), toPainted: part('edit', 'painted'), typeset: part('start', 'typeset'), prepare: phase('prep'), compile: phase('compile'), pdfLoad: part('typeset', 'parsed'), paint: part('parsed', 'painted') } : null;
       };
       await open('Card 2');
       results.keystrokeShortCard = await keystrokes(200);
-      await run('window.notebauerBench.refreshes.length = 0; 0');
+      await run('window.notebauerBench.refreshes.length = 0; window.notebauerBench.phases.length = 0; 0');
       // NOTEBAUER_BENCH_PROFILE=file.cpuprofile records the renderer's CPU profile during the short-card previews.
       const profiling = process.env.NOTEBAUER_BENCH_PROFILE;
       if (profiling) { page.debugger.attach('1.3'); await page.debugger.sendCommand('Profiler.enable'); await page.debugger.sendCommand('Profiler.setSamplingInterval', { interval: 100 }); await page.debugger.sendCommand('Profiler.start'); }
@@ -205,7 +205,7 @@ if (!process.versions.electron) {
       results.previewShortCardStages = await breakdown();
       await open('Long card');
       results.keystrokeLongCard = await keystrokes(200);
-      await run('window.notebauerBench.refreshes.length = 0; 0');
+      await run('window.notebauerBench.refreshes.length = 0; window.notebauerBench.phases.length = 0; 0');
       const profilingLong = process.env.NOTEBAUER_BENCH_PROFILE_LONG;
       if (profilingLong) { page.debugger.attach('1.3'); await page.debugger.sendCommand('Profiler.enable'); await page.debugger.sendCommand('Profiler.setSamplingInterval', { interval: 100 }); await page.debugger.sendCommand('Profiler.start'); }
       results.previewLongCard = await previews(30);

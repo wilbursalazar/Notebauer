@@ -102,7 +102,7 @@ async function typeset(cards, { portrait, fontSize, color, layout, document, int
   if (!bench?.phases) return wasmTypesetter.compile(job);
   const built = performance.now();
   const pdf = await wasmTypesetter.compile(job);
-  bench.phases.push({ prep: built - benchStart, compile: performance.now() - built });
+  bench.phases.push({ kind: page.kind, prep: built - benchStart, compile: performance.now() - built });
   return pdf;
 }
 
