@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Release F settings and PDF drops — December 17, 2026
+
+550775e and e943497. Verified and launched `~/Developer/Notebauer Test Drives/Release F/mac-arm64/Notebauer F.app` with its own Notebauer Test F profile and practice vault. No replacement of Applications or changes to the personal vault.
+
+Settings uses a sidebar. ⌘F filters categories by name and keywords, Return opens the first match, and Escape clears the query. The optional outline is now in Manuscripts. Vault & Backups has snapshots. External PDFs dropped on project rows or the open list copy into the folder. Media keeps its picker. Dropping a PDF on the editor still inserts a link using Attachments. Existing in-vault PDFs stay in place.
+
+427 passed, 9 skipped. Full desktop smoke passed with the remote theme catalog offline. NOTEBAUER_SETTINGS, NOTEBAUER_FOLDERS and NOTEBAUER_TOOLBAR runs passed, including a 740 × 540 window and two Finder-style PDF drops checked against the original bytes.
+
 ## Release E manuscript toolbar — December 17, 2026
 
 90c0b3f. Verified and launched the separate Apple silicon build at `~/Developer/Notebauer Test Drives/Release E/mac-arm64/Notebauer E.app` in its own practice vault. Open Book Project → Sources → Chapter one. Settings → Workspaces → Manuscripts → Show outline bar above the manuscript defaults off. The Research outline stays available. Turning off the bar expands folded sections. The detached window's left outline starts closed and has its own toggle.
