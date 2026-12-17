@@ -15,7 +15,8 @@ window.addEventListener('drop', event => {
   const paths = files.map(file => webUtils.getPathForFile(file)).filter(Boolean);
   if (!paths.length) return;
   const { clientX: x, clientY: y } = event;
-  void ipcRenderer.invoke('universal:dropped', paths).then(() => dropHandler?.({ paths, x, y }));
+  const folderPath = event.target.closest?.('.library-folders [data-path]')?.dataset.path;
+  void ipcRenderer.invoke('universal:dropped', paths).then(() => dropHandler?.({ paths, x, y, folderPath }));
 }, true);
 
 async function request(channel, ...args) {
@@ -88,7 +89,7 @@ contextBridge.exposeInMainWorld('notebauer', {
       return request('universal:close-handled');
     },
     closeConfirmed: () => request('universal:close-confirmed'),
-    importDropped: (token, folder) => request('universal:import-dropped', token, folder),
+    importDropped: (token, folder, pdfFolder) => request('universal:import-dropped', token, folder, pdfFolder),
     takeSent: token => request('universal:take-sent', token),
     takeLinks: () => request('universal:take-links'),
     onDrop(handler) { dropHandler = handler; },

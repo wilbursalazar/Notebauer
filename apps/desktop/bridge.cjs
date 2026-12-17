@@ -649,23 +649,28 @@ function register(isTrusted) {
     drops.set(event.sender.id, paths);
   });
   // Finder drops (Swift's importDroppedFiles): only the paths of the window's last drop can move in.
-  handle('universal:import-dropped', async (event, token, folder) => {
+  handle('universal:import-dropped', async (event, token, folder, pdfFolder) => {
     const fs = vaults.get(token);
     if (!fs) throw new Error('The vault is no longer open.');
     const paths = drops.get(event.sender.id) ?? [];
     drops.delete(event.sender.id);
-    const dropped = [];
+    const dropped = [], pdfs = [];
     for (const source of paths) {
       const info = await lstat(source).catch(() => null);
       if (!info) continue;
       const real = await realpath(source).catch(() => source);
       const relative = path.relative(fs.location, real);
       const inside = relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : null;
-      dropped.push({ path: source, directory: info.isDirectory(), inside });
+      if (pdfFolder && !inside && info.isFile() && /\.pdf$/i.test(source)) pdfs.push(source);
+      else dropped.push({ path: source, directory: info.isDirectory(), inside });
     }
     const plan = await planImport(fs, dropped, String(folder ?? ''));
     await moveIntoVault(fs.location, plan.imported);
-    return { ...plan, message: importMessage(plan.imported, plan.skipped) };
+    const message = importMessage(plan.imported, plan.skipped);
+    if (!pdfs.length) return { ...plan, message };
+    const added = await copyPdfsIntoVault(fs.location, pdfs, pdfFolder);
+    added.forEach((to, i) => plan.imported.push({ from: pdfs[i], to, kind: 'attachment' }));
+    return { ...plan, message: [message, `Copied ${added.length} PDF${added.length === 1 ? '' : 's'} to ${pdfFolder}.`].filter(Boolean).join(' ') };
   });
   // Books (Swift's EPUBBook): a vault EPUB is opened in memory and served at notebauer://book/<token>/,
   // its own origin, so a book's scripts can't reach the app. Chapters get the reader script.

@@ -2748,17 +2748,19 @@ function Notebauer() {
   // (file_drop_macos.m) sends the paths and the drop point in CSS pixels; the element under it picks
   // the folder (a folder row, the Folders heading, the editor's card folder, or the folder shown).
   // On the editor they are also linked.
-  chrome.current.dropFiles = async (paths, x, y) => {
+  chrome.current.dropFiles = async (paths, x, y, folderPath) => {
     if (!vault || busy || !paths.length) return;
     const element = document.elementFromPoint(x, y);
-    const row = element?.closest?.('.library-folders [data-path]');
+    const rowPath = folderPath ?? element?.closest?.('.library-folders [data-path]')?.dataset.path;
     const inEditor = Boolean(element?.closest?.('#live-editor')) && card && !card.external;
     const cardFolder = card?.id && !card.external ? parentOf(card.id) : null;
-    const folder = row && !row.dataset.path.startsWith(':') ? row.dataset.path
+    const folder = rowPath && !rowPath.startsWith(':') ? rowPath
       : element?.closest?.('.library-section-heading') ? ''
       : inEditor ? cardFolder ?? shownFolder ?? '' : shownFolder ?? cardFolder ?? '';
     try {
-      const result = await invoke('import_dropped', { paths, folder });
+      const target = rowPath === ':exposition' ? expositionFolder : rowPath;
+      const pdfFolder = target ?? (element?.closest('.library-results') ? shownFolder ?? shownManuscriptFolder : null);
+      const result = await invoke('import_dropped', { paths, folder, pdfFolder: folders?.includes(pdfFolder) ? pdfFolder : undefined });
       const links = inEditor ? dropLinks(result, card.id ?? `${folder ? `${folder}/` : ''}Draft.md`) : [];
       if (links.length) {
         const at = editor.current.positionAt(x, y) ?? editor.current.text().length;
@@ -2854,7 +2856,7 @@ function Notebauer() {
     let live = true, stop = null;
     getCurrentWebviewWindow().listen('notebauer-file-drop', ({ payload }) => {
       const scale = payload?.width ? window.innerWidth / payload.width : 1;
-      void chrome.current.dropFiles?.(payload?.paths ?? [], (payload?.x ?? 0) * scale, (payload?.y ?? 0) * scale);
+      void chrome.current.dropFiles?.(payload?.paths ?? [], (payload?.x ?? 0) * scale, (payload?.y ?? 0) * scale, payload?.folderPath);
     }).then(unlisten => { if (live) stop = unlisten; else unlisten(); }, () => {});
     void invoke('enable_file_drops').catch(() => {});
     return () => { live = false; stop?.(); };

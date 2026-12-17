@@ -575,9 +575,9 @@ const commands = {
     return true;
   },
   // The paths are the ones the preload recorded for this drop; the page's copy is not trusted.
-  async import_dropped({ folder }) {
+  async import_dropped({ folder, pdfFolder }) {
     const current = active();
-    const result = await bridge().importDropped(current.vault.fs.token, folder ?? '');
+    const result = await bridge().importDropped(current.vault.fs.token, folder ?? '', pdfFolder);
     if (result.imported.length) await report(current, result.imported.map(item => item.to), result.imported.some(item => item.kind === 'folder'));
     return result;
   },

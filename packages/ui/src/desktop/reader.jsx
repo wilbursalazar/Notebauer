@@ -54,7 +54,7 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, results =
     && file.path.toLowerCase().includes(query.toLowerCase()));
   if (results && !visible.length) return null;
   return <>
-    {!results && <div className="media-actions"><button disabled={!vaultKey || busy || adding} onClick={add}>{folder ? 'Add PDFs Here…' : 'Add PDFs…'}</button></div>}
+    {!folder && !results && <div className="media-actions"><button disabled={!vaultKey || busy || adding} onClick={add}>Add PDFs…</button></div>}
     {showHeading && visible.length > 0 && <h3 className="folder-media-heading">Media</h3>}
     {visible.length > 0 && <ul id={folder || results ? undefined : 'cards'} className={`media-list${folder ? ' folder-media' : ''}`}>{visible.map(file =>
       <li key={file.path}><button aria-current={active === file.path ? 'true' : undefined}

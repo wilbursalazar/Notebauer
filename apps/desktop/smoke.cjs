@@ -211,15 +211,33 @@ if (!process.versions.electron) {
         await click('.library-card[title="Project/Project chapter.md"]');
         await waitFor('document.querySelector("#exposition-research")?.innerText.includes("Project chapter")', 'project manuscript reopened with its Research outline');
         if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
-        assert.ok(await run(`document.querySelector('.media-actions button').getBoundingClientRect().top
-          < document.querySelector('.library-results').getBoundingClientRect().bottom`), 'folder import button visible after one note');
+        assert.equal(await run('!!document.querySelector(".media-actions button")'), false);
         const source = path.join(profile, 'Project source.pdf');
         const paper = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
         await paper.loadURL('data:text/html,' + encodeURIComponent('<p>Local project source</p>'));
         writeFileSync(source, await paper.webContents.printToPDF({}));
         paper.destroy();
-        require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [source] });
-        await click('.media-actions button');
+        const dropPdf = async selector => {
+          await run(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block:'nearest', behavior:'instant' });0`);
+          await wait(200);
+          const spot = await run(`(() => {
+            const el = document.querySelector(${JSON.stringify(selector)});
+            const box = el.getBoundingClientRect();
+            return { x: Math.round(box.x + 35), y: Math.round(box.y + 12) };
+          })()`);
+          assert.ok(await run(`!!document.elementFromPoint(${spot.x},${spot.y})?.closest(${JSON.stringify(selector)})`), selector);
+          page.debugger.attach('1.3');
+          try {
+            const data = { items: [], files: [source], dragOperationsMask: 1 };
+            for (const type of ['dragEnter', 'dragOver', 'drop']) await page.debugger.sendCommand('Input.dispatchDragEvent', { type, ...spot, data });
+          } finally { page.debugger.detach(); }
+        };
+        await dropPdf('#cards');
+        await waitFor(`!!document.querySelector('.folder-media [title="Project/Project source.pdf"]')`, 'PDF dropped in project list');
+        await dropPdf('[data-path="Research"]');
+        for (let i = 0; i < 50 && !require('node:fs').existsSync(path.join(vault, 'Research', 'Project source.pdf')); i++) await wait(100);
+        assert.deepEqual(readFileSync(path.join(vault, 'Research', 'Project source.pdf')), readFileSync(source));
+        await click('.folder-media [title="Project/Project source.pdf"]');
         await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Local project source"))', 'project PDF opened');
         assert.deepEqual(readFileSync(path.join(vault, 'Project', 'Project source.pdf')), readFileSync(source));
         console.log('Mixed project, breadcrumbs, scoped search, draft destinations, reopening, PDF import and Unfiled passed');
