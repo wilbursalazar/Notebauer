@@ -152,7 +152,7 @@ if (!process.versions.electron) {
       const text = await run('document.body.innerText');
       assert.ok(text.includes('Eco on reading cards'), 'Research card listed');
       // The status bar names the open card's folder, as Swift's statusLocation does (the recovered card is in Research).
-      assert.equal(await run('document.querySelector(".file-crumbs button:last-child")?.textContent.trim()'), 'Research', 'status bar shows the card\'s folder');
+      assert.equal(await run('document.querySelector(".file-crumbs button:last-of-type")?.textContent.trim()'), 'Research', 'status bar shows the card\'s folder');
       // Leaving the recovered draft asks before discarding it; answer yes so the test can go on.
       await run('window.confirm = message => { window.smokeAsked = message; return true; }; 0');
       const openStoredTable = async () => {
@@ -219,7 +219,7 @@ if (!process.versions.electron) {
         await click('[data-path="Project/Sources"]');
         await waitFor('!!document.querySelector(".folder-media li")', 'project PDF beside notes');
         await click('.library-card[title="Project/Sources/Interior.md"]');
-        await waitFor('document.querySelector(".file-crumbs button:last-child")?.title === "Project/Sources"', 'nested breadcrumbs');
+        await waitFor('document.querySelector(".file-crumbs button:last-of-type")?.title === "Project/Sources"', 'nested breadcrumbs');
         await key('f');
         await waitFor('document.activeElement.id === "search"', 'folder search');
         await page.insertText('Waypoint');

@@ -42,6 +42,11 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     const missing = ancestors(selected).filter(path => !expanded.has(path));
     if (missing.length) setExpanded(previous => new Set([...previous, ...missing]));
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ...and scrolled into the tree's own view (the tree scrolls apart from the cards).
+  useEffect(() => {
+    const row = tree.current?.querySelector('[aria-selected="true"]');
+    row?.scrollIntoView?.({ block: 'nearest' });
+  }, [selected, smart, expositionSelected]);
 
   // Swift's rail lists (Recent, Favorites, Unprinted) come first, then the folder tree.
   const smartRows = useMemo(() => chooseSmart && lists ? SMART_LISTS.map(list => ({ path: ':' + list.key, name: list.title, depth: 0, parent: '',
