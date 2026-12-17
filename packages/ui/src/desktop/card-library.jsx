@@ -346,7 +346,13 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
   const [shown, setShown] = useState(LIST_PAGE);
   const want = useRef(null); // { index, focus } to scroll to (and focus) once that row is drawn
   const [reveal, setReveal] = useState(null);
-  useEffect(() => { setShown(LIST_PAGE); }, [scope]);
+  // A new list starts at its top with one page drawn (before the scroll check below, which would otherwise
+  // see the old list's scroll position and draw every row).
+  useLayoutEffect(() => {
+    const viewport = list.current?.closest('.library-results') ?? list.current?.parentElement;
+    if (viewport) viewport.scrollTop = 0;
+    setShown(LIST_PAGE);
+  }, [scope]);
   const revealIndex = reveal ? entries.findIndex(entry => entry.id === reveal) : -1;
   const limit = Math.min(entries.length, Math.max(shown, selectedIndex + 1 + LIST_MARGIN, revealIndex + 1 + LIST_MARGIN));
   const drawn = useMemo(() => limit < entries.length ? entries.slice(0, limit) : entries, [entries, limit]);
