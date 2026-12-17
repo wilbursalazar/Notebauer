@@ -1,0 +1,150 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { findPassages, pageText, resolveChapter } from './pdf-navigation.js';
+import { Glyph } from './icons.jsx';
+
+const steps = [50, 75, 100, 125, 150, 200, 300];
+
+function chapters(items, depth = 0) {
+  return (items ?? []).flatMap(item => [
+    ...(item.dest ? [{ title: '› '.repeat(depth) + item.title, dest: item.dest }] : []),
+    ...chapters(item.items, depth + 1),
+  ]);
+}
+
+export default function PdfControls({ pdf, storageKey, page, label, navigate, zoom, changeZoom, find, status }) {
+  const input = useRef(null);
+  const select = useRef(null);
+  const [query, setQuery] = useState(null);
+  const [hits, setHits] = useState([]);
+  const [index, setIndex] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [outline, setOutline] = useState([]);
+  const [saved, setSaved] = useState(() => {
+    try {
+      const pages = JSON.parse(localStorage.getItem(storageKey));
+      return pages.filter(n => Number.isInteger(n) && n > 0 && n <= pdf.numPages);
+    } catch { return []; }
+  });
+  const marked = saved.includes(page);
+  const text = useRef(new Map());
+  function bookmark() {
+    const next = marked ? saved.filter(n => n !== page) : [...saved, page].sort((a, b) => a - b);
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); setSaved(next); }
+    catch { status('Could not save the bookmark on this device.'); }
+  }
+  useEffect(() => {
+    let active = true;
+    pdf.getOutline().then(items => { if (active) setOutline(chapters(items)); }).catch(() => {});
+    return () => { active = false; };
+  }, [pdf]);
+
+  function openFind() {
+    setQuery(value => value ?? '');
+    requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); });
+  }
+  useEffect(() => {
+    const reader = select.current.closest('.reader');
+    const adjust = direction => {
+      const current = Number(select.current.value) || (reader.querySelector('.reader-sheet canvas')?.clientWidth ?? 0) * 75 /
+        (reader.querySelector('.reader-sheet')?.dataset.originalWidth || 612);
+      changeZoom(String(direction > 0 ? steps.find(n => n > current + 0.1) ?? 300 : steps.findLast(n => n < current - 0.1) ?? 50));
+    };
+    function shortcut(event) {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || document.querySelector('dialog[open]')) return;
+      if (event.target.closest?.('.cm-editor, input, textarea, [contenteditable=true]') && !reader.contains(event.target)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'f' && !event.shiftKey) openFind();
+      else if (key === '0') changeZoom('width');
+      else if (['+', '=', '-'].includes(key)) adjust(key === '-' ? -1 : 1);
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    let last = -Infinity;
+    function pinch(event) {
+      if (!event.ctrlKey || !event.deltaY) return;
+      event.preventDefault();
+      if (event.timeStamp - last < 150) return;
+      last = event.timeStamp;
+      adjust(-event.deltaY);
+    }
+    reader.addEventListener('wheel', pinch, { passive: false });
+    window.addEventListener('keydown', shortcut, true);
+    return () => {
+      window.removeEventListener('keydown', shortcut, true);
+      reader.removeEventListener('wheel', pinch);
+    };
+  }, [changeZoom]);
+
+  useEffect(() => {
+    setHits([]);
+    setIndex(0);
+    find(null);
+    setSearching(Boolean(query?.trim()));
+    if (!query?.trim()) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const found = [];
+      let skipped = 0;
+      for (let n = 1; n <= pdf.numPages; n++) {
+        try {
+          if (!text.current.has(n)) {
+            const content = await (await pdf.getPage(n)).getTextContent();
+            if (cancelled) return;
+            text.current.set(n, pageText(content.items));
+          }
+          const matches = findPassages(text.current.get(n), query);
+          for (let i = 0; i < matches.length; i++) found.push({ page: n, index: i, query });
+          if (found.length && found.length === matches.length) find(found[0]);
+        } catch { if (cancelled) return; skipped++; }
+        if (n % 20 === 0) {
+          setHits(found.slice());
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        if (cancelled) return;
+      }
+      if (skipped) status('Pages unavailable for search: ' + skipped);
+      setHits(found);
+      setSearching(false);
+    }, 200);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [pdf, query, find, status]);
+
+  function step(direction) {
+    if (!hits.length) return;
+    const next = (index + direction + hits.length) % hits.length;
+    setIndex(next);
+    find({ ...hits[next] });
+  }
+
+  return <>
+    <button aria-label="Find in PDF" title="Find in PDF (⌘F)" onClick={openFind}><Glyph name="search" size={14} /></button>
+    <select ref={select} aria-label="PDF zoom" value={zoom} onChange={event => changeZoom(event.target.value)}>
+      <option value="width">Fit width</option><option value="page">Fit page</option>
+      {steps.map(n => <option key={n} value={n}>{n}%</option>)}
+    </select>
+    <button aria-label="Bookmark page" title={marked ? 'Remove bookmark' : 'Bookmark page'} aria-pressed={marked} onClick={bookmark}>{marked ? '★' : '☆'}</button>
+    {(outline.length > 0 || saved.length > 0) && <select className="pdf-sections" aria-label="PDF contents and bookmarks" value="" onChange={async event => {
+      const value = event.target.value;
+      if (value.startsWith('p')) return navigate(Number(value.slice(1)));
+      const target = await resolveChapter(pdf, outline[Number(value)].dest).catch(() => null);
+      if (target) navigate(target);
+      else status('Could not locate this section.');
+    }}>
+      <option value="" disabled>Jump to…</option>
+      {saved.length > 0 && <optgroup label="Bookmarks">{saved.map(n => <option key={n} value={'p' + n}>Page {label(n)}</option>)}</optgroup>}
+      {outline.length > 0 && <optgroup label="Contents">{outline.map((item, i) => <option key={i} value={i}>{item.title}</option>)}</optgroup>}
+    </select>}
+    {query !== null && <div className="pdf-find">
+      <input ref={input} aria-label="Find text in PDF" placeholder="Find in PDF" value={query}
+        onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
+          if (event.key === 'Escape') { event.stopPropagation(); setQuery(null); }
+        }} />
+      <span role="status">{hits.length ? (index + 1) + ' / ' + hits.length : query.trim() && !searching ? 'No matches' : ''}{searching && '…'}</span>
+      <button aria-label="Previous match" disabled={!hits.length} onClick={() => step(-1)}>↑</button>
+      <button aria-label="Next match" disabled={!hits.length} onClick={() => step(1)}>↓</button>
+      <button aria-label="Close PDF search" onClick={() => setQuery(null)}>×</button>
+    </div>}
+  </>;
+}

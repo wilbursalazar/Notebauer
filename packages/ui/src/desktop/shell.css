@@ -528,3 +528,10 @@ dialog.library-name-dialog.file-history { width: min(880px, 90vw); max-width: 90
   .history-columns { grid-template-columns: minmax(0, 1fr); }
   .history-columns pre { height: 22vh; }
 }
+
+.reader-pages select { max-width: 100%; font: inherit; height: 23px; min-height: 0; padding: 0 3px; }
+.reader-pages .pdf-sections { width: 95px; }
+.reader-pages .pdf-find { display: flex; flex: 0 0 100%; align-items: center; gap: 4px; order: 1; min-width: 0; flex-wrap: wrap; }
+.reader-pages .pdf-find input { flex: 1 1 90px; min-width: 0; }
+::highlight(pdf-result) { background-color: #ffdc4788; }
+::highlight(pdf-current) { background-color: #ff8e36be; }

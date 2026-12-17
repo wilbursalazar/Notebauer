@@ -875,7 +875,7 @@ if (!process.versions.electron) {
       // Reader: Add PDFs copies a PDF into Attachments and opens it; selecting a passage and Make Card
       // writes a Quick card citing the page and the highlight to .kaster-reader.json as Swift writes it.
       const sheet = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
-      await sheet.loadURL('data:text/html,' + encodeURIComponent('<p style="font: 18px serif">Smoke passage for the reader.</p>'));
+      await sheet.loadURL('data:text/html,' + encodeURIComponent('<p style="font: 18px serif">Smoke passage for the reader.</p><p>Another passage here.</p>'));
       const readerSource = path.join(profile, 'Reading list.pdf');
       writeFileSync(readerSource, await sheet.webContents.printToPDF({}));
       sheet.destroy();
@@ -883,16 +883,28 @@ if (!process.versions.electron) {
       await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Media')).click(); 0`);
       await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Add PDFs…" && !e.disabled)', 'the Add PDFs button');
       await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Add PDFs…").click(); 0');
-      await waitFor('Boolean(document.querySelector("form.reader-citation input"))', 'the citation form');
-      await run(`(() => { const [author, , year] = document.querySelectorAll('form.reader-citation input');
-        const set = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); };
-        set(author, 'Smoke Author'); set(year, '2026'); })(); 0`);
-      await wait(100);
-      await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
       await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the PDF text in the reader', 250);
       assert.deepEqual(readFileSync(path.join(vault, 'Attachments', 'Reading list.pdf')), readFileSync(readerSource));
       assert.ok(await run(`Promise.all(['cmaps/78-H.bcmap', 'standard_fonts/LiberationSans-Regular.ttf', 'wasm/openjpeg.wasm']
         .map(async file => (await fetch('./typst-mobile/pdfjs/' + file)).ok)).then(results => results.every(Boolean))`), 'offline PDF resources');
+      assert.ok(!await run('!!document.querySelector(".reader-citation")'), 'reading starts without a citation prompt');
+      await run(`document.querySelector('.reader-stage').focus(); document.querySelector('.reader-stage').dispatchEvent(new KeyboardEvent('keydown', {key:'f',metaKey:true,bubbles:true,cancelable:true}));0`);
+      await waitFor('document.activeElement?.getAttribute("aria-label") === "Find text in PDF"', 'PDF find shortcut');
+      await page.insertText('passage');
+      await waitFor('CSS.highlights.get("pdf-current")?.size === 1', 'highlighted PDF match');
+      assert.equal(await run('[...CSS.highlights.get("pdf-current")][0].toString()'), 'passage');
+      await run(`document.querySelector('[aria-label="Next match"]').click();0`);
+      await waitFor('document.querySelector(".pdf-find")?.textContent.includes("2 / 2")', 'next PDF match');
+      await run(`document.querySelector('[aria-label="Previous match"]').click();0`);
+      await waitFor('document.querySelector(".pdf-find")?.textContent.includes("1 / 2")', 'previous PDF match');
+      await run(`document.querySelector('[aria-label="Close PDF search"]').click(); document.querySelector('[aria-label="Bookmark page"]').click();0`);
+      await waitFor('!!document.querySelector(".pdf-sections option[value=p1]")', 'PDF bookmark');
+      for (const zoom of ['150','page','width']) {
+        await run(`(() => { const el = document.querySelector('[aria-label="PDF zoom"]'); el.value='${zoom}'; el.dispatchEvent(new Event('change', { bubbles:true })); })()`);
+        await wait(150);
+        await waitFor('!!document.querySelector(".reader-sheet[aria-busy=false] .textLayer span")', 'PDF zoom ' + zoom);
+        if (zoom === '150') assert.ok(await run('document.querySelector(".reader-stage").scrollWidth > document.querySelector(".reader-stage").clientWidth'));
+      }
       for (const width of ['320px', '']) {
         await run(`document.querySelector('.reader').style.width = '${width}'; 0`);
         await wait(150);
@@ -910,6 +922,12 @@ if (!process.versions.electron) {
         const range = document.createRange(); range.selectNodeContents(span); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })(); 0`);
       await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card to be offered');
       await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      await waitFor('Boolean(document.querySelector("form.reader-citation input"))', 'the citation form');
+      await run(`(() => { const [author, , year] = document.querySelectorAll('form.reader-citation input');
+        const set = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); };
+        set(author, 'Smoke Author'); set(year, '2026'); })(); 0`);
+      await wait(100);
+      await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
       const readerFile = path.join(vault, '.kaster-reader.json');
       for (let i = 0; i < 80 && !(require('node:fs').existsSync(readerFile) && readFileSync(readerFile, 'utf8').includes('"cards" : {')); i++) await wait(100);
       const readerNotes = require('node:fs').existsSync(readerFile) ? readFileSync(readerFile, 'utf8') : '';

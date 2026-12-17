@@ -1,3 +1,4 @@
+import PdfControls from './pdf-controls.jsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { loadPdfLibrary } from './preview.jsx';
@@ -80,7 +81,7 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, showHeadi
   </>;
 }
 
-function CitationForm({ id, save, close, busy, suggested }) {
+function CitationForm({ id, save, close, busy, suggested, action = "Open" }) {
   return <form className="reader-citation" onSubmit={event => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -92,7 +93,7 @@ function CitationForm({ id, save, close, busy, suggested }) {
     <label>Year <input name="year" defaultValue={suggested?.year ?? ''} /></label>
     <div className="actions">
       <button type="button" onClick={close}>Cancel</button>
-      <button className="primary" disabled={busy}>Open</button>
+      <button className="primary" disabled={busy}>{action}</button>
     </div>
   </form>;
 }
@@ -135,6 +136,13 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   const [documentPdf, setDocumentPdf] = useState(null);
   const [labels, setLabels] = useState(null);
   const [page, setPage] = useState(source.page ?? 1);
+  const [citation, setCitation] = useState(null);
+  const [zoom, setZoom] = useState('width');
+  const [match, setMatch] = useState(null);
+  const findPassage = useCallback(hit => {
+    setMatch(hit);
+    if (hit) setJump({ page: hit.page });
+  }, []);
   const [jump, setJump] = useState(null);
   const [initial, setInitial] = useState(source.page ?? 1);
   const [selected, setSelected] = useState(null);
@@ -219,7 +227,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   }, [vaultKey, id]);
 
   useEffect(() => {
-    if (!record?.citation || isBook) return;
+    if (!record || isBook) return;
     let disposed = false;
     let task;
     async function load() {
@@ -252,7 +260,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       disposed = true;
       void task?.destroy().catch(() => {});
     };
-  }, [vaultKey, id, Boolean(record?.citation)]);
+  }, [vaultKey, id, Boolean(record)]);
 
   useEffect(() => {
     if (!showCardStrip || !record?.citation) return;
@@ -382,7 +390,11 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     return cardLinks[mark.id] ?? record?.cards?.[mark.id] ?? mark.card;
   }
 
-  function requestCard(mark) {
+  function requestCard(mark, cited = false) {
+    if (!isBook && !zotero && !record?.citation && !cited && !linkedCard(mark)) {
+      setCitation({ mark });
+      return;
+    }
     if (linkedCard(mark)) {
       void makeCard(mark, null, null, true);
     } else if (cardMode === 'ask' || (cardMode === 'zettel' && !record.zettelParent)) {
@@ -554,6 +566,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
           </div>}
         </div>
       </>}
+      {!isBook && !zotero && <button disabled={!record || busy} onClick={() => setCitation({})}>Citation…</button>}
       {!isBook && <button aria-pressed={figureMode} disabled={busy || !documentPdf} title="Drag a box around a figure or table"
         onClick={() => {
           document.getSelection()?.removeAllRanges();
@@ -565,7 +578,18 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
         toggleExpanded && <button className="reader-icon" aria-label={expanded ? 'Read Beside Card' : 'Expand Reader'} title={expanded ? 'Read Beside Card' : 'Expand Reader'} onClick={toggleExpanded}><Glyph name="fullscreen" size={14} /></button>}
       <button className="reader-icon" aria-label="Close Reader" title="Close Reader" onClick={close}><Glyph name="close" size={14} /></button>
     </header>
-    {record && !record.citation ? (!isBook || bookInfo ? <CitationForm id={id} save={save} close={close} busy={busy} suggested={bookInfo?.suggested} /> : null) :
+    {citation && <dialog className="library-name-dialog" ref={node => { if (node && !node.open) node.showModal(); }}
+      aria-label="PDF citation" onCancel={() => setCitation(null)}>
+      <CitationForm id={id} suggested={record?.citation} busy={busy} close={() => setCitation(null)}
+        action={citation.mark ? 'Make Card' : 'Save'} save={async change => {
+          if (record.citation?.url) change.citation.url = record.citation.url;
+          if (!await save(change)) return;
+          setCitation(null);
+          if (citation.mark) requestCard(citation.mark, true);
+        }} />
+      {status && <p role="status">{status}</p>}
+    </dialog>}
+    {isBook && record && !record.citation ? (!isBook || bookInfo ? <CitationForm id={id} save={save} close={close} busy={busy} suggested={bookInfo?.suggested} /> : null) :
       <div className={`reader-content${showCardStrip ? ' reader-with-cards' : ''}`}>
         <div className="reader-document">
           {isBook ? bookInfo && <BookPages ref={bookView} id={id} base={bookInfo.base} book={bookInfo.book}
@@ -577,6 +601,8 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             <button aria-label="Previous PDF page" disabled={!documentPdf || page <= 1} onClick={() => navigate(page - 1)}><Glyph name="back" size={12} /></button>
             <span aria-label="PDF page counter">{label(page) === String(page) ? `${page} / ${documentPdf?.numPages ?? '…'}` : `${label(page)} (${page} of ${documentPdf?.numPages ?? '…'})`}</span>
             <button aria-label="Next PDF page" disabled={!documentPdf || page >= documentPdf.numPages} onClick={() => navigate(page + 1)}><Glyph name="forward" size={12} /></button>
+            {documentPdf && <PdfControls pdf={documentPdf} storageKey={'pdf-bookmarks:' + JSON.stringify([vaultKey, id])}
+              page={page} label={label} navigate={navigate} zoom={zoom} changeZoom={setZoom} find={findPassage} status={setStatus} />}
             <form onSubmit={event => {
               event.preventDefault();
               const value = Number(new FormData(event.currentTarget).get('page'));
@@ -586,7 +612,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
               <button disabled={!documentPdf}>Go</button>
             </form>
           </div>
-          {documentPdf && <ReaderPages pdf={documentPdf} initial={initial} jump={jump}
+          {documentPdf && <ReaderPages zoom={zoom} match={match} pdf={documentPdf} initial={initial} jump={jump}
             marks={highlights} activeMark={activeMark} onPage={displayedPage} onSelect={selectPassage} onError={setStatus}
             onPassage={openPassage} onDismiss={() => setPassage(null)}
             figure={{ enabled: figureMode, start: startFigure, move: moveFigure, end: endFigure, box: figureBox }} />}

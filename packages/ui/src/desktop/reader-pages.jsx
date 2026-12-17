@@ -1,3 +1,4 @@
+import { markPassages } from './pdf-navigation.js';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { loadPdfLibrary } from './preview.jsx';
 
@@ -55,18 +56,24 @@ function pageSelection(stage, viewports) {
   return rects.length ? { page, text, rects, anchor: passageAnchor(stage, clientRects) } : null;
 }
 
-function scaleToWidth(width, original) {
-  return Math.min(2, Math.max(1, width - 24) / original.width);
+function pageScale({ width, height, zoom }, original) {
+  const fit = Math.max(1, width - 24) / original.width;
+  if (zoom === 'page') return Math.min(fit, Math.max(1, height - 24) / original.height);
+  return zoom === 'width' ? fit : Number(zoom) / 75;
 }
 
-function Page({ pdf, page, width, placeholder, marks, activeMark, figure, viewports, reveal, onError }) {
+function Page({ pdf, page, width, match, placeholder, marks, activeMark, figure, viewports, reveal, onError }) {
   const level = useRef(null);
+  const [textLayer, setTextLayer] = useState(null);
+  useLayoutEffect(() => {
+    if (match && textLayer?.isConnected) return markPassages(textLayer, match.query, match.index);
+  }, [textLayer, match]);
   const [size, setSize] = useState(null);
   const [painted, setPainted] = useState(null);
   const { viewport, width: renderedWidth } = painted ?? {};
   const ready = renderedWidth === width;
   const dimensions = size ?? placeholder;
-  const scale = scaleToWidth(width, dimensions);
+  const scale = pageScale(width, dimensions);
 
   useEffect(() => {
     let disposed = false;
@@ -78,9 +85,9 @@ function Page({ pdf, page, width, placeholder, marks, activeMark, figure, viewpo
         const [pdfPage, { TextLayer }] = await Promise.all([pdf.getPage(page), loadPdfLibrary()]);
         if (disposed) return;
         const original = pdfPage.getViewport({ scale: 1 });
-        const scale = scaleToWidth(width, original);
+        const scale = pageScale(width, original);
         const viewport = pdfPage.getViewport({ scale });
-        const ratio = window.devicePixelRatio || 1;
+        const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(8_000_000 / (viewport.width * viewport.height)));
         const canvas = document.createElement('canvas');
         canvas.width = Math.ceil(viewport.width * ratio);
         canvas.height = Math.ceil(viewport.height * ratio);
@@ -101,7 +108,7 @@ function Page({ pdf, page, width, placeholder, marks, activeMark, figure, viewpo
         // A broken selection layer must never hide the page itself.
         layer = new TextLayer({ textContentSource: pdfPage.streamTextContent(), container: text, viewport });
         await layer.render();
-        if (!disposed) content.append(text);
+        if (!disposed) { content.append(text); setTextLayer(text); }
       } catch (error) {
         if (!disposed) onError(page, String(error));
       }
@@ -121,7 +128,7 @@ function Page({ pdf, page, width, placeholder, marks, activeMark, figure, viewpo
     return () => { viewports.delete(page); };
   }, [page, ready, viewport, viewports, reveal]);
 
-  return <div className={`reader-sheet${figure.enabled ? ' reader-figure' : ''}`} data-page={page} aria-busy={!ready}
+  return <div className={`reader-sheet${figure.enabled ? ' reader-figure' : ''}`} data-page={page} data-original-width={dimensions.width} aria-busy={!ready}
     style={{ width: dimensions.width * scale, height: dimensions.height * scale }}
     onPointerDown={event => { if (ready) figure.start(event, page, viewport); }}
     onPointerMove={figure.move} onPointerUp={figure.end}
@@ -136,12 +143,13 @@ function Page({ pdf, page, width, placeholder, marks, activeMark, figure, viewpo
   </div>;
 }
 
-export default function ReaderPages({ pdf, initial, jump, marks, activeMark, figure, onPage, onSelect, onPassage, onDismiss, onError }) {
+export default function ReaderPages({ pdf, initial, zoom, match, jump, marks, activeMark, figure, onPage, onSelect, onPassage, onDismiss, onError }) {
   const stage = useRef(null);
   const pending = useRef(null);
   const viewports = useRef(new Map()).current;
   const [visible, setVisible] = useState(initial);
-  const [width, setWidth] = useState(0);
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const width = React.useMemo(() => ({ ...bounds, zoom }), [bounds, zoom]);
   const [placeholder, setPlaceholder] = useState(null);
   const sizes = useRef(new Map()).current;
 
@@ -155,7 +163,10 @@ export default function ReaderPages({ pdf, initial, jump, marks, activeMark, fig
 
   useLayoutEffect(() => {
     const surface = stage.current;
-    const resize = () => setWidth(surface.clientWidth);
+    const resize = () => setBounds(previous => {
+      const { clientWidth: width, clientHeight: height } = surface;
+      return previous.width === width && previous.height === height ? previous : { width, height };
+    });
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(surface);
@@ -182,8 +193,12 @@ export default function ReaderPages({ pdf, initial, jump, marks, activeMark, fig
     onError(error);
   }, [onError]);
 
+  useLayoutEffect(() => {
+    if (stage.current.children.length) showPage(visible);
+  }, [zoom]);
+
   // A jump can target a page whose bitmap has not been rendered yet.
-  const hasLayout = Boolean(placeholder && width);
+  const hasLayout = Boolean(placeholder && bounds.width);
   useLayoutEffect(() => {
     if (!hasLayout) return;
     const target = jump && jump.page <= pdf.numPages ? jump : { page: initial };
@@ -267,14 +282,14 @@ export default function ReaderPages({ pdf, initial, jump, marks, activeMark, fig
   return <div ref={stage} className="reader-stage" aria-label="PDF pages" tabIndex={0}
     onPointerUp={openPassage} onScroll={onDismiss}
     onWheel={() => { pending.current = null; }} onTouchStart={() => { pending.current = null; }}>
-    {placeholder && width > 0 && Array.from({ length: pdf.numPages }, (_, index) => {
+    {placeholder && bounds.width > 0 && Array.from({ length: pdf.numPages }, (_, index) => {
       const page = index + 1;
       const size = sizes.get(page) ?? placeholder;
-      const scale = scaleToWidth(width, size);
+      const scale = pageScale(width, size);
       const radius = Math.max(2, Math.ceil((stage.current?.clientHeight ?? 0) / (size.height * scale + 8)));
       const nearby = Math.abs(page - visible) <= radius;
       return <div key={page} className="reader-page-slot" style={{ height: nearby ? undefined : size.height * scale }}>
-        {nearby && <Page pdf={pdf} page={page} width={width} placeholder={size} marks={marksByPage.get(page)}
+        {nearby && <Page pdf={pdf} match={match?.page === page ? match : null} page={page} width={width} placeholder={size} marks={marksByPage.get(page)}
           activeMark={activeMark} figure={figure} viewports={viewports} onError={pageError}
           reveal={reveal} />}
       </div>;
