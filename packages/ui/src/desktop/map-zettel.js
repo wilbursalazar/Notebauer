@@ -3,7 +3,7 @@ import { cardPath } from './board-folders.js';
 const uuid = () => crypto.randomUUID().toUpperCase();
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-export function mapPin(card, position) {
+function mapPin(card, position) {
   return { id: uuid(), path: cardPath(card), ...(card.uid ? { uid: card.uid } : {}), position };
 }
 
@@ -38,7 +38,9 @@ export function zettelLayout(cards, outgoing) {
   for (const card of entries) for (const id of new Set(outgoing[card.id])) connect(card.id,id,true);
 
   const visited = new Set();
-  let top = 0, isolated = 0;
+  // Pack disconnected trees into rows, leaving space between components.
+  const columns = Math.max(2, Math.ceil(Math.sqrt(entries.length)));
+  let left = 0, top = 0, rowHeight = 0, isolated = 0;
   for (const { id } of entries) {
     if (visited.has(id) || !neighbors.get(id).size) continue;
     const levels = [[id]];
@@ -54,13 +56,19 @@ export function zettelLayout(cards, outgoing) {
       if (next.length) levels.push(next);
       height = Math.max(height, next.length);
     }
+    if (left && left + levels.length > columns) {
+      top += rowHeight + 60;
+      left = rowHeight = 0;
+    }
     levels.forEach((level,x) => level.forEach((key,y) => {
-      pins.get(key).position = [x*320, top + (y + (height-level.length)/2)*170];
+      pins.get(key).position = [(left+x)*320, top + (y + (height-level.length)/2)*170];
     }));
-    top += height*170 + 60;
+    left += levels.length;
+    rowHeight = Math.max(rowHeight, height * 170);
   }
+  top += rowHeight;
   for (const [id,pin] of pins) if (!visited.has(id)) {
-    pin.position = [isolated%4*270,top + Math.floor(isolated/4)*170];
+    pin.position = [isolated%columns*270,top + Math.floor(isolated/columns)*170];
     isolated++;
   }
   return { pins:[...pins.values()], links };

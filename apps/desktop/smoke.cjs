@@ -537,6 +537,29 @@ if (!process.versions.electron) {
           assert.equal(labels.includes('Update Bibliography'), researcher);
           await click('[aria-label="Manuscript actions"]');
         };
+        if (process.env.NOTEBAUER_MAP_DROP) {
+          await waitFor('!!document.querySelector("#exposition-research .chrome-stack")', 'manuscript Research');
+          await run(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'b',code:'KeyB',altKey:true,metaKey:true,bubbles:true}));0`);
+          await waitFor('!!document.querySelector(".map-view") && !document.querySelector(".map-empty")?.textContent.includes("Loading")', 'Maps');
+          const mapTool = label => run(`[...document.querySelectorAll(".map-view button")].find(el=>el.textContent.trim()==='${label}').click();0`);
+          await mapTool('Zettelkasten');
+          await waitFor('document.querySelectorAll(".map-card").length >= 2','Zettel cards');
+          await run(`const canvas=document.querySelector('.map-canvas'); canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
+          await mapTool('Group…');
+          await waitFor('!!document.querySelector("[name=groupName]")','name');
+          await page.insertText('Evidence');
+          await mapTool('Group Cards');
+          await waitFor('!!document.querySelector(".map-cluster button")','cluster');
+          const xy = await run(`(() => {const r=document.querySelector('.chrome-stack-header').getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]})()`);
+          await run(`document.querySelector('.map-cluster button').dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,bubbles:true,button:0,clientX:100,clientY:100}));0`);
+          for (const type of ['pointermove','pointerup']) {
+            await wait(100);
+            await run(`document.querySelector('.map-canvas').dispatchEvent(new PointerEvent('${type}',{bubbles:true,pointerId:1,clientX:${xy[0]},clientY:${xy[1]}}));0`);
+          }
+          await waitFor('document.querySelector("#exposition-research").textContent.includes("Stacked note")','map cards in manuscript');
+          console.log('Direct group drag from Maps to Research passed');
+          app.exit(0); return;
+        }
         await checkTools(false, false);
         await switchAddon('Writer’s Workshop', true);
         await checkTools(true, false);

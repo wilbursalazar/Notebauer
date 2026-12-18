@@ -523,7 +523,7 @@ function Notebauer() {
         setCapture({ clip: {} });
         return;
       }
-      if (key !== 'q' && document.querySelector('.boards-dialog[open], .reference-sheet[open], .reference-subject-dialog[open], .chrome-settings[open]')) return;
+      if (key !== 'q' && document.querySelector('.reference-sheet[open], .reference-subject-dialog[open], .chrome-settings[open]')) return;
       if (key === 'escape' && chrome.current.exitWritingFocus?.()) { event.preventDefault(); return; }
       if (key === 'escape' && findMode) { event.preventDefault(); setFindMode(null); findEditor()?.focus(); return; }
       if (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && key.startsWith('arrow') &&
@@ -556,7 +556,7 @@ function Notebauer() {
       }
       if ((key === 'b' || event.code === 'KeyB') && event.altKey && !event.shiftKey && vault) {
         event.preventDefault();
-        void chrome.current.openBoards();
+        void chrome.current.openMaps();
         return;
       }
       if ((key === 'r' || event.code === 'KeyR') && event.altKey && !event.shiftKey && vault) {
@@ -2439,7 +2439,7 @@ function Notebauer() {
     openReference,
     webLink: insertWebLink,
     navigateZettel: navigateZettelTree,
-    openBoards,
+    openMaps,
     toggleCardList() {
       if (!libraryVisible) { setLibraryVisible(true); localStorage.setItem('library-visible', 'true'); }
       setCardListVisible(!libraryVisible || !cardListVisible);
@@ -2651,7 +2651,7 @@ function Notebauer() {
     }
   }
 
-  function openBoards() {
+  function openMaps() {
     if (vault) setMapOpen(true);
   }
 
@@ -3790,7 +3790,7 @@ function Notebauer() {
     { label: 'Open Research in Maps', disabled: busy || !vault, run: () => {
       const groups = outline.map(section => ({ title: section.title, cards: cardsInStack(section.key) }));
       if (groups.some(group => group.cards.length)) makeResearchBoard(groups);
-      else { showManuscriptPane('stack'); openBoards(); }
+      else { showManuscriptPane('stack'); openMaps(); }
     } },
     '-',
     { label: expositionPane === 'preview' ? 'Show Research' : 'Show Preview', run: () => showManuscriptPane(expositionPane === 'preview' ? 'stack' : 'preview') },
@@ -4038,7 +4038,9 @@ function Notebauer() {
         data-manuscript={manuscriptOpen || undefined} data-exposition-font={interfaceSettings.expositionFont}
         data-exposition-width={interfaceSettings.expositionWidth} data-exposition-spacing={interfaceSettings.expositionSpacing}
         style={{ '--exposition-text-scale': interfaceSettings.expositionTextSize }}>
-        {mapOpen && vault && <MapView key={vaultSession} manuscripts={manuscripts} sendResearch={sendMapResearch} researchVisible={researchVisible} showMenu={showWorkspaceMenu} copyDeepLink={copyDeepLink} reveal={revealLibraryItem} vaultKey={recovery.current.key} cards={vault.cards} boardId={mapBoard} chooseBoard={chooseMap}
+        {mapOpen && vault && <MapView key={vaultSession} manuscripts={manuscripts} sendResearch={sendMapResearch}
+          dropResearch={researchVisible && canEditStacks && !busy ? (key, ids) => placeResearchCards(key, { ids }) : null}
+          showMenu={showWorkspaceMenu} copyDeepLink={copyDeepLink} reveal={revealLibraryItem} vaultKey={recovery.current.key} cards={vault.cards} boardId={mapBoard} chooseBoard={chooseMap}
           busy={busy} portrait={portrait} close={() => setMapOpen(false)}
           openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
           onCreatedCard={entry => setVault(previous => previous && ({

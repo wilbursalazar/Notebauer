@@ -20,6 +20,11 @@ import { writeStackDrag, readResearchDrag, researchDragEffect } from './library-
 //   drag the canvas, or scroll   moves around; pinch or ⌘-scroll zooms
 //   Delete                       takes the chosen things off the map (cards stay in the vault)
 
+function pinTitle(node) {
+  const title = node.card?.title || node.path.split('/').at(-1);
+  return node.card?.zettel && node.card.number ? `${node.card.number} · ${title}` : title;
+}
+
 const uuid = () => crypto.randomUUID().toUpperCase();
 const CARD_WIDTH = 220;
 const IDEA_WIDTH = 200;
@@ -39,10 +44,10 @@ const mapMime = 'application/x-notebauer-map';
 const isDivider = n => ['horizontal', 'vertical'].includes(n.shape);
 const sides = ['right', 'bottom', 'left', 'top'];
 
-export default function MapView({ manuscripts, sendResearch, researchVisible, showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
+export default function MapView({ manuscripts, sendResearch, dropResearch, showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
   const [boards, setBoards] = useState(null);
   const [extras, setExtras] = useState(null);
-  const revisions = useRef({ boards: null, maps: null });
+  const mapRevision = useRef(null);
   const [problem, setProblem] = useState('');
   const [view, setView] = useState({ x: 40, y: 40, zoom: 1 });
   const [selection, setSelection] = useState([]);
@@ -67,7 +72,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
   const load = useCallback(async () => {
     try {
       const [library, maps] = await Promise.all([invoke('read_boards', { vaultKey }), invoke('read_maps', { vaultKey })]);
-      revisions.current = { boards: library.revision, maps: maps.revision };
+      mapRevision.current = maps.revision;
       savedBoards.current = library.boards;
       setBoards(library.boards);
       setExtras(maps.data);
@@ -99,8 +104,8 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
         window.dispatchEvent(new Event('notebauer-boards-changed'));
       }
       if (next.extras) {
-        const saved = await invoke('write_maps', { vaultKey, data: next.extras, revision: revisions.current.maps });
-        revisions.current.maps = saved.revision;
+        const saved = await invoke('write_maps', { vaultKey, data: next.extras, revision: mapRevision.current });
+        mapRevision.current = saved.revision;
       }
       setProblem('');
     } catch (error) {
@@ -302,6 +307,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
 
   // ---- editing actions ----
   function addIdea(position, text = '', linkFrom = null, fromSide, style = {}) {
+    setSubset(null);
     const id = uuid();
     change((_next, extra) => {
       extra.ideas.push({ id, text, position, ...style });
@@ -311,6 +317,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
     setEditing({ kind: 'idea', id });
   }
   function addCards(entries, at, from) {
+    setSubset(null);
     const present = new Set(board.pins.map(pin => pin.path));
     const fresh = entries.filter(entry => !present.has(cardPath(entry)));
     if (!fresh.length) {
@@ -588,6 +595,17 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
     }
     canvas.current.setPointerCapture?.(event.pointerId);
   }
+  const dropTarget = useRef(null);
+  function highlightSection(section) {
+    if (dropTarget.current === section) return;
+    dropTarget.current?.classList.remove('map-drop-target');
+    dropTarget.current = section;
+    section?.classList.add('map-drop-target');
+  }
+  useEffect(() => () => highlightSection(null), []);
+  function sectionAt(event) {
+    return document.elementFromPoint(event.clientX, event.clientY)?.closest('#exposition-research .chrome-stack[data-section]');
+  }
   function move(event) {
     if (!drag) return;
     if (drag.kind === 'resize') {
@@ -604,6 +622,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
     } else if (drag.kind === 'pan') {
       setView(current => ({ ...current, x: drag.origin[0] + event.clientX - drag.start[0], y: drag.origin[1] + event.clientY - drag.start[1] }));
     } else if (drag.kind === 'move') {
+      if (dropResearch && drag.ids.some(id => nodeById.get(id)?.card)) highlightSection(sectionAt(event));
       const delta = [(event.clientX - drag.start[0]) / view.zoom, (event.clientY - drag.start[1]) / view.zoom];
       setDrag({ ...drag, delta, moved: drag.moved || Math.hypot(...delta) > 2 });
     } else if (drag.kind === 'connect') {
@@ -619,13 +638,20 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
       setSelection([...new Set([...drag.base, ...inside])]);
     }
   }
-  function up(event) {
+  async function up(event) {
     if (!drag) return;
     const finished = drag;
+    highlightSection(null);
     setDrag(null);
     if (finished.kind === 'resize' && finished.width) formatNodes([finished.id], { width: finished.width, height: finished.height, autoFont: finished.autoFont });
     else if (finished.kind === 'bend' && finished.bend) editLine(finished.id, { bend: finished.bend });
     else if (finished.kind === 'move' && finished.moved) {
+      const section = dropResearch && sectionAt(event)?.dataset.section;
+      if (section) {
+        const ids = finished.ids.map(id => nodeById.get(id)?.card?.id).filter(Boolean);
+        if (ids.length && await flush() !== false) dropResearch(section, ids);
+        return;
+      }
       const [dx, dy] = finished.delta.map(Math.round);
       change((next, extra) => {
         for (const pin of next.pins) if (finished.ids.includes(pin.id)) { pin.position = [pin.position[0] + dx, pin.position[1] + dy]; pin.layer = undefined; }
@@ -659,6 +685,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
     const paste = event => {
       if (!active(event) || !copiedMap || copiedMap.vaultKey !== vaultKey || event.clipboardData.getData(mapMime) !== copiedMap.token) return;
       event.preventDefault();
+      setSubset(null);
       const { cards, ideas } = copiedMap;
       const offset = 28 * ++copiedMap.count;
       const ids = new Map([...cards.nodes, ...ideas.nodes].map(n => [n.id, uuid()]));
@@ -719,6 +746,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
   const chosenCards = nodes.filter(n => selected.has(n.id) && n.card).map(n => n.card);
   function isolate(ids) {
     setSubset(ids);
+    setSelection(current => current.filter(id => !ids || ids.has(id)));
     fit(ids ? nodes.filter(n => ids.has(n.id)) : nodes);
   }
   const single = selection.length === 1 ? selection[0] : null;
@@ -731,7 +759,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
     const drawing = mapPrintSvg({ measure,
       nodes: visible.map(node => { const b = box(node);
         return { kind: node.kind, x: b.x, y: b.y, w: b.w, h: b.h, color: node.card?.color ?? null, fill: node.color, shape: node.shape, fontSize: node.fontSize ?? node.autoFont, centered: node.centered ?? node.shape === 'title',
-          title: node.kind === 'card' ? node.card?.title || node.path.split('/').at(-1) : undefined,
+          title: node.kind === 'card' ? pinTitle(node) : undefined,
           text: node.kind === 'card' ? node.card?.preview ?? (node.card ? '' : 'Not in the vault') : node.text }; }),
       links: shownLinks.map(link => ({ ...drawingFor(link), dotted: link.dotted, label: link.label })) });
     if (!drawing) return;
@@ -772,7 +800,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
           <button onClick={() => isolate(null)}>Show All</button>
         </>}
         {chosenCards.length > 1 && <button onClick={() => setNaming(selection.filter(id => nodeById.get(id)?.card))}>Group…</button>}
-        {!!chosenCards.length && <button className="map-send" draggable={researchVisible} onDragStart={event => writeStackDrag(event.dataTransfer, chosenCards.map(c => c.id))}
+        {!!chosenCards.length && <button className="map-send" draggable={Boolean(dropResearch)} onDragStart={event => writeStackDrag(event.dataTransfer, chosenCards.map(c => c.id))}
           title="Send to a manuscript or drag to a Research section" onClick={() => setSending(chosenCards)}>Send to Manuscript…</button>}
         <span className="map-spacer" />
         {singleIdea && <button type="button" className="map-quiet" onClick={() => void ideaToCard(singleIdea)} disabled={busy}>Make Card</button>}
@@ -789,7 +817,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
       {problem && <div className="map-problem" role="status">{problem}<button type="button" onClick={() => setProblem('')} aria-label="Dismiss">×</button></div>}
       <div ref={canvas} className={`map-canvas${drag?.kind === 'pan' ? ' panning' : ''}${drag?.kind === 'connect' ? ' connecting' : ''}`}
         style={{ '--map-zoom': view.zoom, '--grid-x': `${view.x}px`, '--grid-y': `${view.y}px`, '--grid-size': `${24 * view.zoom}px` }}
-        tabIndex={-1} onContextMenu={mapMenu} onPointerDown={startCanvas} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
+        tabIndex={-1} onContextMenu={mapMenu} onPointerDown={startCanvas} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { highlightSection(null); setDrag(null); }}
         onDoubleClick={event => {
           if (!board || (event.target !== event.currentTarget && !event.target.classList?.contains('map-world'))) return;
           const [x, y] = toWorld(event.clientX, event.clientY);
@@ -882,7 +910,7 @@ export default function MapView({ manuscripts, sendResearch, researchVisible, sh
                 else if (!divider && node.kind === 'idea') setEditing({ kind: 'idea', id: node.id });
               }}>
               {divider ? null : node.kind === 'card'
-                ? <><div className="map-card-title">{node.card?.title || node.path.split('/').at(-1)}</div>
+                ? <><div className="map-card-title">{pinTitle(node)}</div>
                     {node.card?.preview ? <div className="map-card-text">{node.card.preview}</div>
                       : !node.card && <div className="map-card-text missing">Not in the vault</div>}</>
                 : editing?.kind === 'idea' && editing.id === node.id
@@ -1000,6 +1028,7 @@ function MapDestination({ manuscripts, blocked, cancel, send }) {
     void send(target, { ...section, repeated }).catch(e => setError(String(e)));
   }}>
     <h3>Send to Manuscript</h3>
+    {!manuscripts.length && <p>Save a manuscript with a heading first.</p>}
     <label>Manuscript <select autoFocus required disabled={blocked} value={path} onChange={event => {
       setPath(event.target.value); setOutline(null); setKey(''); setError('');
     }}>

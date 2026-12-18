@@ -120,3 +120,4 @@
 .map-destination label { display:grid; gap:5px; min-width:0; }
 .map-destination select { max-width:100%; }
 .map-destination .actions { display:flex; gap:8px; justify-content:flex-end; }
+.chrome-stack.map-drop-target { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--selection); }
