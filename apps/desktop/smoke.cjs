@@ -1469,62 +1469,38 @@ if (!process.versions.electron) {
       const exportPdf = exportedPDF.subarray(0, 5).toString() === '%PDF-' && Boolean(exportedBox)
         && Math.abs(Math.min(+exportedBox[1], +exportedBox[2]) - 216) < 2;
       if (!exportPdf) console.log('export pdf:', { size: exportedPDF.length, box: exportedBox?.slice(1) });
-      // Boards open in their own window (Option-B) and show the board from the vault.
+      // Maps owns the former board shortcut. Generate, group and send in the same workspace.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
-      let boardsWindow = null;
-      for (let i = 0; i < 100 && !(boardsWindow = appWindows.get('boards')); i++) await wait(100);
-      let boardsShown = false;
-      for (let i = 0; boardsWindow && i < 100 && !boardsShown; i++) {
-        boardsShown = await boardsWindow.webContents.executeJavaScript('document.body.innerText.includes("Smoke board")').catch(() => false);
-        if (!boardsShown) await wait(100);
-      }
-      // Open Card from the Boards window: the card opens in the main editor; the Boards window stays.
-      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Places')).click(); 0`);
-      await waitFor('document.querySelector(".cm-content")?.textContent.includes("for the method")', 'Places before opening from Boards');
-      // As Swift: a click chooses the card without opening it; a double-click opens it.
-      const boardCard = `[...document.querySelectorAll('.board-card > button')].find(b => b.textContent.trim() === 'Mind palaces')`;
-      await boardsWindow?.webContents.executeJavaScript(`${boardCard}.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); 0`).catch(() => {});
-      await wait(400);
-      const boardClickChose = await boardsWindow?.webContents.executeJavaScript(`${boardCard}.getAttribute('aria-pressed') === 'true'`).catch(() => false)
-        && !(await run('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")'));
-      if (!boardClickChose) console.log('board click: should choose the card without opening it');
-      await boardsWindow?.webContents.executeJavaScript(`${boardCard}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); 0`).catch(() => {});
-      let boardOpened = false;
-      for (let i = 0; i < 60 && !boardOpened; i++) {
-        boardOpened = await run('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")');
-        if (!boardOpened) await wait(100);
-      }
-      boardOpened = boardOpened && boardClickChose;
-      // Use in Manuscript from the Boards window: the stack's cards go to a section of the
-      // manuscript, sent through the main window (board_window.rs's send action).
-      const boardPage = code => boardsWindow?.webContents.executeJavaScript(code).catch(error => `failed: ${error.message}`);
-      const boardWait = async (code, what) => { for (let i = 0; i < 80; i++) { if (await boardPage(code) === true) return true; await wait(100); } console.log('board wait:', what); return false; };
-      // A card on the board is drawn as its printed face in the Boards window (its settings cross the window relay).
-      const boardFace = await boardWait('Boolean(document.querySelector(".board-face canvas")) && ![...document.querySelectorAll(".board-face small")].some(e => /Error/.test(e.textContent))', 'a card face drawn in the Boards window');
+      const mapButton = label => run(`[...document.querySelectorAll('.map-view button')].find(b => b.textContent.trim() === '${label}').click(); 0`);
+      await waitFor('!!document.querySelector(".map-view") && !document.querySelector(".map-empty")?.textContent.includes("Loading")', 'Maps shortcut');
+      const mapsInline = !appWindows.has('boards');
+      await mapButton('Zettelkasten');
+      await waitFor('document.querySelectorAll(".map-card").length >= 2', 'Zettel layout');
+      await run(`document.querySelector('.map-canvas').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
+      await waitFor('document.querySelectorAll(".map-card.selected").length >= 2', 'Zettel selection');
+      await mapButton('Group…');
+      await waitFor('!!document.querySelector("[name=groupName]")','group title');
+      await page.insertText('Sources');
+      await mapButton('Group Cards');
+      await waitFor('document.querySelector(".map-cluster button")?.textContent === "Sources"', 'map group');
+      await mapButton('Send to Manuscript…');
       const choose = (selector, value) => `(() => { const select = document.querySelector(${JSON.stringify(selector)});
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(value)});
         select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
-      // The Boards window is busy until the main window answers Open Card; then the menu opens.
-      for (let i = 0; i < 80; i++) {
-        if (await boardPage('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Use in Manuscript…")') === true) break;
-        if (await boardPage('(() => { const button = document.querySelector("[aria-label=\'Actions for Sources\']"); return Boolean(button && !button.disabled && document.querySelector("#board-status")?.textContent !== "Working…"); })()') === true) {
-          await boardPage('document.querySelector("[aria-label=\'Actions for Sources\']").click(); 0');
-        }
-        await wait(100);
-      }
-      await boardWait('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Use in Manuscript…")', 'the stack menu');
-      await boardPage('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Use in Manuscript…").click(); 0');
-      await boardWait('Boolean(document.querySelector("form[aria-label=\'Use Stack in Manuscript\'] select"))', 'the manuscript form');
-      await boardPage(choose("form[aria-label='Use Stack in Manuscript'] select", 'Manuscripts/Draft.md'));
-      await boardWait('[...document.querySelectorAll("form[aria-label=\'Use Stack in Manuscript\'] select")[1]?.options ?? []].some(o => o.value === "Opening")', 'the sections');
-      await boardPage(choose("form[aria-label='Use Stack in Manuscript'] label:nth-of-type(2) select", 'Opening'));
-      await boardPage('document.querySelector("form[aria-label=\'Use Stack in Manuscript\'] button.primary").click(); 0');
-      await boardWait('/added to “Opening” in Draft/.test(document.querySelector("#board-status")?.textContent ?? "")', 'the send notice');
-      const boardStatus = await boardPage('document.querySelector("#board-status")?.textContent ?? ""');
+      await waitFor('!!document.querySelector(".map-destination select")','map destination');
+      await run(choose('.map-destination select','Manuscripts/Draft.md'));
+      await waitFor('document.querySelectorAll(".map-destination select:nth-of-type(1) option").length > 2 && !!document.querySelector(".map-destination label:nth-of-type(2) option[value=Opening]")','sections');
+      await run(choose('.map-destination label:nth-of-type(2) select','Opening'));
+      await mapButton('Add Cards to Section');
+      await waitFor('document.querySelector(".map-problem")?.textContent.includes("added to")', 'research delivery');
+      await mapButton('Remove');
+      await wait(700);
       const boardsAfter = JSON.parse(readFileSync(path.join(vault, '.kaster-boards.json'), 'utf8'));
       const draftBoard = boardsAfter.find(item => item.manuscript && /Draft/.test(String(item.manuscript)));
-      const boardSent = /1 card added to “Opening” in Draft\./.test(boardStatus)
-        && Boolean(draftBoard?.pins?.some(pin => pin.path === 'Zettel/Stacked note' && pin.pileID));
+      const mapSent = Boolean(draftBoard?.pins?.some(pin => pin.path === 'Zettel/Stacked note' && pin.pileID))
+        && boardsAfter.some(b => b.name === 'Zettelkasten' && !b.pins.length);
+      await mapButton('Done');
+      await waitFor('!document.querySelector(".map-view")','return to writing');
       // Maps (map-view.jsx) in the main window: a new map, an idea typed on the canvas, Tab branches a
       // connected idea, a card added from the picker and connected; the board keeps the card (Swift sees it),
       // the ideas and their connections go to .notebauer-maps.json.
@@ -1787,10 +1763,6 @@ if (!process.versions.electron) {
         if (!debateOK) console.log('debate:', names, JSON.stringify(objection));
       } catch (error) { console.log('debate:', String(error), await run(`[document.activeElement?.tagName, document.activeElement?.className, Boolean(document.querySelector('.debate-prompt input')), document.querySelector('.debate-view')?.innerText.slice(0, 200)]`).catch(() => null)); }
       await run(`document.querySelector('.debate-done')?.click(); localStorage.removeItem('addon-on:debate'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
-      if (!boardSent) console.log('board send:', { boardStatus, draftBoard: JSON.stringify(draftBoard ?? boardsAfter).slice(0, 900) });
-      boardOpened = boardOpened && Boolean(boardsWindow) && !boardsWindow.isDestroyed();
-      if (!boardOpened) console.log('board open:', await boardsWindow?.webContents.executeJavaScript('document.body.innerText.slice(0, 400)').catch(() => null));
-      boardsWindow?.destroy();
       // Quick capture (the panel the global shortcut opens): a title and a thought typed there and
       // Return save a Quick card with a uid; the panel closes and the library lists the card.
       const capturePanel = require('./quick-capture.cjs').show();
@@ -2147,12 +2119,11 @@ if (!process.versions.electron) {
       const appearanceFile = path.join(vault, '.notebauer', 'appearance.json');
       let snippets = require('node:fs').existsSync(appearanceFile) && JSON.parse(readFileSync(appearanceFile, 'utf8')).enabledCssSnippets?.join() === 'Smoke snippet'
         && !(await run('document.body.innerText.includes(".notebauer")'));
-      // The separate windows get the snippets too, and lose them when one is switched off.
+      // Maps shares the main window's active snippets.
       await run('document.querySelector("dialog[open]")?.close(); 0');
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
-      let snippetWindow = null;
-      for (let i = 0; i < 100 && !(snippetWindow = appWindows.get('boards')); i++) await wait(100);
-      const snippetVar = () => snippetWindow?.webContents.executeJavaScript('getComputedStyle(document.documentElement).getPropertyValue("--smoke-snippet").trim()').catch(() => null);
+      await waitFor('!!document.querySelector(".map-view")','Maps with snippets');
+      const snippetVar = () => run('getComputedStyle(document.querySelector(".map-view")).getPropertyValue("--smoke-snippet").trim()');
       let windowSnippet = null;
       for (let i = 0; i < 100 && (windowSnippet = await snippetVar()) !== '7px'; i++) await wait(100);
       await openSettings();
@@ -2162,7 +2133,7 @@ if (!process.versions.electron) {
       await run('document.querySelector("input[aria-label=\'Use Smoke snippet\']").click(); 0');
       let windowCleared = null;
       for (let i = 0; i < 100 && (windowCleared = await snippetVar()) !== ''; i++) await wait(100);
-      snippetWindow?.destroy();
+      await run('document.querySelector(".map-close")?.click();0');
       const snippetsInWindows = windowSnippet === '7px' && windowCleared === '';
       if (!snippetsInWindows) console.log('snippets in windows:', { windowSnippet, windowCleared });
       snippets = snippets && snippetsInWindows;
@@ -2395,9 +2366,9 @@ if (!process.versions.electron) {
       progress('reporting');
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && mapExported && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && addonsTab && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, addonsTab, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, narrowPreview, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && mapExported && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && addonsTab && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && mapsInline && mapSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, addonsTab, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, mapsInline, mapSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, narrowPreview, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, mapsInline, mapSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

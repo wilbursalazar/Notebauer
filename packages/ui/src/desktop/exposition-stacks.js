@@ -148,10 +148,14 @@ export function researchBoardFromGroups(title, groups) {
   const board = { id: uuid(), name: `${title} · Research`, pins: [], piles: [], freeform: true, snap: false, groups: [], links: [] };
   for (const group of groups) {
     if (!group.cards.length) continue;
-    const index = board.piles.length;
-    const pile = { id: uuid(), title: group.title, position: [20 + index % 3 * 400, 20 + Math.floor(index / 3) * 520], layer: 0 };
-    board.piles.push(pile);
-    attachCardsToPile(board, pile, group.cards);
+    const x = 40 + board.groups.length * 320;
+    const members = [];
+    for (const card of new Set(group.cards)) {
+      const id = uuid();
+      board.pins.push({ id, path: cardPath(card.id), ...(card.uid ? { uid:card.uid } : {}), position:[x, 64 + members.length * 170] });
+      members.push(id);
+    }
+    board.groups.push({ id:uuid(), title: group.title, members, frame:[[x-16,20],[252, members.length*170+32]] });
   }
   return board;
 }

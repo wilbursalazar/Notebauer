@@ -112,3 +112,11 @@
   content: ''; position: absolute; inset: calc(50% - 1px) 0; background: var(--map-fill, var(--muted));
 }
 .map-node[data-shape=vertical]::before { inset: 0 calc(50% - 1px); }
+.map-bar { flex-wrap: wrap; }
+.map-cluster { position:absolute; border:1px solid color-mix(in srgb,var(--accent) 45%,transparent); background:color-mix(in srgb,var(--accent) 6%,transparent); border-radius:14px; pointer-events:none; }
+.map-cluster button { pointer-events:auto; cursor:grab; color:var(--ink); background:transparent; border:none; font-weight:600; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.map-destination { background:var(--paper); color:var(--ink); padding:20px; border-radius:12px; width:min(400px,90%); display:grid; gap:14px; }
+.map-destination h3 { margin:0; }
+.map-destination label { display:grid; gap:5px; min-width:0; }
+.map-destination select { max-width:100%; }
+.map-destination .actions { display:flex; gap:8px; justify-content:flex-end; }

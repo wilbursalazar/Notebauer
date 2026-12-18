@@ -30,3 +30,10 @@ test('tree layout anchors its root and exports linked cards just once', () => {
   assert.ok(layout.get('b')[1] + 60 < layout.get('c')[1]);
   assert.ok(layout.get('d')[0] > layout.get('b')[0] + 100);
 });
+
+test('map saves preserve concurrent manuscript research and reject concurrent canvas edits', async () => {
+  const { mergeMapChanges } = await import('./map-actions.js');
+  const map = {id:'map'}, edit = {...map,name:'Changed'}, research = {id:'research',pins:[1]};
+  assert.deepEqual(mergeMapChanges([map],[edit],[map,research]),[edit,research]);
+  assert.throws(() => mergeMapChanges([map],[edit],[{...map,name:'Other'}]),/changed/);
+});

@@ -350,8 +350,8 @@ export function ManuscriptResearch({ cardText = 'full', sections, active, allCar
     ...(printCards && selectedCards.length ? [{ label: selectedCards.length === 1 ? 'Print Chosen Card' : `Print ${selectedCards.length} Chosen Cards`,
       run: () => printCards(selectedCards) }] : []),
     ...(makeBoard && allResearchCards.length ? [{
-      label: selectedCards.length === 1 ? 'Make a Board from the Chosen Card' : selectedCards.length
-        ? `Make a Board from ${selectedCards.length} Chosen Cards` : 'Make a Board from These Cards',
+      label: selectedCards.length === 1 ? 'Make a Map from the Chosen Card' : selectedCards.length
+        ? `Make a Map from ${selectedCards.length} Chosen Cards` : 'Make a Map from These Cards',
       run: () => makeBoard(selectedCards.length ? selected : research),
     }] : []),
     ...(allResearchCards.length ? [{ label: 'Choose All Cards', run: chooseAll }] : []),

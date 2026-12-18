@@ -4,7 +4,7 @@ import { researchSources } from './exposition-stacks.js';
 import { Glyph } from './icons.jsx';
 import { searchEntries } from './quick-open.jsx';
 
-const categories = [['cards', 'Cards'], ['folders', 'Folders'], ['stacks', 'Stacks'], ['boards', 'Boards']];
+const categories = [['cards', 'Cards'], ['folders', 'Folders'], ['stacks', 'Stacks'], ['boards', 'Maps']];
 const pageSize = 60;
 
 export default function ResearchPicker({ title, cards, byId, boards, destination, members, colourMark, save, close }) {

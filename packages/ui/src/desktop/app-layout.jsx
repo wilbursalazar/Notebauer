@@ -392,7 +392,7 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
       }}
       onContextMenu={context ? event => context(event, [
         ['Go to Section', jump], [collapsed ? 'Open Stack' : 'Fold Stack', toggle],
-        ...(add ? [['Add Card…', add]] : []), ...(addGroup ? [['Link Board Group…', addGroup]] : []),
+        ...(add ? [['Add Card…', add]] : []), ...(addGroup ? [['Link Map Group…', addGroup]] : []),
         ...(setGoal ? [[progress?.goal ? 'Change Word Goal…' : 'Set Word Goal…', setGoal]] : []),
       ]) : undefined}>
       <button type="button" className="chrome-stack-tool" aria-expanded={!collapsed}
@@ -418,9 +418,9 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
           aria-label={`Unlink ${folder}`} title="Unlink folder"><ChromeIcon name="close" size={13} /></button>}
       </li>)}
       {groups.map(group => <li key={`${group.board}:${group.id}`}>
-        <ChromeIcon name="boards" size={13} /><span title={group.title}>{group.title}</span>
+        <ChromeIcon name="mindmap" size={13} /><span title={group.title}>{group.title}</span>
         {unlinkGroup && <button type="button" className="chrome-stack-tool" onClick={() => unlinkGroup(group)}
-          aria-label={`Unlink group ${group.title}`} title="Unlink board group"><ChromeIcon name="close" size={13} /></button>}
+          aria-label={`Unlink group ${group.title}`} title="Unlink map group"><ChromeIcon name="close" size={13} /></button>}
       </li>)}
     </ul>}
     {!collapsed && (cards.length ? <ul>

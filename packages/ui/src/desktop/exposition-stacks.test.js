@@ -50,12 +50,10 @@ test('a new research board preserves group membership and order without tying it
   ]);
   assert.equal(board.name, 'A manuscript · Research');
   assert.equal(board.manuscript, undefined);
-  assert.deepEqual(board.piles.map(pile => [pile.title, pile.position]), [
-    ['Evidence', [20, 20]], ['Findings', [420, 20]], ['Caveats', [820, 20]], ['Appendix', [20, 540]],
-  ]);
-  assert.deepEqual(board.piles.map(pile => pileCards([board], board.id, pile.id, [passage, claim])), [
-    [passage, claim], [passage], [claim], [passage],
-  ]);
+  assert.deepEqual(board.groups.map(g => g.title), ['Evidence','Findings','Caveats','Appendix']);
+  assert.deepEqual(board.groups.map(g => g.members.length), [2,1,1,1]);
+  assert.ok(board.pins.every(pin => !pin.pileID));
+  assert.equal(new Set(board.pins.map(pin => pin.position.join())).size, 5);
 });
 
 test('the research picker preserves nested folder order and deduplicates boards by card identity', () => {

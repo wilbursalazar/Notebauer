@@ -178,7 +178,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       if (actions.printFolder) items.push({ label: `Print All Cards in ${name} (${count})`, disabled: busy || !count, run: () => actions.printFolder(row.path) }, '-');
       if (actions.newCardIn) items.push({ label: 'New Card Here', disabled: busy, run: () => actions.newCardIn(row.path) });
       if (actions.newManuscriptIn && folders.includes(row.path)) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => actions.newManuscriptIn(row.path) });
-      if (actions.openBoard && folders.includes(row.path)) items.push({ label: 'Open Folder as Board', disabled: busy, run: () => actions.openBoard(row.path) });
+      if (actions.openBoard && folders.includes(row.path)) items.push({ label: 'Open Folder in Maps', disabled: busy, run: () => actions.openBoard(row.path) });
       items.push({ label: 'New Folder Inside…', disabled: busy, run: () => newFolder(row.path) });
       if (actions.renameFolder && !row.collection) items.push({ label: 'Rename Folder…', disabled: busy, run: () => setNameRequest({
         kind: 'rename', path: row.path, title: 'Rename Folder', initial: row.name, confirm: 'Rename', placeholder: 'Folder name',
