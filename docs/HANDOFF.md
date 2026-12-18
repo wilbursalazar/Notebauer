@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Desktop 1.0.24 local test drive — December 17, 2026
+
+Installed and reopened on Apple silicon from 8c1de44 on codex/desktop-folder-reader. Local commits only. 7c14ce9 preserves the previous 1.0.23 work. Backup in ~/Developer/nb-124.Op6DtI/Previous.
+
+Anki now respects distinct note IDs, preserves hash-prefixed questions, decodes hexadecimal entities and stops before importing unmapped extra fields. File drops report completed moves after failures and avoid linking into another document. Checked trailing tasks in print preparation, measured list alignment through 12, and verified compact paging with 3,000 generated cards plus a long document.
+
+429 tests passed. Nine external add-on tests skipped. Default, folders, research, production, toolbar, settings and author desktop runs passed on temporary vaults. Additional simulated mixed drop failure and editor switch passed. The user's own Anki export remains untested.
+
 ## Release F settings and PDF drops — December 17, 2026
 
 550775e and e943497. Verified and launched `~/Developer/Notebauer Test Drives/Release F/mac-arm64/Notebauer F.app` with its own Notebauer Test F profile and practice vault. No replacement of Applications or changes to the personal vault.
