@@ -1910,6 +1910,7 @@ function Notebauer() {
     }
     if (movedFolder) {
       setFolder(folderPath);
+      if ([...books].some(path => folderPath(path) !== path)) saveBooks(new Set([...books].map(folderPath)));
       const labels = readFolderLabels(vaultKey);
       const entries = Object.entries(labels);
       if (entries.some(([path]) => folderPath(path) !== path)) {
@@ -2537,6 +2538,17 @@ function Notebauer() {
   const manuscriptFolderMeta = useMemo(() => manuscriptSubfolders.length
     ? manuscriptFolderDetails(manuscriptSubfolders, folders, manuscripts) : new Map(),
   [manuscriptSubfolders, folders, manuscripts]);
+  const [bookState, setBookState] = useState(null);
+  const bookKey = 'manuscript-books:' + vaultKey;
+  const books = useMemo(() => {
+    if (bookState?.key === bookKey) return bookState.paths;
+    try { return new Set(JSON.parse(localStorage.getItem(bookKey) ?? '[]')); }
+    catch { return new Set(); }
+  }, [bookKey, bookState]);
+  function saveBooks(paths) {
+    localStorage.setItem(bookKey, JSON.stringify([...paths]));
+    setBookState({ key: bookKey, paths });
+  }
   const folderLabels = useMemo(() => folderLabelState.key === vaultKey ? folderLabelState.labels : readFolderLabels(vaultKey),
     [folderLabelState, vaultKey]);
   const shownSmart = vault && !media && !writing && !searchQuery ? smartList ?? (shownFolder || manuscriptList ? null : 'all') : null;
@@ -3136,13 +3148,15 @@ function Notebauer() {
     const { kind, target, item, from, to } = authorTool;
     function check() {
       const current = citationTarget();
-      if (!current || current.session !== target.session || current.id !== target.id ||
+      if (authorTool.chapters && !target && !current && authorTool.session === watching.current.session) return;
+      if (!target || !current || current.session !== target.session || current.id !== target.id ||
         current.draftKey !== target.draftKey || !current.snapshot.eq(target.snapshot)) {
         throw new Error('The document changed. Reopen this command.');
       }
     }
     check();
-    const read = id => id === target.id ? target.snapshot.toString() : invoke('read_card', { id });
+    const read = id => id === target?.id ? target.snapshot.toString()
+      : sideEditors.current.get(id)?.text() ?? invoke('read_card', { id });
     if (kind === 'Compare Manuscripts') {
       const right = await read(selected);
       check();
@@ -3350,7 +3364,17 @@ function Notebauer() {
   const changedCards = useMemo(() => printable.filter(entry => (entry.modified_at ?? 0) > lastPrint), [printable, lastPrint]);
   const printLibraryCards = useCallback(entries => actions.current.printBatch(entries), []);
   const revealLibraryItem = useCallback(path => invoke('reveal_in_folder', { path }).catch(error => setStatus(String(error))), []);
+  async function compileBook(folder) {
+    try {
+      const stored = await invoke('read_manuscript_order', { vaultKey, folder });
+      if (watching.current.session !== vaultSession) return;
+      const ids = manuscripts.filter(entry => parentOf(entry.id) === folder).map(entry => entry.id);
+      setAuthorTool({ kind: 'Compile Manuscripts', target: citationTarget(), session: vaultSession,
+        chapters: arrangeManuscripts(ids, stored) });
+    } catch (error) { setStatus(String(error)); }
+  }
   const libraryActions = {
+    newBook: folder => setManuscriptLibrary({ mode: 'newBook', folder }),
     // A stack in the folder list can be removed; its cards stay where they are (Wilbur, 17 Dec: stacks were undeletable).
     async removeStack(key, name) {
       const [, boardId, pileId] = key.split(':');
@@ -3980,12 +4004,20 @@ function Notebauer() {
               expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
               choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
             {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
-              details={manuscriptFolderMeta} choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
+              books={books} active={card?.id} details={manuscriptFolderMeta} choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
               convertCards={libraryActions.convertCards} convertFolder={libraryActions.convertFolder}
               reorder={shownOrder ? paths => saveExpositionOrder(paths, listed.map(entry => entry.id)) : null}
               menu={(event, path) => showWorkspaceMenu(event, [
-                ['Open Folder', () => chooseFolder(path)],
+                [books.has(path) ? 'Open Book' : 'Open Folder', () => chooseFolder(path)],
+                ...(books.has(path) && writerOn ? [{ label: 'Compile Book…', disabled: !manuscripts.some(m => parentOf(m.id) === path), run: () => compileBook(path) }] : []),
+                [books.has(path) ? 'Use as Folder' : 'Use as Book', () => {
+                  const next = new Set(books);
+                  if (next.has(path)) next.delete(path);
+                  else next.add(path);
+                  saveBooks(next);
+                }],
                 ['New Manuscript Here', () => { chooseFolder(path); newCard(true, path); }],
+                ['New Book…', () => libraryActions.newBook(path)],
                 ['New Folder Inside…', () => setManuscriptLibrary({ mode: 'newFolder', folder: path })],
                 ['Rename Folder…', () => setManuscriptLibrary({ mode: 'renameFolder', id: path })],
                 [REVEAL_LABEL, () => revealLibraryItem(path)],
@@ -4316,7 +4348,12 @@ function Notebauer() {
       folders={folders} manuscripts={manuscripts} vaultKey={vaultKey} orderRevision={orderRevision}
       open={openCard} create={folder => newCard(true, folder)}
       rename={(id, title) => organizeManuscript({ kind: 'renameCard', id, title })}
-      move={(id, folder) => organizeManuscript({ kind: 'moveCard', id, folder })} newFolder={newManuscriptFolder}
+      move={(id, folder) => organizeManuscript({ kind: 'moveCard', id, folder })} newFolder={newManuscriptFolder} newBook={async (parent, name) => {
+        const path = await newManuscriptFolder(parent, name);
+        saveBooks(new Set([...books, path]));
+        setManuscriptLibrary(null);
+        chooseFolder(path);
+      }}
       renameFolder={async (path, name) => (await organizeManuscript({ kind: 'renameFolder', path, name })).folder?.to ?? path}
       reveal={revealLibraryItem} close={() => setManuscriptLibrary(null)} />}
     {quickOpen?.section && <ResearchPicker title={quickOpen.section.title} cards={researchCards} byId={cardsById}

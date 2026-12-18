@@ -36,6 +36,8 @@ const paths = {
   fullscreen: 'M11.5 4H16v4.5M8.5 16H4v-4.5M16 4l-4.5 4.5M4 16l4.5-4.5',
   plus: 'M10 4.5v11M4.5 10h11', close, clear: close,
   sort: 'M6.5 15.5v-11M4 7l2.5-2.5L9 7m4.5-2.5v11M11 13l2.5 2.5L16 13',
+  bookClosed: 'M5 15.5V4.8A1.8 1.8 0 0 1 6.8 3H16v11H6.5a1.5 1.5 0 0 0 0 3H16m-1-3v3M8 3v11',
+  bookOpen: 'M10 5Q6 2.5 2 4v12q4-1.5 8 1 4-2.5 8-1V4q-4-1.5-8 1v12',
   folder, folderFill: folder, research: books, zotero: books,
   zettel: 'M8.5 4 7 16m6-12-1.5 12M4.5 7.5h11m-12 5h11',
   quick: 'M11 3 5 11h4.5L9 17l6-8h-4.5Z',

@@ -70,7 +70,7 @@ export function useManuscriptSwipe(results, active, zoom, openParent) {
   }, [results, active, zoom]);
 }
 
-export function ManuscriptFolderRows({ folder, root, subfolders, details, choose, move, moveFolder, convertCards, convertFolder, reorder, menu, busy }) {
+export function ManuscriptFolderRows({ folder, root, subfolders, books, active, details, choose, move, moveFolder, convertCards, convertFolder, reorder, menu, busy }) {
   const relative = folder === root ? [] : folder.slice(root.length + 1).split('/');
   const crumbs = [root, ...relative.map((_, i) => `${root}/${relative.slice(0, i + 1).join('/')}`)];
   function siblingInsertion(event, path, source) {
@@ -127,7 +127,8 @@ export function ManuscriptFolderRows({ folder, root, subfolders, details, choose
       {crumbs.map((path, i) => <React.Fragment key={path}>
         {i > 0 && <Glyph name="disclosure" size={10} />}
         <button type="button" aria-current={path === folder ? 'location' : undefined}
-          onClick={() => choose(path)} {...dropProps(path)}>{path.split('/').at(-1)}</button>
+          onClick={() => choose(path)} onContextMenu={path === root ? undefined : event => menu(event, path)} {...dropProps(path)}>
+          {books.has(path) && <Glyph name="bookOpen" title="Open book" size={16} />} {path.split('/').at(-1)}</button>
       </React.Fragment>)}
     </nav>}
     {subfolders.length > 0 && <ul className="manuscript-folder-rows" aria-label="Manuscript folders">
@@ -139,8 +140,9 @@ export function ManuscriptFolderRows({ folder, root, subfolders, details, choose
             event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ folder: path }));
           }} onDragEnd={() => { dragged.current = null; }}
           {...dropProps(path)}>
-          <span className="manuscript-folder-title">{entryName(path)}</span>
-          <span className="manuscript-folder-meta"><Glyph name="folder" size={11} /><span>{details.get(path)}</span></span>
+          <span className="manuscript-folder-title">{books.has(path) &&
+            <Glyph name={active?.startsWith(path + '/') ? 'bookOpen' : 'bookClosed'} size={17} title="Book" />} {entryName(path)}</span>
+          <span className="manuscript-folder-meta">{!books.has(path) && <Glyph name="folder" size={11} />}<span>{details.get(path)}</span></span>
           <Glyph name="disclosure" size={12} className="manuscript-folder-chevron" />
         </button>
       </li>)}
@@ -149,7 +151,7 @@ export function ManuscriptFolderRows({ folder, root, subfolders, details, choose
 }
 
 export default function ManuscriptLibrary({ initial, root, folders, manuscripts, vaultKey, orderRevision, open, create, rename, move,
-  newFolder, renameFolder, reveal, close }) {
+  newFolder, newBook, renameFolder, reveal, close }) {
   const dialog = useRef(null);
   const [folder, setFolder] = useState(initial.id ? parentOf(initial.id) : initial.folder ?? root);
   const [edit, setEdit] = useState(initial.mode ? initial : null);
@@ -173,7 +175,7 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
   const entries = arrangeManuscripts([...byId.keys()], snapshot?.order).map(id => byId.get(id));
   const children = arrangeManuscripts(options.filter(path => parentOf(path) === selectedFolder), snapshot?.order);
   const targets = options.filter(path => path !== parentOf(edit?.id ?? ''));
-  const editTitle = edit && ({ rename: 'Rename Manuscript', move: 'Move Manuscript', newFolder: 'New Manuscript Folder', renameFolder: 'Rename Manuscript Folder' })[edit.mode];
+  const editTitle = edit && ({ rename: 'Rename Manuscript', move: 'Move Manuscript', newBook: 'New Book', newFolder: 'New Manuscript Folder', renameFolder: 'Rename Manuscript Folder' })[edit.mode];
 
   useLayoutEffect(() => { dialog.current.showModal(); }, []);
 
@@ -190,6 +192,10 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
     setError('');
     setPending(true);
     try {
+      if (edit.mode === 'newBook') {
+        await newBook(selectedFolder, name);
+        return;
+      }
       if (edit.mode === 'newFolder') {
         const path = await newFolder(selectedFolder, name);
         setFolder(path);
@@ -254,14 +260,14 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
           <option value="" disabled>Choose a folder</option>
           {targets.map(path => <option key={path} value={path}>{folderLabel(path, root)}</option>)}
         </select>
-      </label> : <label>{edit.mode === 'rename' ? 'Filename' : 'Folder name'}
+      </label> : <label>{edit.mode === 'rename' ? 'Filename' : edit.mode === 'newBook' ? 'Book title' : 'Folder name'}
         <input value={name} onChange={event => setName(event.target.value)} disabled={pending} autoFocus required />
       </label>}
       {error && <p role="alert">{error}</p>}
       <footer>
         <button type="button" disabled={pending} onClick={() => { setEdit(null); setError(''); }}>Back to Manuscripts</button>
         <button type="submit" className="primary" disabled={pending || !(edit.mode === 'move' ? destination : name.trim())}>
-          {pending ? 'Saving…' : edit.mode === 'move' ? 'Move' : edit.mode === 'newFolder' ? 'Create Folder' : 'Rename'}
+          {pending ? 'Saving…' : edit.mode === 'move' ? 'Move' : edit.mode === 'newBook' ? 'Create Book' : edit.mode === 'newFolder' ? 'Create Folder' : 'Rename'}
         </button>
       </footer>
     </form> : <>

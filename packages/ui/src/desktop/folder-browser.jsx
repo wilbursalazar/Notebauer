@@ -166,7 +166,8 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     if (!actions) return;
     const items = [];
     if ((row?.smart === 'exposition' || row?.manuscriptShelf) && expositionRoot) {
-      items.push({ label: 'Browse Manuscripts', disabled: busy, run: onExposition },
+      items.push({ label: 'New Book…', disabled: busy, run: () => actions.newBook(expositionRoot) },
+        { label: 'Browse Manuscripts', disabled: busy, run: onExposition },
         ...(actions.newManuscriptIn ? [{ label: 'New Manuscript Here', disabled: busy, run: () => actions.newManuscriptIn(expositionRoot) }] : []),
         { label: 'New Folder Inside…', disabled: busy, run: () => newFolder(expositionRoot) });
       if (folders.includes(expositionRoot)) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(expositionRoot) });

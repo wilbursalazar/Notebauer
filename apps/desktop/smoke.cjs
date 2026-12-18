@@ -75,6 +75,12 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, 'Index', 'Memory.md'), '---\ncardify_index: true\n---\n# Memory\n\n[[21 Memory palaces]]\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n\n## Opening\n\nThe first section.\n');
   if (process.env.NOTEBAUER_AUTHOR) {
+    if (process.env.NOTEBAUER_BOOKS) {
+      const folder = path.join(vault, 'Workspaces', 'Exposition', 'Volume');
+      mkdirSync(folder);
+      for (const name of ['Alpha', 'Beta']) writeFileSync(path.join(folder, name + '.md'), '# ' + name + '\n\nChapter text.');
+      writeFileSync(path.join(folder, '.kaster-order'), 'Beta.md\nAlpha.md\n');
+    }
     const root = process.env.NOTEBAUER_WORKSHOPS || path.join(__dirname, '../../packages/workshops');
     for (const id of ['writers-workshop', 'researchers-workshop']) {
       require('node:fs').cpSync(path.join(root, id), path.join(vault, 'Notebauer', 'Add-ons', id), { recursive: true });
@@ -576,6 +582,33 @@ if (!process.versions.electron) {
         await checkTools(false, false);
         await switchAddon('Writer’s Workshop', true);
         await checkTools(true, false);
+        if (process.env.NOTEBAUER_BOOKS) {
+          const context = async (selector, label) => {
+            await run(`document.querySelector('${selector}').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:100,clientY:200}));0`);
+            const item = `[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('${label}'))`;
+            await waitFor('!!' + item, label);
+            await run(item + '.click();0');
+          };
+          const volume = '.manuscript-folder-rows button[title$="Volume"]';
+          await context('[data-path=":exposition"]', 'New Book');
+          await waitFor('!!document.querySelector(".manuscript-library input")', 'Book title');
+          await page.insertText('My book');
+          await click('.manuscript-library button.primary');
+          await waitFor('!!document.querySelector(".manuscript-crumbs svg[role=img]")', 'Open book');
+          await click('.manuscript-crumbs button');
+          await waitFor('!!document.querySelector(".manuscript-folder-title svg")', 'Closed book');
+          await context(volume, 'Use as Book');
+          await context(volume, 'Compile Book');
+          await waitFor('document.querySelectorAll(".author-chapter").length===2', 'two chapters');
+          assert.match(await run('document.querySelector(".author-chapter").textContent'), /Beta/);
+          const file = path.join(profile, 'Volume.pdf');
+          require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+          await click('.author-dialog button.primary');
+          for (let i = 0; i < 100 && !require('node:fs').existsSync(file); i++) await wait(100);
+          assert.equal(readFileSync(file).slice(0, 5).toString(), '%PDF-');
+          console.log('Book creation, icons, folder conversion, chapter order and PDF passed');
+          app.exit(0); return;
+        }
         if (process.env.NOTEBAUER_WORKSHOP) {
           const workshop = async () => {
             await menu('Writer’s Workshop');
