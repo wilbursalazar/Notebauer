@@ -17,8 +17,8 @@ test('Swift theme names migrate and imported palettes survive alongside built-in
   assert.equal(resolveAppearance('pack:field-notes:pine', packs), 'pack:field-notes:pine');
   assert.equal(resolveAppearance('pack:field-notes:pine'), 'system');
   assert.equal(resolveAppearance('dawn'), 'oxford');
-  assert.equal(resolveAppearance('paper'), 'oxford');  // Rome, Paper's successor, retired for Oxford on 12 Dec
-  assert.equal(resolveAppearance('tokyo-night'), 'quartz-night');
+  assert.equal(resolveAppearance('paper'), 'oxford');
+  assert.equal(resolveAppearance('tokyo-night'), 'ito-night');
   assert.equal(resolveAppearance('slate'), 'quartz-night');
   assert.equal(resolveAppearance('vespers'), 'oxford-night');
   assert.equal(resolveAppearance('ito'), 'ito');

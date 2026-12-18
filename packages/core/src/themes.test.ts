@@ -28,16 +28,16 @@ test('every built-in theme exports to the shared format and passes the Library r
   "appearance" : "light",
   "author" : "notebauer",
   "colors" : {
-    "accent" : "#2E4A72",
-    "background" : "#F7F5F0",
-    "gradientEnd" : "#F3F1EB",
-    "heading" : "#1F1D19",
-    "onAccent" : "#F7F5F0",
-    "selection" : "#DCE3EE",
-    "sidebar" : "#ECE9E2",
-    "symbols" : "#D3CEC4",
-    "text" : "#26241F"`);
-  assert.equal(themeFilename(themeFileFor('ito')!), 'Itô.notebauer-theme');
+    "accent" : "#1747A6",
+    "background" : "#FCFDFF",
+    "gradientEnd" : "#F2F6FE",
+    "heading" : "#103580",
+    "onAccent" : "#FFFFFF",
+    "selection" : "#D6E5FF",
+    "sidebar" : "#E8EFFB",
+    "symbols" : "#B8CCEC",
+    "text" : "#182B49"`);
+  assert.equal(themeFilename(themeFileFor('ito')!), 'Tokyo.notebauer-theme');
 });
 
 test('problems are found and explained', () => {
@@ -105,7 +105,7 @@ test('the four families: each has a light and a night theme, and every built-in 
   assert.deepEqual(BUILTIN_THEMES.map(t => t.id), ['notebauer', 'oxford', 'quartz', 'ito', 'notebauer-night', 'oxford-night', 'quartz-night', 'ito-night']);
   // Themes retired on 12 Dec (and older names that led to them) move to the nearest family.
   for (const [old, now] of [['pencil', 'quartz'], ['vespers', 'oxford-night'], ['vellum', 'oxford'], ['harbor', 'oxford-night'], ['cairo-night', 'oxford-night'], ['lauds', 'quartz'], ['andromeda', 'notebauer'], ['andromeda-night', 'notebauer-night'],
-    ['matutine', 'quartz'], ['vespertine', 'oxford-night'], ['rome', 'oxford'], ['rome-night', 'oxford-night'], ['tokyo', 'quartz'], ['tokyo-night', 'quartz-night']]) assert.equal(resolveTheme(old), now, old);
+    ['matutine', 'quartz'], ['vespertine', 'oxford-night'], ['rome', 'oxford'], ['rome-night', 'oxford-night'], ['tokyo', 'ito'], ['tokyo-night', 'ito-night']]) assert.equal(resolveTheme(old), now, old);
   assert.ok(!BUILTIN_THEMES.some(t => t.id === 'paper'));
   assert.equal(resolveTheme('paper'), 'oxford');
   assert.equal(resolveTheme('light'), 'oxford');
