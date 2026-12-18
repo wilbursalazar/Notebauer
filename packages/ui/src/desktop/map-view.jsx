@@ -29,14 +29,9 @@ export function newMapBoard(name) {
   return { id: uuid(), name, pins: [], piles: [], freeform: true, snap: false, groups: [], links: [] };
 }
 
-/** Where a line from the centre of `a` towards the centre of `b` leaves `a`'s box. */
-function edgePoint(a, b) {
-  const ax = a.x + a.w / 2, ay = a.y + a.h / 2, bx = b.x + b.w / 2, by = b.y + b.h / 2;
-  const dx = bx - ax, dy = by - ay;
-  if (!dx && !dy) return [ax, ay];
-  const scale = Math.min(dx ? (a.w / 2) / Math.abs(dx) : Infinity, dy ? (a.h / 2) / Math.abs(dy) : Infinity);
-  return [ax + dx * scale, ay + dy * scale];
-}
+import { nearestSide, route } from './map-route.js';
+
+const sides = ['right', 'bottom', 'left', 'top'];
 
 export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
   const [boards, setBoards] = useState(null);
@@ -269,11 +264,11 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
   });
 
   // ---- editing actions ----
-  function addIdea(position, text = '', linkFrom = null) {
+  function addIdea(position, text = '', linkFrom = null, fromSide, style = {}) {
     const id = uuid();
     change((_next, extra) => {
-      extra.ideas.push({ id, text, position });
-      if (linkFrom) extra.links.push({ id: uuid(), from: linkFrom, to: id });
+      extra.ideas.push({ id, text, position, ...style });
+      if (linkFrom) extra.links.push({ id: uuid(), from: linkFrom, to: id, fromSide });
     });
     setSelection([id]);
     setEditing({ kind: 'idea', id });
@@ -303,11 +298,11 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     });
     setSelection(ids);
   }
-  function connect(from, to) {
+  function connect(from, to, fromSide, toSide) {
     if (from === to || links.some(link => (link.from === from && link.to === to) || (link.from === to && link.to === from))) return;
     const shared = nodeById.get(from)?.kind === 'card' && nodeById.get(to)?.kind === 'card';
     const id = uuid();
-    change((next, extra) => { (shared ? (next.links ??= []) : extra.links).push({ id, from, to }); });
+    change((next, extra) => { (shared ? (next.links ??= []) : extra.links).push({ id, from, to, fromSide, toSide }); });
     setSelection([id]);
   }
   function removeSelected(ids = selection) {
@@ -386,6 +381,13 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     }
   }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  function editLine(id, props) {
+    change((next, extra) => Object.assign([...(next.links ?? []), ...extra.links].find(l => l.id === id), props));
+  }
+  function drawingFor(link) {
+    return route(box(nodeById.get(link.from)), box(nodeById.get(link.to)),
+      drag?.kind === 'bend' && drag.id === link.id && drag.bend ? { ...link, bend: drag.bend } : link);
+  }
   function mapMenu(event) {
     if (!board || event.target.closest('input, textarea')) return;
     event.preventDefault();
@@ -404,11 +406,14 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
       pick([edge.id]);
       return show([
         item(edge.label ? 'Edit Label…' : 'Add Label…', () => setEditing({ kind: 'link', id: edge.id })),
+        { label: 'Line', children: ['Straight','Curve','Elbow'].map(name =>
+          item(name, () => editLine(edge.id, { route: name.toLowerCase(), bend: null }))) },
+        item(edge.dotted ? 'Solid Line' : 'Dotted Line', () => editLine(edge.id, { dotted: !edge.dotted })),
+        item(edge.arrow ? 'Remove Arrow' : 'Add Arrow', () => editLine(edge.id, { arrow: !edge.arrow })),
+        ...['fromSide','toSide'].map((key,i) => ({ label: i ? 'End Side' : 'Start Side', children:
+          ['auto', ...sides].map(side => item(side[0].toUpperCase()+side.slice(1), () => editLine(edge.id, { [key]: side === 'auto' ? null : side }))) })),
         item('Select Both Ends', () => pick([edge.from, edge.to])),
-        item('Reverse Connection', () => change((next, extra) => {
-          const link = (edge.shared ? next.links : extra.links).find(l => l.id === edge.id);
-          if (link) [link.from, link.to] = [link.to, link.from];
-        })),
+        item('Reverse Connection', () => editLine(edge.id, { from: edge.to, to: edge.from, fromSide: edge.toSide, toSide: edge.fromSide })),
         '-', item('Remove Connection', () => removeSelected([edge.id])),
       ]);
     }
@@ -490,12 +495,12 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     setDrag({ kind: 'move', ids: ids.filter(id => nodeById.has(id)), start, delta: [0, 0], moved: false });
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
-  function startConnect(event, node) {
+  function startConnect(event, node, fromSide) {
     if (event.button !== 0) return;
     event.stopPropagation();
     event.preventDefault();
     const [x, y] = toWorld(event.clientX, event.clientY);
-    setDrag({ kind: 'connect', from: node.id, to: [x, y], over: null });
+    setDrag({ kind: 'connect', fromSide, from: node.id, to: [x, y], over: null });
     canvas.current.setPointerCapture?.(event.pointerId);
   }
   function startCanvas(event) {
@@ -512,7 +517,11 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
   }
   function move(event) {
     if (!drag) return;
-    if (drag.kind === 'pan') {
+    if (drag.kind === 'bend') {
+      const point = toWorld(event.clientX,event.clientY);
+      if (Math.hypot(point[0]-drag.start[0],point[1]-drag.start[1]) > 3)
+        setDrag({ ...drag, bend: point.map((n,i) => n-drag.mid[i]) });
+    } else if (drag.kind === 'pan') {
       setView(current => ({ ...current, x: drag.origin[0] + event.clientX - drag.start[0], y: drag.origin[1] + event.clientY - drag.start[1] }));
     } else if (drag.kind === 'move') {
       const delta = [(event.clientX - drag.start[0]) / view.zoom, (event.clientY - drag.start[1]) / view.zoom];
@@ -520,7 +529,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     } else if (drag.kind === 'connect') {
       const to = toWorld(event.clientX, event.clientY);
       const target = document.elementFromPoint(event.clientX, event.clientY)?.closest?.('[data-node]')?.dataset.node ?? null;
-      setDrag({ ...drag, to, over: target !== drag.from ? target : null });
+      setDrag({ ...drag, to, over: target, toSide: target ? nearestSide(box(nodeById.get(target)), to) : undefined });
     } else if (drag.kind === 'box') {
       const to = toWorld(event.clientX, event.clientY);
       const [x1, x2] = [Math.min(drag.from[0], to[0]), Math.max(drag.from[0], to[0])];
@@ -534,17 +543,18 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     if (!drag) return;
     const finished = drag;
     setDrag(null);
-    if (finished.kind === 'move' && finished.moved) {
+    if (finished.kind === 'bend' && finished.bend) editLine(finished.id, { bend: finished.bend });
+    else if (finished.kind === 'move' && finished.moved) {
       const [dx, dy] = finished.delta.map(Math.round);
       change((next, extra) => {
         for (const pin of next.pins) if (finished.ids.includes(pin.id)) { pin.position = [pin.position[0] + dx, pin.position[1] + dy]; pin.layer = undefined; }
         for (const idea of extra.ideas) if (finished.ids.includes(idea.id)) idea.position = [idea.position[0] + dx, idea.position[1] + dy];
       });
     } else if (finished.kind === 'connect') {
-      if (finished.over) connect(finished.from, finished.over);
+      if (finished.over) connect(finished.from, finished.over, finished.fromSide, finished.toSide);
       else {
         const [x, y] = toWorld(event.clientX, event.clientY);
-        addIdea([Math.round(x - IDEA_WIDTH / 2), Math.round(y - 20)], '', finished.from);
+        addIdea([Math.round(x - IDEA_WIDTH / 2), Math.round(y - 20)], '', finished.from, finished.fromSide);
       }
     }
   }
@@ -602,9 +612,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
         return { kind: node.kind, x: b.x, y: b.y, w: b.w, h: b.h, color: node.card?.color ?? node.color ?? null,
           title: node.kind === 'card' ? node.card?.title || node.path.split('/').at(-1) : undefined,
           text: node.kind === 'card' ? node.card?.preview ?? (node.card ? '' : 'Not in the vault') : node.text }; }),
-      links: links.flatMap(link => { const from = nodeById.get(link.from), to = nodeById.get(link.to); if (!from || !to) return [];
-        const a = box(from), b = box(to); const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
-        return [{ x1, y1, x2, y2, label: link.label ?? '' }]; }) });
+      links: links.map(link => ({ ...drawingFor(link), dotted: link.dotted, label: link.label })) });
     if (!drawing) return;
     try { await invoke('print_map', { drawing, exportPdf, name: board?.name ?? 'Map' }); }
     catch (error) { setProblem(`Couldn’t ${exportPdf ? 'export' : 'print'} the map: ${error?.message ?? error}`); }
@@ -663,31 +671,31 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
         {board && !nodes.length && <div className="map-hint">Double-click anywhere for an idea, or drag cards here from the list.</div>}
         {board && <div className="map-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
           <svg className="map-links" aria-hidden="true">
-            <defs><marker id="map-direction" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
-              <path d="M0 0 L7 4 L0 8 Z" fill="var(--accent)" />
-            </marker></defs>
             {links.map(link => {
-              const a = box(nodeById.get(link.from)), b = box(nodeById.get(link.to));
-              const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
+              const { d, arrowPath, mid } = drawingFor(link);
               return <g key={link.id} className={`map-link${selected.has(link.id) ? ' selected' : ''}`}>
-                <line x1={x1} y1={y1} x2={x2} y2={y2} markerEnd={selected.has(link.id) ? 'url(#map-direction)' : undefined} />
-                <line data-link={link.id} className="map-link-hit" x1={x1} y1={y1} x2={x2} y2={y2}
-                  onPointerDown={event => { event.stopPropagation(); setSelection(event.shiftKey ? [...selection, link.id] : [link.id]); }}
+                <path d={d} fill="none" strokeDasharray={link.dotted ? '1 5' : undefined} />
+                {arrowPath && <path d={arrowPath} fill="var(--ink)" />}
+                <path data-link={link.id} className="map-link-hit" d={d} fill="none"
+                  onPointerDown={event => {
+                    event.stopPropagation();
+                    if (event.button !== 0) return;
+                    setSelection(event.shiftKey ? [...selection, link.id] : [link.id]);
+                    setDrag({ kind: 'bend', id: link.id, mid, start: toWorld(event.clientX,event.clientY) });
+                    canvas.current.setPointerCapture(event.pointerId);
+                  }}
                   onDoubleClick={event => { event.stopPropagation(); setEditing({ kind: 'link', id: link.id }); }} />
               </g>;
             })}
             {drag?.kind === 'connect' && (() => {
               const a = box(nodeById.get(drag.from));
               const target = drag.over ? box(nodeById.get(drag.over)) : { x: drag.to[0], y: drag.to[1], w: 0, h: 0 };
-              const [x1, y1] = edgePoint(a, target);
-              const [x2, y2] = drag.over ? edgePoint(target, a) : drag.to;
-              return <line className="map-link-draft" x1={x1} y1={y1} x2={x2} y2={y2} />;
+              return <path className="map-link-draft" fill="none" d={route(a,target,drag).d} />;
             })()}
           </svg>
           {links.map(link => {
-            const a = box(nodeById.get(link.from)), b = box(nodeById.get(link.to));
-            const [x1, y1] = edgePoint(a, b), [x2, y2] = edgePoint(b, a);
-            const at = { left: (x1 + x2) / 2, top: (y1 + y2) / 2 };
+            const [left, top] = drawingFor(link).center;
+            const at = { left, top };
             if (editing?.kind === 'link' && editing.id === link.id) {
               return <input key={link.id} className="map-link-label editing" style={at} autoFocus defaultValue={link.label ?? ''}
                 placeholder="Label" aria-label="Connection label" onPointerDown={event => event.stopPropagation()}
@@ -728,7 +736,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
                         }, 0); }
                       }} />
                   : <div className="map-idea-text">{node.text}</div>}
-              <span className="map-connector" title="Drag to connect" onPointerDown={event => startConnect(event, node)} />
+              {sides.map(side => <span key={side} data-side={side} className="map-connector" title="Drag to connect" onPointerDown={event => startConnect(event, node, side)} />)}
             </div>;
           })}
           {drag?.kind === 'box' && <div className="map-box" style={{

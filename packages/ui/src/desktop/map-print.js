@@ -34,17 +34,21 @@ export function wrapLines(text, width, measure, max = Infinity) {
  */
 export function mapPrintSvg({ nodes, links, measure }) {
   if (!nodes.length) return null;
-  const left = Math.min(...nodes.map(n => n.x)) - PAD, top = Math.min(...nodes.map(n => n.y)) - PAD;
-  const right = Math.max(...nodes.map(n => n.x + n.w)) + PAD, bottom = Math.max(...nodes.map(n => n.y + n.h)) + PAD;
+  const bounds = [...nodes, ...links.flatMap(l => (l.controls ?? []).map(([x,y]) => ({ x,y,w:0,h:0 })))];
+  const left = Math.min(...bounds.map(n => n.x)) - PAD, top = Math.min(...bounds.map(n => n.y)) - PAD;
+  const right = Math.max(...bounds.map(n => n.x + n.w)) + PAD, bottom = Math.max(...bounds.map(n => n.y + n.h)) + PAD;
   const width = Math.round(right - left), height = Math.round(bottom - top);
   const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${Math.round(left)} ${Math.round(top)} ${width} ${height}" font-family="Helvetica, Arial, sans-serif">`];
   for (const link of links) {
-    out.push(`<line x1="${link.x1}" y1="${link.y1}" x2="${link.x2}" y2="${link.y2}" stroke="#55535c" stroke-width="1.5"/>`);
+    if (link.d) {
+      out.push(`<path d="${escape(link.d)}" fill="none" stroke="#55535c" stroke-width="1.6" stroke-linecap="round"${link.dotted ? ' stroke-dasharray="1 5"' : ''}/>`);
+      if (link.arrowPath) out.push(`<path d="${escape(link.arrowPath)}" fill="#55535c"/>`);
+    } else out.push(`<line x1="${link.x1}" y1="${link.y1}" x2="${link.x2}" y2="${link.y2}" stroke="#55535c" stroke-width="1.5"/>`);
   }
   for (const link of links) {
     if (!link.label) continue;
     const label = wrapLines(link.label, 160, text => measure(text, 11), 1)[0];
-    const w = measure(label, 11) + 12, x = (link.x1 + link.x2) / 2, y = (link.y1 + link.y2) / 2;
+    const w = measure(label, 11) + 12, [x,y] = link.center ?? [(link.x1 + link.x2) / 2, (link.y1 + link.y2) / 2];
     out.push(`<rect x="${x - w / 2}" y="${y - 9}" width="${w}" height="18" rx="9" fill="#ffffff" stroke="#9a98a2" stroke-width="0.75"/>`,
       `<text x="${x}" y="${y + 4}" font-size="11" fill="#33313a" text-anchor="middle">${escape(label)}</text>`);
   }
