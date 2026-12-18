@@ -1,7 +1,7 @@
 {
   "id": "writers-workshop",
   "name": "Writer’s Workshop",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "apiVersion": 2,
-  "description": "Compile manuscripts to PDF, compare drafts with synchronized scrolling and insert numbered cross-references. Requires the Notebauer desktop workshop host."
+  "description": "Assemble books, compare named drafts, restore passages, check references and proof a PDF. Requires the Workshop 2 desktop build."
 }

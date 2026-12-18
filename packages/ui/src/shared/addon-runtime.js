@@ -41,6 +41,8 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
   let fs = null;
   const hosts = new Map();
   const providers = new Map();
+  // The prior reviewed Workshop remains usable with its original commands.
+  const legacyWriter = '73fa8af74f5afe853456de5c5c9c6708a137b66cb9dfe10896f4ee71564f3109';
   // A reload replaces the map. A toggle supersedes pending reads for just that ID.
   let changes = new Map();
   const failures = new Map();
@@ -48,6 +50,7 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
   const allowed = () => storage?.getItem(COMMUNITY_ADDONS_KEY) === 'on';
   const contributions = () => ({
     ...(providers.size ? { providers: [...providers.keys()] } : {}),
+    ...(providers.get('writers-workshop')?.workshopV2 ? { workshopV2: true } : {}),
     commands: [...hosts.values()].flatMap(host => [...host.commands.values()].map(command => ({ ...command, addonName: host.manifest.name }))),
     templates: [...hosts.values()].flatMap(host => [...host.templates.values()]),
   });
@@ -65,9 +68,11 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
       const code = own ? own.code : await readAddonCode(opened, manifest.id, manifest);
       if (!valid() || hosts.has(manifest.id)) return;
       const digest = editorProviders[manifest.id];
-      if (digest && await addonDigest(code) !== digest) throw Error('This package does not match the editor provider for this build.');
+      const hash = digest && await addonDigest(code);
+      if (digest && hash !== digest && !(manifest.id === 'writers-workshop' && hash === legacyWriter)) throw Error('This package does not match the editor provider for this build.');
       if (!valid() || hosts.has(manifest.id)) return;
       const port = makeWorker((digest ? providerPrelude : '') + addonScript(code, manifest.apiVersion));
+      if (digest && manifest.id === 'writers-workshop' && hash === digest) port.workshopV2 = true;
       const host = new AddonHost(manifest, port, services(opened), announce);
       hosts.set(manifest.id, host);
       const loaded = await host.start();
