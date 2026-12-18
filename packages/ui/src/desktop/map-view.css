@@ -101,7 +101,7 @@
 .map-node[data-shape=title] { background: transparent; border-color: transparent; text-align: center; }
 .map-idea { display: grid; align-content: center; min-width: 64px; }
 .map-idea-text, .map-idea-input { font-size: var(--map-font,14px); }
-.map-idea-input { max-width: 100%; }
+.map-idea-input { max-width: 100%; text-align: inherit; }
 .map-card { min-width: 100px; }
 .map-card-title { font-size: var(--map-font,13.5px); }
 .map-card-text { font-size: calc(var(--map-font,14px) - 2px); color: currentColor; opacity: .75; }

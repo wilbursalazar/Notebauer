@@ -68,22 +68,24 @@ export function mapPrintSvg({ nodes, links, measure }) {
     const color = COLORS[node.color];
     if (color) out.push(`<rect x="${node.x + 8}" y="${node.y + 3}" width="${node.w - 16}" height="2.5" rx="1.2" fill="${color}"/>`);
     const inner = node.w - 24;
+    const anchor = node.centered ? 'middle' : 'start';
+    const textX = node.x + (node.centered ? node.w/2 : 12);
     let y = node.y + 9 + font;
     const room = Math.max(1, Math.floor((node.h - 16) / (font*1.3)));
     if (card) {
       const title = wrapLines(node.title || 'Untitled', inner, text => measure(text, font, 600), 2);
-      for (const line of title) { out.push(`<text x="${node.x + 12}" y="${y}" font-size="${font}" font-weight="600" fill="${ink}">${escape(line)}</text>`); y += font*1.3; }
+      for (const line of title) { out.push(`<text x="${textX}" text-anchor="${anchor}" y="${y}" font-size="${font}" font-weight="600" fill="${ink}">${escape(line)}</text>`); y += font*1.3; }
       const rest = Math.max(0, room - title.length);
       if (node.text && rest) {
         y += 2;
         for (const line of wrapLines(node.text, inner, text => measure(text, font-2), rest)) {
-          out.push(`<text x="${node.x + 12}" y="${y}" font-size="${font-2}" fill="${ink}">${escape(line)}</text>`); y += (font-2)*1.4;
+          out.push(`<text x="${textX}" text-anchor="${anchor}" y="${y}" font-size="${font-2}" fill="${ink}">${escape(line)}</text>`); y += (font-2)*1.4;
         }
       }
     } else {
       const lines = wrapLines(node.text, inner, text => measure(text, font), room);
       y = node.y + node.h / 2 - (lines.length - 1) * font*.65 + font*.35;
-      for (const line of lines) { out.push(`<text x="${node.x + node.w / 2}" y="${y}" font-size="${font}" fill="${ink}" text-anchor="middle">${escape(line)}</text>`); y += font*1.3; }
+      for (const line of lines) { out.push(`<text x="${textX}" y="${y}" font-size="${font}" fill="${ink}" text-anchor="${anchor}">${escape(line)}</text>`); y += font*1.3; }
     }
   }
   out.push('</svg>');

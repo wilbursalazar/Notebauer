@@ -31,6 +31,9 @@ export function newMapBoard(name) {
 
 import { nearestSide, route } from './map-route.js';
 
+// Keep the graph in memory. Other applications receive the readable text.
+let copiedMap;
+const mapMime = 'application/x-notebauer-map';
 const isDivider = n => ['horizontal', 'vertical'].includes(n.shape);
 const sides = ['right', 'bottom', 'left', 'top'];
 
@@ -357,9 +360,9 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
       const entry = result.card;
       // The idea becomes the card in the same place; its connections follow it (card-to-card ones move to the shared file).
       change((next, extra) => {
-        const { color, shape, width, height, fontSize } = idea;
+        const { color, shape, width, height, fontSize, autoFont, centered } = idea;
         next.pins.push({ id, path: cardPath(entry), ...(entry.uid ? { uid: entry.uid } : {}), position: idea.position,
-          mapStyle: { color, shape, width, height, fontSize } });
+          mapStyle: { color, shape, width, height, fontSize, autoFont, centered } });
         extra.ideas = extra.ideas.filter(item => item.id !== id);
         const kinds = new Map([...next.pins.map(pin => [pin.id, 'card']), ...extra.ideas.map(item => [item.id, 'idea'])]);
         const moving = extra.links.filter(link => kinds.get(link.from) === 'card' && kinds.get(link.to) === 'card');
@@ -452,11 +455,17 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     const format = [
       { label: ideas.length === ids.length ? 'Idea Color' : 'Map Color', children: ['Default', ...Object.keys(fills)].map(key =>
         item(key[0].toUpperCase()+key.slice(1), () => formatNodes(ids, { color: key === 'Default' ? null : key }))) },
-      { label: 'Font Size', children: [12,14,18,22,28,36,48].map(fontSize =>
-        item(String(fontSize), () => formatNodes(ids, { fontSize }))) },
+      { label: 'Font Size', children: [
+        item('Auto', () => formatNodes(ids, { fontSize: null, autoFont: null })),
+        ...[12,14,18,22,28,36,48].map(fontSize => item(String(fontSize), () => formatNodes(ids, { fontSize, autoFont: null }))),
+      ] },
+      { label: 'Text Alignment', children: [
+        item('Center', () => formatNodes(ids, { centered: true })),
+        item('Left', () => formatNodes(ids, { centered: false })),
+      ] },
       { label: 'Shape', children: ['Rounded','Rectangle','Pill','Title'].map(name =>
         item(name, () => formatNodes(group.filter(n => !isDivider(n)).map(n => n.id), { shape: name.toLowerCase() }))) },
-      item('Auto Size', () => formatNodes(group.filter(n => !isDivider(n)).map(n => n.id), { width: null, height: null })),
+      item('Auto Size', () => formatNodes(group.filter(n => !isDivider(n)).map(n => n.id), { width: null, height: null, autoFont: null })),
     ];
     if (group.every(isDivider)) return show([format[0], '-', remove(ids)]);
     const focus = item('Fit Selection', () => fit(group));
@@ -541,7 +550,11 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     if (!drag) return;
     if (drag.kind === 'resize') {
       const [x,y] = toWorld(event.clientX,event.clientY);
-      setDrag({ ...drag, width: Math.max(16, Math.round(x-drag.x)), height: Math.max(16, Math.round(y-drag.y)) });
+      const width = Math.max(16, Math.round(x-drag.x)), height = Math.max(16, Math.round(y-drag.y));
+      const node = nodeById.get(drag.id);
+      const autoFont = node.fontSize || isDivider(node) ? null : Math.min(96, Math.max(10,
+        Math.round((node.autoFont ?? 14) * Math.sqrt(width * height / (drag.w * drag.h)))));
+      setDrag({ ...drag, width, height, autoFont });
     } else if (drag.kind === 'bend') {
       const point = toWorld(event.clientX,event.clientY);
       if (Math.hypot(point[0]-drag.start[0],point[1]-drag.start[1]) > 3)
@@ -568,7 +581,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     if (!drag) return;
     const finished = drag;
     setDrag(null);
-    if (finished.kind === 'resize' && finished.width) formatNodes([finished.id], { width: finished.width, height: finished.height });
+    if (finished.kind === 'resize' && finished.width) formatNodes([finished.id], { width: finished.width, height: finished.height, autoFont: finished.autoFont });
     else if (finished.kind === 'bend' && finished.bend) editLine(finished.id, { bend: finished.bend });
     else if (finished.kind === 'move' && finished.moved) {
       const [dx, dy] = finished.delta.map(Math.round);
@@ -587,9 +600,38 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
 
   // ---- keyboard ----
   useEffect(() => {
+    const active = event => canvas.current?.isConnected && board && !editing && !event.defaultPrevented
+      && !event.target.closest?.('input, textarea, [contenteditable=true], .cm-editor, dialog')
+      && (canvas.current.closest('.map-view')?.contains(document.activeElement) || document.activeElement === document.body);
+    const copy = event => {
+      if (!active(event)) return;
+      const group = nodes.filter(n => selected.has(n.id));
+      if (!group.length) return;
+      const keep = l => selected.has(l.from) && selected.has(l.to);
+      const part = (nodes, links) => ({ nodes: nodes.filter(n => selected.has(n.id)), links: (links ?? []).filter(keep) });
+      copiedMap = { token: uuid(), vaultKey, count: 0, cards: part(board.pins,board.links), ideas: part(mine.ideas,mine.links) };
+      event.clipboardData.setData('text/plain', group.map(n => n.text ?? [n.card?.title ?? n.path,n.card?.preview].filter(Boolean).join('\n')).join('\n\n'));
+      event.clipboardData.setData(mapMime, copiedMap.token);
+      event.preventDefault();
+    };
+    const paste = event => {
+      if (!active(event) || !copiedMap || copiedMap.vaultKey !== vaultKey || event.clipboardData.getData(mapMime) !== copiedMap.token) return;
+      event.preventDefault();
+      const { cards, ideas } = copiedMap;
+      const offset = 28 * ++copiedMap.count;
+      const ids = new Map([...cards.nodes, ...ideas.nodes].map(n => [n.id, uuid()]));
+      function append(part, nodes, links) {
+        for (const n of part.nodes) nodes.push({ ...n, id: ids.get(n.id), position: n.position.map(x => x + offset) });
+        for (const l of part.links) links.push({ ...l, id: uuid(), from: ids.get(l.from), to: ids.get(l.to) });
+      }
+      change((next,extra) => {
+        if (cards.nodes.length) append(cards, next.pins, next.links ??= []);
+        append(ideas, extra.ideas, extra.links);
+      });
+      setSelection([...ids.values()]);
+    };
     const key = event => {
-      if (!canvas.current?.isConnected || event.target.closest?.('input, textarea, [contenteditable=true], .cm-editor, dialog')) return;
-      if (!canvas.current.closest('.map-view')?.contains(document.activeElement) && document.activeElement !== document.body) return;
+      if (!active(event)) return;
       const command = event.metaKey || event.ctrlKey;
       if ((event.key === 'Backspace' || event.key === 'Delete') && selection.length) { event.preventDefault(); removeSelected(); }
       else if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); }
@@ -606,7 +648,13 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
       }
     };
     window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    window.addEventListener('copy', copy);
+    window.addEventListener('paste', paste);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('copy', copy);
+      window.removeEventListener('paste', paste);
+    };
   });
 
   // ---- drop cards from the library ----
@@ -635,7 +683,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     const measure = (text, size, weight = 400) => { context.font = `${weight} ${size}px Helvetica, Arial, sans-serif`; return context.measureText(text).width; };
     const drawing = mapPrintSvg({ measure,
       nodes: nodes.map(node => { const b = box(node);
-        return { kind: node.kind, x: b.x, y: b.y, w: b.w, h: b.h, color: node.card?.color ?? null, fill: node.color, shape: node.shape, fontSize: node.fontSize,
+        return { kind: node.kind, x: b.x, y: b.y, w: b.w, h: b.h, color: node.card?.color ?? null, fill: node.color, shape: node.shape, fontSize: node.fontSize ?? node.autoFont, centered: node.centered ?? node.shape === 'title',
           title: node.kind === 'card' ? node.card?.title || node.path.split('/').at(-1) : undefined,
           text: node.kind === 'card' ? node.card?.preview ?? (node.card ? '' : 'Not in the vault') : node.text }; }),
       links: links.map(link => ({ ...drawingFor(link), dotted: link.dotted, label: link.label })) });
@@ -741,7 +789,8 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
             return <div key={node.id} ref={nodeRef(node.id)} data-node={node.id} className={classes}
               data-shape={node.shape} data-color={node.color ?? node.card?.color ?? undefined}
               style={{ left: b.x, top: b.y, width: size.width, minHeight: size.height, maxWidth: size.width ? 'none' : undefined,
-                '--map-font': node.fontSize ? node.fontSize+'px' : undefined, '--map-fill': fill,
+                textAlign: node.centered == null ? undefined : node.centered ? 'center' : 'left',
+                '--map-font': (node.fontSize ?? size.autoFont) ? (node.fontSize ?? size.autoFont)+'px' : undefined, '--map-fill': fill,
                 background: fill, color: fill ? node.color === 'charcoal' ? 'white' : '#202126' : undefined }}
               onPointerDown={event => startNodeDrag(event, node)}
               onDoubleClick={event => {
@@ -771,7 +820,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
               {selected.has(node.id) && <span className="map-resize" title="Drag to resize" onPointerDown={event => {
                 event.stopPropagation();
                 if (event.button !== 0) return;
-                setDrag({ kind: 'resize', id: node.id, ...b, width: b.w, height: b.h });
+                setDrag({ kind: 'resize', id: node.id, ...b, width: b.w, height: b.h, autoFont: node.autoFont });
                 canvas.current.setPointerCapture(event.pointerId);
               }} />}
               {sides.map(side => <span key={side} data-side={side} className="map-connector" title="Drag to connect" onPointerDown={event => startConnect(event, node, side)} />)}

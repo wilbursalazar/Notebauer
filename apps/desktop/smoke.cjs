@@ -1580,6 +1580,8 @@ if (!process.versions.electron) {
         };
         await mapAction('.map-idea', 'Idea Color', 'Blue');
         await waitFor('Boolean(document.querySelector(".map-idea[data-color=blue]"))', 'idea color');
+        await mapAction('.map-idea', 'Text Alignment', 'Center');
+        assert.equal(await run('getComputedStyle(document.querySelector(".map-idea-text")).textAlign'), 'center');
         await mapAction('.map-idea', 'Font Size', '22');
         await mapAction('.map-link-hit', 'Line', 'Elbow');
         await mapAction('.map-link-hit', 'Add Arrow');
@@ -1637,6 +1639,24 @@ if (!process.versions.electron) {
         };
         await mapAction('.map-canvas', 'Map', 'Export PDF…');
         for (let i = 0; i < 100 && !require('node:fs').existsSync(mapFile); i++) await wait(100);
+        await mapAction('.map-canvas', 'Select All');
+        await run('document.querySelector(".map-canvas").focus(); 0');
+        page.copy();
+        await wait(150);
+        page.paste();
+        await waitFor('document.querySelectorAll(".map-node").length === 6 && document.querySelectorAll(".map-link").length === 4 && [...document.querySelectorAll(".map-idea.selected")].some(n => n.textContent === "Smoke idea")', 'paste connected nodes');
+        await mapAction('.map-idea.selected', 'Font Size', 'Auto');
+        const corner = await run(`(() => {
+          const grip = document.querySelector('.map-idea.selected .map-resize');
+          const r = grip.parentElement.getBoundingClientRect();
+          grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles:true, pointerId:1, clientX:r.right, clientY:r.bottom }));
+          return [r.right+r.width, r.bottom+r.height];
+        })()`);
+        for (const type of ['pointermove', 'pointerup']) {
+          await wait(100);
+          await run(`document.querySelector('.map-canvas').dispatchEvent(new PointerEvent('${type}', { bubbles:true, pointerId:1, clientX:${corner[0]}, clientY:${corner[1]} })); 0`);
+        }
+        await waitFor('parseFloat(getComputedStyle(document.querySelector(".map-idea.selected .map-idea-text")).fontSize) > 14', 'resizing scales automatic text');
         mapExported = suggestedName === 'Smoke map.pdf' && isVectorPage(readFileSync(mapFile, 'latin1'));
       } catch (error) { console.log('maps:', String(error), await run(`[[...document.querySelectorAll('.map-picker option')].map(o => o.text), document.querySelector('.map-name-input')?.value, document.activeElement?.className, document.querySelector('.map-problem')?.textContent]`).catch(() => null)); }
       await run(`document.querySelector('.map-close')?.click(); 0`);
