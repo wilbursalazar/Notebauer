@@ -109,6 +109,8 @@ test('preview and print omit a trailing unfinished checkbox but preserve code an
   for (const preview of [true, false]) {
     const render = (text: string) => prepare(text, 'Card.md', preview)[0];
     assert.equal(render('- [ ] Review\n- [ ] \n').trimEnd(), '- [ ] Review');
+    assert.equal(render('- [ ] Review\n- [ ] \n- [ ]\n').trimEnd(), '- [ ] Review');
+    assert.equal(render('~~~\n- [ ]\n- [ ]'), '~~~\n- [ ]\n- [ ]');
     assert.equal(render('- [x] '), '- [x] ');
     assert.equal(render('~~~\n- [ ] '), '~~~\n- [ ] ');
     assert.equal(render('- [ ] \n- [ ] Next'), '- [ ] \n- [ ] Next');

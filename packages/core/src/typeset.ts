@@ -169,7 +169,14 @@ export function prepare(text: string, id: string, interactive: boolean, links: S
     });
   }).join('\n');
   // Enter leaves a pending task at the end of a list. Keep it in the editor only.
-  return [fence ? markdown : markdown.replace(/(^|\n) {0,3}[-+*][ \t]+\[ \][ \t]*(?=\s*$)/g, '$1'), number];
+  if (!fence && markdown.includes('[ ]')) {
+    const lines = markdown.split('\n');
+    let i = lines.length - 1;
+    while (i >= 0 && !lines[i].trim()) i--;
+    while (i >= 0 && /^ {0,3}[-+*][ \t]+\[ \][ \t]*$/.test(lines[i])) lines[i--] = '';
+    return [lines.join('\n'), number];
+  }
+  return [markdown, number];
 }
 
 /** Rewrites complete ```typst fences as raw Typst drawings. Reports whether any drawing remains. */
