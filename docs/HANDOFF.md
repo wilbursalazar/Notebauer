@@ -1,5 +1,14 @@
 # Notebauer core workspace handoff
 
+## Unified Maps test drive — December 18, 2026
+
+Local desktop commits through 751877e on codex/desktop-folder-reader. Applications contains this build, still numbered 1.0.26. GitHub v1.0.26 predates these changes. Rollback copy in ~/Developer/nb-zettel.K5PlEA/Previous.app.
+
+Maps replaces the Boards window. Cmd+Option+B opens Maps. Zettelkasten generates an editable snapshot using numbered branches and explicit links. Use Shift to select cards, Group to name them, and drag the title onto a manuscript Research section or choose Send to Manuscript. This attaches existing cards. Use Link Map Group in Research for linked membership. The shared board storage is still required for manuscript stacks. No automatic migration of old board layouts.
+
+434 tests passed, 9 skipped. Desktop smoke covered inline Maps, sending and subsequent saves, print and export. Run NOTEBAUER_AUTHOR=1 NOTEBAUER_MAP_DROP=1 node apps/desktop/smoke.cjs after the desktop build for the direct drag regression.
+
+
 ## Desktop 1.0.25
 
 Map changes through 0860317. Clipboard text is portable. The node graph stays in the current app window for paste within the vault. Auto scales with the area of the resized box. Fixed point sizes stay fixed. The optional Writer’s Workshop requires the 2.0.0 bundle from packages/workshops/writers-workshop. Release builds use the standard Notebauer Desktop profile. Local release staging is ~/Developer/nb-release25.zIQzXm.
