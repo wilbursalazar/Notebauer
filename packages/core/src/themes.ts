@@ -1,5 +1,5 @@
 // Themes (the file format and Library checks follow Swift's ThemeCatalog.swift, ThemeFile.swift and
-// CommunityLibrary.swift): notebauer's four built-in families, the shareable `.notebauer-theme` file, retired names, and
+// CommunityLibrary.swift): notebauer's five built-in families, the shareable `.notebauer-theme` file, retired names, and
 // the notebauer Library's catalog and install links. Pure logic: where installed themes are kept is
 // the platform's business (see ThemeStore).
 import { swiftJSON } from './swift-json.ts';
@@ -25,7 +25,7 @@ export const THEME_FORMAT = 1;
 export const THEME_LICENSES = ['CC0-1.0', 'CC-BY-4.0', 'CC-BY-SA-4.0', 'MIT'];
 
 const theme = (id: string, title: string, dark: boolean, colors: ThemeColors): Theme => ({ id, title, dark, colors });
-// Four families, each day and night (12 Dec): quiet palettes for writing; Moscow is the serif one. Each
+// Five families, each day and night: quiet palettes for writing; Moscow is the serif one. Each
 // carries one small touch in its snippet.
 export const BUILTIN_LIGHT: Theme[] = [
   // Softer for long reading (Wilbur, 17 Dec: "much, much easier on the eyes"): warm paper, charcoal ink, a muted brick.
@@ -33,6 +33,7 @@ export const BUILTIN_LIGHT: Theme[] = [
   theme('oxford', 'Moscow', false, { background: '#FCFDFF', gradientEnd: '#F2F6FE', text: '#182B49', accent: '#1747A6', onAccent: '#FFFFFF', sidebar: '#E8EFFB', heading: '#103580', symbols: '#B8CCEC', selection: '#D6E5FF' }),
   theme('quartz', 'Athens', false, { background: '#FBF3E9', gradientEnd: '#F6E9DC', text: '#39261F', accent: '#A23D24', onAccent: '#FFFAF2', sidebar: '#F1DFCE', heading: '#762B1A', symbols: '#D6B49E', selection: '#F3CEB6' }),
   theme('ito', 'Tokyo', false, { background: '#F4F5F1', gradientEnd: '#F0F2EC', text: '#232823', accent: '#4D6B50', onAccent: '#F7F8F4', sidebar: '#E7EAE3', heading: '#1C211C', symbols: '#CED5CB', selection: '#DCE6D7' }),
+  theme('new-york', 'New York', false, { background: '#F7F5EF', gradientEnd: '#ECEFEA', text: '#202E30', accent: '#155D59', onAccent: '#FFFFFF', sidebar: '#E2E8E4', heading: '#172D30', symbols: '#BDCBC6', selection: '#CEE5DE' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
   // Was the Atelier Collection's Obsidian Glass (Wilbur, 17 Dec: it replaces the old Night).
@@ -40,6 +41,7 @@ export const BUILTIN_DARK: Theme[] = [
   theme('oxford-night', 'Moscow Night', true, { background: '#0D1830', gradientEnd: '#101F3D', text: '#DDE9FF', accent: '#93BBFF', onAccent: '#081634', sidebar: '#16294A', heading: '#F1F6FF', symbols: '#435E88', selection: '#264879' }),
   theme('quartz-night', 'Athens Night', true, { background: '#211715', gradientEnd: '#291C18', text: '#F4E2D4', accent: '#F69A75', onAccent: '#32160D', sidebar: '#33221D', heading: '#FFEBDD', symbols: '#755346', selection: '#663526' }),
   theme('ito-night', 'Tokyo Night', true, { background: '#181A19', gradientEnd: '#161817', text: '#DCE2DB', accent: '#93B597', onAccent: '#181A19', sidebar: '#262A27', heading: '#EEF2ED', symbols: '#3D433E', selection: '#2D3A2F' }),
+  theme('new-york-night', 'New York Night', true, { background: '#111B20', gradientEnd: '#0C151B', text: '#DDE8E7', accent: '#EAC17C', onAccent: '#211C14', sidebar: '#1C2B31', heading: '#F9EDCF', symbols: '#496169', selection: '#344B50' }),
 ];
 export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
 
@@ -52,10 +54,12 @@ const SUMMARIES: Record<string, string> = {
   'oxford': 'White porcelain, cobalt ink and Gzhel blue',
   'quartz': 'Sunlit limestone, red clay and dark umber',
   'ito': 'Pale green-grey paper, sumi ink, a touch of moss',
+  'new-york': 'Limestone, patinated copper and a brass skyline',
   'notebauer-night': 'Near-black graphite, silver type and an icy-blue accent',
   'oxford-night': 'Midnight cobalt, porcelain lettering and cornflower blue',
   'quartz-night': 'Fired clay, warm charcoal and terracotta',
   'ito-night': 'Sumi black with a green cast, rice-paper text, moss',
+  'new-york-night': 'Midnight steel, lit windows and warm brass',
 };
 
 const RETIRED: Record<string, string> = {

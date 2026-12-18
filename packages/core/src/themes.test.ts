@@ -98,11 +98,11 @@ test('a Library deck without a folder (catalogs of 14–17 Dec) does not hide th
 });
 
 // Swift's ThemeCatalog.swift is the reference for the five themes they share (Paper was retired for Rome on 11 Dec). Skipped where the Swift repo isn't checked out.
-test('the four families: each has a light and a night theme, and every built-in is in the CSS and the Settings list', async () => {
+test('the five families: each has a light and a night theme, and every built-in is in the CSS and the Settings list', async () => {
   const fs = await import('node:fs');
   const css = fs.readFileSync(new URL('../../ui/src/shared/styles.css', import.meta.url), 'utf8');
   const menu = fs.readFileSync(new URL('../../ui/src/desktop/appearance.js', import.meta.url), 'utf8');
-  assert.deepEqual(BUILTIN_THEMES.map(t => t.id), ['notebauer', 'oxford', 'quartz', 'ito', 'notebauer-night', 'oxford-night', 'quartz-night', 'ito-night']);
+  assert.deepEqual(BUILTIN_THEMES.map(t => t.id), ['notebauer', 'oxford', 'quartz', 'ito', 'new-york', 'notebauer-night', 'oxford-night', 'quartz-night', 'ito-night', 'new-york-night']);
   // Themes retired on 12 Dec (and older names that led to them) move to the nearest family.
   for (const [old, now] of [['pencil', 'quartz'], ['vespers', 'oxford-night'], ['vellum', 'oxford'], ['harbor', 'oxford-night'], ['cairo-night', 'oxford-night'], ['lauds', 'quartz'], ['andromeda', 'notebauer'], ['andromeda-night', 'notebauer-night'],
     ['matutine', 'quartz'], ['vespertine', 'oxford-night'], ['rome', 'oxford'], ['rome-night', 'oxford-night'], ['tokyo', 'ito'], ['tokyo-night', 'ito-night']]) assert.equal(resolveTheme(old), now, old);

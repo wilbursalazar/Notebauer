@@ -1,8 +1,8 @@
 import { readInstalledThemes } from './theme-store.js';
 // Palette roles and retired names follow the shared Swift ThemeCatalog.
 export const BUILTIN_THEMES = [
-  ['system', 'System'], ['notebauer', 'Notebauer'], ['oxford', 'Moscow'], ['quartz', 'Athens'], ['ito', 'Tokyo'],
-  ['notebauer-night', 'Notebauer Night'], ['oxford-night', 'Moscow Night'], ['quartz-night', 'Athens Night'], ['ito-night', 'Tokyo Night'],
+  ['system', 'System'], ['notebauer', 'Notebauer'], ['oxford', 'Moscow'], ['quartz', 'Athens'], ['ito', 'Tokyo'], ['new-york', 'New York'],
+  ['notebauer-night', 'Notebauer Night'], ['oxford-night', 'Moscow Night'], ['quartz-night', 'Athens Night'], ['ito-night', 'Tokyo Night'], ['new-york-night', 'New York Night'],
 ];
 
 const aliases = {

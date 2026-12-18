@@ -2,7 +2,25 @@
 // themes.test.ts checks they match it). Each is scoped to its theme, so it only shows while that theme is on.
 import type { ThemeSnippet } from './themes.ts';
 
+function skyline(id: string, brass: string): ThemeSnippet {
+  return {
+    name: 'Skyline', description: 'A stepped Art Deco spire and a fine brass rule beneath the title.',
+    css: `:root[data-appearance="${id}"] :is(#live-editor, .side-card-body) .nb-heading-1 {
+  --spire: linear-gradient(${brass}, ${brass});
+  padding-bottom: 17px;
+  background:
+    var(--spire) left 12px bottom 1px / 1px 13px no-repeat,
+    var(--spire) left 10px bottom 1px / 5px 9px no-repeat,
+    var(--spire) left 8px bottom 1px / 9px 6px no-repeat,
+    var(--spire) left 5px bottom 1px / 15px 3px no-repeat,
+    linear-gradient(90deg, ${brass}, transparent 70%) left bottom / 100% 1px no-repeat;
+}`,
+  };
+}
+
 export const BUILTIN_THEME_SNIPPETS: Record<string, ThemeSnippet[]> = {
+  'new-york': [skyline('new-york', '#A47D40')],
+  'new-york-night': [skyline('new-york-night', '#D9AE69')],
   'notebauer': [
     { name: "Press", description: "The title over a faint brick hairline that fades out. Nothing else.", file: "notebauer-press.css",
       css: "/* Notebauer Press: a CSS snippet that comes with the Notebauer theme.\n *\n * It is on while Notebauer is the theme; switch it off in Settings ▸ Themes. Every rule starts with\n * :root[data-appearance=\"notebauer\"], so with any other theme it does nothing.\n *\n * The title over a faint brick hairline that fades out. Nothing else.\n */\n\n:root[data-appearance=\"notebauer\"] :is(#live-editor, .side-card-body) .nb-heading-1 {\n  padding-bottom: .25em;\n  border-bottom: 1px solid transparent;\n  border-image: linear-gradient(90deg, color-mix(in srgb, #9C5A4E 45%, transparent), transparent 55%) 1;\n}\n" },
