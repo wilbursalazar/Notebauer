@@ -72,6 +72,8 @@ if (!process.versions.electron) {
       await run(`document.querySelector('li[data-path="Zettel"]')?.click(); 0`); await wait(800);
       out.zettelDrawn = await run('document.querySelectorAll("button.library-card").length');
       out.spacer = await run('document.querySelector(".library-list-spacer")?.offsetHeight ?? 0');
+      out.rowHeight = await run('document.querySelector(".library-card-row:not(.library-draft-row)").offsetHeight');
+      if (out.spacer !== (Math.floor(count / 3) + 1 - out.zettelDrawn) * out.rowHeight) throw Error('Incorrect spacer height');
       // 1. Scroll bar dragged to the bottom.
       await run(`(() => { const v = document.querySelector('#cards').closest('.library-results') ?? document.querySelector('#cards').parentElement; v.scrollTop = v.scrollHeight; v.dispatchEvent(new Event('scroll')); })(); 0`);
       await wait(1500);

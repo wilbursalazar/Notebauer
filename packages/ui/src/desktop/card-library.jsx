@@ -344,6 +344,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
   // on each frame (5,000 rows added about 20 ms to every preview, 17 Dec), so rows far below are left out;
   // a spacer keeps the scroll bar the length of the whole list.
   const [shown, setShown] = useState(LIST_PAGE);
+  const [rowHeight, setRowHeight] = useState(LIST_ROW);
   const want = useRef(null); // { index, focus } to scroll to (and focus) once that row is drawn
   const [reveal, setReveal] = useState(null);
   // A new list starts at its top with one page drawn (before the scroll check below, which would otherwise
@@ -356,6 +357,16 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
   const revealIndex = reveal ? entries.findIndex(entry => entry.id === reveal) : -1;
   const limit = Math.min(entries.length, Math.max(shown, selectedIndex + 1 + LIST_MARGIN, revealIndex + 1 + LIST_MARGIN));
   const drawn = useMemo(() => limit < entries.length ? entries.slice(0, limit) : entries, [entries, limit]);
+  useLayoutEffect(() => {
+    if (limit >= entries.length) return;
+    const row = list.current?.querySelector('.library-card-row:not(.library-draft-row)');
+    if (!row) return;
+    const measure = () => { if (row.offsetHeight) setRowHeight(row.offsetHeight); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [drawn, limit, entries.length]);
   useEffect(() => {
     const viewport = list.current?.closest('.library-results') ?? list.current?.parentElement;
     if (!viewport || limit >= entries.length) return;
@@ -363,13 +374,12 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       const bottom = viewport.scrollTop + viewport.clientHeight;
       const end = list.current?.querySelector(':scope > .library-list-spacer')?.offsetTop ?? Infinity;
       if (bottom + 1200 < end) return;
-      const row = list.current?.querySelector('.library-card-row:not(.library-draft-row)')?.offsetHeight || LIST_ROW;
-      setShown(count => Math.max(count, limit + LIST_PAGE, Math.ceil(bottom / row) + LIST_PAGE));
+      setShown(count => Math.max(count, limit + LIST_PAGE, Math.ceil(bottom / rowHeight) + LIST_PAGE));
     };
     more();
     viewport.addEventListener('scroll', more, { passive: true });
     return () => viewport.removeEventListener('scroll', more);
-  }, [limit, entries.length]);
+  }, [limit, entries.length, rowHeight]);
   useLayoutEffect(() => {
     const target = want.current;
     if (!target || !rowRefs.current[target.index]) return;
@@ -650,7 +660,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
         picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs} showColors={showColors}
         onRowClick={onRowClick} onRowMenu={onRowMenu} drag={drag} showTheme={showTheme} />)}
       {limit < entries.length && <li className="library-list-spacer" role="presentation" aria-hidden="true"
-        style={{ height: (entries.length - limit) * LIST_ROW }} />}
+        style={{ height: (entries.length - limit) * rowHeight }} />}
       {manuscriptFolder && fileActions?.moveManuscripts && drag ? <li className={endLabel ? 'library-empty library-manuscript-end' : 'library-manuscript-end'}
         role={endLabel ? undefined : 'presentation'} onDragOver={event => drag.over(event, null)}
         onDragLeave={drag.leave} onDrop={event => drag.drop(event, null)}>{endLabel}</li>

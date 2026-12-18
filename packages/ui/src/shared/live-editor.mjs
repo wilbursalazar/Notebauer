@@ -237,7 +237,8 @@ function createDecorations(view, active) {
           const columns = [...lead].reduce((sum, char) => sum + (char === '\t' ? 4 : 1), 0);
           // A to-do's "[ ] " is drawn as a checkbox (blocks-editor), so its box holds the checkbox and its space.
           const task = /^\[[ xX]\][ \t]+/.exec(state.sliceDoc(to + after, line.to))?.[0].length ?? 0;
-          ranges.push(listLine(columns, task ? '1.55em' : `${to - from + after}ch`, Boolean(task)).range(line.from));
+          const width = Math.max(to - from + after, to - from > 1 ? 4 : 0);
+          ranges.push(listLine(columns, task ? '1.55em' : `${width}ch`, Boolean(task)).range(line.from));
           // Nesting is a fixed step per level and the marker with its space one box, each drawn at an exact width,
           // so wrapped lines align with the item's text whatever the font.
           if (lead) ranges.push(listIndent.range(line.from, from));
