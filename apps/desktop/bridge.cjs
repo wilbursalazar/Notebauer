@@ -287,15 +287,11 @@ async function open(folder, remember, sender) {
   return { token, name: fs.name, location: fs.location, watchError };
 }
 
-// Quit (⌘Q, from any window or the menu) quits the app, as Swift does. The main window still asks
-// about unsaved writing; quitting finishes once it has closed. If the person keeps it open, the
-// request lapses after two minutes.
-let quitting = 0;
+// System Quit and the app menu both need to resume after the editor checks unsaved work.
+let quitting = false;
 function requestQuit() {
-  quitting = Date.now();
   app.quit();
 }
-const quitRequested = () => Date.now() - quitting < 120_000;
 
 const closeHandlers = new Set(); // webContents ids whose page decides about closing
 const confirmed = new Set(); // window ids allowed to close
@@ -310,17 +306,15 @@ function attach(window, label = 'main') {
     window.webContents.send('universal:close-requested');
   });
   window.on('closed', () => {
-    confirmed.delete(window.id);
+    const approved = confirmed.delete(window.id);
     closeHandlers.delete(contentsId);
     drops.delete(contentsId);
     addonRequests.get(contents)?.abort();
     activeAddonVaults.delete(contents);
     const external = externals.get(contentsId);
     if (external) { vaults.delete(external); externals.delete(contentsId); }
-    if (label === 'main') {
-      stopWatching();
-      if (quitRequested()) setImmediate(() => app.quit());
-    }
+    if (label === 'main') stopWatching();
+    if (approved && quitting) setImmediate(() => { if (quitting) app.quit(); });
   });
   // A reloaded or crashed page has to ask again; until then the window closes normally.
   window.webContents.on('did-navigate', () => closeHandlers.delete(contentsId));
@@ -359,6 +353,8 @@ async function serveBook(request) {
 }
 
 function register(isTrusted) {
+  app.on('before-quit', () => { quitting = true; });
+  app.on('will-quit', () => { quitting = false; });
   const handle = (channel, action) => ipcMain.handle(channel, async (event, ...args) => {
     if (!isTrusted(event)) return { error: 'Unknown vault request.' };
     try { return { value: await action(event, ...args) }; } catch (error) { return { error: error.message, code: error.code }; }
@@ -459,7 +455,8 @@ function register(isTrusted) {
     return persistPrivate(recoveryFile(key), text);
   });
   handle('universal:close-handled', async event => { closeHandlers.add(event.sender.id); });
-  handle('universal:close-confirmed', async event => {
+  handle('universal:close-confirmed', async (event, allowed = true) => {
+    if (!allowed) { quitting = false; return; }
     const owner = BrowserWindow.fromWebContents(event.sender);
     if (!owner) return;
     confirmed.add(owner.id);

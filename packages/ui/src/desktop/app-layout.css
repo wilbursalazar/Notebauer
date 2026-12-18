@@ -555,6 +555,8 @@ dialog.addon-commands {
 .chrome-layout #writing-pane:not([data-manuscript]) .editor .editor-metadata-bar { background: transparent; border: 0; padding: 8px 18px 0; justify-content: flex-end; }
 .chrome-rail-button.rail-drop-before { box-shadow: inset 2px 0 var(--accent); }
 .chrome-layout.card-list-hidden .chrome-rail-button.rail-drop-before { box-shadow: inset 0 2px var(--accent); }
+.chrome-rail-button.rail-drop-after { box-shadow: inset -2px 0 var(--accent); }
+.chrome-layout.card-list-hidden .chrome-rail-button.rail-drop-after { box-shadow: inset 0 -2px var(--accent); }
 
 /* Exposition: the outline in the left pane, under the icons, above the manuscripts. */
 .chrome-library > .sidebar-outline { flex: 1 1 55%; min-height: 120px; overflow: auto; display: flex; flex-direction: column;

@@ -95,7 +95,7 @@ contextBridge.exposeInMainWorld('notebauer', {
       ipcRenderer.on('universal:close-requested', () => handler());
       return request('universal:close-handled');
     },
-    closeConfirmed: () => request('universal:close-confirmed'),
+    closeConfirmed: (allowed = true) => request('universal:close-confirmed', allowed),
     importDropped: (token, folder, pdfFolder) => request('universal:import-dropped', token, folder, pdfFolder),
     takeSent: token => request('universal:take-sent', token),
     takeLinks: () => request('universal:take-links'),

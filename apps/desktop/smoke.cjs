@@ -1459,6 +1459,18 @@ if (!process.versions.electron) {
       require('node:fs').rmSync(printFile, { force: true });
       // The Source Library (Bibliography) isn't among the default icons: right-click the icons and add it.
       const railDefault = await run('[...document.querySelectorAll(".chrome-rail-button")].map(e => e.getAttribute("aria-label").split(",")[0]).join("|")');
+      const dragIcon = async (from, to, expected) => {
+        await run(`(() => {
+          const icons = document.querySelectorAll('.chrome-rail-button');
+          const dataTransfer = new DataTransfer();
+          for (const [index, type] of [[${from}, 'dragstart'], [${to}, 'dragover'], [${to}, 'drop'], [${from}, 'dragend']])
+            icons[index].dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+        })(); 0`);
+        assert.deepEqual(await run('JSON.parse(localStorage.getItem("rail-icons")).slice(0, 2)'), expected);
+      };
+      await dragIcon(0, 1, ['inbox', 'all']);
+      await dragIcon(1, 0, ['all', 'inbox']);
+      await dragIcon(0, 1, ['inbox', 'all']);
       await run(`(() => { const rail = document.querySelector('.chrome-rail'); const box = rail.getBoundingClientRect(); rail.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 20, clientY: box.top + 20 })); })(); 0`);
       await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Source Library"))', 'the icon menu');
       await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Source Library")).click(); 0');
@@ -2342,7 +2354,7 @@ if (!process.versions.electron) {
       progress('typed the unsaveable draft');
       await wait(2500);
       await run('window.smokeAsked = ""; window.confirm = message => { window.smokeAsked = message; return false; }; 0');
-      window.close();
+      require('./bridge.cjs').requestQuit();
       await wait(2000);
       const keptOpen = !window.isDestroyed() && /unsaved/i.test(await run('window.smokeAsked'))
         && await run('document.querySelector(".cm-content").textContent.includes("Cannot be saved")');
@@ -2390,10 +2402,11 @@ if (!process.versions.electron) {
         if (!lastReopened) await wait(100);
       }
       if (!lastReopened) console.log('reopen:', third.isDestroyed() ? 'window closed' : (await Promise.race([third.webContents.executeJavaScript('document.body.innerText').catch(() => ''), wait(1000).then(() => '(page not answering)')])).slice(0, 300));
+      assert.ok(await third.webContents.executeJavaScript('document.querySelector(".chrome-rail-button").title.startsWith("Inbox")'));
       // Quit (⌘Q) quits the app once the main window agrees to close (nothing unsaved there).
       const quitWanted = new Promise(resolve => app.once('will-quit', event => { event.preventDefault(); resolve(true); }));
       await third.webContents.executeJavaScript('window.confirm = () => true; 0').catch(() => {});
-      require('./bridge.cjs').requestQuit();
+      app.quit();
       progress('quit requested');
       const quits = await Promise.race([quitWanted, wait(8000).then(() => false)]) && third.isDestroyed();
       if (!quits) console.log('quit:', { destroyed: third.isDestroyed() });

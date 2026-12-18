@@ -1204,7 +1204,7 @@ const mainWindow = {
         let prevented = false;
         const event = { preventDefault() { prevented = true; } };
         for (const run of [...closeHandlers]) await run(event);
-        if (!prevented) await bridge().closeConfirmed();
+        await bridge().closeConfirmed(!prevented);
       });
     }
     return () => closeHandlers.delete(handler);
