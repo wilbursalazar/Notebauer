@@ -62,13 +62,13 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, results =
         onContextMenu={event => {
           event.preventDefault();
           const items = [];
-          if (rename) items.push({ label: 'Rename…', disabled: busy, run: () => setNaming({ path: file.path, title: `Rename “${file.path.split('/').at(-1)}”`,
+          if (rename && !file.path.endsWith('.webclip')) items.push({ label: 'Rename…', disabled: busy, run: () => setNaming({ path: file.path, title: `Rename “${file.path.split('/').at(-1)}”`,
             initial: file.path.split('/').at(-1).replace(/\.[^.]+$/, ''), confirm: 'Rename', placeholder: 'Name',
             message: 'Links to it in your cards, and its highlights, follow the new name.' }) });
           if (reveal) items.push({ label: REVEAL_LABEL, run: () => reveal(file.path) });
           if (items.length) setMenu({ x: event.clientX, y: event.clientY, items });
         }}>
-        <span>{bookTitle(file.path)}{file.highlights > 0 && <span className="media-count">{file.highlights}</span>}</span>
+        <span>{file.path.endsWith('.webclip') ? file.path.split('/').at(-1).slice(0,-8) : bookTitle(file.path)}{file.highlights > 0 && <span className="media-count">{file.highlights}</span>}</span>
         <small>{file.path}</small>
       </button></li>)}</ul>}
     {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} close={() => setMenu(null)} />}

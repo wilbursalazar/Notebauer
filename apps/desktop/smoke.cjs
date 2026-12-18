@@ -279,6 +279,51 @@ if (!process.versions.electron) {
         await click('.folder-media [title="Project/Project source.pdf"]');
         await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Local project source"))', 'project PDF opened');
         assert.deepEqual(readFileSync(path.join(vault, 'Project', 'Project source.pdf')), readFileSync(source));
+        const panel = await run(`(() => {
+          const r = document.querySelector('.reader-highlights').getBoundingClientRect();
+          return {x:Math.floor(r.left+20),y:Math.floor(r.top+30)};
+        })()`);
+        for (const deltaY of [-160,160]) {
+          page.sendInputEvent({ type:'mouseWheel', ...panel, deltaX:0, deltaY, canScroll:true });
+          await wait(200);
+          assert.equal(await run('window.scrollY'),0,'window stays put');
+        }
+        assert.ok(await run('document.scrollingElement.scrollHeight<=innerHeight'),'no outer scrollbar');
+        await run('document.querySelector(".reader-highlights").scrollTop = 0;0');
+
+        const clipBody = JSON.stringify({ title: 'Smoke article', text: 'Smoke heading\nA clipped sentence.\nThe rest of the page.', selection: false, source: "https://example.com/smoke",
+          author: 'Clip Author', published: '2026-12-05', headings: [{ text: 'Smoke heading', level: 2 }] });
+        const clipStatus = await new Promise((resolve, reject) => {
+          const request = require('node:http').request({ host: '127.0.0.1', port: Number(process.env.NOTEBAUER_CLIPPER_PORT), path: '/clip', method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(clipBody), Origin: 'chrome-extension://smoke', 'X-Notebauer-Clipper': 'smoke-pairing-code' } },
+            response => { response.resume(); resolve(response.statusCode); });
+          request.on('error', reject);
+          request.end(clipBody);
+        });
+        assert.equal(clipStatus,202);
+        await waitFor('document.querySelector(".capture-dialog .primary")?.textContent==="Save Source"', 'full text capture');
+        await click('.capture-dialog .primary');
+        await waitFor('!!document.querySelector(".web-study article h2")','study source opened');
+        assert.equal(await run('document.querySelector(".web-study h2").textContent'),'Smoke heading');
+        const clips = path.join(vault,'Attachments','Web Clips');
+        assert.deepEqual(require('node:fs').readdirSync(clips),['Smoke article.webclip']);
+        const research = path.join(vault,'Research');
+        const prior = require('node:fs').readdirSync(research);
+        await run(`(() => {
+          const p=document.querySelector('.web-study p');
+          const r=document.createRange(); r.selectNodeContents(p);
+          window.getSelection().removeAllRanges(); window.getSelection().addRange(r);
+          p.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+        })()`);
+        await waitFor('!!document.querySelector(".web-study .primary:enabled")','quote selection');
+        await click('.web-study .primary');
+        await waitFor('document.querySelector(".web-study footer").textContent.includes("saved with citation")','card saved');
+        const files = require('node:fs').readdirSync(research).filter(f=>!prior.includes(f));
+        assert.equal(files.length,1);
+        const quote = readFileSync(path.join(research,files[0]),'utf8');
+        for (const part of ['Clip Author','example.com/smoke','A clipped sentence.', '.webclip#page=2']) assert.ok(quote.includes(part),quote);
+        console.log('Web source capture, passage and citation passed');
+
         console.log('Mixed project, breadcrumbs, scoped search, draft destinations, reopening, PDF import and Unfiled passed');
         app.exit(0);
         return;

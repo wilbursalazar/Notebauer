@@ -22,7 +22,7 @@ export function pdfLink(value, wiki, source) {
   let path;
   try { path = wiki && !anchored ? raw : decodeURIComponent(raw); }
   catch { return null; }
-  if (!/\.(pdf|epub)$/i.test(path)) return null;
+  if (!/\.(pdf|epub|webclip)$/i.test(path)) return null;
 
   const parts = (anchored ? path.slice(1) : path).split('/');
   if (/[\\:\p{Cc}]/u.test(path) || parts.includes('') || ((wiki || anchored) && parts.includes('..'))) {

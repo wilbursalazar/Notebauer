@@ -25,7 +25,7 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
   const dialog = useRef(null);
   const body = useRef(null);
   const [title, setTitle] = useState(request.clip?.title || '');
-  const [text, setText] = useState(request.clip?.text || '');
+  const [text, setText] = useState((!request.clip?.selection && request.clip?.pageText) || request.clip?.text || '');
   const [page, setPage] = useState('');
   const [attachment, setAttachment] = useState(request.source?.attachment ?? '');
   const [error, setError] = useState('');
@@ -35,7 +35,8 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
   const [source, setSource] = useState(request.source);
   const [sourceId, setSourceId] = useState(request.sourceId ?? '');
   const clip = request.clip;
-  const canSaveSnapshot = Boolean(clip?.source && (clip.pageText?.trim() || (!clip.selection && clip.text?.trim())));
+  const article = clip?.source && !clip.selection && Boolean(clip.pageText?.trim() || clip.text?.trim());
+  const canSaveSnapshot = !article && Boolean(clip?.source && (clip.pageText?.trim() || (!clip.selection && clip.text?.trim())));
   const label = source ? 'New card from the same book' : clip?.source ? 'Send to Notebauer' : 'Quick Add';
   const defaultTitle = heading(text).slice(0, 80);
   // Save and Add Another: back to the passage once the fields are enabled again (a disabled field can't take focus).
@@ -47,6 +48,10 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
     setError('');
     setPending(true);
     try {
+      if (article) {
+        await save('web-source', text, false, { ...clip, title: title.trim() || defaultTitle, pageText: text, text });
+        return;
+      }
       await save(source || clip?.source ? 'research' : 'quick', captureMarkdown({
         title: title.trim() || defaultTitle, text, clip, source: source ? { ...source, attachment } : null, page,
       }), Boolean(source && event.nativeEvent.submitter?.value === 'another'), canSaveSnapshot && saveSnapshot ? clip : null);
@@ -93,7 +98,7 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
         <button type="button" disabled={pending} onClick={close}>Cancel</button>
         {!vault && <button type="button" onClick={chooseVault}>Choose a Vault…</button>}
         {vault && source && <button type="submit" value="another" disabled={pending || !(title.trim() || text.trim())}>Save and Add Another</button>}
-        {vault && <button className="primary" type="submit" disabled={pending || !(title.trim() || text.trim())}>{pending ? 'Saving…' : 'Save Card'}</button>}
+        {vault && <button className="primary" type="submit" disabled={pending || !(title.trim() || text.trim())}>{pending ? 'Saving…' : article ? 'Save Source' : 'Save Card'}</button>}
       </div>
     </form>
   </dialog>;

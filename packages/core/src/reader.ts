@@ -76,7 +76,7 @@ export async function listMedia(fs: FileSystem): Promise<{ path: string; highlig
       if (!visible(entry.name)) continue;
       const id = folder ? `${folder}/${entry.name}` : entry.name;
       if (entry.kind === 'directory') await walk(id);
-      else if (entry.kind === 'file' && readableName(entry.name)) {
+      else if (entry.kind === 'file' && (readableName(entry.name) || entry.name.endsWith('.webclip'))) {
         const highlights = settings.pdfs[id]?.highlights;
         files.push({ path: id, highlights: Array.isArray(highlights) ? highlights.length : 0 });
       }

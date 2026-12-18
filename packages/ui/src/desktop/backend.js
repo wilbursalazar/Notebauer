@@ -31,7 +31,7 @@ import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
 import { imageMarkdown, renameAttachment, saveImage } from '@notebauer/core/attachments.ts';
 import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource } from '@notebauer/core/zotero.ts';
-import { createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
+import { storeWebSource, createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
 import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
 import { checkPdf, listMedia, makeReaderCard, makeZoteroReaderCard, readerCardLinks, readNotes, updateReader, zoteroCardLinks, zoteroEntryKey } from '@notebauer/core/reader.ts';
 import { annotationItem, ZoteroAnnotations, zoteroHighlightFootnote } from '@notebauer/core/zotero-annotations.ts';
@@ -664,6 +664,16 @@ const commands = {
   browser_clipper_code: ({ enable } = {}) => (bridge().clipperCode ? bridge().clipperCode(enable ?? null) : null),
   show_clipper_extension: () => bridge().clipperExtension(),
   take_capture: () => (bridge().takeCapture ? bridge().takeCapture() : null),
+  save_web_source: ({ vaultKey, clip }) => storeWebSource(active(vaultKey).vault.fs, clip),
+  async read_web_source({ vaultKey, id }) {
+    if (!id.endsWith('.webclip')) throw Error('Choose a web source.');
+    const fs = active(vaultKey).vault.fs;
+    const data = JSON.parse(await fs.readText(id));
+    if (typeof data.title !== 'string' || typeof data.url !== 'string' || !/^https?:\/\//i.test(data.url)
+      || !Array.isArray(data.paragraphs) || !data.paragraphs.every(p => typeof p?.text === 'string' && Number.isInteger(p.heading)))
+      throw Error('Invalid web source.');
+    return data;
+  },
   async save_web_clip({ vaultKey, text, clip }) {
     const current = active(vaultKey);
     const valid = validateClip(clip ?? {});

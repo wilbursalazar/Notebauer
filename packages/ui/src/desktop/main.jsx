@@ -24,6 +24,7 @@ import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import Boards from './boards.jsx';
 import BoardWindow from './board-window.jsx';
+import WebStudy from './web-study.jsx';
 import PdfReader, { MediaLibrary } from './reader.jsx';
 import ReaderWindow from './reader-window.jsx';
 import EditorWindow from './editor-window.jsx';
@@ -827,6 +828,16 @@ function Notebauer() {
 
   async function saveCapture(kind, text, another, clip) {
     const key = recovery.current.key;
+    if (kind === 'web-source') {
+      const id = await invoke('save_web_source', { vaultKey: key, clip });
+      if (key !== recovery.current.key) return;
+      setCapture(null);
+      setMediaRevision(value => value + 1);
+      setStatus('Saved web source in Attachments/Web Clips.');
+      void refreshNotes();
+      await openPdf({ id }, true);
+      return;
+    }
     const result = clip ? await invoke('save_web_clip', { vaultKey: key, text, clip })
       : await invoke('create_card', { kind, text, folder: null });
     if (!result) throw new Error('Give the card a title or write some text first.');
@@ -861,7 +872,7 @@ function Notebauer() {
     const vaultKey = recovery.current.key;
     const key = ++readerSerial.current;
     try {
-      if (await invoke('reader_window_open', { vaultKey, target })) return;
+      if (!target.id.endsWith('.webclip') && await invoke('reader_window_open', { vaultKey, target })) return;
       if (vaultKey !== recovery.current.key || key !== readerSerial.current) return;
       if (restoreExpanded === true) setReaderExpanded(true);
       setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ??
@@ -4169,7 +4180,10 @@ function Notebauer() {
         </ManuscriptEditorRow>
         </div>
       </section> }, ...sideGroups.map(renderBesideGroup)]} />
-      {reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}
+      {reading?.id.endsWith('.webclip') ? <WebStudy key={reading.key} source={reading} vaultKey={recovery.current.key}
+        expanded={readerExpanded} toggle={() => setReaderExpanded(value => !value)} close={closeReader}
+        created={entry => { if (vaultKey === recovery.current.key) showReaderCard(entry, false); }} /> :
+      reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}
         toggleExpanded={() => setReaderExpanded(value => !value)} close={closeReader} rememberPage={rememberReaderPage}
         detach={detachReader} libraryCards={vault?.cards}
         preferredCardMode={highlightCard} changePreferredCardMode={value => changeSetting('highlightCard', value)}
