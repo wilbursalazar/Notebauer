@@ -155,20 +155,10 @@ export function ColorDot({ color = null, onChange, disabled }) {
   ]} />;
 }
 
-export function TagBox({ tags = [], cardTags = [], onTag, onFind, onRemove, disabled }) {
-  const [text, setText] = useState('');
-  const listId = useRef(`chrome-tags-${Math.random().toString(36).slice(2)}`).current;
-  async function commit() {
-    const tag = text.trim().replace(/^#/, '');
-    if (!tag) return;
-    if (cardTags.some(current => current.toLowerCase() === tag.toLowerCase()) || await onTag(tag)) setText('');
-  }
-  const attached = new Set(cardTags.map(tag => tag.toLowerCase()));
+// No tag field: a tag is written anywhere in the card (Wilbur, 17 Dec). The card's tags stay findable here.
+export function TagBox({ cardTags = [], onFind, onRemove, disabled }) {
+  if (!cardTags.length) return null;
   return <div className="chrome-tags">
-    <input className="chrome-tag-box" type="text" value={text} list={listId} placeholder={cardTags.length ? 'Add tag' : '#tag'}
-      aria-label="Add tag" disabled={disabled} onChange={event => setText(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void commit(); } else if (event.key === 'Escape') setText(''); }} />
-    <datalist id={listId}>{tags.filter(tag => !attached.has(tag.toLowerCase())).map(tag => <option key={tag} value={`#${tag}`} />)}</datalist>
     {cardTags.length > 0 && <ChromeMenu label="Card tags" disabled={disabled}
       trigger={<><span className="chrome-first-tag">#{cardTags[0]}</span>
         {cardTags.length > 1 && <span className="chrome-tag-count">+{cardTags.length - 1}</span>}<ChromeIcon name="chevron" size={11} /></>}
@@ -278,6 +268,18 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
   const toggle = sidebarButton(libraryVisible);
   const bar = useRef(null);
   const mac = /Mac/i.test(navigator.platform);
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (!mac) return;
+    // Full screen fills the display exactly; a zoomed window never covers the menu bar.
+    const check = () => setFullscreen(Math.abs(window.outerWidth - screen.width) < 2 && Math.abs(window.outerHeight - screen.height) < 2);
+    // macOS animates into and out of full screen, so look again once the window has settled.
+    let timers = [];
+    const later = () => { check(); timers.forEach(clearTimeout); timers = [250, 900].map(wait => setTimeout(check, wait)); };
+    check();
+    window.addEventListener('resize', later);
+    return () => { window.removeEventListener('resize', later); timers.forEach(clearTimeout); };
+  }, [mac]);
   useEffect(() => {
     if (!mac) return;
     const node = bar.current;
@@ -297,8 +299,12 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
     for (const region of node.querySelectorAll('[data-window-drag]')) observer.observe(region);
     report();
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [mac, zoom, Boolean(onSearch), Boolean(onArrangement), Boolean(onPrint), Boolean(workspace)]);
-  return <header ref={bar} className={`chrome-titlebar${workspace ? ' exposition-titlebar' : ''}`} style={mac ? { paddingLeft: 84 / zoom, ...(workspace ? { minHeight: 38 / zoom, height: 'auto', flexBasis: 'auto', '--title-scale': zoom } : { height: 38 / zoom, flexBasis: 38 / zoom }), '--title-leading-button': `${20 / zoom}px`, '--title-gap': `${12 / zoom}px` } : undefined}
+  }, [mac, zoom, fullscreen, Boolean(onSearch), Boolean(onArrangement), Boolean(onPrint), Boolean(workspace)]);
+  // The Mac title bar is native-sized at every interface zoom (Wilbur, 17 Dec: at 115% its buttons filled
+  // the 38-pt bar and Print touched its edges): CSS zoom undoes the page zoom for the bar alone. In full
+  // screen there are no window buttons, so their gap goes.
+  return <header ref={bar} className={`chrome-titlebar${workspace ? ' exposition-titlebar' : ''}`} data-fullscreen={fullscreen || undefined}
+    style={mac ? { zoom: 1 / zoom, paddingLeft: fullscreen ? 14 : 84, ...(workspace ? { minHeight: 38, height: 'auto', flexBasis: 'auto', '--title-scale': 1 } : { height: 38, flexBasis: 38 }), '--title-leading-button': '20px', '--title-gap': '12px' } : undefined}
     data-mac-inset={mac || undefined}>
     {onToggleLibrary && <button type="button" className="chrome-title-button" title={`${toggle.help} (⌃⌘1)`} aria-label={toggle.help}
       aria-controls="card-library" aria-expanded={libraryVisible} onClick={onToggleLibrary}><ChromeIcon name={toggle.icon} /></button>}
@@ -460,13 +466,25 @@ export function RailIconsSetting({ items, layout, onLayout }) {
   const all = [...items, { key: 'refresh', title: 'Refresh Notes', icon: 'refresh' }];
   const byKey = new Map(all.map(item => [item.key, item]));
   const shown = railLayout(layout, all.map(item => item.key));
-  const hidden = all.filter(item => !shown.includes(item.key));
+  // Rows stay where they are when switched on or off (Wilbur, 17 Dec): they used to jump between the shown and
+  // hidden groups, so the next row slid under the pointer and got the next click. A switched-on icon takes its
+  // row's place among the shown ones.
+  const [order, setOrder] = useState(() => [...shown, ...all.map(item => item.key).filter(key => !shown.includes(key))]);
+  const rows = (() => {
+    const known = order.filter(key => byKey.has(key));
+    const full = [...known, ...all.map(item => item.key).filter(key => !known.includes(key))];
+    const agrees = full.filter(key => shown.includes(key)).join() === shown.join();
+    return agrees ? full : [...shown, ...full.filter(key => !shown.includes(key))]; // changed elsewhere (sidebar drag, Reset)
+  })();
+  const setShown = keys => onLayout(rows.filter(key => keys.includes(key)));
   const move = (key, step) => {
-    const keys = [...shown];
-    const at = keys.indexOf(key), to = at + step;
-    if (to < 0 || to >= keys.length) return;
-    [keys[at], keys[to]] = [keys[to], keys[at]];
-    onLayout(keys);
+    const visible = rows.filter(k => shown.includes(k));
+    const at = visible.indexOf(key), to = at + step;
+    if (to < 0 || to >= visible.length) return;
+    const next = [...rows], a = next.indexOf(key), b = next.indexOf(visible[to]);
+    [next[a], next[b]] = [next[b], next[a]];
+    setOrder(next);
+    onLayout(next.filter(k => shown.includes(k)));
   };
   const row = (item, on, index) => <li key={item.key} className="rail-icons-row" data-on={on || undefined}>
     <ChromeIcon name={item.icon} size={15} />
@@ -476,14 +494,13 @@ export function RailIconsSetting({ items, layout, onLayout }) {
       <button type="button" className="chrome-icon-button" aria-label={`Move ${item.title} down`} disabled={index === shown.length - 1} onClick={() => move(item.key, 1)}><ChromeIcon name="chevron" size={12} /></button>
     </span>}
     <input type="checkbox" role="switch" aria-label={`Show ${item.title}`} checked={on} disabled={on && shown.length === 1}
-      onChange={() => onLayout(on ? shown.filter(key => key !== item.key) : [...shown, item.key])} />
+      onChange={() => { setOrder(rows); setShown(on ? shown.filter(key => key !== item.key) : [...shown, item.key]); }} />
   </li>;
   return <section className="rail-icons-setting"><h3 className="theme-library-heading">Sidebar icons
-    <button type="button" className="link-button" onClick={() => onLayout(RAIL_DEFAULT)}>Reset</button></h3>
+    <button type="button" className="link-button" onClick={() => { setOrder([]); onLayout(RAIL_DEFAULT); }}>Reset</button></h3>
     <p className="chrome-setting-note">Choose which icons sit above the card list, and their order. You can also drag them in the sidebar.</p>
     <ul className="rail-icons-list">
-      {shown.map((key, index) => byKey.get(key) && row(byKey.get(key), true, index))}
-      {hidden.map(item => row(item, false, -1))}
+      {rows.map(key => byKey.get(key) && row(byKey.get(key), shown.includes(key), shown.indexOf(key)))}
       <li className="rail-icons-row" data-on><ChromeIcon name="settings" size={15} /><span className="rail-icons-name">Settings</span><small className="chrome-setting-note">Always shown</small></li>
     </ul>
   </section>;

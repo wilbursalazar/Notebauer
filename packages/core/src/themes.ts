@@ -28,13 +28,15 @@ const theme = (id: string, title: string, dark: boolean, colors: ThemeColors): T
 // Four families, each day and night (12 Dec): quiet palettes for writing; Oxford is the serif one. Each
 // carries one small touch in its snippet.
 export const BUILTIN_LIGHT: Theme[] = [
-  theme('notebauer', 'Notebauer', false, { background: '#F5F4F0', gradientEnd: '#F2F1ED', text: '#232320', accent: '#A23A32', onAccent: '#FDFBF5', sidebar: '#EAE9E5', heading: '#232320', symbols: '#DDDDDD', selection: '#F0DAD3' }),
+  // Softer for long reading (Wilbur, 17 Dec: "much, much easier on the eyes"): warm paper, charcoal ink, a muted brick.
+  theme('notebauer', 'Notebauer', false, { background: '#F3F1EC', gradientEnd: '#F1EFEA', text: '#3B3934', accent: '#9C5A4E', onAccent: '#FBF9F5', sidebar: '#EBE8E2', heading: '#2F2D29', symbols: '#D8D4CC', selection: '#EADDD5' }),
   theme('oxford', 'Oxford', false, { background: '#F7F5F0', gradientEnd: '#F3F1EB', text: '#26241F', accent: '#2E4A72', onAccent: '#F7F5F0', sidebar: '#ECE9E2', heading: '#1F1D19', symbols: '#D3CEC4', selection: '#DCE3EE' }),
   theme('quartz', 'Quartz', false, { background: '#FAFAF9', gradientEnd: '#F6F6F5', text: '#1C1C1C', accent: '#2B2B2B', onAccent: '#FAFAF9', sidebar: '#F0F0EE', heading: '#111111', symbols: '#D4D4D2', selection: '#E4E4E2' }),
   theme('ito', 'Itô', false, { background: '#F4F5F1', gradientEnd: '#F0F2EC', text: '#232823', accent: '#4D6B50', onAccent: '#F7F8F4', sidebar: '#E7EAE3', heading: '#1C211C', symbols: '#CED5CB', selection: '#DCE6D7' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
-  theme('notebauer-night', 'Notebauer Night', true, { background: '#1D1D1F', gradientEnd: '#1A1A1C', text: '#E8E8E8', accent: '#D0625A', onAccent: '#1D1D1F', sidebar: '#3A3A3C', heading: '#F2F2F2', symbols: '#4A4A4D', selection: '#4B2C2A' }),
+  // Was the Atelier Collection's Obsidian Glass (Wilbur, 17 Dec: it replaces the old Night).
+  theme('notebauer-night', 'Notebauer Night', true, { background: '#101216', gradientEnd: '#151A21', text: '#E5E9EF', accent: '#A4C8F5', onAccent: '#101820', sidebar: '#1C222B', heading: '#F3F6FA', symbols: '#A5AFBB', selection: '#30435D' }),
   theme('oxford-night', 'Oxford Night', true, { background: '#1B1C1F', gradientEnd: '#191A1D', text: '#E4E2DD', accent: '#8FA8D0', onAccent: '#1B1C1F', sidebar: '#2A2B2F', heading: '#F0EEEA', symbols: '#45474C', selection: '#2C3647' }),
   theme('quartz-night', 'Quartz Night', true, { background: '#151515', gradientEnd: '#131313', text: '#DADADA', accent: '#E8E8E8', onAccent: '#151515', sidebar: '#232323', heading: '#F2F2F2', symbols: '#3E3E3E', selection: '#353535' }),
   theme('ito-night', 'Itô Night', true, { background: '#181A19', gradientEnd: '#161817', text: '#DCE2DB', accent: '#93B597', onAccent: '#181A19', sidebar: '#262A27', heading: '#EEF2ED', symbols: '#3D433E', selection: '#2D3A2F' }),
@@ -46,17 +48,18 @@ export const RESERVED_THEME_IDS = new Set([...BUILTIN_THEMES.map(item => item.id
   'system', 'paper', 'light', 'porcelain', 'dawn', 'cairo', 'vellum', 'pencil', 'fog', 'sage', 'corinth', 'cossack', 'aizome', 'terracotta', 'lapis', 'madder', 'dark', 'umbra', 'midnight', 'inkwell', 'slate', 'graphite', 'ink-gold', 'deep-teal', 'umber-sky', 'harbor', 'charcoal', 'vespers', 'cairo-night', 'lauds', 'andromeda', 'andromeda-night', 'matutine', 'vespertine', 'rome', 'rome-night', 'tokyo', 'tokyo-night']);
 
 const SUMMARIES: Record<string, string> = {
-  'notebauer': 'Pale paper, black ink and a printer’s red',
+  'notebauer': 'Warm paper, soft charcoal ink and a muted brick',
   'oxford': 'A book page: ivory paper, a serif face, ink-blue links',
   'quartz': 'White paper and graphite, nothing else',
   'ito': 'Pale green-grey paper, sumi ink, a touch of moss',
-  'notebauer-night': 'Graphite, soft white text and a printer’s red',
+  'notebauer-night': 'Near-black graphite, silver type and an icy-blue accent',
   'oxford-night': 'The book page at night: a serif face on slate, pale-blue links',
   'quartz-night': 'Black paper and silver, nothing else',
   'ito-night': 'Sumi black with a green cast, rice-paper text, moss',
 };
 
 const RETIRED: Record<string, string> = {
+  'atelier-obsidian-glass': 'notebauer-night', // Obsidian Glass became Notebauer Night (17 Dec)
   'paper': 'oxford', 'light': 'oxford', 'porcelain': 'oxford', 'dawn': 'oxford', 'cairo': 'oxford', 'vellum': 'oxford', 'pencil': 'quartz', 'fog': 'quartz', 'sage': 'quartz', 'corinth': 'quartz', 'cossack': 'quartz', 'aizome': 'ito', 'terracotta': 'oxford', 'lapis': 'notebauer', 'madder': 'quartz', 'dark': 'notebauer-night', 'umbra': 'notebauer-night', 'midnight': 'notebauer-night', 'inkwell': 'quartz-night', 'slate': 'quartz-night', 'graphite': 'quartz-night', 'ink-gold': 'oxford-night', 'deep-teal': 'oxford-night', 'umber-sky': 'oxford-night', 'harbor': 'oxford-night', 'charcoal': 'quartz-night', 'vespers': 'oxford-night', 'cairo-night': 'oxford-night', 'lauds': 'quartz', 'andromeda': 'notebauer', 'andromeda-night': 'notebauer-night', 'matutine': 'quartz', 'vespertine': 'oxford-night', 'rome': 'oxford', 'rome-night': 'oxford-night', 'tokyo': 'quartz', 'tokyo-night': 'quartz-night',
 };
 
@@ -69,7 +72,7 @@ export function resolveTheme(stored: string, installed: ThemeFile[] = []): strin
 
 /** Built-in and installed themes, light then dark (Swift's ThemeCatalog.light and .dark). */
 export function themeCatalog(installed: ThemeFile[] = []) {
-  const extra = installed.map(file => theme(file.id, file.name, file.appearance === 'dark', file.colors));
+  const extra = installed.filter(file => !Object.hasOwn(RETIRED, file.id)).map(file => theme(file.id, file.name, file.appearance === 'dark', file.colors));
   return { light: [...BUILTIN_LIGHT, ...extra.filter(item => !item.dark)], dark: [...BUILTIN_DARK, ...extra.filter(item => item.dark)] };
 }
 

@@ -159,7 +159,8 @@
 [data-card-rows="line"] #cards.library-cards .library-card-title { font-size: 13px; font-weight: 500; }
 [data-card-rows="line"] #cards.library-cards :is(.library-card-preview, .library-card-meta, .library-card-theme) { display: none; }
 [data-card-rows="line"] #cards.library-cards .library-card-row::after { display: none; }
-[data-card-rows="line"] #cards.library-cards .library-card .card-label-mark { position: absolute; left: 3px; top: 6px; bottom: 6px; right: auto;
+/* One-line rows: "Bar" is a bar down the row's left edge, "Dot" a dot before the title (the setting was ignored here, 17 Dec). */
+[data-colour-mark="bar"][data-card-rows="line"] #cards.library-cards .library-card .card-label-mark { position: absolute; left: 3px; top: 6px; bottom: 6px; right: auto;
   width: 3px; height: auto; margin: 0; border-radius: 2px; opacity: 1; }
 [data-card-rows="line"] #cards.library-cards .library-open-beside { top: 50%; right: 12px; transform: translateY(-50%); min-height: 20px; height: 20px; }
 [data-card-rows="line"] #cards.library-cards .library-draft-row .library-card { min-height: 28px; }
@@ -174,3 +175,10 @@
 .chrome-list-column .folder-browser.library-folders > h3 { display: none; }
 .chrome-list-column .folder-browser.library-folders { padding-top: 2px; }
 [data-card-rows="line"] .chrome-list-column #cards.library-cards .library-card { padding-left: 24px; }
+[data-colour-mark="dot"][data-card-rows="line"] #cards.library-cards .library-card .card-label-mark { position: absolute; left: 9px; top: 50%;
+  width: 7px; height: 7px; margin: -3.5px 0 0; border-radius: 50%; opacity: 1; }
+/* Open Beside: a plain icon on the row (no tile of its own, which looked like a glitch over the title, 17 Dec);
+   the row's title makes room for it while it shows. */
+#cards.library-cards .library-open-beside { background: transparent; border-radius: 5px; }
+#cards.library-cards .library-open-beside:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
+#cards.library-cards .library-card-row:is(:hover, :focus-within) > .library-card { padding-right: 40px; }

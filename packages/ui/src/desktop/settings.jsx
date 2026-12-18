@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { ChromeIcon, RailIconsSetting } from './app-layout.jsx';
 import { themePositions } from './card-formatting.jsx';
-import { accentColor, CARD_OVERFLOW, CARD_ROWS, COLOUR_MARKS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
+import { accentColor, CARD_OVERFLOW, CARD_ROWS, COLOUR_MARKS, RESEARCH_CARDS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
 import { appearanceOptions, parseThemePack } from './appearance.js';
 import { CommunityAddons, LibraryAddons, SnippetsSection, ThemesTab } from './theme-library.jsx';
 import { parseCardAddon, readTemplateEdits, TEMPLATE_EDITS_KEY, templateBody } from './card-addons.js';
@@ -411,6 +411,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       </>}
       {tab === 'manuscripts' && <section><h3>Navigation</h3>
         {toggle('manuscriptOutlineBar', 'Show outline bar above the manuscript')}
+        {select('researchCards', 'Research cards show', RESEARCH_CARDS)}
         <p>The Research outline stays available when this is off.</p>
       </section>}
       {tab === 'manuscripts' && <section><h3>Writing area</h3>

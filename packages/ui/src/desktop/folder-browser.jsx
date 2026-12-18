@@ -52,7 +52,17 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   const smartRows = useMemo(() => chooseSmart && lists ? SMART_LISTS.map(list => ({ path: ':' + list.key, name: list.title, depth: 0, parent: '',
     children: false, open: false, smart: list.key, icon: list.icon })) : [], [chooseSmart, lists]);
   // Board stacks are listed only when their rows can be chosen (they need chooseSmart).
-  const stacks = useMemo(() => chooseSmart && boards?.length ? stacksByFolder(boards) : null, [chooseSmart, boards]);
+  // Only stacks with cards, and not a manuscript's (those mirror its sections and live in its Research pane): empty
+  // and manuscript stacks crowded the folders and could not be removed (Wilbur, 17 Dec).
+  const stacks = useMemo(() => {
+    if (!chooseSmart || !boards?.length) return null;
+    const result = new Map();
+    for (const [folder, list] of stacksByFolder(boards)) {
+      const kept = list.filter(stack => stack.count > 0 && !stack.manuscript);
+      if (kept.length) result.set(folder, kept);
+    }
+    return result;
+  }, [chooseSmart, boards]);
   const rows = useMemo(() => {
     const root = new Map(groups);
     // Manuscripts is one plain row for the real Manuscripts folder (Wilbur, 12 Dec): no made-up children. Every
@@ -160,6 +170,9 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
         ...(actions.newManuscriptIn ? [{ label: 'New Manuscript Here', disabled: busy, run: () => actions.newManuscriptIn(expositionRoot) }] : []),
         { label: 'New Folder Inside…', disabled: busy, run: () => newFolder(expositionRoot) });
       if (folders.includes(expositionRoot)) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(expositionRoot) });
+    } else if (row?.smart?.startsWith('stack:') && actions.removeStack) {
+      items.push({ label: 'Show Cards', disabled: busy, run: () => select(row) },
+        '-', { label: 'Remove Stack (keeps its cards)', disabled: busy, run: () => actions.removeStack(row.smart, row.name) });
     } else if (row && !row.smart) {
       const name = row.name, count = actions.countIn?.(row.path) ?? 0;
       if (actions.printFolder) items.push({ label: `Print All Cards in ${name} (${count})`, disabled: busy || !count, run: () => actions.printFolder(row.path) }, '-');

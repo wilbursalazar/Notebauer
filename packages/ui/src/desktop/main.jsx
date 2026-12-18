@@ -3370,6 +3370,21 @@ function Notebauer() {
   const printLibraryCards = useCallback(entries => actions.current.printBatch(entries), []);
   const revealLibraryItem = useCallback(path => invoke('reveal_in_folder', { path }).catch(error => setStatus(String(error))), []);
   const libraryActions = {
+    // A stack in the folder list can be removed; its cards stay where they are (Wilbur, 17 Dec: stacks were undeletable).
+    async removeStack(key, name) {
+      const [, boardId, pileId] = key.split(':');
+      try {
+        const snapshot = await invoke('read_boards', { vaultKey });
+        const next = snapshot.boards.map(board => board.id !== boardId ? board : { ...board,
+          piles: (board.piles ?? []).filter(pile => pile.id !== pileId),
+          pins: (board.pins ?? []).map(pin => { if (pin.pileID !== pileId) return pin; const { pileID, ...loose } = pin; return loose; }) });
+        await invoke('write_boards', { vaultKey, boards: next, revision: snapshot.revision });
+        setBoardChanges(count => count + 1);
+        window.dispatchEvent(new Event('notebauer-boards-changed'));
+        if (shownSmart === key) chooseFolder(null);
+        setStatus(`Removed the stack ${name}. Its cards are unchanged.`);
+      } catch (error) { setStatus(`Couldn't remove the stack: ${error}`); }
+    },
     async createFolder(parent, name) {
       try {
         if (isExposition(parent)) return await newManuscriptFolder(parent, name);
@@ -3660,7 +3675,7 @@ function Notebauer() {
     const setting = {
       zoom: 'interface-zoom', accent: 'accent-color', typewriter: 'typewriter-mode', manuscriptOutlineBar: 'manuscript-outline-bar', expositionFont: 'exposition-font',
       expositionWidth: 'exposition-width', expositionSpacing: 'exposition-spacing', expositionTextSize: 'exposition-text-size',
-      researchColors: 'research-colour-labels', inbox: 'show-inbox',
+      researchColors: 'research-colour-labels', researchCards: 'research-cards', inbox: 'show-inbox',
       colourMark: 'colour-mark', cardRows: 'card-rows', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
     }[key];
     if (setting) {
@@ -4135,7 +4150,7 @@ function Notebauer() {
         detach={detachReader} libraryCards={vault?.cards}
         preferredCardMode={highlightCard} changePreferredCardMode={value => changeSetting('highlightCard', value)}
         parentCard={card?.number} showReaderCard={showReaderCard} /> : researchVisible ?
-        <ManuscriptResearch key={card?.id ?? card?.draftKey} sections={outline} active={currentSection?.key} allCards={allCards} showColors
+        <ManuscriptResearch key={card?.id ?? card?.draftKey} cardText={interfaceSettings.researchCards} sections={outline} active={currentSection?.key} allCards={allCards} showColors
           vaultKey={vaultKey} vaultSession={vaultSession} manuscriptPath={manuscriptPath}
           busy={busy} printCards={printSupported ? printBatch : null} makeBoard={canEditStacks ? makeResearchBoard : null}
           moveCard={canEditStacks && !busy ? moveResearchCard : null}

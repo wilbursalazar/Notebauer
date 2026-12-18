@@ -486,7 +486,7 @@ export default function EditorWindow() {
       </div></div>
       {researchVisible ? <DetachedManuscriptResearch key={card.id} manuscript={card} text={manuscriptText} sections={outline}
         current={currentSection} reveal={researchReveal} allCards={vaultCards} vaultKey={vaultKey} boardRevision={boardRevision}
-        showColors={expositionStyle.researchColors}
+        showColors={expositionStyle.researchColors} cardText={expositionStyle.researchCards}
         select={selectSection} open={entry => actions.current.followLink('/' + entry.id.replace(/\.md$/i, ''), true)}
         insert={entry => void useResearchCard(entry)} cite={entry => void useResearchCard(entry, true)} edit={editResearch} place={placeResearch}
         moveSection={!busy ? moveSection : null}

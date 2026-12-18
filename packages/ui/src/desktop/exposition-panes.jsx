@@ -188,7 +188,7 @@ export function ManuscriptChapterTabs({ sections, current, select, jump, folds, 
   </nav>;
 }
 
-export function DetachedManuscriptResearch({ manuscript, text, sections, current, reveal, allCards, vaultKey, boardRevision, showColors,
+export function DetachedManuscriptResearch({ cardText, manuscript, text, sections, current, reveal, allCards, vaultKey, boardRevision, showColors,
   select, open, insert, cite, edit, place, moveSection, printCards, makeBoard, busy, onMove, onError }) {
   const [boards, setBoards] = useState([]);
   const [folded, setFolded] = useState(() => new Set());
@@ -265,7 +265,7 @@ export function DetachedManuscriptResearch({ manuscript, text, sections, current
     });
   }
   return <>
-    <ManuscriptResearch sections={sections} active={current?.key} allCards={allCards} showColors={showColors} vaultKey={vaultKey} manuscriptPath={manuscript.id}
+    <ManuscriptResearch cardText={cardText} sections={sections} active={current?.key} allCards={allCards} showColors={showColors} vaultKey={vaultKey} manuscriptPath={manuscript.id}
       folded={folded} setFolded={setFolded} reveal={reveal} busy={busy} select={select} open={open} insert={insert} cite={cite}
       printCards={printCards} makeBoard={makeBoard} context={showMenu}
       moveCard={stacks && !busy ? moveCard : null}
@@ -294,7 +294,7 @@ export function DetachedManuscriptResearch({ manuscript, text, sections, current
   </>;
 }
 
-export function ManuscriptResearch({ sections, active, allCards, cardsFor, foldersFor, groupsFor, folded, setFolded, reveal, showColors, vaultKey, vaultSession, manuscriptPath,
+export function ManuscriptResearch({ cardText = 'full', sections, active, allCards, cardsFor, foldersFor, groupsFor, folded, setFolded, reveal, showColors, vaultKey, vaultSession, manuscriptPath,
   select, open, insert, cite, add, addGroup, remove, unlink, unlinkGroup, makeSection, context, place, moveSection,
   printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave, progressFor = null, setGoalFor = null }) {
   const list = useRef(null);
@@ -369,7 +369,7 @@ export function ManuscriptResearch({ sections, active, allCards, cardsFor, folde
     if (event.defaultPrevented || !place || !active || event.dataTransfer.types.includes(SECTION_TYPE)) return null;
     return researchDragEffect(event.dataTransfer, event.altKey);
   }
-  return <aside id="exposition-research" className="exposition-research" aria-label="Research" tabIndex={0}
+  return <aside id="exposition-research" className="exposition-research" aria-label="Research" tabIndex={0} data-card-text={cardText}
     onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onKeyDown={onKeyDown}
     onPointerDown={event => {
       if (!event.target.closest('button, a, input, [role="menu"]')) event.currentTarget.focus({ preventScroll: true });

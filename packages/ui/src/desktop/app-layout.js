@@ -138,6 +138,8 @@ export const ZETTEL_ID_STYLES = [['luhmann', 'Luhmann'], ['date', 'DD-MM-YY'], [
 // The card list: one line per card (Wilbur, 17 Dec: "minimalist and nicer"), or Swift's title, preview and date.
 export const CARD_ROWS = [['line', 'One line'], ['detailed', 'Title, preview and date']];
 export const COLOUR_MARKS = [['bar', 'Bar along the top'], ['dot', 'Dot']];
+// Research cards: the card's whole text under its title, or the title alone (Wilbur, 17 Dec: "minimalist, full info from card. optional").
+export const RESEARCH_CARDS = [['full', 'Title and full text'], ['title', 'Title only']];
 
 export function zettelTimestamp(style, at = new Date()) {
   if (style !== 'date' && style !== 'minute') return null;
@@ -167,6 +169,7 @@ export function interfacePreferences(storage) {
     manuscriptOutlineBar: storage.getItem('manuscript-outline-bar') === 'true',
     typewriter: storage.getItem('typewriter-mode') === 'true',
     researchColors: storage.getItem('research-colour-labels') !== 'false',
+    researchCards: valid(RESEARCH_CARDS, storage.getItem('research-cards'), 'full'),
     inbox: storage.getItem('show-inbox') !== 'false',
     colourMark: valid(COLOUR_MARKS, storage.getItem('colour-mark'), 'bar'),
     cardRows: valid(CARD_ROWS, storage.getItem('card-rows'), 'line'),
