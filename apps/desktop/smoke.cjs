@@ -347,6 +347,19 @@ if (!process.versions.electron) {
       await waitFor('!!document.querySelector(".chrome-menu-list")', 'manuscript actions');
       assert.ok(await run('document.querySelector(".chrome-menu-list").getBoundingClientRect().right <= innerWidth'), 'manuscript menu fits window');
       await run(`document.querySelector('[aria-label="Manuscript actions"]').click()`);
+      if (process.env.NOTEBAUER_SWITCH) {
+        await run('document.querySelector(".manuscript-chooser").click()');
+        await waitFor('!!document.querySelector("dialog.manuscript-library[open]")', 'picker open');
+        for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({ type, x: 10, y: 120, button: 'left', clickCount: 1 });
+        await waitFor('!document.querySelector("dialog.manuscript-library")', 'click outside picker');
+        const old = path.join(vault, 'Zettel', '21 Memory palaces.md');
+        require('node:fs').renameSync(old, old + '.gone');
+        await run(`document.querySelector('.chrome-places [aria-label="Cards"]').click()`);
+        await waitFor('!document.querySelector(".manuscript-chooser")', 'return to Cards with stale previous tab');
+        console.log('Picker dismissal and stale Cards switch passed');
+        app.exit(0);
+        return;
+      }
       if (process.env.NOTEBAUER_TOOLBAR || process.env.NOTEBAUER_PRODUCTION) {
         assert.equal(await run('!!document.querySelector(".manuscript-chapter-tabs")'), false);
         const toggleOutline = async enabled => {

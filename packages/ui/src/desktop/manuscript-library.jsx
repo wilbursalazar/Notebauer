@@ -213,7 +213,7 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
     void action();
   }
 
-  return <dialog ref={dialog} className="manuscript-library" aria-label={picking ? 'Open Manuscript' : 'Organize Manuscripts'} onClose={close}
+  return <dialog ref={dialog} className="manuscript-library" closedby={picking && !pending ? "any" : "closerequest"} aria-label={picking ? 'Open Manuscript' : 'Organize Manuscripts'} onClose={close}
     onCancel={event => {
       event.preventDefault();
       if (pending) return;

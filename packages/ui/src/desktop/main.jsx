@@ -1607,11 +1607,23 @@ function Notebauer() {
   function leaveExposition() {
     return perform(async () => {
       if (!(await canSwitch())) return false;
-      const previous = focusedSide ?? openTabs.findLast(tab => !tab.manuscript && !tab.external) ??
-        sideGroups[0]?.tabs.find(tab => tab.id === sideGroups[0].selected);
-      if (previous && !(await loadCard(previous))) return false;
+      const candidates = [focusedSide, ...openTabs.slice().reverse(),
+        sideGroups[0]?.tabs.find(tab => tab.id === sideGroups[0].selected)];
+      let previous;
+      for (const tab of candidates) {
+        const entry = tab && !tab.external && cardsById.get(tab.id);
+        if (!entry || entry.manuscript) continue;
+        try {
+          if (!(await loadCard(entry))) return false;
+          previous = entry;
+          break;
+        } catch (error) {
+          if (!/\bENOENT\b/.test(String(error))) throw error;
+        }
+      }
       if (isExposition(folder ?? '')) chooseFolder(previous?.id ? parentOf(previous.id) || null : null);
       if (!previous) {
+        saveCaret();
         await checkpoint(true);
         saved.current = editor.current.load('');
         showCard(null);
