@@ -1,13 +1,13 @@
 import { readInstalledThemes } from './theme-store.js';
 // Palette roles and retired names follow the shared Swift ThemeCatalog.
 export const BUILTIN_THEMES = [
-  ['system', 'System'], ['notebauer', 'Notebauer'], ['oxford', 'Oxford'], ['quartz', 'Quartz'], ['ito', 'Itô'],
-  ['notebauer-night', 'Notebauer Night'], ['oxford-night', 'Oxford Night'], ['quartz-night', 'Quartz Night'], ['ito-night', 'Itô Night'],
+  ['system', 'System'], ['notebauer', 'Notebauer'], ['oxford', 'Moscow'], ['quartz', 'Athens'], ['ito', 'Tokyo'], ['new-york', 'New York'],
+  ['notebauer-night', 'Notebauer Night'], ['oxford-night', 'Moscow Night'], ['quartz-night', 'Athens Night'], ['ito-night', 'Tokyo Night'], ['new-york-night', 'New York Night'],
 ];
 
 const aliases = {
   'atelier-obsidian-glass': 'notebauer-night', // Obsidian Glass became Notebauer Night (17 Dec)
-  paper: 'oxford', light: 'oxford', porcelain: 'oxford', dawn: 'oxford', cairo: 'oxford', vellum: 'oxford', pencil: 'quartz', fog: 'quartz', sage: 'quartz', corinth: 'quartz', cossack: 'quartz', aizome: 'ito', terracotta: 'oxford', lapis: 'notebauer', madder: 'quartz', dark: 'notebauer-night', umbra: 'notebauer-night', midnight: 'notebauer-night', inkwell: 'quartz-night', slate: 'quartz-night', graphite: 'quartz-night', 'ink-gold': 'oxford-night', 'deep-teal': 'oxford-night', 'umber-sky': 'oxford-night', harbor: 'oxford-night', charcoal: 'quartz-night', vespers: 'oxford-night', 'cairo-night': 'oxford-night', lauds: 'quartz', andromeda: 'notebauer', 'andromeda-night': 'notebauer-night', matutine: 'quartz', vespertine: 'oxford-night', rome: 'oxford', 'rome-night': 'oxford-night', tokyo: 'quartz', 'tokyo-night': 'quartz-night',
+  paper: 'oxford', light: 'oxford', porcelain: 'oxford', dawn: 'oxford', cairo: 'oxford', vellum: 'oxford', pencil: 'quartz', fog: 'quartz', sage: 'quartz', corinth: 'quartz', cossack: 'quartz', aizome: 'ito', terracotta: 'oxford', lapis: 'notebauer', madder: 'quartz', dark: 'notebauer-night', umbra: 'notebauer-night', midnight: 'notebauer-night', inkwell: 'quartz-night', slate: 'quartz-night', graphite: 'quartz-night', 'ink-gold': 'oxford-night', 'deep-teal': 'oxford-night', 'umber-sky': 'oxford-night', harbor: 'oxford-night', charcoal: 'quartz-night', vespers: 'oxford-night', 'cairo-night': 'oxford-night', lauds: 'quartz', andromeda: 'notebauer', 'andromeda-night': 'notebauer-night', matutine: 'quartz', vespertine: 'oxford-night', rome: 'oxford', 'rome-night': 'oxford-night', tokyo: 'ito', 'tokyo-night': 'ito-night',
 };
 const colorRoles = {
   background: '--paper', gradientEnd: '--gradient', text: '--ink', accent: '--accent', onAccent: '--on-accent',

@@ -1,0 +1,10 @@
+.web-study form,.web-study footer { padding:10px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.web-study form input { flex:1; min-width:90px; }
+.web-study footer span { flex:1; min-width:110px; color:var(--muted); }
+.web-study article { min-height:0; overflow:auto; overscroll-behavior:contain; color:var(--ink); background:var(--paper); padding:24px max(18px,calc((100% - 66ch) / 2)); font-family:Georgia,serif; line-height:1.68; overflow-wrap:anywhere; user-select:text; }
+.web-study article small { display:block; font:13px/1.5 system-ui; color:var(--muted); }
+.web-study article :is(h1,h2,h3,h4,h5,h6) { line-height:1.25; }
+.web-study .found { background:color-mix(in srgb,var(--accent) 20%,transparent); }
+.web-study :is(input,button) { border:1px solid var(--line); background:var(--surface); color:var(--ink); border-radius:6px; padding:5px 9px; }
+.web-study button:enabled:hover { background:var(--line); }
+.web-study button:disabled { opacity:.55; }

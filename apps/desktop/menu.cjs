@@ -83,7 +83,7 @@ function template(captureLabel, showCapture) {
       key('Web Link', 'cmd+k'),
     ] },
     { label: 'Card', submenu: [
-      key('Boards', 'cmd+alt+b'),
+      key('Maps', 'cmd+alt+b'),
       key('Parent Card', 'ctrl+up'),
       key('First Child', 'ctrl+down'),
       key('Previous Sibling', 'ctrl+left'),

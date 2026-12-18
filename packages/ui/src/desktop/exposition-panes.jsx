@@ -296,7 +296,7 @@ export function DetachedManuscriptResearch({ cardText, manuscript, text, section
 
 export function ManuscriptResearch({ cardText = 'full', sections, active, allCards, cardsFor, foldersFor, groupsFor, folded, setFolded, reveal, showColors, vaultKey, vaultSession, manuscriptPath,
   select, open, insert, cite, add, addGroup, remove, unlink, unlinkGroup, makeSection, context, place, moveSection,
-  printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave, progressFor = null, setGoalFor = null }) {
+  paneMenu = [], printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave, progressFor = null, setGoalFor = null }) {
   const list = useRef(null);
   const [appendTarget, setAppendTarget] = useState(false);
   const [backgroundTarget, setBackgroundTarget] = useState(false);
@@ -350,8 +350,8 @@ export function ManuscriptResearch({ cardText = 'full', sections, active, allCar
     ...(printCards && selectedCards.length ? [{ label: selectedCards.length === 1 ? 'Print Chosen Card' : `Print ${selectedCards.length} Chosen Cards`,
       run: () => printCards(selectedCards) }] : []),
     ...(makeBoard && allResearchCards.length ? [{
-      label: selectedCards.length === 1 ? 'Make a Board from the Chosen Card' : selectedCards.length
-        ? `Make a Board from ${selectedCards.length} Chosen Cards` : 'Make a Board from These Cards',
+      label: selectedCards.length === 1 ? 'Make a Map from the Chosen Card' : selectedCards.length
+        ? `Make a Map from ${selectedCards.length} Chosen Cards` : 'Make a Map from These Cards',
       run: () => makeBoard(selectedCards.length ? selected : research),
     }] : []),
     ...(allResearchCards.length ? [{ label: 'Choose All Cards', run: chooseAll }] : []),
@@ -382,7 +382,7 @@ export function ManuscriptResearch({ cardText = 'full', sections, active, allCar
       <button type="button" disabled={!sections.length} onClick={() => setFolded(allFolded ? new Set() : new Set(sections.map(section => section.key)))}>
         {allFolded ? 'Open All' : 'Fold All'}
       </button>
-      <ChromeMenu label="Research actions" icon="more" bare disabled={busy || !paneActions.length} items={paneActions} />
+      <ChromeMenu label="Research actions" icon="more" bare disabled={busy || !(paneMenu.length || paneActions.length)} items={[...paneMenu, ...paneActions]} />
     </header>
     <div className="exposition-stacks" ref={list} data-drop-active={backgroundTarget || undefined}
       onDragOver={event => {

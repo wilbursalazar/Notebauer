@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './backend.js';
-import { SORTS, cardKind, clampWidth, isExposition, manuscriptName, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
+import { cardKind, clampWidth, isExposition, manuscriptName, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import { displayCardTitle } from './app-layout.js';
 import { cardLink } from './card-links.js';
@@ -344,6 +344,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
   // on each frame (5,000 rows added about 20 ms to every preview, 17 Dec), so rows far below are left out;
   // a spacer keeps the scroll bar the length of the whole list.
   const [shown, setShown] = useState(LIST_PAGE);
+  const [rowHeight, setRowHeight] = useState(LIST_ROW);
   const want = useRef(null); // { index, focus } to scroll to (and focus) once that row is drawn
   const [reveal, setReveal] = useState(null);
   // A new list starts at its top with one page drawn (before the scroll check below, which would otherwise
@@ -356,6 +357,16 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
   const revealIndex = reveal ? entries.findIndex(entry => entry.id === reveal) : -1;
   const limit = Math.min(entries.length, Math.max(shown, selectedIndex + 1 + LIST_MARGIN, revealIndex + 1 + LIST_MARGIN));
   const drawn = useMemo(() => limit < entries.length ? entries.slice(0, limit) : entries, [entries, limit]);
+  useLayoutEffect(() => {
+    if (limit >= entries.length) return;
+    const row = list.current?.querySelector('.library-card-row:not(.library-draft-row)');
+    if (!row) return;
+    const measure = () => { if (row.offsetHeight) setRowHeight(row.offsetHeight); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [drawn, limit, entries.length]);
   useEffect(() => {
     const viewport = list.current?.closest('.library-results') ?? list.current?.parentElement;
     if (!viewport || limit >= entries.length) return;
@@ -363,13 +374,12 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       const bottom = viewport.scrollTop + viewport.clientHeight;
       const end = list.current?.querySelector(':scope > .library-list-spacer')?.offsetTop ?? Infinity;
       if (bottom + 1200 < end) return;
-      const row = list.current?.querySelector('.library-card-row:not(.library-draft-row)')?.offsetHeight || LIST_ROW;
-      setShown(count => Math.max(count, limit + LIST_PAGE, Math.ceil(bottom / row) + LIST_PAGE));
+      setShown(count => Math.max(count, limit + LIST_PAGE, Math.ceil(bottom / rowHeight) + LIST_PAGE));
     };
     more();
     viewport.addEventListener('scroll', more, { passive: true });
     return () => viewport.removeEventListener('scroll', more);
-  }, [limit, entries.length]);
+  }, [limit, entries.length, rowHeight]);
   useLayoutEffect(() => {
     const target = want.current;
     if (!target || !rowRefs.current[target.index]) return;
@@ -429,6 +439,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       items.push('-');
       if (fileActions.newCardIn && !entry.manuscript) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(inFolder) });
       if (fileActions.newManuscriptIn && entry.manuscript) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => fileActions.newManuscriptIn(inFolder) });
+      if (manuscriptFolder) items.push({ label: 'New Book…', disabled: busy, run: () => fileActions.newBook(manuscriptFolder) });
       items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(inFolder) });
     }
     if (printable(entry)) {
@@ -582,6 +593,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     const items = [];
     if (fileActions.newCardIn && !manuscriptFolder) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(here) });
     if (fileActions.newManuscriptIn && (manuscriptFolder || here)) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => fileActions.newManuscriptIn(manuscriptFolder || here) });
+    if (manuscriptFolder) items.push({ label: 'New Book…', disabled: busy, run: () => fileActions.newBook(manuscriptFolder) });
     items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(here) });
     setMenu({ x: event.clientX, y: event.clientY, items, index: -1 });
   }
@@ -650,7 +662,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
         picked={choosing && picked.has(entry.id)} favorite={favoriteSet.has(entry.id)} primary={primary} busy={busy} now={now} actions={actions} rowRefs={rowRefs} showColors={showColors}
         onRowClick={onRowClick} onRowMenu={onRowMenu} drag={drag} showTheme={showTheme} />)}
       {limit < entries.length && <li className="library-list-spacer" role="presentation" aria-hidden="true"
-        style={{ height: (entries.length - limit) * LIST_ROW }} />}
+        style={{ height: (entries.length - limit) * rowHeight }} />}
       {manuscriptFolder && fileActions?.moveManuscripts && drag ? <li className={endLabel ? 'library-empty library-manuscript-end' : 'library-manuscript-end'}
         role={endLabel ? undefined : 'presentation'} onDragOver={event => drag.over(event, null)}
         onDragLeave={drag.leave} onDrop={event => drag.drop(event, null)}>{endLabel}</li>
@@ -735,49 +747,4 @@ export function LibraryWidthHandle({ onCollapse = null }) {
     aria-valuemin={180} aria-valuemax={460} aria-valuenow={Math.round(width)} tabIndex={0}
     onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => { setWidth(238); save(238); }}
     title={onCollapse ? 'Drag to resize · drag far left to hide the sidebar' : undefined} />;
-}
-
-/** The list header's sort menu: Swift's arrow.up.arrow.down menu with an inline picker. */
-export function SortMenu({ sort, onSort, disabled }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef(null);
-  const items = useRef([]);
-  const label = SORTS.find(([key]) => key === sort)?.[1] ?? SORTS[0][1];
-
-  useEffect(() => {
-    if (!open) return;
-    const close = event => { if (!root.current?.contains(event.target)) setOpen(false); };
-    document.addEventListener('pointerdown', close);
-    const chosen = Math.max(0, SORTS.findIndex(([key]) => key === sort));
-    items.current[chosen]?.focus();
-    return () => document.removeEventListener('pointerdown', close);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function onMenuKey(event) {
-    const index = items.current.indexOf(document.activeElement);
-    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-    if (step) {
-      event.preventDefault();
-      items.current[(index + step + SORTS.length) % SORTS.length]?.focus();
-    } else if (event.key === 'Escape' || event.key === 'Tab') {
-      if (event.key === 'Escape') event.preventDefault();
-      setOpen(false);
-      root.current?.querySelector('.library-sort-button')?.focus();
-    }
-  }
-
-  return <div className="library-sort" ref={root}>
-    <button type="button" className="library-sort-button" aria-haspopup="menu" aria-expanded={open}
-      aria-label={`Sort cards: ${label}`} title="Sort cards" disabled={disabled} onClick={() => setOpen(value => !value)}>
-      <Icon name="sort" />
-    </button>
-    {open && <div className="library-sort-menu" role="menu" aria-label="Sort By" onKeyDown={onMenuKey}>
-      <div className="library-sort-heading" aria-hidden="true">Sort By</div>
-      {SORTS.map(([key, title], index) => <button key={key} type="button" role="menuitemradio"
-        aria-checked={key === sort} ref={node => { items.current[index] = node; }}
-        onClick={() => { onSort(key); setOpen(false); root.current?.querySelector('.library-sort-button')?.focus(); }}>
-        <span className="library-sort-check">{key === sort && <Icon name="check" />}</span>{title}
-      </button>)}
-    </div>}
-  </div>;
 }

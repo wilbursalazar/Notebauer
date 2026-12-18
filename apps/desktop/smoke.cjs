@@ -75,6 +75,12 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, 'Index', 'Memory.md'), '---\ncardify_index: true\n---\n# Memory\n\n[[21 Memory palaces]]\n');
   writeFileSync(path.join(vault, 'Workspaces', 'Exposition', 'Draft.md'), '# Draft\n\nManuscript content.\n\n## Opening\n\nThe first section.\n');
   if (process.env.NOTEBAUER_AUTHOR) {
+    if (process.env.NOTEBAUER_BOOKS) {
+      const folder = path.join(vault, 'Workspaces', 'Exposition', 'Volume');
+      mkdirSync(folder);
+      for (const name of ['Alpha', 'Beta']) writeFileSync(path.join(folder, name + '.md'), '# ' + name + '\n\nChapter text.');
+      writeFileSync(path.join(folder, '.kaster-order'), 'Beta.md\nAlpha.md\n');
+    }
     const root = process.env.NOTEBAUER_WORKSHOPS || path.join(__dirname, '../../packages/workshops');
     for (const id of ['writers-workshop', 'researchers-workshop']) {
       require('node:fs').cpSync(path.join(root, id), path.join(vault, 'Notebauer', 'Add-ons', id), { recursive: true });
@@ -279,6 +285,51 @@ if (!process.versions.electron) {
         await click('.folder-media [title="Project/Project source.pdf"]');
         await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Local project source"))', 'project PDF opened');
         assert.deepEqual(readFileSync(path.join(vault, 'Project', 'Project source.pdf')), readFileSync(source));
+        const panel = await run(`(() => {
+          const r = document.querySelector('.reader-highlights').getBoundingClientRect();
+          return {x:Math.floor(r.left+20),y:Math.floor(r.top+30)};
+        })()`);
+        for (const deltaY of [-160,160]) {
+          page.sendInputEvent({ type:'mouseWheel', ...panel, deltaX:0, deltaY, canScroll:true });
+          await wait(200);
+          assert.equal(await run('window.scrollY'),0,'window stays put');
+        }
+        assert.ok(await run('document.scrollingElement.scrollHeight<=innerHeight'),'no outer scrollbar');
+        await run('document.querySelector(".reader-highlights").scrollTop = 0;0');
+
+        const clipBody = JSON.stringify({ title: 'Smoke article', text: 'Smoke heading\nA clipped sentence.\nThe rest of the page.', selection: false, source: "https://example.com/smoke",
+          author: 'Clip Author', published: '2026-12-05', headings: [{ text: 'Smoke heading', level: 2 }] });
+        const clipStatus = await new Promise((resolve, reject) => {
+          const request = require('node:http').request({ host: '127.0.0.1', port: Number(process.env.NOTEBAUER_CLIPPER_PORT), path: '/clip', method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(clipBody), Origin: 'chrome-extension://smoke', 'X-Notebauer-Clipper': 'smoke-pairing-code' } },
+            response => { response.resume(); resolve(response.statusCode); });
+          request.on('error', reject);
+          request.end(clipBody);
+        });
+        assert.equal(clipStatus,202);
+        await waitFor('document.querySelector(".capture-dialog .primary")?.textContent==="Save Source"', 'full text capture');
+        await click('.capture-dialog .primary');
+        await waitFor('!!document.querySelector(".web-study article h2")','study source opened');
+        assert.equal(await run('document.querySelector(".web-study h2").textContent'),'Smoke heading');
+        const clips = path.join(vault,'Attachments','Web Clips');
+        assert.deepEqual(require('node:fs').readdirSync(clips),['Smoke article.webclip']);
+        const research = path.join(vault,'Research');
+        const prior = require('node:fs').readdirSync(research);
+        await run(`(() => {
+          const p=document.querySelector('.web-study p');
+          const r=document.createRange(); r.selectNodeContents(p);
+          window.getSelection().removeAllRanges(); window.getSelection().addRange(r);
+          p.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+        })()`);
+        await waitFor('!!document.querySelector(".web-study .primary:enabled")','quote selection');
+        await click('.web-study .primary');
+        await waitFor('document.querySelector(".web-study footer").textContent.includes("saved with citation")','card saved');
+        const files = require('node:fs').readdirSync(research).filter(f=>!prior.includes(f));
+        assert.equal(files.length,1);
+        const quote = readFileSync(path.join(research,files[0]),'utf8');
+        for (const part of ['Clip Author','example.com/smoke','A clipped sentence.', '.webclip#page=2']) assert.ok(quote.includes(part),quote);
+        console.log('Web source capture, passage and citation passed');
+
         console.log('Mixed project, breadcrumbs, scoped search, draft destinations, reopening, PDF import and Unfiled passed');
         app.exit(0);
         return;
@@ -343,6 +394,23 @@ if (!process.versions.electron) {
           bar.querySelector('.chrome-places [aria-label="Manuscripts"]').getAttribute('aria-pressed') === 'true' &&
           !document.querySelector('.exposition-titlebar');
       })()`), 'manuscript toolbar controls fit at 850px');
+      await run(`document.querySelector('[aria-label="Manuscript actions"]').click()`);
+      await waitFor('!!document.querySelector(".chrome-menu-list")', 'manuscript actions');
+      assert.ok(await run('document.querySelector(".chrome-menu-list").getBoundingClientRect().right <= innerWidth'), 'manuscript menu fits window');
+      await run(`document.querySelector('[aria-label="Manuscript actions"]').click()`);
+      if (process.env.NOTEBAUER_SWITCH) {
+        await run('document.querySelector(".manuscript-chooser").click()');
+        await waitFor('!!document.querySelector("dialog.manuscript-library[open]")', 'picker open');
+        for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({ type, x: 10, y: 120, button: 'left', clickCount: 1 });
+        await waitFor('!document.querySelector("dialog.manuscript-library")', 'click outside picker');
+        const old = path.join(vault, 'Zettel', '21 Memory palaces.md');
+        require('node:fs').renameSync(old, old + '.gone');
+        await run(`document.querySelector('.chrome-places [aria-label="Cards"]').click()`);
+        await waitFor('!document.querySelector(".manuscript-chooser")', 'return to Cards with stale previous tab');
+        console.log('Picker dismissal and stale Cards switch passed');
+        app.exit(0);
+        return;
+      }
       if (process.env.NOTEBAUER_TOOLBAR || process.env.NOTEBAUER_PRODUCTION) {
         assert.equal(await run('!!document.querySelector(".manuscript-chapter-tabs")'), false);
         const toggleOutline = async enabled => {
@@ -471,13 +539,150 @@ if (!process.versions.electron) {
           await click('[aria-label="Manuscript actions"]');
           await waitFor('!!document.querySelector(".chrome-menu-list")', 'manuscript actions');
           const labels = await run('document.querySelector(".chrome-menu-list").textContent');
-          for (const label of ['Compile Manuscripts', 'Compare Manuscripts', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
+          for (const label of ['Writer’s Workshop', 'Compile Manuscripts', 'Compare Manuscripts', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
           assert.equal(labels.includes('Update Bibliography'), researcher);
           await click('[aria-label="Manuscript actions"]');
         };
+        if (process.env.NOTEBAUER_MAP_DROP) {
+          await waitFor('!!document.querySelector("#exposition-research .chrome-stack")', 'manuscript Research');
+          await run(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'b',code:'KeyB',altKey:true,metaKey:true,bubbles:true}));0`);
+          await waitFor('!!document.querySelector(".map-view") && !document.querySelector(".map-empty")?.textContent.includes("Loading")', 'Maps');
+          const mapTool = label => run(`[...document.querySelectorAll(".map-view button")].find(el=>el.textContent.trim()==='${label}').click();0`);
+          await mapTool('Zettelkasten');
+          await waitFor('document.querySelectorAll(".map-card").length >= 2','Zettel cards');
+          if (process.env.NOTEBAUER_MAP_DROP === 'close') {
+            await run(`(() => { const canvas = document.querySelector('.map-canvas');
+              const r = canvas.getBoundingClientRect();
+              canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.x + 80, clientY: r.y + 80 })); })(); 0`);
+            await waitFor('document.activeElement?.classList.contains("map-idea-input")', 'editable idea');
+            await page.insertText('Keep this unfinished idea');
+            assert.equal(await run('document.querySelector(".map-idea-input").value'), 'Keep this unfinished idea');
+            const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
+            window.close();
+            assert.ok(await Promise.race([closed, wait(5000).then(() => false)]));
+            const data = JSON.parse(readFileSync(path.join(vault, '.notebauer-maps.json'), 'utf8'));
+            assert.ok(Object.values(data.maps).some(map => map.ideas.some(idea => idea.text === 'Keep this unfinished idea')));
+            console.log('Closing with an active map idea saved the text');
+            app.exit(0); return;
+          }
+          await run(`const canvas=document.querySelector('.map-canvas'); canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
+          await mapTool('Group…');
+          await waitFor('!!document.querySelector("[name=groupName]")','name');
+          await page.insertText('Evidence');
+          await mapTool('Group Cards');
+          await waitFor('!!document.querySelector(".map-cluster button")','cluster');
+          const xy = await run(`(() => {const r=document.querySelector('.chrome-stack-header').getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]})()`);
+          await run(`document.querySelector('.map-cluster button').dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,bubbles:true,button:0,clientX:100,clientY:100}));0`);
+          for (const type of ['pointermove','pointerup']) {
+            await wait(100);
+            await run(`document.querySelector('.map-canvas').dispatchEvent(new PointerEvent('${type}',{bubbles:true,pointerId:1,clientX:${xy[0]},clientY:${xy[1]}}));0`);
+          }
+          await waitFor('document.querySelector("#exposition-research").textContent.includes("Stacked note")','map cards in manuscript');
+          console.log('Direct group drag from Maps to Research passed');
+          await run(`document.querySelector('.map-cluster button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:250,clientY:200}));0`);
+          const command = process.env.NOTEBAUER_MAP_DROP === 'section' ? 'New Section from Group' : 'New Chapter from Group';
+          const action = `[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('${command}'))`;
+          await waitFor(action + ' != null', command);
+          await run(action + '.click();0');
+          await waitFor('!document.querySelector(".map-view") && document.querySelector("#exposition-research").textContent.includes("Evidence")', 'linked heading');
+          const draftPath = require('node:fs').readdirSync(vault, { recursive: true }).find(file => path.basename(file) === 'Draft.md');
+          const draft = readFileSync(path.join(vault, draftPath), 'utf8');
+          assert.match(draft, process.env.NOTEBAUER_MAP_DROP === 'section' ? /^## Evidence$/m : /^# Evidence$/m);
+          const savedBoards = JSON.parse(readFileSync(path.join(vault, '.kaster-boards.json'), 'utf8'));
+          assert.ok(savedBoards.some(board => board.manuscript && board.piles.some(pile =>
+            pile.boardGroups?.some(group => group.title === 'Evidence'))));
+          console.log(command + ' passed');
+          app.exit(0); return;
+        }
         await checkTools(false, false);
         await switchAddon('Writer’s Workshop', true);
         await checkTools(true, false);
+        if (process.env.NOTEBAUER_BOOKS) {
+          const context = async (selector, label) => {
+            await run(`document.querySelector('${selector}').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:100,clientY:200}));0`);
+            const item = `[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('${label}'))`;
+            await waitFor('!!' + item, label);
+            await run(item + '.click();0');
+          };
+          const volume = '.manuscript-folder-rows button[title$="Volume"]';
+          await context('[data-path=":exposition"]', 'New Book');
+          await waitFor('!!document.querySelector(".manuscript-library input")', 'Book title');
+          await page.insertText('My book');
+          await click('.manuscript-library button.primary');
+          await waitFor('!!document.querySelector(".manuscript-crumbs svg[role=img]")', 'Open book');
+          await click('.manuscript-crumbs button');
+          await waitFor('!!document.querySelector(".manuscript-folder-title svg")', 'Closed book');
+          await context(volume, 'Use as Book');
+          await menu('Organize Manuscripts');
+          assert.equal(await run('document.querySelectorAll(".manuscript-library-item svg[aria-label=Book]").length'), 2);
+          await run('document.querySelector(".manuscript-library").close();0');
+          await context(volume, 'Compile Book');
+          await waitFor('document.querySelectorAll(".author-chapter").length===2', 'two chapters');
+          assert.match(await run('document.querySelector(".author-chapter").textContent'), /Beta/);
+          const file = path.join(profile, 'Volume.pdf');
+          require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+          await click('.author-dialog button.primary');
+          for (let i = 0; i < 100 && !require('node:fs').existsSync(file); i++) await wait(100);
+          assert.equal(readFileSync(file).slice(0, 5).toString(), '%PDF-');
+          console.log('Book creation, icons, folder conversion, chapter order and PDF passed');
+          app.exit(0); return;
+        }
+        if (process.env.NOTEBAUER_WORKSHOP) {
+          const workshop = async () => {
+            await menu('Writer’s Workshop');
+            await waitFor('!!document.querySelector("dialog.ww[open]")','Workshop');
+          };
+          const button = async label => {
+            const item = '[...document.querySelectorAll(".ww button")].find(el=>el.textContent.trim()===' + JSON.stringify(label) + ')';
+            await waitFor('!!' + item + ' && !' + item + '.disabled',label,40);
+            await run(item + '.click();0'); await wait(120);
+          };
+          const select = async label => {
+            await run(`(() => { const el=document.querySelector('.ww select[aria-label="${label}"]');el.selectedIndex=1;el.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+            await wait(120);
+          };
+          await click('[aria-label="Research actions"]');
+          await waitFor('document.querySelector(".exposition-research .chrome-menu-list")?.textContent.includes("Show Preview")', 'empty Research menu');
+          await run(`[...document.querySelectorAll('.exposition-research [role=menuitem]')].find(el=>el.textContent.includes('Writer’s Workshop')).click();0`);
+          await waitFor('!!document.querySelector("dialog.ww[open]")', 'Workshop via Research');
+          await select('Add chapter');
+          await click('.ww-row:nth-of-type(3) button[aria-label^="Move up"]');
+          await button('Save *');
+          await button('Done');
+          await workshop();
+          assert.equal(await run('document.querySelectorAll(".ww-row").length'),2);
+          await button('Read');
+          await waitFor('document.querySelectorAll(".ww article").length===2','continuous reading');
+          await button('References');
+          await waitFor('!!document.querySelector(".ww-target")','book targets');
+          await button('Proof');
+          await waitFor('!!document.querySelector(".ww canvas")','book proof');
+          const file = path.join(profile,'checked-proof.pdf');
+          require('electron').dialog.showSaveDialog = async () => ({ canceled:false, filePath:file });
+          await button('Export PDF…');
+          await waitFor('document.querySelector(".ww [role=status]")?.textContent.includes("exported")','proof exported');
+          assert.equal(readFileSync(file).slice(0,5).toString(),'%PDF-');
+          await button('Revise');
+          await run('document.querySelector(".ww input").focus()');
+          await page.insertText('First edit');
+          await button('Save checkpoint');
+          await button('Done');
+          await append(' Changed passage.');
+          await workshop();
+          await button('Revise');
+          await select('Earlier version');
+          await button('Compare');
+          await waitFor('!!document.querySelector(".ww-diff .selected")','selected change');
+          await run('window.confirm=()=>true;0');
+          await button(await run('document.querySelector(".ww .primary").textContent'));
+          await waitFor('!document.querySelector("dialog.ww")','revision closed');
+          assert.ok(!(await run(rawCard)).includes('Changed passage.'));
+          await switchAddon('Writer’s Workshop',false);
+          await checkTools(false,false);
+          console.log('Workshop save, reorder, read, references, proof, export and selective restore passed');
+          app.exit(0); return;
+        }
+
         await append('@Augustine');
         await wait(300);
         assert.equal(await run('!!document.querySelector(".cm-tooltip-autocomplete")'), false);
@@ -1305,6 +1510,18 @@ if (!process.versions.electron) {
       require('node:fs').rmSync(printFile, { force: true });
       // The Source Library (Bibliography) isn't among the default icons: right-click the icons and add it.
       const railDefault = await run('[...document.querySelectorAll(".chrome-rail-button")].map(e => e.getAttribute("aria-label").split(",")[0]).join("|")');
+      const dragIcon = async (from, to, expected) => {
+        await run(`(() => {
+          const icons = document.querySelectorAll('.chrome-rail-button');
+          const dataTransfer = new DataTransfer();
+          for (const [index, type] of [[${from}, 'dragstart'], [${to}, 'dragover'], [${to}, 'drop'], [${from}, 'dragend']])
+            icons[index].dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+        })(); 0`);
+        assert.deepEqual(await run('JSON.parse(localStorage.getItem("rail-icons")).slice(0, 2)'), expected);
+      };
+      await dragIcon(0, 1, ['inbox', 'all']);
+      await dragIcon(1, 0, ['all', 'inbox']);
+      await dragIcon(0, 1, ['inbox', 'all']);
       await run(`(() => { const rail = document.querySelector('.chrome-rail'); const box = rail.getBoundingClientRect(); rail.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 20, clientY: box.top + 20 })); })(); 0`);
       await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Source Library"))', 'the icon menu');
       await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Source Library")).click(); 0');
@@ -1351,62 +1568,38 @@ if (!process.versions.electron) {
       const exportPdf = exportedPDF.subarray(0, 5).toString() === '%PDF-' && Boolean(exportedBox)
         && Math.abs(Math.min(+exportedBox[1], +exportedBox[2]) - 216) < 2;
       if (!exportPdf) console.log('export pdf:', { size: exportedPDF.length, box: exportedBox?.slice(1) });
-      // Boards open in their own window (Option-B) and show the board from the vault.
+      // Maps owns the former board shortcut. Generate, group and send in the same workspace.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
-      let boardsWindow = null;
-      for (let i = 0; i < 100 && !(boardsWindow = appWindows.get('boards')); i++) await wait(100);
-      let boardsShown = false;
-      for (let i = 0; boardsWindow && i < 100 && !boardsShown; i++) {
-        boardsShown = await boardsWindow.webContents.executeJavaScript('document.body.innerText.includes("Smoke board")').catch(() => false);
-        if (!boardsShown) await wait(100);
-      }
-      // Open Card from the Boards window: the card opens in the main editor; the Boards window stays.
-      await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Places')).click(); 0`);
-      await waitFor('document.querySelector(".cm-content")?.textContent.includes("for the method")', 'Places before opening from Boards');
-      // As Swift: a click chooses the card without opening it; a double-click opens it.
-      const boardCard = `[...document.querySelectorAll('.board-card > button')].find(b => b.textContent.trim() === 'Mind palaces')`;
-      await boardsWindow?.webContents.executeJavaScript(`${boardCard}.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); 0`).catch(() => {});
-      await wait(400);
-      const boardClickChose = await boardsWindow?.webContents.executeJavaScript(`${boardCard}.getAttribute('aria-pressed') === 'true'`).catch(() => false)
-        && !(await run('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")'));
-      if (!boardClickChose) console.log('board click: should choose the card without opening it');
-      await boardsWindow?.webContents.executeJavaScript(`${boardCard}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); 0`).catch(() => {});
-      let boardOpened = false;
-      for (let i = 0; i < 60 && !boardOpened; i++) {
-        boardOpened = await run('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")');
-        if (!boardOpened) await wait(100);
-      }
-      boardOpened = boardOpened && boardClickChose;
-      // Use in Manuscript from the Boards window: the stack's cards go to a section of the
-      // manuscript, sent through the main window (board_window.rs's send action).
-      const boardPage = code => boardsWindow?.webContents.executeJavaScript(code).catch(error => `failed: ${error.message}`);
-      const boardWait = async (code, what) => { for (let i = 0; i < 80; i++) { if (await boardPage(code) === true) return true; await wait(100); } console.log('board wait:', what); return false; };
-      // A card on the board is drawn as its printed face in the Boards window (its settings cross the window relay).
-      const boardFace = await boardWait('Boolean(document.querySelector(".board-face canvas")) && ![...document.querySelectorAll(".board-face small")].some(e => /Error/.test(e.textContent))', 'a card face drawn in the Boards window');
+      const mapButton = label => run(`[...document.querySelectorAll('.map-view button')].find(b => b.textContent.trim() === '${label}').click(); 0`);
+      await waitFor('!!document.querySelector(".map-view") && !document.querySelector(".map-empty")?.textContent.includes("Loading")', 'Maps shortcut');
+      const mapsInline = !appWindows.has('boards');
+      await mapButton('Zettelkasten');
+      await waitFor('document.querySelectorAll(".map-card").length >= 2', 'Zettel layout');
+      await run(`document.querySelector('.map-canvas').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
+      await waitFor('document.querySelectorAll(".map-card.selected").length >= 2', 'Zettel selection');
+      await mapButton('Group…');
+      await waitFor('!!document.querySelector("[name=groupName]")','group title');
+      await page.insertText('Sources');
+      await mapButton('Group Cards');
+      await waitFor('document.querySelector(".map-cluster button")?.textContent === "Sources"', 'map group');
+      await mapButton('Send to Manuscript…');
       const choose = (selector, value) => `(() => { const select = document.querySelector(${JSON.stringify(selector)});
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(value)});
         select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
-      // The Boards window is busy until the main window answers Open Card; then the menu opens.
-      for (let i = 0; i < 80; i++) {
-        if (await boardPage('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Use in Manuscript…")') === true) break;
-        if (await boardPage('(() => { const button = document.querySelector("[aria-label=\'Actions for Sources\']"); return Boolean(button && !button.disabled && document.querySelector("#board-status")?.textContent !== "Working…"); })()') === true) {
-          await boardPage('document.querySelector("[aria-label=\'Actions for Sources\']").click(); 0');
-        }
-        await wait(100);
-      }
-      await boardWait('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Use in Manuscript…")', 'the stack menu');
-      await boardPage('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Use in Manuscript…").click(); 0');
-      await boardWait('Boolean(document.querySelector("form[aria-label=\'Use Stack in Manuscript\'] select"))', 'the manuscript form');
-      await boardPage(choose("form[aria-label='Use Stack in Manuscript'] select", 'Manuscripts/Draft.md'));
-      await boardWait('[...document.querySelectorAll("form[aria-label=\'Use Stack in Manuscript\'] select")[1]?.options ?? []].some(o => o.value === "Opening")', 'the sections');
-      await boardPage(choose("form[aria-label='Use Stack in Manuscript'] label:nth-of-type(2) select", 'Opening'));
-      await boardPage('document.querySelector("form[aria-label=\'Use Stack in Manuscript\'] button.primary").click(); 0');
-      await boardWait('/added to “Opening” in Draft/.test(document.querySelector("#board-status")?.textContent ?? "")', 'the send notice');
-      const boardStatus = await boardPage('document.querySelector("#board-status")?.textContent ?? ""');
+      await waitFor('!!document.querySelector(".map-destination select")','map destination');
+      await run(choose('.map-destination select','Manuscripts/Draft.md'));
+      await waitFor('document.querySelectorAll(".map-destination select:nth-of-type(1) option").length > 2 && !!document.querySelector(".map-destination label:nth-of-type(2) option[value=Opening]")','sections');
+      await run(choose('.map-destination label:nth-of-type(2) select','Opening'));
+      await mapButton('Add Cards to Section');
+      await waitFor('document.querySelector(".map-problem")?.textContent.includes("added to")', 'research delivery');
+      await mapButton('Remove');
+      await wait(700);
       const boardsAfter = JSON.parse(readFileSync(path.join(vault, '.kaster-boards.json'), 'utf8'));
       const draftBoard = boardsAfter.find(item => item.manuscript && /Draft/.test(String(item.manuscript)));
-      const boardSent = /1 card added to “Opening” in Draft\./.test(boardStatus)
-        && Boolean(draftBoard?.pins?.some(pin => pin.path === 'Zettel/Stacked note' && pin.pileID));
+      const mapSent = Boolean(draftBoard?.pins?.some(pin => pin.path === 'Zettel/Stacked note' && pin.pileID))
+        && boardsAfter.some(b => b.name === 'Zettelkasten' && !b.pins.length);
+      await mapButton('Done');
+      await waitFor('!document.querySelector(".map-view")','return to writing');
       // Maps (map-view.jsx) in the main window: a new map, an idea typed on the canvas, Tab branches a
       // connected idea, a card added from the picker and connected; the board keeps the card (Swift sees it),
       // the ideas and their connections go to .notebauer-maps.json.
@@ -1465,6 +1658,13 @@ if (!process.versions.electron) {
         };
         await mapAction('.map-idea', 'Idea Color', 'Blue');
         await waitFor('Boolean(document.querySelector(".map-idea[data-color=blue]"))', 'idea color');
+        await mapAction('.map-idea', 'Text Alignment', 'Center');
+        assert.equal(await run('getComputedStyle(document.querySelector(".map-idea-text")).textAlign'), 'center');
+        await mapAction('.map-idea', 'Font Size', '22');
+        await mapAction('.map-link-hit', 'Line', 'Elbow');
+        await mapAction('.map-link-hit', 'Add Arrow');
+        await mapAction('.map-link-hit', 'Dotted Line');
+        await waitFor('document.querySelectorAll(".map-link path[stroke-dasharray]").length === 1 && document.querySelectorAll(".map-link path").length === 5', 'styled map route');
         await mapAction('.map-link-hit', 'Add Label…');
         await waitFor('document.activeElement?.classList.contains("map-link-label")', 'connection label');
         await page.insertText('Supports');
@@ -1494,6 +1694,9 @@ if (!process.versions.electron) {
         const extras = maps?.maps[boardsSaved?.id];
         mapsOK = Boolean(boardsSaved?.freeform && boardsSaved.pins.length === 1 && /Places/.test(boardsSaved.pins[0].path)
           && extras?.ideas.map(idea => idea.text).sort().join('|') === 'Branch idea|Smoke idea' && extras.links.length === 2
+          && extras.ideas.some(idea => idea.fontSize === 22)
+          && extras.links.some(link => link.route === 'elbow' && link.arrow && link.dotted)
+          && extras.links.some(link => link.fromSide === 'right' && link.toSide)
           && extras.links.some(link => link.from === boardsSaved.pins[0].id || link.to === boardsSaved.pins[0].id));
         if (!mapsOK) console.log('maps:', JSON.stringify({ board: boardsSaved, extras }));
         // Print Map…: the whole map goes to the printer as one vector page (text as fonts, no page images).
@@ -1514,6 +1717,24 @@ if (!process.versions.electron) {
         };
         await mapAction('.map-canvas', 'Map', 'Export PDF…');
         for (let i = 0; i < 100 && !require('node:fs').existsSync(mapFile); i++) await wait(100);
+        await mapAction('.map-canvas', 'Select All');
+        await run('document.querySelector(".map-canvas").focus(); 0');
+        page.copy();
+        await wait(150);
+        page.paste();
+        await waitFor('document.querySelectorAll(".map-node").length === 6 && document.querySelectorAll(".map-link").length === 4 && [...document.querySelectorAll(".map-idea.selected")].some(n => n.textContent === "Smoke idea")', 'paste connected nodes');
+        await mapAction('.map-idea.selected', 'Font Size', 'Auto');
+        const corner = await run(`(() => {
+          const grip = document.querySelector('.map-idea.selected .map-resize');
+          const r = grip.parentElement.getBoundingClientRect();
+          grip.dispatchEvent(new PointerEvent('pointerdown', { bubbles:true, pointerId:1, clientX:r.right, clientY:r.bottom }));
+          return [r.right+r.width, r.bottom+r.height];
+        })()`);
+        for (const type of ['pointermove', 'pointerup']) {
+          await wait(100);
+          await run(`document.querySelector('.map-canvas').dispatchEvent(new PointerEvent('${type}', { bubbles:true, pointerId:1, clientX:${corner[0]}, clientY:${corner[1]} })); 0`);
+        }
+        await waitFor('parseFloat(getComputedStyle(document.querySelector(".map-idea.selected .map-idea-text")).fontSize) > 14', 'resizing scales automatic text');
         mapExported = suggestedName === 'Smoke map.pdf' && isVectorPage(readFileSync(mapFile, 'latin1'));
       } catch (error) { console.log('maps:', String(error), await run(`[[...document.querySelectorAll('.map-picker option')].map(o => o.text), document.querySelector('.map-name-input')?.value, document.activeElement?.className, document.querySelector('.map-problem')?.textContent]`).catch(() => null)); }
       await run(`document.querySelector('.map-close')?.click(); 0`);
@@ -1641,10 +1862,6 @@ if (!process.versions.electron) {
         if (!debateOK) console.log('debate:', names, JSON.stringify(objection));
       } catch (error) { console.log('debate:', String(error), await run(`[document.activeElement?.tagName, document.activeElement?.className, Boolean(document.querySelector('.debate-prompt input')), document.querySelector('.debate-view')?.innerText.slice(0, 200)]`).catch(() => null)); }
       await run(`document.querySelector('.debate-done')?.click(); localStorage.removeItem('addon-on:debate'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
-      if (!boardSent) console.log('board send:', { boardStatus, draftBoard: JSON.stringify(draftBoard ?? boardsAfter).slice(0, 900) });
-      boardOpened = boardOpened && Boolean(boardsWindow) && !boardsWindow.isDestroyed();
-      if (!boardOpened) console.log('board open:', await boardsWindow?.webContents.executeJavaScript('document.body.innerText.slice(0, 400)').catch(() => null));
-      boardsWindow?.destroy();
       // Quick capture (the panel the global shortcut opens): a title and a thought typed there and
       // Return save a Quick card with a uid; the panel closes and the library lists the card.
       const capturePanel = require('./quick-capture.cjs').show();
@@ -2001,12 +2218,11 @@ if (!process.versions.electron) {
       const appearanceFile = path.join(vault, '.notebauer', 'appearance.json');
       let snippets = require('node:fs').existsSync(appearanceFile) && JSON.parse(readFileSync(appearanceFile, 'utf8')).enabledCssSnippets?.join() === 'Smoke snippet'
         && !(await run('document.body.innerText.includes(".notebauer")'));
-      // The separate windows get the snippets too, and lose them when one is switched off.
+      // Maps shares the main window's active snippets.
       await run('document.querySelector("dialog[open]")?.close(); 0');
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
-      let snippetWindow = null;
-      for (let i = 0; i < 100 && !(snippetWindow = appWindows.get('boards')); i++) await wait(100);
-      const snippetVar = () => snippetWindow?.webContents.executeJavaScript('getComputedStyle(document.documentElement).getPropertyValue("--smoke-snippet").trim()').catch(() => null);
+      await waitFor('!!document.querySelector(".map-view")','Maps with snippets');
+      const snippetVar = () => run('getComputedStyle(document.querySelector(".map-view")).getPropertyValue("--smoke-snippet").trim()');
       let windowSnippet = null;
       for (let i = 0; i < 100 && (windowSnippet = await snippetVar()) !== '7px'; i++) await wait(100);
       await openSettings();
@@ -2016,7 +2232,7 @@ if (!process.versions.electron) {
       await run('document.querySelector("input[aria-label=\'Use Smoke snippet\']").click(); 0');
       let windowCleared = null;
       for (let i = 0; i < 100 && (windowCleared = await snippetVar()) !== ''; i++) await wait(100);
-      snippetWindow?.destroy();
+      await run('document.querySelector(".map-close")?.click();0');
       const snippetsInWindows = windowSnippet === '7px' && windowCleared === '';
       if (!snippetsInWindows) console.log('snippets in windows:', { windowSnippet, windowCleared });
       snippets = snippets && snippetsInWindows;
@@ -2189,7 +2405,7 @@ if (!process.versions.electron) {
       progress('typed the unsaveable draft');
       await wait(2500);
       await run('window.smokeAsked = ""; window.confirm = message => { window.smokeAsked = message; return false; }; 0');
-      window.close();
+      require('./bridge.cjs').requestQuit();
       await wait(2000);
       const keptOpen = !window.isDestroyed() && /unsaved/i.test(await run('window.smokeAsked'))
         && await run('document.querySelector(".cm-content").textContent.includes("Cannot be saved")');
@@ -2237,10 +2453,11 @@ if (!process.versions.electron) {
         if (!lastReopened) await wait(100);
       }
       if (!lastReopened) console.log('reopen:', third.isDestroyed() ? 'window closed' : (await Promise.race([third.webContents.executeJavaScript('document.body.innerText').catch(() => ''), wait(1000).then(() => '(page not answering)')])).slice(0, 300));
+      assert.ok(await third.webContents.executeJavaScript('document.querySelector(".chrome-rail-button").title.startsWith("Inbox")'));
       // Quit (⌘Q) quits the app once the main window agrees to close (nothing unsaved there).
       const quitWanted = new Promise(resolve => app.once('will-quit', event => { event.preventDefault(); resolve(true); }));
       await third.webContents.executeJavaScript('window.confirm = () => true; 0').catch(() => {});
-      require('./bridge.cjs').requestQuit();
+      app.quit();
       progress('quit requested');
       const quits = await Promise.race([quitWanted, wait(8000).then(() => false)]) && third.isDestroyed();
       if (!quits) console.log('quit:', { destroyed: third.isDestroyed() });
@@ -2249,9 +2466,9 @@ if (!process.versions.electron) {
       progress('reporting');
       const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
-      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && mapExported && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && addonsTab && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && boardsShown && boardOpened && boardFace && boardSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
-      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, addonsTab, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, boardsShown, boardOpened, boardFace, boardSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
-      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, narrowPreview, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, boardsShown, boardOpened, boardSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
+      const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && mapExported && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && addonsTab && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && mapsInline && mapSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
+      if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, addonsTab, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, mapsInline, mapSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));
+      console.log(JSON.stringify({ listed: true, recovered, opened: true, saved: savedOK, blocks: blocksOK, previewed: !previewProblem, narrowPreview, created: created ?? false, draftFocused, backlinks: true, renamed, boardsFollowed: !boardsProblem && pinFollowed, savedAs, printed, paper, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, capture, bibliography, indexSheet, registerConverted, exportPdf, uidRepaired, mapsInline, mapSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, books, zoteroReader, snapshots: vaultSnapshots, closePrompt, watched: true, closed: closedOK, quits, closeAttempts, externalRecovered, errors }, null, 1));
       app.exit(ok ? 0 : 1);
     } catch (error) {
       if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());

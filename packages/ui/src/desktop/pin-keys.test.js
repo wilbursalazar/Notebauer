@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PinPaths, pinKey } from './pin-keys.js';
 import { stackCards } from './card-library.js';
-import { syncBoardFolders } from './board-folders.js';
+import { syncLinkedFolders } from './board-folders.js';
 
 const nfc = 'Quick/Éclair', nfd = 'Quick/Éclair';
 
@@ -27,16 +27,14 @@ test('two cards with the same NFC key are ambiguous and match neither', () => {
 
 test('a linked folder keeps an NFD pin for its NFC card', () => {
   const card = { id: `${nfc}.md`, title: 'Éclair' };
-  const library = { entries: [card], paths: new PinPaths([[nfc, card]]), uids: new Map() };
   const board = { id: 'B', piles: [{ id: 'P', title: 'S', folders: ['Quick'] }], pins: [{ id: 'X', path: nfd, pileID: 'P', fromFolder: true, position: [0, 0] }] };
-  syncBoardFolders(board, library, new Set());
+  syncLinkedFolders(board, [card]);
   assert.equal(board.pins.filter(pin => pin.pileID === 'P').length, 1);
 });
 
 test('a card excluded from a linked folder stays out when the exclusion was written in NFD', () => {
   const card = { id: `${nfc}.md`, title: 'Éclair' };
-  const library = { entries: [card], paths: new PinPaths([[nfc, card]]), uids: new Map() };
   const board = { id: 'B', piles: [{ id: 'P', title: 'S', folders: ['Quick'], excluded: [nfd] }], pins: [] };
-  syncBoardFolders(board, library, new Set());
+  syncLinkedFolders(board, [card]);
   assert.equal(board.pins.length, 0);
 });

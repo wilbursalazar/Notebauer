@@ -32,7 +32,7 @@ export interface UniversalBridge {
   readRecovery(key: string): Promise<string | null>;
   writeRecovery(key: string, text: string | null): Promise<void>;
   onClose(handler: () => void): Promise<void>;
-  closeConfirmed(): Promise<void>;
+  closeConfirmed(allowed?: boolean): Promise<void>;
   onChanged(handler: (change: { token: number; paths: string[]; full: boolean }) => void): () => void;
   /** Moves the files of the window's last Finder drop into `folder` (absent where there are no drops). */
   importDropped?(token: number, folder: string): Promise<{ imported: Array<{ from: string; to: string; kind: string }>; skipped: string[]; inside: string[]; message: string }>;

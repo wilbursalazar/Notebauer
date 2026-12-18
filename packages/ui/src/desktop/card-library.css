@@ -12,18 +12,6 @@
 .library-icon { width: 1em; height: 1em; flex: none; }
 
 /* ---- Sort menu ---- */
-.library-sort { position: relative; flex: none; }
-.library-heading .library-sort-button { display: grid; place-items: center; width: 24px; min-height: 24px; padding: 0;
-  background: transparent; border-color: transparent; color: var(--muted); font-size: 14px; }
-.library-sort-button:hover:enabled, .library-sort-button[aria-expanded="true"] { background: var(--library-hover); color: var(--ink); }
-.library-sort-menu { position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; min-width: 168px; padding: 5px;
-  display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 18%, transparent); }
-.library-sort-heading { padding: 3px 8px 4px 28px; font-size: 11px; font-weight: 600; color: var(--muted); }
-.library-heading .library-sort-menu button { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 24px;
-  padding: 2px 10px 2px 6px; text-align: left; font-size: 13px; background: transparent; border-color: transparent; border-radius: 5px; }
-.library-sort-menu button:is(:hover, :focus-visible) { background: var(--accent); color: var(--on-accent); outline: none; }
-.library-sort-check { display: grid; place-items: center; width: 18px; font-size: 12px; }
 
 /* ---- Folder tree ---- */
 /* Folders and cards scroll together in the list column: one scroll bar (10 Dec). */

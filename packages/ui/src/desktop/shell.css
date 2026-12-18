@@ -329,7 +329,7 @@
 .reader-pages { border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .reader-pages form { margin-left: auto; display: flex; gap: 4px; }
 .reader-pages input { width: 60px; min-height: 28px; }
-.reader-stage, .reader-highlights { min-height: 0; overflow: auto; }
+.reader-stage, .reader-highlights { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .reader-stage { position: relative; padding: 12px; background: var(--sidebar); }
 .reader-page-slot + .reader-page-slot { margin-top: 8px; }
 .reader-sheet { position: relative; margin: 0 auto; background: white; }

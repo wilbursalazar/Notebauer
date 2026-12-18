@@ -1,5 +1,40 @@
 # Notebauer core workspace handoff
 
+## Unified Maps test drive — December 18, 2026
+
+Local desktop commits through 751877e on codex/desktop-folder-reader. Applications contains this build, still numbered 1.0.26. GitHub v1.0.26 predates these changes. Rollback copy in ~/Developer/nb-zettel.K5PlEA/Previous.app.
+
+Maps replaces the Boards window. Cmd+Option+B opens Maps. Zettelkasten generates an editable snapshot using numbered branches and explicit links. Use Shift to select cards, Group to name them, and drag the title onto a manuscript Research section or choose Send to Manuscript. This attaches existing cards. Use Link Map Group in Research for linked membership. The shared board storage is still required for manuscript stacks. No automatic migration of old board layouts.
+
+434 tests passed, 9 skipped. Desktop smoke covered inline Maps, sending and subsequent saves, print and export. Run NOTEBAUER_AUTHOR=1 NOTEBAUER_MAP_DROP=1 node apps/desktop/smoke.cjs after the desktop build for the direct drag regression.
+
+
+## Desktop 1.0.25
+
+Map changes through 0860317. Clipboard text is portable. The node graph stays in the current app window for paste within the vault. Auto scales with the area of the resized box. Fixed point sizes stay fixed. The optional Writer’s Workshop requires the 2.0.0 bundle from packages/workshops/writers-workshop. Release builds use the standard Notebauer Desktop profile. Local release staging is ~/Developer/nb-release25.zIQzXm.
+
+## Maps test drive — December 17, 2026
+
+Local commits 46fe2f1 and cd9efa1. Launch ~/Developer/nb-maps.TMTb53/build/mac-arm64/Notebauer Maps.app and choose Maps → Content ecosystem. Profile Notebauer Maps TMTb53 uses Maps Practice. Applications and releases unchanged.
+
+Drag a port repeatedly for independent branches. Drag the stroke for a custom bend. Right-click a link for routing, dots, direction or endpoints. Right-click empty space for titles and dividers. Select and drag the corner for width and minimum height. Node colors apply to groups. Optional style fields live on ideas, links and pin.mapStyle. Legacy Swift may discard custom pin and card-link styling when rewriting boards. Eight map tests and desktop smoke (mapsOK, mapPrinted, mapExported) passed. Final build also hides Make Card on dividers and carries idea styling to converted cards.
+
+## Workshop 2 test drive — December 17, 2026
+
+Local branch codex/desktop-folder-reader through 12880cc. The 1.0.24 release remains unchanged. The separate test app at ~/Developer/nb-workshop.ComxCV/build/mac-arm64/Notebauer Workshop.app uses profile Notebauer Workshop ComxCV and a practice vault under the same build folder's parent project. Add-on bundle copied to ~/Desktop/Add ons/Workshop 2 Test Drive/writers-workshop. Rebuild via node packages/workshops/build.mjs whenever the provider changes. The regular published 1.0.24 only accepts the older provider digest.
+
+Use a saved manuscript, then Manuscript actions → Writer’s Workshop. Book records and checkpoints are profile-local and keyed by vault and file path. Renames require reselecting the chapter. PDF proof uses the bytes sent to export. No Word or EPUB export in this pass. Text web sources use .webclip files in Attachments/Web Clips. Selection capture remains a Research card with optional PDF. Existing files are not migrated.
+
+429 tests passed and 9 external add-on cases skipped. Additional Workshop unit tests and desktop runs DEFAULT, FOLDERS, SWITCH, AUTHOR and AUTHOR with WORKSHOP passed. Always pass an explicit --user-data-dir when launching a development test. The initial demo seed fell back to Workspace Preview. Its four sample keys were removed and the existing community preference was verified unchanged.
+
+## Desktop 1.0.24 local test drive — December 17, 2026
+
+Installed and reopened on Apple silicon from 8c1de44 on codex/desktop-folder-reader. Local commits only. 7c14ce9 preserves the previous 1.0.23 work. Backup in ~/Developer/nb-124.Op6DtI/Previous.
+
+Anki now respects distinct note IDs, preserves hash-prefixed questions, decodes hexadecimal entities and stops before importing unmapped extra fields. File drops report completed moves after failures and avoid linking into another document. Checked trailing tasks in print preparation, measured list alignment through 12, and verified compact paging with 3,000 generated cards plus a long document.
+
+429 tests passed. Nine external add-on tests skipped. Default, folders, research, production, toolbar, settings and author desktop runs passed on temporary vaults. Additional simulated mixed drop failure and editor switch passed. The user's own Anki export remains untested.
+
 ## Release F settings and PDF drops — December 17, 2026
 
 550775e and e943497. Verified and launched `~/Developer/Notebauer Test Drives/Release F/mac-arm64/Notebauer F.app` with its own Notebauer Test F profile and practice vault. No replacement of Applications or changes to the personal vault.

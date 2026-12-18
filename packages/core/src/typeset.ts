@@ -168,6 +168,14 @@ export function prepare(text: string, id: string, interactive: boolean, links: S
       return whole;
     });
   }).join('\n');
+  // Enter leaves a pending task at the end of a list. Keep it in the editor only.
+  if (!fence && markdown.includes('[ ]')) {
+    const lines = markdown.split('\n');
+    let i = lines.length - 1;
+    while (i >= 0 && !lines[i].trim()) i--;
+    while (i >= 0 && /^ {0,3}[-+*][ \t]+\[ \][ \t]*$/.test(lines[i])) lines[i--] = '';
+    return [lines.join('\n'), number];
+  }
   return [markdown, number];
 }
 

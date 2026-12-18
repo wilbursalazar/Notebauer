@@ -50,26 +50,26 @@ test('a new research board preserves group membership and order without tying it
   ]);
   assert.equal(board.name, 'A manuscript · Research');
   assert.equal(board.manuscript, undefined);
-  assert.deepEqual(board.piles.map(pile => [pile.title, pile.position]), [
-    ['Evidence', [20, 20]], ['Findings', [420, 20]], ['Caveats', [820, 20]], ['Appendix', [20, 540]],
-  ]);
-  assert.deepEqual(board.piles.map(pile => pileCards([board], board.id, pile.id, [passage, claim])), [
-    [passage, claim], [passage], [claim], [passage],
-  ]);
+  assert.deepEqual(board.groups.map(g => g.title), ['Evidence','Findings','Caveats','Appendix']);
+  assert.deepEqual(board.groups.map(g => g.members.length), [2,1,1,1]);
+  assert.ok(board.pins.every(pin => !pin.pileID));
+  assert.equal(new Set(board.pins.map(pin => pin.position.join())).size, 5);
 });
 
 test('the research picker preserves nested folder order and deduplicates boards by card identity', () => {
   const first = { id: 'Research/Book/Passage.md', title: 'Passage', uid: 'A', order: 1 };
   const second = { id: 'Research/Claim.md', title: 'Claim', order: 2 };
-  const boards = [{ id: 'board', name: 'Ideas', pins: [
+  const boards = [{ id: 'board', name: 'Ideas', freeform: true, pins: [
     { path: 'Research/Claim', pileID: 'stack' }, { path: 'Old/Passage', uid: 'A', pileID: 'stack' },
     { path: 'Research/Book/Passage', uid: 'A', pileID: 'other' },
   ], piles: [{ id: 'stack', title: 'Sources' }, { id: 'other', title: 'Excluded target' }] }];
+  boards.push({ ...boards[0], id: 'folder', sourceFolder: 'Research' }, { ...boards[0], id: 'legacy', freeform: false });
   const sources = researchSources([second, first], boards, { boardId: 'board', pileId: 'other' });
   assert.deepEqual(sources.folders.map(item => [item.id, item.cards]), [
     ['Research', [first, second]], ['Research/Book', [first]],
   ]);
   assert.deepEqual(sources.stacks.map(item => [item.label, item.cards]), [['Ideas › Sources', [second, first]]]);
+  assert.deepEqual(sources.boards.map(item => item.id), ['board']);
   assert.deepEqual(sources.boards[0].cards, [second, first]);
 });
 
@@ -211,4 +211,17 @@ test('a card lists the manuscript chapters that use it, by uid or path, and noth
     { manuscript: 'Manuscripts/Other.md', title: 'Other', section: 'One' },
   ]);
   assert.deepEqual(manuscriptUses(boards, { id: 'Quick/Elsewhere.md' }), []);
+});
+
+test('unlinking a group keeps a shared folder card in place on the first refresh', () => {
+  const cards = [{ id: 'Notes/Shared.md' }, { id: 'Other/Only.md' }];
+  const pile = { id: 'pile', position: [0, 0], folders: ['Notes'], boardGroups: [] };
+  const shared = { id: 'a', pileID: pile.id, path: 'Notes/Shared', fromGroup: true };
+  const manual = { id: 'b', pileID: pile.id, path: 'Notes/Manual' };
+  const only = { id: 'c', pileID: pile.id, path: 'Other/Only', fromGroup: true };
+  const target = { piles: [pile], pins: [shared, manual, only] };
+  syncResearchGroups([], target, cards);
+  assert.deepEqual(target.pins.map(pin => pin.id), ['a', 'b']);
+  assert.equal(target.pins[0].fromFolder, true);
+  assert.ok(!target.pins[0].fromGroup);
 });

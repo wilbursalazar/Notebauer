@@ -31,7 +31,7 @@ import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
 import { imageMarkdown, renameAttachment, saveImage } from '@notebauer/core/attachments.ts';
 import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource } from '@notebauer/core/zotero.ts';
-import { createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
+import { storeWebSource, createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
 import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
 import { checkPdf, listMedia, makeReaderCard, makeZoteroReaderCard, readerCardLinks, readNotes, updateReader, zoteroCardLinks, zoteroEntryKey } from '@notebauer/core/reader.ts';
 import { annotationItem, ZoteroAnnotations, zoteroHighlightFootnote } from '@notebauer/core/zotero-annotations.ts';
@@ -368,6 +368,11 @@ const commands = {
     }
     return { jobs, warnings, skipped };
   },
+  async workshop_proof({ chapters, color, layout }) {
+    const warnings = [];
+    const pdf = await typeset(chapters, { document: true, paper: true, color, layout, warnings });
+    return { pdf: new Uint8Array(pdf), warnings };
+  },
   async export_publication({ chapters, color, layout }) {
     const pdf = await typeset(chapters, { document: true, paper: true, color, layout });
     return bridge().exportPdf(new Uint8Array(pdf), 'Publication');
@@ -460,6 +465,10 @@ const commands = {
   search_cards: ({ query, manuscripts }) => active().search(query, manuscripts === null ? null : Boolean(manuscripts)),
   // Go to Card: Swift's QuickOpen matching and ranking (every word anywhere), in the core index.
   quick_open: ({ query, cardsOnly, limit }) => active().index.quickOpen(query, cardsOnly ? false : null, limit ?? 40),
+  zettel_links({ vaultKey, ids }) {
+    const { index } = active(vaultKey);
+    return Object.fromEntries(ids.map(id => [id, index.outgoingLinks(id)]));
+  },
   card_links({ vaultKey, id, includeTitles }) {
     const { index } = active(vaultKey);
     const links = index.linksFor(id);
@@ -659,6 +668,16 @@ const commands = {
   browser_clipper_code: ({ enable } = {}) => (bridge().clipperCode ? bridge().clipperCode(enable ?? null) : null),
   show_clipper_extension: () => bridge().clipperExtension(),
   take_capture: () => (bridge().takeCapture ? bridge().takeCapture() : null),
+  save_web_source: ({ vaultKey, clip }) => storeWebSource(active(vaultKey).vault.fs, clip),
+  async read_web_source({ vaultKey, id }) {
+    if (!id.endsWith('.webclip')) throw Error('Choose a web source.');
+    const fs = active(vaultKey).vault.fs;
+    const data = JSON.parse(await fs.readText(id));
+    if (typeof data.title !== 'string' || typeof data.url !== 'string' || !/^https?:\/\//i.test(data.url)
+      || !Array.isArray(data.paragraphs) || !data.paragraphs.every(p => typeof p?.text === 'string' && Number.isInteger(p.heading)))
+      throw Error('Invalid web source.');
+    return data;
+  },
   async save_web_clip({ vaultKey, text, clip }) {
     const current = active(vaultKey);
     const valid = validateClip(clip ?? {});
@@ -809,24 +828,17 @@ if (window.notebauer?.universal?.onRelay) {
 }
 const sendTo = (label, name, payload) => bridge().emitTo(label, name, payload ?? null);
 
-// Detached card windows (editor_windows.rs) and the Boards window (board_window.rs), kept by the
+// Detached card windows (editor_windows.rs), kept by the
 // main page as Tauri kept them in Rust state.
 const editors = new Map(); // label -> { vaultKey, id }
 const fileSaves = new Map(); // label -> { request, resolve }
 let nextEditor = 1;
-let boardSelection = null; // { vaultKey, session, target }
-const boardRequests = new Map(); // number -> { resolve, reject }
-let nextBoardRequest = 1;
-
 function windowClosed(label) {
   readers.delete(label);
   if (editors.delete(label)) emit('editor-window-closed', label);
   fileSaves.get(label)?.resolve(null);
   fileSaves.delete(label);
-  if (label === 'boards') {
-    boardSelection = null;
-    for (const [number, request] of boardRequests) { boardRequests.delete(number); request.reject(new Error('The board request was canceled.')); }
-  }
+
 }
 
 function requireWindow(context, label, message) {
@@ -839,18 +851,6 @@ function editorFor(context) {
   return editor;
 }
 const timeout = (promise, ms, message) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(message)), ms))]);
-
-async function openBoardWindow(vaultKey, session, target) {
-  active(vaultKey);
-  const exists = await bridge().windowExists('boards');
-  if (!exists || target) boardSelection = { vaultKey, session, target: target ?? null };
-  if (exists) {
-    if (target) await sendTo('boards', 'board-window-select', target);
-    await bridge().focusWindow('boards');
-    return;
-  }
-  await bridge().openWindow('boards', { title: 'Notebauer Boards', width: 1120, height: 740, minWidth: 500, minHeight: 340, center: true });
-}
 
 // The Reader (reader.rs) on the shared core; Add PDFs copies files in through the platform.
 const readerDeps = current => ({ vault: current.vault, drafts: current.drafts, search: query => current.search(query, false) });
@@ -1169,7 +1169,9 @@ function windowCommands() {
     },
     async editor_window_show_board({ boardId }, context) {
       const editor = editorFor(context);
-      await openBoardWindow(editor.vaultKey, active(editor.vaultKey).id, { type: 'board', value: boardId });
+      active(editor.vaultKey);
+      emit('open-research-map', boardId);
+      await bridge().focusWindow('main');
       return null;
     },
     async editor_window_returned({ label, opened }, context) {
@@ -1178,38 +1180,6 @@ function windowCommands() {
       if (!editors.has(label)) return null;
       if (opened) { await bridge().destroyWindow(label); await bridge().focusWindow('main'); }
       else await sendTo(label, 'editor-window-return-blocked');
-      return null;
-    },
-    async board_window_open({ vaultKey, session, target }, context) {
-      requireWindow(context, 'main', 'This action belongs to a different workspace window.');
-      if (typeof bridge().openWindow !== 'function') return false;
-      await openBoardWindow(vaultKey, session, target ?? null);
-      return true;
-    },
-    async board_window_context(_args, context) {
-      requireWindow(context, 'boards', 'This action belongs to a different workspace window.');
-      if (!boardSelection) throw new Error('The Boards window has closed.');
-      const { cards } = await active(boardSelection.vaultKey).vault.listWithFolders();
-      return { ...boardSelection, cards };
-    },
-    async board_window_action({ action }, context) {
-      requireWindow(context, 'boards', 'This action belongs to a different workspace window.');
-      if (!boardSelection) throw new Error('The Boards window has closed.');
-      const number = nextBoardRequest++;
-      const reply = new Promise((resolve, reject) => boardRequests.set(number, { resolve, reject }));
-      emit('board-window-action', { number, vaultKey: boardSelection.vaultKey, session: boardSelection.session, action });
-      try {
-        const notice = await timeout(reply, 15000, 'The main window did not respond.');
-        if (action?.type === 'open') await bridge().focusWindow('main');
-        return notice;
-      } finally {
-        boardRequests.delete(number);
-      }
-    },
-    board_window_answer({ number, notice, error }, context) {
-      requireWindow(context, 'main', 'This action belongs to a different workspace window.');
-      const request = boardRequests.get(number);
-      if (request) { boardRequests.delete(number); if (error != null) request.reject(new Error(error)); else request.resolve(notice ?? null); }
       return null;
     },
   };
@@ -1234,7 +1204,7 @@ const mainWindow = {
         let prevented = false;
         const event = { preventDefault() { prevented = true; } };
         for (const run of [...closeHandlers]) await run(event);
-        if (!prevented) await bridge().closeConfirmed();
+        await bridge().closeConfirmed(!prevented);
       });
     }
     return () => closeHandlers.delete(handler);

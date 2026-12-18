@@ -5,7 +5,7 @@
 
 import { pinKey, PinPaths } from './pin-keys.js';
 import { manuscriptOutline } from './app-layout.js';
-import { excludeFolderPin } from './board-folders.js';
+import { excludeFolderPin, linkedFolderFilter } from './board-folders.js';
 import { groupMembers } from './board-layout.js';
 import { sortCards } from './card-library.js';
 
@@ -148,10 +148,14 @@ export function researchBoardFromGroups(title, groups) {
   const board = { id: uuid(), name: `${title} · Research`, pins: [], piles: [], freeform: true, snap: false, groups: [], links: [] };
   for (const group of groups) {
     if (!group.cards.length) continue;
-    const index = board.piles.length;
-    const pile = { id: uuid(), title: group.title, position: [20 + index % 3 * 400, 20 + Math.floor(index / 3) * 520], layer: 0 };
-    board.piles.push(pile);
-    attachCardsToPile(board, pile, group.cards);
+    const x = 40 + board.groups.length * 320;
+    const members = [];
+    for (const card of new Set(group.cards)) {
+      const id = uuid();
+      board.pins.push({ id, path: cardPath(card.id), ...(card.uid ? { uid:card.uid } : {}), position:[x, 64 + members.length * 170] });
+      members.push(id);
+    }
+    board.groups.push({ id:uuid(), title: group.title, members, frame:[[x-16,20],[252, members.length*170+32]] });
   }
   return board;
 }
@@ -202,10 +206,18 @@ export function syncResearchGroups(boards, target, cards) {
         }
       }
     }
+    const fromFolder = pile.folders?.length ? linkedFolderFilter(pile) : null;
     target.pins = target.pins.filter(pin => {
       if (pin.pileID !== pile.id || !pin.fromGroup) return true;
       const card = byUid.get(pin.uid) ?? byPath.get(pin.path);
-      return Boolean(card && wanted.has(card.id));
+      if (!card) return false;
+      if (wanted.has(card.id)) return true;
+      if (!fromFolder?.(card)) return false;
+      // The linked folder still supplies this card. Keep its position and identity.
+      delete pin.fromGroup;
+      pin.fromFolder = true;
+      pin.path = cardPath(card.id);
+      return true;
     });
     for (const card of wanted.values()) {
       if (target.pins.some(pin => pinMatches(pin, pile.id, card))) continue;
@@ -245,6 +257,10 @@ function pinCardResolver(cards) {
   };
 }
 
+export function isEditableMap(board) {
+  return board.freeform && board.sourceFolder == null && board.manuscript == null;
+}
+
 export function researchSources(cards, boards, destination) {
   const folders = new Map();
   for (const card of sortCards(cards, 'manual')) {
@@ -259,6 +275,7 @@ export function researchSources(cards, boards, destination) {
   const namedBoards = [];
   const stacks = [];
   for (const board of boards) {
+    if (!board.manuscript && !isEditableMap(board)) continue;
     if (!board.manuscript) {
       const entries = resolve(board.pins ?? []);
       if (entries.length) namedBoards.push({ id: board.id, label: board.name, cards: entries });

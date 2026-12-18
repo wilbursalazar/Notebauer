@@ -60,24 +60,26 @@ export function IconRail({ items, current, onSelect, onRefresh, onSettings, refr
     {shown.map((item, index) => {
       // Maps, Flashcards and Debate are screens: their icon is lit while they're open, like a place.
       const selected = item.key === current;
+      const dropAfter = !item.always && index > shown.findIndex(entry => entry.key === dragged.current);
       const label = item.key === 'refresh' ? 'Refresh' : RAIL_LABELS[item.key] ?? item.title;
       return <button key={item.key} type="button" ref={node => { buttons.current[index] = node; }}
-        className={`chrome-rail-button${dropAt === index ? ' rail-drop-before' : ''}`}
+        className={`chrome-rail-button${dropAt === index ? (dropAfter ? ' rail-drop-after' : ' rail-drop-before') : ''}`}
         disabled={item.key === 'settings' ? false : item.key === 'refresh' ? item.disabled : navigationDisabled}
         aria-current={selected ? 'true' : undefined} title={railHelp(item)}
         aria-label={item.title + (item.count != null ? `, ${item.count}` : '')} onClick={event => choose(item, event.currentTarget)}
-        draggable={Boolean(onLayout)}
+        draggable={Boolean(onLayout) && !item.always}
         onDragStart={event => { dragged.current = item.key; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/x-notebauer-rail', item.key); }}
-        onDragOver={event => { if (!dragged.current) return; event.preventDefault(); setDropAt(index); }}
+        onDragOver={event => { if (!dragged.current) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; setDropAt(item.key === dragged.current ? null : index); }}
         onDragLeave={() => setDropAt(value => (value === index ? null : value))}
         onDrop={event => {
-          event.preventDefault();
           const moving = dragged.current;
+          if (!moving) return;
+          event.preventDefault();
           dragged.current = null;
           setDropAt(null);
-          if (!moving || moving === item.key) return;
-          const keys = shown.map(entry => entry.key).filter(key => key !== moving);
-          keys.splice(keys.indexOf(item.key), 0, moving);
+          if (moving === item.key) return;
+          const keys = shown.map(entry => entry.key).filter(key => key !== moving && key !== 'settings');
+          keys.splice(index, 0, moving);
           onLayout(keys);
         }}
         onDragEnd={() => { dragged.current = null; setDropAt(null); }}>
@@ -392,7 +394,7 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
       }}
       onContextMenu={context ? event => context(event, [
         ['Go to Section', jump], [collapsed ? 'Open Stack' : 'Fold Stack', toggle],
-        ...(add ? [['Add Card…', add]] : []), ...(addGroup ? [['Link Board Group…', addGroup]] : []),
+        ...(add ? [['Add Card…', add]] : []), ...(addGroup ? [['Link Map Group…', addGroup]] : []),
         ...(setGoal ? [[progress?.goal ? 'Change Word Goal…' : 'Set Word Goal…', setGoal]] : []),
       ]) : undefined}>
       <button type="button" className="chrome-stack-tool" aria-expanded={!collapsed}
@@ -418,9 +420,9 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
           aria-label={`Unlink ${folder}`} title="Unlink folder"><ChromeIcon name="close" size={13} /></button>}
       </li>)}
       {groups.map(group => <li key={`${group.board}:${group.id}`}>
-        <ChromeIcon name="boards" size={13} /><span title={group.title}>{group.title}</span>
+        <ChromeIcon name="mindmap" size={13} /><span title={group.title}>{group.title}</span>
         {unlinkGroup && <button type="button" className="chrome-stack-tool" onClick={() => unlinkGroup(group)}
-          aria-label={`Unlink group ${group.title}`} title="Unlink board group"><ChromeIcon name="close" size={13} /></button>}
+          aria-label={`Unlink group ${group.title}`} title="Unlink map group"><ChromeIcon name="close" size={13} /></button>}
       </li>)}
     </ul>}
     {!collapsed && (cards.length ? <ul>

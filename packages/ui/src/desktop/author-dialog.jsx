@@ -58,7 +58,7 @@ function History({ rows }) {
 export default function AuthorDialog({ tool, manuscripts, submit, close }) {
   const dialog = useRef(null);
   const [selected, setSelected] = useState(tool.targets?.[0]?.start ?? manuscripts.find(m => m.id !== tool.current)?.id ?? '');
-  const [order, setOrder] = useState(manuscripts.map(m => m.id).filter(id => id === tool.current));
+  const [order, setOrder] = useState(tool.chapters ?? manuscripts.map(m => m.id).filter(id => id === tool.current));
   const [front, setFront] = useState(''), [back, setBack] = useState('');
   const [page, setPage] = useState(''), [problem, setProblem] = useState(''), [pending, setPending] = useState(false);
   const history = tool.kind === 'Writing History', compare = tool.kind === 'Compare Manuscripts', compile = tool.kind === 'Compile Manuscripts';

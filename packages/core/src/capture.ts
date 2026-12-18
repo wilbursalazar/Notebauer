@@ -67,16 +67,23 @@ export function snapshotJob(snapshot: Snapshot, layout: string): TypstJob {
 const encodeAll = (text: string) => [...new TextEncoder().encode(text)]
   .map(byte => (/[A-Za-z0-9]/.test(String.fromCharCode(byte)) ? String.fromCharCode(byte) : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)).join('');
 
-async function storeSnapshot(fs: FileSystem, stem: string, pdf: Uint8Array): Promise<string> {
+export async function storeWebSource(fs: FileSystem, input: Clip) {
+  const clip = validateClip(input);
+  const source = snapshotOf(clip);
+  const data = new TextEncoder().encode(JSON.stringify({ ...source, author: clip.author, published: clip.published, site: clip.site }, null, 2));
+  return storeSnapshot(fs, cleanTitle(source.title) || 'Web page', data, 'webclip');
+}
+
+async function storeSnapshot(fs: FileSystem, stem: string, data: Uint8Array, suffix = 'pdf'): Promise<string> {
   for (const folder of ['Attachments', 'Attachments/Web Clips']) {
     const info = await fs.stat(folder);
     if (!info) await fs.mkdir(folder);
     else if (info.kind !== 'directory') throw new Error('Web Clips must be a folder inside the vault.');
   }
   for (let number = 1; ; number++) {
-    const path = `Attachments/Web Clips/${number === 1 ? stem : `${stem} ${number}`}.pdf`;
+    const path = `Attachments/Web Clips/${number === 1 ? stem : `${stem} ${number}`}.${suffix}`;
     try {
-      await fs.writeBytes(path, pdf, { createOnly: true });
+      await fs.writeBytes(path, data, { createOnly: true });
       return path;
     } catch (error) {
       if (!(error instanceof ExistsError)) throw error;

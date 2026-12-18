@@ -73,3 +73,17 @@ export function arrangeMap(boxes, mode) {
   }
   return positions;
 }
+
+// Only replace maps edited here. A manuscript drop can update the same file between saves.
+export function mergeMapChanges(before, after, disk) {
+  const old = new Map(before.map(b => [b.id,b]));
+  const next = new Map(after.map(b => [b.id,b]));
+  const saved = new Map(disk.map(b => [b.id,b]));
+  for (const id of new Set([...old.keys(), ...next.keys()])) {
+    if (old.get(id) === next.get(id)) continue;
+    if (JSON.stringify(old.get(id)) !== JSON.stringify(saved.get(id))) throw Error('This map changed on disk.');
+    if (next.has(id)) saved.set(id,next.get(id));
+    else saved.delete(id);
+  }
+  return [...saved.values()];
+}

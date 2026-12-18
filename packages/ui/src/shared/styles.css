@@ -17,22 +17,24 @@
   background: linear-gradient(145deg, var(--paper), var(--gradient));
 }
 
-/* Four families, day and night: quiet paper, one accent; each theme's one small touch is its snippet. */
+/* Five families, day and night: quiet paper, one accent; each theme's one small touch is its snippet. */
 :root[data-appearance="notebauer"] { --paper: #f3f1ec; --gradient: #f1efea; --sidebar: #ebe8e2; --ink: #3b3934; --accent: #9c5a4e; --on-accent: #fbf9f5; --selection: #eaddd5; --heading: #2f2d29; --symbols: #d8d4cc; --muted: #85817a; --line: #e0ddd6; }
-:root[data-appearance="oxford"] { --paper: #f7f5f0; --gradient: #f3f1eb; --sidebar: #ece9e2; --ink: #26241f; --accent: #2e4a72; --on-accent: #f7f5f0; --selection: #dce3ee; --heading: #1f1d19; --symbols: #d3cec4; --line: #e0dcd3; }
-:root[data-appearance="quartz"] { --paper: #fafaf9; --gradient: #f6f6f5; --sidebar: #f0f0ee; --ink: #1c1c1c; --accent: #2b2b2b; --on-accent: #fafaf9; --selection: #e4e4e2; --heading: #111111; --symbols: #d4d4d2; --line: #e6e6e4; }
-:root[data-appearance="ito"] { --paper: #f4f5f1; --gradient: #f0f2ec; --sidebar: #e7eae3; --ink: #232823; --accent: #4d6b50; --on-accent: #f7f8f4; --selection: #dce6d7; --heading: #1c211c; --symbols: #ced5cb; --line: #dfe3da; }
-:root:is([data-appearance="notebauer-night"], [data-appearance="oxford-night"], [data-appearance="quartz-night"], [data-appearance="ito-night"], [data-pack-tone="dark"]) {
+:root[data-appearance="oxford"] { --paper: #fcfdff; --gradient: #f2f6fe; --ink: #182b49; --accent: #1747a6; --on-accent: #ffffff; --sidebar: #e8effb; --heading: #103580; --symbols: #b8ccec; --selection: #d6e5ff; --line: #cddcf2; }
+:root[data-appearance="quartz"] { --paper: #fbf3e9; --gradient: #f6e9dc; --ink: #39261f; --accent: #a23d24; --on-accent: #fffaf2; --sidebar: #f1dfce; --heading: #762b1a; --symbols: #d6b49e; --selection: #f3ceb6; --line: #e5cdbb; }
+:root[data-appearance="ito"] { --paper: #f9f6ff; --gradient: #f0ebff; --ink: #302244; --accent: #7133c5; --on-accent: #ffffff; --sidebar: #efe7fc; --heading: #421475; --symbols: #cfc1e9; --selection: #e4d3ff; --line: #dfd4f1; }
+:root[data-appearance="new-york"] { --paper: #f7f5ef; --gradient: #ecefea; --ink: #202e30; --accent: #155d59; --on-accent: #ffffff; --sidebar: #e2e8e4; --heading: #172d30; --symbols: #bdcbc6; --selection: #cee5de; }
+:root:is([data-appearance="notebauer-night"], [data-appearance="oxford-night"], [data-appearance="quartz-night"], [data-appearance="new-york-night"], [data-appearance="ito-night"], [data-pack-tone="dark"]) {
   color-scheme: dark;
   --surface: color-mix(in srgb, var(--paper) 93%, white);
   --danger: #ffb1a9;
 }
 :root[data-appearance="notebauer-night"] { --paper: #101216; --gradient: #151a21; --sidebar: #1c222b; --ink: #e5e9ef; --accent: #a4c8f5; --on-accent: #101820; --selection: #30435d; --heading: #f3f6fa; --symbols: #a5afbb; --muted: #8f99a6; --line: #252b33; }
-:root[data-appearance="oxford-night"] { --paper: #1b1c1f; --gradient: #191a1d; --sidebar: #2a2b2f; --ink: #e4e2dd; --accent: #8fa8d0; --on-accent: #1b1c1f; --selection: #2c3647; --heading: #f0eeea; --symbols: #45474c; --muted: #a3a4a8; --line: #303135; }
-:root[data-appearance="quartz-night"] { --paper: #151515; --gradient: #131313; --sidebar: #232323; --ink: #dadada; --accent: #e8e8e8; --on-accent: #151515; --selection: #353535; --heading: #f2f2f2; --symbols: #3e3e3e; --muted: #9c9c9c; --line: #2b2b2b; }
-:root[data-appearance="ito-night"] { --paper: #181a19; --gradient: #161817; --sidebar: #262a27; --ink: #dce2db; --accent: #93b597; --on-accent: #181a19; --selection: #2d3a2f; --heading: #eef2ed; --symbols: #3d433e; --muted: #9da59d; --line: #2d312e; }
+:root[data-appearance="oxford-night"] { --paper: #0d1830; --gradient: #101f3d; --ink: #dde9ff; --accent: #93bbff; --on-accent: #081634; --sidebar: #16294a; --heading: #f1f6ff; --symbols: #435e88; --selection: #264879; --line: #293f62; }
+:root[data-appearance="quartz-night"] { --paper: #211715; --gradient: #291c18; --ink: #f4e2d4; --accent: #f69a75; --on-accent: #32160d; --sidebar: #33221d; --heading: #ffebdd; --symbols: #755346; --selection: #663526; --line: #49312a; }
+:root[data-appearance="ito-night"] { --paper: #120d21; --gradient: #1c1035; --ink: #ede4ff; --accent: #c18aff; --on-accent: #190b2e; --sidebar: #211638; --heading: #f7edff; --symbols: #5d467c; --selection: #503074; --line: #392756; }
+:root[data-appearance="new-york-night"] { --paper: #111b20; --gradient: #0c151b; --ink: #dde8e7; --accent: #eac17c; --on-accent: #211c14; --sidebar: #1c2b31; --heading: #f9edcf; --symbols: #496169; --selection: #344b50; }
 /* An accent mixed into grey can turn muddy: at night the chosen folder and card are lit in plain grey. */
-:root:is([data-appearance="notebauer-night"], [data-appearance="oxford-night"], [data-appearance="quartz-night"], [data-appearance="ito-night"]) .library { --library-select: color-mix(in srgb, white 11%, transparent); }
+:root:is([data-appearance="notebauer-night"], [data-appearance="oxford-night"], [data-appearance="quartz-night"], [data-appearance="new-york-night"], [data-appearance="ito-night"]) .library { --library-select: color-mix(in srgb, white 11%, transparent); }
 :root[data-pack-tone] { --selection: color-mix(in srgb, var(--accent) 26%, var(--paper)); }
 /* Swift's System appearance: the Mac's window colours with the Notebauer purple (AppearancePreference.notebauerPurple,
    lighter in dark mode) and its lavender selection (notebauerSelection). */
