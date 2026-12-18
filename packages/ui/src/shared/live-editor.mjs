@@ -69,6 +69,15 @@ const link = Decoration.mark({ class: 'nb-link' });
 const frontBlock = Decoration.replace({ block: true });
 const metadataVisible = Facet.define({ combine: values => values.includes(true) });
 const listMarker = Decoration.mark({ class: 'nb-list-marker' });
+const listPrefix = Decoration.mark({ class: 'nb-list-prefix' });
+const listIndent = Decoration.mark({ class: 'nb-list-indent' });
+const listLines = new Map();
+const listLine = (columns, marker, task = false) => {
+  const key = `${columns}:${marker}:${task}`;
+  if (!listLines.has(key)) listLines.set(key, Decoration.line({ attributes: { class: task ? 'nb-list-line nb-list-task' : 'nb-list-line',
+    style: `--nb-list-indent: ${(columns * 0.375).toFixed(3)}em; --nb-list-mark: ${marker}` } }));
+  return listLines.get(key);
+};
 const paragraphEnd = Decoration.line({ attributes: { class: 'nb-paragraph-end' } });
 
 function frontmatter(doc) {
@@ -216,7 +225,25 @@ function createDecorations(view, active) {
       if (seen.has(key)) return;
       seen.add(key);
       if (name === 'FencedCode' || name === 'CodeBlock') return false;
-      if (name === 'ListMark') ranges.push(listMarker.range(from, to));
+      if (name === 'ListMark') {
+        ranges.push(listMarker.range(from, to));
+        // Lists sit indented with a hanging indent (Wilbur, 17 Dec): the marker a step in from the margin and
+        // wrapped lines under the text, not under the marker. The prefix is the line's indent, marker and space.
+        const line = state.doc.lineAt(from);
+        const lead = state.sliceDoc(line.from, from);
+        if (/^[ \t]*$/.test(lead) && !lineStarts.has(-line.from - 1)) {
+          lineStarts.add(-line.from - 1);
+          const after = /^[ \t]*/.exec(state.sliceDoc(to, line.to))[0].length;
+          const columns = [...lead].reduce((sum, char) => sum + (char === '\t' ? 4 : 1), 0);
+          // A to-do's "[ ] " is drawn as a checkbox (blocks-editor), so its box holds the checkbox and its space.
+          const task = /^\[[ xX]\][ \t]+/.exec(state.sliceDoc(to + after, line.to))?.[0].length ?? 0;
+          ranges.push(listLine(columns, task ? '1.55em' : `${to - from + after}ch`, Boolean(task)).range(line.from));
+          // Nesting is a fixed step per level and the marker with its space one box, each drawn at an exact width,
+          // so wrapped lines align with the item's text whatever the font.
+          if (lead) ranges.push(listIndent.range(line.from, from));
+          ranges.push(listPrefix.range(from, to + after + task));
+        }
+      }
       if (name === 'Paragraph' && node.node.parent?.name === 'Document') {
         ranges.push(paragraphEnd.range(state.doc.lineAt(to).from));
       }

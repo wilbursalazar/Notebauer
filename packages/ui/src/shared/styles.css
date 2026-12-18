@@ -404,3 +404,13 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 
 /* A new card's empty title: a faint "Title" after the caret (drawn, not in the file). */
 .nb-title-placeholder { color: color-mix(in srgb, var(--ink) 28%, transparent); pointer-events: none; font-weight: inherit; }
+/* Lists sit indented with a hanging indent (17 Dec): the marker a step in from the margin, wrapped lines under
+   the item's text. --nb-list-prefix is the line's indent, marker and space, in characters. */
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line { --nb-list-prefix: calc(var(--nb-list-indent) + var(--nb-list-mark));
+  padding-left: calc(1.1em + var(--nb-list-prefix)); text-indent: calc(-1 * var(--nb-list-prefix)); }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > :is(.nb-list-indent, .nb-list-prefix) { display: inline-block; text-indent: 0; white-space: pre; overflow: hidden; vertical-align: bottom; }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > .nb-list-indent { width: var(--nb-list-indent); }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > .nb-list-prefix { width: var(--nb-list-mark); }
+/* A to-do: the checkbox (drawn over "- [ ]") is a fixed 1em plus .55em, and the space after it takes no room. */
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-task .nb-todo-box { width: 1em; height: 1em; margin: 0 .55em 0 0; vertical-align: -.12em; }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-task > .nb-list-prefix { width: 0; }
