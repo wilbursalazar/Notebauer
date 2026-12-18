@@ -32,7 +32,7 @@ export const BUILTIN_LIGHT: Theme[] = [
   theme('notebauer', 'Notebauer', false, { background: '#F3F1EC', gradientEnd: '#F1EFEA', text: '#3B3934', accent: '#9C5A4E', onAccent: '#FBF9F5', sidebar: '#EBE8E2', heading: '#2F2D29', symbols: '#D8D4CC', selection: '#EADDD5' }),
   theme('oxford', 'Moscow', false, { background: '#FCFDFF', gradientEnd: '#F2F6FE', text: '#182B49', accent: '#1747A6', onAccent: '#FFFFFF', sidebar: '#E8EFFB', heading: '#103580', symbols: '#B8CCEC', selection: '#D6E5FF' }),
   theme('quartz', 'Athens', false, { background: '#FBF3E9', gradientEnd: '#F6E9DC', text: '#39261F', accent: '#A23D24', onAccent: '#FFFAF2', sidebar: '#F1DFCE', heading: '#762B1A', symbols: '#D6B49E', selection: '#F3CEB6' }),
-  theme('ito', 'Tokyo', false, { background: '#F4F5F1', gradientEnd: '#F0F2EC', text: '#232823', accent: '#4D6B50', onAccent: '#F7F8F4', sidebar: '#E7EAE3', heading: '#1C211C', symbols: '#CED5CB', selection: '#DCE6D7' }),
+  theme('ito', 'Tokyo', false, { background: '#F9F6FF', gradientEnd: '#F0EBFF', text: '#302244', accent: '#7133C5', onAccent: '#FFFFFF', sidebar: '#EFE7FC', heading: '#421475', symbols: '#CFC1E9', selection: '#E4D3FF' }),
   theme('new-york', 'New York', false, { background: '#F7F5EF', gradientEnd: '#ECEFEA', text: '#202E30', accent: '#155D59', onAccent: '#FFFFFF', sidebar: '#E2E8E4', heading: '#172D30', symbols: '#BDCBC6', selection: '#CEE5DE' }),
 ];
 export const BUILTIN_DARK: Theme[] = [
@@ -40,7 +40,7 @@ export const BUILTIN_DARK: Theme[] = [
   theme('notebauer-night', 'Notebauer Night', true, { background: '#101216', gradientEnd: '#151A21', text: '#E5E9EF', accent: '#A4C8F5', onAccent: '#101820', sidebar: '#1C222B', heading: '#F3F6FA', symbols: '#A5AFBB', selection: '#30435D' }),
   theme('oxford-night', 'Moscow Night', true, { background: '#0D1830', gradientEnd: '#101F3D', text: '#DDE9FF', accent: '#93BBFF', onAccent: '#081634', sidebar: '#16294A', heading: '#F1F6FF', symbols: '#435E88', selection: '#264879' }),
   theme('quartz-night', 'Athens Night', true, { background: '#211715', gradientEnd: '#291C18', text: '#F4E2D4', accent: '#F69A75', onAccent: '#32160D', sidebar: '#33221D', heading: '#FFEBDD', symbols: '#755346', selection: '#663526' }),
-  theme('ito-night', 'Tokyo Night', true, { background: '#181A19', gradientEnd: '#161817', text: '#DCE2DB', accent: '#93B597', onAccent: '#181A19', sidebar: '#262A27', heading: '#EEF2ED', symbols: '#3D433E', selection: '#2D3A2F' }),
+  theme('ito-night', 'Tokyo Night', true, { background: '#120D21', gradientEnd: '#1C1035', text: '#EDE4FF', accent: '#C18AFF', onAccent: '#190B2E', sidebar: '#211638', heading: '#F7EDFF', symbols: '#5D467C', selection: '#503074' }),
   theme('new-york-night', 'New York Night', true, { background: '#111B20', gradientEnd: '#0C151B', text: '#DDE8E7', accent: '#EAC17C', onAccent: '#211C14', sidebar: '#1C2B31', heading: '#F9EDCF', symbols: '#496169', selection: '#344B50' }),
 ];
 export const BUILTIN_THEMES = [...BUILTIN_LIGHT, ...BUILTIN_DARK];
@@ -53,12 +53,12 @@ const SUMMARIES: Record<string, string> = {
   'notebauer': 'Warm paper, soft charcoal ink and a muted brick',
   'oxford': 'White porcelain, cobalt ink and Gzhel blue',
   'quartz': 'Sunlit limestone, red clay and dark umber',
-  'ito': 'Pale green-grey paper, sumi ink, a touch of moss',
+  'ito': 'Lavender paper, violet ink and neon pink',
   'new-york': 'Limestone, patinated copper and a brass skyline',
   'notebauer-night': 'Near-black graphite, silver type and an icy-blue accent',
   'oxford-night': 'Midnight cobalt, porcelain lettering and cornflower blue',
   'quartz-night': 'Fired clay, warm charcoal and terracotta',
-  'ito-night': 'Sumi black with a green cast, rice-paper text, moss',
+  'ito-night': 'Midnight violet, neon lilac and electric pink',
   'new-york-night': 'Midnight steel, lit windows and warm brass',
 };
 

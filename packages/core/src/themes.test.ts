@@ -144,7 +144,7 @@ test('themes carry their own snippets: built-ins match the Library, installed on
   const olive = { ...vespers, id: 'olive', name: 'Olive', snippets: [{ name: 'Leaves', css: '.nb-tag { color: green; }' }] };
   const keys = themeSnippets([olive]).map(entry => entry.key);
   assert.equal(keys.at(-1), 'olive/Leaves');
-  assert.ok(keys.includes('ito/Moss') && keys.includes('oxford/Book'));
+  assert.ok(keys.includes('ito/Neon') && keys.includes('oxford/Book'));
   const styles = themeSnippetStyles([olive], ['oxford/Book']);
   assert.ok(!styles.some(style => style.name === 'theme:oxford/Book') && styles.some(style => style.name === 'theme:oxford-night/Book'));
   assert.match(styles.at(-1)!.css, /^@scope \(:root\[data-appearance="olive"\]\) \{\n\.nb-tag/);

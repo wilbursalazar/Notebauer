@@ -18,6 +18,24 @@ function skyline(id: string, brass: string): ThemeSnippet {
   };
 }
 
+function neon(id: string, violet: string, pink: string, cyan: string): ThemeSnippet {
+  const scope = `:root[data-appearance="${id}"] :is(#live-editor, .side-card-body)`;
+  return {
+    name: 'Neon', description: 'A violet, pink and cyan light beneath the title and a soft glow under links.',
+    css: `${scope} .nb-heading-1 {
+  padding-bottom: .32em;
+  background:
+    linear-gradient(90deg, ${violet}, ${pink} 48%, ${cyan} 82%, transparent) left bottom 2px / min(13em, 85%) 2px no-repeat,
+    radial-gradient(ellipse at 50% 100%, color-mix(in srgb, ${pink} 16%, transparent), transparent 70%) left bottom / min(13em, 85%) .65em no-repeat;
+}
+${scope} .nb-link {
+  text-decoration-color: ${pink};
+  text-underline-offset: 3px;
+  text-shadow: 0 0 7px color-mix(in srgb, ${violet} 24%, transparent);
+}`,
+  };
+}
+
 export const BUILTIN_THEME_SNIPPETS: Record<string, ThemeSnippet[]> = {
   'new-york': [skyline('new-york', '#A47D40')],
   'new-york-night': [skyline('new-york-night', '#D9AE69')],
@@ -33,10 +51,7 @@ export const BUILTIN_THEME_SNIPPETS: Record<string, ThemeSnippet[]> = {
     { name: "Hairline", description: "A terracotta border with a short band of diagonal strokes and softly underlined links.", file: "athens-hairline.css",
       css: "/* Athens Hairline: a CSS snippet that comes with the Athens theme.\n *\n * It is on while Athens is the theme; switch it off in Settings ▸ Themes. Every rule starts with\n * :root[data-appearance=\"quartz\"], so with any other theme it does nothing.\n *\n * A terracotta border with a short band of diagonal strokes and softly underlined links.\n */\n\n:root[data-appearance=\"quartz\"] :is(#live-editor, .side-card-body) .nb-heading-1 { padding-bottom: 9px;\n  background: repeating-linear-gradient(120deg, color-mix(in srgb, #A23D24 55%, transparent) 0 1px, transparent 1px 5px) left bottom / 37px 5px no-repeat,\n    linear-gradient(90deg, transparent 42px, color-mix(in srgb, #A23D24 55%, transparent) 42px, transparent 58%) left bottom 2px / 100% 1px no-repeat;\n}\n:root[data-appearance=\"quartz\"] :is(#live-editor, .side-card-body) .nb-link { color: #A23D24; text-decoration-color: color-mix(in srgb, #A23D24 35%, transparent); text-underline-offset: 3px; }\n" },
   ],
-  'ito': [
-    { name: "Moss", description: "A tapered moss brushstroke beneath the title and lightly underlined links.", file: "tokyo-moss.css",
-      css: "/* Tokyo Moss: a CSS snippet that comes with the Tokyo theme.\n *\n * It is on while Tokyo is the theme; switch it off in Settings ▸ Themes. Every rule starts with\n * :root[data-appearance=\"ito\"], so with any other theme it does nothing.\n *\n * A tapered moss brushstroke beneath the title and lightly underlined links.\n */\n\n:root[data-appearance=\"ito\"] :is(#live-editor, .side-card-body) .nb-heading-1 {\n  padding-bottom: .3em;\n  border-bottom: 2px solid transparent;\n  border-image: linear-gradient(90deg, #4D6B50 0 14px, color-mix(in srgb, #4D6B50 55%, transparent) 33px, transparent 65px) 1;\n}\n:root[data-appearance=\"ito\"] :is(#live-editor, .side-card-body) .nb-link { text-decoration-color: color-mix(in srgb, #4D6B50 40%, transparent); text-underline-offset: 3px; }\n" },
-  ],
+  'ito': [neon('ito', '#7133C5', '#D62C98', '#008CA9')],
   'notebauer-night': [
     { name: "Press", description: "The title over a faint icy-blue hairline that fades out. Nothing else.", file: "notebauer-night-press.css",
       css: "/* Notebauer Night Press: a CSS snippet that comes with the Notebauer Night theme.\n *\n * It is on while Notebauer Night is the theme; switch it off in Settings ▸ Themes. Every rule starts with\n * :root[data-appearance=\"notebauer-night\"], so with any other theme it does nothing.\n *\n * The title over a faint icy-blue hairline that fades out. Nothing else.\n */\n\n:root[data-appearance=\"notebauer-night\"] :is(#live-editor, .side-card-body) .nb-heading-1 {\n  padding-bottom: .25em;\n  border-bottom: 1px solid transparent;\n  border-image: linear-gradient(90deg, color-mix(in srgb, #A4C8F5 40%, transparent), transparent 55%) 1;\n}\n" },
@@ -49,8 +64,5 @@ export const BUILTIN_THEME_SNIPPETS: Record<string, ThemeSnippet[]> = {
     { name: "Hairline", description: "A terracotta border with a short band of diagonal strokes and softly underlined links.", file: "athens-night-hairline.css",
       css: "/* Athens Night Hairline: a CSS snippet that comes with the Athens Night theme.\n *\n * It is on while Athens Night is the theme; switch it off in Settings ▸ Themes. Every rule starts with\n * :root[data-appearance=\"quartz-night\"], so with any other theme it does nothing.\n *\n * A terracotta border with a short band of diagonal strokes and softly underlined links.\n */\n\n:root[data-appearance=\"quartz-night\"] :is(#live-editor, .side-card-body) .nb-heading-1 { padding-bottom: 9px;\n  background: repeating-linear-gradient(120deg, color-mix(in srgb, #F69A75 55%, transparent) 0 1px, transparent 1px 5px) left bottom / 37px 5px no-repeat,\n    linear-gradient(90deg, transparent 42px, color-mix(in srgb, #F69A75 55%, transparent) 42px, transparent 58%) left bottom 2px / 100% 1px no-repeat;\n}\n:root[data-appearance=\"quartz-night\"] :is(#live-editor, .side-card-body) .nb-link { color: #F69A75; text-decoration-color: color-mix(in srgb, #F69A75 35%, transparent); text-underline-offset: 3px; }\n" },
   ],
-  'ito-night': [
-    { name: "Moss", description: "A tapered moss brushstroke beneath the title and lightly underlined links.", file: "tokyo-night-moss.css",
-      css: "/* Tokyo Night Moss: a CSS snippet that comes with the Tokyo Night theme.\n *\n * It is on while Tokyo Night is the theme; switch it off in Settings ▸ Themes. Every rule starts with\n * :root[data-appearance=\"ito-night\"], so with any other theme it does nothing.\n *\n * A tapered moss brushstroke beneath the title and lightly underlined links.\n */\n\n:root[data-appearance=\"ito-night\"] :is(#live-editor, .side-card-body) .nb-heading-1 {\n  padding-bottom: .3em;\n  border-bottom: 2px solid transparent;\n  border-image: linear-gradient(90deg, #93B597 0 14px, color-mix(in srgb, #93B597 55%, transparent) 33px, transparent 65px) 1;\n}\n:root[data-appearance=\"ito-night\"] :is(#live-editor, .side-card-body) .nb-link { text-decoration-color: color-mix(in srgb, #93B597 40%, transparent); text-underline-offset: 3px; }\n" },
-  ],
+  'ito-night': [neon('ito-night', '#B67AFF', '#FF55CA', '#51E5FF')],
 };
