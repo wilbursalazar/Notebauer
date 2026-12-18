@@ -4344,7 +4344,7 @@ function Notebauer() {
       if (focus) besideMenu.trigger.focus();
     }} />}
     <ConfirmDialog request={conversionPrompt} done={finishExpositionConversion} />
-    {manuscriptLibrary && vault && <ManuscriptLibrary initial={manuscriptLibrary} root={expositionFolder}
+    {manuscriptLibrary && vault && <ManuscriptLibrary books={books} active={card?.id} initial={manuscriptLibrary} root={expositionFolder}
       folders={folders} manuscripts={manuscripts} vaultKey={vaultKey} orderRevision={orderRevision}
       open={openCard} create={folder => newCard(true, folder)}
       rename={(id, title) => organizeManuscript({ kind: 'renameCard', id, title })}

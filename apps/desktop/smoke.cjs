@@ -598,6 +598,9 @@ if (!process.versions.electron) {
           await click('.manuscript-crumbs button');
           await waitFor('!!document.querySelector(".manuscript-folder-title svg")', 'Closed book');
           await context(volume, 'Use as Book');
+          await menu('Organize Manuscripts');
+          assert.equal(await run('document.querySelectorAll(".manuscript-library-item svg[aria-label=Book]").length'), 2);
+          await run('document.querySelector(".manuscript-library").close();0');
           await context(volume, 'Compile Book');
           await waitFor('document.querySelectorAll(".author-chapter").length===2', 'two chapters');
           assert.match(await run('document.querySelector(".author-chapter").textContent'), /Beta/);

@@ -70,6 +70,11 @@ export function useManuscriptSwipe(results, active, zoom, openParent) {
   }, [results, active, zoom]);
 }
 
+function BookIcon({ path, active }) {
+  const open = active?.startsWith(path + '/');
+  return <Glyph name={open ? 'bookOpen' : 'bookClosed'} size={17} title={open ? 'Open book' : 'Book'} />;
+}
+
 export function ManuscriptFolderRows({ folder, root, subfolders, books, active, details, choose, move, moveFolder, convertCards, convertFolder, reorder, menu, busy }) {
   const relative = folder === root ? [] : folder.slice(root.length + 1).split('/');
   const crumbs = [root, ...relative.map((_, i) => `${root}/${relative.slice(0, i + 1).join('/')}`)];
@@ -141,7 +146,7 @@ export function ManuscriptFolderRows({ folder, root, subfolders, books, active, 
           }} onDragEnd={() => { dragged.current = null; }}
           {...dropProps(path)}>
           <span className="manuscript-folder-title">{books.has(path) &&
-            <Glyph name={active?.startsWith(path + '/') ? 'bookOpen' : 'bookClosed'} size={17} title="Book" />} {entryName(path)}</span>
+            <BookIcon path={path} active={active} />} {entryName(path)}</span>
           <span className="manuscript-folder-meta">{!books.has(path) && <Glyph name="folder" size={11} />}<span>{details.get(path)}</span></span>
           <Glyph name="disclosure" size={12} className="manuscript-folder-chevron" />
         </button>
@@ -150,7 +155,7 @@ export function ManuscriptFolderRows({ folder, root, subfolders, books, active, 
   </>;
 }
 
-export default function ManuscriptLibrary({ initial, root, folders, manuscripts, vaultKey, orderRevision, open, create, rename, move,
+export default function ManuscriptLibrary({ books, active, initial, root, folders, manuscripts, vaultKey, orderRevision, open, create, rename, move,
   newFolder, newBook, renameFolder, reveal, close }) {
   const dialog = useRef(null);
   const [folder, setFolder] = useState(initial.id ? parentOf(initial.id) : initial.folder ?? root);
@@ -271,7 +276,7 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
         </button>
       </footer>
     </form> : <>
-      <label>Folder
+      <label>{books.has(selectedFolder) ? <><Glyph name="bookOpen" size={16} /> Book</> : 'Folder'}
         <select aria-label="Manuscript folder" value={selectedFolder} onChange={event => setFolder(event.target.value)} autoFocus>
           {options.map(path => <option key={path} value={path}>{folderLabel(path, root)}</option>)}
         </select>
@@ -279,7 +284,7 @@ export default function ManuscriptLibrary({ initial, root, folders, manuscripts,
       <ul className="manuscript-library-list">
         {children.map(path => <li key={path}>
           <button type="button" className="manuscript-library-item" onClick={() => setFolder(path)}>
-            <Glyph name="folder" size={16} />{path.split('/').at(-1)}
+            {books.has(path) ? <BookIcon path={path} active={active} /> : <Glyph name="folder" size={16} />}{path.split('/').at(-1)}
           </button>
         </li>)}
         {entries.map(entry => <li key={entry.id}>
