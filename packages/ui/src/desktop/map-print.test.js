@@ -32,3 +32,16 @@ test('a wide map prints landscape and a tall one portrait, on the printer paper'
   assert.equal(wide.files['map.svg'], '<svg/>');
   assert.match(mapPrintJob({ svg: '<svg/>', width: 300, height: 900 }, 'Tall', [612, 792]).files['main.typ'], /width: 612pt, height: 792pt/);
 });
+
+test('map proof includes styled titles, dividers and bends outside the nodes', () => {
+  const { svg, height } = mapPrintSvg({ measure, nodes: [
+    { kind:'idea', shape:'title', fontSize:28, fill:'charcoal', text:'Chapter', x:0,y:0,w:200,h:60 },
+    { kind:'idea', shape:'vertical', text:'—', x:300,y:0,w:16,h:100 },
+  ], links:[{ d:'M200,30 Q250,-100 300,30', controls:[[250,-100]], dotted:true, arrowPath:'M290,27 L300,30 L290,33 Z' }] });
+  assert.equal(height,248);
+  assert.match(svg,/font-size="28" fill="#ffffff"/);
+  assert.match(svg,/stroke-dasharray="1 5"/);
+  assert.match(svg,/M290,27 L300,30/);
+  assert.match(svg,/x1="308"/);
+  assert.doesNotMatch(svg,/—/);
+});

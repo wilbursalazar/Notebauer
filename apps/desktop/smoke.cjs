@@ -1580,6 +1580,11 @@ if (!process.versions.electron) {
         };
         await mapAction('.map-idea', 'Idea Color', 'Blue');
         await waitFor('Boolean(document.querySelector(".map-idea[data-color=blue]"))', 'idea color');
+        await mapAction('.map-idea', 'Font Size', '22');
+        await mapAction('.map-link-hit', 'Line', 'Elbow');
+        await mapAction('.map-link-hit', 'Add Arrow');
+        await mapAction('.map-link-hit', 'Dotted Line');
+        await waitFor('document.querySelectorAll(".map-link path[stroke-dasharray]").length === 1 && document.querySelectorAll(".map-link path").length === 5', 'styled map route');
         await mapAction('.map-link-hit', 'Add Label…');
         await waitFor('document.activeElement?.classList.contains("map-link-label")', 'connection label');
         await page.insertText('Supports');
@@ -1609,6 +1614,9 @@ if (!process.versions.electron) {
         const extras = maps?.maps[boardsSaved?.id];
         mapsOK = Boolean(boardsSaved?.freeform && boardsSaved.pins.length === 1 && /Places/.test(boardsSaved.pins[0].path)
           && extras?.ideas.map(idea => idea.text).sort().join('|') === 'Branch idea|Smoke idea' && extras.links.length === 2
+          && extras.ideas.some(idea => idea.fontSize === 22)
+          && extras.links.some(link => link.route === 'elbow' && link.arrow && link.dotted)
+          && extras.links.some(link => link.fromSide === 'right' && link.toSide)
           && extras.links.some(link => link.from === boardsSaved.pins[0].id || link.to === boardsSaved.pins[0].id));
         if (!mapsOK) console.log('maps:', JSON.stringify({ board: boardsSaved, extras }));
         // Print Map…: the whole map goes to the printer as one vector page (text as fonts, no page images).

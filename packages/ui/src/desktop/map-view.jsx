@@ -1,7 +1,7 @@
 import { arrangeMap, arrangeTree, branchOutline, branchTree } from './map-actions.js';
 import { REVEAL_LABEL } from './card-library.jsx';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { mapPrintSvg } from './map-print.js';
+import { mapPrintSvg, fills } from './map-print.js';
 import { invoke } from './backend.js';
 import { cardPath } from './board-folders.js';
 import { readResearchDrag, researchDragEffect } from './library-file-ops.js';
@@ -31,6 +31,7 @@ export function newMapBoard(name) {
 
 import { nearestSide, route } from './map-route.js';
 
+const isDivider = n => ['horizontal', 'vertical'].includes(n.shape);
 const sides = ['right', 'bottom', 'left', 'top'];
 
 export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
@@ -187,10 +188,10 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
   const nodes = useMemo(() => {
     if (!board) return [];
     const list = board.pins.filter(pin => !pin.pileID).map(pin => ({
-      kind: 'card', id: pin.id, x: pin.position[0], y: pin.position[1],
+      ...pin.mapStyle, kind: 'card', id: pin.id, x: pin.position[0], y: pin.position[1],
       card: (pin.uid && byUid.get(pin.uid)) || byPath.get(pin.path) || null, path: pin.path, layer: pin.layer ?? 0,
     }));
-    for (const idea of mine.ideas) if (idea.text.trim() || editing?.id === idea.id) list.push({ kind: 'idea', id: idea.id, x: idea.position[0], y: idea.position[1], text: idea.text, color: idea.color, layer: 0 });
+    for (const idea of mine.ideas) if (idea.text.trim() || editing?.id === idea.id) list.push({ ...idea, kind: 'idea', id: idea.id, x: idea.position[0], y: idea.position[1], text: idea.text, color: idea.color, layer: 0 });
     return list;
   }, [board, mine, byPath, byUid, editing]);
   const nodeById = useMemo(() => new Map(nodes.map(node => [node.id, node])), [nodes]);
@@ -356,7 +357,9 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
       const entry = result.card;
       // The idea becomes the card in the same place; its connections follow it (card-to-card ones move to the shared file).
       change((next, extra) => {
-        next.pins.push({ id, path: cardPath(entry), ...(entry.uid ? { uid: entry.uid } : {}), position: idea.position });
+        const { color, shape, width, height, fontSize } = idea;
+        next.pins.push({ id, path: cardPath(entry), ...(entry.uid ? { uid: entry.uid } : {}), position: idea.position,
+          mapStyle: { color, shape, width, height, fontSize } });
         extra.ideas = extra.ideas.filter(item => item.id !== id);
         const kinds = new Map([...next.pins.map(pin => [pin.id, 'card']), ...extra.ideas.map(item => [item.id, 'idea'])]);
         const moving = extra.links.filter(link => kinds.get(link.from) === 'card' && kinds.get(link.to) === 'card');
@@ -381,6 +384,12 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     }
   }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  function formatNodes(ids, props) {
+    change((next, extra) => {
+      for (const idea of extra.ideas) if (ids.includes(idea.id)) Object.assign(idea, props);
+      for (const pin of next.pins) if (ids.includes(pin.id)) pin.mapStyle = { ...pin.mapStyle, ...props };
+    });
+  }
   function editLine(id, props) {
     change((next, extra) => Object.assign([...(next.links ?? []), ...extra.links].find(l => l.id === id), props));
   }
@@ -421,6 +430,13 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
       const point = toWorld(event.clientX, event.clientY).map(Math.round);
       return show([
         item('New Idea', () => addIdea(point)), item('Add Card Here…', () => setAdding({ point })),
+        item('New Title', () => addIdea(point, '', null, undefined, { shape: 'title', fontSize: 28 })),
+        ...['Horizontal','Vertical'].map(name => item(name+' Line', () => {
+          const id = uuid();
+          change((_, extra) => extra.ideas.push({ id, position: point, text: '—', shape: name.toLowerCase(),
+            width: name === 'Horizontal' ? 260 : 16, height: name === 'Vertical' ? 260 : 16 }));
+          pick([id]);
+        })),
         '-', item('Select All', () => pick(nodes.map(n => n.id)), !nodes.length), viewMenu,
         { label: 'Map', children: [item('Rename Map…', () => setRenaming(true)),
           item('Print Map…', () => printMap(), !nodes.length), item('Export PDF…', () => printMap(true), !nodes.length),
@@ -433,10 +449,16 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     pick(ids);
     const group = ids.map(id => nodeById.get(id));
     const ideas = group.filter(n => n.kind === 'idea');
-    const color = { label: 'Idea Color', children: ['Default', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple'].map(name =>
-      item(name, () => change((_, extra) => {
-        for (const idea of extra.ideas) if (ids.includes(idea.id)) idea.color = name === 'Default' ? null : name.toLowerCase();
-      }))) };
+    const format = [
+      { label: ideas.length === ids.length ? 'Idea Color' : 'Map Color', children: ['Default', ...Object.keys(fills)].map(key =>
+        item(key[0].toUpperCase()+key.slice(1), () => formatNodes(ids, { color: key === 'Default' ? null : key }))) },
+      { label: 'Font Size', children: [12,14,18,22,28,36,48].map(fontSize =>
+        item(String(fontSize), () => formatNodes(ids, { fontSize }))) },
+      { label: 'Shape', children: ['Rounded','Rectangle','Pill','Title'].map(name =>
+        item(name, () => formatNodes(group.filter(n => !isDivider(n)).map(n => n.id), { shape: name.toLowerCase() }))) },
+      item('Auto Size', () => formatNodes(group.filter(n => !isDivider(n)).map(n => n.id), { width: null, height: null })),
+    ];
+    if (group.every(isDivider)) return show([format[0], '-', remove(ids)]);
     const focus = item('Fit Selection', () => fit(group));
     const place = positions => change((next, extra) => {
       for (const n of [...next.pins, ...extra.ideas]) if (positions.has(n.id)) n.position = positions.get(n.id);
@@ -447,7 +469,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
       return show([
         ...(pair ? [item('Connect Pair', () => connect(ids[0], ids[1]))] : []),
         { label: 'Arrange', children: ['Row', 'Column', 'Grid'].map(mode => item(mode, () => arrange(mode))) },
-        ...(ideas.length ? [color] : []), focus, '-', remove(ids),
+        ...format, focus, '-', remove(ids),
       ]);
     }
     const b = box(node);
@@ -474,11 +496,11 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     ] };
     const actions = node.kind === 'idea' ? [
       item('Edit Idea…', () => setEditing({ kind: 'idea', id: node.id })),
-      color, item('Make Card', () => ideaToCard(node.id)),
+      item('Make Card', () => ideaToCard(node.id)),
     ] : [item('Open Card', () => openCard(node.card), !node.card),
       item('Copy Deep Link', () => copyDeepLink(node.card), !node.card),
       item(REVEAL_LABEL, () => reveal(node.card.id), !node.card)];
-    show([...actions, '-',
+    show([...actions, '-', ...format, '-',
       branchTools, select, focus, '-', remove(ids)]);
   }
 
@@ -517,7 +539,10 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
   }
   function move(event) {
     if (!drag) return;
-    if (drag.kind === 'bend') {
+    if (drag.kind === 'resize') {
+      const [x,y] = toWorld(event.clientX,event.clientY);
+      setDrag({ ...drag, width: Math.max(16, Math.round(x-drag.x)), height: Math.max(16, Math.round(y-drag.y)) });
+    } else if (drag.kind === 'bend') {
       const point = toWorld(event.clientX,event.clientY);
       if (Math.hypot(point[0]-drag.start[0],point[1]-drag.start[1]) > 3)
         setDrag({ ...drag, bend: point.map((n,i) => n-drag.mid[i]) });
@@ -543,7 +568,8 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     if (!drag) return;
     const finished = drag;
     setDrag(null);
-    if (finished.kind === 'bend' && finished.bend) editLine(finished.id, { bend: finished.bend });
+    if (finished.kind === 'resize' && finished.width) formatNodes([finished.id], { width: finished.width, height: finished.height });
+    else if (finished.kind === 'bend' && finished.bend) editLine(finished.id, { bend: finished.bend });
     else if (finished.kind === 'move' && finished.moved) {
       const [dx, dy] = finished.delta.map(Math.round);
       change((next, extra) => {
@@ -569,7 +595,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
       else if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); }
       else if (command && event.key.toLowerCase() === 'a') { event.preventDefault(); setSelection(nodes.map(node => node.id)); }
       else if (event.key === 'Escape') setSelection([]);
-      else if (event.key === 'Enter' && selection.length === 1 && mine.ideas.some(idea => idea.id === selection[0])) {
+      else if (event.key === 'Enter' && selection.length === 1 && mine.ideas.some(idea => idea.id === selection[0] && !isDivider(idea))) {
         event.preventDefault(); setEditing({ kind: 'idea', id: selection[0] });
       } else if (event.key === 'Tab' && selection.length === 1 && nodeById.has(selection[0])) {
         // Tab: a new idea branching off the chosen node, to its right.
@@ -601,7 +627,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
   // ---- rendering ----
   const selected = new Set(selection);
   const single = selection.length === 1 ? selection[0] : null;
-  const singleIdea = single && mine.ideas.some(idea => idea.id === single) ? single : null;
+  const singleIdea = single && mine.ideas.some(idea => idea.id === single && !isDivider(idea)) ? single : null;
   const singleCard = single && nodeById.get(single)?.kind === 'card' ? nodeById.get(single) : null;
   // Print Map…: the whole map, not just what is in view, as a vector drawing on one page.
   const printMap = async (exportPdf = false) => {
@@ -609,7 +635,7 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
     const measure = (text, size, weight = 400) => { context.font = `${weight} ${size}px Helvetica, Arial, sans-serif`; return context.measureText(text).width; };
     const drawing = mapPrintSvg({ measure,
       nodes: nodes.map(node => { const b = box(node);
-        return { kind: node.kind, x: b.x, y: b.y, w: b.w, h: b.h, color: node.card?.color ?? node.color ?? null,
+        return { kind: node.kind, x: b.x, y: b.y, w: b.w, h: b.h, color: node.card?.color ?? null, fill: node.color, shape: node.shape, fontSize: node.fontSize,
           title: node.kind === 'card' ? node.card?.title || node.path.split('/').at(-1) : undefined,
           text: node.kind === 'card' ? node.card?.preview ?? (node.card ? '' : 'Not in the vault') : node.text }; }),
       links: links.map(link => ({ ...drawingFor(link), dotted: link.dotted, label: link.label })) });
@@ -708,16 +734,22 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
           })}
           {nodes.map(node => {
             const b = box(node);
+            const size = drag?.kind === 'resize' && drag.id === node.id ? drag : node;
+            const divider = isDivider(node);
+            const fill = Object.hasOwn(fills,node.color) ? fills[node.color] : undefined;
             const classes = `map-node map-${node.kind}${selected.has(node.id) ? ' selected' : ''}${drag?.kind === 'connect' && drag.over === node.id ? ' target' : ''}${drag?.kind === 'move' && drag.ids.includes(node.id) && drag.moved ? ' moving' : ''}`;
             return <div key={node.id} ref={nodeRef(node.id)} data-node={node.id} className={classes}
-              style={{ left: b.x, top: b.y }} data-color={node.card?.color ?? node.color ?? undefined}
+              data-shape={node.shape} data-color={node.color ?? node.card?.color ?? undefined}
+              style={{ left: b.x, top: b.y, width: size.width, minHeight: size.height, maxWidth: size.width ? 'none' : undefined,
+                '--map-font': node.fontSize ? node.fontSize+'px' : undefined, '--map-fill': fill,
+                background: fill, color: fill ? node.color === 'charcoal' ? 'white' : '#202126' : undefined }}
               onPointerDown={event => startNodeDrag(event, node)}
               onDoubleClick={event => {
                 event.stopPropagation();
                 if (node.kind === 'card' && node.card) openCard(node.card);
-                else if (node.kind === 'idea') setEditing({ kind: 'idea', id: node.id });
+                else if (!divider && node.kind === 'idea') setEditing({ kind: 'idea', id: node.id });
               }}>
-              {node.kind === 'card'
+              {divider ? null : node.kind === 'card'
                 ? <><div className="map-card-title">{node.card?.title || node.path.split('/').at(-1)}</div>
                     {node.card?.preview ? <div className="map-card-text">{node.card.preview}</div>
                       : !node.card && <div className="map-card-text missing">Not in the vault</div>}</>
@@ -736,6 +768,12 @@ export default function MapView({ showMenu, copyDeepLink, reveal, vaultKey, card
                         }, 0); }
                       }} />
                   : <div className="map-idea-text">{node.text}</div>}
+              {selected.has(node.id) && <span className="map-resize" title="Drag to resize" onPointerDown={event => {
+                event.stopPropagation();
+                if (event.button !== 0) return;
+                setDrag({ kind: 'resize', id: node.id, ...b, width: b.w, height: b.h });
+                canvas.current.setPointerCapture(event.pointerId);
+              }} />}
               {sides.map(side => <span key={side} data-side={side} className="map-connector" title="Drag to connect" onPointerDown={event => startConnect(event, node, side)} />)}
             </div>;
           })}
