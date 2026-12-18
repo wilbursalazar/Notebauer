@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Maps test drive — December 17, 2026
+
+Local commits 46fe2f1 and cd9efa1. Launch ~/Developer/nb-maps.TMTb53/build/mac-arm64/Notebauer Maps.app and choose Maps → Content ecosystem. Profile Notebauer Maps TMTb53 uses Maps Practice. Applications and releases unchanged.
+
+Drag a port repeatedly for independent branches. Drag the stroke for a custom bend. Right-click a link for routing, dots, direction or endpoints. Right-click empty space for titles and dividers. Select and drag the corner for width and minimum height. Node colors apply to groups. Optional style fields live on ideas, links and pin.mapStyle. Legacy Swift may discard custom pin and card-link styling when rewriting boards. Eight map tests and desktop smoke (mapsOK, mapPrinted, mapExported) passed. Final build also hides Make Card on dividers and carries idea styling to converted cards.
+
 ## Workshop 2 test drive — December 17, 2026
 
 Local branch codex/desktop-folder-reader through 12880cc. The 1.0.24 release remains unchanged. The separate test app at ~/Developer/nb-workshop.ComxCV/build/mac-arm64/Notebauer Workshop.app uses profile Notebauer Workshop ComxCV and a practice vault under the same build folder's parent project. Add-on bundle copied to ~/Desktop/Add ons/Workshop 2 Test Drive/writers-workshop. Rebuild via node packages/workshops/build.mjs whenever the provider changes. The regular published 1.0.24 only accepts the older provider digest.
