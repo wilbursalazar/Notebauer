@@ -778,10 +778,10 @@ dialog.addon-commands {
 .section-nav button:disabled { opacity: .4; }
 
 .file-crumbs, .search-scope { display: flex; align-items: center; gap: 3px; min-width: 0; }
-.file-crumbs { max-width: 42%; overflow-x: auto; scrollbar-width: none; }
+.file-crumbs { max-width: 42%; max-height: 100%; overflow-y: hidden; overflow-x: auto; scrollbar-width: none; }
 .file-crumbs button, .search-scope button { background: transparent; border: 0; border-radius: 5px; color: var(--muted); font: inherit;
   white-space: nowrap; padding: 3px 5px; cursor: pointer; }
-.file-crumbs button { flex: none; max-width: 160px; text-overflow: ellipsis; overflow: hidden; }
+.file-crumbs button { min-height: 0; padding-block: 0; flex: none; max-width: 160px; text-overflow: ellipsis; overflow: hidden; }
 .file-crumbs button:hover, .search-scope button[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
 .search-scope { margin: 0 8px 6px; font-size: 11px; flex-wrap: wrap; }
 .library-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 3px; margin: -4px 12px 6px; font-size: 11.5px; color: var(--muted); }
