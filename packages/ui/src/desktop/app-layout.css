@@ -784,12 +784,6 @@ dialog.addon-commands {
 .file-crumbs button { flex: none; max-width: 160px; text-overflow: ellipsis; overflow: hidden; }
 .file-crumbs button:hover, .search-scope button[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
 .search-scope { margin: 0 8px 6px; font-size: 11px; flex-wrap: wrap; }
-/* The folder tree: its own scroll above the cards, at most two fifths of the column (17 Dec). */
-.chrome-list-column > .library-tree-pane { flex: 0 1 auto; max-height: 40%; min-height: 0; overflow: auto; overscroll-behavior: contain;
-  border-bottom: 1px solid color-mix(in srgb, var(--ink) 9%, transparent); }
-.library-tree-pane > .folder-browser.library-folders { border-block-end: 0; }
-.chrome-list-column > .library-tree-pane[hidden] { display: none; }
-.library-tree-pane > .folder-browser.library-folders { margin-block-end: 0; }
 .library-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 3px; margin: -4px 12px 6px; font-size: 11.5px; color: var(--muted); }
 .library-path button { min-height: 0; height: auto; padding: 1px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: inherit; }
 .library-path button:hover:enabled { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }

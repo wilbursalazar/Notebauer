@@ -226,7 +226,7 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
   min-height: 32px; padding: 4px 8px 4px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); text-align: start; font-size: 13px; }
 .library-folder-row:hover:enabled { background: var(--library-hover, color-mix(in srgb, var(--accent) 8%, transparent)); }
 .library-folder-row.library-drop-target { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.library-folder-row .library-folder-icon { width: 17px; height: 17px; color: light-dark(#0071db, #1594ff); }
+.library-folder-row .library-folder-icon { width: 17px; height: 17px; color: var(--muted); }
 .library-folder-row[data-color] .library-folder-icon { color: var(--label-color); }
 .library-folder-row-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
 .library-folder-row-meta { justify-self: end; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }

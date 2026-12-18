@@ -41,8 +41,9 @@
 .library-disclosure { display: grid; place-items: center; width: 14px; height: 20px; flex: none; color: var(--muted); font-size: 10px; }
 .library-disclosure .library-icon { transition: transform .16s ease; }
 .library-folder[aria-expanded="true"] .library-disclosure .library-icon { transform: rotate(90deg); }
-.library-folder-icon { color: var(--accent); font-size: 15px; width: 18px; }
-.library-folder[data-place] .library-folder-icon { color: light-dark(#0071db, #1594ff); }
+.library-folder-icon { color: var(--muted); font-size: 15px; width: 18px; }
+/* Folders are grey unless given a colour (Wilbur, 17 Dec); they were all blue. */
+.library-folder[data-place] .library-folder-icon { color: var(--muted); }
 .library-folder[data-place] .library-folder-name { font-weight: 500; }
 .library-folder-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
@@ -166,3 +167,10 @@
 [data-card-rows="line"] #cards.library-cards .library-draft-row .library-card { gap: 8px; }
 [data-card-rows="line"] #cards.library-cards .library-draft-row .library-card-title { flex: 0 1 auto; min-width: 0; }
 [data-card-rows="line"] #cards.library-cards .library-draft-row .library-card-meta { display: flex; flex: 0 1 auto; align-self: center; }
+/* Folders and cards are one list (17 Dec): no rule between them, just a little space. */
+.chrome-list-column .folder-browser.library-folders { border-block-end: 0; padding-bottom: 2px; margin-block-end: 2px; }
+/* No "Folders" heading in the joined list (the list's title names the open folder; the nav keeps its label),
+   and card titles start where the folder icons do. */
+.chrome-list-column .folder-browser.library-folders > h3 { display: none; }
+.chrome-list-column .folder-browser.library-folders { padding-top: 2px; }
+[data-card-rows="line"] .chrome-list-column #cards.library-cards .library-card { padding-left: 24px; }

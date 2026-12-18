@@ -3964,21 +3964,17 @@ function Notebauer() {
           {!media && <button type="button" className="chrome-icon-button chrome-search-end" title="End search" aria-label="End search"
             onClick={() => { setQuery(''); setSearching(false); }}><ChromeIcon name="close" size={13} /></button>}
         </div>}
-        {/* The folder tree has its own scroll above the cards, so it stays in view while the cards scroll
-            (it shared the cards' scroll before 17 Dec, and choosing a folder scrolled the tree away). */}
-        <div className="library-tree-pane" onKeyDown={browseParentLibraryFolder}
-          hidden={!vault || readerExpanded || media || writing || search.cardSearch}>
-          {vault && <FolderBrowser key={vault.session} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
-            storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
-            onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.filter(entry => isExposition(entry.id)).length} expositionCards={expositionCardsFolder}
-            expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
-            choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
-        </div>
         {media ? <MediaLibrary key={vault?.session} vaultKey={vault && recovery.current.key}
           revision={mediaRevision} query={searchQuery} active={reading?.id} open={openPdf} busy={busy}
           rename={renameAttachment} reveal={libraryActions.reveal} /> :
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : browseParentLibraryFolder}>
+            {/* Folders and cards are one list in one scroll (Wilbur, 17 Dec); choosing a folder starts it at the top. */}
+            {vault && <FolderBrowser key={vault.session} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
+              storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
+              onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.filter(entry => isExposition(entry.id)).length} expositionCards={expositionCardsFolder}
+              expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
+              choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
             {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
               details={manuscriptFolderMeta} choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
               convertCards={libraryActions.convertCards} convertFolder={libraryActions.convertFolder}
