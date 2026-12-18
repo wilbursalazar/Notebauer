@@ -154,6 +154,7 @@ function Notebauer() {
   const setDebateOpen = useCallback(canvasSetter('debate'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setFlashcardsOpen = useCallback(canvasSetter('flashcards'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards';
+  const saveMap = useRef(null);
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
   const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
   const [vault, setVault] = useState(null);
@@ -1289,6 +1290,7 @@ function Notebauer() {
   }
 
   async function canLeaveWorkspace() {
+    if (await saveMap.current?.() === false) return false;
     if (!(await invoke('editor_windows_open'))) return true;
     setStatus('Close or return detached card windows before leaving this workspace.');
     return false;
@@ -4070,7 +4072,7 @@ function Notebauer() {
         data-manuscript={manuscriptOpen || undefined} data-exposition-font={interfaceSettings.expositionFont}
         data-exposition-width={interfaceSettings.expositionWidth} data-exposition-spacing={interfaceSettings.expositionSpacing}
         style={{ '--exposition-text-scale': interfaceSettings.expositionTextSize }}>
-        {mapOpen && vault && <MapView key={vaultSession} manuscripts={manuscripts} sendResearch={sendMapResearch}
+        {mapOpen && vault && <MapView key={vaultSession} saveMap={saveMap} manuscripts={manuscripts} sendResearch={sendMapResearch}
           createSection={manuscriptOpen && !busy ? async (board, group, level) => {
             if (await createResearchSection({ group: { board, id: group.id }, title: group.title, level })) setMapOpen(false);
           } : null}

@@ -44,7 +44,7 @@ const mapMime = 'application/x-notebauer-map';
 const isDivider = n => ['horizontal', 'vertical'].includes(n.shape);
 const sides = ['right', 'bottom', 'left', 'top'];
 
-export default function MapView({ manuscripts, sendResearch, createSection, dropResearch, showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
+export default function MapView({ saveMap, manuscripts, sendResearch, createSection, dropResearch, showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
   const [boards, setBoards] = useState(null);
   const [extras, setExtras] = useState(null);
   const mapRevision = useRef(null);
@@ -114,6 +114,20 @@ export default function MapView({ manuscripts, sendResearch, createSection, drop
       return false;
     }
   }
+  React.useImperativeHandle(saveMap, () => async () => {
+    // A window close does not necessarily blur the field before the page goes away.
+    const field = canvas.current?.querySelector('.map-idea-input, .map-link-label.editing');
+    const edit = editingRef.current;
+    if (field && edit?.kind === 'idea') setIdeaText(edit.id, field.value);
+    if (field && edit?.kind === 'link') setLinkLabel(edit.id, field.value);
+    const name = canvas.current?.parentElement.querySelector('.map-name-input');
+    if (name) rename(name.value);
+    clearTimeout(saveTimer.current);
+    const saving = pending.current ? flush() : queue.current;
+    const result = await saving;
+    if (result === false && queue.current === saving) queue.current = Promise.resolve();
+    return result;
+  });
   useEffect(() => () => { clearTimeout(saveTimer.current); void flush(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The latest boards and extras, updated as soon as a change is made, so changes made in quick

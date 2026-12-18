@@ -550,6 +550,21 @@ if (!process.versions.electron) {
           const mapTool = label => run(`[...document.querySelectorAll(".map-view button")].find(el=>el.textContent.trim()==='${label}').click();0`);
           await mapTool('Zettelkasten');
           await waitFor('document.querySelectorAll(".map-card").length >= 2','Zettel cards');
+          if (process.env.NOTEBAUER_MAP_DROP === 'close') {
+            await run(`(() => { const canvas = document.querySelector('.map-canvas');
+              const r = canvas.getBoundingClientRect();
+              canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.x + 80, clientY: r.y + 80 })); })(); 0`);
+            await waitFor('document.activeElement?.classList.contains("map-idea-input")', 'editable idea');
+            await page.insertText('Keep this unfinished idea');
+            assert.equal(await run('document.querySelector(".map-idea-input").value'), 'Keep this unfinished idea');
+            const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
+            window.close();
+            assert.ok(await Promise.race([closed, wait(5000).then(() => false)]));
+            const data = JSON.parse(readFileSync(path.join(vault, '.notebauer-maps.json'), 'utf8'));
+            assert.ok(Object.values(data.maps).some(map => map.ideas.some(idea => idea.text === 'Keep this unfinished idea')));
+            console.log('Closing with an active map idea saved the text');
+            app.exit(0); return;
+          }
           await run(`const canvas=document.querySelector('.map-canvas'); canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
           await mapTool('Group…');
           await waitFor('!!document.querySelector("[name=groupName]")','name');
