@@ -123,9 +123,6 @@ function ankiColumns(rows) {
     else if (key !== '#html:false' && !key.startsWith('#separator:')) break;
     start++;
   }
-  if (!columns.has('notetype') || !columns.has('deck')) {
-    throw Error('In Anki, export as Notes in Plain Text with "Include deck name" and "Include notetype name" ticked.');
-  }
   const fields = rows[0].map((_, i) => i).filter(i => ![...columns.values()].includes(i));
   if (fields.length < 2) throw Error('The export needs front and back fields.');
   return { start, fields, html, columns };
@@ -133,10 +130,20 @@ function ankiColumns(rows) {
 
 async function importCollection(nb, rows) {
   const { start, fields, html, columns } = ankiColumns(rows);
+  let fallbackType, fallbackDeck;
+  if (!columns.has('notetype')) {
+    const choice = await nb.ui.prompt('Choose the Anki note type', Object.values(types));
+    if (choice === null) return;
+    fallbackType = Object.keys(types)[choice];
+  }
+  if (!columns.has('deck')) {
+    fallbackDeck = await pickDeck(nb);
+    if (!fallbackDeck) return;
+  }
   const cards = [];
   for (const row of rows.slice(start)) {
-    const deck = row[columns.get('deck')].trim().replaceAll('::', '/');
-    const type = Object.keys(types).find(key => types[key] === row[columns.get('notetype')]);
+    const deck = fallbackDeck ?? row[columns.get('deck')].trim().replaceAll('::', '/');
+    const type = fallbackType ?? Object.keys(types).find(key => types[key] === row[columns.get('notetype')]);
     const read = html ? decode : text => text.trim();
     cards.push({
       deck, type, front: read(row[fields[0]]), back: read(row[fields[1]]),

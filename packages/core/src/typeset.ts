@@ -168,7 +168,8 @@ export function prepare(text: string, id: string, interactive: boolean, links: S
       return whole;
     });
   }).join('\n');
-  return [markdown, number];
+  // Enter leaves a pending task at the end of a list. Keep it in the editor only.
+  return [fence ? markdown : markdown.replace(/(^|\n) {0,3}[-+*][ \t]+\[ \][ \t]*(?=\s*$)/g, '$1'), number];
 }
 
 /** Rewrites complete ```typst fences as raw Typst drawings. Reports whether any drawing remains. */

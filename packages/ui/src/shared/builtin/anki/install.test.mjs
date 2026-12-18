@@ -182,7 +182,7 @@ test('Flashcards’ Anki tools (built in, from Codex’s Anki Bridge): transfer 
     assert.match(notices.pop(), /0 new · 5 duplicate/);
     source = ankiCards; sourceName = 'Cards.txt';
     await run('import');
-    assert.match(notices.pop(), /Notes in Plain Text/);
+    assert.equal(installedCards.length, beforeReal + 5);
     sourceName = 'notes.csv';
 
     const reading = [
@@ -259,6 +259,18 @@ test('Flashcards’ Anki tools (built in, from Codex’s Anki Bridge): transfer 
     assert.equal(parsed.type, 'reverse');
     assert.match(rowCard.text, /anki_tags: "physics"/);
     assert.equal(await fs.readText('Physics.md'), study);
+    sourceName = 'Notes.txt';
+    source = '#separator:tab\n#html:true\n#tags column:3\nQuestion\tFirst<br>Second\tstudy\n';
+    await run('import', 0, 'Practice', 0);
+    assert.match(notices.pop(), /Imported 1 note into Practice/);
+    assert.match(installedCards.at(-1).text, /anki_tags: "study"/);
+    assert.match(installedCards.at(-1).text, /First\nSecond/);
+    source = '#separator:tab\n#deck column:1\nWorld::Italy\tCapital of Italy?\tRome\n';
+    await run('import', 0, 0);
+    assert.match(notices.pop(), /Imported 1 note into World\/Italy/);
+    source = '#separator:tab\n#notetype column:1\nCloze\t{{c1::Venice}}\tItaly\n';
+    await run('import', 'Cities', 0);
+    assert.match(notices.pop(), /Imported 1 note into Cities/);
   } finally {
     await host.stop();
   }

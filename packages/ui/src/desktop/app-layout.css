@@ -142,7 +142,7 @@
 .exposition-titlebar .chrome-ribbon-spacer { align-self: stretch; }
 .exposition-titlebar .exposition-controls > .chrome-icon-button { color: var(--muted); }
 .exposition-titlebar .exposition-controls > .chrome-icon-button:hover:not(:disabled), .exposition-titlebar .exposition-controls > .chrome-icon-button[aria-pressed="true"] { color: var(--ink); }
-.exposition-controls .chrome-menu-list { width: max-content; min-width: 236px; max-width: min(290px, 75vw); }
+.exposition-controls .chrome-menu-list { left: auto; right: 0; width: max-content; min-width: 236px; max-width: min(290px, 75vw); }
 @container ribbon (max-width: 800px) {
   .exposition-titlebar .chrome-type:not([aria-pressed="true"]) > span { max-width: 0; opacity: 0; margin-inline-start: calc(-1 * var(--label-gap, 4px)); }
 }
@@ -617,6 +617,7 @@ dialog.addon-commands {
 .chrome-layout #writing-pane .editor { position: relative; }
 .card-overflow-note { position: absolute; top: 8px; right: 14px; z-index: 2; padding: 1px 7px; border-radius: 8px; font-size: 10.5px;
   font-weight: 600; color: var(--muted); background: color-mix(in srgb, var(--ink) 8%, transparent); pointer-events: auto; }
+.editor-metadata-bar .card-overflow-note { position: static; margin-right: auto; }
 /* Section icons: one row, icons only (names in the tooltip). */
 .chrome-library > .chrome-rail { grid-template-columns: repeat(auto-fit, minmax(34px, 1fr)); padding: 6px 8px; }
 .chrome-library > .chrome-rail .chrome-rail-button, .chrome-library > .chrome-rail .chrome-rail-small { height: 30px; }
@@ -783,3 +784,15 @@ dialog.addon-commands {
 .file-crumbs button { flex: none; max-width: 160px; text-overflow: ellipsis; overflow: hidden; }
 .file-crumbs button:hover, .search-scope button[aria-pressed="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
 .search-scope { margin: 0 8px 6px; font-size: 11px; flex-wrap: wrap; }
+.library-path { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 3px; margin: -4px 12px 6px; font-size: 11.5px; color: var(--muted); }
+.library-path button { min-height: 0; height: auto; padding: 1px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: inherit; }
+.library-path button:hover:enabled { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.library-path [aria-current] { padding: 1px 4px; color: var(--ink); font-weight: 500; }
+.file-crumbs-file { flex: 0 1 auto; min-width: 0; max-width: 200px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px; color: var(--muted); }
+/* The card's type menu keeps its word in a tight ribbon: the word is what the menu says (17 Dec). */
+.chrome-ribbon > .chrome-menu > .chrome-menu-button > span.chrome-type-name { max-width: none; opacity: 1; margin-inline-start: 0; }
+.chrome-places + .chrome-menu { margin-inline-start: 2px; }
+/* Research cards as titles only (Settings › Manuscripts). */
+.exposition-research[data-card-text="title"] .chrome-stack-card-excerpt { display: none; }
+.exposition-research[data-card-text="title"] .chrome-stack-card { padding-block: 5px; }
+.exposition-research[data-card-text="title"] .chrome-stack-card-title { font-weight: 500; }

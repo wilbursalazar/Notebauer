@@ -1610,6 +1610,7 @@ function Notebauer() {
       const previous = focusedSide ?? openTabs.findLast(tab => !tab.manuscript && !tab.external) ??
         sideGroups[0]?.tabs.find(tab => tab.id === sideGroups[0].selected);
       if (previous && !(await loadCard(previous))) return false;
+      if (isExposition(folder ?? '')) chooseFolder(previous?.id ? parentOf(previous.id) || null : null);
       if (!previous) {
         await checkpoint(true);
         saved.current = editor.current.load('');
@@ -2354,11 +2355,8 @@ function Notebauer() {
     setReaderExpanded(false);
     localStorage.setItem('library-visible', 'true');
     chooseFolder(parentOf(entry.id) || null);
-    requestAnimationFrame(() => {
-      const row = [...document.querySelectorAll('.library-card')].find(item => item.title === entry.id);
-      row?.scrollIntoView({ block: 'nearest' });
-      row?.focus({ preventScroll: true });
-    });
+    // The list may not have drawn the row yet (long lists are drawn a page at a time); it reveals it when it can.
+    requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('notebauer-reveal-card', { detail: { id: entry.id } })));
   }
   const manuscriptParent = shownManuscriptFolder && shownManuscriptFolder !== expositionFolder
     ? parentOf(shownManuscriptFolder) : null;
@@ -2561,6 +2559,7 @@ function Notebauer() {
   const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
   const watchCardSize = interfaceSettings.cardOverflow !== 'off' && !manuscriptOpen && !focusedSide && Boolean(card) && !card.external;
   const cardOverflowing = watchCardSize && cardPages > 1;
+  const overflowNote = <div className="card-overflow-note" role="status" title="The text runs past one printed card">{cardPages} cards</div>;
   useLayoutEffect(() => { editor.current.setGrowthBlocked(cardOverflowing && interfaceSettings.cardOverflow === 'stop'); },
     [cardOverflowing, interfaceSettings.cardOverflow]);
   const outline = useMemo(() => manuscriptOpen && editor.current ? manuscriptOutline(editor.current.text()) : [],
@@ -3371,6 +3370,21 @@ function Notebauer() {
   const printLibraryCards = useCallback(entries => actions.current.printBatch(entries), []);
   const revealLibraryItem = useCallback(path => invoke('reveal_in_folder', { path }).catch(error => setStatus(String(error))), []);
   const libraryActions = {
+    // A stack in the folder list can be removed; its cards stay where they are (Wilbur, 17 Dec: stacks were undeletable).
+    async removeStack(key, name) {
+      const [, boardId, pileId] = key.split(':');
+      try {
+        const snapshot = await invoke('read_boards', { vaultKey });
+        const next = snapshot.boards.map(board => board.id !== boardId ? board : { ...board,
+          piles: (board.piles ?? []).filter(pile => pile.id !== pileId),
+          pins: (board.pins ?? []).map(pin => { if (pin.pileID !== pileId) return pin; const { pileID, ...loose } = pin; return loose; }) });
+        await invoke('write_boards', { vaultKey, boards: next, revision: snapshot.revision });
+        setBoardChanges(count => count + 1);
+        window.dispatchEvent(new Event('notebauer-boards-changed'));
+        if (shownSmart === key) chooseFolder(null);
+        setStatus(`Removed the stack ${name}. Its cards are unchanged.`);
+      } catch (error) { setStatus(`Couldn't remove the stack: ${error}`); }
+    },
     async createFolder(parent, name) {
       try {
         if (isExposition(parent)) return await newManuscriptFolder(parent, name);
@@ -3661,8 +3675,8 @@ function Notebauer() {
     const setting = {
       zoom: 'interface-zoom', accent: 'accent-color', typewriter: 'typewriter-mode', manuscriptOutlineBar: 'manuscript-outline-bar', expositionFont: 'exposition-font',
       expositionWidth: 'exposition-width', expositionSpacing: 'exposition-spacing', expositionTextSize: 'exposition-text-size',
-      researchColors: 'research-colour-labels', inbox: 'show-inbox',
-      colourMark: 'colour-mark', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
+      researchColors: 'research-colour-labels', researchCards: 'research-cards', inbox: 'show-inbox',
+      colourMark: 'colour-mark', cardRows: 'card-rows', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
     }[key];
     if (setting) {
       localStorage.setItem(setting, key === 'accent' ? accentColor(value) : String(value));
@@ -3762,7 +3776,9 @@ function Notebauer() {
   const historyButton = historyOn && vault && <button type="button" className={focusWriting ? 'chrome-icon-button' : 'chrome-title-button'}
     title="Writing History" aria-label="Writing History" onClick={() => openAuthorTool('Writing History')}>
     <ChromeIcon name="writingHistory" /></button>;
-  const expositionChrome = manuscriptOpen && !reading && !media && !focusWriting;
+  // A manuscript keeps the cards' layout (ribbon under the title bar, tabs over the writing): before 17 Dec opening
+  // one moved the ribbon into the title bar and the tabs above the sidebar, and the window jumped each way.
+  const expositionChrome = false;
   const manuscriptActions = <ChromeMenu label="Manuscript actions" icon="moreCircle" bare iconSize={16} items={[
     { label: 'Save Manuscript', disabled: busy, run: () => perform(() => persistCard(true)) },
     { label: 'Save a Copy', disabled: busy || !vault, run: saveManuscriptCopy },
@@ -3786,7 +3802,7 @@ function Notebauer() {
     ...(printSupported ? [{ label: 'Print or Save PDF…', disabled: busy, run: showPrintDialog }] : []),
   ]} />;
   const primaryTabs = <EditorTabs tabs={editorTabs} active={card?.id} busy={busy} manuscript={manuscriptTabs}
-          quiet={manuscriptTabs && !expositionChrome} label="Open tabs"
+          quiet={false} label="Open tabs"
           focused={focusedPane === 'primary'} onTearOff={detachEditor}
           onManuscriptDrag={(transfer, tab) => writeManuscriptDrag(transfer, [tab.id], allCards)}
           onReturnTab={label => {
@@ -3813,8 +3829,6 @@ function Notebauer() {
         onType={changeRibbonType}
         onExposition={showExposition} flashcards={flashcardsOn && vault ? { open: flashcardsOpen, toggle: () => setFlashcardsOpen(open => !open) } : null}
         trailing={manuscriptOpen && !flashcardsOpen && <div className="exposition-controls">
-          {expositionChrome && <button type="button" className="chrome-icon-button" aria-label="Go to a card" title="Go to a card (⌘O)"
-            onClick={() => setQuickOpen({ pane: focusedPane, append: false })}><ChromeIcon name="search" /></button>}
           {sideGroups.length > 0 && <div className="exposition-pane-tabs" role="group" aria-label="Research pane">
             <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
             <button type="button" aria-pressed={rightMode === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>
@@ -3868,6 +3882,14 @@ function Notebauer() {
         setArrangement(value);
         localStorage.setItem('workspace-arrangement', value);
         if (manuscriptOpen && !reading) showManuscriptPane('preview');
+        else if (sideGroups.length) setSidePreview(true);
+        else hideMainPreview(false);
+      }}
+      writingOnly={manuscriptOpen ? rightMode === 'hidden' : sideGroups.length ? !sidePreview : previewHidden}
+      onWritingOnly={readerExpanded || reading ? null : on => {
+        if (manuscriptOpen) showManuscriptPane(on ? 'hidden' : 'preview');
+        else if (sideGroups.length) setSidePreview(!on);
+        else hideMainPreview(on);
       }}
       cardActions={[
         ...(card?.id && !card.external && !focusedSide ? [{ label: 'File History…', disabled: busy, run: showFileHistory }] : []),
@@ -3897,7 +3919,7 @@ function Notebauer() {
         }))}
         openCard={entry => openResearchCard(entry, false, null)} color={color} fontSize={fontSize} portrait={portrait} layout={cardLayout} />
     {expositionChrome && vault && primaryTabs}
-    <main data-colour-mark={interfaceSettings.colourMark} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
+    <main data-colour-mark={interfaceSettings.colourMark} data-card-rows={interfaceSettings.cardRows} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
       <aside id="card-library" className="library chrome-library" aria-label="Card library" hidden={readerExpanded || !libraryVisible || focusWriting}>
         <IconRail items={railList}
           current={canvasOpen ? (flashcardsOpen && flashcardsOn ? 'flashcards' : debateOpen && debateOn ? 'debate' : 'boards') : media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null)}
@@ -3934,6 +3956,17 @@ function Notebauer() {
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed.filter(entry => !entry.manuscript)) : null} printDisabled={busy || !listed.some(entry => !entry.manuscript)}
           sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault ? chooseSort : null} />
+        {/* A folder inside a folder shows where it is, each step clickable (the tree shows a top-level folder plainly). */}
+        {vault && !media && !search.cardSearch && !manuscriptList && shownFolder?.includes('/') && <nav className="library-path" aria-label="Folder path">
+          {shownFolder.split('/').slice(0, -1).map((name, index, parts) => {
+            const path = parts.slice(0, index + 1).join('/');
+            return <React.Fragment key={path}>
+              <button type="button" disabled={busy} title={path} onClick={() => chooseFolder(path)}>{name}</button>
+              <span aria-hidden="true">›</span>
+            </React.Fragment>;
+          })}
+          <span aria-current="location">{shownFolder.split('/').at(-1)}</span>
+        </nav>}
         {search.cardSearch && <div className="search-scope" role="group" aria-label="Search scope">
           {folder && <button aria-pressed={!entireVault} title={folder + ' and subfolders'} onClick={() => setEntireVault(false)}>This Folder</button>}
           <button aria-pressed={!searchFolder} onClick={() => setEntireVault(true)}>Entire Vault</button>
@@ -3951,6 +3984,7 @@ function Notebauer() {
           rename={renameAttachment} reveal={libraryActions.reveal} /> :
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : browseParentLibraryFolder}>
+            {/* Folders and cards are one list in one scroll (Wilbur, 17 Dec); choosing a folder starts it at the top. */}
             {vault && <FolderBrowser key={vault.session} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
               storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
               onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.filter(entry => isExposition(entry.id)).length} expositionCards={expositionCardsFolder}
@@ -4063,8 +4097,8 @@ function Notebauer() {
           {/* Swift's colour label along the top of the writing (Cardify.swift, MarkdownEditor overlay). */}
           {/* The main card's own colour, whichever pane has focus (the ribbon follows focus; this bar doesn't). */}
           {card && !manuscriptOpen && mainColor && <div className="editor-color-bar" data-color={mainColor} aria-hidden="true" />}
-          {cardOverflowing && interfaceSettings.cardOverflow === 'note' && <div className="card-overflow-note" role="status"
-            title="The text runs past one printed card">{cardPages} cards</div>}
+          {/* The quiet card count sits in the corner, or beside Show Metadata when that bar is there (it covered it, 17 Dec). */}
+          {cardOverflowing && interfaceSettings.cardOverflow === 'note' && !(hasMetadata || (dirty && saveProblem)) && overflowNote}
           {cardOverflowing && interfaceSettings.cardOverflow !== 'note' && <div className="card-overflow-notice" role="status">
             <span>{interfaceSettings.cardOverflow === 'stop'
               ? `The card is full (${cardPages} cards printed). Typing is paused; delete text or continue on a new card.`
@@ -4073,6 +4107,7 @@ function Notebauer() {
               {ribbonType === 'zettel' ? 'Continue in a new Zettel' : 'New linked card'}</button>
           </div>}
           {(hasMetadata || (dirty && saveProblem)) && <div className="editor-metadata-bar">
+            {cardOverflowing && interfaceSettings.cardOverflow === 'note' && overflowNote}
             {hasMetadata && <button type="button" disabled={busy} onClick={() => {
               const next = !showMetadata;
               localStorage.setItem('show-card-metadata', String(next));
@@ -4115,7 +4150,7 @@ function Notebauer() {
         detach={detachReader} libraryCards={vault?.cards}
         preferredCardMode={highlightCard} changePreferredCardMode={value => changeSetting('highlightCard', value)}
         parentCard={card?.number} showReaderCard={showReaderCard} /> : researchVisible ?
-        <ManuscriptResearch key={card?.id ?? card?.draftKey} sections={outline} active={currentSection?.key} allCards={allCards} showColors
+        <ManuscriptResearch key={card?.id ?? card?.draftKey} cardText={interfaceSettings.researchCards} sections={outline} active={currentSection?.key} allCards={allCards} showColors
           vaultKey={vaultKey} vaultSession={vaultSession} manuscriptPath={manuscriptPath}
           busy={busy} printCards={printSupported ? printBatch : null} makeBoard={canEditStacks ? makeResearchBoard : null}
           moveCard={canEditStacks && !busy ? moveResearchCard : null}
@@ -4164,6 +4199,8 @@ function Notebauer() {
           const path = crumbs.slice(0, i + 1).join('/');
           return <React.Fragment key={path}><span>›</span><button disabled={busy} title={path} onClick={() => visitFolder(path)}>{name}</button></React.Fragment>;
         })}
+        {/* Ends with the open file's name, so it reads as that file's location, not the folder shown in the sidebar. */}
+        {locationEntry?.id && <><span>›</span><span className="file-crumbs-file" title={locationEntry.id}>{entryName(locationEntry.id).replace(/\.md$/i, '')}</span></>}
       </nav>} locationItems={[
       { label: 'Choose Another Folder…', disabled: busy, run: chooseVault },
       // The open card first: this menu sits under the card being written (Wilbur's bug list).

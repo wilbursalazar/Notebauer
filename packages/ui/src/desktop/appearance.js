@@ -6,6 +6,7 @@ export const BUILTIN_THEMES = [
 ];
 
 const aliases = {
+  'atelier-obsidian-glass': 'notebauer-night', // Obsidian Glass became Notebauer Night (17 Dec)
   paper: 'oxford', light: 'oxford', porcelain: 'oxford', dawn: 'oxford', cairo: 'oxford', vellum: 'oxford', pencil: 'quartz', fog: 'quartz', sage: 'quartz', corinth: 'quartz', cossack: 'quartz', aizome: 'ito', terracotta: 'oxford', lapis: 'notebauer', madder: 'quartz', dark: 'notebauer-night', umbra: 'notebauer-night', midnight: 'notebauer-night', inkwell: 'quartz-night', slate: 'quartz-night', graphite: 'quartz-night', 'ink-gold': 'oxford-night', 'deep-teal': 'oxford-night', 'umber-sky': 'oxford-night', harbor: 'oxford-night', charcoal: 'quartz-night', vespers: 'oxford-night', 'cairo-night': 'oxford-night', lauds: 'quartz', andromeda: 'notebauer', 'andromeda-night': 'notebauer-night', matutine: 'quartz', vespertine: 'oxford-night', rome: 'oxford', 'rome-night': 'oxford-night', tokyo: 'quartz', 'tokyo-night': 'quartz-night',
 };
 const colorRoles = {
@@ -60,7 +61,7 @@ const storedInstalled = () => { try { return globalThis.localStorage ? readInsta
 
 /** System, the built-in themes, themes installed from files or the Library (Swift's), then older theme packs. */
 export const appearanceOptions = (packs, installed = storedInstalled()) => BUILTIN_THEMES
-  .concat(installed.map(theme => [theme.id, theme.name]))
+  .concat(installed.filter(theme => !Object.hasOwn(aliases, theme.id)).map(theme => [theme.id, theme.name]))
   .concat(packs.flatMap(pack => pack.themes.map(theme => [importedThemeId(pack, theme), theme.name])));
 
 export function resolveAppearance(value, packs = [], installed = storedInstalled()) {

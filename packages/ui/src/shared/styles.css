@@ -18,7 +18,7 @@
 }
 
 /* Four families, day and night: quiet paper, one accent; each theme's one small touch is its snippet. */
-:root[data-appearance="notebauer"] { --paper: #f5f4f0; --gradient: #f2f1ed; --sidebar: #eae9e5; --ink: #232320; --accent: #a23a32; --on-accent: #fdfbf5; --selection: #f0dad3; --heading: #232320; --symbols: #dddddd; --line: #dedcd7; }
+:root[data-appearance="notebauer"] { --paper: #f3f1ec; --gradient: #f1efea; --sidebar: #ebe8e2; --ink: #3b3934; --accent: #9c5a4e; --on-accent: #fbf9f5; --selection: #eaddd5; --heading: #2f2d29; --symbols: #d8d4cc; --muted: #85817a; --line: #e0ddd6; }
 :root[data-appearance="oxford"] { --paper: #f7f5f0; --gradient: #f3f1eb; --sidebar: #ece9e2; --ink: #26241f; --accent: #2e4a72; --on-accent: #f7f5f0; --selection: #dce3ee; --heading: #1f1d19; --symbols: #d3cec4; --line: #e0dcd3; }
 :root[data-appearance="quartz"] { --paper: #fafaf9; --gradient: #f6f6f5; --sidebar: #f0f0ee; --ink: #1c1c1c; --accent: #2b2b2b; --on-accent: #fafaf9; --selection: #e4e4e2; --heading: #111111; --symbols: #d4d4d2; --line: #e6e6e4; }
 :root[data-appearance="ito"] { --paper: #f4f5f1; --gradient: #f0f2ec; --sidebar: #e7eae3; --ink: #232823; --accent: #4d6b50; --on-accent: #f7f8f4; --selection: #dce6d7; --heading: #1c211c; --symbols: #ced5cb; --line: #dfe3da; }
@@ -27,7 +27,7 @@
   --surface: color-mix(in srgb, var(--paper) 93%, white);
   --danger: #ffb1a9;
 }
-:root[data-appearance="notebauer-night"] { --paper: #1d1d1f; --gradient: #1a1a1c; --sidebar: #3a3a3c; --ink: #e8e8e8; --accent: #d0625a; --on-accent: #1d1d1f; --selection: #4b2c2a; --heading: #f2f2f2; --symbols: #4a4a4d; --muted: #a6a6a8; --line: #333336; }
+:root[data-appearance="notebauer-night"] { --paper: #101216; --gradient: #151a21; --sidebar: #1c222b; --ink: #e5e9ef; --accent: #a4c8f5; --on-accent: #101820; --selection: #30435d; --heading: #f3f6fa; --symbols: #a5afbb; --muted: #8f99a6; --line: #252b33; }
 :root[data-appearance="oxford-night"] { --paper: #1b1c1f; --gradient: #191a1d; --sidebar: #2a2b2f; --ink: #e4e2dd; --accent: #8fa8d0; --on-accent: #1b1c1f; --selection: #2c3647; --heading: #f0eeea; --symbols: #45474c; --muted: #a3a4a8; --line: #303135; }
 :root[data-appearance="quartz-night"] { --paper: #151515; --gradient: #131313; --sidebar: #232323; --ink: #dadada; --accent: #e8e8e8; --on-accent: #151515; --selection: #353535; --heading: #f2f2f2; --symbols: #3e3e3e; --muted: #9c9c9c; --line: #2b2b2b; }
 :root[data-appearance="ito-night"] { --paper: #181a19; --gradient: #161817; --sidebar: #262a27; --ink: #dce2db; --accent: #93b597; --on-accent: #181a19; --selection: #2d3a2f; --heading: #eef2ed; --symbols: #3d433e; --muted: #9da59d; --line: #2d312e; }
@@ -404,3 +404,13 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 
 /* A new card's empty title: a faint "Title" after the caret (drawn, not in the file). */
 .nb-title-placeholder { color: color-mix(in srgb, var(--ink) 28%, transparent); pointer-events: none; font-weight: inherit; }
+/* Lists sit indented with a hanging indent (17 Dec): the marker a step in from the margin, wrapped lines under
+   the item's text. --nb-list-prefix is the line's indent, marker and space, in characters. */
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line { --nb-list-prefix: calc(var(--nb-list-indent) + var(--nb-list-mark));
+  padding-left: calc(1.1em + var(--nb-list-prefix)); text-indent: calc(-1 * var(--nb-list-prefix)); }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > :is(.nb-list-indent, .nb-list-prefix) { display: inline-block; text-indent: 0; white-space: pre; overflow: hidden; vertical-align: bottom; }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > .nb-list-indent { width: var(--nb-list-indent); }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > .nb-list-prefix { width: var(--nb-list-mark); }
+/* A to-do: the checkbox (drawn over "- [ ]") is a fixed 1em plus .55em, and the space after it takes no room. */
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-task .nb-todo-box { width: 1em; height: 1em; margin: 0 .55em 0 0; vertical-align: -.12em; }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-task > .nb-list-prefix { width: 0; }

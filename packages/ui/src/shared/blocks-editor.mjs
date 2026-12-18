@@ -351,7 +351,14 @@ const blockHandles = blockMenu => ViewPlugin.fromClass(class {
     const height = this.dom.offsetHeight;
     const width = this.dom.offsetWidth;
     const origin = this.origin(this.dom);
-    this.dom.style.top = `${coords.top - origin.top + ((coords.bottom - coords.top) - height) / 2}px`;
+    // Kept inside the visible writing: a block whose first line is scrolled away put the handle above the editor,
+    // over the tab bar (Wilbur, 17 Dec). It stays at the top of the view while the rest of that block shows.
+    const visible = this.view.scrollDOM.getBoundingClientRect();
+    const blockBottom = this.view.coordsAtPos(Math.min(block.to, this.view.state.doc.length), -1)?.bottom ?? coords.bottom;
+    const wanted = coords.top + ((coords.bottom - coords.top) - height) / 2;
+    const top = Math.min(Math.max(wanted, visible.top + 2), Math.min(visible.bottom, blockBottom) - height);
+    if (top < visible.top || top + height > visible.bottom) { this.dom.hidden = true; return; }
+    this.dom.style.top = `${top - origin.top}px`;
     const edge = this.view.dom.getBoundingClientRect().left + 2; // the handle may sit in the margin outside the text column
     this.dom.style.left = `${Math.max(edge, content.left + padding + indent - width - size * 0.35) - origin.left}px`;
   }

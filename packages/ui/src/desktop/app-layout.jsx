@@ -155,20 +155,10 @@ export function ColorDot({ color = null, onChange, disabled }) {
   ]} />;
 }
 
-export function TagBox({ tags = [], cardTags = [], onTag, onFind, onRemove, disabled }) {
-  const [text, setText] = useState('');
-  const listId = useRef(`chrome-tags-${Math.random().toString(36).slice(2)}`).current;
-  async function commit() {
-    const tag = text.trim().replace(/^#/, '');
-    if (!tag) return;
-    if (cardTags.some(current => current.toLowerCase() === tag.toLowerCase()) || await onTag(tag)) setText('');
-  }
-  const attached = new Set(cardTags.map(tag => tag.toLowerCase()));
+// No tag field: a tag is written anywhere in the card (Wilbur, 17 Dec). The card's tags stay findable here.
+export function TagBox({ cardTags = [], onFind, onRemove, disabled }) {
+  if (!cardTags.length) return null;
   return <div className="chrome-tags">
-    <input className="chrome-tag-box" type="text" value={text} list={listId} placeholder={cardTags.length ? 'Add tag' : '#tag'}
-      aria-label="Add tag" disabled={disabled} onChange={event => setText(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void commit(); } else if (event.key === 'Escape') setText(''); }} />
-    <datalist id={listId}>{tags.filter(tag => !attached.has(tag.toLowerCase())).map(tag => <option key={tag} value={`#${tag}`} />)}</datalist>
     {cardTags.length > 0 && <ChromeMenu label="Card tags" disabled={disabled}
       trigger={<><span className="chrome-first-tag">#{cardTags[0]}</span>
         {cardTags.length > 1 && <span className="chrome-tag-count">+{cardTags.length - 1}</span>}<ChromeIcon name="chevron" size={11} /></>}
@@ -201,35 +191,38 @@ export function ZettelControls({ number, busy, onNumber, onAutoNumber, onBranch,
   </div>;
 }
 
-/** Swift's card-type ribbon: Research, Zettel, Quick | Exposition, then the current card's controls. */
-// flashcards: { open, toggle } while the Flashcards add-on is on; its switch sits beside Manuscripts. While it is
-// open, the card types read as "back to your cards" (as in Manuscripts) instead of changing the card behind it.
+/**
+ * The ribbon. First a switch that always says where you are: Cards, Manuscripts, Flashcards (it never changes
+ * meaning; before 17 Dec the card types sat in the same row and, inside a manuscript, meant "back to cards").
+ * Then, while a card is being edited, its type as a small menu, and the card's own controls.
+ */
+// flashcards: { open, toggle } while the Flashcards add-on is on.
 export function CardTypeBar({ current, exposition = false, editingReference = false, onType, onExposition, flashcards = null, labels = true, children = null, trailing = null, titleRow = false }) {
-  const away = Boolean(flashcards?.open) || (exposition && !editingReference);
+  const place = flashcards?.open ? 'flashcards' : exposition ? 'manuscripts' : 'cards';
+  const goTo = target => {
+    if (target === place) return;
+    if (place === 'flashcards') flashcards.toggle();
+    if (target === 'flashcards') { flashcards.toggle(); return; }
+    // Manuscripts toggles: from Cards it opens the last manuscript, from Manuscripts it returns to the cards.
+    if ((target === 'manuscripts') !== exposition) onExposition();
+  };
+  const places = [
+    { key: 'cards', title: 'Cards', icon: 'cards', help: 'Your cards' },
+    { key: 'manuscripts', title: 'Manuscripts', icon: 'exposition', help: 'Write manuscripts' },
+    ...(flashcards ? [{ key: 'flashcards', title: 'Flashcards', icon: 'flashcards', help: 'Review flashcards' }] : []),
+  ];
+  const type = CARD_TYPES.find(entry => entry.key === current);
+  const showType = place !== 'flashcards' && (!exposition || editingReference) && type;
   return <div className="chrome-ribbon">
-    <div className="chrome-types" role="group" aria-label="Card type">
-      {CARD_TYPES.map(type => {
-        const selected = !away && current === type.key;
-        return <button key={type.key} type="button" className="chrome-type" aria-pressed={selected}
-          aria-label={type.title} title={away ? 'Back to your cards' : `${type.title}: ${type.summary}`}
-          onClick={() => {
-            if (!flashcards?.open) return onType(type.key);
-            flashcards.toggle();
-            if (exposition && !editingReference) onType(type.key); // leaves Manuscripts too, as from a manuscript
-          }}>
-          <ChromeIcon name={type.icon} size={16} />{labels && <span>{type.title}</span>}
-        </button>;
-      })}
-      <button type="button" className="chrome-type chrome-exposition-switch" aria-pressed={exposition && !flashcards?.open} aria-label="Manuscripts"
-        title={exposition && !flashcards?.open ? 'Return to cards' : 'Open Manuscripts'}
-        onClick={() => { if (flashcards?.open) { flashcards.toggle(); if (exposition) return; } onExposition(); }}>
-        <ChromeIcon name="exposition" size={15} />{labels && <span>Manuscripts</span>}
-      </button>
-      {flashcards && <button type="button" className="chrome-type chrome-flashcards-switch" aria-pressed={flashcards.open} aria-label="Flashcards"
-        title={flashcards.open ? 'Return to cards' : 'Review flashcards'} onClick={flashcards.toggle}>
-        <ChromeIcon name="flashcards" size={16} />{labels && <span>Flashcards</span>}
-      </button>}
+    <div className="chrome-types chrome-places" role="group" aria-label="Workspace">
+      {places.map(entry => <button key={entry.key} type="button" className="chrome-type" aria-pressed={place === entry.key}
+        aria-label={entry.title} title={entry.help} onClick={() => goTo(entry.key)}>
+        <ChromeIcon name={entry.icon} size={15} />{labels && <span>{entry.title}</span>}
+      </button>)}
     </div>
+    {showType && <ChromeMenu label={`Card type: ${type.title}`}
+      trigger={<><ChromeIcon name={type.icon} size={14} /><span className="chrome-type-name">{type.title}</span><ChromeIcon name="chevron" size={10} /></>}
+      items={CARD_TYPES.map(entry => ({ label: entry.title, checked: entry.key === current, run: () => onType(entry.key) }))} />}
     {!flashcards?.open && children}
     <span className="chrome-ribbon-spacer" data-window-drag={titleRow || undefined} />
     {trailing}
@@ -271,10 +264,22 @@ export function StatusBar({ location, breadcrumbs, locationItems = [], status = 
  * layout menu, card actions and Print. On macOS the window buttons share the same row.
  */
 export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleLibrary, canBack = false, canForward = false, onBack, onForward,
-  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, zoom = 1, workspace, historyButton }) {
+  onSearch, arrangement, arrangements = [], onArrangement, writingOnly = false, onWritingOnly = null, cardActions = [], onPrint, printDisabled = false, zoom = 1, workspace, historyButton }) {
   const toggle = sidebarButton(libraryVisible);
   const bar = useRef(null);
   const mac = /Mac/i.test(navigator.platform);
+  const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => {
+    if (!mac) return;
+    // Full screen fills the display exactly; a zoomed window never covers the menu bar.
+    const check = () => setFullscreen(Math.abs(window.outerWidth - screen.width) < 2 && Math.abs(window.outerHeight - screen.height) < 2);
+    // macOS animates into and out of full screen, so look again once the window has settled.
+    let timers = [];
+    const later = () => { check(); timers.forEach(clearTimeout); timers = [250, 900].map(wait => setTimeout(check, wait)); };
+    check();
+    window.addEventListener('resize', later);
+    return () => { window.removeEventListener('resize', later); timers.forEach(clearTimeout); };
+  }, [mac]);
   useEffect(() => {
     if (!mac) return;
     const node = bar.current;
@@ -294,8 +299,12 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
     for (const region of node.querySelectorAll('[data-window-drag]')) observer.observe(region);
     report();
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [mac, zoom, Boolean(onSearch), Boolean(onArrangement), Boolean(onPrint), Boolean(workspace)]);
-  return <header ref={bar} className={`chrome-titlebar${workspace ? ' exposition-titlebar' : ''}`} style={mac ? { paddingLeft: 84 / zoom, ...(workspace ? { minHeight: 38 / zoom, height: 'auto', flexBasis: 'auto', '--title-scale': zoom } : { height: 38 / zoom, flexBasis: 38 / zoom }), '--title-leading-button': `${20 / zoom}px`, '--title-gap': `${12 / zoom}px` } : undefined}
+  }, [mac, zoom, fullscreen, Boolean(onSearch), Boolean(onArrangement), Boolean(onPrint), Boolean(workspace)]);
+  // The Mac title bar is native-sized at every interface zoom (Wilbur, 17 Dec: at 115% its buttons filled
+  // the 38-pt bar and Print touched its edges): CSS zoom undoes the page zoom for the bar alone. In full
+  // screen there are no window buttons, so their gap goes.
+  return <header ref={bar} className={`chrome-titlebar${workspace ? ' exposition-titlebar' : ''}`} data-fullscreen={fullscreen || undefined}
+    style={mac ? { zoom: 1 / zoom, paddingLeft: fullscreen ? 14 : 84, ...(workspace ? { minHeight: 38, height: 'auto', flexBasis: 'auto', '--title-scale': 1 } : { height: 38, flexBasis: 38 }), '--title-leading-button': '20px', '--title-gap': '12px' } : undefined}
     data-mac-inset={mac || undefined}>
     {onToggleLibrary && <button type="button" className="chrome-title-button" title={`${toggle.help} (⌃⌘1)`} aria-label={toggle.help}
       aria-controls="card-library" aria-expanded={libraryVisible} onClick={onToggleLibrary}><ChromeIcon name={toggle.icon} /></button>}
@@ -312,7 +321,9 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
     {onSearch && <button type="button" className="chrome-title-button" title="Go to a card (⌘O)" aria-label="Go to a card" onClick={onSearch}>
       <ChromeIcon name="search" /></button>}
     {onArrangement && <ChromeMenu label="Layout: move the Preview" icon={ARRANGEMENT_ICONS[arrangement] ?? 'previewRight'} bare iconSize={16}
-      items={arrangements.map(([key, name]) => ({ label: name, checked: key === arrangement, run: () => onArrangement(key) }))} />}
+      items={[...arrangements.map(([key, name]) => ({ label: name, checked: !writingOnly && key === arrangement, run: () => onArrangement(key) })),
+        // No preview: only the card being written (Wilbur, 17 Dec: "a focused view of the cards").
+        ...(onWritingOnly ? ['-', { label: 'Writing only · No preview', checked: writingOnly, run: () => onWritingOnly(!writingOnly) }] : [])]} />}
     {cardActions.length > 0 && <ChromeMenu label="Card actions" icon="more" bare iconSize={16} items={cardActions} />}
     {onPrint && <button type="button" className="chrome-print" title="Print or save a PDF (⌘P)" disabled={printDisabled} onClick={onPrint}>
       <ChromeIcon name="printerFill" size={15} /><span>Print</span></button>}
@@ -455,13 +466,25 @@ export function RailIconsSetting({ items, layout, onLayout }) {
   const all = [...items, { key: 'refresh', title: 'Refresh Notes', icon: 'refresh' }];
   const byKey = new Map(all.map(item => [item.key, item]));
   const shown = railLayout(layout, all.map(item => item.key));
-  const hidden = all.filter(item => !shown.includes(item.key));
+  // Rows stay where they are when switched on or off (Wilbur, 17 Dec): they used to jump between the shown and
+  // hidden groups, so the next row slid under the pointer and got the next click. A switched-on icon takes its
+  // row's place among the shown ones.
+  const [order, setOrder] = useState(() => [...shown, ...all.map(item => item.key).filter(key => !shown.includes(key))]);
+  const rows = (() => {
+    const known = order.filter(key => byKey.has(key));
+    const full = [...known, ...all.map(item => item.key).filter(key => !known.includes(key))];
+    const agrees = full.filter(key => shown.includes(key)).join() === shown.join();
+    return agrees ? full : [...shown, ...full.filter(key => !shown.includes(key))]; // changed elsewhere (sidebar drag, Reset)
+  })();
+  const setShown = keys => onLayout(rows.filter(key => keys.includes(key)));
   const move = (key, step) => {
-    const keys = [...shown];
-    const at = keys.indexOf(key), to = at + step;
-    if (to < 0 || to >= keys.length) return;
-    [keys[at], keys[to]] = [keys[to], keys[at]];
-    onLayout(keys);
+    const visible = rows.filter(k => shown.includes(k));
+    const at = visible.indexOf(key), to = at + step;
+    if (to < 0 || to >= visible.length) return;
+    const next = [...rows], a = next.indexOf(key), b = next.indexOf(visible[to]);
+    [next[a], next[b]] = [next[b], next[a]];
+    setOrder(next);
+    onLayout(next.filter(k => shown.includes(k)));
   };
   const row = (item, on, index) => <li key={item.key} className="rail-icons-row" data-on={on || undefined}>
     <ChromeIcon name={item.icon} size={15} />
@@ -471,14 +494,13 @@ export function RailIconsSetting({ items, layout, onLayout }) {
       <button type="button" className="chrome-icon-button" aria-label={`Move ${item.title} down`} disabled={index === shown.length - 1} onClick={() => move(item.key, 1)}><ChromeIcon name="chevron" size={12} /></button>
     </span>}
     <input type="checkbox" role="switch" aria-label={`Show ${item.title}`} checked={on} disabled={on && shown.length === 1}
-      onChange={() => onLayout(on ? shown.filter(key => key !== item.key) : [...shown, item.key])} />
+      onChange={() => { setOrder(rows); setShown(on ? shown.filter(key => key !== item.key) : [...shown, item.key]); }} />
   </li>;
   return <section className="rail-icons-setting"><h3 className="theme-library-heading">Sidebar icons
-    <button type="button" className="link-button" onClick={() => onLayout(RAIL_DEFAULT)}>Reset</button></h3>
+    <button type="button" className="link-button" onClick={() => { setOrder([]); onLayout(RAIL_DEFAULT); }}>Reset</button></h3>
     <p className="chrome-setting-note">Choose which icons sit above the card list, and their order. You can also drag them in the sidebar.</p>
     <ul className="rail-icons-list">
-      {shown.map((key, index) => byKey.get(key) && row(byKey.get(key), true, index))}
-      {hidden.map(item => row(item, false, -1))}
+      {rows.map(key => byKey.get(key) && row(byKey.get(key), shown.includes(key), shown.indexOf(key)))}
       <li className="rail-icons-row" data-on><ChromeIcon name="settings" size={15} /><span className="rail-icons-name">Settings</span><small className="chrome-setting-note">Always shown</small></li>
     </ul>
   </section>;

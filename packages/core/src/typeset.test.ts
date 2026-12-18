@@ -104,3 +104,13 @@ test('passage identifiers stay out of print and preview except in literal exampl
     assert.equal(text, 'Quote.\n\n~~~\nExample ^nb-1234\n~~~');
   }
 });
+
+test('preview and print omit a trailing unfinished checkbox but preserve code and completed tasks', () => {
+  for (const preview of [true, false]) {
+    const render = (text: string) => prepare(text, 'Card.md', preview)[0];
+    assert.equal(render('- [ ] Review\n- [ ] \n').trimEnd(), '- [ ] Review');
+    assert.equal(render('- [x] '), '- [x] ');
+    assert.equal(render('~~~\n- [ ] '), '~~~\n- [ ] ');
+    assert.equal(render('- [ ] \n- [ ] Next'), '- [ ] \n- [ ] Next');
+  }
+});

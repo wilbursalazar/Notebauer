@@ -168,7 +168,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
       pending = false;
       let next;
       // The speed benchmark (apps/desktop/bench.cjs) reads where preview time goes.
-      const timing = window.notebauerBench ? { start: performance.now() } : null;
+      const timing = window.notebauerBench ? { edit: window.notebauerBench.edit, tick: window.notebauerBench.tick, start: performance.now() } : null;
       try {
         const [data, { getDocument, worker }] = await Promise.all([
           invoke('preview_pdf', { id: card.id ?? '', text: getText(), portrait, fontSize, color, layout, document: isDocument, interactive: true }),
@@ -178,7 +178,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         if (disposed || pending) return;
         next = getDocument({ worker, data: new Uint8Array(data), disableFontFace: true });
         const document = await next.promise;
-        if (timing) { timing.parsed = performance.now(); window.notebauerBench.refresh = timing; }
+        if (timing) { timing.parsed = performance.now(); window.notebauerBench.refresh = timing; window.notebauerBench.tick = null; }
         if (disposed || pending) return;
         void current?.destroy().catch(() => {});
         current = next;
@@ -198,6 +198,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     // An edit starts typesetting at once when nothing is typesetting (the 12 ms debounce cost every
     // preview 12 ms); during a typeset, edits only mark it stale and the newest text goes next.
     previewTick.current = () => {
+      if (window.notebauerBench) window.notebauerBench.tick ??= performance.now();
       clearTimeout(timer);
       pending = true;
       if (!inFlight) timer = setTimeout(() => void refresh(), 0);
@@ -230,9 +231,10 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         if (stale || revision !== requested) return;
         const unit = sheetPage.getViewport({ scale: 1 });
         let inset = compact ? 14 : 26, insetY = inset;
-        // The iPhone and iPad float the zoom and card controls over the preview and pad the stage to keep the page
-        // clear of them (mobile-app.css); fit inside that padding there. The desktop keeps its own fit.
-        if (stage.current.closest('.m-preview')) {
+        // The zoom, card-shape and page controls float over the preview; the stage's padding keeps room for
+        // them (app-layout.css .preview-mat, mobile-app.css), so the page fits inside that padding. Fitting to the
+        // whole stage put the page under the "1/2 cards" pager (17 Dec).
+        {
           const box = getComputedStyle(stage.current);
           inset = Math.max(inset, parseFloat(box.paddingLeft) + parseFloat(box.paddingRight));
           insetY = Math.max(insetY, parseFloat(box.paddingTop) + parseFloat(box.paddingBottom));
