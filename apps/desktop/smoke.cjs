@@ -554,7 +554,10 @@ if (!process.versions.electron) {
             await run(`(() => { const el=document.querySelector('.ww select[aria-label="${label}"]');el.selectedIndex=1;el.dispatchEvent(new Event('change',{bubbles:true})); })()`);
             await wait(120);
           };
-          await workshop();
+          await click('[aria-label="Research actions"]');
+          await waitFor('document.querySelector(".exposition-research .chrome-menu-list")?.textContent.includes("Show Preview")', 'empty Research menu');
+          await run(`[...document.querySelectorAll('.exposition-research [role=menuitem]')].find(el=>el.textContent.includes('Writer’s Workshop')).click();0`);
+          await waitFor('!!document.querySelector("dialog.ww[open]")', 'Workshop via Research');
           await select('Add chapter');
           await click('.ww-row:nth-of-type(3) button[aria-label^="Move up"]');
           await button('Save *');

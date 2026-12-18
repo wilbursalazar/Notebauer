@@ -3811,6 +3811,13 @@ function Notebauer() {
   // A manuscript keeps the cards' layout (ribbon under the title bar, tabs over the writing): before 17 Dec opening
   // one moved the ribbon into the title bar and the tabs above the sidebar, and the window jumped each way.
   const expositionChrome = false;
+  const workshopAction = writerOn ? [
+    { label: 'Writer’s Workshop…', disabled: busy || !card?.id, run: () => openAuthorTool('Workshop') },
+  ] : [];
+  function switchResearchPane(mode) {
+    if (focusWriting) updateWritingFocus(false);
+    showManuscriptPane(mode);
+  }
   const manuscriptActions = <ChromeMenu label="Manuscript actions" icon="moreCircle" bare iconSize={16} items={[
     { label: 'Save Manuscript', disabled: busy, run: () => perform(() => persistCard(true)) },
     { label: 'Save a Copy', disabled: busy || !vault, run: saveManuscriptCopy },
@@ -3820,9 +3827,7 @@ function Notebauer() {
     { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
     { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
-    ...(writerOn ? [
-      { label: 'Writer’s Workshop…', disabled: busy || !card?.id, run: () => openAuthorTool('Workshop') },
-    ] : []),
+    ...workshopAction,
     ...(writerOn ? [
       { label: 'Compile Manuscripts…', disabled: busy || !manuscripts.length, run: () => openAuthorTool('Compile Manuscripts') },
       { label: 'Compare Manuscripts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Manuscripts') },
@@ -4190,6 +4195,11 @@ function Notebauer() {
         parentCard={card?.number} showReaderCard={showReaderCard} /> : researchVisible ?
         <ManuscriptResearch key={card?.id ?? card?.draftKey} cardText={interfaceSettings.researchCards} sections={outline} active={currentSection?.key} allCards={allCards} showColors
           vaultKey={vaultKey} vaultSession={vaultSession} manuscriptPath={manuscriptPath}
+          paneMenu={[
+            ...workshopAction,
+            { label: 'Show Preview', run: () => switchResearchPane('preview') },
+            { label: 'Hide Research', run: () => switchResearchPane('hidden') },
+          ]}
           busy={busy} printCards={printSupported ? printBatch : null} makeBoard={canEditStacks ? makeResearchBoard : null}
           moveCard={canEditStacks && !busy ? moveResearchCard : null}
           moveTargets={stacks ? outline.filter(section => Object.hasOwn(stacks.piles, section.key)) : []}
