@@ -3,5 +3,5 @@
   "name": "Writer’s Workshop",
   "version": "2.0.0",
   "apiVersion": 2,
-  "description": "Assemble books, compare named drafts, restore passages, check references and proof a PDF. Requires the Workshop 2 desktop build."
+  "description": "Assemble manuscripts, compare named drafts, restore passages, check references and proof a PDF. Needs Notebauer 1.0.28 or later on Mac, Windows or Linux."
 }
