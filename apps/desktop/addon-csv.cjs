@@ -50,10 +50,11 @@ function parseTable(text, name = '') {
   const directives = [];
   let delimiter = /\.(txt|tsv)$/i.test(name) ? '\t' : ',';
   let rest = text;
-  while (/^#[a-z][a-z ]*:[^\r\n]*(\r?\n|$)/i.test(rest)) {
+  while (/^#(?:separator|html|columns|(?:deck|notetype|guid|tags) column):[^\r\n]*(\r?\n|$)/i.test(rest)) {
     const line = /^[^\r\n]*/.exec(rest)[0];
     rest = rest.slice(line.length).replace(/^\r?\n/, '');
     const separator = /^#separator:(.+)$/i.exec(line);
+    if (!separator && !/^#(?:columns:|html:(?:true|false)$|(?:deck|notetype|guid|tags) column:\d+$)/i.test(line)) break;
     if (separator) {
       const value = separator[1].trim();
       delimiter = SEPARATORS[value.toLowerCase()] ?? (value.length === 1 && !/["\r\n]/.test(value) ? value : null);
@@ -66,7 +67,7 @@ function parseTable(text, name = '') {
   const rows = parseCsv(rest.replace(/(\r?\n)+$/, ''), delimiter, true);
   const width = Math.max(...rows.map(row => row.length));
   const pad = row => row.concat(Array(width - row.length).fill(''));
-  if (directives.length * width > 100000) throw new Error('Too many CSV cells.');
+  if ((directives.length + rows.length) * width > 100000) throw new Error('Too many CSV cells.');
   return [...directives.map(line => pad([line])), ...rows.map(pad)];
 }
 

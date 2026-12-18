@@ -271,6 +271,18 @@ test('Flashcards’ Anki tools (built in, from Codex’s Anki Bridge): transfer 
     source = '#separator:tab\n#notetype column:1\nCloze\t{{c1::Venice}}\tItaly\n';
     await run('import', 'Cities', 0);
     assert.match(notices.pop(), /Imported 1 note into Cities/);
+    source = '#separator:tab\n#html:true\n#guid column:1\na11\tPlace?\tA&#x2014;B\nb22\tPlace?\tParis\n';
+    await run('import', 0, 'Cities', 0);
+    assert.match(notices.pop(), /Imported 2 notes/);
+    assert.match(installedCards.at(-2).text, /A—B/);
+    await run('import', 0, 'Cities');
+    assert.match(notices.pop(), /2 duplicate/);
+    source = '#separator:tab\n#topic: History\tRome\n';
+    await run('import', 0, 'Cities', 0);
+    assert.match(installedCards.at(-1).text, /#topic: History/);
+    source = '#separator:tab\nA\tB\tImportant\n';
+    await run('import');
+    assert.match(notices.pop(), /extra fields/);
   } finally {
     await host.stop();
   }

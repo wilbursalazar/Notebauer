@@ -99,9 +99,9 @@ async function exportCards(nb) {
 
 function decode(text) {
   return text.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:div|p)>\s*/gi, '\n').replace(/<(?:div|p)(?:\s[^>]*)?>/gi, '')
-    .replace(/<\/?(?:b|strong)(?:\s[^>]*)?>/gi, '**').replace(/<\/?(?:i|em)(?:\s[^>]*)?>/gi, '*').replace(/&(?:lt|gt|amp|quot|nbsp|#\d{1,7});/gi, entity => {
+    .replace(/<\/?(?:b|strong)(?:\s[^>]*)?>/gi, '**').replace(/<\/?(?:i|em)(?:\s[^>]*)?>/gi, '*').replace(/&(?:lt|gt|amp|quot|nbsp|#\d{1,7}|#x[\da-f]{1,6});/gi, entity => {
     if (entity[1] !== '#') return ({ lt: '<', gt: '>', amp: '&', quot: '"', nbsp: ' ' })[entity.slice(1, -1).toLowerCase()];
-    const n = Number(entity.slice(2, -1));
+    const n = Number(entity.slice(2, -1).replace(/^x/i, '0x'));
     return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : entity;
   }).trim();
 }
@@ -112,6 +112,7 @@ function ankiColumns(rows) {
   while (start < rows.length) {
     const [key, ...padding] = rows[start];
     if (!key.startsWith('#') || padding.some(Boolean)) break;
+    if (/^#columns:/i.test(key)) { start++; continue; }
     const match = /^#(guid|notetype|deck|tags) column:(\d+)$/.exec(key);
     if (match) {
       const index = Number(match[2]) - 1;
@@ -130,6 +131,10 @@ function ankiColumns(rows) {
 
 async function importCollection(nb, rows) {
   const { start, fields, html, columns } = ankiColumns(rows);
+  const extra = fields.slice(2);
+  if (extra.length && rows.slice(start).some(row => extra.some(i => row[i].trim()))) {
+    return nb.ui.notice('Import stopped. This export contains extra fields. Export just front and back, or use a CSV with headers to choose columns.');
+  }
   let fallbackType, fallbackDeck;
   if (!columns.has('notetype')) {
     const choice = await nb.ui.prompt('Choose the Anki note type', Object.values(types));
@@ -289,6 +294,7 @@ async function createNotes(nb, rows, front, back, tags, fromText) {
 async function saveNotes(nb, cards) {
   const existing = await collect(nb);
   const known = new Set(existing.map(identity));
+  const untracked = new Set(existing.filter(card => !card.guid).map(identity));
   const ids = new Set(existing.map(card => card.guid).filter(Boolean));
   const decks = new Set();
   const pending = [];
@@ -303,9 +309,10 @@ async function saveNotes(nb, cards) {
         [card.front, card.back].some(value => /^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/im.test(value) ||
           /\[sound:|<img\b/i.test(value)) || /\{\{c\d+::/.test(card.back)) { invalid++; continue; }
     const key = identity(card);
-    if (known.has(key) || (guid && ids.has(guid))) { duplicates++; continue; }
+    if (guid ? ids.has(guid) || untracked.has(key) : known.has(key)) { duplicates++; continue; }
     known.add(key);
     if (guid) ids.add(guid);
+    else untracked.add(key);
     decks.add(deck);
     const meta = ['---', 'deck: "' + deck + '"', 'flashcard: ' + type];
     if (guid) meta.push('anki_guid: "' + guid + '"');
