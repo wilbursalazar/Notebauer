@@ -249,6 +249,10 @@ function pinCardResolver(cards) {
   };
 }
 
+export function isEditableMap(board) {
+  return board.freeform && board.sourceFolder == null && board.manuscript == null;
+}
+
 export function researchSources(cards, boards, destination) {
   const folders = new Map();
   for (const card of sortCards(cards, 'manual')) {
@@ -263,6 +267,7 @@ export function researchSources(cards, boards, destination) {
   const namedBoards = [];
   const stacks = [];
   for (const board of boards) {
+    if (!board.manuscript && !isEditableMap(board)) continue;
     if (!board.manuscript) {
       const entries = resolve(board.pins ?? []);
       if (entries.length) namedBoards.push({ id: board.id, label: board.name, cards: entries });

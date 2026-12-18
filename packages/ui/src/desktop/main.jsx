@@ -56,7 +56,7 @@ import { ManuscriptChapterTabs, ManuscriptEditorRow, ManuscriptResearch, saveRes
 import SettingsDialog from './settings.jsx';
 import LinkPeek from './link-peek.jsx';
 import { IndexSubjectSheet, ReferenceSheet } from './references.jsx';
-import { attachCards, changeStackMembership, detachCard, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
+import { attachCards, changeStackMembership, detachCard, isEditableMap, manuscriptSections, moveCardsBetweenPiles, pileCards, pileCardsById, placeCards, planSectionMove, resolveManuscriptSection } from './exposition-stacks.js';
 import { accentColor, changeStoredZoom, draftFields, interfacePreferences, LEAVE_SEARCH, manuscriptOutline, newCardKind, RAIL_DEFAULT, railItems, readPreferences, searchView, sectionAtLine, zettelTimestamp, zettelTreeTarget } from './app-layout.js';
 import { dropLinks, folderLabel, manuscriptParentShortcut, parentOf, readResearchDrag, relocateWithDrafts, relocationSummary, researchDragEffect, writeManuscriptDrag } from './library-file-ops.js';
 import { applyAppearance, importedThemeId, readThemePacks, THEME_PACKS_KEY } from './appearance.js';
@@ -4347,7 +4347,7 @@ function Notebauer() {
         <h2>Link Map Group</h2>
         <label>Group<select name="group" required autoFocus defaultValue="">
           <option value="" disabled>Choose a map group</option>
-          {boards.filter(board => !board.manuscript).flatMap(board => (board.groups ?? []).map(group =>
+          {boards.filter(isEditableMap).flatMap(board => (board.groups ?? []).map(group =>
             <option key={group.id} value={`${board.id}:${group.id}`}>{board.name} · {group.title}</option>))}
         </select></label>
         <div className="actions"><button value="cancel" formNoValidate>Cancel</button><button className="primary">Link Group</button></div>

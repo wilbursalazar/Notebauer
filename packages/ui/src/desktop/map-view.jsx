@@ -1,5 +1,5 @@
 import { zettelLayout } from './map-zettel.js';
-import { manuscriptSections } from './exposition-stacks.js';
+import { isEditableMap, manuscriptSections } from './exposition-stacks.js';
 import { mergeMapChanges, arrangeMap, arrangeTree, branchOutline, branchTree } from './map-actions.js';
 import { REVEAL_LABEL } from './card-library.jsx';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -82,7 +82,7 @@ export default function MapView({ manuscripts, sendResearch, createSection, drop
   }, [vaultKey]);
   useEffect(() => { void load(); }, [load]);
 
-  const maps = useMemo(() => (boards ?? []).filter(board => board.freeform && board.sourceFolder == null && board.manuscript == null), [boards]);
+  const maps = useMemo(() => (boards ?? []).filter(isEditableMap), [boards]);
   const board = maps.find(item => item.id === boardId) ?? null;
   useEffect(() => { if (boards && !board && maps.length) chooseBoard(maps[0].id); }, [boards, board, maps, chooseBoard]);
   const mine = (board && extras?.maps[board.id]) ?? emptyExtras();
@@ -213,7 +213,7 @@ export default function MapView({ manuscripts, sendResearch, createSection, drop
     pending.current = { boards: nextBoards, extras: { version: 1, maps: rest } };
     await flush();
     history.current = { undo: [], redo: [] };
-    const next = nextBoards.find(item => item.freeform && item.sourceFolder == null && item.manuscript == null);
+    const next = nextBoards.find(isEditableMap);
     chooseBoard(next?.id ?? null);
   }
 

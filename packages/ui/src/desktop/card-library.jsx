@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './backend.js';
-import { SORTS, cardKind, clampWidth, isExposition, manuscriptName, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
+import { cardKind, clampWidth, isExposition, manuscriptName, nextIndex, pickCards, pickedInOrder, pushRecent, rowMeta, toggleListed } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import { displayCardTitle } from './app-layout.js';
 import { cardLink } from './card-links.js';
@@ -745,49 +745,4 @@ export function LibraryWidthHandle({ onCollapse = null }) {
     aria-valuemin={180} aria-valuemax={460} aria-valuenow={Math.round(width)} tabIndex={0}
     onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => { setWidth(238); save(238); }}
     title={onCollapse ? 'Drag to resize · drag far left to hide the sidebar' : undefined} />;
-}
-
-/** The list header's sort menu: Swift's arrow.up.arrow.down menu with an inline picker. */
-export function SortMenu({ sort, onSort, disabled }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef(null);
-  const items = useRef([]);
-  const label = SORTS.find(([key]) => key === sort)?.[1] ?? SORTS[0][1];
-
-  useEffect(() => {
-    if (!open) return;
-    const close = event => { if (!root.current?.contains(event.target)) setOpen(false); };
-    document.addEventListener('pointerdown', close);
-    const chosen = Math.max(0, SORTS.findIndex(([key]) => key === sort));
-    items.current[chosen]?.focus();
-    return () => document.removeEventListener('pointerdown', close);
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function onMenuKey(event) {
-    const index = items.current.indexOf(document.activeElement);
-    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-    if (step) {
-      event.preventDefault();
-      items.current[(index + step + SORTS.length) % SORTS.length]?.focus();
-    } else if (event.key === 'Escape' || event.key === 'Tab') {
-      if (event.key === 'Escape') event.preventDefault();
-      setOpen(false);
-      root.current?.querySelector('.library-sort-button')?.focus();
-    }
-  }
-
-  return <div className="library-sort" ref={root}>
-    <button type="button" className="library-sort-button" aria-haspopup="menu" aria-expanded={open}
-      aria-label={`Sort cards: ${label}`} title="Sort cards" disabled={disabled} onClick={() => setOpen(value => !value)}>
-      <Icon name="sort" />
-    </button>
-    {open && <div className="library-sort-menu" role="menu" aria-label="Sort By" onKeyDown={onMenuKey}>
-      <div className="library-sort-heading" aria-hidden="true">Sort By</div>
-      {SORTS.map(([key, title], index) => <button key={key} type="button" role="menuitemradio"
-        aria-checked={key === sort} ref={node => { items.current[index] = node; }}
-        onClick={() => { onSort(key); setOpen(false); root.current?.querySelector('.library-sort-button')?.focus(); }}>
-        <span className="library-sort-check">{key === sort && <Icon name="check" />}</span>{title}
-      </button>)}
-    </div>}
-  </div>;
 }

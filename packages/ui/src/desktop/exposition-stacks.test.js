@@ -59,15 +59,17 @@ test('a new research board preserves group membership and order without tying it
 test('the research picker preserves nested folder order and deduplicates boards by card identity', () => {
   const first = { id: 'Research/Book/Passage.md', title: 'Passage', uid: 'A', order: 1 };
   const second = { id: 'Research/Claim.md', title: 'Claim', order: 2 };
-  const boards = [{ id: 'board', name: 'Ideas', pins: [
+  const boards = [{ id: 'board', name: 'Ideas', freeform: true, pins: [
     { path: 'Research/Claim', pileID: 'stack' }, { path: 'Old/Passage', uid: 'A', pileID: 'stack' },
     { path: 'Research/Book/Passage', uid: 'A', pileID: 'other' },
   ], piles: [{ id: 'stack', title: 'Sources' }, { id: 'other', title: 'Excluded target' }] }];
+  boards.push({ ...boards[0], id: 'folder', sourceFolder: 'Research' }, { ...boards[0], id: 'legacy', freeform: false });
   const sources = researchSources([second, first], boards, { boardId: 'board', pileId: 'other' });
   assert.deepEqual(sources.folders.map(item => [item.id, item.cards]), [
     ['Research', [first, second]], ['Research/Book', [first]],
   ]);
   assert.deepEqual(sources.stacks.map(item => [item.label, item.cards]), [['Ideas › Sources', [second, first]]]);
+  assert.deepEqual(sources.boards.map(item => item.id), ['board']);
   assert.deepEqual(sources.boards[0].cards, [second, first]);
 });
 
