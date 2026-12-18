@@ -44,7 +44,7 @@ const mapMime = 'application/x-notebauer-map';
 const isDivider = n => ['horizontal', 'vertical'].includes(n.shape);
 const sides = ['right', 'bottom', 'left', 'top'];
 
-export default function MapView({ manuscripts, sendResearch, dropResearch, showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
+export default function MapView({ manuscripts, sendResearch, createSection, dropResearch, showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
   const [boards, setBoards] = useState(null);
   const [extras, setExtras] = useState(null);
   const mapRevision = useRef(null);
@@ -849,6 +849,11 @@ export default function MapView({ manuscripts, sendResearch, dropResearch, showM
                 event.preventDefault(); event.stopPropagation();
                 showMenu(event, [
                   { label:'Send to Manuscript…', run:() => setSending(members.map(n => n.card).filter(Boolean)) },
+                  ...(createSection ? ['New Chapter from Group', 'New Section from Group'].map((label, index) => ({
+                    label, run:async () => {
+                      if (await flush() !== false) await createSection(board.id, g, index + 1);
+                    },
+                  })) : []),
                   { label:'Isolate Group', run:() => isolate(new Set(ids)) },
                   { label:'Ungroup', run:() => change(next => { next.groups = next.groups.filter(item => item.id !== g.id); }) },
                 ], canvas.current);

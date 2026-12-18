@@ -4039,6 +4039,9 @@ function Notebauer() {
         data-exposition-width={interfaceSettings.expositionWidth} data-exposition-spacing={interfaceSettings.expositionSpacing}
         style={{ '--exposition-text-scale': interfaceSettings.expositionTextSize }}>
         {mapOpen && vault && <MapView key={vaultSession} manuscripts={manuscripts} sendResearch={sendMapResearch}
+          createSection={manuscriptOpen && !busy ? async (board, group, level) => {
+            if (await createResearchSection({ group: { board, id: group.id }, title: group.title, level })) setMapOpen(false);
+          } : null}
           dropResearch={researchVisible && canEditStacks && !busy ? (key, ids) => placeResearchCards(key, { ids }) : null}
           showMenu={showWorkspaceMenu} copyDeepLink={copyDeepLink} reveal={revealLibraryItem} vaultKey={recovery.current.key} cards={vault.cards} boardId={mapBoard} chooseBoard={chooseMap}
           busy={busy} portrait={portrait} close={() => setMapOpen(false)}
@@ -4333,28 +4336,20 @@ function Notebauer() {
         if (event.nativeEvent.submitter?.value === 'cancel') return;
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        const key = groupAssignment.key ?? data.get('section');
-        const value = data.get('group');
-        const [board, group] = value ? value.split(':') : [groupAssignment.board, groupAssignment.id];
+        const key = groupAssignment.key;
+        const [board, group] = data.get('group').split(':');
         groupDialog.current.close();
-        if (key?.startsWith(':new:') && board && group) {
-          const title = boards.find(item => item.id === board)?.groups?.find(item => item.id === group)?.title;
-          if (title) void createResearchSection({ group: { board, id: group }, title, level: Number(key.slice(5)) });
-        } else if (key && board && group) {
+        if (key && board && group) {
           revealStack(key);
           void linkResearchGroup(key, board, group);
         }
       }}>
         <h2>Link Map Group</h2>
-        {groupAssignment.key ? <label>Group<select name="group" required autoFocus defaultValue="">
+        <label>Group<select name="group" required autoFocus defaultValue="">
           <option value="" disabled>Choose a map group</option>
           {boards.filter(board => !board.manuscript).flatMap(board => (board.groups ?? []).map(group =>
             <option key={group.id} value={`${board.id}:${group.id}`}>{board.name} · {group.title}</option>))}
-        </select></label> : <label>Manuscript section<select name="section" required autoFocus defaultValue={currentSection?.key}>
-          {outline.map(section => <option key={section.key} value={section.key}>{'　'.repeat(section.level - 1)}{section.title}</option>)}
-          <option value=":new:1">New chapter from group</option>
-          <option value=":new:2">New section from group</option>
-        </select></label>}
+        </select></label>
         <div className="actions"><button value="cancel" formNoValidate>Cancel</button><button className="primary">Link Group</button></div>
       </form>
     </dialog>}

@@ -558,6 +558,19 @@ if (!process.versions.electron) {
           }
           await waitFor('document.querySelector("#exposition-research").textContent.includes("Stacked note")','map cards in manuscript');
           console.log('Direct group drag from Maps to Research passed');
+          await run(`document.querySelector('.map-cluster button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:250,clientY:200}));0`);
+          const command = process.env.NOTEBAUER_MAP_DROP === 'section' ? 'New Section from Group' : 'New Chapter from Group';
+          const action = `[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('${command}'))`;
+          await waitFor(action + ' != null', command);
+          await run(action + '.click();0');
+          await waitFor('!document.querySelector(".map-view") && document.querySelector("#exposition-research").textContent.includes("Evidence")', 'linked heading');
+          const draftPath = require('node:fs').readdirSync(vault, { recursive: true }).find(file => path.basename(file) === 'Draft.md');
+          const draft = readFileSync(path.join(vault, draftPath), 'utf8');
+          assert.match(draft, process.env.NOTEBAUER_MAP_DROP === 'section' ? /^## Evidence$/m : /^# Evidence$/m);
+          const savedBoards = JSON.parse(readFileSync(path.join(vault, '.kaster-boards.json'), 'utf8'));
+          assert.ok(savedBoards.some(board => board.manuscript && board.piles.some(pile =>
+            pile.boardGroups?.some(group => group.title === 'Evidence'))));
+          console.log(command + ' passed');
           app.exit(0); return;
         }
         await checkTools(false, false);
