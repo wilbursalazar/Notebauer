@@ -1,5 +1,13 @@
 # Notebauer core workspace handoff
 
+## Workshop 2 test drive — December 17, 2026
+
+Local branch codex/desktop-folder-reader through 12880cc. The 1.0.24 release remains unchanged. The separate test app at ~/Developer/nb-workshop.ComxCV/build/mac-arm64/Notebauer Workshop.app uses profile Notebauer Workshop ComxCV and a practice vault under the same build folder's parent project. Add-on bundle copied to ~/Desktop/Add ons/Workshop 2 Test Drive/writers-workshop. Rebuild via node packages/workshops/build.mjs whenever the provider changes. The regular published 1.0.24 only accepts the older provider digest.
+
+Use a saved manuscript, then Manuscript actions → Writer’s Workshop. Book records and checkpoints are profile-local and keyed by vault and file path. Renames require reselecting the chapter. PDF proof uses the bytes sent to export. No Word or EPUB export in this pass. Text web sources use .webclip files in Attachments/Web Clips. Selection capture remains a Research card with optional PDF. Existing files are not migrated.
+
+429 tests passed and 9 external add-on cases skipped. Additional Workshop unit tests and desktop runs DEFAULT, FOLDERS, SWITCH, AUTHOR and AUTHOR with WORKSHOP passed. Always pass an explicit --user-data-dir when launching a development test. The initial demo seed fell back to Workspace Preview. Its four sample keys were removed and the existing community preference was verified unchanged.
+
 ## Desktop 1.0.24 local test drive — December 17, 2026
 
 Installed and reopened on Apple silicon from 8c1de44 on codex/desktop-folder-reader. Local commits only. 7c14ce9 preserves the previous 1.0.23 work. Backup in ~/Developer/nb-124.Op6DtI/Previous.
