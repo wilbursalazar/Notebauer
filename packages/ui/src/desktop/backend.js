@@ -368,6 +368,11 @@ const commands = {
     }
     return { jobs, warnings, skipped };
   },
+  async workshop_proof({ chapters, color, layout }) {
+    const warnings = [];
+    const pdf = await typeset(chapters, { document: true, paper: true, color, layout, warnings });
+    return { pdf: new Uint8Array(pdf), warnings };
+  },
   async export_publication({ chapters, color, layout }) {
     const pdf = await typeset(chapters, { document: true, paper: true, color, layout });
     return bridge().exportPdf(new Uint8Array(pdf), 'Publication');

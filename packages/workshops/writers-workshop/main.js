@@ -175,7 +175,7 @@ var workshop = (() => {
       }
       const text = page.text.replace(references, (token, label, id, pos) => {
         if (visible[pos] === " ") return token;
-        const hits = index.get(id);
+        const hits = index.get(id.replace(/^book-/, ""));
         if (!hits) problems.push(where(pos) + " — unresolved " + label);
         return hits?.length === 1 ? hits[0].label : token;
       });

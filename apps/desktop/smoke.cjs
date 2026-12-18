@@ -488,13 +488,66 @@ if (!process.versions.electron) {
           await click('[aria-label="Manuscript actions"]');
           await waitFor('!!document.querySelector(".chrome-menu-list")', 'manuscript actions');
           const labels = await run('document.querySelector(".chrome-menu-list").textContent');
-          for (const label of ['Compile Manuscripts', 'Compare Manuscripts', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
+          for (const label of ['Writer’s Workshop', 'Compile Manuscripts', 'Compare Manuscripts', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
           assert.equal(labels.includes('Update Bibliography'), researcher);
           await click('[aria-label="Manuscript actions"]');
         };
         await checkTools(false, false);
         await switchAddon('Writer’s Workshop', true);
         await checkTools(true, false);
+        if (process.env.NOTEBAUER_WORKSHOP) {
+          const workshop = async () => {
+            await menu('Writer’s Workshop');
+            await waitFor('!!document.querySelector("dialog.ww[open]")','Workshop');
+          };
+          const button = async label => {
+            const item = '[...document.querySelectorAll(".ww button")].find(el=>el.textContent.trim()===' + JSON.stringify(label) + ')';
+            await waitFor('!!' + item + ' && !' + item + '.disabled',label,40);
+            await run(item + '.click();0'); await wait(120);
+          };
+          const select = async label => {
+            await run(`(() => { const el=document.querySelector('.ww select[aria-label="${label}"]');el.selectedIndex=1;el.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+            await wait(120);
+          };
+          await workshop();
+          await select('Add chapter');
+          await click('.ww-row:nth-of-type(3) button[aria-label^="Move up"]');
+          await button('Save *');
+          await button('Done');
+          await workshop();
+          assert.equal(await run('document.querySelectorAll(".ww-row").length'),2);
+          await button('Read');
+          await waitFor('document.querySelectorAll(".ww article").length===2','continuous reading');
+          await button('References');
+          await waitFor('!!document.querySelector(".ww-target")','book targets');
+          await button('Proof');
+          await waitFor('!!document.querySelector(".ww canvas")','book proof');
+          const file = path.join(profile,'checked-proof.pdf');
+          require('electron').dialog.showSaveDialog = async () => ({ canceled:false, filePath:file });
+          await button('Export PDF…');
+          await waitFor('document.querySelector(".ww [role=status]")?.textContent.includes("exported")','proof exported');
+          assert.equal(readFileSync(file).slice(0,5).toString(),'%PDF-');
+          await button('Revise');
+          await run('document.querySelector(".ww input").focus()');
+          await page.insertText('First edit');
+          await button('Save checkpoint');
+          await button('Done');
+          await append(' Changed passage.');
+          await workshop();
+          await button('Revise');
+          await select('Earlier version');
+          await button('Compare');
+          await waitFor('!!document.querySelector(".ww-diff .selected")','selected change');
+          await run('window.confirm=()=>true;0');
+          await button(await run('document.querySelector(".ww .primary").textContent'));
+          await waitFor('!document.querySelector("dialog.ww")','revision closed');
+          assert.ok(!(await run(rawCard)).includes('Changed passage.'));
+          await switchAddon('Writer’s Workshop',false);
+          await checkTools(false,false);
+          console.log('Workshop save, reorder, read, references, proof, export and selective restore passed');
+          app.exit(0); return;
+        }
+
         await append('@Augustine');
         await wait(300);
         assert.equal(await run('!!document.querySelector(".cm-tooltip-autocomplete")'), false);

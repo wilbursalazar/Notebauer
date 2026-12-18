@@ -100,6 +100,7 @@ const flashcardTemplate = { key: 'flashcard', kind: 'quick', title: 'Flashcard',
 
 const writer = (method, ...args) => invoke('editor_provider', { id: 'writers-workshop', method, args });
 const researcher = (method, ...args) => invoke('editor_provider', { id: 'researchers-workshop', method, args });
+const Workshop = React.lazy(() => import('../../../workshops/src/Workshop.jsx'));
 const AuthorDialog = React.lazy(() => import('./author-dialog.jsx'));
 
 function readFolderLabels(key) {
@@ -3809,6 +3810,9 @@ function Notebauer() {
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
     { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
     ...(writerOn ? [
+      { label: 'Writer’s Workshop…', disabled: busy || !card?.id, run: () => openAuthorTool('Workshop') },
+    ] : []),
+    ...(writerOn ? [
       { label: 'Compile Manuscripts…', disabled: busy || !manuscripts.length, run: () => openAuthorTool('Compile Manuscripts') },
       { label: 'Compare Manuscripts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Manuscripts') },
       { label: 'Cross-reference…', disabled: busy, run: () => openAuthorTool('Cross-reference') },
@@ -4233,7 +4237,30 @@ function Notebauer() {
       goal={manuscriptPath && writingStats ? { open: setManuscriptGoals, manuscript: writingStats.goals.manuscript,
         daily: Number(localStorage.getItem(dailyGoalKey())) || null, today: writingStats.today ?? 0, words: writingStats.words } : null} />}
     {historyFile && <FileHistory file={historyFile} close={() => setHistoryFile(null)} restore={restoreFileText} />}
-    {authorTool && <React.Suspense fallback={null}><AuthorDialog tool={authorTool} manuscripts={manuscripts} submit={submitAuthorTool} close={() => setAuthorTool(null)} /></React.Suspense>}
+    {authorTool?.kind === 'Workshop' ? writerOn && authorTool.target.session === vault?.session &&
+      <React.Suspense fallback={null}><Workshop key={vaultKey} vaultKey={vaultKey} current={authorTool.current}
+        manuscripts={manuscripts} request={writer} snapshot={authorTool.target.snapshot.toString()}
+        read={async id => {
+          if (!cardsById.get(id)?.manuscript) throw Error('Missing chapter — ' + id);
+          return id === authorTool.current ? authorTool.target.snapshot.toString() : invoke('read_card', { id });
+        }}
+        proof={chapters => invoke('workshop_proof', { chapters, color, layout: cardLayout })}
+        open={id => { setAuthorTool(null); if (id !== card?.id) void openCard(cardsById.get(id)); else focusPrimary(); }}
+        apply={edit => {
+          const now = citationTarget(), before = authorTool.target;
+          if (!now || now.session !== before.session || now.id !== before.id || !now.snapshot.eq(before.snapshot))
+            throw Error('This draft changed. Reopen the Workshop to compare again.');
+          if (edit.reference) {
+            const at = now.target.selectionRange().to;
+            const insert = edit.reference.label + '<!--nb-ref:book-' + edit.reference.id + '-->';
+            edit = { changes:[{ from:at, insert }], caret:at+insert.length };
+          }
+          if (!now.target.editAtCursor(() => edit)) throw Error('The editor did not accept this change.');
+          setAuthorTool(null);
+          focusPrimary();
+        }}
+        close={() => { setAuthorTool(null); requestAnimationFrame(() => editor.current?.focus()); }} /></React.Suspense>
+      : authorTool && <React.Suspense fallback={null}><AuthorDialog tool={authorTool} manuscripts={manuscripts} submit={submitAuthorTool} close={() => setAuthorTool(null)} /></React.Suspense>}
     {goalRequest && <GoalDialog request={goalRequest} save={goalRequest.save} close={() => setGoalRequest(null)} />}
     <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
       onOpen={entry => { if (!busy) openBeside(entry, null); }} />
