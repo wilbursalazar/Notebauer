@@ -5,7 +5,7 @@
 
 import { pinKey, PinPaths } from './pin-keys.js';
 import { manuscriptOutline } from './app-layout.js';
-import { excludeFolderPin } from './board-folders.js';
+import { excludeFolderPin, linkedFolderFilter } from './board-folders.js';
 import { groupMembers } from './board-layout.js';
 import { sortCards } from './card-library.js';
 
@@ -206,10 +206,18 @@ export function syncResearchGroups(boards, target, cards) {
         }
       }
     }
+    const fromFolder = pile.folders?.length ? linkedFolderFilter(pile) : null;
     target.pins = target.pins.filter(pin => {
       if (pin.pileID !== pile.id || !pin.fromGroup) return true;
       const card = byUid.get(pin.uid) ?? byPath.get(pin.path);
-      return Boolean(card && wanted.has(card.id));
+      if (!card) return false;
+      if (wanted.has(card.id)) return true;
+      if (!fromFolder?.(card)) return false;
+      // The linked folder still supplies this card. Keep its position and identity.
+      delete pin.fromGroup;
+      pin.fromFolder = true;
+      pin.path = cardPath(card.id);
+      return true;
     });
     for (const card of wanted.values()) {
       if (target.pins.some(pin => pinMatches(pin, pile.id, card))) continue;

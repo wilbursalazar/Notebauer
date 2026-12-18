@@ -212,3 +212,16 @@ test('a card lists the manuscript chapters that use it, by uid or path, and noth
   ]);
   assert.deepEqual(manuscriptUses(boards, { id: 'Quick/Elsewhere.md' }), []);
 });
+
+test('unlinking a group keeps a shared folder card in place on the first refresh', () => {
+  const cards = [{ id: 'Notes/Shared.md' }, { id: 'Other/Only.md' }];
+  const pile = { id: 'pile', position: [0, 0], folders: ['Notes'], boardGroups: [] };
+  const shared = { id: 'a', pileID: pile.id, path: 'Notes/Shared', fromGroup: true };
+  const manual = { id: 'b', pileID: pile.id, path: 'Notes/Manual' };
+  const only = { id: 'c', pileID: pile.id, path: 'Other/Only', fromGroup: true };
+  const target = { piles: [pile], pins: [shared, manual, only] };
+  syncResearchGroups([], target, cards);
+  assert.deepEqual(target.pins.map(pin => pin.id), ['a', 'b']);
+  assert.equal(target.pins[0].fromFolder, true);
+  assert.ok(!target.pins[0].fromGroup);
+});

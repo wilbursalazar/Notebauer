@@ -22,15 +22,19 @@ function pinFor(card, position) {
   return pin;
 }
 
+export function linkedFolderFilter(pile) {
+  const excluded = new Set((pile.excluded ?? []).map(pinKey));
+  return card => {
+    const path = cardPath(card);
+    return !excluded.has(pinKey(path)) && pile.folders.some(folder => inFolder(path, folder));
+  };
+}
+
 export function syncLinkedFolders(board, cards) {
   let changed = false;
   for (const pile of board.piles ?? []) {
     if (!pile.folders?.length) continue;
-    const excluded = new Set((pile.excluded ?? []).map(pinKey));
-    const matches = card => {
-      const path = cardPath(card);
-      return !excluded.has(pinKey(path)) && pile.folders.some(folder => inFolder(path, folder));
-    };
+    const matches = linkedFolderFilter(pile);
     const wanted = ordered(cards.filter(matches));
     const paths = new Set(wanted.map(card => pinKey(cardPath(card))));
     const before = board.pins.length;
