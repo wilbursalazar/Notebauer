@@ -3867,6 +3867,14 @@ function Notebauer() {
         setArrangement(value);
         localStorage.setItem('workspace-arrangement', value);
         if (manuscriptOpen && !reading) showManuscriptPane('preview');
+        else if (sideGroups.length) setSidePreview(true);
+        else hideMainPreview(false);
+      }}
+      writingOnly={manuscriptOpen ? rightMode === 'hidden' : sideGroups.length ? !sidePreview : previewHidden}
+      onWritingOnly={readerExpanded || reading ? null : on => {
+        if (manuscriptOpen) showManuscriptPane(on ? 'hidden' : 'preview');
+        else if (sideGroups.length) setSidePreview(!on);
+        else hideMainPreview(on);
       }}
       cardActions={[
         ...(card?.id && !card.external && !focusedSide ? [{ label: 'File History…', disabled: busy, run: showFileHistory }] : []),

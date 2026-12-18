@@ -274,7 +274,7 @@ export function StatusBar({ location, breadcrumbs, locationItems = [], status = 
  * layout menu, card actions and Print. On macOS the window buttons share the same row.
  */
 export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleLibrary, canBack = false, canForward = false, onBack, onForward,
-  onSearch, arrangement, arrangements = [], onArrangement, cardActions = [], onPrint, printDisabled = false, zoom = 1, workspace, historyButton }) {
+  onSearch, arrangement, arrangements = [], onArrangement, writingOnly = false, onWritingOnly = null, cardActions = [], onPrint, printDisabled = false, zoom = 1, workspace, historyButton }) {
   const toggle = sidebarButton(libraryVisible);
   const bar = useRef(null);
   const mac = /Mac/i.test(navigator.platform);
@@ -315,7 +315,9 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
     {onSearch && <button type="button" className="chrome-title-button" title="Go to a card (⌘O)" aria-label="Go to a card" onClick={onSearch}>
       <ChromeIcon name="search" /></button>}
     {onArrangement && <ChromeMenu label="Layout: move the Preview" icon={ARRANGEMENT_ICONS[arrangement] ?? 'previewRight'} bare iconSize={16}
-      items={arrangements.map(([key, name]) => ({ label: name, checked: key === arrangement, run: () => onArrangement(key) }))} />}
+      items={[...arrangements.map(([key, name]) => ({ label: name, checked: !writingOnly && key === arrangement, run: () => onArrangement(key) })),
+        // No preview: only the card being written (Wilbur, 17 Dec: "a focused view of the cards").
+        ...(onWritingOnly ? ['-', { label: 'Writing only · No preview', checked: writingOnly, run: () => onWritingOnly(!writingOnly) }] : [])]} />}
     {cardActions.length > 0 && <ChromeMenu label="Card actions" icon="more" bare iconSize={16} items={cardActions} />}
     {onPrint && <button type="button" className="chrome-print" title="Print or save a PDF (⌘P)" disabled={printDisabled} onClick={onPrint}>
       <ChromeIcon name="printerFill" size={15} /><span>Print</span></button>}
