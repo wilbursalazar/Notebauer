@@ -1,6 +1,8 @@
 import { cardMarkdown, researchCitations } from '../../ui/src/desktop/zotero-citations.js';
 import { typedSource, typedCitation } from '../../ui/src/shared/same-source.mjs';
 
+import { readSource, sourceUses as usesOf, sourceSearchTerm, duplicateSource, sourceFrontmatter } from '../../ui/src/shared/source-identity.mjs';
+
 import { prose } from './prose.js';
 
 export function cite(text, from, to, source, page) {
@@ -36,3 +38,26 @@ export function citedWorks(raw) {
   }
   return { manual: [...manual], sources: [...zotero.values()] };
 }
+
+// ---- Sources: one source card per work ----
+
+/** A source card read back: { id, title, author, citation, ids }. */
+export const sourceInfo = (raw, id) => readSource(raw, id);
+
+/** What to search the vault for to find a source's citations: its main title, and its DOI when it has one. */
+export function sourceSearchTerms(raw, id) {
+  const source = readSource(raw, id);
+  return [sourceSearchTerm(source), source.ids.doi].filter(term => term && term.length >= 3);
+}
+
+/** Where a source is cited: { cards: [{ id, title, pages }], manuscripts: [{ id, title, count, pages }] }. */
+export const sourceUses = (raw, id, files) => usesOf(readSource(raw, id), files);
+
+/** The source card that is already this work, or null. */
+export const findDuplicateSource = (fields, sources) => duplicateSource(fields, sources);
+
+/** Frontmatter holding a new source's DOI, ISBN and arXiv ID. */
+export const newSourceFrontmatter = fields => sourceFrontmatter(fields);
+
+// ---- Research Desk ----
+export { deskOverview, deskThemes } from './desk.js';

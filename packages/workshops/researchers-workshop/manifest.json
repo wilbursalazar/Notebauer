@@ -1,7 +1,7 @@
 {
   "id": "researchers-workshop",
   "name": "Researcher’s Workshop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 2,
-  "description": "Use @ to cite a library source, /citation to add one and Update Bibliography to collect typed and Zotero sources. Requires the Notebauer desktop workshop host."
+  "description": "Research Desk for a manuscript or book: each chapter's progress and unused research, what every source says on a theme, and every source cited with its pages. New sources by DOI, ISBN, arXiv ID or web address, with duplicates caught; @ to cite, Update Bibliography."
 }

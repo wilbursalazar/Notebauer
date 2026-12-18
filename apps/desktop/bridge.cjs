@@ -594,22 +594,35 @@ function register(isTrusted) {
     if (text.length > 2 * 1024 * 1024) throw new Error("The library's answer was too large.");
     return text;
   });
-  // New Source… lookup: an ISBN (Open Library) or DOI (Crossref) as source fields; nothing else is fetched.
+  // New Source… lookup: an ISBN (Open Library), DOI (Crossref), arXiv ID (arXiv) or web page's citation tags as source fields.
   handle('universal:lookup-source', async (_event, value) => {
-    const { lookupRequest, fromOpenLibrary, fromCrossref } = require('./source-lookup.cjs');
+    const { lookupRequest, fromOpenLibrary, fromCrossref, fromArxiv, fromPage } = require('./source-lookup.cjs');
+    const host = { isbn: 'Open Library', doi: 'Crossref', arxiv: 'arXiv', page: 'That page' };
+    async function fetchText(lookup, accept) {
+      let response;
+      try {
+        response = await net.fetch(lookup.url, { headers: { 'User-Agent': 'notebauer (source lookup)', Accept: accept },
+          cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(15000) });
+      } catch { throw new Error(`${host[lookup.kind]} couldn't be reached. Check the connection, or fill in the fields.`); }
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error(`The lookup failed (error ${response.status}).`);
+      const text = await response.text();
+      if (text.length > 4 * 1024 * 1024) throw new Error("The lookup's answer was too large.");
+      return text;
+    }
     const lookup = lookupRequest(value);
-    if (!lookup) throw new Error('Enter an ISBN (10 or 13 digits) or a DOI (10.…/…).');
-    let response;
-    try {
-      response = await net.fetch(lookup.url, { headers: { 'User-Agent': 'notebauer (source lookup)', Accept: 'application/json' },
-        cache: 'no-store', signal: AbortSignal.timeout(15000) });
-    } catch { throw new Error(`${lookup.kind === 'isbn' ? 'Open Library' : 'Crossref'} couldn't be reached. Check the connection, or fill in the fields.`); }
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error(`The lookup failed (error ${response.status}).`);
-    const text = await response.text();
-    if (text.length > 2 * 1024 * 1024) throw new Error("The lookup's answer was too large.");
-    const json = JSON.parse(text);
-    return lookup.kind === 'isbn' ? fromOpenLibrary(json, lookup.id) : fromCrossref(json, lookup.id);
+    if (!lookup) throw new Error('Enter an ISBN, a DOI, an arXiv ID or a web address.');
+    const text = await fetchText(lookup, lookup.kind === 'page' ? 'text/html,application/xhtml+xml' : lookup.kind === 'arxiv' ? 'application/atom+xml' : 'application/json');
+    if (text === null) return null;
+    if (lookup.kind === 'isbn') return fromOpenLibrary(JSON.parse(text), lookup.id);
+    if (lookup.kind === 'doi') return fromCrossref(JSON.parse(text), lookup.id);
+    if (lookup.kind === 'arxiv') return fromArxiv(text, lookup.id);
+    const found = fromPage(text, lookup.id);
+    if (!found?.doi || found.title) return found;
+    // The page names its DOI: Crossref's record is the better one; keep the page's own address.
+    const doi = lookupRequest(found.doi);
+    const record = doi && await fetchText(doi, 'application/json').catch(() => null);
+    return record ? fromCrossref(JSON.parse(record), doi.id) : null;
   });
   // Export Current Theme…: a .notebauer-theme file wherever the user chooses.
   handle('universal:export-theme', async (event, text, name) => {

@@ -32,6 +32,8 @@ const paths = {
   split: frame + 'M10 4v12',
   inspector: right, sidebarLeft: left, previewRight: right, previewLeft: left,
   outline: 'M4 6h.01M7 6h9M6.5 10h.01M9.5 10h6.5M6.5 14h.01M9.5 14h6.5',
+  // Research Desk: an open book with a reading lamp over it.
+  desk: 'M3.5 16.5c2-.9 4.2-.9 6.5 0 2.3-.9 4.5-.9 6.5 0v-5c-2-.9-4.2-.9-6.5 0-2.3-.9-4.5-.9-6.5 0v5ZM10 11.5v5M12.5 3.5l3 2.2M15.5 5.7l-1.6 2.1M12.5 3.5 11 8.2',
   focus: 'M4 7.5V5a1 1 0 0 1 1-1h2.5m5 0H15a1 1 0 0 1 1 1v2.5m0 5V15a1 1 0 0 1-1 1h-2.5m-5 0H5a1 1 0 0 1-1-1v-2.5M11.5 10a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
   fullscreen: 'M11.5 4H16v4.5M8.5 16H4v-4.5M16 4l-4.5 4.5M4 16l4.5-4.5',
   plus: 'M10 4.5v11M4.5 10h11', close, clear: close,

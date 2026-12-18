@@ -22,7 +22,14 @@ var workshop = (() => {
   __export(researchers_workshop_exports, {
     citationEdit: () => citationEdit,
     cite: () => cite,
-    citedWorks: () => citedWorks
+    citedWorks: () => citedWorks,
+    deskOverview: () => deskOverview,
+    deskThemes: () => deskThemes,
+    findDuplicateSource: () => findDuplicateSource,
+    newSourceFrontmatter: () => newSourceFrontmatter,
+    sourceInfo: () => sourceInfo,
+    sourceSearchTerms: () => sourceSearchTerms,
+    sourceUses: () => sourceUses2
   });
 
   // ../ui/src/desktop/zotero-citations.js
@@ -203,6 +210,131 @@ var workshop = (() => {
     return `${source.base}, ${prefixed}.`;
   }
 
+  // ../ui/src/shared/source-identity.mjs
+  var FRONTMATTER2 = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+  var SOURCE_LINE2 = /^(?:\[\d+\][ \t]*)?Source:[ \t]*(.+)$/i;
+  var SOURCE_CARD_LINE = /^Source card:[ \t]*(.+)$/i;
+  var FOOTNOTE2 = /^\[\^([^\]\s]+)\]:[ \t]*(.+)$/;
+  var WIKI = /\[\[([^\]|#\r\n]+)(?:#[^\]|\r\n]*)?(?:\|[^\]\r\n]*)?\]\]/g;
+  var PAGE2 = /,\s*(?:pp?\.\s*)?((?:[0-9]+|[ivxlcdm]+)(?:\s*[–—-]\s*(?:[0-9]+|[ivxlcdm]+))?)\s*\.?\s*$/i;
+  function normalize(text) {
+    return String(text ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  }
+  var clean = (value) => String(value ?? "").replace(/\s+/g, " ").trim();
+  var fileName = (id) => String(id ?? "").split("/").at(-1).replace(/\.md$/i, "");
+  var doiOf = (text) => /\b(10\.\d{4,9}\/[^\s"<>]+[^\s"<>.,;)])/.exec(text ?? "")?.[1]?.toLowerCase() ?? "";
+  var isbnOf = (text) => String(text ?? "").replace(/[\s-]/g, "").toUpperCase();
+  function frontmatter(raw) {
+    const match = FRONTMATTER2.exec(String(raw ?? ""));
+    const fields = {};
+    if (!match) return fields;
+    for (const line of match[1].split(/\r?\n/)) {
+      const pair = /^([A-Za-z][\w-]*):[ \t]*(.*)$/.exec(line);
+      if (pair) fields[pair[1].toLowerCase()] = pair[2].trim().replace(/^(['"])(.*)\1$/, "$2");
+    }
+    return fields;
+  }
+  function readSource(raw, id = "") {
+    const text = String(raw ?? "");
+    const meta = frontmatter(text);
+    const body = text.replace(FRONTMATTER2, "");
+    const heading = /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? fileName(id);
+    const citation2 = body.split(/\r?\n/).map((line) => SOURCE_LINE2.exec(line.trim())?.[1]).find(Boolean)?.trim() ?? "";
+    const [author, title] = heading.includes(" — ") ? heading.split(" — ", 2) : ["", heading];
+    const fromCitation = /[*_]([^*_]+)[*_]|“([^”]+)”|"([^"]+)"/.exec(citation2);
+    const ids = {
+      doi: (meta.doi || doiOf(citation2)).toLowerCase(),
+      isbn: isbnOf(meta.isbn),
+      arxiv: clean(meta.arxiv).toLowerCase().replace(/v\d+$/, ""),
+      url: clean(meta.url) || /(https?:\/\/[^\s)>\]]+)/.exec(citation2)?.[1]?.replace(/[.,;]$/, "") || ""
+    };
+    return { id, title: clean(meta.title) || clean(title) || clean(fromCitation?.slice(1).find(Boolean)), author: clean(meta.author) || clean(author), citation: citation2, ids };
+  }
+  function titleKey(title) {
+    const main = normalize(String(title).split(/[:?!]\s/)[0]);
+    return main.length >= 3 ? main : normalize(title);
+  }
+  var NAME_FILLER = /* @__PURE__ */ new Set(["saint", "st", "of", "the", "de", "da", "del", "di", "van", "von", "der", "la", "le", "and", "ed", "eds", "trans", "jr", "sr"]);
+  var nameWords = (author) => normalize(String(author).split(/;| and |&/)[0]).split(" ").filter((word) => word.length > 1 && !NAME_FILLER.has(word));
+  var sameAuthor = (a, b) => {
+    const theirs = new Set(nameWords(b));
+    return nameWords(a).some((word) => theirs.has(word));
+  };
+  function citesSource(line, source) {
+    const links = [...String(line).matchAll(WIKI)].map((match) => normalize(fileName(match[1])));
+    const own = normalize(fileName(source.id));
+    if (own && links.includes(own)) return true;
+    const said = ` ${normalize(line)} `;
+    for (const [kind, value] of Object.entries(source.ids ?? {})) {
+      if (!value || kind === "url") continue;
+      if (kind === "doi" ? doiOf(line) === value : said.includes(` ${normalize(value)} `)) return true;
+    }
+    const title = titleKey(source.title);
+    if (!title || !said.includes(` ${title} `)) return false;
+    const names = nameWords(source.author);
+    return !names.length || names.some((name) => said.includes(` ${name} `));
+  }
+  var citationPage = (line) => PAGE2.exec(String(line).replace(/\[\^[^\]]+\]$/, "").trim())?.[1]?.replace(/\s+/g, "") ?? "";
+  function citations(raw) {
+    const found = [];
+    for (const line of String(raw ?? "").replace(FRONTMATTER2, "").split(/\r?\n/)) {
+      const trimmed = line.trim();
+      const value = SOURCE_LINE2.exec(trimmed)?.[1] ?? SOURCE_CARD_LINE.exec(trimmed)?.[1] ?? FOOTNOTE2.exec(trimmed)?.[2];
+      if (value) found.push(value.trim());
+    }
+    return found;
+  }
+  var pageOrder = (a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0) || a.localeCompare(b);
+  function sourceUses(source, files) {
+    const cards = [], manuscripts = [];
+    for (const file of files ?? []) {
+      if (!file?.id || file.id === source.id) continue;
+      let count = 0;
+      const pages = /* @__PURE__ */ new Set();
+      for (const line of citations(file.raw)) {
+        if (!citesSource(line, source)) continue;
+        count++;
+        const page = citationPage(line);
+        if (page) pages.add(page);
+      }
+      if (!count && !file.links) continue;
+      const entry = { id: file.id, title: file.title || fileName(file.id), pages: [...pages].sort(pageOrder) };
+      if (file.manuscript) manuscripts.push({ ...entry, count: Math.max(count, 1) });
+      else cards.push(entry);
+    }
+    const byTitle = (a, b) => a.title.localeCompare(b.title, void 0, { numeric: true, sensitivity: "base" });
+    return { cards: cards.sort(byTitle), manuscripts: manuscripts.sort(byTitle) };
+  }
+  var sourceSearchTerm = (source) => String(source.title ?? "").split(/[:?!]\s/)[0].replace(/[*_“”"]/g, "").trim();
+  function duplicateSource(fields, sources) {
+    const wanted = {
+      doi: doiOf(fields.doi) || doiOf(fields.url),
+      isbn: isbnOf(fields.isbn),
+      arxiv: clean(fields.arxiv).toLowerCase().replace(/v\d+$/, ""),
+      url: clean(fields.url).replace(/\/$/, "")
+    };
+    const title = titleKey(fields.title ?? "");
+    for (const { id, raw } of sources ?? []) {
+      const known = readSource(raw, id);
+      if (wanted.doi && known.ids.doi === wanted.doi) return id;
+      if (wanted.isbn && known.ids.isbn === wanted.isbn) return id;
+      if (wanted.arxiv && known.ids.arxiv === wanted.arxiv) return id;
+      if (wanted.url && !wanted.doi && known.ids.url.replace(/\/$/, "") === wanted.url) return id;
+      if (title && titleKey(known.title) === title && (!nameWords(fields.author ?? "").length || !nameWords(known.author).length || sameAuthor(fields.author, known.author))) return id;
+    }
+    return null;
+  }
+  function sourceFrontmatter(fields) {
+    const lines = [];
+    if (doiOf(fields.doi)) lines.push(`doi: ${doiOf(fields.doi)}`);
+    if (isbnOf(fields.isbn)) lines.push(`isbn: ${isbnOf(fields.isbn)}`);
+    if (clean(fields.arxiv)) lines.push(`arxiv: ${clean(fields.arxiv)}`);
+    return lines.length ? `---
+${lines.join("\n")}
+---
+` : "";
+  }
+
   // src/prose.js
   function prose(text) {
     let fence;
@@ -215,6 +347,124 @@ var workshop = (() => {
       }
       return line.replace(/\x60+[^\x60]*?\x60+/g, (match) => " ".repeat(match.length));
     });
+  }
+
+  // src/desk.js
+  var FRONTMATTER3 = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+  var fileName2 = (id) => String(id ?? "").split("/").at(-1).replace(/\.md$/i, "");
+  var order = new Intl.Collator(void 0, { numeric: true, sensitivity: "base" });
+  function proseWords(text) {
+    const body = String(text ?? "").replace(FRONTMATTER3, "").replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/).filter((line) => !/^\s*(?:\[\^[^\]]+\]:|(?:\[\d+\][ \t]*)?Source(?: card)?:)/i.test(line)).join("\n").replace(/\[\^[^\]]+\]/g, "").replace(/!?\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+    return body.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+  }
+  function readNote(raw, id) {
+    const text = String(raw ?? "").replace(FRONTMATTER3, "");
+    const title = /^#\s+(.+)$/m.exec(text)?.[1]?.trim() ?? fileName2(id);
+    const cited = citations(text);
+    const tags = new Set([...text.matchAll(/(?:^|\s)#([\p{L}\p{N}_/-]*\p{L}[\p{L}\p{N}_/-]*)/gu)].map((match) => match[1].toLowerCase()));
+    const body = text.split(/\r?\n/).filter((line) => line.trim() && !/^#{1,6}\s/.test(line) && !/^\s*(?:\[\^[^\]]+\]:|(?:\[\d+\][ \t]*)?Source(?: card)?:)/i.test(line)).join(" ").replace(/^\s*>\s?/gm, "").replace(/(?:^|\s)#[\p{L}\p{N}_/-]+/gu, " ").replace(/\s+/g, " ").trim();
+    const first = cited[0] ?? "";
+    const page = first ? citationPage(first) : "";
+    const source = first.replace(/,\s*(?:pp?\.\s*)?[0-9ivxlcdm]+(?:\s*[–—-]\s*[0-9ivxlcdm]+)?\s*\.?\s*$/i, "").replace(/\.$/, "").trim();
+    return { id, title, quote: body, source, page, tags: [...tags] };
+  }
+  var sourceLabel = (citation2) => citation2.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_]/g, "").trim();
+  function noteUsed(note, chapterText, chapterCitations = citations(chapterText)) {
+    const said = ` ${normalize(chapterText)} `;
+    const links = [...String(chapterText).matchAll(/\[\[([^\]|#]+)/g)].map((match) => normalize(fileName2(match[1])));
+    if (links.includes(normalize(fileName2(note.id))) || links.includes(normalize(note.title))) return true;
+    const words = normalize(note.quote).split(" ").filter(Boolean);
+    for (let start = 0; start + 8 <= Math.min(words.length, 60); start += 4) {
+      if (said.includes(` ${words.slice(start, start + 8).join(" ")} `)) return true;
+    }
+    if (!note.source) return false;
+    const work = { id: "", title: titleOf(note.source), author: authorOf(note.source), ids: {} };
+    if (!work.title) return false;
+    return chapterCitations.some((line) => citesSource(line, work) && (!note.page || citationPage(line) === note.page));
+  }
+  var titleOf = (citation2) => /[*_]([^*_]+)[*_]|“([^”]+)”|"([^"]+)"/.exec(citation2)?.slice(1).find(Boolean)?.trim() ?? "";
+  var authorOf = (citation2) => {
+    const at = citation2.search(/[*_“"]/);
+    return at > 0 ? citation2.slice(0, at).replace(/[,\s]+$/, "") : "";
+  };
+  function deskOverview(project) {
+    const library = (project.sources ?? []).map(({ id, raw }) => readSource(raw, id));
+    const usage = new Map(library.map((source) => [source.id, { cites: 0, chapters: /* @__PURE__ */ new Set(), pages: /* @__PURE__ */ new Set(), notes: 0 }]));
+    const unknown = /* @__PURE__ */ new Map();
+    const chapters = [];
+    for (const chapter of project.chapters ?? []) {
+      const cited = citations(chapter.text);
+      const notes = (chapter.notes ?? []).map(({ id, raw }) => readNote(raw, id));
+      const unused = notes.filter((note) => !noteUsed(note, chapter.text, cited));
+      const named = /* @__PURE__ */ new Set();
+      let pagesMissing = 0;
+      for (const line of cited) {
+        const match = library.find((source) => citesSource(line, source));
+        if (!citationPage(line) && !/https?:\/\//.test(line)) pagesMissing++;
+        if (match) {
+          const use = usage.get(match.id);
+          use.cites++;
+          use.chapters.add(chapter.title);
+          if (citationPage(line)) use.pages.add(citationPage(line));
+          named.add(match.id);
+        } else {
+          const label = sourceLabel(line.replace(/,\s*(?:pp?\.\s*)?[0-9ivxlcdm]+(?:\s*[–—-]\s*[0-9ivxlcdm]+)?\s*\.?\s*$/i, "").replace(/\.$/, ""));
+          if (label) {
+            unknown.set(label, (unknown.get(label) ?? 0) + 1);
+            named.add(label);
+          }
+        }
+      }
+      for (const note of notes) {
+        const match = note.source && library.find((source) => citesSource(note.source, source));
+        if (match) usage.get(match.id).notes++;
+      }
+      chapters.push({
+        id: chapter.id,
+        title: chapter.title,
+        words: proseWords(chapter.text),
+        target: chapter.target ?? null,
+        notes: notes.length,
+        used: notes.length - unused.length,
+        unused: unused.map(({ id, title }) => ({ id, title })),
+        cited: cited.length,
+        sources: named.size,
+        pagesMissing
+      });
+    }
+    const sources = library.map((source) => {
+      const use = usage.get(source.id);
+      return { id: source.id, title: source.title, author: source.author, cites: use.cites, chapters: [...use.chapters], pages: [...use.pages].sort(pageOrder2), notes: use.notes };
+    }).filter((source) => source.cites || source.notes).sort((a, b) => b.cites - a.cites || order.compare(a.title, b.title));
+    return {
+      title: project.title,
+      words: chapters.reduce((sum, chapter) => sum + chapter.words, 0),
+      chapters,
+      sources,
+      uncited: [...unknown].map(([label, cites]) => ({ label, cites })).sort((a, b) => b.cites - a.cites || order.compare(a.label, b.label))
+    };
+  }
+  var pageOrder2 = (a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0) || a.localeCompare(b);
+  function deskThemes(notes, chosen = null) {
+    const read = notes.map(({ id, raw }) => readNote(raw, id));
+    const counts = /* @__PURE__ */ new Map();
+    for (const note of read) for (const tag of note.tags) {
+      if (!counts.has(tag)) counts.set(tag, { notes: 0, sources: /* @__PURE__ */ new Set() });
+      counts.get(tag).notes++;
+      counts.get(tag).sources.add(sourceLabel(note.source) || "—");
+    }
+    const tags = [...counts].map(([tag, { notes: count, sources }]) => ({ tag, notes: count, sources: sources.size })).sort((a, b) => b.sources - a.sources || b.notes - a.notes || order.compare(a.tag, b.tag));
+    const wanted = chosen?.toLowerCase().replace(/^#/, "");
+    const groups = /* @__PURE__ */ new Map();
+    for (const note of wanted ? read.filter((item) => item.tags.includes(wanted)) : []) {
+      const label = sourceLabel(note.source) || "Your own notes";
+      if (!groups.has(label)) groups.set(label, []);
+      groups.get(label).push({ id: note.id, title: note.title, quote: note.quote.length > 320 ? note.quote.slice(0, 317).trimEnd() + "…" : note.quote, page: note.page });
+    }
+    return {
+      tags,
+      groups: [...groups].map(([source, list]) => ({ source, notes: list.sort((a, b) => pageOrder2(a.page, b.page)) })).sort((a, b) => (a.source === "Your own notes") - (b.source === "Your own notes") || order.compare(a.source, b.source))
+    };
   }
 
   // src/researchers-workshop.js
@@ -249,6 +499,14 @@ var workshop = (() => {
     }
     return { manual: [...manual], sources: [...zotero.values()] };
   }
+  var sourceInfo = (raw, id) => readSource(raw, id);
+  function sourceSearchTerms(raw, id) {
+    const source = readSource(raw, id);
+    return [sourceSearchTerm(source), source.ids.doi].filter((term) => term && term.length >= 3);
+  }
+  var sourceUses2 = (raw, id, files) => sourceUses(readSource(raw, id), files);
+  var findDuplicateSource = (fields, sources) => duplicateSource(fields, sources);
+  var newSourceFrontmatter = (fields) => sourceFrontmatter(fields);
   return __toCommonJS(researchers_workshop_exports);
 })();
 module.exports.onload = () => { if (!self.registerEditorProvider) throw Error('Update Notebauer to a build with editor provider support.'); self.registerEditorProvider(workshop); };

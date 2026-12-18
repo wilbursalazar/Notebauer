@@ -68,6 +68,8 @@ import DebateView from './debate-view.jsx';
 import './debate-view.css';
 import FlashcardsView from './flashcards-view.jsx';
 import './flashcards-view.css';
+import DeskView from './desk-view.jsx';
+import './desk-view.css';
 import { useAddonOn } from './official-addons.js';
 
 // While anything scrolls, hover effects pause (html.nb-scrolling): rows sliding under a still pointer
@@ -153,7 +155,8 @@ function Notebauer() {
   const setMapOpen = useCallback(canvasSetter('map'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setDebateOpen = useCallback(canvasSetter('debate'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setFlashcardsOpen = useCallback(canvasSetter('flashcards'), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards';
+  const setDeskOpen = useCallback(canvasSetter('desk'), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards', deskOpen = canvas === 'desk';
   const saveMap = useRef(null);
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
   const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
@@ -802,8 +805,20 @@ function Notebauer() {
     setSourceForm({ initial });
   }
 
-  async function saveSource(fields, citation, addQuotes) {
+  async function saveSource(fields, citation, addQuotes, anyway = false) {
     const key = recovery.current.key;
+    let frontmatter = '';
+    // Researcher's Workshop: one source card per work. A source already in the Bibliography folder (same DOI,
+    // ISBN, arXiv ID, or title and author) is offered instead of a second card; the new card keeps its identifiers.
+    if (researcherOn) {
+      const titled = (fields.title ?? '').trim() ? fields : { ...fields, title: citation.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_“”"]/g, '') };
+      if (!anyway && librarySources.length) {
+        const texts = await invoke('read_research_texts', { vaultKey: key, ids: librarySources.map(source => source.id) });
+        const found = await researcher('findDuplicateSource', titled, Object.entries(texts).map(([id, raw]) => ({ id, raw })));
+        if (found) return { duplicate: { id: found, title: librarySources.find(source => source.id === found)?.title ?? found } };
+      }
+      frontmatter = await researcher('newSourceFrontmatter', fields);
+    }
     if (!folders?.some(path => path.toLowerCase() === SOURCE_FOLDER.toLowerCase())) {
       await invoke('create_folder', { parent: '', name: SOURCE_FOLDER });
       await refreshNotes?.();
@@ -811,7 +826,7 @@ function Notebauer() {
     const titled = (fields.title ?? '').trim() ? fields
       : { title: citation.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_“”"]/g, '').trim().slice(0, 90) };
     const folder = folders?.find(path => path.toLowerCase() === SOURCE_FOLDER.toLowerCase()) ?? SOURCE_FOLDER;
-    const result = await invoke('create_card', { kind: 'quick', text: sourceCardMarkdown(titled, citation), folder });
+    const result = await invoke('create_card', { kind: 'quick', text: frontmatter + sourceCardMarkdown(titled, citation), folder });
     if (!result) throw new Error('Enter a title, or paste a citation.');
     if (key === recovery.current.key) setVault(previous => previous && ({
       ...previous, cards: [...previous.cards.filter(card => card.id !== result.card.id), result.card],
@@ -2665,6 +2680,69 @@ function Notebauer() {
     }
   }
 
+  // Research Desk: the open manuscript, or the book it belongs to, as a project. Chapters are the book's
+  // manuscripts, or else the manuscript's top-level sections; each chapter's research is its stacks' cards.
+  async function loadDesk() {
+    const vaultKey = recovery.current.key;
+    const entry = activeCard.current;
+    if (!entry?.id || !entry.manuscript) throw new Error('Save the manuscript first.');
+    const folder = parentOf(entry.id);
+    const inBook = books.has(folder);
+    const order = inBook ? await invoke('read_manuscript_order', { vaultKey, folder }).catch(() => null) : null;
+    const members = inBook ? arrangeManuscripts(manuscripts.filter(item => parentOf(item.id) === folder).map(item => item.id), order) : [entry.id];
+    const { boards: allBoards } = await invoke('read_boards', { vaultKey });
+    const texts = await invoke('read_research_texts', { vaultKey, ids: [...members, ...librarySources.map(source => source.id)] });
+    const liveText = id => (id === entry.id && !focusedSide ? getOutputText() : null) ?? texts[id] ?? '';
+    const cards = vault?.cards ?? [];
+    const noteIds = new Set();
+    const chapters = [];
+    for (const id of members) {
+      const text = liveText(id);
+      const board = allBoards.find(item => item.manuscript === id);
+      const piles = board ? pileCardsById(board, cards) : new Map();
+      const pileFor = key => board?.piles?.find(pile => pile.title === key)?.id;
+      const notesOf = keys => [...new Set(keys.flatMap(key => (piles.get(pileFor(key)) ?? []).map(item => item.id)))];
+      const title = cardsById.get(id)?.title ?? entryName(id).replace(/\.md$/i, '');
+      if (inBook) {
+        const ids = notesOf((board?.piles ?? []).map(pile => pile.title));
+        ids.forEach(note => noteIds.add(note));
+        chapters.push({ id, title, text, noteIds: ids });
+        continue;
+      }
+      const sections = manuscriptSections(text);
+      const top = Math.min(...sections.map(section => section.level));
+      let level = top;
+      if (sections.filter(section => section.level === top).length === 1 && sections.some(section => section.level > top)) {
+        level = Math.min(...sections.filter(section => section.level > top).map(section => section.level));
+      }
+      // Footnotes are defined once, often at the end: each chapter gets the definitions its own text refers to.
+      const lines = text.split('\n');
+      const definitions = new Map();
+      lines.forEach(line => { const found = /^\[\^([^\]\s]+)\]:/.exec(line); if (found) definitions.set(found[1], line); });
+      const heads = sections.filter(section => section.level <= level);
+      heads.forEach((head, index) => {
+        const end = heads[index + 1]?.line ?? lines.length + 1;
+        const within = sections.filter(section => section.line >= head.line && section.line < end);
+        const ids = notesOf(within.map(section => section.key));
+        const own = lines.slice(head.line - 1, end - 1).filter(line => !/^\[\^[^\]\s]+\]:/.test(line)).join('\n');
+        // The manuscript's own title above its chapters is a chapter only when research sits under it.
+        if (level > head.level && !ids.length && heads.length > 1) return;
+        const used = [...new Set([...own.matchAll(/\[\^([^\]\s]+)\](?!:)/g)].map(match => match[1]))];
+        const notes = used.map(label => definitions.get(label)).filter(Boolean);
+        ids.forEach(note => noteIds.add(note));
+        chapters.push({ id: `${id}#${head.key}`, title: head.title, text: notes.length ? `${own}\n\n${notes.join('\n')}` : own, noteIds: ids });
+      });
+    }
+    const noteTexts = noteIds.size ? await invoke('read_research_texts', { vaultKey, ids: [...noteIds] }) : {};
+    const note = id => ({ id, raw: noteTexts[id] ?? '' });
+    const project = {
+      title: inBook ? entryName(folder) : (cardsById.get(entry.id)?.title ?? entry.title),
+      chapters: chapters.map(({ noteIds: ids, ...chapter }) => ({ ...chapter, notes: ids.map(note) })),
+      sources: librarySources.map(source => ({ id: source.id, raw: texts[source.id] ?? '' })),
+    };
+    return { overview: await researcher('deskOverview', project), notes: [...noteIds].map(note) };
+  }
+
   function openMaps() {
     if (vault) setMapOpen(true);
   }
@@ -3349,7 +3427,7 @@ function Notebauer() {
   const ribbonDraftText = ribbonEntry && !ribbonEntry.id ? editor.current?.text() : null;
   const ribbonDraftFields = ribbonDraftText != null ? draftFields(ribbonDraftText) : {};
   const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: flashcardsOn, inbox: interfaceSettings.inbox });
-  const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || (flashcardsOpen && flashcardsOn));
+  const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || (flashcardsOpen && flashcardsOn) || (deskOpen && researcherOn && manuscriptOpen));
   const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
     : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
   const ribbonTags = ribbonDraftText != null ? cardInfo(ribbonDraftText).tags : ribbonEntry?.tags ?? [];
@@ -3803,6 +3881,7 @@ function Notebauer() {
     { label: 'Reveal in Library', disabled: busy || !card?.id || card.external, run: () => revealInLibrary(card) },
     { label: 'File History…', disabled: busy || !card?.id || card.external, run: showFileHistory },
     '-',
+    ...(researcherOn ? [{ label: 'Research Desk', disabled: busy || !card?.id, run: () => setDeskOpen(true) }] : []),
     { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
     { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
@@ -3859,6 +3938,8 @@ function Notebauer() {
           <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={rightMode !== 'hidden'}
             title={rightMode === 'hidden' ? 'Show research pane' : 'Hide research pane'}
             onClick={() => showManuscriptPane(rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
+          {researcherOn && <button type="button" className="chrome-icon-button" aria-label="Research Desk" aria-pressed={deskOpen}
+            title={deskOpen ? 'Back to writing' : 'Research Desk: chapters, themes and sources'} onClick={() => setDeskOpen(open => !open)}><ChromeIcon name="desk" /></button>}
           <button type="button" className="chrome-icon-button" aria-label="Focus Writing" title="Focus Writing (⇧⌘↩)"
             onClick={() => updateWritingFocus(true)}><ChromeIcon name="focus" /></button>
           {manuscriptActions}
@@ -4087,6 +4168,9 @@ function Notebauer() {
           openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
           onCreatedCard={entry => setVault(previous => previous && ({
             ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
+        {deskOpen && researcherOn && manuscriptOpen && vault && <DeskView load={loadDesk} revision={`${vaultSession}:${card?.id ?? ""}`}
+          themes={(notes, tag) => researcher('deskThemes', notes, tag)} close={() => setDeskOpen(false)}
+          openCard={id => { const entry = cardsById.get(id); if (entry && !busy) openBeside(entry, null, undefined, undefined, true); }} />}
         {flashcardsOpen && flashcardsOn && vault && <FlashcardsView vaultKey={recovery.current.key}
           busy={busy} portrait={portrait} close={() => setFlashcardsOpen(false)}
           ankiTools={community.commands.filter(command => command.id.startsWith('flashcards-anki:'))}
@@ -4294,7 +4378,12 @@ function Notebauer() {
       newSource={() => openNewSource()} />}
     {sourceForm && <SourceDialog initial={sourceForm.initial} save={saveSource} close={() => setSourceForm(null)}
       lookup={value => invoke('lookup_source', { value })}
-      fromZotero={() => { setSourceForm(null); setCitationRequest({ book: true, forSource: true }); }} />}
+      fromZotero={() => { setSourceForm(null); setCitationRequest({ book: true, forSource: true }); }}
+      openSource={researcherOn ? id => {
+        const entry = cardsById.get(id);
+        setSourceForm(null);
+        if (entry) actions.current.openFromLibrary(entry);
+      } : null} />}
     {citationRequest && (citationRequest.sources
       ? <CitationChoice title={citationRequest.title} sources={citationRequest.sources} close={() => setCitationRequest(null)}
         choose={source => {
