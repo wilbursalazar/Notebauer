@@ -435,7 +435,7 @@ export class Drafts {
   }
 
   async saveManuscriptCopy(id: string | null, text: string): Promise<Card> {
-    let folder = FOLDERS.manuscript, name = 'Untitled manuscript';
+    let folder = FOLDERS.manuscript, name = 'Untitled exposition';
     if (id != null) {
       const slash = id.lastIndexOf('/');
       const filename = id.slice(slash + 1);
@@ -443,7 +443,7 @@ export class Drafts {
       folder = id.slice(0, Math.max(slash, 0));
       const prefix = folder.toLowerCase();
       if (slash < 0 || dot < 0 || !isManuscriptFolder(folder)
-        || !visible(filename) || filename.slice(dot + 1).toLowerCase() !== 'md') throw new Error('Invalid manuscript path.');
+        || !visible(filename) || filename.slice(dot + 1).toLowerCase() !== 'md') throw new Error('Invalid exposition path.');
       name = filename.slice(0, dot);
     }
     return this.publish(folder, `${cleanTitle(name)} (copy)`, text, true, false);

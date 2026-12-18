@@ -226,10 +226,10 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
     if (!manuscript || boardLoading || !library?.cards.some(card => card.id === cardId)) return false;
     return change(async () => {
       const [snapshot, current, card] = await Promise.all([vault.readBoards(), vault.read(manuscript.id), vault.read(cardId)]);
-      if (current.revision !== base.current?.revision) throw new Error('The manuscript changed on disk. Reopen it before changing its research.');
+      if (current.revision !== base.current?.revision) throw new Error('The exposition changed on disk. Reopen it before changing its research.');
       const currentSections = manuscriptSections(normalized(current.text));
       const destination = currentSections.find(item => item.key === target.key && item.line === target.line);
-      if (!destination) throw new Error('The manuscript sections changed. Select the heading again.');
+      if (!destination) throw new Error('The exposition sections changed. Select the heading again.');
       const boards = attachResearch(snapshot.boards, manuscript, currentSections, destination, card, { source, before });
       const saved = boards === snapshot.boards ? snapshot : await vault.saveBoards(boards, snapshot.revision);
       setBoard(saved.boards.find(item => item.manuscript === manuscript.id));
@@ -262,7 +262,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
     if (text === original) {
       if (boards === snapshot.boards) return false;
       if ((await vault.read(previous.id)).revision !== previous.revision) {
-        throw new Error('The manuscript changed on disk. Reopen it before editing its sections.');
+        throw new Error('The exposition changed on disk. Reopen it before editing its sections.');
       }
     }
     const saved = text === original ? previous : await vault.save(previous.id, text, previous.revision);
@@ -415,7 +415,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
       })}>Open Vault…</button>}
       {library && <>
         <p>{library.name}</p>
-        {group('Manuscripts', library.manuscripts)}
+        {group('Exposition', library.manuscripts)}
         {group('Cards', library.cards, true)}
       </>}
     </nav>
@@ -431,7 +431,7 @@ export default function Workspace({ vault, printing }: { vault: Vault; printing?
       {opened ? <div className="exposition-writing">
         {manuscript && <ExpositionChapters sections={sections} line={section?.line} jump={jumpToSection} />}
         <div className="shared-markdown" ref={parent} />
-      </div> : <p>Select a manuscript or card.</p>}
+      </div> : <p>Select an exposition or card.</p>}
     </ExpositionLayout>
     <footer role="status">{status}</footer>
     {printing && printRequest && <Suspense fallback={null}>

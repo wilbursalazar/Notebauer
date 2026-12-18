@@ -175,7 +175,7 @@ export function useBoardStacks(vaultKey, boardChanges) {
   return boards;
 }
 
-const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Manuscript' };
+const KIND_TITLES = { zettel: 'Zettel', quick: 'Quick card', research: 'Research card', bibliography: 'Bibliography card', manuscript: 'Exposition' };
 
 /** Rows drawn at first and added per step; extra rows drawn past the open card; a row's usual height. */
 const LIST_PAGE = 200, LIST_MARGIN = 40, LIST_ROW = 94;
@@ -438,8 +438,8 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       const inFolder = parentOf(entry.id);
       items.push('-');
       if (fileActions.newCardIn && !entry.manuscript) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(inFolder) });
-      if (fileActions.newManuscriptIn && entry.manuscript) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => fileActions.newManuscriptIn(inFolder) });
-      if (manuscriptFolder) items.push({ label: 'New Book…', disabled: busy, run: () => fileActions.newBook(manuscriptFolder) });
+      if (fileActions.newManuscriptIn && entry.manuscript) items.push({ label: 'New Exposition Here', disabled: busy, run: () => fileActions.newManuscriptIn(inFolder) });
+      if (manuscriptFolder) items.push({ label: 'New Manuscript…', disabled: busy, run: () => fileActions.newBook(manuscriptFolder) });
       items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(inFolder) });
     }
     if (printable(entry)) {
@@ -460,15 +460,15 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     if (onCopyDeepLink && !entry.external) items.push({ label: 'Copy Deep Link', run: () => onCopyDeepLink(entry) });
     if (entry.manuscript && fileActions?.organizeManuscript) {
       items.push({ label: 'Rename File…', disabled: busy, run: () => fileActions.organizeManuscript('rename', entry.id) },
-        { label: 'Move to Manuscript Folder…', disabled: busy, run: () => fileActions.organizeManuscript('move', entry.id) },
+        { label: 'Move to Exposition Folder…', disabled: busy, run: () => fileActions.organizeManuscript('move', entry.id) },
         { label: 'Move to Project Folder…', disabled: busy, run: () => setFolderPrompt({
           title: `Move “${manuscriptName(entry.id)}” to a Folder`,
-          message: 'The file stays a manuscript.', exclude: parentOf(entry.id),
+          message: 'The file stays an exposition.', exclude: parentOf(entry.id),
           ids: [entry.id], folders: folders.filter(path => !isExposition(path)),
         }) },
         { label: 'Move to Library as Card…', disabled: busy, run: () => setFolderPrompt({
           title: `Convert “${manuscriptName(entry.id)}” to a card`,
-          message: 'This moves the manuscript and changes it into a card.', asCard: true, exclude: parentOf(entry.id),
+          message: 'This moves the exposition and changes it into a card.', asCard: true, exclude: parentOf(entry.id),
           ids: [entry.id], folders: folders.filter(path => !isExposition(path)),
         }) });
       if (fileActions.reorderManuscripts) {
@@ -483,7 +483,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     // .kaster-boards.json, as Swift leaves them.
     if (fileActions?.trashCard && entry.manuscript && !entry.external) items.push('-', { label: 'Move to Trash', disabled: busy,
       run: () => setConfirmPrompt({ ...trashPrompt(entry.id, entry.id === primary || entry.id === selected), id: entry.id,
-        title: 'Move this manuscript to Trash?',
+        title: 'Move this exposition to Trash?',
         message: `${entry.id.split('/').pop()} will move to the Trash, where Finder can put it back. Its research cards stay where they are.` }) });
     if (fileActions?.addToIndex && !entry.manuscript && !entry.external) {
       items.push({ label: 'Add to Index…', disabled: busy, run: () => fileActions.addToIndex(entry) });
@@ -497,7 +497,7 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
       const many = group.length > 1;
       items.push('-');
       if (fileActions.convertCards) items.push({
-        label: many ? `Convert ${group.length} Cards to Manuscripts` : 'Convert to Manuscript', disabled: busy,
+        label: many ? `Convert ${group.length} Cards to Expositions` : 'Convert to Exposition', disabled: busy,
         run: () => { setPicked(new Set()); void fileActions.convertCards(group); },
       });
       if (fileActions.moveCards) {
@@ -592,8 +592,8 @@ export const CardList = memo(function CardList({ entries, allCards = entries, dr
     event.preventDefault();
     const items = [];
     if (fileActions.newCardIn && !manuscriptFolder) items.push({ label: 'New Card Here', disabled: busy, run: () => fileActions.newCardIn(here) });
-    if (fileActions.newManuscriptIn && (manuscriptFolder || here)) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => fileActions.newManuscriptIn(manuscriptFolder || here) });
-    if (manuscriptFolder) items.push({ label: 'New Book…', disabled: busy, run: () => fileActions.newBook(manuscriptFolder) });
+    if (fileActions.newManuscriptIn && (manuscriptFolder || here)) items.push({ label: 'New Exposition Here', disabled: busy, run: () => fileActions.newManuscriptIn(manuscriptFolder || here) });
+    if (manuscriptFolder) items.push({ label: 'New Manuscript…', disabled: busy, run: () => fileActions.newBook(manuscriptFolder) });
     items.push({ label: 'New Folder Here…', disabled: busy, run: () => askNewFolder(here) });
     setMenu({ x: event.clientX, y: event.clientY, items, index: -1 });
   }

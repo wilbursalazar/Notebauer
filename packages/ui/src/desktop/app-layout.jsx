@@ -210,7 +210,7 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
   };
   const places = [
     { key: 'cards', title: 'Cards', icon: 'cards', help: 'Your cards' },
-    { key: 'manuscripts', title: 'Manuscripts', icon: 'exposition', help: 'Write manuscripts' },
+    { key: 'manuscripts', title: 'Exposition', icon: 'exposition', help: 'Write expositions' },
     ...(flashcards ? [{ key: 'flashcards', title: 'Flashcards', icon: 'flashcards', help: 'Review flashcards' }] : []),
   ];
   const type = CARD_TYPES.find(entry => entry.key === current);
@@ -250,7 +250,7 @@ export function StatusBar({ location, breadcrumbs, locationItems = [], status = 
     {liveStatus != null && <span id="status" role="status" className="chrome-visually-hidden">{liveStatus}</span>}
     {action && <button type="button" className="chrome-status-action" disabled={action.disabled} onClick={action.run}>{action.label}</button>}
     {goal ? <button type="button" className="chrome-status-words chrome-status-goal" onClick={goal.open}
-      title="Writing goals: this manuscript and your daily target">
+      title="Writing goals: this exposition and your daily target">
       {goal.manuscript ? `${formatWords(goal.words)} / ${formatWords(goal.manuscript)} words` : wordLabel(goal.words)}
       {goal.daily ? ` · ${formatWords(goal.today)} / ${formatWords(goal.daily)} today` : goal.today ? ` · ${formatWords(goal.today)} today` : ''}
     </button> : <span className="chrome-status-words">{wordLabel(words)}</span>}

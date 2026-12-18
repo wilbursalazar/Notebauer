@@ -15,7 +15,7 @@ const tabs = [
   ['library', 'Library', 'showLibrary', 'sidebar icons rail inbox folder labels colour color research'],
   ['cards', 'Cards', 'cards', 'new type zettel id format overflow text outgrows template markdown'],
   ['editor', 'Editor', 'compose', 'typewriter typing centred centered selection toolbar formatting'],
-  ['manuscripts', 'Manuscripts', 'exposition', 'writing workspace outline bar chapter font typeface line width paragraph spacing text size zoom'],
+  ['manuscripts', 'Exposition', 'exposition', 'writing workspace outline bar chapter font typeface line width paragraph spacing text size zoom'],
   ['reader', 'Reader & Zotero', 'bibliography', 'pdf ebook highlight card citation style research'],
   ['capture', 'Capture', 'bolt', 'quick shortcut hotkey clipper browser extension pairing code chrome firefox'],
   ['printing', 'Printing', 'printer', 'card preview output document page margins theme placement justify hyphenate grid dot links numbers typst typesetting'],
@@ -410,7 +410,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         <section><h3>Typesetting</h3><div className="chrome-setting"><span>Engine</span><span>Typst</span></div></section>
       </>}
       {tab === 'manuscripts' && <section><h3>Navigation</h3>
-        {toggle('manuscriptOutlineBar', 'Show outline bar above the manuscript')}
+        {toggle('manuscriptOutlineBar', 'Show outline bar above the exposition')}
         {select('researchCards', 'Research cards show', RESEARCH_CARDS)}
         <p>The Research outline stays available when this is off.</p>
       </section>}
@@ -419,7 +419,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
         {select('expositionWidth', 'Line width', EXPOSITION_WIDTHS)}
         {select('expositionSpacing', 'Paragraph spacing', EXPOSITION_SPACING)}
         {select('expositionTextSize', 'Text size', ZOOM_OPTIONS)}
-        <p>While writing a manuscript, zoom shortcuts change the text size.</p>
+        <p>While writing an exposition, zoom shortcuts change the text size.</p>
       </section>}
       {tab === 'vault' && <section><h3>Vault</h3>
         <div className="chrome-setting"><span>Vault folder</span><strong title={vaultPath}>{vaultPath || vaultName || 'None chosen'}</strong></div>

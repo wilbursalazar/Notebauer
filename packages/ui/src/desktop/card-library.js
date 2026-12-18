@@ -94,7 +94,7 @@ export function manuscriptFolderDetails(paths, folders, manuscripts) {
   for (const { id } of manuscripts) count(id, 'manuscripts');
   const label = (value, name) => `${value} ${name}${value === 1 ? '' : 's'}`;
   return new Map([...totals].map(([path, { manuscripts, folders }]) => [path, [
-    manuscripts || !folders ? label(manuscripts, 'manuscript') : null,
+    manuscripts || !folders ? label(manuscripts, 'exposition') : null,
     folders ? label(folders, 'folder') : null,
   ].filter(Boolean).join(' · ')]));
 }

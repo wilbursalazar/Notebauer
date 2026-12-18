@@ -169,7 +169,7 @@ export function ManuscriptChapterTabs({ sections, current, select, jump, folds, 
   const next = sections.find(section => section.line > current.line && section.level <= current.level);
   const folded = new Set(folds);
   const active = chapters.findLast(chapter => chapter.line <= (current?.line ?? 1)) ?? chapters[0];
-  return <nav className="manuscript-chapter-tabs" aria-label="Manuscript chapters">
+  return <nav className="manuscript-chapter-tabs" aria-label="Exposition chapters">
     <div className="section-nav">
       <select aria-label="Go to section" value={index} onChange={event => jump(sections[event.target.selectedIndex])}>
         {sections.map((section, i) => <option key={section.key} value={i}>

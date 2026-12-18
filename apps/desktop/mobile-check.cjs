@@ -397,11 +397,11 @@ if (!process.versions.electron) {
       // Exposition (Swift's PadManuscriptList and PadExpositionEditor): the manuscripts, writing saved
       // as you go, a word count; a new manuscript is named from its first line when first saved.
       await run(`document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
-      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.includes('Manuscripts'))`, 'Manuscripts in the sidebar');
-      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('Manuscripts')).click(); 0`);
-      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]'`, 'the manuscript list');
+      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.includes('Expositions'))`, 'Expositions in the sidebar');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('Expositions')).click(); 0`);
+      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]'`, 'the exposition list');
       await run(`[...document.querySelectorAll('.m-cards .m-row-main')].find(e => e.textContent.startsWith('Draft')).click(); 0`);
-      await waitFor(`document.querySelector('.m-manuscript .cm-content')?.textContent.includes('Draft')`, 'the manuscript');
+      await waitFor(`document.querySelector('.m-manuscript .cm-content')?.textContent.includes('Draft')`, 'the exposition');
       await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
       await type(' and a few more words');
       const draftFile = path.join(vault, 'Manuscripts', 'Draft.md');
@@ -409,7 +409,7 @@ if (!process.versions.electron) {
       await waitFor(`document.querySelector('.m-manuscript-footer')?.textContent.includes('7 words') && document.querySelector('.m-manuscript-footer').textContent.includes('Saved')`, 'the word count and Saved', 30).catch(async () => console.log('footer:', await run(`document.querySelector('.m-manuscript-footer')?.textContent`), JSON.stringify(readFileSync(draftFile, 'utf8'))));
       // Swift counts whitespace-separated words, the '#' included.
       const expositionSaved = readFileSync(draftFile, 'utf8') === '# Draft\n and a few more words';
-      if (!expositionSaved) console.log('manuscript:', JSON.stringify(readFileSync(draftFile, 'utf8')));
+      if (!expositionSaved) console.log('exposition:', JSON.stringify(readFileSync(draftFile, 'utf8')));
       await shot('pad-exposition');
       // Writing comfort: room below the last line and the caret kept a quarter of the view off the bottom edge.
       results.writingRoom = await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller');
@@ -435,14 +435,14 @@ if (!process.versions.electron) {
         await run(`document.execCommand('undo'); 0`);
       } catch (error) { console.log('pad research:', error.message); results.padResearch = false; }
       if (!results.writingRoom) console.log('writing room:', await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller'); return [getComputedStyle(c).paddingBottom, innerHeight, getComputedStyle(s).fontSize]; })()`));
-      await run(`document.querySelector('.m-cards .m-icon[aria-label="New Manuscript"]').click(); 0`);
-      await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Manuscript'`, 'the new manuscript');
+      await run(`document.querySelector('.m-cards .m-icon[aria-label="New Exposition"]').click(); 0`);
+      await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Manuscript'`, 'the new exposition');
       await wait(200);
       await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
       await type('Second chapter');
       const second = path.join(vault, 'Manuscripts', 'Second chapter.md');
       for (let i = 0; i < 40 && !existsSync(second); i++) await wait(100);
-      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft","Second chapter"]'`, 'the new manuscript in the list', 40).catch(() => {});
+      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft","Second chapter"]'`, 'the new exposition in the list', 40).catch(() => {});
       results.exposition = expositionSaved && existsSync(second) && readFileSync(second, 'utf8') === 'Second chapter'
         && !/kaster_filename/.test(readFileSync(draftFile, 'utf8'))
         && await run(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Second chapter' && [...document.querySelectorAll('.m-cards .m-row-title')].length === 2`);
@@ -450,12 +450,12 @@ if (!process.versions.electron) {
       // Long-press a manuscript ▸ Move to Trash: the file goes, its row goes, and the editor it was open in closes.
       await run(`(() => { const target = ${row('Second chapter')}; const box = target.getBoundingClientRect();
         target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 11, isPrimary: true, clientX: box.left + 40, clientY: box.top + 15 })); })()`);
-      await waitFor(`Boolean(document.querySelector('.m-menu'))`, 'the manuscript menu', 30);
+      await waitFor(`Boolean(document.querySelector('.m-menu'))`, 'the exposition menu', 30);
       await run(`[...document.querySelectorAll('.m-menu button')].find(b => b.textContent === 'Move to Trash').click(); 0`);
       for (let i = 0; i < 40 && existsSync(second); i++) await wait(100);
       results.manuscriptTrash = !existsSync(second) && existsSync(draftFile)
-        && await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]' && !document.querySelector('.m-manuscript .m-bar h1')`, 'the manuscript gone', 30).catch(() => false);
-      if (!results.manuscriptTrash) console.log('manuscript trash:', existsSync(second), await run(`JSON.stringify({ status: document.querySelector('.m-status')?.textContent ?? null, rows: [...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent), bar: document.querySelector('.m-manuscript .m-bar h1')?.textContent ?? null })`));
+        && await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]' && !document.querySelector('.m-manuscript .m-bar h1')`, 'the exposition gone', 30).catch(() => false);
+      if (!results.manuscriptTrash) console.log('exposition trash:', existsSync(second), await run(`JSON.stringify({ status: document.querySelector('.m-status')?.textContent ?? null, rows: [...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent), bar: document.querySelector('.m-manuscript .m-bar h1')?.textContent ?? null })`));
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }

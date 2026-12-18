@@ -158,7 +158,7 @@ const BookPages = forwardRef(function BookPages({ id, base, book, startChapter, 
       </ul>
     </nav>}
     <div className="book-stage">
-      <iframe ref={frame} className="book-frame" title="Book" src={chapterUrl(chapter)} sandbox="allow-scripts" />
+      <iframe ref={frame} className="book-frame" title="Manuscript" src={chapterUrl(chapter)} sandbox="allow-scripts" />
       <div className="book-chapter-bar">
         <button disabled={chapter === 0} onClick={() => go(chapter - 1)}>‹ Previous</button>
         <span aria-label="Chapter">{chapterTitle}</span>

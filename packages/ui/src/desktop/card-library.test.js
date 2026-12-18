@@ -11,16 +11,16 @@ const cards = [
 ];
 const ids = list => list.map(card => card.id);
 
-test('manuscript folders show Swift-style counts for direct children only', () => {
+test('exposition folders show Swift-style counts for direct children only', () => {
   const root = 'Manuscripts';
   const [book, spare, empty] = ['Book', 'Spare', 'Empty'].map(name => `${root}/${name}`);
   const chapters = ['Book/Chapter.md', 'Book/Part/Deeper.md', 'Spare/Part/Another.md'].map(path => ({ id: `${root}/${path}` }));
   assert.deepEqual([...manuscriptFolderDetails([book, spare, empty], [
     book, spare, empty, `${book}/Part`, `${book}/Part/More`, `${spare}/Part`, `${spare}/Second`,
   ], chapters)], [
-    [book, '1 manuscript · 1 folder'],
+    [book, '1 exposition · 1 folder'],
     [spare, '2 folders'],
-    [empty, '0 manuscripts'],
+    [empty, '0 expositions'],
   ]);
 });
 
@@ -171,11 +171,11 @@ test('Manual sort follows Swift: order values first, then Card ID; Unfiled count
   ];
   assert.deepEqual(sortCards(cards.slice(0, 5), 'manual').map(c => c.id), ['c.md', 'b.md', 'e.md', 'a.md', 'd.md']);
   const counts = smartCounts(cards, { lastPrint: Infinity });
-  assert.equal(counts.all, 6, 'root manuscripts remain reachable');
+  assert.equal(counts.all, 6, 'root expositions remain reachable');
   assert.equal(counts.unprinted, 0);
 });
 
-test('the Inbox: untagged, unlinked cards on no board; sources and manuscripts left out', () => {
+test('the Inbox: untagged, unlinked cards on no board; sources and expositions left out', () => {
   const card = (id, extra = {}) => ({ id, title: id, kind: 'research', tags: [], manuscript: false, external: false, uid: null, ...extra });
   const cards = [card('Research/New.md'), card('Research/Tagged.md', { tags: ['rome'] }), card('Research/Linked.md'),
     card('Research/Pinned.md'), card('Zettel/Pinned by uid.md', { uid: 'u1' }), card('Bibliography/Source.md', { kind: 'bibliography' }),

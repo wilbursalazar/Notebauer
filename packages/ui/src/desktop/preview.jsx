@@ -297,7 +297,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
   }
 
   const parts = card?.id?.split('/') ?? [];
-  const type = card?.manuscript || card?.draftKind === 'manuscript' ? 'Manuscript'
+  const type = card?.manuscript || card?.draftKind === 'manuscript' ? 'Exposition'
     : card?.zettel || card?.draftKind === 'zettel' ? 'Zettel' : parts[0]?.toLowerCase() === 'research' || card?.draftKind === 'research' ? 'Research' : 'Quick';
   const metadata = card?.id ? cards?.get(card.id) ?? card : card;
   const rows = info && [

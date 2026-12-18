@@ -55,7 +55,7 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
     onTearOff?.(tab, [event.screenX, event.screenY]);
   }
 
-  const addLabel = newLabel ?? (manuscript ? 'New Manuscript' : 'New Card');
+  const addLabel = newLabel ?? (manuscript ? 'New Exposition' : 'New Card');
   const add = <button type="button" className="editor-tab-new" disabled={busy}
     aria-label={addLabel} title={addLabel} onClick={onNew}><ChromeIcon name="plus" size={15} /></button>;
 
@@ -73,7 +73,7 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
       onReturnTab(event.dataTransfer.getData(DETACHED_TAB_TYPE));
     }}>
     <div ref={list} className="editor-tab-scroll">
-      <div className="editor-tab-list" role="tablist" aria-label={label ?? (manuscript ? 'Manuscript tabs' : 'Card tabs')}>
+      <div className="editor-tab-list" role="tablist" aria-label={label ?? (manuscript ? 'Exposition tabs' : 'Card tabs')}>
         {tabs.map((tab, index) => {
           const current = index === activeIndex;
           const width = current && protectActive ? 110 : inactive;

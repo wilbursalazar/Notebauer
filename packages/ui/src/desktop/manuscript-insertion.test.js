@@ -62,7 +62,7 @@ test('a Zotero citation takes precedence over commentary and retains its exact a
   assert.match(result, /\[\^7\]\[\^8\]\./);
 });
 
-test('a web citation passes its original source and offline snapshot into the manuscript', () => {
+test('a web citation passes its original source and offline snapshot into the exposition', () => {
   const sources = '[Article](<https://example.com/article>). [Read web snapshot](/Attachments/Web%20Clips/Article%20%282%29%2Epdf)';
   const card = `# Article\n\n> Excerpt.[^1]\n\n[^1]: ${sources}\n`;
   const [source] = researchCitations(card);

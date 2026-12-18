@@ -38,7 +38,7 @@ test('titles follow swift', () => {
   assert.equal(retitledFilename('Quick/21 Memory.md', '# Memory', 'Recall'), '21 Recall.md');
 });
 
-test('organizes manuscripts inside exposition without retitling the text', () => {
+test('organizes expositions inside exposition without retitling the text', () => {
   const first = 'Manuscripts/Original.md';
   const text = '# A chapter heading\n\nWriting.\n';
   return fixture({ [first]: text, 'Quick/Card.md': '[[Manuscripts/Original]]' }, async (r, root) => {
@@ -57,7 +57,7 @@ test('organizes manuscripts inside exposition without retitling the text', () =>
   });
 });
 
-test('manuscript relocation rolls back when associated metadata cannot commit', () => {
+test('exposition relocation rolls back when associated metadata cannot commit', () => {
   const original = 'Manuscripts/Original.md';
   const link = '[[Manuscripts/Original]]';
   return fixture({ [original]: '# Chapter', 'Quick/Link.md': link, 'Manuscripts/.kaster-order': 'Original.md\n' }, async (r, root) => {
@@ -110,7 +110,7 @@ test('chapter placement preserves the destination order on conflict or rollback'
     await assert.rejects(r.relocate(request(null), {}, false, null, failAfterOrder));
     assert.equal(await r.manuscriptOrder(folder), null);
     writeFileSync(path.join(root, folder, '.kaster-order'), 'Final.md\n');
-    await assert.rejects(r.relocate(request(null)), /manuscript order changed/);
+    await assert.rejects(r.relocate(request(null)), /exposition order changed/);
     await assert.rejects(r.relocate(request('Final.md\n'), {}, false, null, failAfterOrder));
     assert.equal(await r.manuscriptOrder(folder), 'Final.md\n');
     assert.equal(read(root, source), '# Chapter');
@@ -333,7 +333,7 @@ test('the board file follows a move', () => fixture({ 'Quick/Old.md': '# Old', '
   assert.ok(read(root, '.kaster-boards.json').includes('Quick/New'));
 }));
 
-test('manuscripts move from Workspaces/Exposition to Manuscripts with links and stacks following', async () => {
+test('expositions move from Workspaces/Exposition to Expositions with links and stacks following', async () => {
   const boards = JSON.stringify([{ id: 'B', name: 'Ch', manuscript: 'Workspaces/Exposition/Book/Ch.md', pins: [], piles: [] }]);
   return fixture({
     'Workspaces/Exposition/Book/Ch.md': '# Chapter', 'Workspaces/Exposition/Intro.md': '# Intro',
@@ -351,7 +351,7 @@ test('manuscripts move from Workspaces/Exposition to Manuscripts with links and 
   });
 });
 
-test('manuscripts merge into an existing Manuscripts folder; clashes stay and are reported', async () => fixture({
+test('expositions merge into an existing Manuscripts folder; clashes stay and are reported', async () => fixture({
   'Workspaces/Exposition/Intro.md': '# Old intro', 'Workspaces/Exposition/Two.md': '# Two',
   'Workspaces/Other.md': '# Other', 'Manuscripts/Intro.md': '# New intro',
 }, async (r, root) => {
@@ -361,7 +361,7 @@ test('manuscripts merge into an existing Manuscripts folder; clashes stay and ar
   assert.equal(read(root, 'Workspaces/Exposition/Intro.md'), '# Old intro');
 }));
 
-test('stacks left naming Workspaces/Exposition after an interrupted move are pointed at Manuscripts', () => fixture({
+test('stacks left naming Workspaces/Exposition after an interrupted move are pointed at Expositions', () => fixture({
   'Manuscripts/Book.md': '# Book', 'Zettel/Pin.md': '# Pin',
   '.kaster-boards.json': JSON.stringify([
     { id: 'A', name: 'Book', manuscript: 'Workspaces/Exposition/Book.md', pins: [{ path: 'Workspaces/Exposition/Book' }, { path: 'Zettel/Pin' }], piles: [] },
@@ -376,7 +376,7 @@ test('stacks left naming Workspaces/Exposition after an interrupted move are poi
   assert.equal(await r.repairLegacyBoardPaths(), false);
 }));
 
-test('a filing move preserves manuscript identity and research type across folders', () =>
+test('a filing move preserves exposition identity and research type across folders', () =>
   fixture({ 'Manuscripts/Chapter.md': '# Chapter', 'Research/Source.md': '# Source', 'Quick/Project/Here.md': '# Here' }, async r => {
     const result = await r.relocate({ kind: 'moveCards', ids: ['Manuscripts/Chapter.md', 'Research/Source.md'], folder: 'Quick/Project', preserveKind: true });
     assert.equal(result.cards.find(c => c.id === 'Quick/Project/Chapter.md')?.manuscript, true);

@@ -508,7 +508,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
     pick(ids);
     const group = ids.map(id => nodeById.get(id));
     const chosen = group.filter(n => n.card);
-    const transfer = chosen.length ? [item('Send to Manuscript…', () => setSending(chosen.map(n => n.card)), !manuscripts.length)] : [];
+    const transfer = chosen.length ? [item('Send to Exposition…', () => setSending(chosen.map(n => n.card)), !manuscripts.length)] : [];
     const focusOnly = item('Isolate Selection', () => { setSubset(new Set(ids)); fit(group); });
     const ideas = group.filter(n => n.kind === 'idea');
     const format = [
@@ -815,7 +815,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
         </>}
         {chosenCards.length > 1 && <button onClick={() => setNaming(selection.filter(id => nodeById.get(id)?.card))}>Group…</button>}
         {!!chosenCards.length && <button className="map-send" draggable={Boolean(dropResearch)} onDragStart={event => writeStackDrag(event.dataTransfer, chosenCards.map(c => c.id))}
-          title="Send to a manuscript or drag to a Research section" onClick={() => setSending(chosenCards)}>Send to Manuscript…</button>}
+          title="Send to an exposition or drag to a Research section" onClick={() => setSending(chosenCards)}>Send to Exposition…</button>}
         <span className="map-spacer" />
         {singleIdea && <button type="button" className="map-quiet" onClick={() => void ideaToCard(singleIdea)} disabled={busy}>Make Card</button>}
         {singleCard?.card && <button type="button" className="map-quiet" onClick={() => openCard(singleCard.card)}>Open Card</button>}
@@ -862,7 +862,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
               }} onContextMenu={event => {
                 event.preventDefault(); event.stopPropagation();
                 showMenu(event, [
-                  { label:'Send to Manuscript…', run:() => setSending(members.map(n => n.card).filter(Boolean)) },
+                  { label:'Send to Exposition…', run:() => setSending(members.map(n => n.card).filter(Boolean)) },
                   ...(createSection ? ['New Chapter from Group', 'New Section from Group'].map((label, index) => ({
                     label, run:async () => {
                       if (await flush() !== false) await createSection(board.id, g, index + 1);
@@ -1040,23 +1040,23 @@ function MapDestination({ manuscripts, blocked, cancel, send }) {
     return () => { current = false; };
   }, [path, target?.modified_at]);
   const section = outline?.find(section => section.key === key);
-  return <form className="map-destination" aria-label="Send to Manuscript" onSubmit={event => {
+  return <form className="map-destination" aria-label="Send to Exposition" onSubmit={event => {
     event.preventDefault();
     if (!target || !section || blocked) return;
     const repeated = outline.some(item => item !== section && item.title === section.title && item.level === section.level);
     void send(target, { ...section, repeated }).catch(e => setError(String(e)));
   }}>
-    <h3>Send to Manuscript</h3>
-    {!manuscripts.length && <p>Save a manuscript with a heading first.</p>}
+    <h3>Send to Exposition</h3>
+    {!manuscripts.length && <p>Save an exposition with a heading first.</p>}
     <label>Manuscript <select autoFocus required disabled={blocked} value={path} onChange={event => {
       setPath(event.target.value); setOutline(null); setKey(''); setError('');
     }}>
-      <option value="">Choose a manuscript</option>
+      <option value="">Choose an exposition</option>
       {manuscripts.map(manuscript => <option key={manuscript.id} value={manuscript.id}>{manuscript.title}</option>)}
     </select></label>
     {target && <label>Section <select required disabled={blocked || !outline?.length} value={key}
       onChange={event => setKey(event.target.value)}>
-      <option value="">{!outline ? 'Loading sections…' : outline.length ? 'Choose a section' : 'Add a heading to the manuscript first'}</option>
+      <option value="">{!outline ? 'Loading sections…' : outline.length ? 'Choose a section' : 'Add a heading to the exposition first'}</option>
       {outline?.map(item => <option key={item.key} value={item.key}>{'　'.repeat(item.level - 1)}{item.key}</option>)}
     </select></label>}
     {error && <p role="status">{error}</p>}

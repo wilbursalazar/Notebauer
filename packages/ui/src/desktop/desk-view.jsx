@@ -75,7 +75,7 @@ export default function DeskView({ load, themes, openCard, close, revision }) {
             </React.Fragment>;
           })}</tbody>
         </table>
-        {!overview.chapters.length && <p className="desk-empty">Add headings to the manuscript to divide it into chapters.</p>}
+        {!overview.chapters.length && <p className="desk-empty">Add headings to the exposition to divide it into chapters.</p>}
       </>}
 
       {tab === 'themes' && (!theme ? <div className="flash-empty">Reading the research…</div> : !theme.tags.length

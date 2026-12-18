@@ -41,7 +41,7 @@ test('moving a linked research card retains the existing destination pin and exc
   assert.equal(boards[0].pins.length, 3);
 });
 
-test('a new research board preserves group membership and order without tying its piles to the manuscript', () => {
+test('a new research board preserves group membership and order without tying its piles to the exposition', () => {
   const passage = { id: 'Research/Source.md', uid: 'SOURCE' };
   const claim = { id: 'Quick/Claim.md' };
   const board = researchBoardFromGroups('A manuscript', [
@@ -89,7 +89,7 @@ test('committing a stack selection preserves sibling stacks and linked-source ex
   assert.equal(boards[0].pins.length, 2);
 });
 
-test('a picked duplicate section follows its passage after a manuscript reorder', () => {
+test('a picked duplicate section follows its passage after an exposition reorder', () => {
   const before = manuscriptSections('# Evidence\nOriginal claim.\n\n# Evidence\nOther claim.');
   const after = manuscriptSections('# Evidence\nOther claim.\n\n# Evidence\nOriginal claim.');
   const picked = { ...before[0], repeated: true };
@@ -97,7 +97,7 @@ test('a picked duplicate section follows its passage after a manuscript reorder'
   assert.equal(resolveManuscriptSection(manuscriptSections('# Evidence\nOther claim.'), picked), undefined);
 });
 
-test('a manuscript gets one board with a pile per section, following renames like Swift', () => {
+test('an exposition gets one board with a pile per section, following renames like Swift', () => {
   const sections = manuscriptOutline('# One\n## Two\n# Three');
   const first = syncManuscriptBoard([{ id: 'OTHER', name: 'x', pins: [], piles: [] }], 'Manuscripts/Ch.md', 'Ch', sections, ids);
   const board = first.boards.find(item => item.id === first.boardId);
@@ -198,7 +198,7 @@ test('cards dropped in a stack go before the card they land on, as in Swift', as
   assert.equal(pileCards(placeCards(boards, sync.boardId, sync.piles.A, [c], a), sync.boardId, sync.piles.B, [d]).length, 1, 'other piles untouched');
 });
 
-test('a card lists the manuscript chapters that use it, by uid or path, and nothing else', () => {
+test('a card lists the exposition chapters that use it, by uid or path, and nothing else', () => {
   const card = { id: 'Zettel/21 Memory palaces.md', title: 'Memory palaces', uid: 'u1' };
   const boards = [
     { id: 'B1', manuscript: 'Manuscripts/The Drawer.md', piles: [{ id: 'P1', sectionTitle: 'Beginnings' }, { id: 'P2', sectionTitle: 'Links' }],

@@ -61,7 +61,7 @@ export default function AuthorDialog({ tool, manuscripts, submit, close }) {
   const [order, setOrder] = useState(tool.chapters ?? manuscripts.map(m => m.id).filter(id => id === tool.current));
   const [front, setFront] = useState(''), [back, setBack] = useState('');
   const [page, setPage] = useState(''), [problem, setProblem] = useState(''), [pending, setPending] = useState(false);
-  const history = tool.kind === 'Writing History', compare = tool.kind === 'Compare Manuscripts', compile = tool.kind === 'Compile Manuscripts';
+  const history = tool.kind === 'Writing History', compare = tool.kind === 'Compare Expositions', compile = tool.kind === 'Compile Expositions';
   const [pair, setPair] = useState(null);
   useLayoutEffect(() => { dialog.current.showModal(); }, []);
   const name = id => id.replace(/^Manuscripts\//i, '').replace(/\.md$/i, '');
@@ -92,7 +92,7 @@ export default function AuthorDialog({ tool, manuscripts, submit, close }) {
       {compile && <>
         <label>Front matter<textarea aria-label="Front matter" placeholder="Title page, preface or dedication in Markdown" value={front} onChange={e => setFront(e.target.value)} /></label>
         <label>Chapters in publication order<select value="" onChange={e => setOrder([...order, e.target.value])}>
-          <option value="" disabled>Add a manuscript…</option>
+          <option value="" disabled>Add an exposition…</option>
           {manuscripts.filter(m => !order.includes(m.id)).map(m => <option key={m.id} value={m.id}>{name(m.id)}</option>)}
         </select></label>
         {order.map((id, i) => <div className="author-chapter" key={id}><span>{i+1}. {name(id)}</span>

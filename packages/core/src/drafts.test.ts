@@ -61,7 +61,7 @@ test('saves in a selected existing folder and never recreates a missing one', ()
   assert.ok(!existsSync(path.join(root, 'Notes/Missing')));
 }));
 
-test('manuscript copy preserves the original and uses the next free name', () => withVault(async root => {
+test('exposition copy preserves the original and uses the next free name', () => withVault(async root => {
   await put(root, 'Manuscripts/Book/Chapter.md', '# External revision');
   await put(root, 'Manuscripts/Book/Chapter (copy).md', '# Earlier copy');
 }, async (drafts, root) => {

@@ -89,7 +89,7 @@ export function ExpositionOutline({ sections, current, jump, place, move, busy }
     };
   }
 
-  return <nav className="exposition-outline" aria-label="Manuscript outline">
+  return <nav className="exposition-outline" aria-label="Exposition outline">
     <h2>Outline</h2>
     {sections.length === 0 && <p>Add a heading to start the outline.</p>}
     {sections.map((section, index) => {
@@ -230,7 +230,7 @@ export function ExpositionResearch({ manuscriptId, board, boardError, sections, 
         <option value="">Choose a card</option>
         {cards.map(card => <option key={card.id} value={card.id}>{card.title}</option>)}
       </select></label>}
-    </> : <p>Select a manuscript heading.</p>}
+    </> : <p>Select an exposition heading.</p>}
     {previewError && <p role="alert">{previewError}</p>}
     {preview && <article aria-label={preview.title}>
       <div className="research-insert-actions">

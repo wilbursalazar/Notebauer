@@ -19,7 +19,7 @@ test('lists show a folder’s own cards, by card ID then title, unnumbered first
   assert.deepEqual(visibleCards(cards, { matches: new Set(['Quick/Zed.md']) }).map(item => item.id), ['Quick/Zed.md']);
 });
 
-test('the sidebar indents folders and leaves Workspaces and Manuscripts to the Manuscripts row', () => {
+test('the sidebar indents folders and leaves Workspaces and Expositions to the Manuscripts row', () => {
   assert.deepEqual(sidebarFolders(['Zettel/Deep', 'Quick', 'Zettel', 'Workspaces', 'Manuscripts']),
     [{ path: 'Quick', name: 'Quick', depth: 0 }, { path: 'Zettel', name: 'Zettel', depth: 0 }, { path: 'Zettel/Deep', name: 'Deep', depth: 1 }]);
   assert.equal(listTitle('Zettel/Deep'), 'Deep');
@@ -65,7 +65,7 @@ test('the Reader sits beside the card on iPad, alone when expanded, as a screen 
   assert.equal(readerPlacement('compact', { cardOpen: true, expanded: false }), 'screen');
 });
 
-test('Exposition lists the manuscripts by path', () => {
+test('Exposition lists the expositions by path', () => {
   const cards = [card('Manuscripts/Chapter 10.md', null, { manuscript: true }), card('Manuscripts/Chapter 2.md', null, { manuscript: true }),
     card('Manuscripts/Book/Intro.md', null, { manuscript: true }), card('Quick/Note.md')];
   assert.deepEqual(manuscriptList(cards).map(item => [item.name, item.folder]), [['Intro', 'Book'], ['Chapter 2', ''], ['Chapter 10', '']]);

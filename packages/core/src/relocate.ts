@@ -66,7 +66,7 @@ const ORDER = /^order:[^\r\n]*/m;
 export class InvalidRequest extends Error {}
 const invalid = (message: string) => new InvalidRequest(message);
 const stale = (id: string) => new Error(`${id} changed on disk. Save or reopen it, then try again.`);
-export const staleOrder = () => new Error('The manuscript order changed on disk. Try the reorder again.');
+export const staleOrder = () => new Error('The exposition order changed on disk. Try the reorder again.');
 
 const join = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
 const parentOf = (id: string) => { const slash = id.lastIndexOf('/'); return slash < 0 ? '' : id.slice(0, slash); };
@@ -242,7 +242,7 @@ export class Relocator {
   private async readOrder(path: string): Promise<string | null> {
     const info = await this.fs.stat(path);
     if (!info) return null;
-    if (info.kind !== 'file') throw new Error('The manuscript order must be a regular file.');
+    if (info.kind !== 'file') throw new Error('The exposition order must be a regular file.');
     return this.fs.readText(path);
   }
 
@@ -259,7 +259,7 @@ export class Relocator {
     const path = join(folder, ORDER_FILE);
     const seen = new Set<string>();
     for (const name of entries) {
-      if (!visible(name) || name.includes('/') || orderNames(name)[0] !== name || seen.has(name)) throw new Error('Choose distinct manuscripts or folders in Manuscripts.');
+      if (!visible(name) || name.includes('/') || orderNames(name)[0] !== name || seen.has(name)) throw new Error('Choose distinct expositions or folders in Manuscripts.');
       seen.add(name);
       const info = await this.fs.stat(join(folder, name));
       if (!info || !(info.kind === 'directory' || (info.kind === 'file' && name.toLowerCase().endsWith('.md')))) throw staleOrder();
@@ -267,7 +267,7 @@ export class Relocator {
     const text = `${entries.join('\n')}\n`;
     if (await this.readOrder(path) !== expected) throw staleOrder();
     if (expected !== null) {
-      if (expected !== text) await this.replaceText(path, expected, text, 'The manuscript order');
+      if (expected !== text) await this.replaceText(path, expected, text, 'The exposition order');
     } else {
       try { await this.fs.writeText(path, text, { createOnly: true }); } catch { throw staleOrder(); }
     }
@@ -276,7 +276,7 @@ export class Relocator {
 
   private async restoreManuscriptOrder(folder: string, original: string | null, written: string) {
     const path = join(folder, ORDER_FILE);
-    if (original !== null) return this.replaceText(path, written, original, 'The manuscript order');
+    if (original !== null) return this.replaceText(path, written, original, 'The exposition order');
     if (await this.readOrder(path) !== written) throw staleOrder();
     await this.fs.remove(path);
   }
@@ -338,10 +338,10 @@ export class Relocator {
       case 'moveCards': moves = await this.planCardMoves(request.ids, request.folder); break;
       case 'moveManuscripts': {
         const expectedOrder = request.expectedOrder ?? null;
-        if (!isManuscriptFolder(request.folder) || request.ids.some(id => !isManuscript(id))) throw invalid('Choose manuscripts and a destination in Manuscripts.');
+        if (!isManuscriptFolder(request.folder) || request.ids.some(id => !isManuscript(id))) throw invalid('Choose expositions and a destination in Manuscripts.');
         if (await this.manuscriptOrder(request.folder) !== expectedOrder) throw staleOrder();
         moves = await this.planCardMoves(request.ids, request.folder);
-        if (!moves.length || moves.some(entry => !request.entries.includes(fileName(entry.to)))) throw invalid('Choose a position for each manuscript in the destination folder.');
+        if (!moves.length || moves.some(entry => !request.entries.includes(fileName(entry.to)))) throw invalid('Choose a position for each exposition in the destination folder.');
         manuscriptOrder = { folder: request.folder, entries: request.entries, expectedOrder };
         break;
       }
@@ -352,9 +352,9 @@ export class Relocator {
         let name: string;
         if (describe(id, await read(id), null).manuscript) {
           const clean = cleanTitle(withoutMd(title));
-          if (!clean) throw invalid('Enter a manuscript filename.');
+          if (!clean) throw invalid('Enter an exposition filename.');
           name = `${clean}.md`;
-          if (await this.taken(join(parentOf(id), name), id)) throw new Error('A manuscript with that name already exists.');
+          if (await this.taken(join(parentOf(id), name), id)) throw new Error('An exposition with that name already exists.');
         } else {
           const text = await read(id);
           const filename = retitledFilename(id, text, title);
@@ -531,7 +531,7 @@ export class Relocator {
       for (const change of orderChanges) {
         if (!change) continue;
         const [path, original, text] = change;
-        await this.replaceText(path, original, text, 'The manuscript order');
+        await this.replaceText(path, original, text, 'The exposition order');
         written.push([path, original, text]);
       }
       if (plan.manuscriptOrder) {
@@ -565,7 +565,7 @@ export class Relocator {
       return { updated: true, warning: null };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (manuscriptMove) throw new Error(`Could not update the manuscript’s research stacks: ${message}`);
+      if (manuscriptMove) throw new Error(`Could not update the exposition’s research stacks: ${message}`);
       return { updated: false, warning: `The cards moved, but boards could not follow: ${message}` };
     }
   }
@@ -605,7 +605,7 @@ export class Relocator {
       }
       return null;
     }
-    return `Some manuscripts stayed in ${LEGACY_MANUSCRIPT_ROOT} because Manuscripts already has items with the same names: ${left.map(entry => entry.name).join(', ')}.`;
+    return `Some expositions stayed in ${LEGACY_MANUSCRIPT_ROOT} because Manuscripts already has items with the same names: ${left.map(entry => entry.name).join(', ')}.`;
   }
 
   /**

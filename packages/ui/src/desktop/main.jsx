@@ -1222,7 +1222,7 @@ function Notebauer() {
       changedOnDisk = disk !== draft.baseline;
       entry ??= { id: draft.id, title: draft.id.split(/[/\\]/).at(-1), external: draft.external, manuscript: draft.id.toLowerCase().startsWith('manuscripts/') };
     } else if (['quick', 'zettel', 'research', 'manuscript'].includes(draft.kind)) {
-      entry = { id: null, title: draft.kind === 'manuscript' ? 'Untitled Manuscript' : 'Untitled Card',
+      entry = { id: null, title: draft.kind === 'manuscript' ? 'Untitled Exposition' : 'Untitled Card',
         draftKind: draft.kind, draftFolder: draft.folder, draftParent: draft.parent, continuation: draft.continuation,
         proposedNumber: draft.proposedNumber ?? draftFields(draft.baseline).number, draftKey: ++draftSerial.current };
     } else {
@@ -1614,7 +1614,7 @@ function Notebauer() {
     saved.current = editor.current.load(raw);
     setFocusedPane('primary');
     showCard({ id: null, draftFolder, draftParent: parent, continuation, proposedNumber: draftFields(raw).number,
-      title: kind === 'manuscript' ? 'Untitled Manuscript' : 'Untitled Card', raw, draftKind: kind, draftKey: ++draftSerial.current });
+      title: kind === 'manuscript' ? 'Untitled Exposition' : 'Untitled Card', raw, draftKind: kind, draftKey: ++draftSerial.current });
     setPortrait(paper);
     setDirty(false);
     setQuery('');
@@ -2651,8 +2651,8 @@ function Notebauer() {
       save: ([value]) => changeGoals(text => withSectionGoal(text, section.title, value)) });
   }
   function setManuscriptGoals() {
-    setGoalRequest({ title: 'Writing Goals', message: 'The manuscript goal is saved in the manuscript; the daily target counts words added today across all manuscripts on this computer.',
-      fields: [{ label: 'Manuscript word goal', value: writingStats?.goals.manuscript }, { label: 'Daily target', value: Number(localStorage.getItem(dailyGoalKey())) || null }],
+    setGoalRequest({ title: 'Writing Goals', message: 'The exposition goal is saved in the exposition; the daily target counts words added today across all expositions on this computer.',
+      fields: [{ label: 'Exposition word goal', value: writingStats?.goals.manuscript }, { label: 'Daily target', value: Number(localStorage.getItem(dailyGoalKey())) || null }],
       save: ([manuscript, daily]) => {
         changeGoals(text => withManuscriptGoal(text, manuscript));
         if (daily > 0) localStorage.setItem(dailyGoalKey(), String(daily)); else localStorage.removeItem(dailyGoalKey());
@@ -2675,7 +2675,7 @@ function Notebauer() {
       if (isCurrent()) setManuscriptStacks(stacks);
       return Boolean(stacks);
     } catch (error) {
-      if (isCurrent()) setStatus(`Couldn't update this manuscript's stacks: ${error}`);
+      if (isCurrent()) setStatus(`Couldn't update this exposition's stacks: ${error}`);
       return false;
     }
   }
@@ -2685,7 +2685,7 @@ function Notebauer() {
   async function loadDesk() {
     const vaultKey = recovery.current.key;
     const entry = activeCard.current;
-    if (!entry?.id || !entry.manuscript) throw new Error('Save the manuscript first.');
+    if (!entry?.id || !entry.manuscript) throw new Error('Save the exposition first.');
     const folder = parentOf(entry.id);
     const inBook = books.has(folder);
     const order = inBook ? await invoke('read_manuscript_order', { vaultKey, folder }).catch(() => null) : null;
@@ -2766,11 +2766,11 @@ function Notebauer() {
       const isCurrent = () => watching.current.session === vaultSession;
       if (activeCard.current?.id === destination.id) {
         if (autosave.current.pending) await autosave.current.pending;
-        if (needsSave() && !(await persistCard(true))) throw new Error('Save the manuscript before adding research.');
+        if (needsSave() && !(await persistCard(true))) throw new Error('Save the exposition before adding research.');
       }
       const raw = await invoke('read_card', { id: destination.id });
       const section = resolveManuscriptSection(manuscriptSections(raw), selected);
-      if (!section) throw new Error('The section changed. Choose the manuscript and section again.');
+      if (!section) throw new Error('The section changed. Choose the exposition and section again.');
       let added = 0;
       const updated = await updateSavedManuscript({ ...destination, raw }, isCurrent, synced => {
         const destinationPile = synced.piles[section.key];
@@ -2991,13 +2991,13 @@ function Notebauer() {
       const sameManuscript = request.id ? active?.id === request.id
         : active?.draftKey === request.draftKey || (active?.manuscript && request.snapshot.eq(editor.current.snapshot()));
       if (!sameManuscript || watching.current.session !== request.session) {
-        throw new Error('The active manuscript changed. Reopen its research picker.');
+        throw new Error('The active exposition changed. Reopen its research picker.');
       }
       if (autosave.current.pending && !(await autosave.current.pending) || needsSave() && !(await persistCard(true))) {
-        throw new Error('Save the manuscript before changing its research stack.');
+        throw new Error('Save the exposition before changing its research stack.');
       }
       const manuscript = activeCard.current;
-      if (!manuscript?.manuscript || manuscript.external) throw new Error('Save the manuscript in the vault first.');
+      if (!manuscript?.manuscript || manuscript.external) throw new Error('Save the exposition in the vault first.');
       const raw = await invoke('read_card', { id: manuscript.id });
       const section = resolveManuscriptSection(manuscriptSections(raw), request.section);
       if (!section) throw new Error('The section changed. Reopen its research picker.');
@@ -3007,7 +3007,7 @@ function Notebauer() {
       const isCurrent = () => watching.current.session === request.session && activeCard.current === manuscript;
       const updated = await updateSavedManuscript({ ...manuscript, raw }, isCurrent, ({ boards, boardId, piles }) =>
         changeStackMembership(boards, boardId, piles[section.key], additions, inventory(remove)));
-      if (!updated) throw new Error('The manuscript changed before the stack could be saved.');
+      if (!updated) throw new Error('The exposition changed before the stack could be saved.');
       setManuscriptStacks(updated);
       revealStack(section.key);
       setStatus(`Updated research for “${section.title}”.`);
@@ -3237,12 +3237,12 @@ function Notebauer() {
     check();
     const read = id => id === target?.id ? target.snapshot.toString()
       : sideEditors.current.get(id)?.text() ?? invoke('read_card', { id });
-    if (kind === 'Compare Manuscripts') {
+    if (kind === 'Compare Expositions') {
       const right = await read(selected);
       check();
       return writer('compare', { title: target.id ?? 'Current draft', text: target.snapshot.toString() }, { title: selected, text: right });
     }
-    if (kind === 'Compile Manuscripts') {
+    if (kind === 'Compile Expositions') {
       const chapters = await Promise.all(order.map(async id => ({ id, text: await read(id) })));
       check();
       const pages = await writer('compileBook', chapters, front, back);
@@ -3309,13 +3309,13 @@ function Notebauer() {
         manual: undefined,
       };
       if (!sources.length && !manual?.length) {
-        throw new Error('Cite a source in this manuscript first.');
+        throw new Error('Cite a source in this exposition first.');
       }
       const entries = sources.length ? await invoke('zotero_bibliography', { sources, style: zoteroStyle }) : [];
       const current = citationTarget();
       if (!current || current.session !== target.session || current.id !== target.id ||
         current.draftKey !== target.draftKey || !current.snapshot.eq(snapshot)) {
-        throw new Error('The manuscript changed. Try again.');
+        throw new Error('The exposition changed. Try again.');
       }
       bibliographyCache.current = { key: JSON.stringify([target.session, zoteroStyle, sources]), entries };
       current.target.changeMetadata(bibliographyEdit(manuscript, entries, manual));
@@ -3393,7 +3393,7 @@ function Notebauer() {
       if (autosave.current.pending) await autosave.current.pending;
       if (needsSave() && !(await persistCard(true))) return false;
       const manuscript = activeCard.current;
-      if (!manuscript?.id || !manuscript.manuscript) throw new Error('Save the manuscript before collecting a passage.');
+      if (!manuscript?.id || !manuscript.manuscript) throw new Error('Save the exposition before collecting a passage.');
       const section = sectionAtLine(manuscriptOutline(editor.current.text()), line);
       const words = text.replace(/[#>*_`\[\]]/g, '').trim().split(/[.!?;:]/)[0].trim().split(/\s+/).filter(Boolean);
       const title = words.length ? words.slice(0, 8).join(' ') + (words.length > 8 ? '…' : '') : 'Passage';
@@ -3449,7 +3449,7 @@ function Notebauer() {
       const stored = await invoke('read_manuscript_order', { vaultKey, folder });
       if (watching.current.session !== vaultSession) return;
       const ids = manuscripts.filter(entry => parentOf(entry.id) === folder).map(entry => entry.id);
-      setAuthorTool({ kind: 'Compile Manuscripts', target: citationTarget(), session: vaultSession,
+      setAuthorTool({ kind: 'Compile Expositions', target: citationTarget(), session: vaultSession,
         chapters: arrangeManuscripts(ids, stored) });
     } catch (error) { setStatus(String(error)); }
   }
@@ -3530,7 +3530,7 @@ function Notebauer() {
       chooseFolder(destination);
       if (first && activeCard.current?.id !== first.id) await loadCard(first);
       if (first) focusPrimary();
-      setStatus(result.moved.length === 1 ? 'Converted to a manuscript.' : `Converted ${result.moved.length} cards to manuscripts.`);
+      setStatus(result.moved.length === 1 ? 'Converted to an exposition.' : `Converted ${result.moved.length} cards to expositions.`);
       return true;
     }),
     convertFolder: (path, destination = expositionFolder, dragged = false) => perform(async () => {
@@ -3538,7 +3538,7 @@ function Notebauer() {
       const result = await relocateFile({ kind: 'moveFolder', path, into: destination });
       if (!result?.folder) return false;
       chooseFolder(result.folder.to);
-      setStatus('Moved the folder into Manuscripts. Its Markdown files are now manuscripts.');
+      setStatus('Moved the folder into Manuscripts. Its Markdown files are now expositions.');
       return true;
     }),
     renameFolder: (path, name) => perform(() => relocateFile({ kind: 'renameFolder', path, name, preserveKind: true })),
@@ -3630,8 +3630,8 @@ function Notebauer() {
     if (localStorage.getItem(SKIP_EXPOSITION_CONVERSION_WARNING) === 'true') return true;
     const subject = paths.length === 1 ? `“${entryName(paths[0]).replace(/\.md$/i, '')}”` : `${paths.length} items`;
     return new Promise(resolve => setConversionPrompt({
-      title: `Convert ${subject} to Manuscripts?`,
-      message: 'The Markdown becomes manuscript text and leaves the card library. Moving it to a project folder later keeps it a manuscript.',
+      title: `Convert ${subject} to Expositions?`,
+      message: 'The Markdown becomes exposition text and leaves the card library. Moving it to a project folder later keeps it an exposition.',
       confirm: 'Convert',
       suppression: "Don't remind me again",
       resolve,
@@ -3669,7 +3669,7 @@ function Notebauer() {
     return perform(async () => {
       try {
         await invoke('save_manuscript_order', { vaultKey, folder, names: [...subfolders, ...ids].map(entryName), expected: order });
-        setStatus('Saved manuscript order.');
+        setStatus('Saved exposition order.');
         return true;
       } finally {
         setOrderRevision(revision => revision + 1);
@@ -3875,20 +3875,20 @@ function Notebauer() {
     if (focusWriting) updateWritingFocus(false);
     showManuscriptPane(mode);
   }
-  const manuscriptActions = <ChromeMenu label="Manuscript actions" icon="moreCircle" bare iconSize={16} items={[
-    { label: 'Save Manuscript', disabled: busy, run: () => perform(() => persistCard(true)) },
+  const manuscriptActions = <ChromeMenu label="Exposition actions" icon="moreCircle" bare iconSize={16} items={[
+    { label: 'Save Exposition', disabled: busy, run: () => perform(() => persistCard(true)) },
     { label: 'Save a Copy', disabled: busy || !vault, run: saveManuscriptCopy },
     { label: 'Reveal in Library', disabled: busy || !card?.id || card.external, run: () => revealInLibrary(card) },
     { label: 'File History…', disabled: busy || !card?.id || card.external, run: showFileHistory },
     '-',
     ...(researcherOn ? [{ label: 'Research Desk', disabled: busy || !card?.id, run: () => setDeskOpen(true) }] : []),
-    { label: 'Organize Manuscripts…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
+    { label: 'Organize Expositions…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
     { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
     ...workshopAction,
     ...(writerOn ? [
-      { label: 'Compile Manuscripts…', disabled: busy || !manuscripts.length, run: () => openAuthorTool('Compile Manuscripts') },
-      { label: 'Compare Manuscripts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Manuscripts') },
+      { label: 'Compile Expositions…', disabled: busy || !manuscripts.length, run: () => openAuthorTool('Compile Expositions') },
+      { label: 'Compare Expositions…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Expositions') },
       { label: 'Cross-reference…', disabled: busy, run: () => openAuthorTool('Cross-reference') },
     ] : []),
     { label: 'Open Card Beside…', disabled: busy || !vault, run: () => setQuickOpen({ beside: true }) },
@@ -3918,8 +3918,8 @@ function Notebauer() {
           onSelect={openCard} onClose={closeTab} onNew={() => newCard(manuscriptTabs)}
           onMenu={(tab, event) => showWorkspaceMenu(event, [
             ...(tab.id && tab.manuscript && !tab.external ? [
-              ['Rename Manuscript…', () => setManuscriptLibrary({ mode: 'rename', id: tab.id })],
-              ['Move Manuscript…', () => setManuscriptLibrary({ mode: 'move', id: tab.id })],
+              ['Rename Exposition…', () => setManuscriptLibrary({ mode: 'rename', id: tab.id })],
+              ['Move Exposition…', () => setManuscriptLibrary({ mode: 'move', id: tab.id })],
             ] : []),
             ...(tab.id && !tab.manuscript && !tab.external ? [['Open Beside', () => openBeside(tab, null, null, tab.id === card?.id ? 'mirror' : undefined)]] : []),
             ...(tab.id && !tab.external ? [['Move to New Window', () => detachEditor(tab)]] : []),
@@ -3946,9 +3946,9 @@ function Notebauer() {
         </div>}>
         {manuscriptOpen &&
           <button type="button" className="chrome-menu-button manuscript-chooser" disabled={busy || !vault}
-            aria-label="Choose a manuscript" aria-haspopup="dialog" title="Choose a manuscript"
+            aria-label="Choose an exposition" aria-haspopup="dialog" title="Choose an exposition"
             onClick={() => setManuscriptLibrary({ picker: true, id: card.id, folder: card.draftFolder })}>
-            <ChromeIcon name="exposition" /><span>{card.id ? manuscriptName(card.id) : 'Untitled Manuscript'}</span>
+            <ChromeIcon name="exposition" /><span>{card.id ? manuscriptName(card.id) : 'Untitled Exposition'}</span>
             <ChromeIcon name="chevron" size={10} />
           </button>}
         {outputEntry && !manuscriptOpen && ribbonType === 'research' && !outputEntry.external &&
@@ -4046,8 +4046,8 @@ function Notebauer() {
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
-          title={media ? 'Media' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? shownManuscriptFolder?.split('/').at(-1) ?? 'Manuscripts' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
-          newLabel={manuscriptList ? 'New Manuscript' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null}
+          title={media ? 'Media' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? (!shownManuscriptFolder || shownManuscriptFolder === expositionFolder ? 'Exposition' : shownManuscriptFolder.split('/').at(-1)) : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
+          newLabel={manuscriptList ? 'New Exposition' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed.filter(entry => !entry.manuscript)) : null} printDisabled={busy || !listed.some(entry => !entry.manuscript)}
@@ -4091,16 +4091,16 @@ function Notebauer() {
               convertCards={libraryActions.convertCards} convertFolder={libraryActions.convertFolder}
               reorder={shownOrder ? paths => saveExpositionOrder(paths, listed.map(entry => entry.id)) : null}
               menu={(event, path) => showWorkspaceMenu(event, [
-                [books.has(path) ? 'Open Book' : 'Open Folder', () => chooseFolder(path)],
-                ...(books.has(path) && writerOn ? [{ label: 'Compile Book…', disabled: !manuscripts.some(m => parentOf(m.id) === path), run: () => compileBook(path) }] : []),
-                [books.has(path) ? 'Use as Folder' : 'Use as Book', () => {
+                [books.has(path) ? 'Open Manuscript' : 'Open Folder', () => chooseFolder(path)],
+                ...(books.has(path) && writerOn ? [{ label: 'Compile Manuscript…', disabled: !manuscripts.some(m => parentOf(m.id) === path), run: () => compileBook(path) }] : []),
+                [books.has(path) ? 'Use as Folder' : 'Use as Manuscript', () => {
                   const next = new Set(books);
                   if (next.has(path)) next.delete(path);
                   else next.add(path);
                   saveBooks(next);
                 }],
-                ['New Manuscript Here', () => { chooseFolder(path); newCard(true, path); }],
-                ['New Book…', () => libraryActions.newBook(path)],
+                ['New Exposition Here', () => { chooseFolder(path); newCard(true, path); }],
+                ['New Manuscript…', () => libraryActions.newBook(path)],
                 ['New Folder Inside…', () => setManuscriptLibrary({ mode: 'newFolder', folder: path })],
                 ['Rename Folder…', () => setManuscriptLibrary({ mode: 'renameFolder', id: path })],
                 [REVEAL_LABEL, () => revealLibraryItem(path)],
@@ -4109,8 +4109,8 @@ function Notebauer() {
               manuscriptFolder={shownManuscriptFolder}
               showColors={!/^Research(?:\/|$)/i.test(shownFolder ?? '') || interfaceSettings.researchColors}
               showTheme={!manuscriptList}
-              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching notes or manuscripts.' : 'Search text or combine #tags, folder:, type: and source:.')
-                : shownManuscriptFolder ? (manuscriptSubfolders.length ? null : 'No manuscripts in this folder.')
+              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching notes or expositions.' : 'Search text or combine #tags, folder:, type: and source:.')
+                : shownManuscriptFolder ? (manuscriptSubfolders.length ? null : 'No expositions in this folder.')
                   : vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? 'No Markdown cards here yet.' : null}
               scope={`${vault?.session}|${manuscriptList}|${shownManuscriptFolder ?? shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
               favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} onCopyDeepLink={copyDeepLink} fileActions={libraryActions} folders={folders}

@@ -228,16 +228,16 @@ export default function EditorWindow() {
   async function editResearch(section, change) {
     const result = await run(async document => {
       const isCurrent = () => current.current === document && currentId.current === card.id;
-      if (!isCurrent() || !(await document.flush(true))) throw new Error('Save the manuscript before editing its research.');
+      if (!isCurrent() || !(await document.flush(true))) throw new Error('Save the exposition before editing its research.');
       const raw = await invoke('read_card', { id: card.id });
-      if (!isCurrent() || raw !== document.savedText()) throw new Error('The manuscript changed. Reopen its research stack.');
+      if (!isCurrent() || raw !== document.savedText()) throw new Error('The exposition changed. Reopen its research stack.');
       const target = resolveManuscriptSection(manuscriptSections(raw), section);
       if (!target) throw new Error('The section changed. Reopen its research stack.');
       const updated = await updateManuscriptResearch({ vaultKey, manuscript: { ...card, raw },
         cards: vaultCards.filter(entry => !entry.manuscript), isCurrent,
         change: (snapshot, folders) => change(snapshot, snapshot.piles[target.key], folders),
       });
-      if (!updated) throw new Error('The manuscript closed before the research change was saved.');
+      if (!updated) throw new Error('The exposition closed before the research change was saved.');
       setBoardRevision(revision => revision + 1);
       return target.key;
     }, error => { throw error; });
@@ -435,7 +435,7 @@ export default function EditorWindow() {
         <h1 id="card-title">{manuscript ? manuscriptName(card.id) : card?.title ?? 'Notebauer'}</h1>
       </div>
       <div className="actions">
-        {manuscript && <button type="button" className="chrome-icon-button" aria-label="Manuscript outline" aria-pressed={showOutline}
+        {manuscript && <button type="button" className="chrome-icon-button" aria-label="Exposition outline" aria-pressed={showOutline}
           title={showOutline ? 'Hide Outline' : 'Show Outline'} onClick={() => setShowOutline(value => !value)}>
           <ChromeIcon name="sidebarLeft" size={15} />
         </button>}
@@ -465,7 +465,7 @@ export default function EditorWindow() {
     <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
       writingOnly={!researchVisible && !inspector}>
       <div className="writing-panes"><div className="writing-pane-slot">
-        <section id="writing-pane" className="work-area detached-editor" aria-label={manuscript ? 'Detached manuscript editor' : 'Detached card editor'}
+        <section id="writing-pane" className="work-area detached-editor" aria-label={manuscript ? 'Detached exposition editor' : 'Detached card editor'}
           data-manuscript={manuscript || undefined} data-exposition-font={expositionStyle.expositionFont}
           data-exposition-width={expositionStyle.expositionWidth} data-exposition-spacing={expositionStyle.expositionSpacing}
           style={{ '--exposition-text-scale': expositionStyle.expositionTextSize }}>

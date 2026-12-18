@@ -37,7 +37,7 @@ function template(captureLabel, showCapture) {
       key('New Card from Same Book…', 'cmd+shift+d'),
       key('New Source…', 'cmd+shift+b'),
       action('Source Library…', 'source-library'),
-      action('New Manuscript', 'new-manuscript'),
+      action('New Exposition', 'new-manuscript'),
       { label: `New Quick Card… (${captureLabel()})`, click: showCapture },
       key('Go to Card…', 'cmd+o'),
       { type: 'separator' },

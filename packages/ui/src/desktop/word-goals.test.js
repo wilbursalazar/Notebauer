@@ -32,7 +32,7 @@ test('existing front matter is kept', () => {
   assert.equal(text, '---\nuid: abc\nsection_goals: {"A":500}\n---\n# A\n');
 });
 
-test("today's words: growth since each manuscript was first seen today; a new day starts over", () => {
+test("today's words: growth since each exposition was first seen today; a new day starts over", () => {
   let state = trackToday(null, '2026-12-13', 'Manuscripts/A.md', 1000);
   assert.equal(state.today, 0);
   state = trackToday(state.store, '2026-12-13', 'Manuscripts/A.md', 1250);

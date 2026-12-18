@@ -6,7 +6,7 @@ import { DRAG_TYPE, folderDrop, parentOf, readCardDrag, reorderedIds } from './l
 import { isExposition, manuscriptName } from './card-library.js';
 
 const relativePath = (path, root) => path.startsWith(root + '/') ? path.slice(root.length + 1) : path;
-const folderLabel = (path, root) => path === root ? 'Manuscripts' : relativePath(path, root).replaceAll('/', ' › ') || 'Vault';
+const folderLabel = (path, root) => path === root ? 'Exposition' : relativePath(path, root).replaceAll('/', ' › ') || 'Vault';
 const titleOrder = new Intl.Collator(undefined, { numeric: true });
 export const entryName = path => path.split('/').at(-1);
 
@@ -72,7 +72,7 @@ export function useManuscriptSwipe(results, active, zoom, openParent) {
 
 function BookIcon({ path, active }) {
   const open = active?.startsWith(path + '/');
-  return <Glyph name={open ? 'bookOpen' : 'bookClosed'} size={17} title={open ? 'Open book' : 'Book'} />;
+  return <Glyph name={open ? 'bookOpen' : 'bookClosed'} size={17} title={open ? 'Open manuscript' : 'Manuscript'} />;
 }
 
 export function ManuscriptFolderRows({ folder, root, subfolders, books, active, details, choose, move, moveFolder, convertCards, convertFolder, reorder, menu, busy }) {
@@ -124,9 +124,9 @@ export function ManuscriptFolderRows({ folder, root, subfolders, books, active, 
     };
   }
   return <>
-    {relative.length > 0 && <nav className="manuscript-crumbs" aria-label="Manuscript path">
-      <button type="button" aria-label="Parent manuscript folder"
-        title={/Mac/i.test(navigator.platform) ? 'Parent manuscript folder (⌘↑)' : 'Parent manuscript folder (Ctrl+↑)'}
+    {relative.length > 0 && <nav className="manuscript-crumbs" aria-label="Exposition path">
+      <button type="button" aria-label="Parent exposition folder"
+        title={/Mac/i.test(navigator.platform) ? 'Parent exposition folder (⌘↑)' : 'Parent exposition folder (Ctrl+↑)'}
         aria-keyshortcuts={/Mac/i.test(navigator.platform) ? 'Meta+ArrowUp' : 'Control+ArrowUp'}
         onClick={() => choose(parentOf(folder))}><Glyph name="back" size={12} /></button>
       {crumbs.map((path, i) => <React.Fragment key={path}>
@@ -136,7 +136,7 @@ export function ManuscriptFolderRows({ folder, root, subfolders, books, active, 
           {books.has(path) && <Glyph name="bookOpen" title="Open book" size={16} />} {path.split('/').at(-1)}</button>
       </React.Fragment>)}
     </nav>}
-    {subfolders.length > 0 && <ul className="manuscript-folder-rows" aria-label="Manuscript folders">
+    {subfolders.length > 0 && <ul className="manuscript-folder-rows" aria-label="Exposition folders">
       {subfolders.map(path => <li key={path}>
         <button type="button" title={path} disabled={busy} onClick={() => choose(path)} onContextMenu={event => menu(event, path)}
           draggable={!busy} onDragStart={event => {
@@ -180,7 +180,7 @@ export default function ManuscriptLibrary({ books, active, initial, root, folder
   const entries = arrangeManuscripts([...byId.keys()], snapshot?.order).map(id => byId.get(id));
   const children = arrangeManuscripts(options.filter(path => parentOf(path) === selectedFolder), snapshot?.order);
   const targets = options.filter(path => path !== parentOf(edit?.id ?? ''));
-  const editTitle = edit && ({ rename: 'Rename Manuscript', move: 'Move Manuscript', newBook: 'New Book', newFolder: 'New Manuscript Folder', renameFolder: 'Rename Manuscript Folder' })[edit.mode];
+  const editTitle = edit && ({ rename: 'Rename Exposition', move: 'Move Exposition', newBook: 'New Manuscript', newFolder: 'New Exposition Folder', renameFolder: 'Rename Exposition Folder' })[edit.mode];
 
   useLayoutEffect(() => { dialog.current.showModal(); }, []);
 
@@ -224,16 +224,16 @@ export default function ManuscriptLibrary({ books, active, initial, root, folder
     void action();
   }
 
-  return <dialog ref={dialog} className="manuscript-library" closedby={picking && !pending ? "any" : "closerequest"} aria-label={picking ? 'Open Manuscript' : 'Organize Manuscripts'} onClose={close}
+  return <dialog ref={dialog} className="manuscript-library" closedby={picking && !pending ? "any" : "closerequest"} aria-label={picking ? 'Open Exposition' : 'Organize Expositions'} onClose={close}
     onCancel={event => {
       event.preventDefault();
       if (pending) return;
       if (edit) { setEdit(null); setError(''); }
       else close();
     }}>
-    <h2>{picking ? 'Open Manuscript' : editTitle ?? 'Manuscripts'}</h2>
+    <h2>{picking ? 'Open Exposition' : editTitle ?? 'Exposition'}</h2>
     {picking ? <>
-      <input type="search" aria-label="Search manuscripts" placeholder="Search by title or folder" autoFocus value={query}
+      <input type="search" aria-label="Search expositions" placeholder="Search by title or folder" autoFocus value={query}
         onChange={event => setQuery(event.target.value)} onKeyDown={event => {
           if (event.nativeEvent.isComposing || !matches.length) return;
           if (event.key === 'Enter') {
@@ -252,11 +252,11 @@ export default function ManuscriptLibrary({ books, active, initial, root, folder
             {entry.id === initial.id && <Glyph name="check" size={12} />}
           </button>
         </li>)}
-        {!matches.length && <li className="manuscript-library-empty">{terms.length ? 'No manuscripts match.' : 'No manuscripts yet.'}</li>}
+        {!matches.length && <li className="manuscript-library-empty">{terms.length ? 'No expositions match.' : 'No expositions yet.'}</li>}
       </ul>
       <footer>
         <button type="button" onClick={() => setPicking(false)}>Browse Folders</button>
-        <button type="button" className="primary" onClick={() => finish(() => create(selectedFolder))}>New Manuscript</button>
+        <button type="button" className="primary" onClick={() => finish(() => create(selectedFolder))}>New Exposition</button>
       </footer>
     </> : edit ? <form key={edit.mode} onSubmit={submit}>
       {edit.mode === 'move' ? <label>Destination for {manuscriptName(edit.id)}
@@ -265,19 +265,19 @@ export default function ManuscriptLibrary({ books, active, initial, root, folder
           <option value="" disabled>Choose a folder</option>
           {targets.map(path => <option key={path} value={path}>{folderLabel(path, root)}</option>)}
         </select>
-      </label> : <label>{edit.mode === 'rename' ? 'Filename' : edit.mode === 'newBook' ? 'Book title' : 'Folder name'}
+      </label> : <label>{edit.mode === 'rename' ? 'Filename' : edit.mode === 'newBook' ? 'Manuscript title' : 'Folder name'}
         <input value={name} onChange={event => setName(event.target.value)} disabled={pending} autoFocus required />
       </label>}
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button type="button" disabled={pending} onClick={() => { setEdit(null); setError(''); }}>Back to Manuscripts</button>
+        <button type="button" disabled={pending} onClick={() => { setEdit(null); setError(''); }}>Back to Expositions</button>
         <button type="submit" className="primary" disabled={pending || !(edit.mode === 'move' ? destination : name.trim())}>
-          {pending ? 'Saving…' : edit.mode === 'move' ? 'Move' : edit.mode === 'newBook' ? 'Create Book' : edit.mode === 'newFolder' ? 'Create Folder' : 'Rename'}
+          {pending ? 'Saving…' : edit.mode === 'move' ? 'Move' : edit.mode === 'newBook' ? 'Create Manuscript' : edit.mode === 'newFolder' ? 'Create Folder' : 'Rename'}
         </button>
       </footer>
     </form> : <>
       <label>{books.has(selectedFolder) ? <><Glyph name="bookOpen" size={16} /> Book</> : 'Folder'}
-        <select aria-label="Manuscript folder" value={selectedFolder} onChange={event => setFolder(event.target.value)} autoFocus>
+        <select aria-label="Exposition folder" value={selectedFolder} onChange={event => setFolder(event.target.value)} autoFocus>
           {options.map(path => <option key={path} value={path}>{folderLabel(path, root)}</option>)}
         </select>
       </label>
@@ -301,7 +301,7 @@ export default function ManuscriptLibrary({ books, active, initial, root, folder
         {selectedFolder !== root && <button type="button" onClick={() => begin('renameFolder', selectedFolder)}>Rename Folder</button>}
         {folders.includes(selectedFolder) && <button type="button" onClick={() => reveal(selectedFolder)}>Show Folder</button>}
         <button type="button" onClick={close}>Done</button>
-        <button type="button" className="primary" onClick={() => finish(() => create(selectedFolder))}>New Manuscript</button>
+        <button type="button" className="primary" onClick={() => finish(() => create(selectedFolder))}>New Exposition</button>
       </footer>
     </>}
   </dialog>;

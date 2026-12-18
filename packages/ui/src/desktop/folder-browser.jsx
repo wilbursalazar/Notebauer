@@ -67,7 +67,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     const root = new Map(groups);
     // Manuscripts is one plain row for the real Manuscripts folder (Wilbur, 12 Dec): no made-up children. Every
     // other folder, the Exposition cards folder included, is listed by its real name where it is in the vault.
-    const exposition = onExposition ? [{ path: ':exposition', name: 'Manuscripts', icon: 'manuscript', depth: 0,
+    const exposition = onExposition ? [{ path: ':exposition', name: 'Exposition', icon: 'manuscript', depth: 0,
       smart: 'exposition', count: manuscriptCount }] : [];
     return [...smartRows, ...exposition, ...visibleFolders(root, expanded, '', 0, [], stacks)];
   }, [smartRows, groups, expanded, stacks, Boolean(onExposition), manuscriptCount]);
@@ -166,9 +166,9 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     if (!actions) return;
     const items = [];
     if ((row?.smart === 'exposition' || row?.manuscriptShelf) && expositionRoot) {
-      items.push({ label: 'New Book…', disabled: busy, run: () => actions.newBook(expositionRoot) },
-        { label: 'Browse Manuscripts', disabled: busy, run: onExposition },
-        ...(actions.newManuscriptIn ? [{ label: 'New Manuscript Here', disabled: busy, run: () => actions.newManuscriptIn(expositionRoot) }] : []),
+      items.push({ label: 'New Manuscript…', disabled: busy, run: () => actions.newBook(expositionRoot) },
+        { label: 'Browse Expositions', disabled: busy, run: onExposition },
+        ...(actions.newManuscriptIn ? [{ label: 'New Exposition Here', disabled: busy, run: () => actions.newManuscriptIn(expositionRoot) }] : []),
         { label: 'New Folder Inside…', disabled: busy, run: () => newFolder(expositionRoot) });
       if (folders.includes(expositionRoot)) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(expositionRoot) });
     } else if (row?.smart?.startsWith('stack:') && actions.removeStack) {
@@ -178,7 +178,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       const name = row.name, count = actions.countIn?.(row.path) ?? 0;
       if (actions.printFolder) items.push({ label: `Print All Cards in ${name} (${count})`, disabled: busy || !count, run: () => actions.printFolder(row.path) }, '-');
       if (actions.newCardIn) items.push({ label: 'New Card Here', disabled: busy, run: () => actions.newCardIn(row.path) });
-      if (actions.newManuscriptIn && folders.includes(row.path)) items.push({ label: 'New Manuscript Here', disabled: busy, run: () => actions.newManuscriptIn(row.path) });
+      if (actions.newManuscriptIn && folders.includes(row.path)) items.push({ label: 'New Exposition Here', disabled: busy, run: () => actions.newManuscriptIn(row.path) });
       if (actions.openBoard && folders.includes(row.path)) items.push({ label: 'Open Folder in Maps', disabled: busy, run: () => actions.openBoard(row.path) });
       items.push({ label: 'New Folder Inside…', disabled: busy, run: () => newFolder(row.path) });
       if (actions.renameFolder && !row.collection) items.push({ label: 'Rename Folder…', disabled: busy, run: () => setNameRequest({
@@ -189,7 +189,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
       if (actions.reveal) items.push({ label: REVEAL_LABEL, run: () => actions.reveal(row.path) });
       if (actions.convertFolder && expositionRoot && !row.collection && folders.includes(row.path) &&
           !isExposition(row.path) && !expositionRoot.startsWith(row.path + '/')) {
-        items.push({ label: 'Convert Folder to Manuscripts', disabled: busy, run: () => actions.convertFolder(row.path) });
+        items.push({ label: 'Convert Folder to Expositions', disabled: busy, run: () => actions.convertFolder(row.path) });
       }
     } else {
       // Empty space or a smart row (Unfiled, Favorites…): a new top-level folder, as in Swift.
@@ -264,11 +264,11 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     const location = searching || (smart && smart !== 'all') || isExposition(selected ?? '') ? null : selected ?? '';
     const crumbs = location ? location.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/')) : [];
     const children = location == null ? [] : [
-      ...(location === '' && onExposition ? [{ path: ':exposition', name: 'Manuscripts', smart: 'exposition', count: manuscriptCount }] : []),
+      ...(location === '' && onExposition ? [{ path: ':exposition', name: 'Exposition', smart: 'exposition', count: manuscriptCount }] : []),
       ...(groups.get(location) ?? []),
     ];
     const meta = row => {
-      if (row.smart) return `${row.count ?? 0} manuscript${row.count === 1 ? '' : 's'}`;
+      if (row.smart) return `${row.count ?? 0} exposition${row.count === 1 ? '' : 's'}`;
       const count = actions?.countIn?.(row.path) ?? 0, inner = groups.get(row.path)?.length ?? 0;
       return [`${count} card${count === 1 ? '' : 's'}`, inner ? `${inner} folder${inner === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ');
     };
@@ -296,7 +296,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
             const colour = !row.smart && Object.hasOwn(colours, row.path) ? colours[row.path] : null;
             const movable = !row.smart && !row.collection && Boolean(actions?.moveFolder);
             return <li key={row.path} data-path={row.path}>
-              <button type="button" className="library-folder-row" title={row.smart ? 'Manuscripts' : row.path} disabled={busy}
+              <button type="button" className="library-folder-row" title={row.smart ? 'Exposition' : row.path} disabled={busy}
                 data-color={colour || undefined}
                 onClick={() => row.smart ? onExposition() : choose(row.path)}
                 onContextMenu={event => {

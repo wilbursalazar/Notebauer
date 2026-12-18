@@ -349,7 +349,7 @@ export default function MobileApp() {
           <Glyph name="cards" className="m-glyph" />All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
         <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><Glyph name="research" className="m-glyph" />Read a PDF…</button></li>
         <li><button aria-current={exposition ? 'true' : undefined} onClick={() => { setSelection({ kind: 'exposition' }); setScreen('cards'); }}>
-          <Glyph name="exposition" className="m-glyph" />Manuscripts<span className="m-count">{manuscripts.length}</span></button></li>
+          <Glyph name="exposition" className="m-glyph" />Exposition<span className="m-count">{manuscripts.length}</span></button></li>
       </ul>
       <h2 className="m-section">Folders</h2>
       <ul className="m-list m-inset">
@@ -377,13 +377,13 @@ export default function MobileApp() {
   const manuscriptsList = <section className="m-column m-cards" aria-label="Manuscripts">
     <header className="m-bar">
       {(layout === 'compact' || (narrowPad && !libraryShown)) && <button className="m-back" onClick={() => (layout === 'compact' ? setScreen('library') : setLibraryShown(true))}>‹ Library</button>}
-      <h1>Manuscripts</h1>
-      <button className="m-icon" aria-label="New Manuscript" title="New Manuscript" onClick={newManuscript}><Glyph name="compose" size={22} /></button>
+      <h1>Exposition</h1>
+      <button className="m-icon" aria-label="New Exposition" title="New Exposition" onClick={newManuscript}><Glyph name="compose" size={22} /></button>
     </header>
     <ul className="m-list m-rows m-scroll">
       {manuscripts.map(item => <ManuscriptRow key={item.id} item={item} current={writing?.id === item.id} open={() => openManuscript(item.id)}
         showMenu={at => setMenu({ card: { id: item.id, title: item.name, manuscript: true }, at })} />)}
-      {!manuscripts.length && <li className="m-empty"><strong>No Manuscripts</strong><br />Start one with the New Manuscript button.</li>}
+      {!manuscripts.length && <li className="m-empty"><strong>No Expositions</strong><br />Start one with the New Exposition button.</li>}
     </ul>
   </section>;
 
@@ -434,7 +434,7 @@ export default function MobileApp() {
       setStatus={setStatus} opened={id => setWriting(current => ({ ...current, id, draft: undefined }))} library={library}
       wide={layout === 'regular' ? manuscriptWide : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760} wideScreen={width >= 1000} /></div>
     : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">≡</div>
-      <h2>No Manuscript Selected</h2><p className="m-secondary">Choose a manuscript, or start a new one.</p></div></div>;
+      <h2>No Exposition Selected</h2><p className="m-secondary">Choose an exposition, or start a new one.</p></div></div>;
   const regularDetail = exposition ? manuscriptDetail : placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
     : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={(cardOnly ? width : width - 600) / 2}
       back={() => setScreen('cards')} cardOnly={cardOnly} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink}
@@ -653,7 +653,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = n
   const host = useRef(null);
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: entry.draft ? null : undefined, draft: Boolean(entry.draft), timer: null, saving: null });
-  const [title, setTitle] = useState(entry.id ? entry.id.split('/').pop().replace(/\.md$/i, '') : 'New Manuscript');
+  const [title, setTitle] = useState(entry.id ? entry.id.split('/').pop().replace(/\.md$/i, '') : 'New Exposition');
   const [words, setWords] = useState(0);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState('');
@@ -689,7 +689,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = n
         setProblem('');
         return true;
       } catch (error) {
-        setProblem(/changed on disk/i.test(String(error)) ? 'Not saved: this manuscript changed elsewhere. Reopen it to see the latest.' : `Not saved: ${error.message ?? error}`);
+        setProblem(/changed on disk/i.test(String(error)) ? 'Not saved: this exposition changed elsewhere. Reopen it to see the latest.' : `Not saved: ${error.message ?? error}`);
         return false;
       } finally { current.saving = null; }
     })();
@@ -723,7 +723,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = n
         setWords(raw.split(/\s+/).filter(Boolean).length);
         setSaved(!entry.draft);
         requestAnimationFrame(() => view.focus());
-      } catch (error) { if (live) setStatus(`Couldn't open this manuscript: ${error.message ?? error}`); }
+      } catch (error) { if (live) setStatus(`Couldn't open this exposition: ${error.message ?? error}`); }
     })();
     return () => { live = false; void save(); view.destroy?.(); };
   }, []);
@@ -749,7 +749,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = n
   return <article className="m-card m-manuscript" aria-label={title} data-exposition-width={style.expositionWidth}
     data-exposition-spacing={style.expositionSpacing} data-exposition-font={style.expositionFont} style={{ '--exposition-text-scale': scale }}>
     <header className="m-bar">
-      {compact && <button className="m-back" onClick={() => { void save(); back(); }}>‹ Manuscripts</button>}
+      {compact && <button className="m-back" onClick={() => { void save(); back(); }}>‹ Exposition</button>}
       {wide != null && <button className="m-icon" aria-label={wide ? 'Show Sidebar' : 'Hide Sidebar'} onClick={toggleWide}>
         <Glyph name={wide ? 'showLibrary' : 'hideLibrary'} size={22} /></button>}
       <h1>{title}</h1>
@@ -806,7 +806,7 @@ function Settings({ library, close, chooseVault }) {
       <li><label className="m-row-static">Dot grid<input type="checkbox" role="switch" aria-label="Dot grid" checked={layout.dotGrid} onChange={event => changeDotGrid(event.target.checked)} /></label></li>
     </ul>
     <p className="m-footnote">Previews and printed cards use these, as on the Mac.</p>
-    <h2 className="m-section">Manuscripts</h2>
+    <h2 className="m-section">Exposition</h2>
     <ul className="m-list m-inset">
       <li><label className="m-row-static">Typeface<select aria-label="Typeface" value={writingStyle.expositionFont} onChange={event => changeWriting('expositionFont', 'exposition-font', event.target.value)}>
         {EXPOSITION_FONTS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></li>
@@ -817,7 +817,7 @@ function Settings({ library, close, chooseVault }) {
       <li><label className="m-row-static">Text size<select aria-label="Writing text size" value={writingStyle.expositionTextSize} onChange={event => changeWriting('expositionTextSize', 'exposition-text-size', Number(event.target.value))}>
         {INTERFACE_ZOOM.map(scale => <option key={scale} value={scale}>{Math.round(scale * 100)}%</option>)}</select></label></li>
     </ul>
-    <p className="m-footnote">While writing a manuscript, ⌘+ and ⌘− change the text size.</p>
+    <p className="m-footnote">While writing an exposition, ⌘+ and ⌘− change the text size.</p>
     <SnippetSettings />
     <AddonSettings />
     <h2 className="m-section">Notes folder</h2>

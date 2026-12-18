@@ -60,7 +60,7 @@ export class Session {
     try {
       migration = await this.relocator.migrateManuscripts();
     } catch (error) {
-      migration = `Could not move the manuscripts to the Manuscripts folder: ${error instanceof Error ? error.message : error}`;
+      migration = `Could not move the expositions to the Manuscripts folder: ${error instanceof Error ? error.message : error}`;
     }
     const { cards, folders, texts } = await this.vault.listWithFolders();
     this.index.clear();

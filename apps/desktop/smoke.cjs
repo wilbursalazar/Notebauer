@@ -192,7 +192,7 @@ if (!process.versions.electron) {
         await waitFor('document.activeElement.id === "settings-tab-library"', 'keyboard navigation');
         await run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key:'f', metaKey:true, bubbles:true }));0`);
         await waitFor(`document.activeElement === ${find}`, 'settings search shortcut');
-        for (const [term, label] of [['outline','Manuscripts'], ['margins','Printing'], ['Zotero','Reader'], ['snapshots','Vault'], ['shortcut','Capture'], ['writing history','Add-ons']]) {
+        for (const [term, label] of [['outline','Exposition'], ['margins','Printing'], ['Zotero','Reader'], ['snapshots','Vault'], ['shortcut','Capture'], ['writing history','Add-ons']]) {
           await run(find + '.focus();0');
           await page.insertText(term);
           await waitFor(`${tabs}.length === 1 && ${tabs}[0].textContent.includes("${label}")`, term + ' category');
@@ -236,9 +236,9 @@ if (!process.versions.electron) {
         await click('.file-crumbs button[title="Project"]');
         await waitFor(`!!document.querySelector('[data-path="Project"][aria-selected="true"]')`, 'parent folder');
         await key('n');
-        await waitFor('document.querySelector(".cm-content").cmTile.view.state.doc.length === 0', 'new project manuscript');
+        await waitFor('document.querySelector(".cm-content").cmTile.view.state.doc.length === 0', 'new project exposition');
         await page.insertText('# Project chapter');
-        await waitFor('document.querySelector("#cards").innerText.includes("Project chapter")', 'project manuscript listed');
+        await waitFor('document.querySelector("#cards").innerText.includes("Project chapter")', 'project exposition listed');
         const chapter = path.join(vault, 'Project', 'Project chapter.md');
         assert.match(readFileSync(chapter, 'utf8'), /notebauer_kind: manuscript/);
         await click('.chrome-rail-button[aria-label^="Unfiled"]');
@@ -254,7 +254,7 @@ if (!process.versions.electron) {
         assert.match(readFileSync(quick, 'utf8'), /notebauer_kind: quick/);
         await click('[data-path="Project"]');
         await click('.library-card[title="Project/Project chapter.md"]');
-        await waitFor('document.querySelector("#exposition-research")?.innerText.includes("Project chapter")', 'project manuscript reopened with its Research outline');
+        await waitFor('document.querySelector("#exposition-research")?.innerText.includes("Project chapter")', 'project exposition reopened with its Research outline');
         if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
         assert.equal(await run('!!document.querySelector(".media-actions button")'), false);
         const source = path.join(profile, 'Project source.pdf');
@@ -377,13 +377,13 @@ if (!process.versions.electron) {
       const bounds = window.getBounds();
       window.setBounds({ x: 0, y: 0, width: 850, height: bounds.height });
       // The workspace switch (Cards, Manuscripts, Flashcards) stays in the ribbon; a manuscript keeps the same layout.
-      await run('document.querySelector(".chrome-places [aria-label=\\"Manuscripts\\"]").click()');
-      await waitFor('!!document.querySelector(".chrome-ribbon .manuscript-chooser")', 'manuscript toolbar');
+      await run('document.querySelector(".chrome-places [aria-label=\\"Exposition\\"]").click()');
+      await waitFor('!!document.querySelector(".chrome-ribbon .manuscript-chooser")', 'exposition toolbar');
       assert.ok(await run(`(() => {
         const bar = document.querySelector('.chrome-ribbon');
         const title = bar.querySelector('.manuscript-chooser span');
         const original = title.textContent;
-        title.textContent = 'This is a manuscript with a long title';
+        title.textContent = 'This is an exposition with a long title';
         const rect = bar.getBoundingClientRect();
         const fits = [...bar.querySelectorAll('button')].every(button => {
           const box = button.getBoundingClientRect();
@@ -391,13 +391,13 @@ if (!process.versions.electron) {
         });
         title.textContent = original;
         return fits && bar.querySelectorAll('.chrome-places .chrome-type').length === 3 &&
-          bar.querySelector('.chrome-places [aria-label="Manuscripts"]').getAttribute('aria-pressed') === 'true' &&
+          bar.querySelector('.chrome-places [aria-label="Exposition"]').getAttribute('aria-pressed') === 'true' &&
           !document.querySelector('.exposition-titlebar');
-      })()`), 'manuscript toolbar controls fit at 850px');
-      await run(`document.querySelector('[aria-label="Manuscript actions"]').click()`);
-      await waitFor('!!document.querySelector(".chrome-menu-list")', 'manuscript actions');
-      assert.ok(await run('document.querySelector(".chrome-menu-list").getBoundingClientRect().right <= innerWidth'), 'manuscript menu fits window');
-      await run(`document.querySelector('[aria-label="Manuscript actions"]').click()`);
+      })()`), 'exposition toolbar controls fit at 850px');
+      await run(`document.querySelector('[aria-label="Exposition actions"]').click()`);
+      await waitFor('!!document.querySelector(".chrome-menu-list")', 'exposition actions');
+      assert.ok(await run('document.querySelector(".chrome-menu-list").getBoundingClientRect().right <= innerWidth'), 'exposition menu fits window');
+      await run(`document.querySelector('[aria-label="Exposition actions"]').click()`);
       if (process.env.NOTEBAUER_SWITCH) {
         await run('document.querySelector(".manuscript-chooser").click()');
         await waitFor('!!document.querySelector("dialog.manuscript-library[open]")', 'picker open');
@@ -523,7 +523,7 @@ if (!process.versions.electron) {
         assert.equal(await run('!!document.querySelector(' + JSON.stringify(historyIcon) + ')'), false);
         const click = selector => run('document.querySelector(' + JSON.stringify(selector) + ').click(); 0');
         const menu = async label => {
-          await click('[aria-label="Manuscript actions"]');
+          await click('[aria-label="Exposition actions"]');
           const item = '[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent.includes(' + JSON.stringify(label) + '))';
           await waitFor('!!' + item, label, 25);
           await run(item + '.click(); 0');
@@ -536,15 +536,15 @@ if (!process.versions.electron) {
         };
         const ok = '.author-dialog .primary', cancel = '.author-dialog .library-name-actions button';
         const checkTools = async (writer, researcher) => {
-          await click('[aria-label="Manuscript actions"]');
-          await waitFor('!!document.querySelector(".chrome-menu-list")', 'manuscript actions');
+          await click('[aria-label="Exposition actions"]');
+          await waitFor('!!document.querySelector(".chrome-menu-list")', 'exposition actions');
           const labels = await run('document.querySelector(".chrome-menu-list").textContent');
-          for (const label of ['Writer’s Workshop', 'Compile Manuscripts', 'Compare Manuscripts', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
+          for (const label of ['Writer’s Workshop', 'Compile Expositions', 'Compare Expositions', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
           assert.equal(labels.includes('Update Bibliography'), researcher);
-          await click('[aria-label="Manuscript actions"]');
+          await click('[aria-label="Exposition actions"]');
         };
         if (process.env.NOTEBAUER_MAP_DROP) {
-          await waitFor('!!document.querySelector("#exposition-research .chrome-stack")', 'manuscript Research');
+          await waitFor('!!document.querySelector("#exposition-research .chrome-stack")', 'exposition Research');
           await run(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'b',code:'KeyB',altKey:true,metaKey:true,bubbles:true}));0`);
           await waitFor('!!document.querySelector(".map-view") && !document.querySelector(".map-empty")?.textContent.includes("Loading")', 'Maps');
           const mapTool = label => run(`[...document.querySelectorAll(".map-view button")].find(el=>el.textContent.trim()==='${label}').click();0`);
@@ -577,7 +577,7 @@ if (!process.versions.electron) {
             await wait(100);
             await run(`document.querySelector('.map-canvas').dispatchEvent(new PointerEvent('${type}',{bubbles:true,pointerId:1,clientX:${xy[0]},clientY:${xy[1]}}));0`);
           }
-          await waitFor('document.querySelector("#exposition-research").textContent.includes("Stacked note")','map cards in manuscript');
+          await waitFor('document.querySelector("#exposition-research").textContent.includes("Stacked note")','map cards in exposition');
           console.log('Direct group drag from Maps to Research passed');
           await run(`document.querySelector('.map-cluster button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:250,clientY:200}));0`);
           const command = process.env.NOTEBAUER_MAP_DROP === 'section' ? 'New Section from Group' : 'New Chapter from Group';
@@ -605,18 +605,18 @@ if (!process.versions.electron) {
             await run(item + '.click();0');
           };
           const volume = '.manuscript-folder-rows button[title$="Volume"]';
-          await context('[data-path=":exposition"]', 'New Book');
-          await waitFor('!!document.querySelector(".manuscript-library input")', 'Book title');
+          await context('[data-path=":exposition"]', 'New Manuscript');
+          await waitFor('!!document.querySelector(".manuscript-library input")', 'Manuscript title');
           await page.insertText('My book');
           await click('.manuscript-library button.primary');
           await waitFor('!!document.querySelector(".manuscript-crumbs svg[role=img]")', 'Open book');
           await click('.manuscript-crumbs button');
           await waitFor('!!document.querySelector(".manuscript-folder-title svg")', 'Closed book');
-          await context(volume, 'Use as Book');
-          await menu('Organize Manuscripts');
-          assert.equal(await run('document.querySelectorAll(".manuscript-library-item svg[aria-label=Book]").length'), 2);
+          await context(volume, 'Use as Manuscript');
+          await menu('Organize Expositions');
+          assert.equal(await run('document.querySelectorAll(".manuscript-library-item svg[aria-label=Manuscript]").length'), 2);
           await run('document.querySelector(".manuscript-library").close();0');
-          await context(volume, 'Compile Book');
+          await context(volume, 'Compile Manuscript');
           await waitFor('document.querySelectorAll(".author-chapter").length===2', 'two chapters');
           assert.match(await run('document.querySelector(".author-chapter").textContent'), /Beta/);
           const file = path.join(profile, 'Volume.pdf');
@@ -707,11 +707,11 @@ if (!process.versions.electron) {
         await run(view + '.dispatch({changes:{from:0,insert:"Another[^c]\\n\\n[^c]: Source: Alice, *Example*, p. 9.\\n\\n"}});0');
         await waitFor(rawCard + '.includes("Alice, *Example*.")', 'automatic bibliography refresh');
         await click(historyIcon);
-        await waitFor('!!document.querySelector(".author-heat")', 'history from manuscript title bar');
+        await waitFor('!!document.querySelector(".author-heat")', 'history from exposition title bar');
         assert.equal(await run('document.querySelectorAll(".author-heat button").length'), 365 + new Date().getDay());
         assert.ok(await run('document.querySelector(".author-dialog").textContent.includes("1 active day")'));
         await click(cancel);
-        await menu('Compare Manuscripts');
+        await menu('Compare Expositions');
         await click(ok);
         await waitFor('document.querySelectorAll(".author-panes pre").length === 2', 'comparison');
         await run('for (const p of document.querySelectorAll(".author-panes pre")) p.style.height="22px"; document.querySelector(".author-panes pre").scrollTop=10000; 0');
@@ -719,7 +719,7 @@ if (!process.versions.electron) {
         await click(cancel);
         const publication = path.join(profile, 'Publication.pdf');
         require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: publication });
-        await menu('Compile Manuscripts');
+        await menu('Compile Expositions');
         await run('const pick = document.querySelector(".author-dialog select"); pick.selectedIndex=1; pick.dispatchEvent(new Event("change",{bubbles:true}));0');
         assert.equal(await run('document.querySelectorAll(".author-chapter").length'), 2);
         await run('document.querySelectorAll(".author-dialog textarea")[0].focus()');
@@ -761,7 +761,7 @@ if (!process.versions.electron) {
       const mouseHistory = button => run(`['mousedown', 'mouseup', 'auxclick'].forEach(type =>
         document.body.dispatchEvent(new MouseEvent(type, { button: ${button}, bubbles: true, cancelable: true })))`);
       await mouseHistory(3);
-      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'mouse Back from manuscript');
+      await waitFor('document.querySelector(".cm-content")?.textContent.includes("Loci turn places")', 'mouse Back from exposition');
       await mouseHistory(3);
       await waitFor(storedCell + '?.value.includes("Writable")', 'mouse Back to edited table');
       await mouseHistory(4);
@@ -1582,7 +1582,7 @@ if (!process.versions.electron) {
       await page.insertText('Sources');
       await mapButton('Group Cards');
       await waitFor('document.querySelector(".map-cluster button")?.textContent === "Sources"', 'map group');
-      await mapButton('Send to Manuscript…');
+      await mapButton('Send to Exposition…');
       const choose = (selector, value) => `(() => { const select = document.querySelector(${JSON.stringify(selector)});
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(value)});
         select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
