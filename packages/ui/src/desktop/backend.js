@@ -465,6 +465,10 @@ const commands = {
   search_cards: ({ query, manuscripts }) => active().search(query, manuscripts === null ? null : Boolean(manuscripts)),
   // Go to Card: Swift's QuickOpen matching and ranking (every word anywhere), in the core index.
   quick_open: ({ query, cardsOnly, limit }) => active().index.quickOpen(query, cardsOnly ? false : null, limit ?? 40),
+  zettel_links({ vaultKey, ids }) {
+    const { index } = active(vaultKey);
+    return Object.fromEntries(ids.map(id => [id, index.outgoingLinks(id)]));
+  },
   card_links({ vaultKey, id, includeTitles }) {
     const { index } = active(vaultKey);
     const links = index.linksFor(id);

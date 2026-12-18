@@ -249,11 +249,18 @@ export class SearchIndex {
     return scored.sort((a, b) => a.score - b.score || standardOrder.compare(a.title, b.title)).slice(0, limit).map(item => item.id);
   }
 
+  outgoingLinks(id: string): string[] {
+    const card = this.entries.get(id);
+    if (!card) return [];
+    const index = this.links();
+    return [...new Set(card.links.map(link => index.resolve(card.path, link)).filter((target): target is string => target !== null))];
+  }
+
   linksFor(id: string): CardLinks {
     const card = this.entries.get(id);
     if (!card) return { incoming: [], outgoing: [] };
     const index = this.links();
-    const outgoing = [...new Set(card.links.map(link => index.resolve(card.path, link)).filter((target): target is string => target !== null))];
+    const outgoing = this.outgoingLinks(id);
     const incoming: Array<[string, string]> = [];
     for (const [source, entry] of this.entries) {
       const link = entry.links.find(item => index.resolve(entry.path, item) === id);
