@@ -1,5 +1,9 @@
 # Notebauer core workspace handoff
 
+## Desktop 1.0.25
+
+Map changes through 0860317. Clipboard text is portable. The node graph stays in the current app window for paste within the vault. Auto scales with the area of the resized box. Fixed point sizes stay fixed. The optional Writer’s Workshop requires the 2.0.0 bundle from packages/workshops/writers-workshop. Release builds use the standard Notebauer Desktop profile. Local release staging is ~/Developer/nb-release25.zIQzXm.
+
 ## Maps test drive — December 17, 2026
 
 Local commits 46fe2f1 and cd9efa1. Launch ~/Developer/nb-maps.TMTb53/build/mac-arm64/Notebauer Maps.app and choose Maps → Content ecosystem. Profile Notebauer Maps TMTb53 uses Maps Practice. Applications and releases unchanged.
