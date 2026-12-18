@@ -2759,7 +2759,15 @@ function Notebauer() {
     try {
       const target = rowPath === ':exposition' ? expositionFolder : rowPath;
       const pdfFolder = target ?? (element?.closest('.library-results') ? shownFolder ?? shownManuscriptFolder : null);
+      const session = watching.current.session;
+      const targetEditor = editor.current;
       const result = await invoke('import_dropped', { paths, folder, pdfFolder: folders?.includes(pdfFolder) ? pdfFolder : undefined });
+      if (session !== watching.current.session) return;
+      if (activeCard.current !== card || (inEditor && editor.current !== targetEditor)) {
+        if (result.imported.length) void refreshNotes();
+        setStatus([result.message, inEditor && 'Document changed. No links inserted.'].filter(Boolean).join(' '));
+        return;
+      }
       const links = inEditor ? dropLinks(result, card.id ?? `${folder ? `${folder}/` : ''}Draft.md`) : [];
       if (links.length) {
         const at = editor.current.positionAt(x, y) ?? editor.current.text().length;

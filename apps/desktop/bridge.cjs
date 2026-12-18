@@ -665,10 +665,24 @@ function register(isTrusted) {
       else dropped.push({ path: source, directory: info.isDirectory(), inside });
     }
     const plan = await planImport(fs, dropped, String(folder ?? ''));
-    await moveIntoVault(fs.location, plan.imported);
-    const message = importMessage(plan.imported, plan.skipped);
+    const imported = [];
+    for (const item of plan.imported) {
+      try {
+        await moveIntoVault(fs.location, [item]);
+        imported.push(item);
+      } catch (error) {
+        const done = importMessage(imported, plan.skipped);
+        return { ...plan, imported, message: [done, `Move failed for ${path.basename(item.from)}. Remaining files were not processed. ${error}`].filter(Boolean).join(' ') };
+      }
+    }
+    const message = importMessage(imported, plan.skipped);
     if (!pdfs.length) return { ...plan, message };
-    const added = await copyPdfsIntoVault(fs.location, pdfs, pdfFolder);
+    let added;
+    try {
+      added = await copyPdfsIntoVault(fs.location, pdfs, pdfFolder);
+    } catch (error) {
+      return { ...plan, message: [message, `PDF copy failed. ${error}`].filter(Boolean).join(' ') };
+    }
     added.forEach((to, i) => plan.imported.push({ from: pdfs[i], to, kind: 'attachment' }));
     return { ...plan, message: [message, `Copied ${added.length} PDF${added.length === 1 ? '' : 's'} to ${pdfFolder || 'Attachments'}.`].filter(Boolean).join(' ') };
   });
