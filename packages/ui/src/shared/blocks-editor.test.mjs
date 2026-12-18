@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CompletionContext } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
-import { BLOCK_CHOICES, leaveEmptyItem, matchBlockChoices, slashCompletion } from './blocks-editor.mjs';
+import { BLOCK_CHOICES, caretAfterCheckbox, leaveEmptyItem, matchBlockChoices, removeTodoMarker, slashCompletion } from './blocks-editor.mjs';
 
 /** A stand-in view: the state, and dispatch applying the transaction to it. */
 function viewOf(doc, anchor = doc.length) {
@@ -112,4 +112,28 @@ test('/citation opens New Source and removes only the command', () => {
   option.apply(view, option, result.from, result.to);
   assert.equal(opened, 1);
   assert.equal(view.state.doc.toString(), 'Before  after');
+});
+
+test('a to-do keeps its checkbox: the caret never rests before it, and Backspace after it makes the line text', () => {
+  const doc = 'Intro\n- [ ] Buy milk\n  - [x] Nested';
+  let state = EditorState.create({ doc, extensions: [caretAfterCheckbox] });
+  const start = doc.indexOf('- [ ]'), text = doc.indexOf('Buy');
+  state = state.update({ selection: { anchor: start } }).state;
+  assert.equal(state.selection.main.head, text, 'Home or a click before the box lands at the start of the text');
+  state = state.update({ selection: { anchor: start } }).state;
+  assert.equal(state.selection.main.head, 'Intro'.length, 'moving left from the text goes on to the line above');
+  state = state.update({ selection: { anchor: doc.indexOf('Nested') - 4 } }).state;
+  assert.equal(state.selection.main.head, doc.indexOf('Nested'), 'nested to-dos too');
+  state = state.update({ selection: { anchor: doc.indexOf('milk') } }).state;
+  assert.equal(state.selection.main.head, doc.indexOf('milk'), 'the rest of the line is left alone');
+
+  const view = viewOf(doc, text);
+  assert.equal(removeTodoMarker(view), true);
+  assert.equal(view.state.doc.toString(), 'Intro\nBuy milk\n  - [x] Nested');
+  assert.equal(view.state.selection.main.head, 'Intro\n'.length);
+  const nested = viewOf(doc, doc.indexOf('Nested'));
+  assert.equal(removeTodoMarker(nested), true);
+  assert.equal(nested.state.doc.toString(), 'Intro\n- [ ] Buy milk\n  Nested', 'a nested one keeps its indent');
+  assert.equal(removeTodoMarker(viewOf(doc, doc.indexOf('milk'))), false, 'elsewhere Backspace deletes as usual');
+  assert.equal(removeTodoMarker(viewOf('- plain item', 2)), false, 'only to-dos');
 });

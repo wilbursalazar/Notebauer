@@ -8,7 +8,7 @@
 //   • to-do boxes that tick with a click, and Swift's habit table drawn as a weekly grid.
 // Only hover, clicks and drags parse the whole card; typing costs one cheap scan for habit tables.
 import { startCompletion, pickedCompletion } from '@codemirror/autocomplete';
-import { Prec, StateField } from '@codemirror/state';
+import { EditorSelection, EditorState, Prec, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 
 import {
@@ -558,11 +558,12 @@ function lineDecorations(view) {
         if (todo) {
           const checked = todo[3] !== ' ';
           if (checked) ranges.push(todoDone.range(line.from));
-          // The marker shows as typed while the caret is on the line, as other live syntax does.
-          if (!cursorLines.has(line.number)) {
-            const from = line.from + todo[1].length;
-            ranges.push(Decoration.replace({ widget: new CheckboxWidget(checked, line.from) }).range(from, line.from + todo[0].length));
-          }
+          // The checkbox stays while the caret is on the line (Wilbur, 18 Dec: a to-do that turned into "- [ ]"
+          // text whenever you clicked into it looked like it had vanished). It covers the marker, the box and the
+          // space after it, as one step for the caret; Backspace just after it turns the line back into text.
+          const from = line.from + todo[1].length;
+          const to = line.from + todo[0].length + /^[ \t]*/.exec(text.slice(todo[0].length))[0].length;
+          ranges.push(Decoration.replace({ widget: new CheckboxWidget(checked, line.from) }).range(from, to));
         }
         const callout = CALLOUT_LINE.exec(text);
         const quoted = /^ {0,3}>[ \t]?/.exec(text);
@@ -595,12 +596,59 @@ function lineDecorations(view) {
   return Decoration.set(ranges, true);
 }
 
-const lineMarks = ViewPlugin.fromClass(class {
-  constructor(view) { this.decorations = lineDecorations(view); }
-  update(update) {
-    if (update.docChanged || update.viewportChanged || update.selectionSet) this.decorations = lineDecorations(update.view);
+// Only the checkboxes, as one unit for the caret: it can't stop inside the hidden "- [ ]".
+function checkboxes(decorations) {
+  const boxes = [];
+  for (const cursor = decorations.iter(); cursor.value; cursor.next()) {
+    if (cursor.value.spec.widget instanceof CheckboxWidget) boxes.push(cursor.value.range(cursor.from, cursor.to));
   }
-}, { decorations: value => value.decorations });
+  return Decoration.set(boxes);
+}
+
+const lineMarks = ViewPlugin.fromClass(class {
+  constructor(view) { this.decorations = lineDecorations(view); this.boxes = checkboxes(this.decorations); }
+  update(update) {
+    if (update.docChanged || update.viewportChanged || update.selectionSet) {
+      this.decorations = lineDecorations(update.view);
+      this.boxes = checkboxes(this.decorations);
+    }
+  }
+}, {
+  decorations: value => value.decorations,
+  provide: plugin => EditorView.atomicRanges.of(view => view.plugin(plugin)?.boxes ?? Decoration.none),
+});
+
+const TODO_PREFIX = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]*/;
+
+/**
+ * The caret never rests in front of a to-do's checkbox (Home, or a click left of the box, put it there, and
+ * typing or Backspace then went before the box). It moves to the start of the item's text; moving left from
+ * there goes on to the line above.
+ */
+export const caretAfterCheckbox = EditorState.transactionFilter.of(transaction => {
+  if (!transaction.selection || transaction.selection.ranges.length !== 1 || !transaction.selection.main.empty) return transaction;
+  const { head } = transaction.selection.main;
+  const doc = transaction.newDoc;
+  const line = doc.lineAt(head);
+  const todo = TODO_PREFIX.exec(line.text);
+  if (!todo || head < line.from + todo[1].length || head >= line.from + todo[0].length) return transaction;
+  const before = transaction.startState.selection.main;
+  const after = line.from + todo[0].length;
+  const leaving = !transaction.docChanged && before.empty && before.head === after && line.number > 1;
+  return [transaction, { selection: EditorSelection.cursor(leaving ? line.from - 1 : after), sequential: true }];
+});
+
+/** Backspace just after a to-do's checkbox removes the checkbox and its marker, leaving the line as text. */
+export function removeTodoMarker(view) {
+  const { state } = view;
+  const range = state.selection.main;
+  if (!range.empty || state.readOnly) return false;
+  const line = state.doc.lineAt(range.head);
+  const todo = TODO_PREFIX.exec(line.text);
+  if (!todo || range.head !== line.from + todo[0].length) return false;
+  view.dispatch({ changes: { from: line.from + todo[1].length, to: range.head }, selection: { anchor: line.from + todo[1].length }, userEvent: 'delete.backward' });
+  return true;
+}
 
 class HabitWidget extends WidgetType {
   constructor(table, from) { super(); this.table = table; this.from = from; }
@@ -1184,6 +1232,6 @@ export function leaveEmptyItem(view) {
 export function blocks({ links, blockMenu, renderMath, loadImage, pickImage, openDiagram } = {}) {
   const picker = pickImage ? [ViewPlugin.define(view => { imagePickers.set(view, pickImage); return { destroy: () => imagePickers.delete(view) }; })] : [];
   if (openDiagram) picker.push(ViewPlugin.define(view => { diagramOpeners.set(view, openDiagram); return { destroy: () => diagramOpeners.delete(view) }; }));
-  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }])), blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu, links), foldedBlocks, ...picker,
+  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }, { key: 'Backspace', run: removeTodoMarker }])), caretAfterCheckbox, blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu, links), foldedBlocks, ...picker,
     ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];
 }
