@@ -127,6 +127,13 @@ test('a to-do keeps its checkbox: the caret never rests before it, and Backspace
   state = state.update({ selection: { anchor: doc.indexOf('milk') } }).state;
   assert.equal(state.selection.main.head, doc.indexOf('milk'), 'the rest of the line is left alone');
 
+  const code = 'Intro\n```\n- [ ] not a to-do\n```\n';
+  let fenced = EditorState.create({ doc: code, extensions: [caretAfterCheckbox] });
+  fenced = fenced.update({ selection: { anchor: code.indexOf('- [ ]') } }).state;
+  assert.equal(fenced.selection.main.head, code.indexOf('- [ ]'), 'inside a code block the caret goes where it is put');
+  const fencedView = viewOf(code, code.indexOf('not'));
+  assert.equal(removeTodoMarker(fencedView), false, 'and Backspace there is ordinary');
+
   const view = viewOf(doc, text);
   assert.equal(removeTodoMarker(view), true);
   assert.equal(view.state.doc.toString(), 'Intro\nBuy milk\n  - [x] Nested');

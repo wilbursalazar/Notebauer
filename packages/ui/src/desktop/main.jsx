@@ -2680,6 +2680,13 @@ function Notebauer() {
     }
   }
 
+  // Lines of a leading frontmatter block (none: 0).
+  function frontmatterLines(lines) {
+    if (!/^---\s*$/.test(lines[0] ?? '')) return 0;
+    const close = lines.findIndex((line, index) => index > 0 && /^---\s*$/.test(line));
+    return close < 0 ? 0 : close + 1;
+  }
+
   // Research Desk: the open manuscript, or the book it belongs to, as a project. Chapters are the book's
   // manuscripts, or else the manuscript's top-level sections; each chapter's research is its stacks' cards.
   async function loadDesk() {
@@ -2710,6 +2717,13 @@ function Notebauer() {
         continue;
       }
       const sections = manuscriptSections(text);
+      // No headings: the whole exposition is one chapter, with all of its research.
+      if (!sections.length) {
+        const ids = notesOf((board?.piles ?? []).map(pile => pile.title));
+        ids.forEach(note => noteIds.add(note));
+        chapters.push({ id, title, text: text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''), noteIds: ids });
+        continue;
+      }
       const top = Math.min(...sections.map(section => section.level));
       let level = top;
       if (sections.filter(section => section.level === top).length === 1 && sections.some(section => section.level > top)) {
@@ -2720,13 +2734,17 @@ function Notebauer() {
       const definitions = new Map();
       lines.forEach(line => { const found = /^\[\^([^\]\s]+)\]:/.exec(line); if (found) definitions.set(found[1], line); });
       const heads = sections.filter(section => section.level <= level);
+      // Text above the first chapter (an abstract, an epigraph, the lines under the title) belongs to the first chapter.
+      let carry = frontmatterLines(lines);
       heads.forEach((head, index) => {
         const end = heads[index + 1]?.line ?? lines.length + 1;
         const within = sections.filter(section => section.line >= head.line && section.line < end);
         const ids = notesOf(within.map(section => section.key));
-        const own = lines.slice(head.line - 1, end - 1).filter(line => !/^\[\^[^\]\s]+\]:/.test(line)).join('\n');
+        const start = carry ?? head.line - 1;
+        const own = lines.slice(start, end - 1).filter(line => !/^\[\^[^\]\s]+\]:/.test(line)).join('\n');
         // The manuscript's own title above its chapters is a chapter only when research sits under it.
         if (level > head.level && !ids.length && heads.length > 1) return;
+        carry = null;
         const used = [...new Set([...own.matchAll(/\[\^([^\]\s]+)\](?!:)/g)].map(match => match[1]))];
         const notes = used.map(label => definitions.get(label)).filter(Boolean);
         ids.forEach(note => noteIds.add(note));

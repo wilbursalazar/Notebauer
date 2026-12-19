@@ -436,7 +436,7 @@ if (!process.versions.electron) {
       } catch (error) { console.log('pad research:', error.message); results.padResearch = false; }
       if (!results.writingRoom) console.log('writing room:', await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller'); return [getComputedStyle(c).paddingBottom, innerHeight, getComputedStyle(s).fontSize]; })()`));
       await run(`document.querySelector('.m-cards .m-icon[aria-label="New Exposition"]').click(); 0`);
-      await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Manuscript'`, 'the new exposition');
+      await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Exposition'`, 'the new exposition');
       await wait(200);
       await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
       await type('Second chapter');

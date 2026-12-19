@@ -620,6 +620,18 @@ const lineMarks = ViewPlugin.fromClass(class {
 
 const TODO_PREFIX = /^([ \t]*)(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\][ \t]*/;
 
+/** The to-do prefix of a line that draws a checkbox: none in frontmatter or inside a fenced code block. */
+function todoPrefix(doc, line) {
+  const todo = TODO_PREFIX.exec(line.text);
+  if (!todo || line.number <= frontmatterEnd(doc)) return null;
+  let fence = null;
+  for (let number = frontmatterEnd(doc) + 1; number < line.number; number++) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(doc.line(number).text);
+    if (marker) fence = fence ? (marker[1][0] === fence[0] && marker[1].length >= fence.length ? null : fence) : marker[1];
+  }
+  return fence ? null : todo;
+}
+
 /**
  * The caret never rests in front of a to-do's checkbox (Home, or a click left of the box, put it there, and
  * typing or Backspace then went before the box). It moves to the start of the item's text; moving left from
@@ -631,7 +643,7 @@ export const caretAfterCheckbox = EditorState.transactionFilter.of(transaction =
   const doc = transaction.newDoc;
   const line = doc.lineAt(head);
   const todo = TODO_PREFIX.exec(line.text);
-  if (!todo || head < line.from + todo[1].length || head >= line.from + todo[0].length) return transaction;
+  if (!todo || head < line.from + todo[1].length || head >= line.from + todo[0].length || !todoPrefix(doc, line)) return transaction;
   const before = transaction.startState.selection.main;
   const after = line.from + todo[0].length;
   const leaving = !transaction.docChanged && before.empty && before.head === after && line.number > 1;
@@ -644,7 +656,7 @@ export function removeTodoMarker(view) {
   const range = state.selection.main;
   if (!range.empty || state.readOnly) return false;
   const line = state.doc.lineAt(range.head);
-  const todo = TODO_PREFIX.exec(line.text);
+  const todo = todoPrefix(state.doc, line);
   if (!todo || range.head !== line.from + todo[0].length) return false;
   view.dispatch({ changes: { from: line.from + todo[1].length, to: range.head }, selection: { anchor: line.from + todo[1].length }, userEvent: 'delete.backward' });
   return true;
