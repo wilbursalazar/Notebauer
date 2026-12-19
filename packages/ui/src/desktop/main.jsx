@@ -4158,7 +4158,7 @@ function Notebauer() {
               manuscriptFolder={shownManuscriptFolder}
               showColors={!/^Research(?:\/|$)/i.test(shownFolder ?? '') || interfaceSettings.researchColors}
               showTheme={!manuscriptList}
-              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching notes or expositions.' : 'Search text or combine #tags, folder:, type: and source:.')
+              emptyMessage={vault && search.cardSearch ? (search.typed ? 'No matching cards or writing.' : 'Search text or combine #tags, folder:, type: and source:.')
                 : shownManuscriptFolder ? (manuscriptSubfolders.length ? null : 'No expositions in this folder.')
                   : vault && !searchQuery && !shownFolder ? smartInfo?.empty ?? 'No Markdown cards here yet.' : null}
               scope={`${vault?.session}|${manuscriptList}|${shownManuscriptFolder ?? shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}

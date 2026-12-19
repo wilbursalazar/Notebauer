@@ -100,12 +100,13 @@ export function folderDrop(payload, folder) {
   return ids.length ? { kind: 'move', ids, folder } : null;
 }
 
-/** Swift's confirmTrash text. */
+/** The Move to Trash question, in the app's own words: a card, or a document for writing. */
 export function trashPrompt(id, closesOpenCard) {
   const name = id.split('/').at(-1);
+  const kind = /^Manuscripts\//i.test(id) ? 'document' : 'card';
   return {
-    title: 'Move this note to Trash?',
-    message: `${name} will move to the Trash. Links to this note may no longer work.${closesOpenCard ? ' The open note will close.' : ''}`,
+    title: `Move this ${kind} to the Trash?`,
+    message: `${name} will move to the Trash. Links to this ${kind} may no longer work.${closesOpenCard ? ` The open ${kind} will close.` : ''}`,
     confirm: 'Move to Trash',
   };
 }

@@ -1052,7 +1052,7 @@ if (!process.versions.electron) {
         })(); 0`);
         await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Move to Trash" && !e.disabled)', 'Move to Trash in the card menu');
         await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Move to Trash").click(); 0');
-        await waitFor('/Move this note to Trash\\?/.test(document.querySelector("dialog[open]")?.textContent ?? "")', 'the Move to Trash question');
+        await waitFor('/Move this card to the Trash\\?/.test(document.querySelector("dialog[open]")?.textContent ?? "")', 'the Move to Trash question');
         await run('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Move to Trash").click(); 0');
         await waitFor('/Moved the card “Trash smoke” to the Trash/.test(document.querySelector(".chrome-status")?.textContent ?? "")', 'the card to be trashed');
         await waitFor('![...document.querySelectorAll("button.library-card")].some(e => e.textContent.trim().startsWith("Trash smoke"))', 'the trashed card to leave the list');

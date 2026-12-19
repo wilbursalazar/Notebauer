@@ -20,3 +20,21 @@ test('a thousand cards with disconnected trees fit in distinct rows and columns'
   assert.equal(new Set(pins.map(p=>p.position.join())).size,1000);
   assert.ok(Math.max(...pins.map(p=>p.position[1])) < 10000);
 });
+
+test('updating a Zettelkasten map adds new cards and links and keeps arranged cards where they are', async () => {
+  const { updateZettelMap, isZettelMap } = await import('./map-zettel.js');
+  const first = ['1', '1a'].map(number => ({ id: `Zettel/${number}.md`, number, zettel: true }));
+  const made = zettelLayout(first, {});
+  const board = { id: 'b', name: 'Zettelkasten', pins: made.pins.map(pin => ({ ...pin, position: [pin.position[0] + 5, 900] })), links: made.links };
+  assert.ok(isZettelMap(board) && isZettelMap({ name: 'Zettelkasten 2' }) && !isZettelMap({ name: 'Thesis map' }));
+  const cards = [...first, { id: 'Zettel/1b.md', number: '1b', zettel: true }, { id: 'Zettel/2.md', number: '2', zettel: true }];
+  const { board: next, added } = updateZettelMap(board, cards, { 'Zettel/2.md': ['Zettel/1.md'] });
+  assert.equal(added, 2);
+  assert.deepEqual(next.pins.slice(0, 2).map(pin => pin.position), board.pins.map(pin => pin.position), 'arranged cards stay put');
+  assert.ok(next.pins.slice(2).every(pin => pin.position[1] > 900), 'new cards go below');
+  const id = path => next.pins.find(pin => pin.path === path).id;
+  const pairs = next.links.map(link => [link.from, link.to]);
+  assert.ok(pairs.some(([a, b]) => a === id(first[0].id.replace(/\.md$/, '')) || a === id('Zettel/1')), 'links use the existing pins');
+  assert.equal(next.links.length, 3, 'one existing link, a new branch link and the new citation');
+  assert.equal(updateZettelMap(next, cards, { 'Zettel/2.md': ['Zettel/1.md'] }).added, 0, 'a second update adds nothing');
+});

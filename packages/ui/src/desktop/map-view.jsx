@@ -1,4 +1,4 @@
-import { zettelLayout } from './map-zettel.js';
+import { isZettelMap, updateZettelMap, zettelLayout } from './map-zettel.js';
 import { isEditableMap, manuscriptSections } from './exposition-stacks.js';
 import { mergeMapChanges, arrangeMap, arrangeTree, branchOutline, branchTree } from './map-actions.js';
 import { REVEAL_LABEL } from './card-library.jsx';
@@ -49,6 +49,8 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
   const [extras, setExtras] = useState(null);
   const mapRevision = useRef(null);
   const [problem, setProblem] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 3500); return () => clearTimeout(timer); }, [notice]);
   const [view, setView] = useState({ x: 40, y: 40, zoom: 1 });
   const [selection, setSelection] = useState([]);
   const [editing, setEditing] = useState(null); // { kind: 'idea' | 'link', id }
@@ -185,7 +187,19 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
       const ids = cards.filter(c => !c.manuscript && (c.zettel || c.kind === 'zettel')).map(c => c.id);
       if (!ids.length) { setProblem('No Zettel cards in this vault.'); return; }
       const outgoing = await invoke('zettel_links', { vaultKey, ids });
-      await createMap(zettelLayout(cards, outgoing));
+      // One Zettelkasten map, kept up to date: the button opens it and adds what is new (Wilbur, 18 Dec: the
+      // map missed new cards, and each click made another copy).
+      const current = isZettelMap(board) ? board : maps.find(isZettelMap);
+      if (!current) { await createMap({ ...zettelLayout(cards, outgoing), zettelkasten: true }); return; }
+      const { board: updated, added } = updateZettelMap(current, cards, outgoing);
+      const nextBoards = (latest.current.boards ?? []).map(item => item.id === current.id ? updated : item);
+      latest.current = { ...latest.current, boards: nextBoards };
+      setBoards(nextBoards);
+      pending.current = { boards: nextBoards, extras: pending.current?.extras ?? null };
+      if (await flush() === false) return;
+      if (current.id !== board?.id) chooseBoard(current.id);
+      if (added) fitted.current = null; // show the whole map, new cards included, once they are measured
+      setNotice(added ? `Added ${added === 1 ? '1 new card' : `${added} new cards`} to the map.` : 'The map has every Zettel card.');
     } catch (error) { setProblem(String(error)); }
     finally { setGenerating(false); }
   }
@@ -804,7 +818,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
             <button type="button" role="menuitem" onClick={() => { setMoreOpen(false); void deleteMap(); }}>Delete Map…</button>
           </div>}
         </div>}
-        <button className="map-quiet" disabled={!boards || busy || generating} title="New map of numbered branches and linked Zettel cards" onClick={generateZettel}>{generating ? 'Mapping…' : 'Zettelkasten'}</button>
+        <button className="map-quiet" disabled={!boards || busy || generating} title="The map of numbered branches and linked Zettel cards, with any new cards added" onClick={generateZettel}>{generating ? 'Mapping…' : 'Zettelkasten'}</button>
         {subset && <>
           <button onClick={() => {
             const more = new Set(subset);
@@ -828,6 +842,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
         </div>
         <button type="button" className="map-close" onClick={close} aria-label="Close the map" title="Back to writing">Done</button>
       </header>
+      {notice && !problem && <div className="map-problem map-notice" role="status">{notice}</div>}
       {problem && <div className="map-problem" role="status">{problem}<button type="button" onClick={() => setProblem('')} aria-label="Dismiss">×</button></div>}
       <div ref={canvas} className={`map-canvas${drag?.kind === 'pan' ? ' panning' : ''}${drag?.kind === 'connect' ? ' connecting' : ''}`}
         style={{ '--map-zoom': view.zoom, '--grid-x': `${view.x}px`, '--grid-y': `${view.y}px`, '--grid-size': `${24 * view.zoom}px` }}

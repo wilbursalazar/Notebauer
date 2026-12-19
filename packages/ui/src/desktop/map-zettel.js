@@ -73,3 +73,34 @@ export function zettelLayout(cards, outgoing) {
   }
   return { pins:[...pins.values()], links };
 }
+
+/** A map made by the Zettelkasten button (older maps are known by their name). */
+export const isZettelMap = board => Boolean(board?.zettelkasten) || /^Zettelkasten(?: \d+)?$/.test(board?.name ?? '');
+
+/**
+ * Brings a Zettelkasten map up to date: new Zettel cards and their links are added, and every card already on
+ * the map keeps its place (you may have arranged it). New cards are laid out as a fresh map would place them,
+ * below what is there. Nothing is removed.
+ */
+export function updateZettelMap(board, cards, outgoing) {
+  const fresh = zettelLayout(cards, outgoing);
+  const pins = board.pins ?? [];
+  const keyOf = pin => pin.uid ? 'uid:' + pin.uid : 'path:' + pin.path;
+  const existing = new Map();
+  for (const pin of pins) { existing.set(keyOf(pin), pin); existing.set('path:' + pin.path, pin); }
+  const bottom = pins.length ? Math.max(...pins.map(pin => (pin.position?.[1] ?? 0) + 170)) + 60 : 0;
+  const added = fresh.pins.filter(pin => !existing.has(keyOf(pin)) && !existing.has('path:' + pin.path));
+  const top = added.length ? Math.min(...added.map(pin => pin.position[1])) : 0;
+  const placed = added.map(pin => ({ ...pin, position: [pin.position[0], pin.position[1] - top + bottom] }));
+  const idOf = new Map();
+  for (const pin of fresh.pins) idOf.set(pin.id, (existing.get(keyOf(pin)) ?? existing.get('path:' + pin.path) ?? pin).id);
+  const links = [...(board.links ?? [])];
+  const seen = new Set(links.map(link => link.from + '>' + link.to));
+  for (const link of fresh.links) {
+    const from = idOf.get(link.from), to = idOf.get(link.to);
+    if (seen.has(from + '>' + to)) continue;
+    seen.add(from + '>' + to);
+    links.push({ ...link, from, to });
+  }
+  return { board: { ...board, zettelkasten: true, pins: [...pins, ...placed], links }, added: placed.length, linked: links.length - (board.links ?? []).length };
+}

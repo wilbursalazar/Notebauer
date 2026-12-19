@@ -84,7 +84,7 @@ test('dropping on a folder moves cards or folders, never a folder into itself', 
 });
 
 test('Trash asks with Swift\'s wording', () => {
-  assert.equal(trashPrompt('Quick/Banana.md', true).message, 'Banana.md will move to the Trash. Links to this note may no longer work. The open note will close.');
+  assert.equal(trashPrompt('Quick/Banana.md', true).message, 'Banana.md will move to the Trash. Links to this card may no longer work. The open card will close.');
   assert.equal(trashPrompt('Banana.md', false).confirm, 'Move to Trash');
 });
 
