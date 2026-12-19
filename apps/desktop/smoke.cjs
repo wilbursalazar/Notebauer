@@ -378,19 +378,15 @@ if (!process.versions.electron) {
       window.setBounds({ x: 0, y: 0, width: 850, height: bounds.height });
       // The workspace switch (Cards, Manuscripts, Flashcards) stays in the ribbon; a manuscript keeps the same layout.
       await run('document.querySelector(".chrome-places [aria-label=\\"Exposition\\"]").click()');
-      await waitFor('!!document.querySelector(".chrome-ribbon .manuscript-chooser")', 'exposition toolbar');
+      await waitFor('!!document.querySelector(\'.chrome-ribbon [aria-label="Exposition actions"]\') && !!document.querySelector(".expo-list, .expo-empty")', 'exposition toolbar and writing sidebar');
       assert.ok(await run(`(() => {
         const bar = document.querySelector('.chrome-ribbon');
-        const title = bar.querySelector('.manuscript-chooser span');
-        const original = title.textContent;
-        title.textContent = 'This is an exposition with a long title';
         const rect = bar.getBoundingClientRect();
         const fits = [...bar.querySelectorAll('button')].every(button => {
           const box = button.getBoundingClientRect();
           return box.top >= rect.top && box.bottom <= rect.bottom && box.right <= rect.right;
         });
-        title.textContent = original;
-        return fits && bar.querySelectorAll('.chrome-places .chrome-type').length === 3 &&
+        return fits && !bar.querySelector('.manuscript-chooser') && bar.querySelectorAll('.chrome-places .chrome-type').length === 3 &&
           bar.querySelector('.chrome-places [aria-label="Exposition"]').getAttribute('aria-pressed') === 'true' &&
           !document.querySelector('.exposition-titlebar');
       })()`), 'exposition toolbar controls fit at 850px');
@@ -399,15 +395,11 @@ if (!process.versions.electron) {
       assert.ok(await run('document.querySelector(".chrome-menu-list").getBoundingClientRect().right <= innerWidth'), 'exposition menu fits window');
       await run(`document.querySelector('[aria-label="Exposition actions"]').click()`);
       if (process.env.NOTEBAUER_SWITCH) {
-        await run('document.querySelector(".manuscript-chooser").click()');
-        await waitFor('!!document.querySelector("dialog.manuscript-library[open]")', 'picker open');
-        for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({ type, x: 10, y: 120, button: 'left', clickCount: 1 });
-        await waitFor('!document.querySelector("dialog.manuscript-library")', 'click outside picker');
         const old = path.join(vault, 'Zettel', '21 Memory palaces.md');
         require('node:fs').renameSync(old, old + '.gone');
         await run(`document.querySelector('.chrome-places [aria-label="Cards"]').click()`);
-        await waitFor('!document.querySelector(".manuscript-chooser")', 'return to Cards with stale previous tab');
-        console.log('Picker dismissal and stale Cards switch passed');
+        await waitFor('!document.querySelector(".expo-list")', 'return to Cards with stale previous tab');
+        console.log('Stale Cards switch passed');
         app.exit(0);
         return;
       }
@@ -539,7 +531,7 @@ if (!process.versions.electron) {
           await click('[aria-label="Exposition actions"]');
           await waitFor('!!document.querySelector(".chrome-menu-list")', 'exposition actions');
           const labels = await run('document.querySelector(".chrome-menu-list").textContent');
-          for (const label of ['Writer’s Workshop', 'Compile Expositions', 'Compare Expositions', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
+          for (const label of ['Writer’s Workshop', 'Compile', 'Compare Drafts', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
           assert.equal(labels.includes('Update Bibliography'), researcher);
           await click('[aria-label="Exposition actions"]');
         };
@@ -604,18 +596,15 @@ if (!process.versions.electron) {
             await waitFor('!!' + item, label);
             await run(item + '.click();0');
           };
-          const volume = '.manuscript-folder-rows button[title$="Volume"]';
-          await context('[data-path=":exposition"]', 'New Manuscript');
+          // Every folder in the writing folder is a manuscript, listed under Manuscripts with its chapters.
+          const volume = '.expo-list [aria-label="Volume"]';
+          await waitFor('!!document.querySelector(\'' + volume + '\')', 'Volume listed as a manuscript');
+          await click('.expo-heading [aria-label="New Manuscript"]');
           await waitFor('!!document.querySelector(".manuscript-library input")', 'Manuscript title');
           await page.insertText('My book');
           await click('.manuscript-library button.primary');
-          await waitFor('!!document.querySelector(".manuscript-crumbs svg[role=img]")', 'Open book');
-          await click('.manuscript-crumbs button');
-          await waitFor('!!document.querySelector(".manuscript-folder-title svg")', 'Closed book');
-          await context(volume, 'Use as Manuscript');
-          await menu('Organize Expositions');
-          assert.equal(await run('document.querySelectorAll(".manuscript-library-item svg[aria-label=Manuscript]").length'), 2);
-          await run('document.querySelector(".manuscript-library").close();0');
+          await waitFor('document.querySelector(\'.expo-list [aria-label="My book"]\')?.getAttribute("aria-expanded") === "true"', 'new manuscript opened out');
+          await waitFor('!!document.querySelector(".expo-list [aria-selected=true]")', 'its first chapter, open');
           await context(volume, 'Compile Manuscript');
           await waitFor('document.querySelectorAll(".author-chapter").length===2', 'two chapters');
           assert.match(await run('document.querySelector(".author-chapter").textContent'), /Beta/);
@@ -711,7 +700,7 @@ if (!process.versions.electron) {
         assert.equal(await run('document.querySelectorAll(".author-heat button").length'), 365 + new Date().getDay());
         assert.ok(await run('document.querySelector(".author-dialog").textContent.includes("1 active day")'));
         await click(cancel);
-        await menu('Compare Expositions');
+        await menu('Compare Drafts');
         await click(ok);
         await waitFor('document.querySelectorAll(".author-panes pre").length === 2', 'comparison');
         await run('for (const p of document.querySelectorAll(".author-panes pre")) p.style.height="22px"; document.querySelector(".author-panes pre").scrollTop=10000; 0');
@@ -719,7 +708,7 @@ if (!process.versions.electron) {
         await click(cancel);
         const publication = path.join(profile, 'Publication.pdf');
         require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: publication });
-        await menu('Compile Expositions');
+        await menu('Compile');
         await run('const pick = document.querySelector(".author-dialog select"); pick.selectedIndex=1; pick.dispatchEvent(new Event("change",{bubbles:true}));0');
         assert.equal(await run('document.querySelectorAll(".author-chapter").length'), 2);
         await run('document.querySelectorAll(".author-dialog textarea")[0].focus()');

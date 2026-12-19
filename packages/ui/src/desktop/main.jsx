@@ -37,7 +37,7 @@ import WritingPanes from './writing-panes.jsx';
 import { cardLink, passageLink, headingLine, linkPickerItems, linkTitleLookup, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
-import ManuscriptLibrary, { arrangeManuscripts, entryName, ManuscriptFolderRows, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
+import ManuscriptLibrary, { arrangeManuscripts, entryName, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
 import CaptureDialog from './capture.jsx';
 import SourceDialog from './source-dialog.jsx';
 import GoalDialog from './goal-dialog.jsx';
@@ -48,7 +48,7 @@ import { insertCitation, manuscriptInsertion, researchSectionInsertion } from '.
 import { autoBibliography, bibliographyEdit, formatZoteroCitation, researchCitations, zoteroMarkdown } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
 import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, useBoardStacks, useLibraryLists } from './card-library.jsx';
-import { cardKind, isExposition, manuscriptFolderDetails, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, SORTS, validSort } from './card-library.js';
+import { cardKind, isExposition, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, SORTS, validSort } from './card-library.js';
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
@@ -69,6 +69,7 @@ import './debate-view.css';
 import FlashcardsView from './flashcards-view.jsx';
 import './flashcards-view.css';
 import DeskView from './desk-view.jsx';
+import ExpositionList, { saveChapterOrder } from './exposition-list.jsx';
 import './desk-view.css';
 import { useAddonOn } from './official-addons.js';
 
@@ -1222,7 +1223,7 @@ function Notebauer() {
       changedOnDisk = disk !== draft.baseline;
       entry ??= { id: draft.id, title: draft.id.split(/[/\\]/).at(-1), external: draft.external, manuscript: draft.id.toLowerCase().startsWith('manuscripts/') };
     } else if (['quick', 'zettel', 'research', 'manuscript'].includes(draft.kind)) {
-      entry = { id: null, title: draft.kind === 'manuscript' ? 'Untitled Exposition' : 'Untitled Card',
+      entry = { id: null, title: draft.kind === 'manuscript' ? 'Untitled' : 'Untitled Card',
         draftKind: draft.kind, draftFolder: draft.folder, draftParent: draft.parent, continuation: draft.continuation,
         proposedNumber: draft.proposedNumber ?? draftFields(draft.baseline).number, draftKey: ++draftSerial.current };
     } else {
@@ -1614,7 +1615,7 @@ function Notebauer() {
     saved.current = editor.current.load(raw);
     setFocusedPane('primary');
     showCard({ id: null, draftFolder, draftParent: parent, continuation, proposedNumber: draftFields(raw).number,
-      title: kind === 'manuscript' ? 'Untitled Exposition' : 'Untitled Card', raw, draftKind: kind, draftKey: ++draftSerial.current });
+      title: kind === 'manuscript' ? 'Untitled' : 'Untitled Card', raw, draftKind: kind, draftKey: ++draftSerial.current });
     setPortrait(paper);
     setDirty(false);
     setQuery('');
@@ -1648,7 +1649,7 @@ function Notebauer() {
           if (!/\bENOENT\b/.test(String(error))) throw error;
         }
       }
-      if (isExposition(folder ?? '')) chooseFolder(previous?.id ? parentOf(previous.id) || null : null);
+      if (isExposition(folder ?? '')) leaveWritingSidebar(previous?.id ? parentOf(previous.id) || null : null);
       if (!previous) {
         saveCaret();
         await checkpoint(true);
@@ -1927,7 +1928,6 @@ function Notebauer() {
     }
     if (movedFolder) {
       setFolder(folderPath);
-      if ([...books].some(path => folderPath(path) !== path)) saveBooks(new Set([...books].map(folderPath)));
       const labels = readFolderLabels(vaultKey);
       const entries = Object.entries(labels);
       if (entries.some(([path]) => folderPath(path) !== path)) {
@@ -2552,20 +2552,15 @@ function Notebauer() {
   const manuscriptSubfolders = useMemo(() => shownManuscriptFolder
     ? arrangeManuscripts(folders.filter(path => parentOf(path) === shownManuscriptFolder), shownOrder?.order) : [],
   [shownManuscriptFolder, folders, shownOrder]);
-  const manuscriptFolderMeta = useMemo(() => manuscriptSubfolders.length
-    ? manuscriptFolderDetails(manuscriptSubfolders, folders, manuscripts) : new Map(),
-  [manuscriptSubfolders, folders, manuscripts]);
-  const [bookState, setBookState] = useState(null);
-  const bookKey = 'manuscript-books:' + vaultKey;
-  const books = useMemo(() => {
-    if (bookState?.key === bookKey) return bookState.paths;
-    try { return new Set(JSON.parse(localStorage.getItem(bookKey) ?? '[]')); }
-    catch { return new Set(); }
-  }, [bookKey, bookState]);
-  function saveBooks(paths) {
-    localStorage.setItem(bookKey, JSON.stringify([...paths]));
-    setBookState({ key: bookKey, paths });
-  }
+  const [firstChapter, setFirstChapter] = useState(null);
+  useEffect(() => {
+    if (!firstChapter || !folders?.includes(firstChapter) || busy) return;
+    setFirstChapter(null);
+    newCard(true, firstChapter);
+  }, [firstChapter, folders, busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Every folder directly inside the writing folder is a manuscript (its files are the chapters). There is no
+  // separate "use as manuscript" switch any more (Wilbur, 18 Dec: "simplify simplify simplify").
+  const books = useMemo(() => new Set((folders ?? []).filter(path => parentOf(path) === expositionFolder)), [folders, expositionFolder]);
   const folderLabels = useMemo(() => folderLabelState.key === vaultKey ? folderLabelState.labels : readFolderLabels(vaultKey),
     [folderLabelState, vaultKey]);
   const shownSmart = vault && !media && !writing && !searchQuery ? smartList ?? (shownFolder || manuscriptList ? null : 'all') : null;
@@ -2607,6 +2602,29 @@ function Notebauer() {
   const search = searchView({ media, writing, searching, query });
   // Layout: the Exposition outline of the manuscript in the main editor (Swift's ExpositionOutline).
   const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
+  // Where you were in the card library before Exposition took over the sidebar; Cards brings you back there.
+  const libraryPlace = useRef(null);
+  function enterWritingSidebar() {
+    if (!isExposition(folder ?? '')) libraryPlace.current = { folder, smartList };
+    chooseFolder(expositionFolder);
+  }
+  function leaveWritingSidebar(fallback) {
+    const place = libraryPlace.current;
+    libraryPlace.current = null;
+    chooseFolder(place ? place.folder : fallback);
+    if (place?.smartList) setSmartList(place.smartList);
+  }
+  // The sidebar follows the open file: writing shows your writing, a card shows the card library. This only acts when
+  // the kind of open file changes, so choosing a folder by hand is never undone.
+  const shownKind = card ? (manuscriptOpen ? 'writing' : card.external ? null : 'card') : null;
+  const lastShownKind = useRef(shownKind);
+  useEffect(() => {
+    const previous = lastShownKind.current;
+    lastShownKind.current = shownKind;
+    if (!shownKind || shownKind === previous || !vault || media) return;
+    if (shownKind === 'writing' && !isExposition(folder ?? '') && !searchQuery) enterWritingSidebar();
+    if (shownKind === 'card' && (isExposition(folder ?? '') || writing)) leaveWritingSidebar(card?.id ? parentOf(card.id) || null : card?.draftFolder ?? null);
+  }, [shownKind]); // eslint-disable-line react-hooks/exhaustive-deps
   const watchCardSize = interfaceSettings.cardOverflow !== 'off' && !manuscriptOpen && !focusedSide && Boolean(card) && !card.external;
   const cardOverflowing = watchCardSize && cardPages > 1;
   const overflowNote = <div className="card-overflow-note" role="status" title="The text runs past one printed card">{cardPages} cards</div>;
@@ -3631,6 +3649,37 @@ function Notebauer() {
     localStorage.setItem('card-output-mode', next ? 'document' : 'card');
   }
 
+  // Right-click menus of the Exposition sidebar: only what each kind of row needs.
+  function expositionMenu(event, kind, id, extra) {
+    event.stopPropagation();
+    const name = kind === 'manuscript' ? entryName(id) : manuscriptName(id);
+    const trash = { label: 'Move to Trash…', run: () => {
+      if (window.confirm(`Move “${name}” to the Trash?`)) void trashLibraryCard(id);
+    } };
+    if (kind === 'manuscript') return showWorkspaceMenu(event, [
+      ['New Chapter', () => newCard(true, id)],
+      ['Rename Manuscript…', () => setManuscriptLibrary({ mode: 'renameFolder', id })],
+      ...(writerOn ? [{ label: 'Compile Manuscript…', disabled: !extra.chapters, run: () => compileBook(id) }] : []),
+      '-',
+      [REVEAL_LABEL, () => revealLibraryItem(id)],
+    ]);
+    const others = [...books].filter(book => book !== parentOf(id)).sort();
+    return showWorkspaceMenu(event, [
+      ['Open', () => { const entry = cardsById.get(id); if (entry) void openCard(entry); }],
+      [kind === 'chapter' ? 'Rename Chapter…' : 'Rename Document…', () => setManuscriptLibrary({ mode: 'rename', id })],
+      ...(kind === 'chapter' ? [
+        { label: 'Move Up', disabled: extra.first, run: extra.earlier },
+        { label: 'Move Down', disabled: extra.last, run: extra.later },
+        ['Make It a Separate Document', () => libraryActions.moveCards([id], expositionFolder)],
+      ] : []),
+      ...(others.length ? [{ label: kind === 'chapter' ? 'Move to Another Manuscript' : 'Add to a Manuscript as a Chapter',
+        children: others.map(book => ({ label: entryName(book), run: () => libraryActions.moveCards([id], book) })) }] : []),
+      '-',
+      [REVEAL_LABEL, () => revealLibraryItem(id)],
+      trash,
+    ]);
+  }
+
   function showExposition() {
     if (!vault || busy) return;
     chrome.current.leaveSearch();
@@ -3638,6 +3687,7 @@ function Notebauer() {
     setWriting(false);
     if (!libraryVisible) chrome.current.toggleLibrary();
     if (manuscriptOpen) { void leaveExposition(); return; }
+    enterWritingSidebar();
     const remembered = localStorage.getItem(lastManuscriptKey(recovery.current.key));
     const entry = manuscripts.find(manuscript => manuscript.id === remembered) ?? manuscripts[0];
     if (entry) void openCard(entry);
@@ -3894,19 +3944,17 @@ function Notebauer() {
     showManuscriptPane(mode);
   }
   const manuscriptActions = <ChromeMenu label="Exposition actions" icon="moreCircle" bare iconSize={16} items={[
-    { label: 'Save Exposition', disabled: busy, run: () => perform(() => persistCard(true)) },
+    { label: 'Save', disabled: busy, run: () => perform(() => persistCard(true)) },
     { label: 'Save a Copy', disabled: busy || !vault, run: saveManuscriptCopy },
-    { label: 'Reveal in Library', disabled: busy || !card?.id || card.external, run: () => revealInLibrary(card) },
     { label: 'File History…', disabled: busy || !card?.id || card.external, run: showFileHistory },
     '-',
     ...(researcherOn ? [{ label: 'Research Desk', disabled: busy || !card?.id, run: () => setDeskOpen(true) }] : []),
-    { label: 'Organize Expositions…', disabled: busy || !vault, run: () => setManuscriptLibrary({ folder: card.id ? parentOf(card.id) : card.draftFolder }) },
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
     { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
     ...workshopAction,
     ...(writerOn ? [
-      { label: 'Compile Expositions…', disabled: busy || !manuscripts.length, run: () => openAuthorTool('Compile Expositions') },
-      { label: 'Compare Expositions…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Expositions') },
+      { label: card?.id && books.has(parentOf(card.id)) ? 'Compile Manuscript…' : 'Compile…', disabled: busy || !manuscripts.length, run: () => card?.id && books.has(parentOf(card.id)) ? compileBook(parentOf(card.id)) : openAuthorTool('Compile Expositions') },
+      { label: 'Compare Drafts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Expositions') },
       { label: 'Cross-reference…', disabled: busy, run: () => openAuthorTool('Cross-reference') },
     ] : []),
     { label: 'Open Card Beside…', disabled: busy || !vault, run: () => setQuickOpen({ beside: true }) },
@@ -3962,13 +4010,6 @@ function Notebauer() {
             onClick={() => updateWritingFocus(true)}><ChromeIcon name="focus" /></button>
           {manuscriptActions}
         </div>}>
-        {manuscriptOpen &&
-          <button type="button" className="chrome-menu-button manuscript-chooser" disabled={busy || !vault}
-            aria-label="Choose an exposition" aria-haspopup="dialog" title="Choose an exposition"
-            onClick={() => setManuscriptLibrary({ picker: true, id: card.id, folder: card.draftFolder })}>
-            <ChromeIcon name="exposition" /><span>{card.id ? manuscriptName(card.id) : 'Untitled Exposition'}</span>
-            <ChromeIcon name="chevron" size={10} />
-          </button>}
         {outputEntry && !manuscriptOpen && ribbonType === 'research' && !outputEntry.external &&
           <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}><ChromeIcon name="cite" /><span>Cite Zotero…</span></button>}
         {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
@@ -4064,8 +4105,8 @@ function Notebauer() {
         <div className="chrome-list-column" hidden={!cardListVisible}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
-          title={media ? 'Media' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? (!shownManuscriptFolder || shownManuscriptFolder === expositionFolder ? 'Exposition' : shownManuscriptFolder.split('/').at(-1)) : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
-          newLabel={manuscriptList ? 'New Exposition' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, shownManuscriptFolder ?? folder) : null}
+          title={media ? 'Media' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
+          newLabel={manuscriptList ? 'New Document' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, manuscriptList ? expositionFolder : folder) : null}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed.filter(entry => !entry.manuscript)) : null} printDisabled={busy || !listed.some(entry => !entry.manuscript)}
@@ -4098,32 +4139,22 @@ function Notebauer() {
           rename={renameAttachment} reveal={libraryActions.reveal} /> :
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : browseParentLibraryFolder}>
+            {/* In Exposition the sidebar is your writing only: Manuscripts and Documents (Wilbur, 18 Dec). */}
+            {vault && manuscriptList && <ExpositionList key={vault.session} root={expositionFolder} folders={folders} manuscripts={manuscripts}
+              draft={card && !card.id && card.draftKind === 'manuscript' ? card : null} active={card?.id} vaultKey={vaultKey} revision={orderRevision} busy={busy}
+              open={entry => entry && openCard(entry)} newDocument={() => newCard(true, expositionFolder)}
+              newManuscript={() => libraryActions.newBook(expositionFolder)} newChapter={book => newCard(true, book)}
+              menu={expositionMenu} saveOrder={(book, ids, expected) => perform(async () => {
+                try { await saveChapterOrder(vaultKey, book, ids, expected); setStatus('Saved the chapter order.'); return true; }
+                finally { setOrderRevision(revision => revision + 1); }
+              })} />}
             {/* Folders and cards are one list in one scroll (Wilbur, 17 Dec); choosing a folder starts it at the top. */}
-            {vault && <FolderBrowser key={vault.session} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
+            {vault && !manuscriptList && <FolderBrowser key={vault.session} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
               storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
-              onExposition={() => chooseFolder(expositionFolder)} manuscriptCount={manuscripts.filter(entry => isExposition(entry.id)).length} expositionCards={expositionCardsFolder}
+              onExposition={() => manuscriptOpen ? chooseFolder(expositionFolder) : showExposition()} manuscriptCount={manuscripts.filter(entry => isExposition(entry.id)).length} expositionCards={expositionCardsFolder}
               expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
               choose={chooseFolder} busy={busy} hidden={readerExpanded || media || writing || search.cardSearch} />}
-            {shownManuscriptFolder && <ManuscriptFolderRows folder={shownManuscriptFolder} root={expositionFolder} subfolders={manuscriptSubfolders}
-              books={books} active={card?.id} details={manuscriptFolderMeta} choose={chooseFolder} move={libraryActions.moveCards} moveFolder={libraryActions.moveFolder} busy={busy}
-              convertCards={libraryActions.convertCards} convertFolder={libraryActions.convertFolder}
-              reorder={shownOrder ? paths => saveExpositionOrder(paths, listed.map(entry => entry.id)) : null}
-              menu={(event, path) => showWorkspaceMenu(event, [
-                [books.has(path) ? 'Open Manuscript' : 'Open Folder', () => chooseFolder(path)],
-                ...(books.has(path) && writerOn ? [{ label: 'Compile Manuscript…', disabled: !manuscripts.some(m => parentOf(m.id) === path), run: () => compileBook(path) }] : []),
-                [books.has(path) ? 'Use as Folder' : 'Use as Manuscript', () => {
-                  const next = new Set(books);
-                  if (next.has(path)) next.delete(path);
-                  else next.add(path);
-                  saveBooks(next);
-                }],
-                ['New Exposition Here', () => { chooseFolder(path); newCard(true, path); }],
-                ['New Manuscript…', () => libraryActions.newBook(path)],
-                ['New Folder Inside…', () => setManuscriptLibrary({ mode: 'newFolder', folder: path })],
-                ['Rename Folder…', () => setManuscriptLibrary({ mode: 'renameFolder', id: path })],
-                [REVEAL_LABEL, () => revealLibraryItem(path)],
-              ])} />}
-            <CardList entries={search.waiting ? [] : listed} allCards={allCards} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
+            {!manuscriptList && <CardList entries={search.waiting ? [] : listed} allCards={allCards} draft={libraryDraft} selected={outputEntry?.id} primary={card?.id} busy={busy} actions={actions}
               manuscriptFolder={shownManuscriptFolder}
               showColors={!/^Research(?:\/|$)/i.test(shownFolder ?? '') || interfaceSettings.researchColors}
               showTheme={!manuscriptList}
@@ -4133,8 +4164,8 @@ function Notebauer() {
               scope={`${vault?.session}|${manuscriptList}|${shownManuscriptFolder ?? shownFolder ?? ''}|${shownSmart ?? ''}|${searchQuery}`}
               favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} onCopyDeepLink={copyDeepLink} fileActions={libraryActions} folders={folders}
               here={shownManuscriptFolder ?? shownFolder ?? ''}
-              onPrint={printSupported && !manuscriptList ? printLibraryCards : null} />
-            {vault && (shownFolder || shownManuscriptFolder || searchQuery) && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
+              onPrint={printSupported && !manuscriptList ? printLibraryCards : null} />}
+            {vault && !manuscriptList && (shownFolder || searchQuery) && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
               results={Boolean(searchQuery)} query={searchQuery} folder={searchQuery ? searchFolder : shownFolder ?? shownManuscriptFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy}
               rename={renameAttachment} reveal={libraryActions.reveal} />}
           </div>}
@@ -4335,7 +4366,9 @@ function Notebauer() {
         <button disabled={busy} onClick={() => visitFolder(null)} title="Unfiled">{vault.name}</button>
         {crumbs.map((name, i) => {
           const path = crumbs.slice(0, i + 1).join('/');
-          return <React.Fragment key={path}><span>›</span><button disabled={busy} title={path} onClick={() => visitFolder(path)}>{name}</button></React.Fragment>;
+          const writingFolder = path === expositionFolder;
+          return <React.Fragment key={path}><span>›</span><button disabled={busy} title={writingFolder ? 'Exposition' : path}
+            onClick={() => writingFolder || isExposition(path) ? chooseFolder(expositionFolder) : visitFolder(path)}>{writingFolder ? 'Exposition' : name}</button></React.Fragment>;
         })}
         {/* Ends with the open file's name, so it reads as that file's location, not the folder shown in the sidebar. */}
         {locationEntry?.id && <><span>›</span><span className="file-crumbs-file" title={locationEntry.id}>{entryName(locationEntry.id).replace(/\.md$/i, '')}</span></>}
@@ -4459,9 +4492,10 @@ function Notebauer() {
       rename={(id, title) => organizeManuscript({ kind: 'renameCard', id, title })}
       move={(id, folder) => organizeManuscript({ kind: 'moveCard', id, folder })} newFolder={newManuscriptFolder} newBook={async (parent, name) => {
         const path = await newManuscriptFolder(parent, name);
-        saveBooks(new Set([...books, path]));
         setManuscriptLibrary(null);
-        chooseFolder(path);
+        // A new manuscript starts with its first chapter open, once the new folder is in the vault's list.
+        chooseFolder(expositionFolder);
+        setFirstChapter(path);
       }}
       renameFolder={async (path, name) => (await organizeManuscript({ kind: 'renameFolder', path, name })).folder?.to ?? path}
       reveal={revealLibraryItem} close={() => setManuscriptLibrary(null)} />}

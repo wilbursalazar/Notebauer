@@ -180,7 +180,9 @@ export default function ManuscriptLibrary({ books, active, initial, root, folder
   const entries = arrangeManuscripts([...byId.keys()], snapshot?.order).map(id => byId.get(id));
   const children = arrangeManuscripts(options.filter(path => parentOf(path) === selectedFolder), snapshot?.order);
   const targets = options.filter(path => path !== parentOf(edit?.id ?? ''));
-  const editTitle = edit && ({ rename: 'Rename Exposition', move: 'Move Exposition', newBook: 'New Manuscript', newFolder: 'New Exposition Folder', renameFolder: 'Rename Exposition Folder' })[edit.mode];
+  const inBook = edit?.id && books.has(parentOf(edit.id));
+  const editTitle = edit && ({ rename: inBook ? 'Rename Chapter' : 'Rename Document', move: inBook ? 'Move Chapter' : 'Move Document',
+    newBook: 'New Manuscript', newFolder: 'New Folder', renameFolder: 'Rename Manuscript' })[edit.mode];
 
   useLayoutEffect(() => { dialog.current.showModal(); }, []);
 
@@ -265,12 +267,12 @@ export default function ManuscriptLibrary({ books, active, initial, root, folder
           <option value="" disabled>Choose a folder</option>
           {targets.map(path => <option key={path} value={path}>{folderLabel(path, root)}</option>)}
         </select>
-      </label> : <label>{edit.mode === 'rename' ? 'Filename' : edit.mode === 'newBook' ? 'Manuscript title' : 'Folder name'}
+      </label> : <label>{edit.mode === 'rename' ? (inBook ? 'Chapter title' : 'Document title') : edit.mode === 'newBook' || edit.mode === 'renameFolder' ? 'Manuscript title' : 'Folder name'}
         <input value={name} onChange={event => setName(event.target.value)} disabled={pending} autoFocus required />
       </label>}
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button type="button" disabled={pending} onClick={() => { setEdit(null); setError(''); }}>Back to Expositions</button>
+        <button type="button" disabled={pending} onClick={() => { if (initial.mode) close(); else { setEdit(null); setError(''); } }}>Cancel</button>
         <button type="submit" className="primary" disabled={pending || !(edit.mode === 'move' ? destination : name.trim())}>
           {pending ? 'Saving…' : edit.mode === 'move' ? 'Move' : edit.mode === 'newBook' ? 'Create Manuscript' : edit.mode === 'newFolder' ? 'Create Folder' : 'Rename'}
         </button>
