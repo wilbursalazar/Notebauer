@@ -56,6 +56,19 @@ test('catalog installs stay off, preserve data, roll back failures and protect l
   await assert.rejects(installAddon(fs, first, code, '1.1.0'), /Refresh/);
 });
 
+test('a leftover "on" entry for a deleted add-on folder does not block installing it again', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-store-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fs = await nodeFileSystem(root);
+  const [first] = decode({ manifest, sha256: await addonDigest(code) });
+  await installAddon(fs, first, code, null);
+  await setAddonEnabled(fs, 'example', true);
+  await fs.remove(ADDONS_FOLDER + '/example');
+  await installAddon(fs, first, code, null);
+  assert.equal(await readAddonCode(fs, 'example', first.manifest), code);
+  assert.deepEqual(await listAddons(fs), [{ manifest: first.manifest, enabled: false }]);
+});
+
 test('local folder review reads just the package, checks its ID and verifies a supplied digest', async () => {
   const entry = (path: string, text: string) => ({
     webkitRelativePath: path, size: text.length, arrayBuffer: async () => new TextEncoder().encode(text).buffer,

@@ -1,4 +1,4 @@
-import { ENABLED_ADDONS_FILE, MAX_ADDON_CODE, addonDigest, ensureAddonsFolder, parseManifest, type AddonManifest } from './addons.ts';
+import { ENABLED_ADDONS_FILE, MAX_ADDON_CODE, addonDigest, ensureAddonsFolder, parseManifest, setAddonEnabled, type AddonManifest } from './addons.ts';
 import { CONFIG_FOLDER, type FileSystem } from './fs.ts';
 
 export { addonDigest };
@@ -58,9 +58,13 @@ export async function installAddon(fs: FileSystem, release: AddonRelease, code: 
   const folder = (await ensureAddonsFolder(fs)) + '/' + id;
   const info = folder + '/manifest.json', script = folder + '/main.js';
   const metadata = JSON.stringify({ ...manifest, sha256 }, null, 2) + '\n';
+  // A running add-on must be switched off first. An "on" entry left behind after its folder was deleted
+  // runs nothing and has no switch in Settings: drop it, so the new install arrives switched off.
   if (await fs.stat(ENABLED_ADDONS_FILE)) {
     const enabled = JSON.parse(await fs.readText(ENABLED_ADDONS_FILE));
-    if (!Array.isArray(enabled) || enabled.includes(id)) throw new Error('Switch off the add-on before installing or updating.');
+    const stale = previous === null && !(await fs.stat(folder));
+    if (!Array.isArray(enabled) || (enabled.includes(id) && !stale)) throw new Error('Switch off the add-on before installing or updating.');
+    if (stale && enabled.includes(id)) await setAddonEnabled(fs, id, false);
   }
   if (previous === null) {
     if (await fs.stat(folder)) throw new Error('This add-on folder already exists.');
