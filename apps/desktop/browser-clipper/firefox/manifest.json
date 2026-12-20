@@ -3,6 +3,7 @@
   "name": "Send to Notebauer",
   "version": "1.0.0",
   "description": "Right-click to clip a web page or a passage into Notebauer on this computer.",
+  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
   "permissions": [
     "activeTab",
     "scripting",
@@ -22,6 +23,7 @@
     "open_in_tab": true
   },
   "action": {
+    "default_icon": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
     "default_title": "Clip this page to Notebauer"
   },
   "commands": {
