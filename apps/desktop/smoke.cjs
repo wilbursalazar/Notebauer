@@ -578,7 +578,18 @@ if (!process.versions.electron) {
           await run(`const canvas=document.querySelector('.map-canvas'); canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
           if (process.env.NOTEBAUER_MAP_DROP === 'isolate') {
             assert.equal(await run('document.querySelectorAll(".map-link").length'), 1);
-            await run(`[...document.querySelectorAll('.map-card')].find(el=>el.textContent.includes('Outside')).dispatchEvent(new PointerEvent('pointerdown',{button:0,shiftKey:true,bubbles:true}));0`);
+            const excludeOutside = () => run(`[...document.querySelectorAll('.map-card')].find(el=>el.textContent.includes('Outside')).dispatchEvent(new PointerEvent('pointerdown',{button:0,shiftKey:true,bubbles:true}));0`);
+            await excludeOutside();
+            await run(`const transfer = new DataTransfer();
+              for (const type of ['copy','paste']) canvas.dispatchEvent(new ClipboardEvent(type,{bubbles:true,cancelable:true,clipboardData:transfer}));0`);
+            await waitFor('document.querySelectorAll(".map-card").length === 5', 'two pasted map cards');
+            await mapTool('Zettelkasten');
+            await waitFor('document.body.innerText.includes("The map has every Zettel card.")', 'refresh with pasted cards');
+            assert.equal(await run('document.querySelectorAll(".map-link").length'), 1, 'refresh keeps pasted cards detached');
+            await run(`canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,bubbles:true}));0`);
+            await waitFor('document.querySelectorAll(".map-card").length === 3', 'undo paste');
+            await run(`canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
+            await excludeOutside();
           }
           await mapTool('Group…');
           await waitFor('!!document.querySelector("[name=groupName]")','name');

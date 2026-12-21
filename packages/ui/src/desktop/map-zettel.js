@@ -97,7 +97,7 @@ export function updateZettelMap(board, cards, outgoing) {
     const card = resolve(pin);
     if (!card) return pin;
     const path = cardPath(card);
-    existing.set(path, pin.id);
+    if (!existing.has(path)) existing.set(path, pin.id);
     return path === pin.path ? pin : { ...pin, path };
   });
   const bottom = pins.length ? Math.max(...pins.map(pin => (pin.position?.[1] ?? 0) + 170)) + 60 : 0;

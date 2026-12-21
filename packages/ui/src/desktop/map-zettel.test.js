@@ -75,3 +75,15 @@ test('refresh keeps both hierarchy and explicit links without moving edited card
   assert.equal(updateZettelMap(board, cards, {}).linked, 0);
   assert.deepEqual(updateZettelMap(board, cards, outgoing).board.links.map(l => l.dotted), [true,false]);
 });
+
+test('refresh leaves a pasted copy detached and connects new descendants to the original', async () => {
+  const { updateZettelMap } = await import('./map-zettel.js');
+  const cards = ['1','1a','1b'].map(number => ({ id:number+'.md', number, zettel:true }));
+  const board = zettelLayout(cards.slice(0, 2), {});
+  const original = board.pins[0];
+  board.pins.push({ ...original, id:'copy', position:[28,28] });
+  const next = updateZettelMap(board, cards, {});
+  assert.equal(next.linked, 1);
+  assert.deepEqual(next.board.links.map(link => link.from), [original.id, original.id]);
+  assert.equal(updateZettelMap(next.board, cards, {}).linked, 0);
+});
