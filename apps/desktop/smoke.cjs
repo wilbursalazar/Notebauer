@@ -47,6 +47,7 @@ if (!process.versions.electron) {
   app.setPath('userData', profile);
   const vault = path.join(profile, 'Smoke Vault');
   mkdirSync(path.join(vault, 'Zettel'), { recursive: true });
+  if (process.env.NOTEBAUER_MAP_DROP === 'isolate') writeFileSync(path.join(vault, 'Zettel', 'Outside.md'), '# Outside group');
   mkdirSync(path.join(vault, 'Research'), { recursive: true });
   mkdirSync(path.join(vault, 'Workspaces', 'Exposition'), { recursive: true });
   writeFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), "---\ncard_id: '21'\ncolor: blue\n---\n# Memory palaces\n\n#memory Loci turn places into an index.\n");
@@ -575,12 +576,15 @@ if (!process.versions.electron) {
             app.exit(0); return;
           }
           await run(`const canvas=document.querySelector('.map-canvas'); canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
+          if (process.env.NOTEBAUER_MAP_DROP === 'isolate') {
+            await run(`document.querySelector('.map-card').dispatchEvent(new PointerEvent('pointerdown',{button:0,shiftKey:true,bubbles:true}));0`);
+          }
           await mapTool('Group…');
           await waitFor('!!document.querySelector("[name=groupName]")','name');
           await page.insertText('Evidence');
           await mapTool('Group Cards');
           await waitFor('!!document.querySelector(".map-cluster button")','cluster');
-          if (process.env.NOTEBAUER_MAP_DROP === 'refresh') {
+          if (['refresh', 'isolate'].includes(process.env.NOTEBAUER_MAP_DROP)) {
             const count = await run('document.querySelectorAll(".map-card").length');
             const keys = shiftKey => run(`canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,shiftKey:${shiftKey},bubbles:true}));0`);
             await run(`document.querySelector('.map-cluster button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:250,clientY:200}));0`);
@@ -589,10 +593,15 @@ if (!process.versions.electron) {
             await run(`canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
             await mapTool('Remove');
             await waitFor('!document.querySelector(".map-card")', 'empty map');
+            const remaining = process.env.NOTEBAUER_MAP_DROP === 'isolate' ? 1 : 0;
+            if (remaining) {
+              await mapTool('Show All');
+              assert.equal(await run('document.querySelectorAll(".map-card").length'), remaining, 'Select All must protect hidden cards');
+            }
             await mapTool('Zettelkasten');
             await waitFor('document.querySelectorAll(".map-card").length === ' + count, 'refreshed cards visible');
             await keys(false);
-            await waitFor('!document.querySelector(".map-card")', 'undo just the refresh');
+            await waitFor('document.querySelectorAll(".map-card").length === ' + remaining, 'undo just the refresh');
             await keys(true);
             await waitFor('document.querySelectorAll(".map-card").length === ' + count, 'redo refresh');
             console.log('Isolated map refresh, undo and redo passed');

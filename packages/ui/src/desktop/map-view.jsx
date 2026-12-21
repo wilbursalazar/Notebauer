@@ -740,7 +740,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
       const command = event.metaKey || event.ctrlKey;
       if ((event.key === 'Backspace' || event.key === 'Delete') && selection.length) { event.preventDefault(); removeSelected(); }
       else if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); }
-      else if (command && event.key.toLowerCase() === 'a') { event.preventDefault(); setSelection(nodes.map(node => node.id)); }
+      else if (command && event.key.toLowerCase() === 'a') { event.preventDefault(); setSelection(visible.map(node => node.id)); }
       else if (event.key === 'Escape') setSelection([]);
       else if (event.key === 'Enter' && selection.length === 1 && mine.ideas.some(idea => idea.id === selection[0] && !isDivider(idea))) {
         event.preventDefault(); setEditing({ kind: 'idea', id: selection[0] });
