@@ -66,6 +66,9 @@ if (!process.versions.electron) {
     writeFileSync(path.join(vault, 'Proofs', 'Upright.md'), '---\norientation: portrait\n---\n# Upright');
   }
   mkdirSync(path.join(vault, 'Quick'));
+  if (process.env.NOTEBAUER_SIDEBAR) {
+    for (const name of ['One', 'Two']) mkdirSync(path.join(vault, 'Quick', name));
+  }
   writeFileSync(path.join(vault, 'Quick', 'Diagram card.md'), '# Diagram card\n\nBefore the drawing.\n');
   writeFileSync(path.join(vault, 'Quick', 'Places.md'), '# Places\n\nSee [[21 Memory palaces]] for the method.\n');
   // A card copied in Finder carries its original's uid; the copy gets its own when the library loads.
@@ -392,6 +395,21 @@ if (!process.versions.electron) {
           await waitFor(`!document.querySelector('.expo-list') && !!document.querySelector('#cards') && !!document.querySelector('.chrome-places [aria-label="Cards"][aria-pressed=true]')`, 'back to cards');
           assert.equal(await run('document.querySelectorAll(".library-results .folder-browser").length'), 1, 'exactly one folder list');
         }
+        const folderKey = (key, parent = false) => run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{
+          key:${JSON.stringify(key)}, bubbles:true, cancelable:true, ${process.platform === 'darwin' ? 'metaKey' : 'ctrlKey'}:${parent}
+        }));0`);
+        await run(`document.querySelector('.library-folder[data-path="Quick"]').focus();0`);
+        await folderKey('ArrowRight');
+        await waitFor(`!!document.querySelector('.library-folder[data-path="Quick/Two"]')`, 'expanded Quick');
+        await folderKey('ArrowRight');
+        await waitFor('document.activeElement.dataset.path === "Quick/One"', 'first child');
+        await folderKey('ArrowDown');
+        await waitFor('document.activeElement.dataset.path === "Quick/Two"', 'second child');
+        await folderKey('ArrowUp', true);
+        await waitFor(`!!document.querySelector('.library-folder[data-path="Quick"][aria-selected=true]')`, 'selected parent');
+        assert.equal(await run('document.activeElement.dataset.path'), 'Quick', 'parent shortcut keeps focus on the selected folder');
+        await folderKey('Enter');
+        assert.equal(await run('document.querySelector(".library-folder[aria-selected=true]").dataset.path'), 'Quick');
         console.log('Repeated sidebar switches passed');
         app.exit(0); return;
       }

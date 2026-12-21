@@ -45,6 +45,7 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   // ...and scrolled into the tree's own view (the tree scrolls apart from the cards).
   useEffect(() => {
     const row = tree.current?.querySelector('[aria-selected="true"]');
+    if (row && tree.current?.contains(document.activeElement)) setFocusPath(row.dataset.path);
     row?.scrollIntoView?.({ block: 'nearest' });
   }, [selected, smart, expositionSelected]);
 
@@ -223,6 +224,8 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   }
 
   function onKeyDown(event) {
+    // The library handles the parent-folder shortcut.
+    if (event.key === 'ArrowUp' && (event.metaKey || event.ctrlKey)) return;
     const index = rows.findIndex(row => row.path === focused?.path);
     if (index < 0) return;
     const row = rows[index];
