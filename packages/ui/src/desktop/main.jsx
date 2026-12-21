@@ -69,7 +69,7 @@ import './debate-view.css';
 import FlashcardsView from './flashcards-view.jsx';
 import './flashcards-view.css';
 import DeskView from './desk-view.jsx';
-import ExpositionList, { saveChapterOrder } from './exposition-list.jsx';
+import ExpositionList, { chapterOrder, saveChapterOrder } from './exposition-list.jsx';
 import './desk-view.css';
 import { useAddonOn } from './official-addons.js';
 
@@ -2711,10 +2711,9 @@ function Notebauer() {
     const vaultKey = recovery.current.key;
     const entry = activeCard.current;
     if (!entry?.id || !entry.manuscript) throw new Error('Save the exposition first.');
-    const folder = parentOf(entry.id);
-    const inBook = books.has(folder);
-    const order = inBook ? await invoke('read_manuscript_order', { vaultKey, folder }).catch(() => null) : null;
-    const members = inBook ? arrangeManuscripts(manuscripts.filter(item => parentOf(item.id) === folder).map(item => item.id), order) : [entry.id];
+    const folder = bookFor(entry.id);
+    const inBook = Boolean(folder);
+    const members = inBook ? (await chapterOrder(vaultKey, folder, manuscripts)).ids : [entry.id];
     const { boards: allBoards } = await invoke('read_boards', { vaultKey });
     const texts = await invoke('read_research_texts', { vaultKey, ids: [...members, ...librarySources.map(source => source.id)] });
     const liveText = id => (id === entry.id && !focusedSide ? getOutputText() : null) ?? texts[id] ?? '';
@@ -3480,13 +3479,23 @@ function Notebauer() {
   const changedCards = useMemo(() => printable.filter(entry => (entry.modified_at ?? 0) > lastPrint), [printable, lastPrint]);
   const printLibraryCards = useCallback(entries => actions.current.printBatch(entries), []);
   const revealLibraryItem = useCallback(path => invoke('reveal_in_folder', { path }).catch(error => setStatus(String(error))), []);
+  function bookFor(id) {
+    return id && [...books].find(book => id.startsWith(book + '/'));
+  }
+
+  async function openBook(folder) {
+    try {
+      const { ids } = await chapterOrder(vaultKey, folder, manuscripts);
+      if (watching.current.session === vaultSession && ids.length) void openCard(cardsById.get(ids[0]));
+    } catch (error) { setStatus(String(error)); }
+  }
+
   async function compileBook(folder) {
     try {
-      const stored = await invoke('read_manuscript_order', { vaultKey, folder });
+      const { ids } = await chapterOrder(vaultKey, folder, manuscripts);
       if (watching.current.session !== vaultSession) return;
-      const ids = manuscripts.filter(entry => parentOf(entry.id) === folder).map(entry => entry.id);
       setAuthorTool({ kind: 'Compile Expositions', target: citationTarget(), session: vaultSession,
-        chapters: arrangeManuscripts(ids, stored) });
+        chapters: ids });
     } catch (error) { setStatus(String(error)); }
   }
   const libraryActions = {
@@ -3663,7 +3672,7 @@ function Notebauer() {
       '-',
       [REVEAL_LABEL, () => revealLibraryItem(id)],
     ]);
-    const others = [...books].filter(book => book !== parentOf(id)).sort();
+    const others = [...books].filter(book => book !== bookFor(id)).sort();
     return showWorkspaceMenu(event, [
       ['Open', () => { const entry = cardsById.get(id); if (entry) void openCard(entry); }],
       [kind === 'chapter' ? 'Rename Chapter…' : 'Rename Document…', () => setManuscriptLibrary({ mode: 'rename', id })],
@@ -3953,7 +3962,7 @@ function Notebauer() {
     { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
     ...workshopAction,
     ...(writerOn ? [
-      { label: card?.id && books.has(parentOf(card.id)) ? 'Compile Manuscript…' : 'Compile…', disabled: busy || !manuscripts.length, run: () => card?.id && books.has(parentOf(card.id)) ? compileBook(parentOf(card.id)) : openAuthorTool('Compile Expositions') },
+      { label: bookFor(card?.id) ? 'Compile Manuscript…' : 'Compile…', disabled: busy || !manuscripts.length, run: () => bookFor(card?.id) ? compileBook(bookFor(card.id)) : openAuthorTool('Compile Expositions') },
       { label: 'Compare Drafts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Expositions') },
       { label: 'Cross-reference…', disabled: busy, run: () => openAuthorTool('Cross-reference') },
     ] : []),
@@ -4142,7 +4151,7 @@ function Notebauer() {
             {/* In Exposition the sidebar is your writing only: Manuscripts and Documents (Wilbur, 18 Dec). */}
             {vault && manuscriptList && <ExpositionList key={`ExpositionList:${vault.session}`} root={expositionFolder} folders={folders} manuscripts={manuscripts}
               draft={card && !card.id && card.draftKind === 'manuscript' ? card : null} active={card?.id} vaultKey={vaultKey} revision={orderRevision} busy={busy}
-              open={entry => entry && openCard(entry)} newDocument={() => newCard(true, expositionFolder)}
+              openBook={openBook} open={entry => entry && openCard(entry)} newDocument={() => newCard(true, expositionFolder)}
               newManuscript={() => libraryActions.newBook(expositionFolder)} newChapter={book => newCard(true, book)}
               menu={expositionMenu} saveOrder={(book, ids, expected) => perform(async () => {
                 try { await saveChapterOrder(vaultKey, book, ids, expected); setStatus('Saved the chapter order.'); return true; }

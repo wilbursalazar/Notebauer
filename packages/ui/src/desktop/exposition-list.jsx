@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { invoke } from './backend.js';
 import { Glyph } from './icons.jsx';
-import { arrangeManuscripts, entryName, useManuscriptOrder } from './manuscript-library.jsx';
+import { arrangeManuscripts, entryName } from './manuscript-library.jsx';
 import { parentOf, reorderedIds } from './library-file-ops.js';
 import { isExposition, manuscriptName } from './card-library.js';
 import './exposition-list.css';
@@ -28,21 +28,55 @@ function Row({ depth = 0, icon, name, meta, active, expanded, onToggle, onOpen, 
   </li>;
 }
 
+// Each folder owns its order file. Expand subfolders in place without moving any files.
+export async function chapterOrder(vaultKey, book, entries) {
+  const children = new Map();
+  for (const { id } of entries) {
+    if (!id.startsWith(book + '/')) continue;
+    let child = id;
+    while (child !== book) {
+      const folder = parentOf(child);
+      if (children.has(folder)) { children.get(folder).add(child); break; }
+      children.set(folder, new Set([child]));
+      child = folder;
+    }
+  }
+  const orders = new Map();
+  async function expand(folder) {
+    const order = await invoke('read_manuscript_order', { vaultKey, folder });
+    const siblings = arrangeManuscripts([...children.get(folder)], order);
+    orders.set(folder, { order, siblings });
+    return (await Promise.all(siblings.map(id => children.has(id) ? expand(id) : id))).flat();
+  }
+  return { ids: children.size ? await expand(book) : [], orders };
+}
+
 function Chapters({ book, vaultKey, revision, entries, active, busy, open, menu, newChapter, saveOrder }) {
-  const snapshot = useManuscriptOrder(vaultKey, book, revision);
-  const ids = arrangeManuscripts(entries.map(entry => entry.id), snapshot?.order);
+  const [snapshot, setSnapshot] = useState(null);
+  const paths = JSON.stringify(entries.map(entry => entry.id));
+  useEffect(() => {
+    let live = true;
+    chapterOrder(vaultKey, book, entries).then(result => {
+      if (live) setSnapshot(result);
+    }).catch(error => { if (live) setSnapshot({ error: String(error) }); });
+    return () => { live = false; };
+  }, [vaultKey, book, revision, paths]); // eslint-disable-line react-hooks/exhaustive-deps
   const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const ids = snapshot?.ids?.filter(id => byId.has(id)) ?? [];
   const move = (id, offset) => {
-    const index = ids.indexOf(id);
-    const next = reorderedIds(ids, [id], offset < 0 ? ids[index - 1] : ids[index + 2]);
-    return saveOrder(book, next, snapshot?.order ?? null);
+    const folder = parentOf(id);
+    const { siblings, order } = snapshot.orders.get(folder);
+    const index = siblings.indexOf(id);
+    const next = reorderedIds(siblings, [id], offset < 0 ? siblings[index - 1] : siblings[index + 2]);
+    return saveOrder(folder, next, order);
   };
   return <>
+    {snapshot?.error && <li role="alert">{snapshot.error}</li>}
     {ids.map((id, index) => <Row key={id} depth={1} active={id === active} busy={busy}
       icon={<span className="expo-number">{index + 1}</span>} name={manuscriptName(id)} label={`Chapter ${index + 1}: ${manuscriptName(id)}`}
       onOpen={() => open(byId.get(id))}
       onMenu={event => menu(event, 'chapter', id, {
-        first: index === 0, last: index === ids.length - 1,
+        first: parentOf(ids[index - 1] ?? '') !== parentOf(id), last: parentOf(ids[index + 1] ?? '') !== parentOf(id),
         earlier: () => move(id, -1), later: () => move(id, 1),
       })} />)}
     <li className="expo-add" style={{ '--depth': 1 }}>
@@ -52,7 +86,7 @@ function Chapters({ book, vaultKey, revision, entries, active, busy, open, menu,
 }
 
 export default function ExpositionList({ root, folders, manuscripts, draft, active, vaultKey, revision, busy,
-  open, newDocument, newManuscript, newChapter, menu, saveOrder }) {
+  open, openBook, newDocument, newManuscript, newChapter, menu, saveOrder }) {
   const books = (folders ?? []).filter(path => parentOf(path) === root).sort(titleOrder.compare);
   const chapters = new Map(books.map(book => [book, []]));
   const documents = [];
@@ -76,7 +110,7 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
   // The manuscript you are writing in is always opened out, so you can see where you are.
   useEffect(() => {
     if (activeBook && !opened.has(activeBook)) setOpened(previous => new Set([...previous, activeBook]));
-  }, [activeBook]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeBook, active]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify([...opened])); } catch { /* storage unavailable */ } }, [opened, storageKey]);
   const toggle = book => setOpened(previous => {
     const next = new Set(previous);
@@ -104,14 +138,14 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
     {!books.length && <li role="presentation" className="expo-hint">A book or thesis with each chapter in its own file.</li>}
     {books.map(book => {
       const own = chapters.get(book);
-      const expanded = opened.has(book) || book === activeBook;
+      const expanded = opened.has(book);
       return <React.Fragment key={book}>
         <Row depth={0} name={entryName(book)} busy={busy} expanded={expanded} onToggle={() => toggle(book)}
           icon={<Glyph name={expanded ? 'bookOpen' : 'bookClosed'} size={15} className="expo-icon" />}
           meta={own.length === 1 ? '1 chapter' : `${own.length} chapters`}
-          onOpen={() => { if (!expanded) toggle(book); if (own.length && !(active && active.startsWith(book + '/'))) open(own.find(entry => parentOf(entry.id) === book) ?? own[0]); }}
+          onOpen={() => { if (!expanded) toggle(book); if (own.length && !(active && active.startsWith(book + '/'))) openBook(book); }}
           onMenu={event => menu(event, 'manuscript', book, { chapters: own.length })} />
-        {expanded && <Chapters book={book} vaultKey={vaultKey} revision={revision} entries={own.filter(entry => parentOf(entry.id) === book)}
+        {expanded && <Chapters book={book} vaultKey={vaultKey} revision={revision} entries={own}
           active={active} busy={busy} open={open} menu={menu} newChapter={newChapter} saveOrder={saveOrder} />}
         {expanded && draftInBook === book && draftRow}
       </React.Fragment>;

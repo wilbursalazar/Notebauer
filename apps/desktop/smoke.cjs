@@ -79,7 +79,10 @@ if (!process.versions.electron) {
       const folder = path.join(vault, 'Workspaces', 'Exposition', 'Volume');
       mkdirSync(folder);
       for (const name of ['Alpha', 'Beta']) writeFileSync(path.join(folder, name + '.md'), '# ' + name + '\n\nChapter text.');
-      writeFileSync(path.join(folder, '.kaster-order'), 'Beta.md\nAlpha.md\n');
+      mkdirSync(path.join(folder, 'Part'));
+      writeFileSync(path.join(folder, 'Part', 'Sources.md'), '# Sources\n\nSources.');
+      writeFileSync(path.join(folder, 'Part', 'Notes.md'), '# Notes\n\nNested chapter.');
+      writeFileSync(path.join(folder, '.kaster-order'), 'Beta.md\nAlpha.md\nPart\n');
     }
     const root = process.env.NOTEBAUER_WORKSHOPS || path.join(__dirname, '../../packages/workshops');
     for (const id of ['writers-workshop', 'researchers-workshop']) {
@@ -619,9 +622,22 @@ if (!process.versions.electron) {
           await click('.manuscript-library button.primary');
           await waitFor('document.querySelector(\'.expo-list [aria-label="My book"]\')?.getAttribute("aria-expanded") === "true"', 'new manuscript opened out');
           await waitFor('!!document.querySelector(".expo-list [aria-selected=true]")', 'its first chapter, open');
+          await click(volume);
+          await waitFor('!!document.querySelector(".expo-list [aria-selected=true].expo-row .expo-number")', 'open chapter');
+          const chapters = () => run('[...document.querySelectorAll(".expo-number")].map(n => n.parentElement.querySelector(".expo-name").textContent)');
+          assert.deepEqual(await chapters(), ['Beta', 'Alpha', 'Notes', 'Sources']);
+          assert.equal(await run('document.querySelector(".expo-row[aria-selected=true] .expo-name").textContent'), 'Beta');
+          await context('.expo-row[aria-label="Chapter 4: Sources"]', 'Move Up');
+          await waitFor('document.querySelectorAll(".expo-number")[2]?.parentElement.textContent.includes("Sources")', 'nested move');
+          await click(volume + ' .expo-disclosure');
+          await waitFor('!document.querySelector(".expo-number")', 'fold active manuscript');
+          await click(volume + ' .expo-disclosure');
+          await waitFor('document.querySelectorAll(".expo-number").length===4', 'reopen manuscript');
+          assert.deepEqual(await chapters(), ['Beta', 'Alpha', 'Sources', 'Notes']);
           await context(volume, 'Compile Manuscript');
-          await waitFor('document.querySelectorAll(".author-chapter").length===2', 'two chapters');
-          assert.match(await run('document.querySelector(".author-chapter").textContent'), /Beta/);
+          await waitFor('document.querySelectorAll(".author-chapter").length===4', 'four chapters');
+          const compiled = await run('[...document.querySelectorAll(".author-chapter")].map(row => row.textContent)');
+          assert.deepEqual(compiled.map(label => label.match(/Beta|Alpha|Sources|Notes/)?.[0]), await chapters());
           const file = path.join(profile, 'Volume.pdf');
           require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
           await click('.author-dialog button.primary');
