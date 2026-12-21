@@ -138,6 +138,14 @@ test('smart lists follow Swift: Recent in opening order, Favorites and Unprinted
   assert.deepEqual(smartListCards('unprinted', cards, { lastPrint: 100 }).entries.map(c => c.id), ['b', 'c']);
 });
 
+test('an expanded folder becomes a leaf when its last child moves away', () => {
+  const expanded = new Set(['Quick']);
+  const rows = visibleFolders(folderGroups(['Quick', 'Research', 'Research/Child']), expanded);
+  assert.deepEqual(rows.map(row => [row.path, row.children, row.open]), [
+    ['Quick', false, false], ['Research', true, false],
+  ]);
+});
+
 test('board stacks sit in their folders like Swift, and list cards in stack order', async () => {
   const { stacksByFolder, stackCards, smartListCards, smartListInfo, visibleFolders, folderGroups } = await import('./card-library.js');
   const boards = [
@@ -152,6 +160,7 @@ test('board stacks sit in their folders like Swift, and list cards in stack orde
   assert.deepEqual(stacks.get('Zettel').map(s => [s.title, s.count]), [['Memory thread', 4], ['Empty', 0]]);
   assert.equal(stacks.get('Manuscripts')[0].title, 'Chapter · Act I');
   const cards = [{ id: 'Zettel/21 Memory.md', uid: 'U21' }, { id: 'Zettel/21-1 Linking.md' }, { id: 'Zettel/3 Three.md' }];
+  assert.deepEqual(stacksByFolder(boards, cards).get('Zettel').map(s => s.count), [2, 0]);
   assert.deepEqual(stackCards(boards, 'stack:B1:P1', cards).map(c => c.id), ['Zettel/21-1 Linking.md', 'Zettel/21 Memory.md']);
   assert.equal(smartListCards('stack:B1:P1', cards, { boards }).sorted, false);
   assert.equal(smartListInfo('stack:B1:P2', boards).title, 'Empty');

@@ -58,12 +58,12 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
   const stacks = useMemo(() => {
     if (!chooseSmart || !boards?.length) return null;
     const result = new Map();
-    for (const [folder, list] of stacksByFolder(boards)) {
+    for (const [folder, list] of stacksByFolder(boards, cards)) {
       const kept = list.filter(stack => stack.count > 0 && !stack.manuscript);
       if (kept.length) result.set(folder, kept);
     }
     return result;
-  }, [chooseSmart, boards]);
+  }, [chooseSmart, boards, cards]);
   const rows = useMemo(() => {
     const root = new Map(groups);
     // Manuscripts is one plain row for the real Manuscripts folder (Wilbur, 12 Dec): no made-up children. Every

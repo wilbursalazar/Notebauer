@@ -100,6 +100,15 @@ if (!process.versions.electron) {
   writeFileSync(path.join(vault, '.kaster-boards.json'), JSON.stringify([{ id: '980E3071-AF1F-43B4-80F9-4CB063FD2DB6', name: 'Smoke board',
     pins: [{ path: 'Zettel/21 Memory palaces', position: [40, 40] }, { path: 'Zettel/Stacked note', position: [0, 0], pileID: 'A1B2C3D4-0000-4000-8000-000000000001' }],
     freeform: true, snap: false, sourceFolder: 'Zettel', groups: [], piles: [{ id: 'A1B2C3D4-0000-4000-8000-000000000001', title: 'Sources', position: [320, 40] }] }]));
+  if (process.env.NOTEBAUER_SIDEBAR) {
+    const file = path.join(vault, '.kaster-boards.json');
+    const [board] = JSON.parse(readFileSync(file, 'utf8'));
+    board.pins.push({ ...board.pins[1] }, { ...board.pins[1], path: 'Zettel/Missing' });
+    const stale = 'A1B2C3D4-0000-4000-8000-000000000002';
+    board.piles.push({ ...board.piles[0], id: stale, title: 'Departed' });
+    board.pins.push({ ...board.pins[1], path: 'Zettel/Gone', pileID: stale });
+    writeFileSync(file, JSON.stringify([board]));
+  }
   writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
   // A draft left unsaved in the Research card by the previous session.
   const eco = '# Eco on reading cards\n\n## Quotation\n\n> Read slowly.\n';
@@ -410,6 +419,9 @@ if (!process.versions.electron) {
         assert.equal(await run('document.activeElement.dataset.path'), 'Quick', 'parent shortcut keeps focus on the selected folder');
         await folderKey('Enter');
         assert.equal(await run('document.querySelector(".library-folder[aria-selected=true]").dataset.path'), 'Quick');
+        await run(`document.querySelector('.library-folder[data-path="Zettel"] .library-disclosure').click();0`);
+        await waitFor(`!!document.querySelector('.library-folder[data-path^=":stack:"]')`, 'stack visible');
+        assert.deepEqual(await run(`[...document.querySelectorAll('.library-folder[data-path^=":stack:"]')].map(row=>row.textContent)`), ['Sources1'], 'only available, unique cards count toward folder stacks');
         console.log('Repeated sidebar switches passed');
         app.exit(0); return;
       }

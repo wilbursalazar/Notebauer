@@ -1,5 +1,5 @@
 // Card library list logic, kept free of React so it can be tested with node:test.
-import { PinPaths } from './pin-keys.js';
+import { mapCardResolver } from './map-zettel.js';
 // Behaviour follows Swift's CardSidebar (Sources/App/CardSidebar.swift).
 
 /** Swift's menu order. Manual reads each card's saved `order:` field. */
@@ -280,7 +280,8 @@ const pinsOf = (board, pile) => (board.pins ?? []).filter(pin => pin.pileID === 
  * A folder's stacks: piles on its folder board, or on a manuscript's board (listed in the
  * manuscript's folder, titled "Manuscript · Stack"). Boards with neither are not listed.
  */
-export function stacksByFolder(boards = []) {
+export function stacksByFolder(boards = [], cards) {
+  let resolve;
   const result = new Map();
   for (const board of boards) {
     let folder;
@@ -290,8 +291,10 @@ export function stacksByFolder(boards = []) {
     const prefix = typeof board.manuscript === 'string' ? board.manuscript.split('/').at(-1).replace(/\.[^.]*$/, '') + ' · ' : '';
     for (const pile of board.piles ?? []) {
       if (!result.has(folder)) result.set(folder, []);
+      const pins = pinsOf(board, pile.id);
+      const count = cards && pins.length ? resolvedStack(pins, resolve ??= mapCardResolver(cards)).length : pins.length;
       result.get(folder).push({ key: stackKey(board.id, pile.id), board: board.id, pile: pile.id,
-        title: prefix + (pile.title ?? ''), count: pinsOf(board, pile.id).length, manuscript: board.manuscript ?? null });
+        title: prefix + (pile.title ?? ''), count, manuscript: board.manuscript ?? null });
     }
   }
   return result;
@@ -302,11 +305,12 @@ export function stackCards(boards = [], key, cards = []) {
   const [, boardId, pileId] = key.split(':');
   const board = boards.find(item => item.id === boardId);
   if (!board) return [];
-  const byUid = new Map();
-  for (const card of cards) if (card.uid) byUid.set(card.uid, card);
-  const byPath = new PinPaths(cards.map(card => [card.id.replace(/\.md$/i, ''), card]));
+  return resolvedStack(pinsOf(board, pileId), mapCardResolver(cards));
+}
+
+function resolvedStack(pins, resolve) {
   const seen = new Set();
-  return pinsOf(board, pileId).map(pin => (pin.uid && byUid.get(pin.uid)) || byPath.get(pin.path))
+  return pins.map(resolve)
     .filter(card => card && !seen.has(card.id) && seen.add(card.id));
 }
 
