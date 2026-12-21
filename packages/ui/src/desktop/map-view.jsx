@@ -74,6 +74,12 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
   const load = useCallback(async () => {
     try {
       const [library, maps] = await Promise.all([invoke('read_boards', { vaultKey }), invoke('read_maps', { vaultKey })]);
+      // A reloaded revision must never be paired with old undo steps or queued writes.
+      history.current = { undo: [], redo: [] };
+      pending.current = null;
+      clearTimeout(saveTimer.current);
+      setSelection([]);
+      setSubset(null);
       mapRevision.current = maps.revision;
       savedBoards.current = library.boards;
       setBoards(library.boards);

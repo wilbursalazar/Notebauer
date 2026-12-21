@@ -560,13 +560,31 @@ if (!process.versions.electron) {
           const mapTool = label => run(`[...document.querySelectorAll(".map-view button")].find(el=>el.textContent.trim()==='${label}').click();0`);
           await mapTool('Zettelkasten');
           await waitFor('document.querySelectorAll(".map-card").length >= 2','Zettel cards');
-          if (['close', 'retry'].includes(process.env.NOTEBAUER_MAP_DROP)) {
+          if (['close', 'retry', 'conflict'].includes(process.env.NOTEBAUER_MAP_DROP)) {
             await run(`(() => { const canvas = document.querySelector('.map-canvas');
               const r = canvas.getBoundingClientRect();
               canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.x + 80, clientY: r.y + 80 })); })(); 0`);
             await waitFor('document.activeElement?.classList.contains("map-idea-input")', 'editable idea');
             await page.insertText('Keep this unfinished idea');
             assert.equal(await run('document.querySelector(".map-idea-input").value'), 'Keep this unfinished idea');
+            if (process.env.NOTEBAUER_MAP_DROP === 'conflict') {
+              await run(`document.querySelector('.map-idea-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));0`);
+              const file = path.join(vault, '.notebauer-maps.json');
+              for (let i = 0; i < 60; i++) {
+                if (require('node:fs').existsSync(file) && readFileSync(file,'utf8').includes('Keep this unfinished idea')) break;
+                await wait(50);
+              }
+              const external = readFileSync(file,'utf8').replace('Keep this unfinished idea', 'Newer external idea');
+              assert.ok(external.includes('Newer external idea'));
+              writeFileSync(file, external);
+              await mapTool('Remove');
+              await waitFor('document.querySelector(".map-idea-text")?.textContent === "Newer external idea"', 'reload external idea');
+              await run(`const canvas=document.querySelector('.map-canvas'); canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,bubbles:true}));0`);
+              await wait(700);
+              assert.equal(readFileSync(file,'utf8'), external, 'Undo must not overwrite newer map data');
+              console.log('Map conflict and Undo passed');
+              app.exit(0); return;
+            }
             if (process.env.NOTEBAUER_MAP_DROP === 'retry') {
               const { chmodSync, statSync } = require('node:fs');
               const mode = statSync(vault).mode & 0o777;
@@ -604,10 +622,11 @@ if (!process.versions.electron) {
             await mapTool('Zettelkasten');
             await waitFor('document.body.innerText.includes("The map has every Zettel card.")', 'refresh with pasted cards');
             assert.equal(await run('document.querySelectorAll(".map-link").length'), 1, 'refresh keeps pasted cards detached');
-            await run(`canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,bubbles:true}));0`);
+            await run(`canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,bubbles:true}));0`);
             await waitFor('document.querySelectorAll(".map-card").length === 3', 'undo paste');
             await run(`canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
             await excludeOutside();
+            await waitFor('document.querySelectorAll(".map-card.selected").length === 2', 'selected group after undo');
           }
           await mapTool('Group…');
           await waitFor('!!document.querySelector("[name=groupName]")','name');
