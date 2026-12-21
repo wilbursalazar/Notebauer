@@ -38,3 +38,23 @@ test('updating a Zettelkasten map adds new cards and links and keeps arranged ca
   assert.equal(next.links.length, 3, 'one existing link, a new branch link and the new citation');
   assert.equal(updateZettelMap(next, cards, { 'Zettel/2.md': ['Zettel/1.md'] }).added, 0, 'a second update adds nothing');
 });
+
+test('refresh keeps a renamed card and a replacement at its old path distinct', async () => {
+  const { updateZettelMap } = await import('./map-zettel.js');
+  const original = { id: 'A.md', uid: 'one', zettel: true };
+  const board = zettelLayout([original], {});
+  const cards = [{ ...original, id: 'B.md' }, { ...original, uid: 'two' }];
+  const next = updateZettelMap(board, cards, { 'B.md': ['A.md'] });
+  assert.equal(next.added, 1);
+  assert.deepEqual(next.board.pins.map(pin => pin.path), ['B', 'A']);
+  assert.equal(next.board.pins[0].id, board.pins[0].id);
+  assert.notEqual(next.board.links[0].from, next.board.links[0].to);
+  assert.equal(updateZettelMap(next.board, cards, {}).added, 0);
+});
+
+test('refresh matches equivalent Mac accent spellings without duplicating the card', async () => {
+  const { updateZettelMap } = await import('./map-zettel.js');
+  const card = { id: 'Café.md', zettel: true };
+  const board = zettelLayout([{ ...card, id: card.id.normalize('NFD') }], {});
+  assert.equal(updateZettelMap(board, [card], {}).added, 0);
+});

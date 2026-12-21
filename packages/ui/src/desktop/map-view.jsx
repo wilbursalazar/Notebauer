@@ -1,4 +1,4 @@
-import { isZettelMap, updateZettelMap, zettelLayout } from './map-zettel.js';
+import { isZettelMap, mapCardResolver, updateZettelMap, zettelLayout } from './map-zettel.js';
 import { isEditableMap, manuscriptSections } from './exposition-stacks.js';
 import { mergeMapChanges, arrangeMap, arrangeTree, branchOutline, branchTree } from './map-actions.js';
 import { REVEAL_LABEL } from './card-library.jsx';
@@ -246,17 +246,17 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
   }
 
   // ---- nodes ----
-  const byPath = useMemo(() => new Map((cards ?? []).map(card => [cardPath(card), card])), [cards]);
-  const byUid = useMemo(() => new Map((cards ?? []).filter(card => card.uid).map(card => [card.uid, card])), [cards]);
+  const resolveCard = useMemo(() => mapCardResolver(cards ?? []), [cards]);
   const nodes = useMemo(() => {
     if (!board) return [];
-    const list = board.pins.filter(pin => !pin.pileID).map(pin => ({
-      ...pin.mapStyle, kind: 'card', id: pin.id, x: pin.position[0], y: pin.position[1],
-      card: (pin.uid && byUid.get(pin.uid)) || byPath.get(pin.path) || null, path: pin.path, layer: pin.layer ?? 0,
-    }));
+    const list = board.pins.filter(pin => !pin.pileID).map(pin => {
+      const card = resolveCard(pin);
+      return { ...pin.mapStyle, kind: 'card', id: pin.id, x: pin.position[0], y: pin.position[1],
+        card, path: card ? cardPath(card) : pin.path, layer: pin.layer ?? 0 };
+    });
     for (const idea of mine.ideas) if (idea.text.trim() || editing?.id === idea.id) list.push({ ...idea, kind: 'idea', id: idea.id, x: idea.position[0], y: idea.position[1], text: idea.text, color: idea.color, layer: 0 });
     return list;
-  }, [board, mine, byPath, byUid, editing]);
+  }, [board, mine, resolveCard, editing]);
   useEffect(() => {
     setSubset(null); setSelection([]); setSending(null); setNaming(null);
     history.current = { undo: [], redo: [] };
@@ -346,11 +346,11 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
   }
   function addCards(entries, at, from) {
     setSubset(null);
-    const present = new Set(board.pins.map(pin => pin.path));
-    const fresh = entries.filter(entry => !present.has(cardPath(entry)));
+    const present = new Set(board.pins.map(pin => resolveCard(pin)?.id));
+    const fresh = entries.filter(entry => !present.has(entry.id));
     if (!fresh.length) {
       // Branch ▸ Card from Vault… with a card already on the map: connect to that pin instead.
-      const pinned = from && entries.length === 1 && board.pins.find(pin => pin.path === cardPath(entries[0]) && !pin.pileID);
+      const pinned = from && entries.length === 1 && board.pins.find(pin => resolveCard(pin)?.id === entries[0].id && !pin.pileID);
       if (pinned) { connect(from, pinned.id); setSelection([pinned.id]); return; }
       setProblem(entries.length ? 'Already on this map.' : '');
       return;

@@ -1,7 +1,14 @@
+import { PinPaths } from './pin-keys.js';
 import { cardPath } from './board-folders.js';
 
 const uuid = () => crypto.randomUUID().toUpperCase();
 const order = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+export function mapCardResolver(cards) {
+  const byUid = new Map(cards.filter(card => card.uid).map(card => [card.uid, card]));
+  const byPath = new PinPaths(cards.map(card => [cardPath(card), card]));
+  return pin => (pin.uid && byUid.get(pin.uid)) || byPath.get(pin.path);
+}
 
 function mapPin(card, position) {
   return { id: uuid(), path: cardPath(card), ...(card.uid ? { uid: card.uid } : {}), position };
@@ -84,16 +91,21 @@ export const isZettelMap = board => Boolean(board?.zettelkasten) || /^Zettelkast
  */
 export function updateZettelMap(board, cards, outgoing) {
   const fresh = zettelLayout(cards, outgoing);
-  const pins = board.pins ?? [];
-  const keyOf = pin => pin.uid ? 'uid:' + pin.uid : 'path:' + pin.path;
+  const resolve = mapCardResolver(cards);
   const existing = new Map();
-  for (const pin of pins) { existing.set(keyOf(pin), pin); existing.set('path:' + pin.path, pin); }
+  const pins = (board.pins ?? []).map(pin => {
+    const card = resolve(pin);
+    if (!card) return pin;
+    const path = cardPath(card);
+    existing.set(path, pin.id);
+    return path === pin.path ? pin : { ...pin, path };
+  });
   const bottom = pins.length ? Math.max(...pins.map(pin => (pin.position?.[1] ?? 0) + 170)) + 60 : 0;
-  const added = fresh.pins.filter(pin => !existing.has(keyOf(pin)) && !existing.has('path:' + pin.path));
+  const added = fresh.pins.filter(pin => !existing.has(pin.path));
   const top = added.length ? Math.min(...added.map(pin => pin.position[1])) : 0;
   const placed = added.map(pin => ({ ...pin, position: [pin.position[0], pin.position[1] - top + bottom] }));
   const idOf = new Map();
-  for (const pin of fresh.pins) idOf.set(pin.id, (existing.get(keyOf(pin)) ?? existing.get('path:' + pin.path) ?? pin).id);
+  for (const pin of fresh.pins) idOf.set(pin.id, existing.get(pin.path) ?? pin.id);
   const links = [...(board.links ?? [])];
   const seen = new Set(links.map(link => link.from + '>' + link.to));
   for (const link of fresh.links) {
