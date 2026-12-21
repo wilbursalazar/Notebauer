@@ -4140,7 +4140,7 @@ function Notebauer() {
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : browseParentLibraryFolder}>
             {/* In Exposition the sidebar is your writing only: Manuscripts and Documents (Wilbur, 18 Dec). */}
-            {vault && manuscriptList && <ExpositionList key={vault.session} root={expositionFolder} folders={folders} manuscripts={manuscripts}
+            {vault && manuscriptList && <ExpositionList key={`ExpositionList:${vault.session}`} root={expositionFolder} folders={folders} manuscripts={manuscripts}
               draft={card && !card.id && card.draftKind === 'manuscript' ? card : null} active={card?.id} vaultKey={vaultKey} revision={orderRevision} busy={busy}
               open={entry => entry && openCard(entry)} newDocument={() => newCard(true, expositionFolder)}
               newManuscript={() => libraryActions.newBook(expositionFolder)} newChapter={book => newCard(true, book)}
@@ -4149,7 +4149,7 @@ function Notebauer() {
                 finally { setOrderRevision(revision => revision + 1); }
               })} />}
             {/* Folders and cards are one list in one scroll (Wilbur, 17 Dec); choosing a folder starts it at the top. */}
-            {vault && !manuscriptList && <FolderBrowser key={vault.session} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
+            {vault && !manuscriptList && <FolderBrowser key={`FolderBrowser:${vault.session}`} layout="tree" searching={Boolean(searchQuery)} folders={folders} cards={vault.cards} colours={folderLabels}
               storageKey={vaultKey} smart={shownSmart} chooseSmart={chooseSmart} counts={counts} boards={boards} actions={libraryActions} lists={false}
               onExposition={() => manuscriptOpen ? chooseFolder(expositionFolder) : showExposition()} manuscriptCount={manuscripts.filter(entry => isExposition(entry.id)).length} expositionCards={expositionCardsFolder}
               expositionRoot={expositionFolder} expositionSelected={Boolean(shownManuscriptFolder)} selected={shownManuscriptFolder ?? shownFolder}
@@ -4165,7 +4165,7 @@ function Notebauer() {
               favorites={favorites} onToggleFavorite={toggleFavorite} onReveal={libraryActions.reveal} onCopyDeepLink={copyDeepLink} fileActions={libraryActions} folders={folders}
               here={shownManuscriptFolder ?? shownFolder ?? ''}
               onPrint={printSupported && !manuscriptList ? printLibraryCards : null} />}
-            {vault && !manuscriptList && (shownFolder || searchQuery) && <MediaLibrary key={vault.session} vaultKey={recovery.current.key} revision={mediaRevision}
+            {vault && !manuscriptList && (shownFolder || searchQuery) && <MediaLibrary key={`MediaLibrary:${vault.session}`} vaultKey={recovery.current.key} revision={mediaRevision}
               results={Boolean(searchQuery)} query={searchQuery} folder={searchQuery ? searchFolder : shownFolder ?? shownManuscriptFolder} showHeading={filtered.length > 0} active={reading?.id} open={openPdf} busy={busy}
               rename={renameAttachment} reveal={libraryActions.reveal} />}
           </div>}

@@ -376,6 +376,20 @@ if (!process.versions.electron) {
       if (process.env.NOTEBAUER_TOOLBAR) await run(`localStorage.setItem('addon-on:writing-history', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       const bounds = window.getBounds();
       window.setBounds({ x: 0, y: 0, width: 850, height: bounds.height });
+      if (process.env.NOTEBAUER_SIDEBAR) {
+        for (const folder of ['Quick', 'Zettel', 'Quick']) {
+          await run(`document.querySelector('.library-folder[data-path="${folder}"]').click(); 0`);
+          await waitFor(`!!document.querySelector('.library-folder[data-path="${folder}"][aria-selected=true]')`, 'selected folder');
+          await run(`document.querySelector('.chrome-places [aria-label="Exposition"]').click(); 0`);
+          await waitFor(`!!document.querySelector('.expo-list') && !!document.querySelector('.chrome-places [aria-label="Exposition"][aria-pressed=true]')`, 'writing list');
+          assert.equal(await run('document.querySelectorAll(".library-results .folder-browser").length'), 0, 'Cards folders left in Exposition');
+          await run(`document.querySelector('.chrome-places [aria-label="Cards"]').click(); 0`);
+          await waitFor(`!document.querySelector('.expo-list') && !!document.querySelector('#cards') && !!document.querySelector('.chrome-places [aria-label="Cards"][aria-pressed=true]')`, 'back to cards');
+          assert.equal(await run('document.querySelectorAll(".library-results .folder-browser").length'), 1, 'exactly one folder list');
+        }
+        console.log('Repeated sidebar switches passed');
+        app.exit(0); return;
+      }
       // The workspace switch (Cards, Manuscripts, Flashcards) stays in the ribbon; a manuscript keeps the same layout.
       await run('document.querySelector(".chrome-places [aria-label=\\"Exposition\\"]").click()');
       await waitFor('!!document.querySelector(\'.chrome-ribbon [aria-label="Exposition actions"]\') && !!document.querySelector(".expo-list, .expo-empty")', 'exposition toolbar and writing sidebar');
