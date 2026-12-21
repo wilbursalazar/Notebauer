@@ -47,7 +47,7 @@ if (!process.versions.electron) {
   app.setPath('userData', profile);
   const vault = path.join(profile, 'Smoke Vault');
   mkdirSync(path.join(vault, 'Zettel'), { recursive: true });
-  if (process.env.NOTEBAUER_MAP_DROP === 'isolate') writeFileSync(path.join(vault, 'Zettel', 'Outside.md'), '# Outside group');
+  if (process.env.NOTEBAUER_MAP_DROP === 'isolate') writeFileSync(path.join(vault, 'Zettel', '21a Outside.md'), "---\ncard_id: '21a'\n---\n# Outside group");
   mkdirSync(path.join(vault, 'Research'), { recursive: true });
   mkdirSync(path.join(vault, 'Workspaces', 'Exposition'), { recursive: true });
   writeFileSync(path.join(vault, 'Zettel', '21 Memory palaces.md'), "---\ncard_id: '21'\ncolor: blue\n---\n# Memory palaces\n\n#memory Loci turn places into an index.\n");
@@ -577,7 +577,8 @@ if (!process.versions.electron) {
           }
           await run(`const canvas=document.querySelector('.map-canvas'); canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
           if (process.env.NOTEBAUER_MAP_DROP === 'isolate') {
-            await run(`document.querySelector('.map-card').dispatchEvent(new PointerEvent('pointerdown',{button:0,shiftKey:true,bubbles:true}));0`);
+            assert.equal(await run('document.querySelectorAll(".map-link").length'), 1);
+            await run(`[...document.querySelectorAll('.map-card')].find(el=>el.textContent.includes('Outside')).dispatchEvent(new PointerEvent('pointerdown',{button:0,shiftKey:true,bubbles:true}));0`);
           }
           await mapTool('Group…');
           await waitFor('!!document.querySelector("[name=groupName]")','name');
@@ -587,9 +588,25 @@ if (!process.versions.electron) {
           if (['refresh', 'isolate'].includes(process.env.NOTEBAUER_MAP_DROP)) {
             const count = await run('document.querySelectorAll(".map-card").length');
             const keys = shiftKey => run(`canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,shiftKey:${shiftKey},bubbles:true}));0`);
-            await run(`document.querySelector('.map-cluster button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:250,clientY:200}));0`);
-            await waitFor(`[...document.querySelectorAll('[role=menuitem]')].some(el=>el.textContent.includes('Isolate Group'))`, 'group menu');
-            await run(`[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('Isolate Group')).click();0`);
+            const isolateGroup = async () => {
+              await run(`document.querySelector('.map-cluster button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:250,clientY:200}));0`);
+              await waitFor(`[...document.querySelectorAll('[role=menuitem]')].some(el=>el.textContent.includes('Isolate Group'))`, 'group menu');
+              await run(`[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('Isolate Group')).click();0`);
+            };
+            await isolateGroup();
+            if (process.env.NOTEBAUER_MAP_DROP === 'isolate') {
+              await run(`canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));0`);
+              await run(`[...document.querySelectorAll('.map-card')].find(el=>el.textContent.includes('Memory')).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:250,clientY:200}));0`);
+              await run(`[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent==='Select').click();0`);
+              const neighborsDisabled = await run(`[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent==='Immediate Neighbors').disabled`);
+              await run(`[...document.querySelectorAll('.library-context-submenu button')].find(el=>el.textContent==='Branch').click();0`);
+              await mapTool('Remove');
+              await mapTool('Show All');
+              assert.equal(await run(`document.querySelector('.map-canvas').textContent.includes('Outside')`), true, 'removing a visible branch protects hidden descendants');
+              assert.equal(neighborsDisabled, true, 'hidden neighbors cannot be selected');
+              await keys(false);
+              await isolateGroup();
+            }
             await run(`canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
             await mapTool('Remove');
             await waitFor('!document.querySelector(".map-card")', 'empty map');

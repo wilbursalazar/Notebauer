@@ -567,8 +567,8 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
     }
     const b = box(node);
     const branch = [Math.round(b.x + b.w + 70), Math.round(b.y + links.filter(l => l.from === node.id).length * 100)];
-    const adjacent = links.filter(l => l.from === node.id || l.to === node.id);
-    const tree = branchTree(node.id, links);
+    const adjacent = shownLinks.filter(l => l.from === node.id || l.to === node.id);
+    const tree = branchTree(node.id, shownLinks);
     const branchIds = tree.map(n => n.id);
     const branchTools = { label: 'Branch', children: [
       item('New Idea', () => addIdea(branch, '', node.id)),
