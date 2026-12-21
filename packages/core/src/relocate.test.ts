@@ -66,6 +66,20 @@ test('renaming a nested chapter preserves its position across equivalent accent 
   });
 });
 
+test('a chapter renamed to a departed sibling keeps its own place after reopening', () => {
+  const folder = 'Manuscripts/Book';
+  const files = Object.fromEntries(['First', 'Second', 'Third'].map(name => [folder + '/' + name + '.md', '# ' + name]));
+  return fixture(files, async (r, root) => {
+    await r.saveManuscriptOrder(folder, ['First.md', 'Second.md', 'Third.md'], null);
+    await r.relocate({ kind: 'moveCard', id: folder + '/First.md', folder: 'Manuscripts' });
+    await r.relocate({ kind: 'renameCard', id: folder + '/Third.md', title: 'First' });
+    const reopened = new Relocator(new Vault(await nodeFileSystem(root)));
+    assert.equal(await reopened.manuscriptOrder(folder), 'Second.md\nFirst.md\n');
+    assert.equal(read(root, folder + '/First.md'), '# Third');
+    assert.equal(read(root, 'Manuscripts/First.md'), '# First');
+  });
+});
+
 test('exposition relocation rolls back when associated metadata cannot commit', () => {
   const original = 'Manuscripts/Original.md';
   const link = '[[Manuscripts/Original]]';

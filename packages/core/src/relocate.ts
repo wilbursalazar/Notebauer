@@ -288,12 +288,20 @@ export class Relocator {
     const original = await this.readOrder(path);
     const before = fileName(moved.from), after = fileName(moved.to);
     if (original === null) return null;
+    const oldKey = before.normalize('NFC'), newKey = after.normalize('NFC');
     const names = orderNames(original);
-    const key = before.normalize('NFC');
-    const index = names.findIndex(name => name.normalize('NFC') === key);
-    if (index < 0) return null;
-    names[index] = after;
-    return [path, original, `${names.join('\n')}\n`];
+    // A moved-out chapter may still have a slot under the destination name.
+    const updated: string[] = [];
+    let placed = false;
+    for (const name of names) {
+      const key = name.normalize('NFC');
+      if (key === oldKey) {
+        if (!placed) updated.push(after);
+        placed = true;
+      } else if (key !== newKey) updated.push(name);
+    }
+    if (!placed && updated.length === names.length) return null;
+    return [path, original, `${updated.join('\n')}\n`];
   }
 
   // ---- planning ----
