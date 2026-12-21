@@ -580,6 +580,24 @@ if (!process.versions.electron) {
           await page.insertText('Evidence');
           await mapTool('Group Cards');
           await waitFor('!!document.querySelector(".map-cluster button")','cluster');
+          if (process.env.NOTEBAUER_MAP_DROP === 'refresh') {
+            const count = await run('document.querySelectorAll(".map-card").length');
+            const keys = shiftKey => run(`canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'z',metaKey:true,shiftKey:${shiftKey},bubbles:true}));0`);
+            await run(`document.querySelector('.map-cluster button').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,button:2,clientX:250,clientY:200}));0`);
+            await waitFor(`[...document.querySelectorAll('[role=menuitem]')].some(el=>el.textContent.includes('Isolate Group'))`, 'group menu');
+            await run(`[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('Isolate Group')).click();0`);
+            await run(`canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
+            await mapTool('Remove');
+            await waitFor('!document.querySelector(".map-card")', 'empty map');
+            await mapTool('Zettelkasten');
+            await waitFor('document.querySelectorAll(".map-card").length === ' + count, 'refreshed cards visible');
+            await keys(false);
+            await waitFor('!document.querySelector(".map-card")', 'undo just the refresh');
+            await keys(true);
+            await waitFor('document.querySelectorAll(".map-card").length === ' + count, 'redo refresh');
+            console.log('Isolated map refresh, undo and redo passed');
+            app.exit(0); return;
+          }
           const xy = await run(`(() => {const r=document.querySelector('.chrome-stack-header').getBoundingClientRect(); return [r.x+r.width/2,r.y+r.height/2]})()`);
           await run(`document.querySelector('.map-cluster button').dispatchEvent(new PointerEvent('pointerdown',{pointerId:1,bubbles:true,button:0,clientX:100,clientY:100}));0`);
           for (const type of ['pointermove','pointerup']) {

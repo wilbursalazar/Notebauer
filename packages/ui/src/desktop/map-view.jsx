@@ -189,16 +189,24 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
       const outgoing = await invoke('zettel_links', { vaultKey, ids });
       // One Zettelkasten map, kept up to date: the button opens it and adds what is new (Wilbur, 18 Dec: the
       // map missed new cards, and each click made another copy).
-      const current = isZettelMap(board) ? board : maps.find(isZettelMap);
-      if (!current) { await createMap({ ...zettelLayout(cards, outgoing), zettelkasten: true }); return; }
-      const { board: updated, added } = updateZettelMap(current, cards, outgoing);
-      const nextBoards = (latest.current.boards ?? []).map(item => item.id === current.id ? updated : item);
-      latest.current = { ...latest.current, boards: nextBoards };
-      setBoards(nextBoards);
-      pending.current = { boards: nextBoards, extras: pending.current?.extras ?? null };
+      const target = isZettelMap(board) ? board : maps.find(isZettelMap);
+      if (!target) { await createMap({ ...zettelLayout(cards, outgoing), zettelkasten: true }); return; }
+      // Edits made while the links were loading must survive the refresh.
+      const source = latest.current.boards.find(item => item.id === target.id);
+      if (!source) return;
+      const { board: updated, added } = updateZettelMap(source, cards, outgoing);
+      if (source.id === boardId) {
+        if (added || subset) fitted.current = null;
+        setSubset(null);
+        change(next => Object.assign(next, updated));
+      } else {
+        const nextBoards = latest.current.boards.map(item => item.id === source.id ? updated : item);
+        latest.current = { ...latest.current, boards: nextBoards };
+        setBoards(nextBoards);
+        pending.current = { boards: nextBoards, extras: pending.current?.extras ?? null };
+      }
       if (await flush() === false) return;
-      if (current.id !== board?.id) chooseBoard(current.id);
-      if (added) fitted.current = null; // show the whole map, new cards included, once they are measured
+      if (source.id !== boardId) chooseBoard(source.id);
       setNotice(added ? `Added ${added === 1 ? '1 new card' : `${added} new cards`} to the map.` : 'The map has every Zettel card.');
     } catch (error) { setProblem(String(error)); }
     finally { setGenerating(false); }
