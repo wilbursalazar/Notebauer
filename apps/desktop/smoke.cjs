@@ -80,6 +80,7 @@ if (!process.versions.electron) {
       const folder = path.join(vault, 'Workspaces', 'Exposition', 'Volume');
       mkdirSync(folder);
       for (const name of ['Alpha', 'Beta']) writeFileSync(path.join(folder, name + '.md'), '# ' + name + '\n\nChapter text.');
+      if (process.env.NOTEBAUER_BOOKS === 'duplicate') writeFileSync(path.join(folder, 'Notes.md'), '# Notes\n\nTop chapter.');
       mkdirSync(path.join(folder, 'Part'));
       writeFileSync(path.join(folder, 'Part', 'Sources.md'), '# Sources\n\nSources.');
       writeFileSync(path.join(folder, 'Part', 'Notes.md'), '# Notes\n\nNested chapter.');
@@ -703,6 +704,7 @@ if (!process.versions.electron) {
             await run(`document.querySelector('${selector}').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:100,clientY:200}));0`);
             const item = `[...document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('${label}'))`;
             await waitFor('!!' + item, label);
+            assert.equal(await run(item + '.disabled'), false, label + ' should be enabled');
             await run(item + '.click();0');
           };
           // Every folder in the writing folder is a manuscript, listed under Manuscripts with its chapters.
@@ -717,6 +719,24 @@ if (!process.versions.electron) {
           await click(volume);
           await waitFor('!!document.querySelector(".expo-list [aria-selected=true].expo-row .expo-number")', 'open chapter');
           const chapters = () => run('[...document.querySelectorAll(".expo-number")].map(n => n.parentElement.querySelector(".expo-name").textContent)');
+          if (process.env.NOTEBAUER_BOOKS === 'duplicate') {
+            assert.deepEqual(await chapters(), ['Beta', 'Alpha', 'Notes', 'Sources', 'Notes']);
+            await click('.expo-row[aria-label="Chapter 3: Notes"]');
+            await waitFor('document.querySelector(".expo-row[aria-selected=true] .expo-number")?.textContent === "3"', 'nested Notes');
+            await click('.expo-row[aria-label="Chapter 5: Notes"]');
+            await waitFor('document.querySelector(".expo-row[aria-selected=true] .expo-number")?.textContent === "5"', 'top Notes');
+            await context('.expo-row[aria-label="Chapter 5: Notes"]', 'Move Up');
+            await waitFor('document.querySelector(".expo-row[aria-selected=true] .expo-number")?.textContent === "3"', 'move above nested chapters');
+            assert.deepEqual(await chapters(), ['Beta', 'Alpha', 'Notes', 'Notes', 'Sources']);
+            await context('.expo-row[aria-label="Chapter 3: Notes"]', 'Move Down');
+            await waitFor('document.querySelector(".expo-row[aria-selected=true] .expo-number")?.textContent === "5"', 'move below nested chapters');
+            const volumePath = path.join(vault, 'Manuscripts', 'Volume');
+            assert.match(readFileSync(path.join(volumePath, 'Notes.md'), 'utf8'), /Top chapter/);
+            assert.match(readFileSync(path.join(volumePath, 'Part', 'Notes.md'), 'utf8'), /Nested chapter/);
+            assert.deepEqual(readFileSync(path.join(volumePath, '.kaster-order'), 'utf8').trim().split('\n'), ['Beta.md', 'Alpha.md', 'Part', 'Notes.md']);
+            console.log('Duplicate chapter selection and moves passed');
+            app.exit(0); return;
+          }
           assert.deepEqual(await chapters(), ['Beta', 'Alpha', 'Notes', 'Sources']);
           assert.equal(await run('document.querySelector(".expo-row[aria-selected=true] .expo-name").textContent'), 'Beta');
           await context('.expo-row[aria-label="Chapter 4: Sources"]', 'Move Up');

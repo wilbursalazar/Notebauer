@@ -63,22 +63,22 @@ function Chapters({ book, vaultKey, revision, entries, active, busy, open, menu,
   }, [vaultKey, book, revision, paths]); // eslint-disable-line react-hooks/exhaustive-deps
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   const ids = snapshot?.ids?.filter(id => byId.has(id)) ?? [];
-  const move = (id, offset) => {
+  const chapterMenu = (event, id) => {
     const folder = parentOf(id);
     const { siblings, order } = snapshot.orders.get(folder);
     const index = siblings.indexOf(id);
-    const next = reorderedIds(siblings, [id], offset < 0 ? siblings[index - 1] : siblings[index + 2]);
-    return saveOrder(folder, next, order);
+    const moveBefore = target => saveOrder(folder, reorderedIds(siblings, [id], target), order);
+    menu(event, 'chapter', id, {
+      first: index === 0, last: index === siblings.length - 1,
+      earlier: () => moveBefore(siblings[index - 1]), later: () => moveBefore(siblings[index + 2]),
+    });
   };
   return <>
     {snapshot?.error && <li role="alert">{snapshot.error}</li>}
     {ids.map((id, index) => <Row key={id} depth={1} active={id === active} busy={busy}
       icon={<span className="expo-number">{index + 1}</span>} name={manuscriptName(id)} label={`Chapter ${index + 1}: ${manuscriptName(id)}`}
       onOpen={() => open(byId.get(id))}
-      onMenu={event => menu(event, 'chapter', id, {
-        first: parentOf(ids[index - 1] ?? '') !== parentOf(id), last: parentOf(ids[index + 1] ?? '') !== parentOf(id),
-        earlier: () => move(id, -1), later: () => move(id, 1),
-      })} />)}
+      onMenu={event => chapterMenu(event, id)} />)}
     <li className="expo-add" style={{ '--depth': 1 }}>
       <button type="button" disabled={busy} onClick={() => newChapter(book)}><Glyph name="plus" size={11} />New Chapter</button>
     </li>
