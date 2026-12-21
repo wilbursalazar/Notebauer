@@ -57,6 +57,15 @@ test('organizes expositions inside exposition without retitling the text', () =>
   });
 });
 
+test('renaming a nested chapter preserves its position across equivalent accent spellings', () => {
+  const folder = 'Manuscripts/Book/Part';
+  const id = folder + '/Café.md';
+  return fixture({ [id]: '# Original', [folder + '/.kaster-order']: 'Cafe\u0301.md\nAlpha.md\n' }, async r => {
+    await r.relocate({ kind: 'renameCard', id, title: 'Zulu' });
+    assert.equal(await r.manuscriptOrder(folder), 'Zulu.md\nAlpha.md\n');
+  });
+});
+
 test('exposition relocation rolls back when associated metadata cannot commit', () => {
   const original = 'Manuscripts/Original.md';
   const link = '[[Manuscripts/Original]]';

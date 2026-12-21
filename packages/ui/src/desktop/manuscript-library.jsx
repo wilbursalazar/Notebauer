@@ -180,7 +180,7 @@ export default function ManuscriptLibrary({ books, active, initial, root, folder
   const entries = arrangeManuscripts([...byId.keys()], snapshot?.order).map(id => byId.get(id));
   const children = arrangeManuscripts(options.filter(path => parentOf(path) === selectedFolder), snapshot?.order);
   const targets = options.filter(path => path !== parentOf(edit?.id ?? ''));
-  const inBook = edit?.id && books.has(parentOf(edit.id));
+  const inBook = edit?.id && [...books].some(book => edit.id.startsWith(book + '/'));
   const editTitle = edit && ({ rename: inBook ? 'Rename Chapter' : 'Rename Document', move: inBook ? 'Move Chapter' : 'Move Document',
     newBook: 'New Manuscript', newFolder: 'New Folder', renameFolder: 'Rename Manuscript' })[edit.mode];
 

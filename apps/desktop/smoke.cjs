@@ -746,10 +746,19 @@ if (!process.versions.electron) {
           await click(volume + ' .expo-disclosure');
           await waitFor('document.querySelectorAll(".expo-number").length===4', 'reopen manuscript');
           assert.deepEqual(await chapters(), ['Beta', 'Alpha', 'Sources', 'Notes']);
+          if (process.env.NOTEBAUER_BOOKS === 'rename') {
+            await context('.expo-row[aria-label="Chapter 3: Sources"]', 'Rename Chapter');
+            await waitFor('!!document.querySelector(".manuscript-library input")', 'chapter title');
+            assert.ok(await run('document.querySelector(".manuscript-library").textContent.includes("Rename Chapter")'), 'nested chapter identified as a chapter');
+            await run('document.querySelector(".manuscript-library input").select();0');
+            await page.insertText('Zulu');
+            await click('.manuscript-library button.primary');
+            await waitFor('document.querySelectorAll(".expo-number")[2]?.parentElement.textContent.includes("Zulu")', 'renamed chapter in place');
+          }
           await context(volume, 'Compile Manuscript');
           await waitFor('document.querySelectorAll(".author-chapter").length===4', 'four chapters');
           const compiled = await run('[...document.querySelectorAll(".author-chapter")].map(row => row.textContent)');
-          assert.deepEqual(compiled.map(label => label.match(/Beta|Alpha|Sources|Notes/)?.[0]), await chapters());
+          assert.deepEqual(compiled.map(label => label.match(/Beta|Alpha|Sources|Notes|Zulu/)?.[0]), await chapters());
           const file = path.join(profile, 'Volume.pdf');
           require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
           await click('.author-dialog button.primary');

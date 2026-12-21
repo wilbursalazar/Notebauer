@@ -287,8 +287,13 @@ export class Relocator {
     const path = join(from, ORDER_FILE);
     const original = await this.readOrder(path);
     const before = fileName(moved.from), after = fileName(moved.to);
-    if (original === null || !orderNames(original).includes(before)) return null;
-    return [path, original, `${orderNames(original).map(name => (name === before ? after : name)).join('\n')}\n`];
+    if (original === null) return null;
+    const names = orderNames(original);
+    const key = before.normalize('NFC');
+    const index = names.findIndex(name => name.normalize('NFC') === key);
+    if (index < 0) return null;
+    names[index] = after;
+    return [path, original, `${names.join('\n')}\n`];
   }
 
   // ---- planning ----
