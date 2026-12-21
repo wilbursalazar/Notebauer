@@ -560,13 +560,31 @@ if (!process.versions.electron) {
           const mapTool = label => run(`[...document.querySelectorAll(".map-view button")].find(el=>el.textContent.trim()==='${label}').click();0`);
           await mapTool('Zettelkasten');
           await waitFor('document.querySelectorAll(".map-card").length >= 2','Zettel cards');
-          if (process.env.NOTEBAUER_MAP_DROP === 'close') {
+          if (['close', 'retry'].includes(process.env.NOTEBAUER_MAP_DROP)) {
             await run(`(() => { const canvas = document.querySelector('.map-canvas');
               const r = canvas.getBoundingClientRect();
               canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.x + 80, clientY: r.y + 80 })); })(); 0`);
             await waitFor('document.activeElement?.classList.contains("map-idea-input")', 'editable idea');
             await page.insertText('Keep this unfinished idea');
             assert.equal(await run('document.querySelector(".map-idea-input").value'), 'Keep this unfinished idea');
+            if (process.env.NOTEBAUER_MAP_DROP === 'retry') {
+              const { chmodSync, statSync } = require('node:fs');
+              const mode = statSync(vault).mode & 0o777;
+              try {
+                chmodSync(vault, 0o500);
+                await run(`document.querySelector('.map-idea-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));0`);
+                await waitFor('!!document.querySelector(".map-problem:not(.map-notice)")', 'failed map save');
+                assert.equal(await run(`document.querySelector('.map-idea-text')?.textContent`), 'Keep this unfinished idea', 'retain unsaved text');
+                await mapTool('Done');
+                await wait(400);
+                assert.ok(await run('!!document.querySelector(".map-view")'), 'stay open after failed retry');
+              } finally { chmodSync(vault, mode); }
+              await mapTool('Done');
+              await waitFor('!document.querySelector(".map-view")', 'close after retry');
+              assert.ok(readFileSync(path.join(vault, '.notebauer-maps.json'), 'utf8').includes('Keep this unfinished idea'));
+              console.log('Map save retry passed');
+              app.exit(0); return;
+            }
             const closed = new Promise(resolve => window.once('closed', () => resolve(true)));
             window.close();
             assert.ok(await Promise.race([closed, wait(5000).then(() => false)]));

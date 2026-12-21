@@ -111,6 +111,14 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
       }
       setProblem('');
     } catch (error) {
+      if (/\b(?:ENOSPC|EDQUOT|EACCES|EPERM|EROFS|EIO)\b/.test(String(error?.code ?? error))) {
+        pending.current = {
+          boards: pending.current?.boards ?? (savedBoards.current === next.boards ? null : next.boards),
+          extras: pending.current?.extras ?? next.extras,
+        };
+        setProblem(`Map not saved. Your edits are still open. Resolve the storage or permission issue and click Done to retry. ${error?.message ?? error}`);
+        return false;
+      }
       await load();
       setProblem(`${error?.message ?? error} The map was reloaded.`);
       return false;

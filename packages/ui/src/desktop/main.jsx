@@ -149,16 +149,19 @@ function Notebauer() {
   const historyOn = useAddonOn('writing-history');
   const debateOn = useAddonOn('debate');
   const flashcardsOn = useAddonOn('flashcards');
-  const canvasSetter = key => next => setCanvas(open => {
-    const value = typeof next === 'function' ? next(open === key) : next;
-    return value ? key : open === key ? null : open;
-  });
+  const saveMap = useRef(null);
+  const canvasSetter = key => async next => {
+    if (saveMap.current && !(key === 'map' && next === true) && await saveMap.current() === false) return;
+    setCanvas(open => {
+      const value = typeof next === 'function' ? next(open === key) : next;
+      return value ? key : open === key ? null : open;
+    });
+  };
   const setMapOpen = useCallback(canvasSetter('map'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setDebateOpen = useCallback(canvasSetter('debate'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setFlashcardsOpen = useCallback(canvasSetter('flashcards'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setDeskOpen = useCallback(canvasSetter('desk'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards', deskOpen = canvas === 'desk';
-  const saveMap = useRef(null);
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
   const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
   const [vault, setVault] = useState(null);
