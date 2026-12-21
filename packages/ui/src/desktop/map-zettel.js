@@ -107,12 +107,24 @@ export function updateZettelMap(board, cards, outgoing) {
   const idOf = new Map();
   for (const pin of fresh.pins) idOf.set(pin.id, existing.get(pin.path) ?? pin.id);
   const links = [...(board.links ?? [])];
-  const seen = new Set(links.map(link => link.from + '>' + link.to));
+  const existingLinks = new Map();
+  for (const link of links) {
+    const key = link.from + '>' + link.to;
+    existingLinks.set(key, existingLinks.has(key) ? null : link);
+  }
+  // A pair can have both a hierarchy edge and an explicit reference. A single edge may be restyled.
+  const first = new Map();
   for (const link of fresh.links) {
     const from = idOf.get(link.from), to = idOf.get(link.to);
-    if (seen.has(from + '>' + to)) continue;
-    seen.add(from + '>' + to);
-    links.push({ ...link, from, to });
+    const key = from + '>' + to;
+    if (!existingLinks.has(key)) {
+      links.push({ ...link, from, to });
+      continue;
+    }
+    const saved = existingLinks.get(key);
+    if (!saved) continue;
+    if (!first.has(key)) first.set(key, link);
+    else links.push({ ...(Boolean(saved.dotted) === link.dotted ? first.get(key) : link), from, to });
   }
   return { board: { ...board, zettelkasten: true, pins: [...pins, ...placed], links }, added: placed.length, linked: links.length - (board.links ?? []).length };
 }

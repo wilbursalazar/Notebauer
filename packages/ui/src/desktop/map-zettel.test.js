@@ -58,3 +58,20 @@ test('refresh matches equivalent Mac accent spellings without duplicating the ca
   const board = zettelLayout([{ ...card, id: card.id.normalize('NFD') }], {});
   assert.equal(updateZettelMap(board, [card], {}).added, 0);
 });
+
+test('refresh keeps both hierarchy and explicit links without moving edited cards', async () => {
+  const { updateZettelMap } = await import('./map-zettel.js');
+  const cards = ['1','1a'].map(number => ({ id:number+'.md', number, zettel:true }));
+  const outgoing = { '1.md':['1a.md'] };
+  const board = zettelLayout(cards, {});
+  board.pins[0].position = [123,456];
+  board.links[0].label = 'Custom';
+  const next = updateZettelMap(board, cards, outgoing);
+  assert.deepEqual(next.board.links.map(l => l.dotted), [false,true]);
+  assert.deepEqual(next.board.pins, board.pins);
+  assert.deepEqual(next.board.links[0], board.links[0]);
+  assert.equal(updateZettelMap(next.board, cards, outgoing).linked, 0);
+  board.links[0].dotted = true;
+  assert.equal(updateZettelMap(board, cards, {}).linked, 0);
+  assert.deepEqual(updateZettelMap(board, cards, outgoing).board.links.map(l => l.dotted), [true,false]);
+});
