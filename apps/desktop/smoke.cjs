@@ -424,6 +424,8 @@ if (!process.versions.electron) {
         assert.deepEqual(await run(`[...document.querySelectorAll('.library-folder[data-path^=":stack:"]')].map(row=>row.textContent)`), ['Sources1'], 'only available, unique cards count toward folder stacks');
         await run(`document.querySelector('.library-folder[data-path^=":stack:"]').click();0`);
         await waitFor(`!!document.querySelector('.library-folder[data-path^=":stack:"][aria-selected=true]')`, 'selected stack');
+        const focusTarget = process.env.NOTEBAUER_SIDEBAR === 'away' ? '.chrome-places [aria-label="Cards"]' : '.library-folder[data-path^=":stack:"]';
+        await run(`document.querySelector('${focusTarget}').focus();0`);
         const boardFile = path.join(vault, '.kaster-boards.json');
         const [currentBoard] = JSON.parse(readFileSync(boardFile, 'utf8'));
         currentBoard.pins = currentBoard.pins.filter(pin => pin.path !== 'Zettel/Stacked note');
@@ -432,6 +434,13 @@ if (!process.versions.electron) {
         await waitFor(`!document.querySelector('.library-folder[data-path^=":stack:"]')`, 'empty stack hidden');
         await waitFor(`document.querySelector('.library-folder[aria-selected=true]')?.dataset.path === 'Zettel'`, 'return to parent when selected stack empties');
         await waitFor(`document.querySelector('#cards')?.textContent.includes('Memory palaces')`, 'parent cards visible');
+        if (process.env.NOTEBAUER_SIDEBAR === 'away') {
+          assert.ok(await run(`document.activeElement.matches('${focusTarget}')`), 'background refresh must leave focus outside the tree');
+        } else {
+          assert.equal(await run('document.activeElement.dataset.path'), 'Zettel', 'keyboard focus follows the removed stack');
+          await folderKey('ArrowUp');
+          await waitFor('document.activeElement.dataset.path === "Research"', 'continue navigating after stack removal');
+        }
         console.log('Repeated sidebar switches passed');
         app.exit(0); return;
       }

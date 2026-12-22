@@ -69,8 +69,11 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     const boardId = smart.split(':')[1];
     const parent = boards?.find(board => board.id === boardId)?.sourceFolder;
     if (stacks?.get(parent)?.some(stack => stack.key === smart)) return;
+    if (parent && focusPath === ':' + smart && document.activeElement === document.body) {
+      tree.current?.querySelector(`[data-path="${CSS.escape(parent)}"]`)?.focus();
+    }
     choose(parent && folders.includes(parent) ? parent : null);
-  }, [hidden, busy, smart, boards, stacks, folders, choose]);
+  }, [hidden, busy, smart, boards, stacks, folders, choose, focusPath]);
   const rows = useMemo(() => {
     const root = new Map(groups);
     // Manuscripts is one plain row for the real Manuscripts folder (Wilbur, 12 Dec): no made-up children. Every
