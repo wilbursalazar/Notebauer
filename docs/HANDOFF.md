@@ -1,5 +1,14 @@
 # Notebauer core workspace handoff
 
+## Desktop 1.0.29 bug pass
+
+The installed Mac build matches `cca1e91` on `codex/map-refresh-fixes`. The branch is separate from `claude/universal`. No new GitHub release was published in this pass.
+
+- Sidebar fixes cover duplicate folder trees, parent keyboard navigation, counts of available cards and selection when a stack disappears.
+- Manuscripts preserve nested chapter order during moves, renames and compilation. Maps protect hidden nodes during selection, keep original links after paste, retry failed writes and discard stale undo history after a conflict reload.
+- `npm test` passed 456 checks and skipped 9 without separate add-ons. With the Desktop add-ons available, eight of those nine passed. The remaining iOS Wikipedia check expects an excerpt query. The current add-on searches and then fetches a selected page by ID. Review both the mobile request validator and native request builder before changing that contract.
+- The full desktop smoke run passed including PDF printing, recovery and relaunch after clearing temporary builds to resolve a disk-full error. Use disposable profiles for further testing. Run `node apps/desktop/smoke.cjs` with `NOTEBAUER_SIDEBAR=1` or `away` for focus checks. With `NOTEBAUER_AUTHOR=1`, use one of `NOTEBAUER_BOOKS=rename` or `duplicate`, or set `NOTEBAUER_MAP_DROP` to `retry`, `conflict`, `isolate` or `refresh`.
+
 ## Unified Maps test drive — December 18, 2026
 
 Local desktop commits through 751877e on codex/desktop-folder-reader. Applications contains this build, still numbered 1.0.26. GitHub v1.0.26 predates these changes. Rollback copy in ~/Developer/nb-zettel.K5PlEA/Previous.app.
