@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { SMART_LISTS, ancestors, folderGroups, isExposition, stackCards, stacksByFolder, visibleFolders } from './card-library.js';
+import { SMART_LISTS, ancestors, folderGroups, isExposition, isStackKey, stackCards, stacksByFolder, visibleFolders } from './card-library.js';
 import { Icon } from './library-icons.jsx';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 import { DRAG_TYPE, folderDrop, parentOf, readCardDrag, writeStackDrag } from './library-file-ops.js';
@@ -64,6 +64,13 @@ export default memo(function FolderBrowser({ folders, cards, selected, choose, b
     }
     return result;
   }, [chooseSmart, boards, cards]);
+  useEffect(() => {
+    if (hidden || busy || !isStackKey(smart)) return;
+    const boardId = smart.split(':')[1];
+    const parent = boards?.find(board => board.id === boardId)?.sourceFolder;
+    if (stacks?.get(parent)?.some(stack => stack.key === smart)) return;
+    choose(parent && folders.includes(parent) ? parent : null);
+  }, [hidden, busy, smart, boards, stacks, folders, choose]);
   const rows = useMemo(() => {
     const root = new Map(groups);
     // Manuscripts is one plain row for the real Manuscripts folder (Wilbur, 12 Dec): no made-up children. Every

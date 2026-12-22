@@ -422,6 +422,16 @@ if (!process.versions.electron) {
         await run(`document.querySelector('.library-folder[data-path="Zettel"] .library-disclosure').click();0`);
         await waitFor(`!!document.querySelector('.library-folder[data-path^=":stack:"]')`, 'stack visible');
         assert.deepEqual(await run(`[...document.querySelectorAll('.library-folder[data-path^=":stack:"]')].map(row=>row.textContent)`), ['Sources1'], 'only available, unique cards count toward folder stacks');
+        await run(`document.querySelector('.library-folder[data-path^=":stack:"]').click();0`);
+        await waitFor(`!!document.querySelector('.library-folder[data-path^=":stack:"][aria-selected=true]')`, 'selected stack');
+        const boardFile = path.join(vault, '.kaster-boards.json');
+        const [currentBoard] = JSON.parse(readFileSync(boardFile, 'utf8'));
+        currentBoard.pins = currentBoard.pins.filter(pin => pin.path !== 'Zettel/Stacked note');
+        writeFileSync(boardFile, JSON.stringify([currentBoard]));
+        await run(`window.dispatchEvent(new Event('notebauer-boards-changed'));0`);
+        await waitFor(`!document.querySelector('.library-folder[data-path^=":stack:"]')`, 'empty stack hidden');
+        await waitFor(`document.querySelector('.library-folder[aria-selected=true]')?.dataset.path === 'Zettel'`, 'return to parent when selected stack empties');
+        await waitFor(`document.querySelector('#cards')?.textContent.includes('Memory palaces')`, 'parent cards visible');
         console.log('Repeated sidebar switches passed');
         app.exit(0); return;
       }
