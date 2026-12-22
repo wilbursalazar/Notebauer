@@ -1,0 +1,7 @@
+{
+  "id": "zotero-highlights",
+  "name": "Zotero Highlights",
+  "version": "1.0.0",
+  "apiVersion": 2,
+  "description": "Choose passages from a local Zotero PDF or EPUB and insert cited quotations at the cursor. Reopen the exact annotation in Zotero or Reader. Requires the desktop Zotero Highlights integration."
+}

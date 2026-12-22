@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const digests = {};
-for (const id of ['writers-workshop', 'researchers-workshop']) {
+for (const id of ['writers-workshop', 'researchers-workshop', 'zotero-highlights']) {
   const out = dir + id + '/main.js';
   await build({
     absWorkingDir: dir, entryPoints: ['src/' + id + '.js'], bundle: true, format: 'iife',
