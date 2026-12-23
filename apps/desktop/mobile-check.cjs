@@ -131,14 +131,24 @@ if (!process.versions.electron) {
       await run(`(() => { const input = document.querySelector('.m-search input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await waitFor(`Boolean(${row('Scrap')})`, 'the full list again');
       // Swipe a row left past its button: it goes to the Trash.
-      await run(`(async () => { const target = ${row('Scrap')}; const box = target.getBoundingClientRect(); const y = box.top + box.height / 2;
+      const swipeAway = () => run(`(async () => { const target = ${row('Scrap')}; const box = target.getBoundingClientRect(); const y = box.top + box.height / 2;
         const send = (type, x) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 8, isPrimary: true, clientX: x, clientY: y }));
         send('pointerdown', 360); const seen = []; for (let i = 1; i <= 10; i++) { send('pointermove', 360 - 34 * i); await new Promise(r => setTimeout(r, 16)); seen.push(${row('Scrap')}?.style.transform); } send('pointerup', 20); window.swipeSeen = seen; })()`);
+      await swipeAway();
       console.log('seen', await run('JSON.stringify(window.swipeSeen)'));
       for (let i = 0; i < 40 && existsSync(path.join(vault, 'Quick', 'Scrap.md')); i++) await wait(100);
       results.swipeTrash = !existsSync(path.join(vault, 'Quick', 'Scrap.md'));
       if (!results.swipeTrash) console.log('swipe:', await run(`JSON.stringify({ status: document.querySelector('.m-status')?.textContent ?? null, transform: ${row('Scrap')}?.style.transform ?? null })`));
       await waitFor(`!${row('Scrap')}`, 'the trashed row to go');
+      // Undo, in the message: the card is back as it was. Then away again.
+      const undo = () => run(`document.querySelector('.m-status-undo').click(); 0`);
+      await shot('phone-undo');
+      await undo();
+      results.undoTrash = await waitFor(`Boolean(${row('Scrap')})`, 'the card back').catch(() => false)
+        && readFileSync(path.join(vault, 'Quick', 'Scrap.md'), 'utf8') === '# Scrap\n\nTo be thrown away.\n';
+      await wait(300);
+      await swipeAway();
+      await waitFor(`!${row('Scrap')}`, 'the row to go again');
       // Long-press a card: its menu.
       await run(`(() => { const target = ${row('Places')}; const box = target.getBoundingClientRect();
         target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 9, isPrimary: true, clientX: box.left + 60, clientY: box.top + 20 })); })()`);
@@ -611,6 +621,14 @@ if (!process.versions.electron) {
       for (let i = 0; i < 40 && !existsSync(path.join(vault, 'Research', 'Places.md')); i++) await wait(100);
       results.move = existsSync(path.join(vault, 'Research', 'Places.md')) && !existsSync(path.join(vault, 'Quick', 'Places.md'))
         && await run(`document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`);
+      await undo();
+      for (let i = 0; i < 40 && !existsSync(path.join(vault, 'Quick', 'Places.md')); i++) await wait(100);
+      results.undoMove = existsSync(path.join(vault, 'Quick', 'Places.md')) && !existsSync(path.join(vault, 'Research', 'Places.md'))
+        && await waitFor(`document.querySelector('.m-status')?.textContent === 'Moved back.' && document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`, 'the card moved back').catch(() => false);
+      await more('Move to Folder…');
+      await run(`[...document.querySelectorAll('.m-sheet .m-inset button')].find(e => e.textContent === 'Research').click(); 0`);
+      for (let i = 0; i < 40 && !existsSync(path.join(vault, 'Research', 'Places.md')); i++) await wait(100);
+      await wait(500);
       await more('Links…');
       results.links = await waitFor(`[...document.querySelectorAll('.m-sheet .m-section')].some(e => e.textContent === 'Links to') && document.querySelector('.m-sheet').textContent.includes('Memory palaces')`, 'the links', 40).catch(() => false);
       await shot('phone-links');
@@ -650,7 +668,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

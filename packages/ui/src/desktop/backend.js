@@ -486,6 +486,17 @@ const commands = {
     addons.emit('card-deleted', { path: id });
     return trashed;
   },
+  /** Undo of Move to Trash: the card is written back where it was (its trashed copy stays in the Trash). Never over another file. */
+  async restore_card({ id, text }) {
+    const current = active();
+    const { fs } = current.vault;
+    const folders = id.split('/').slice(0, -1);
+    for (let i = 1; i <= folders.length; i++) if (!(await fs.stat(folders.slice(0, i).join('/')))) await fs.mkdir(folders.slice(0, i).join('/'));
+    await fs.writeText(id, text, { createOnly: true });
+    current.remember(id, text);
+    addons.emit('card-created', { path: id });
+    return current.vault.describeFile(id, text);
+  },
   save_manual_order: ({ ids, expected }) => active().relocator.saveManualOrder(ids, expected ?? {}),
   read_manuscript_order: ({ vaultKey, folder }) => active(vaultKey).relocator.manuscriptOrder(folder),
   save_manuscript_order: ({ vaultKey, folder, names, expected }) =>

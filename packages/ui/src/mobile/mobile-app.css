@@ -123,8 +123,9 @@
 .m-menu button:active { background: var(--m-line) !important; }
 .m-menu-anchored { position: absolute; top: 100%; right: 8px; }
 .m-destructive { color: var(--m-destructive) !important; }
-.m-status { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 70; max-width: 86%;
+.m-status { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 70; width: max-content; max-width: 86%; box-sizing: border-box;
   padding: 9px 16px; border-radius: 18px; background: var(--m-bar); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16); font-size: 15px; text-align: center; }
+.m-status-undo { margin: -9px -12px -9px 6px; min-height: 40px; padding: 0 12px; border: 0; background: none; color: var(--m-accent); font: inherit; font-weight: 600; }
 
 /* The Reader (the desktop's, in the mobile shell): fills its column or screen; beside a card on iPad. */
 .m-detail > .m-reader { flex: 1; min-width: 0; }
@@ -191,6 +192,7 @@
 .m-key { flex: none; min-width: 40px; height: 38px; padding: 0 8px; border: 0; border-radius: 8px; background: none;
   color: var(--m-text, inherit); font-size: 17px; }
 .m-key:active { background: var(--m-selected); }
+.m-key-picture:active { background: none; } /* the system's picker takes the end of the tap: it would stay tinted */
 .m-key-bold { font-weight: 700; }
 .m-key-italic { font-style: italic; font-family: Georgia, serif; }
 .m-key-strike { text-decoration: line-through; }
@@ -293,8 +295,8 @@ body:not(.nb-keyboard-docked *):has(.m-keybar:not(.m-keybar-over-keyboard)) .m-d
 .m-preview .preview-tools > button:active, .m-preview .preview-card-tools > button:active { background: var(--m-selected); }
 .m-preview .preview-orientation { display: block; width: 16px; height: 10px; border: 1.5px solid currentColor; border-radius: 2px; }
 .m-preview .preview-orientation.portrait { width: 10px; height: 16px; }
-/* The page switcher for a card that prints on more than one card ("‹ 1/2 cards ›"): a pill centred at the foot of the mat. */
-.m-preview .preview-pages { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px;
+/* The page switcher for a card that prints on more than one card ("‹ 1/2 cards ›"): a pill at the foot of the mat, clear of the card tools on a narrow pane. */
+.m-preview .preview-pages { position: absolute; left: 10px; bottom: 10px; transform: none; display: flex; align-items: center; gap: 2px;
   padding: 0 4px; border-radius: 18px; border: 0.5px solid var(--m-line); background: color-mix(in srgb, var(--m-bg) 90%, transparent);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 2px 8px rgb(0 0 0 / .12);
   font: 500 13px/1 -apple-system, system-ui, sans-serif; color: var(--m-secondary); white-space: nowrap; }

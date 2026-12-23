@@ -16,6 +16,7 @@ import { keepBoth, keepUnsaved, keepUnsavedNow, newSlot, openEditor, recoverUnsa
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
 import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
+import { relocationSummary } from '../desktop/library-file-ops.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
 import { addonAccessText, applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
 import PdfReader from '../desktop/reader.jsx';
@@ -131,6 +132,7 @@ export default function MobileApp() {
   const readerSerial = useRef(0);
   const [menu, setMenu] = useState(null); // { card, at }
   const [status, setStatus] = useState('');
+  const [undo, setUndo] = useState(null); // { message, run }: offered while its message shows
   const [naming, setNaming] = useState(null); // a name being asked for (NameSheet's props)
   const [actions, setActions] = useState(null); // { at, items }: a menu that isn't a card's
   const [sourcing, setSourcing] = useState(false);
@@ -138,6 +140,7 @@ export default function MobileApp() {
   const [flashcardsDue, setFlashcardsDue] = useState(0);
   const openSerial = useRef(0);
   const rowAct = useRef({});
+  const relocateNow = useRef(null);
 
   // A card the editor saved, created or renamed: its row in the list shows the new text and date at once.
   const cardSaved = useCallback((entry, previousId = null) => {
@@ -182,9 +185,9 @@ export default function MobileApp() {
 
   useEffect(() => {
     if (!status) return;
-    const timer = setTimeout(() => setStatus(''), 5000); // Swift clears the status after 5 s
+    const timer = setTimeout(() => setStatus(''), undo?.message === status ? 9000 : 5000); // Swift clears the status after 5 s; longer to reach for Undo
     return () => clearTimeout(timer);
-  }, [status]);
+  }, [status, undo]);
 
   // Search: the core's index, as the desktop library search.
   useEffect(() => {
@@ -235,7 +238,7 @@ export default function MobileApp() {
 
   const refresh = () => invoke('refresh_vault', { session: library.session });
   /** Moves or renames files (links follow), then shows what is open at its new place. */
-  async function relocate(request) {
+  async function relocate(request, undoing = false) {
     const now = await settleEditors(); // what is open is saved first: a move must not leave typed words behind
     const result = await invoke('relocate', { request: request.ids ? { ...request, ids: request.ids.map(now) } : request, expected: {} });
     const moved = new Map(result.moved.map(item => [item.from, item.to]));
@@ -244,8 +247,15 @@ export default function MobileApp() {
     if (moved.has(open?.id)) setOpen({ id: moved.get(open.id), serial: openSerial.current });
     if (moved.has(writing?.id)) setWriting({ id: moved.get(writing.id), serial: openSerial.current });
     if (beside && moved.has(beside)) setBeside(moved.get(beside));
+    const summary = relocationSummary(request, result);
+    if (undoing) setStatus('Moved back.');
+    else if (summary) {
+      setStatus(summary.message);
+      setUndo(summary.undo ? { message: summary.message, run: async () => { for (const back of [summary.undo].flat()) await relocateNow.current(back, true); } } : null);
+    }
     return result;
   }
+  relocateNow.current = relocate; // undoing works on what is open then, not on what was open at the move
   const flashcardFiles = {
     moveCards: async (ids, folder) => Boolean(await relocate({ kind: 'moveCards', ids, folder, preserveKind: true, asCard: false })),
     moveFolder: (path, into) => relocate({ kind: 'moveFolder', path, into, preserveKind: true }),
@@ -343,13 +353,25 @@ export default function MobileApp() {
     try {
       const id = (await settleEditors())(card.id);
       if (id !== card.id) card = { ...card, id };
-      await invoke('trash_card', { id: card.id, expected: null });
+      const text = await invoke('read_card', { id: card.id });
+      await invoke('trash_card', { id: card.id, expected: text });
       // The row goes now: iOS sends no change event for our own trash (the Mac's watcher does).
       setLibrary(state => state && ({ ...state, cards: state.cards.filter(item => item.id !== card.id) }));
       if (open?.id === card.id) { setOpen(null); setScreen('cards'); }
       if (writing?.id === card.id) { setWriting(null); setScreen('cards'); }
       if (beside === card.id) setBeside(null);
-      setStatus(`Moved “${card.title}” to the Trash.`);
+      const message = `Moved “${card.title}” to the Trash.`;
+      const shown = open?.id === card.id ? 'card' : writing?.id === card.id ? 'writing' : null;
+      setStatus(message);
+      setUndo({ message, run: async () => {
+        const back = await invoke('restore_card', { id: card.id, text });
+        cardSaved(back);
+        if (shown) {
+          (shown === 'card' ? setOpen : setWriting)({ id: back.id, serial: ++openSerial.current });
+          setScreen('card');
+        }
+        setStatus(`Put back “${card.title}”.`);
+      } });
     } catch (error) { setStatus(String(error.message ?? error)); }
   }
 
@@ -563,7 +585,11 @@ export default function MobileApp() {
           {reader}</div>
           : screen === 'library' ? sidebar : flashcards ? (screen === 'card' && open ? detail : list) : exposition ? (screen === 'card' && writing ? manuscriptDetail : list) : screen === 'cards' || !open ? list : detail}
       </EdgeStack>}
-    {status && <div className="m-status" role="status">{status}</div>}
+    {status && <div className="m-status" role="status">{status}{undo?.message === status && <button className="m-status-undo" onClick={() => {
+      setUndo(null);
+      setStatus('');
+      undo.run().catch(error => setStatus(`Couldn't undo: ${error?.message ?? error}`));
+    }}>Undo</button>}</div>}
     {menu && <ActionMenu at={menu.at} close={() => setMenu(null)} items={[
       ['Open', () => { setMenu(null); if (menu.card.manuscript) openManuscript(menu.card.id); else openCard(menu.card.id); }],
       ...(layout === 'regular' && !menu.card.manuscript && open?.id && open.id !== menu.card.id ? [['Open Beside', () => { setMenu(null); setBeside(menu.card.id); }]] : []),
@@ -1473,7 +1499,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     if (edit) { editor.current.changeMetadata(edit); await save(); }
   }
   async function move(folder) {
-    try { await save(); await relocate({ kind: 'moveCards', ids: [state.current.id], folder, preserveKind: true }); setStatus(`Moved to ${folder}.`); }
+    try { await save(); await relocate({ kind: 'moveCards', ids: [state.current.id], folder, preserveKind: true }); }
     catch (error) { setStatus(String(error?.message ?? error)); }
   }
 
