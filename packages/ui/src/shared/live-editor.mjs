@@ -588,6 +588,10 @@ const selectionTools = (extraActions, options, icon) => showTooltip.compute(['se
   };
 });
 
+// On a Mac the editor's own keys take ⌃ and the arrows (page up and down, by syntax); here they walk the numbered cards.
+const editorKeys = typeof navigator !== 'undefined' && /^Mac/.test(navigator.platform ?? '')
+  ? defaultKeymap.filter(binding => !/^Ctrl-Arrow(Up|Down|Left|Right)$/.test(binding.mac ?? '')) : defaultKeymap;
+
 const formatKeys = [
   ...inlineFormats.filter(item => item.key).map(({ key, run }) => ({ key, run })),
   { key: 'Mod-Shift-c', run: cloze(false) }, { key: 'Mod-Alt-Shift-c', run: cloze(true) },
@@ -677,7 +681,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
         ]);
       },
     }),
-    keymap.of([...formatKeys, ...defaultKeymap, ...historyKeymap]),
+    keymap.of([...formatKeys, ...editorKeys, ...historyKeymap]),
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
     autocompletion({ override: [linkCompletion(candidates), context => sourceCompletion(context, researchTools?.()), context => slashCompletion(context, researchTools?.()?.openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,

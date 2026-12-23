@@ -5,6 +5,10 @@ const CODES = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'Arr
   '[': 'BracketLeft', ']': 'BracketRight', '=': 'Equal', '-': 'Minus', ',': 'Comma' };
 const KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', space: ' ' };
 
+// The editor tells ⇧⌘B from ⌘B by the key code, as it must with a real key press on a Mac.
+const KEY_CODES = { ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Space: 32,
+  BracketLeft: 219, BracketRight: 221, Equal: 187, Minus: 189, Comma: 188 };
+
 export function menuKeyEvent(id) {
   if (typeof id !== 'string' || !id.startsWith('key:')) return null;
   const parts = id.slice(4).split('+');
@@ -12,7 +16,8 @@ export function menuKeyEvent(id) {
   if (!name) return null;
   const has = modifier => parts.includes(modifier);
   const code = CODES[name] ?? (/^[a-z]$/.test(name) ? `Key${name.toUpperCase()}` : /^[0-9]$/.test(name) ? `Digit${name}` : name);
-  return { key: KEYS[name] ?? name, code, metaKey: has('cmd'), ctrlKey: has('ctrl'), altKey: has('alt'), shiftKey: has('shift'),
+  const keyCode = KEY_CODES[code] ?? (/^[a-z\d]$/.test(name) ? name.toUpperCase().charCodeAt(0) : 0);
+  return { key: KEYS[name] ?? name, code, keyCode, metaKey: has('cmd'), ctrlKey: has('ctrl'), altKey: has('alt'), shiftKey: has('shift'),
     bubbles: true, cancelable: true };
 }
 
