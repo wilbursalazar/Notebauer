@@ -217,3 +217,17 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-reader .m-sheet .reader-citation input { width: 100%; min-height: 44px; padding: 0 12px; box-sizing: border-box; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--m-text) 8%, transparent); color: var(--m-text); font-size: 17px; }
 .m-reader .m-sheet .reader-citation .actions [type='button'] { display: none; }
 .m-reader .m-sheet .reader-citation .primary { width: 100%; min-height: 48px; border-radius: 12px; background: var(--m-accent); color: var(--on-accent, #fff); font-size: 17px; font-weight: 600; }
+
+/* Word goals and compiling a manuscript. */
+.m-manuscript-footer { align-items: center; white-space: nowrap; }
+.m-word-count { min-height: 32px; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: inherit; color: inherit; }
+.m-goal-name { flex: 1; min-width: 0; padding: 7px 0; }
+.m-goal-name small { display: block; font-size: 13px; color: var(--m-secondary); }
+.m-row-static .m-goal { width: 110px; min-height: 44px; border: 0; background: none; color: var(--m-accent); font: inherit; font-size: 17px; text-align: right; }
+.m-row-static .m-goal:focus { outline: none; box-shadow: none; }
+.m-compact .m-saved-word { position: absolute; clip-path: inset(50%); }
+.m-row-static .m-goal::placeholder { color: var(--m-secondary); opacity: .7; }
+.m-compile-ends { display: grid; gap: 12px; padding: 0 12px 20px; }
+.m-compile-ends textarea { width: 100%; padding: 12px 14px; box-sizing: border-box; border: 0; border-radius: 12px; background: var(--m-panel); color: inherit; font: inherit; resize: none; field-sizing: content; }
+.m-compile-ends .m-problem { margin: 0; font-size: 14px; white-space: pre-line; }
+.m-compile-ends button:disabled { opacity: .45; }

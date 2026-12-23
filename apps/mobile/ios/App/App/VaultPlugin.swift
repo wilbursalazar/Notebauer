@@ -106,7 +106,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
             let root = url.standardizedFileURL.resolvingSymlinksInPath()
             let now = Opened(root: root, scoped: accessing, token: before.token + 1)
             self.lock.lock(); self.opened = now; self.lock.unlock()
-            call.resolve(["vault": ["token": now.token, "name": url.lastPathComponent, "location": root.path]])
+            call.resolve(["vault": ["token": now.token, "name": url.lastPathComponent, "location": root.steadyPath]])
         }
     }
 
@@ -585,7 +585,7 @@ private enum AddonAccount: String {
     }
 
     private func item(_ root: URL) -> [String: Any] {
-        let scope = Data(SHA256.hash(data: Data(root.path.utf8))).base64EncodedString()
+        let scope = Data(SHA256.hash(data: Data(root.steadyPath.utf8))).base64EncodedString()
         return [kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: "com.notebauer.addon." + rawValue,
                 kSecAttrAccount as String: scope]
@@ -616,5 +616,14 @@ private enum AddonAccount: String {
         request.setValue((self == .readwise ? "Token " : "Bearer ") + value, forHTTPHeaderField: "Authorization")
         if self == .notion { request.setValue("2026-12-01", forHTTPHeaderField: "Notion-Version") }
         return request
+    }
+}
+
+extension URL {
+    /// Where a vault is, for filing what this device remembers about it (File History, unsaved words, goals, account keys).
+    /// iOS moves the app's own folder at every update, so a vault inside it is named from that folder, not by its whole path.
+    fileprivate var steadyPath: String {
+        let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).standardizedFileURL.resolvingSymlinksInPath().path + "/"
+        return path.hasPrefix(home) ? "app:/" + path.dropFirst(home.count) : path
     }
 }

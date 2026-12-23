@@ -401,9 +401,12 @@ const commands = {
     const pdf = await typeset(chapters, { document: true, paper: true, color, layout, warnings });
     return { pdf: new Uint8Array(pdf), warnings };
   },
-  async export_publication({ chapters, color, layout }) {
+  async export_publication({ chapters, color, layout, name = 'Publication' }) {
     const pdf = await typeset(chapters, { document: true, paper: true, color, layout });
-    return bridge().exportPdf(new Uint8Array(pdf), 'Publication');
+    return bridge().exportPdf(new Uint8Array(pdf), name);
+  },
+  async print_publication({ chapters, color, layout }) {
+    return print(await typeset(chapters, { document: true, paper: true, color, layout }));
   },
   async export_pdf({ id, text, portrait, fontSize, color, layout, document }) {
     const card = outside(id);

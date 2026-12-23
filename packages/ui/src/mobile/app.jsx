@@ -46,6 +46,9 @@ import CaptureDialog from '../desktop/capture.jsx';
 import { AddToIndexSheet, fileUnder, IndexList } from './card-index.jsx';
 import { takeShared } from './shared-clips.js';
 import { HistorySheet } from './file-history.jsx';
+import { CompileSheet } from './compile.jsx';
+import { countToday, GoalsSheet, useWritingStats, WordCount } from './writing-goals.jsx';
+import { goalEdit } from '../desktop/word-goals.js';
 import { readerTouch } from './reader-touch.jsx';
 import { history } from './history.js';
 import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } from './new-cards.js';
@@ -929,7 +932,6 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   const latest = useRef(null);
   const [picture] = useState(() => pictures({ editor, id: () => state.current.id, save: () => latest.current(), say: setStatus }));
   const [title, setTitle] = useState(entry.id ? entry.id.split('/').pop().replace(/\.md$/i, '') : bookOf(`${entry.folder}/draft`, writingRoot(library?.folders)) ? 'New Chapter' : 'New Document');
-  const [words, setWords] = useState(0);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState('');
   const [style] = useState(() => interfacePreferences(localStorage));
@@ -938,7 +940,9 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   // The Research pane (iPad, as on the Mac): each chapter's cards, from the same .kaster-boards.json.
   // Shown at first on a wide screen (landscape, the 13-inch); on a narrower iPad the bar's Research button shows it.
   const [research, setResearch] = useState(() => roomy && (localStorage.getItem('m-manuscript-research') ?? String(wideScreen)) === 'true');
-  const [outlineText, setOutlineText] = useState('');
+  const [outlineText, setOutlineText] = useState(null); // null until it is read
+  const stats = useWritingStats(library?.key, state.current.id, outlineText);
+  const [sheet, setSheet] = useState(null); // 'goals' or 'compile'
   const [menu, setMenu] = useState(null);
   const [past, setPast] = useState(false);
   // Upright, the list, the writing and the research don't fit side by side: research takes the list's place, never the writing's.
@@ -962,6 +966,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
           current.draft = false;
           current.id = created.card.id;
           current.raw = created.text;
+          if (library) countToday(library.key, current.id, 0); // all of it was written today
           setTitle(created.card.id.split('/').pop().replace(/\.md$/i, ''));
           opened?.(created.card.id);
         } else {
@@ -1004,8 +1009,6 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
     const view = createEditor(host.current, {
       nonce: '', nativeTyping: true,
       changed: () => {
-        const value = getText();
-        setWords(value.split(/\s+/).filter(Boolean).length);
         setSaved(false);
         noteUnsaved();
         clearTimeout(state.current.outlineTimer);
@@ -1030,7 +1033,6 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
         state.current.raw = entry.draft ? null : raw;
         view.load(raw);
         setOutlineText(raw);
-        setWords(raw.split(/\s+/).filter(Boolean).length);
         setSaved(!entry.draft);
         // A new one is ready to be typed in; one opened to read keeps the keyboard away until it is tapped.
         if (entry.draft) requestAnimationFrame(() => view.focus());
@@ -1041,6 +1043,12 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
     document.addEventListener('visibilitychange', hidden);
     return () => { live.current = false; closed(); stopPictures(); document.removeEventListener('visibilitychange', hidden); void save(); view.destroy?.(); };
   }, []);
+
+  const book = library && state.current.id ? bookOf(state.current.id, writingRoot(library.folders)) : null;
+  async function output(command) {
+    await save();
+    try { await invoke(command, { ...exportArgs(state.current.id, getText()), document: true }); } catch (error) { setStatus(String(error.message ?? error)); }
+  }
 
   function noteUnsaved() {
     const { slot, id, raw, draft } = state.current;
@@ -1066,7 +1074,6 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       current.raw = disk;
       if (change) editor.current?.syncChanges(change);
       setOutlineText(getText());
-      setWords(getText().split(/\s+/).filter(Boolean).length);
     }, () => {});
   }, [listed]);
 
@@ -1103,21 +1110,33 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       {roomy && library && <button className="m-icon" aria-label={researchShown ? 'Hide Research' : 'Show Research'} aria-pressed={researchShown}
         onClick={() => showResearch(!researchShown)}><Glyph name="inspector" size={22} /></button>}
     </header>
-    {menu && <ActionMenu at={menu} close={() => setMenu(null)} items={[['File History…', () => { void save(); setPast(true); }]]} />}
+    {menu && <ActionMenu at={menu} close={() => setMenu(null)} items={[
+      ['Word Goals…', () => setSheet('goals')],
+      ['Save PDF…', () => void output('export_pdf')],
+      ['Print…', () => void output('print_card')],
+      ...(book ? [['Compile Manuscript…', () => setSheet('compile')]] : []),
+      ['File History…', () => { void save(); setPast(true); }],
+    ]} />}
+    {sheet === 'goals' && stats && <GoalsSheet stats={stats} vault={library.key} chapter={Boolean(book)} close={() => setSheet(null)} change={edit => {
+      const before = getText(), after = edit(before);
+      if (after !== before) editor.current?.changeMetadata(goalEdit(before, after));
+    }} />}
+    {sheet === 'compile' && <CompileSheet library={library} book={book} close={() => setSheet(null)} />}
     {past && <HistorySheet vault={library.key} id={state.current.id} text={getText} close={() => setPast(false)}
       restore={body => restoreText({ body, vault: library.key, state, editor, save, setStatus })} />}
     <div className="m-card-body m-manuscript-body">
       <div className="m-editor side-card-body" ref={host} />
       <KeyboardBar editor={editor} host={host} picture={picture.choose} passage={passageTools({ editor, state, title, library, save, setStatus })} />
       {researchShown && library && state.current.id && <ManuscriptResearchPane library={library} manuscriptId={state.current.id} title={title}
-        text={outlineText} editor={editor} setStatus={setStatus} />}
+        text={outlineText ?? ''} editor={editor} setStatus={setStatus} />}
     </div>
     <footer className="m-manuscript-footer">
       {problem && <span className="m-problem">{problem}</span>}
       {library && state.current.id && <ChapterSteps library={library} id={state.current.id} open={id => { void save(); openChapter?.(id); }} />}
       <span className="m-spacer" />
-      <span>{words} {words === 1 ? 'word' : 'words'}</span>
-      {saved && <span>✓ Saved</span>}
+      {stats && (library && state.current.id ? <WordCount stats={stats} vault={library.key} open={() => setSheet('goals')} />
+        : <span>{stats.words} {stats.words === 1 ? 'word' : 'words'}</span>)}
+      {saved && <span>✓<span className="m-saved-word"> Saved</span></span>}
     </footer>
   </article>;
 }

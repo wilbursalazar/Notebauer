@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 16 is installed on both devices, with the share sheet (23 Dec); how it does with the real vault is for Wilbur to say.
+Build 17 is installed on both devices, with the share sheet (23 Dec); how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -127,7 +127,16 @@ Missing, most used first:
       - Not tested: a real device, Pencil, a long or scanned PDF, dark mode by hand, Flashcard and Cloze from the new bar, a Zotero PDF.
       - Not there: EPUB books, adding a PDF from Files.
       - Known: a figure card shows its picture in the preview but as link text in the card, because a footnote mark follows it (shared with the Mac).
-- [ ] Compile and export a manuscript; word goals.
+- [x] Compile and export a manuscript; word goals (build 17). Hold a manuscript, or ⋯ in a chapter ▸ Compile Manuscript…: its chapters in
+      order, any of them left out, with opening and closing pages (kept on the device), as one PDF to save, share or print. It uses the
+      Writer's Workshop's own assembly, without the add-on. A document or chapter alone has Save PDF… and Print… in ⋯.
+      Word goals: tap the word count, or ⋯ ▸ Word Goals…; the document's and its sections' goals are kept in the file as on the Mac, the daily
+      one on the device. mobile-check covers both (it reads the PDF's pages); by hand: compile on iPhone and iPad with a picture and
+      footnotes, print one chapter (as far as iOS's print sheet), goals on both.
+      - Found on the way: what the device remembers about a vault kept inside the app itself (goals, File History, unsaved words) was lost
+        at every app update, because iOS moves the app's folder. Fixed (`steadyPath`) and tried by reinstalling. iCloud vaults were not affected.
+      - Not tested: a real device, a book-length manuscript, printing on paper, dark mode by hand, a goal set on one device and read on another.
+      - Not there: page numbers and a contents page (nor on the Mac), section counts beside the headings (they are in the goals sheet).
 - [ ] Writer's and Researcher's Workshop, as far as they fit a touch screen.
 - [ ] Add-ons: install from the Library, not only switch on and off.
 

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ExpositionList, { chapterOrder, saveChapterOrder } from '../desktop/exposition-list.jsx';
 import { manuscriptName } from '../desktop/card-library.js';
 import { invoke } from '../desktop/backend.js';
+import { CompileSheet } from './compile.jsx';
 import { haptics } from './haptics.js';
 
 const leaf = path => path.split('/').pop();
@@ -48,6 +49,7 @@ export function Expositions({ library, active, draft, open, create, relocate, re
   const books = (library.folders ?? []).filter(path => parentOf(path) === root);
   const [revision, setRevision] = useState(0);
   const hold = useHeldMenu();
+  const [compiling, setCompiling] = useState(null);
   const run = action => Promise.resolve().then(action).catch(error => setStatus(String(error?.message ?? error)));
   const newManuscript = () => ask({ title: 'New Manuscript', label: 'Name', hint: 'A book or thesis', action: 'Create', done: async name => {
     const path = await invoke('create_manuscript_folder', { parent: root, name });
@@ -64,6 +66,7 @@ export function Expositions({ library, active, draft, open, create, relocate, re
     if (kind === 'manuscript') {
       showMenu(at, [
         ['New Chapter', () => create(id)],
+        ...(manuscripts.some(card => card.id.startsWith(`${id}/`)) ? [['Compile Manuscript…', () => setCompiling(id)]] : []),
         ['Rename…', () => ask({ title: 'Rename Manuscript', label: 'Name', initial: leaf(id), action: 'Rename', done: name => relocate({ kind: 'renameFolder', path: id, name }) })],
       ]);
       return;
@@ -83,6 +86,7 @@ export function Expositions({ library, active, draft, open, create, relocate, re
     <ExpositionList root={root} folders={library.folders} manuscripts={manuscripts} draft={draft} active={active} vaultKey={library.key} revision={revision}
       busy={false} open={entry => entry && open(entry.id)} newDocument={() => create(root)} newManuscript={newManuscript} newChapter={create} menu={menu} saveOrder={saveOrder}
       openBook={book => run(async () => { const { ids } = await chapterOrder(library.key, book, manuscripts); if (ids.length) open(ids[0]); })} />
+    {compiling && <CompileSheet library={library} book={compiling} close={() => setCompiling(null)} />}
   </div>;
 }
 

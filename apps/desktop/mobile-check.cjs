@@ -478,7 +478,7 @@ if (!process.versions.electron) {
       await type(' and a few more words');
       const draftFile = path.join(vault, 'Manuscripts', 'Draft.md');
       for (let i = 0; i < 40 && !readFileSync(draftFile, 'utf8').includes('a few more words'); i++) await wait(100);
-      await waitFor(`document.querySelector('.m-manuscript-footer')?.textContent.includes('7 words') && document.querySelector('.m-manuscript-footer').textContent.includes('Saved')`, 'the word count and Saved', 30).catch(async () => console.log('footer:', await run(`document.querySelector('.m-manuscript-footer')?.textContent`), JSON.stringify(readFileSync(draftFile, 'utf8'))));
+      await waitFor(`document.querySelector('.m-manuscript-footer')?.textContent.includes('6 words') && document.querySelector('.m-manuscript-footer').textContent.includes('Saved')`, 'the word count and Saved', 30).catch(async () => console.log('footer:', await run(`document.querySelector('.m-manuscript-footer')?.textContent`), JSON.stringify(readFileSync(draftFile, 'utf8'))));
       // Swift counts whitespace-separated words, the '#' included.
       const expositionSaved = readFileSync(draftFile, 'utf8') === '# Draft\n and a few more words';
       if (!expositionSaved) console.log('exposition:', JSON.stringify(readFileSync(draftFile, 'utf8')));
@@ -558,6 +558,65 @@ if (!process.versions.electron) {
         await run(`document.querySelector('.m-chapters [aria-label="Previous Chapter"]').click(); 0`);
         results.chapters = await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Opening'`, 'the previous chapter', 40).catch(() => false);
       } else console.log('chapters:', readdirSync(path.join(vault, 'Manuscripts')), await run(`document.querySelector('.m-app').innerText.slice(0, 900)`));
+      // Word goals are kept in the document, as the Mac keeps them; emptied, they leave no trace.
+      try {
+        const openingFile = path.join(vault, 'Manuscripts', 'Thesis', 'Opening.md');
+        const goals = async (whole, section) => {
+          await run(`document.querySelector('.m-word-count').click(); 0`);
+          await waitFor(`document.querySelectorAll('.m-goal').length === 3`, 'the goals sheet');
+          await setInput('.m-goal[aria-label^="This chapter"]', whole);
+          await setInput('.m-goal[aria-label^="Opening"]', section);
+          await wait(100);
+          if (whole) await shot('pad-word-goals');
+          await run(`[...document.querySelectorAll('.m-sheet-bar button')].at(-1).click(); 0`);
+        };
+        const kept = readFileSync(openingFile, 'utf8');
+        await waitFor(`document.querySelector('.m-word-count')?.textContent.startsWith('1 word')`, 'the word count');
+        await goals('800', '300');
+        await waitFor(`document.querySelector('.m-word-count').textContent.startsWith('1 / 800 words')`, 'the goal below the writing');
+        for (let i = 0; i < 30 && !readFileSync(openingFile, 'utf8').includes('section_goals'); i++) await wait(100);
+        const set = readFileSync(openingFile, 'utf8');
+        await goals('', '');
+        for (let i = 0; i < 30 && readFileSync(openingFile, 'utf8') !== kept; i++) await wait(100);
+        const cleared = readFileSync(openingFile, 'utf8');
+        results.wordGoals = set.includes('word_goal: 800\n') && set.includes('section_goals: {"Opening":300}') && cleared === kept;
+        if (!results.wordGoals) console.log('word goals:', JSON.stringify({ kept, set, cleared }));
+      } catch (error) { console.log('word goals:', error.message); results.wordGoals = false; }
+      // Compile Manuscript: the opening page, then the chapters in their order; one left out stays out; printing takes the same pages.
+      try {
+        const { dialog } = require('electron'), bookFile = path.join(profile, 'Thesis.pdf');
+        const asked = [], ask = dialog.showSaveDialog;
+        dialog.showSaveDialog = async (...args) => { asked.push(args.at(-1).defaultPath); return { canceled: false, filePath: bookFile }; };
+        const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+        const pagesOf = async file => {
+          const pdf = await getDocument({ data: new Uint8Array(readFileSync(file)), verbosity: 0 }).promise, texts = [];
+          for (let n = 1; n <= pdf.numPages; n++) texts.push((await (await pdf.getPage(n)).getTextContent()).items.map(item => item.str).join('').trim());
+          return texts;
+        };
+        await run(`document.querySelector('.m-manuscript [aria-label="More"]').click(); 0`);
+        await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Compile Manuscript…').click(); 0`);
+        await waitFor(`document.querySelectorAll('.m-sheet input[role=switch]').length === 2`, 'the chapters to compile');
+        await run(`(() => { const box = document.querySelector('.m-compile-ends textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'For the reader'); box.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
+        await wait(100);
+        await shot('pad-compile');
+        const make = async (label, file) => {
+          rmSync(file, { force: true });
+          await run(`[...document.querySelectorAll('.m-compile-ends button')].find(e => e.textContent === ${JSON.stringify(label)}).click(); 0`);
+          for (let i = 0; i < 200 && !existsSync(file); i++) await wait(100);
+          await waitFor(`[...document.querySelectorAll('.m-compile-ends button')].every(e => !e.disabled)`, 'the PDF made');
+          return pagesOf(file);
+        };
+        const whole = await make('Save PDF…', bookFile);
+        await run(`document.querySelectorAll('.m-sheet input[role=switch]')[1].click(); 0`);
+        await wait(100);
+        const part = await make('Print…', printFile);
+        dialog.showSaveDialog = ask;
+        await run(`[...document.querySelectorAll('.m-sheet-bar button')].at(-1).click(); 0`);
+        const at = (pages, word) => pages.findIndex(text => text.includes(word));
+        results.compile = at(whole, 'For the reader') === 0 && at(whole, 'Opening') > 0 && at(whole, 'Middle') > at(whole, 'Opening')
+          && at(part, 'Opening') > 0 && at(part, 'Middle') < 0 && /Thesis/.test(asked[0]);
+        if (!results.compile) console.log('compile:', JSON.stringify({ whole, part, asked }));
+      } catch (error) { console.log('compile:', error.message); results.compile = false; }
 
       // Words chosen in a card become a flashcard, linked to it; the card itself is not changed. Then it is studied.
       window.setContentSize(390, 844);
@@ -1046,7 +1105,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
