@@ -49,8 +49,8 @@
   }
 }
 :root[data-editor-size="small"] { --editor-size: 12px; }
-:root[data-editor-size="large"] { --editor-size: 17px; }
-:root[data-editor-size="extra-large"] { --editor-size: 20px; }
+:root[data-editor-size="large"] { --editor-size: 18px; }
+:root[data-editor-size="extra-large"] { --editor-size: 21px; }
 
 ::selection { background: var(--selection); color: var(--ink); }
 
@@ -405,6 +405,8 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .nb-live-mode .cm-line.nb-callout-title[data-callout="toggle"] .nb-callout-label { color: inherit; text-transform: none; letter-spacing: 0; font-size: 1em; font-weight: 400; }
 
 /* A new card's empty title: a faint "Title" after the caret (drawn, not in the file). */
+.nb-card-back { display: flex; align-items: center; gap: 10px; color: var(--muted); font: 600 10.5px/1.6 system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; cursor: text; }
+.nb-card-back::before, .nb-card-back::after { content: ''; flex: 1; border-top: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); }
 .nb-title-placeholder { color: color-mix(in srgb, var(--ink) 28%, transparent); pointer-events: none; font-weight: inherit; }
 /* Lists sit indented with a hanging indent (17 Dec): the marker a step in from the margin, wrapped lines under
    the item's text. --nb-list-prefix is the line's indent, marker and space, in characters. */

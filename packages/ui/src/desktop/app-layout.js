@@ -4,7 +4,7 @@ import { accentColor, readThemePacks, resolveAppearance } from './appearance.js'
 export { accentColor };
 
 /** Swift's railNodes, in order. Media, Index and Bibliography appear only when available. */
-export function railItems({ counts = {}, media = true, index = false, bibliography = false, debate = false, flashcards = false, inbox = false } = {}) {
+export function railItems({ counts = {}, media = true, index = false, bibliography = false, debate = false, flashcards = false, flashcardsDue = 0, inbox = false } = {}) {
   return [
     { key: 'all', title: 'Unfiled', icon: 'cards', count: counts.all },
     { key: 'recent', title: 'Recent', icon: 'clock', count: counts.recent },
@@ -15,7 +15,7 @@ export function railItems({ counts = {}, media = true, index = false, bibliograp
     { key: 'search', title: 'Search', icon: 'search', detail: '⌥⌘F', action: true },
     { key: 'boards', title: 'Maps', icon: 'mindmap', action: true },
     ...(debate ? [{ key: 'debate', title: 'Debate', icon: 'debate', action: true }] : []),
-    ...(flashcards ? [{ key: 'flashcards', title: 'Flashcards', icon: 'flashcards', action: true }] : []),
+    ...(flashcards ? [{ key: 'flashcards', title: 'Flashcards', icon: 'flashcards', action: true, ...(flashcardsDue ? { count: flashcardsDue } : {}) }] : []),
     ...(index ? [{ key: 'index', title: 'Index', icon: 'index', action: true }] : []),
     ...(bibliography ? [{ key: 'bibliography', title: 'Source Library', icon: 'bibliography', action: true }] : []),
   ];
@@ -171,6 +171,7 @@ export function interfacePreferences(storage) {
     researchColors: storage.getItem('research-colour-labels') !== 'false',
     researchCards: valid(RESEARCH_CARDS, storage.getItem('research-cards'), 'full'),
     inbox: storage.getItem('show-inbox') !== 'false',
+    highlightsButton: storage.getItem('zotero-highlights-button') !== 'false',
     colourMark: valid(COLOUR_MARKS, storage.getItem('colour-mark'), 'bar'),
     cardRows: valid(CARD_ROWS, storage.getItem('card-rows'), 'line'),
     zettelIdStyle: valid(ZETTEL_ID_STYLES, storage.getItem('zettel-id-style'), 'luhmann'),

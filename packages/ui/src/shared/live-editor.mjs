@@ -7,7 +7,8 @@ import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin,
 import { blockOptionParts, blocks, slashCompletion } from './blocks-editor.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
-const inlineSyntax = {
+/** Notebauer's own inline marks. Flashcard faces (card-face.jsx) read with the same ones. */
+export const inlineSyntax = {
   defineNodes: ['WikiLink', 'FootnoteRef', 'MarkedText', 'StruckText', 'MathText', 'UnderlineText', 'SmallCapsText', 'SupText', 'SubText', 'VaultMark'],
   parseInline: [{
     name: 'NotebauerInline',
@@ -199,6 +200,14 @@ class LinkTitleWidget extends WidgetType {
   ignoreEvent() { return false; }
 }
 
+/** A flashcard's "%% back %%" line drawn as a rule with a small label; the text itself is there when the cursor is. */
+class BackDivider extends WidgetType {
+  eq() { return true; }
+  toDOM() { const rule = document.createElement('span'); rule.className = 'nb-card-back'; rule.textContent = 'Back'; return rule; }
+  ignoreEvent() { return false; }
+}
+const backDivider = Decoration.replace({ widget: new BackDivider() });
+
 function createDecorations(view, active) {
   const { state } = view;
   const source = state.field(frontmatterField).to;
@@ -293,6 +302,7 @@ function createDecorations(view, active) {
       if (!/^ {4}|^\t/.test(line.text)) {
         const passage = / \^nb-[\w-]+$/.exec(line.text);
         if (passage && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) markerRange(line.from + passage.index, line.to);
+        if (/^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/i.test(line.text) && !isEditing(line.from, line.to) && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) ranges.push(backDivider.range(line.from, line.to));
         const comment = /^<!-- cardify:[^\r\n]*-->[ \t]*$/.exec(line.text);
         if (comment) markerRange(line.from, line.to);
         for (const mark of line.text.matchAll(/<!--(?:nb-(?:target|ref):[\w-]+| \/?notebauer-zotero-bibliography | nb-auto:\w+ )-->/g)) {

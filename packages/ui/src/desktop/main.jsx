@@ -69,6 +69,9 @@ import DebateView from './debate-view.jsx';
 import './debate-view.css';
 import FlashcardsView from './flashcards-view.jsx';
 import './flashcards-view.css';
+import { notesFromCard } from '@notebauer/core/anki-import.ts';
+import { parseTable } from '@notebauer/core/blocks.ts';
+import { parseFlashcard } from '@notebauer/core/flashcards.ts';
 import DeskView from './desk-view.jsx';
 import ExpositionList, { chapterOrder, saveChapterOrder } from './exposition-list.jsx';
 import './desk-view.css';
@@ -163,6 +166,13 @@ function Notebauer() {
   const setDebateOpen = useCallback(canvasSetter('debate'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setFlashcardsOpen = useCallback(canvasSetter('flashcards'), []); // eslint-disable-line react-hooks/exhaustive-deps
   const setDeskOpen = useCallback(canvasSetter('desk'), []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A card opened from the sidebar, a tab or a search shows itself: whatever covers the writing area gives way. */
+  const leaveCanvas = async () => {
+    if (saveMap.current && await saveMap.current() === false) return;
+    setCanvas(null);
+  };
+  const [cardOffer, setCardOffer] = useState(null); // questions found in a card, on their way to Flashcards
+  const [flashcardsDue, setFlashcardsDue] = useState(0);
   const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards', deskOpen = canvas === 'desk';
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
   const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
@@ -1337,9 +1347,17 @@ function Notebauer() {
 
   function openCard(entry, heading, keepFocus = false) {
     if (detachedEditors.current.has(entry.id)) return focusDetachedEditor(entry.id);
-    if (!entry.id || activeCard.current?.id === entry.id) return false;
+    if (canvas && canvas !== 'flashcards' && canvasOpen && entry.id && !entry.manuscript && !entry.external) {
+      // Beside a map, a debate or the desk, which stay open: the same as opening a card from one of them.
+      return openBeside(entry, heading, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, keepFocus);
+    }
+    if (!entry.id || activeCard.current?.id === entry.id) {
+      if (canvas && entry.id) void leaveCanvas().then(() => { if (!keepFocus) focusPrimary(); });
+      return false;
+    }
     return perform(async () => {
       if (!(await canSwitch()) || !(await loadCard(entry, heading))) return false;
+      if (canvas) await leaveCanvas();
       setFocusWriting(false);
       setWriting(false);
       setMedia(false);
@@ -1614,7 +1632,7 @@ function Notebauer() {
       raw += `Related: ${link} — ${continuation ? 'continues' : 'branches from'} this card.\n`;
     }
     const selectedFolder = folders?.includes(destination) && !media ? destination : null;
-    const draftFolder = related ? parentOf(related.id) : selectedFolder;
+    const draftFolder = related ? parentOf(related.id) : template?.folder ?? selectedFolder;
     if (kind !== 'manuscript') localStorage.setItem('last-card-type', kind); // Settings: "Last used"
     await checkpoint(true);
     setStatus('');
@@ -1625,6 +1643,7 @@ function Notebauer() {
     setPortrait(paper);
     setDirty(false);
     setQuery('');
+    if (canvas) await leaveCanvas();
     if (kind === 'manuscript') {
       focusPrimary();
     } else {
@@ -2252,6 +2271,30 @@ function Notebauer() {
     return editFocusedCard(text => invoke('card_metadata_edit', { id: outputEntry?.id ?? null, text, change: { field, value } }),
       () => focusedSide ? sideEditors.current.get(focusedSide.id)?.save(true)
         : activeCard.current?.id ? persistCard(true) : true);
+  }
+
+  // ---- Flashcards: any card can become one ----
+  function focusedEditor() {
+    return focusedSide ? sideEditors.current.get(focusedSide.id)?.view(focusedGroup.id) : editor.current;
+  }
+  /** Adds the line between question and answer at the end, ready to write the answer. */
+  function addFlashcardBack() {
+    const target = focusedEditor();
+    if (!target) return;
+    const text = target.snapshot().toString(), end = text.trimEnd().length;
+    target.replaceRange(end, text.length, '\n\n%% back %%\n\n');
+    target.focus?.();
+  }
+  /** Questions already written in this card (tables, Q: and A: lines, {{hide:answer}}) as flashcards of their own. */
+  function flashcardsFromCard() {
+    const target = focusedEditor(), entry = outputEntry;
+    if (!target || !entry) return;
+    const text = target.snapshot().toString().replace(/^\uFEFF?---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, '');
+    const tables = text.split(/\n{2,}/).map(block => parseTable(block.trim())).filter(table => table?.rows.length && table.header.length > 1);
+    const notes = notesFromCard(text, tables);
+    if (!notes.length) { setStatus('No questions found. Use a table (question, answer), lines starting Q: and A:, or {{hide:answer}} blanks.'); return; }
+    setCardOffer({ name: entry.title, title: `Flashcards from “${entry.title}”`, notes, deck: entry.id && parentOf(entry.id) || 'Flashcards' });
+    void setFlashcardsOpen(true);
   }
 
   function changePortrait(value) {
@@ -3533,7 +3576,20 @@ function Notebauer() {
     : ribbonEntry && (cardKind(ribbonEntry) ?? (ribbonEntry.zettel ? 'zettel' : 'quick'));
   const ribbonDraftText = ribbonEntry && !ribbonEntry.id ? editor.current?.text() : null;
   const ribbonDraftFields = ribbonDraftText != null ? draftFields(ribbonDraftText) : {};
-  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: flashcardsOn, inbox: interfaceSettings.inbox });
+  // How the focused card is asked, if it is a flashcard; read as its menu opens, so typing costs nothing.
+  const ribbonFlashcard = () => ribbonEntry ? parseFlashcard(ribbonEntry.id ?? 'Draft.md', getOutputText() ?? '')?.type ?? null : null;
+  useEffect(() => {
+    if (!flashcardsOn || !vault || flashcardsOpen) return undefined;
+    let timer = null, stop = null, gone = false;
+    const count = () => invoke('flashcards_due', { vaultKey: recovery.current.key }).then(due => { if (!gone) setFlashcardsDue(due); }, () => {});
+    const later = () => { clearTimeout(timer); timer = setTimeout(count, 1500); };
+    timer = setTimeout(count, 300);
+    const hourly = setInterval(count, 600_000);
+    listen('vault-changed', later).then(off => { if (gone) off(); else stop = off; }, () => {});
+    window.addEventListener('focus', later);
+    return () => { gone = true; clearTimeout(timer); clearInterval(hourly); stop?.(); window.removeEventListener('focus', later); };
+  }, [flashcardsOn, flashcardsOpen, vaultSession, Boolean(vault)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: flashcardsOn, flashcardsDue, inbox: interfaceSettings.inbox });
   const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || (flashcardsOpen && flashcardsOn) || (deskOpen && researcherOn && manuscriptOpen));
   const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
     : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
@@ -3913,7 +3969,7 @@ function Notebauer() {
     const setting = {
       zoom: 'interface-zoom', accent: 'accent-color', typewriter: 'typewriter-mode', manuscriptOutlineBar: 'manuscript-outline-bar', expositionFont: 'exposition-font',
       expositionWidth: 'exposition-width', expositionSpacing: 'exposition-spacing', expositionTextSize: 'exposition-text-size',
-      researchColors: 'research-colour-labels', researchCards: 'research-cards', inbox: 'show-inbox',
+      researchColors: 'research-colour-labels', researchCards: 'research-cards', inbox: 'show-inbox', highlightsButton: 'zotero-highlights-button',
       colourMark: 'colour-mark', cardRows: 'card-rows', zettelIdStyle: 'zettel-id-style', cardOverflow: 'card-overflow',
     }[key];
     if (setting) {
@@ -4077,7 +4133,7 @@ function Notebauer() {
           ])} />;
   const cardRibbon = <CardTypeBar current={ribbonType} exposition={manuscriptOpen} editingReference={Boolean(focusedSide)} titleRow={expositionChrome}
         onType={changeRibbonType}
-        onExposition={showExposition} flashcards={flashcardsOn && vault ? { open: flashcardsOpen, toggle: () => setFlashcardsOpen(open => !open) } : null}
+        onExposition={showExposition} flashcards={flashcardsOn && vault ? { open: flashcardsOpen, due: flashcardsDue, toggle: () => setFlashcardsOpen(open => !open) } : null}
         trailing={manuscriptOpen && !flashcardsOpen && <div className="exposition-controls">
           {sideGroups.length > 0 && <div className="exposition-pane-tabs" role="group" aria-label="Research pane">
             <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
@@ -4092,12 +4148,20 @@ function Notebauer() {
             onClick={() => updateWritingFocus(true)}><ChromeIcon name="focus" /></button>
           {manuscriptActions}
         </div>}>
-        {highlightsOn && outputEntry && !manuscriptOpen && !outputEntry.external &&
-          <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroHighlights} title="Import Zotero Highlights"><ChromeIcon name="cite" /><span>Highlights…</span></button>}
+        {highlightsOn && interfaceSettings.highlightsButton && outputEntry && !manuscriptOpen && !outputEntry.external &&
+          <button type="button" className="chrome-icon-button" aria-label="Import Zotero Highlights" disabled={busy} onClick={showZoteroHighlights} title="Import Zotero Highlights…"><ChromeIcon name="mark" size={15} /></button>}
         {outputEntry && !manuscriptOpen && ribbonType === 'research' && !outputEntry.external &&
           <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}><ChromeIcon name="cite" /><span>Cite Zotero…</span></button>}
         {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
           title="New Research card from this card’s source (⌘⇧D)" onClick={sameBook}><ChromeIcon name="bibliography" /><span>Same Book…</span></button>}
+        {flashcardsOn && ribbonEntry && !manuscriptOpen && <ChromeMenu label="Flashcard" icon="flashcards" bare iconSize={15} disabled={busy} items={() => { const asked = ribbonFlashcard(); return [
+          ...(asked && asked !== 'cloze' ? [
+            ...[['basic', 'Front and Back'], ['reverse', 'Asked Both Ways'], ['typed', 'Type the Answer']].map(([type, label]) => ({
+              label, checked: asked === type, run: () => changeCardMetadata('flashcard', type) })), '-',
+          ] : [{ label: 'Add a Back', run: addFlashcardBack }]),
+          { label: 'Hide Selection (⇧⌘C)', run: () => focusedEditor()?.format('cloze') },
+          { label: 'Make Flashcards from This Card…', run: flashcardsFromCard },
+        ]; }} />}
         {ribbonColor}
         {ribbonType === 'zettel' ? <ZettelControls key={`zettel:${ribbonKey}`} number={ribbonDraftFields.number ?? ribbonEntry.number}
           busy={busy} onBranch={() => createRelatedZettel(false)} onContinue={() => createRelatedZettel(true)}
@@ -4308,6 +4372,10 @@ function Notebauer() {
           busy={busy} portrait={portrait} close={() => setFlashcardsOpen(false)}
           ankiTools={community.commands.filter(command => command.id.startsWith('flashcards-anki:'))}
           runTool={id => void invoke('addon_run', { id }).catch(error => setStatus(String(error.message ?? error)))}
+          files={{ moveCards: libraryActions.moveCards, moveFolder: libraryActions.moveFolder, renameFolder: libraryActions.renameFolder,
+            cardsIn: folder => vault.cards.filter(entry => entry.id.startsWith(`${folder}/`)) }}
+          newCard={deck => beginDraft('quick', deck, { ...flashcardTemplate, folder: deck === 'Default' ? '' : deck })}
+          offer={cardOffer} tookOffer={() => setCardOffer(null)}
           // Flashcards covers the main editor, so the main card itself opens as a mirror beside instead of focusing behind it.
           openCard={path => { const entry = cardsById.get(path); if (entry && !busy) openBeside(entry, null, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, true); }}
           openLink={(value, wiki, source) => {
@@ -4321,9 +4389,7 @@ function Notebauer() {
               if (entry) openBeside(entry, heading, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, true);
               else if (newTitle) void openMissingWikiCard(newTitle);
             } catch (error) { setStatus(error.message); }
-          }}
-          onCreatedCard={entry => setVault(previous => previous && ({
-            ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
+          }} />}
         <div className="map-hidden-writing" style={{ display: canvasOpen ? 'none' : 'contents' }}>
         {vault && !expositionChrome && primaryTabs}
         <div className="empty" hidden={!!card}>
@@ -4502,7 +4568,7 @@ function Notebauer() {
         preferences.appearance.startsWith(`pack:${id}:`) ? 'system' : preferences.appearance)}
       addons={cardAddons} templates={cardTemplates} importAddon={addon => updateCardAddons([...cardAddons.filter(item => item.id !== addon.id), addon])}
       removeAddon={id => updateCardAddons(cardAddons.filter(addon => addon.id !== id))}
-      values={{ ...preferences, ...interfaceSettings, ...cardLayout, highlightCard, zoteroStyle, output: documentOutput ? 'document' : 'card', arrangement }}
+      values={{ ...preferences, ...interfaceSettings, ...cardLayout, highlightsOn, highlightCard, zoteroStyle, output: documentOutput ? 'document' : 'card', arrangement }}
       change={changeSetting} vaultPath={vault?.path}
       vaultName={vault?.name ?? ''} onChooseFolder={() => { setSettingsOpen(false); chooseVault(); }}
       zoteroPlugin={highlightsOn ? { connected: Boolean(zoteroLink), show: () => invoke('zotero_plugin_show').catch(error => setStatus(String(error))) } : null}

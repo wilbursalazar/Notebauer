@@ -136,7 +136,7 @@ export function ChromeMenu({ label, icon, items, compact = false, bare = false, 
         {!bare && <ChromeIcon name="chevron" size={10} />}</>}
     </button>
     {open && <div className="chrome-menu-list" role="menu">
-      {items.map((item, index) => item === '-' ? <div key={index} className="chrome-menu-separator" role="separator" /> :
+      {(typeof items === 'function' ? items() : items).map((item, index) => item === '-' ? <div key={index} className="chrome-menu-separator" role="separator" /> :
         <button key={index} type="button" role="menuitem" disabled={item.disabled} ref={node => { entries.current[index] = node; }}
           onClick={() => { setOpen(false); root.current?.firstElementChild?.focus(); item.run(); }}>
           <span className="chrome-menu-check">{item.checked ? <ChromeIcon name="check" size={12} /> : null}</span>
@@ -211,7 +211,7 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
   const places = [
     { key: 'cards', title: 'Cards', icon: 'cards', help: 'Your cards' },
     { key: 'manuscripts', title: 'Exposition', icon: 'exposition', help: 'Write expositions' },
-    ...(flashcards ? [{ key: 'flashcards', title: 'Flashcards', icon: 'flashcards', help: 'Review flashcards' }] : []),
+    ...(flashcards ? [{ key: 'flashcards', title: 'Flashcards', icon: 'flashcards', help: flashcards.due ? `${flashcards.due} to study today` : 'Review flashcards', due: flashcards.due }] : []),
   ];
   const type = CARD_TYPES.find(entry => entry.key === current);
   const showType = place !== 'flashcards' && (!exposition || editingReference) && type;
@@ -219,7 +219,7 @@ export function CardTypeBar({ current, exposition = false, editingReference = fa
     <div className="chrome-types chrome-places" role="group" aria-label="Workspace">
       {places.map(entry => <button key={entry.key} type="button" className="chrome-type" aria-pressed={place === entry.key}
         aria-label={entry.title} title={entry.help} onClick={() => goTo(entry.key)}>
-        <ChromeIcon name={entry.icon} size={15} />{labels && <span>{entry.title}</span>}
+        <ChromeIcon name={entry.icon} size={15} />{labels && <span>{entry.title}</span>}{entry.due > 0 && !flashcards.open && <small className="chrome-due">{entry.due > 999 ? '999+' : entry.due}</small>}
       </button>)}
     </div>
     {showType && <ChromeMenu label={`Card type: ${type.title}`}

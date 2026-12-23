@@ -2073,23 +2073,26 @@ if (!process.versions.electron) {
         // Opened from its switch in the top bar, beside Zettel and Manuscripts (Wilbur, 12 Dec); the switch shows it pressed.
         await waitFor(`Boolean(document.querySelector('.chrome-types [aria-label="Flashcards"]'))`, 'the Flashcards switch');
         await run(`document.querySelector('.chrome-types [aria-label="Flashcards"]').click(); 0`);
-        await waitFor(`[...document.querySelectorAll('.flash-view button')].some(b => b.textContent.trim() === 'Add Card' && !b.disabled)
-          && document.querySelector('.chrome-types [aria-label="Flashcards"]')?.getAttribute('aria-pressed') === 'true'`, 'the Flashcards view');
-        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'Add Card').click(); 0`);
-        await waitFor('Boolean(document.querySelector(".flash-add textarea"))', 'the add form');
-        await run(`(() => { const set = (el, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, v); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); };
-          const deck = document.querySelector('.flash-add label select, .flash-add label input');
-          if (deck.tagName === 'SELECT') set(deck, ':new'); })(); 0`);
-        await wait(100);
-        await run(`(() => { const set = (el, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
-          set(document.querySelector('.flash-add label input'), 'Smoke Deck');
-          const [front, back] = document.querySelectorAll('.flash-add textarea'); set(front, 'Smoke question'); set(back, 'Smoke answer'); })(); 0`);
-        await wait(100);
-        await run(`document.querySelector('.flash-add').requestSubmit(); 0`);
-        for (let i = 0; i < 60 && !require('node:fs').existsSync(path.join(vault, 'Smoke Deck', 'Smoke question.md')); i++) await wait(100);
-        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'Decks').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.flash-view [aria-label="More"]:not(:disabled)')) && document.querySelector('.chrome-types [aria-label="Flashcards"]')?.getAttribute('aria-pressed') === 'true'`, 'the Flashcards view');
+        // An Anki export with mixed note types: each comes in as its own kind, the picture-only note is left out and named.
+        const { dialog } = require('electron'), openDialog = dialog.showOpenDialog;
+        const ankiFile = path.join(tmpdir(), `notebauer-smoke-${process.pid}.txt`);
+        writeFileSync(ankiFile, '#separator:tab\n#html:true\n#notetype column:1\n#deck column:2\nBasic\tSmoke Deck\tSmoke question\tSmoke answer\n'
+          + 'Cloze\tSmoke Cloze\tNicaea met in {{c1::325}}\t\nBasic (type in the answer)\tSmoke Cloze\tTyped?\tYes\nBasic\tSmoke Cloze\t<img src="gone.png">\tLost\n');
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [ankiFile] });
+        await run(`document.querySelector('.flash-view [aria-label="More"]').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.flash-deck-menu'))`, 'the More menu');
+        await run(`[...document.querySelectorAll('.flash-deck-menu button')].find(b => b.textContent.startsWith('Import')).click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.flash-import .flash-primary'))`, 'the import preview');
+        const preview = await run(`document.querySelector('.flash-import').innerText`);
+        dialog.showOpenDialog = openDialog;
+        await run(`document.querySelector('.flash-import').requestSubmit(); 0`);
+        await waitFor(`document.querySelector('.flash-problem.good')?.innerText.includes('Added 3 cards')`, 'the import to finish');
+        rmSync(ankiFile, { force: true });
+        const imported = require('node:fs').readdirSync(path.join(vault, 'Smoke Cloze')).map(name => readFileSync(path.join(vault, 'Smoke Cloze', name), 'utf8')).join('\n');
+        const importOK = /3 new cards/.test(preview) && /1 note left out/.test(preview) && /\{\{c1::325\}\}/.test(imported) && /flashcard: typed/.test(imported);
         await waitFor(`[...document.querySelectorAll('.flash-deck-name')].some(b => b.textContent === 'Smoke Deck')`, 'the deck');
-        await run(`[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelector('.flash-primary').click(); 0`);
+        await run(`[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelector('.flash-study-deck').click(); 0`);
         await waitFor(`document.querySelector('.flash-question')?.innerText.includes('Smoke question')`, 'the question');
         await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); 0`);
         await waitFor(`document.querySelector('.flash-answer')?.innerText.includes('Smoke answer')`, 'the answer');
@@ -2114,24 +2117,28 @@ if (!process.versions.electron) {
         await waitFor(`[...document.querySelectorAll('.flash-decks tr')].some(row => row.querySelector('.flash-deck-name')?.textContent === 'Empty' && parseInt(row.cells[0].style.paddingLeft) > 10)`, 'the new subdeck in the tree');
         let decks = null;
         for (let i = 0; i < 40 && !decks?.includes('Smoke/Empty'); i++) { try { decks = JSON.parse(readFileSync(reviews, 'utf8')).decks; } catch { decks = null; } await wait(100); }
-        // Renaming a deck by double-clicking its name rewrites the card's deck line; the file stays in its folder.
+        // Renaming a deck by double-clicking its name renames its folder; the card and its history follow.
         await run(`[...document.querySelectorAll('.flash-deck-name')].find(b => b.textContent === 'Smoke Deck').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); 0`);
         await waitFor('Boolean(document.querySelector(".flash-rename input"))', 'the rename field');
         await run(`(() => { const input = document.querySelector('.flash-rename input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Smoke Renamed'); input.dispatchEvent(new Event('input', { bubbles: true })); input.form.requestSubmit(); })(); 0`);
         await waitFor(`[...document.querySelectorAll('.flash-deck-name')].some(b => b.textContent === 'Smoke Renamed')`, 'the renamed deck');
-        const renamed = readFileSync(path.join(vault, 'Smoke Deck', 'Smoke question.md'), 'utf8');
+        const renamed = readFileSync(path.join(vault, 'Smoke Renamed', 'Smoke question.md'), 'utf8');
         // A deck's cards: the name opens the list with the card, its answer and its state.
         await run(`[...document.querySelectorAll('.flash-deck-name')].find(b => b.textContent === 'Smoke Renamed').click(); 0`);
         await waitFor('Boolean(document.querySelector(".flash-card-list"))', 'the deck\'s cards');
         const listed = await run(`document.querySelector('.flash-card-list').innerText`);
         // The Flashcard card type is offered in New Card while the add-on is on.
         const offered = await run(`[...document.querySelectorAll('select#card-type option')].some(o => o.value === 'flashcard' && o.parentElement.label === 'Card types')`);
+        // Add Card opens the editor on a new flashcard in that deck's folder.
+        await run(`[...document.querySelectorAll('.flash-browse button')].find(b => /Add Card/.test(b.textContent)).click(); 0`);
+        await waitFor(`!document.querySelector('.flash-view') && /back/i.test(document.querySelector('#live-editor')?.innerText ?? '')`, 'a new flashcard in the editor');
+        const addOK = await run(`/Smoke Renamed/.test(document.querySelector('.file-crumbs').innerText)`);
         flashcardsOK = /\n%% back %%\n\nSmoke answer\n$/.test(card) && Boolean(uid) && saved?.log.length === 1 && saved.items[`${uid}#forward`]?.state === 'learning'
           && deckPDF.startsWith('%PDF-') && (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length === 2
           && Boolean(decks?.includes('Smoke/Empty')) && /Smoke question/.test(listed) && /→ Smoke answer/.test(listed) && /learning/i.test(listed) && offered === true
-          && /\ndeck: Smoke Renamed\n/.test(renamed);
-        if (!flashcardsOK) console.log('flashcards:', JSON.stringify({ card, saved, decks, listed, offered, renamed, pages: (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length }));
-      } catch (error) { console.log('flashcards:', String(error)); }
+          && renamed === card && importOK && addOK;
+        if (!flashcardsOK) console.log('flashcards:', JSON.stringify({ importOK, addOK, preview, imported, card, saved, decks, listed, offered, renamed, pages: (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length }));
+      } catch (error) { console.log('flashcards:', String(error), await run(`(document.querySelector('.flash-problem') ?? document.querySelector('.flash-view') ?? document.querySelector('main') ?? document.body).innerText.slice(0, 600)`).catch(() => null)); }
       await run(`document.querySelector('.flash-done')?.click(); localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       let debateOK = false;
       try {

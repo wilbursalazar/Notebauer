@@ -1,12 +1,11 @@
 {
   "id": "flashcards-anki",
   "name": "Flashcards",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "apiVersion": 2,
-  "description": "Anki exchange for Flashcards: import and export Anki CSV, make cards from tables, Q: and A: lines or {{hide:answer}} blanks, and check decks.",
+  "description": "Flashcards’ Anki tools: export to Anki CSV and check decks for duplicates and unfinished cards.",
   "permissions": {
     "files": [
-      "openCsv",
       "saveCsv"
     ]
   }

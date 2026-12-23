@@ -1,5 +1,6 @@
 // The in-memory index of the open vault: search, wiki links and backlinks, and index subjects.
 // Kept current card by card as the vault is listed and saved. Port of search.rs and links.rs.
+import { parseFlashcard, reviewItems, type ReviewItem } from './flashcards.ts';
 import { folded, HEADER, tags } from './text.ts';
 import { validNumber } from './text.ts';
 import { NOTEBAUER_FOLDER, visible } from './fs.ts';
@@ -107,12 +108,19 @@ interface Entry {
   manuscript: boolean;
   indexSubject: boolean;
   links: WikiLink[];
+  reviews: ReviewItem[] | null;
 }
 
 // Finder-like order, as Foundation's localizedStandardCompare.
 const standardOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'accent' });
 
 const pathOf = (id: string) => (id.endsWith('.md') ? id.slice(0, -3) : id);
+
+function reviewsOf(card: Card, text: string): ReviewItem[] | null {
+  if (card.manuscript || card.external) return null;
+  const found = parseFlashcard(card.id, text);
+  return found && reviewItems(found);
+}
 
 export class SearchIndex {
   private entries = new Map<string, Entry>();
@@ -139,9 +147,13 @@ export class SearchIndex {
       manuscript: card.manuscript,
       indexSubject: card.index_subject,
       links: wikiLinks(text),
+      reviews: reviewsOf(card, text),
     });
     if (isNew) this.linkIndex = null;
   }
+
+  /** Everything the vault's flashcards ask, without reading their files. */
+  reviewItems(): ReviewItem[] { return [...this.entries.values()].flatMap(entry => entry.reviews ?? []); }
 
   private links(): LinkIndex {
     return this.linkIndex ??= new LinkIndex([...this.entries].map(([id, entry]) => [id, entry.path]));

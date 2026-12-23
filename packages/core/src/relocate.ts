@@ -10,6 +10,7 @@
 import { ConflictError, visible } from './fs.ts';
 import { cardId, folded, HEADER, OPENING, authoredTitle } from './text.ts';
 import { cleanTitle, draftKind, Drafts, FOLDERS, keepKind, setField, fieldRange, type DraftKind } from './drafts.ts';
+import { followFlashcards } from './flashcard-cards.ts';
 import { linkMapping, rewriteLinks } from './relink.ts';
 import { titleFollowingName } from './filename-policy.ts';
 import { describe, isManuscript, isManuscriptFolder, LEGACY_MANUSCRIPT_ROOT, MANUSCRIPT_ROOT, type Card, type Vault } from './vault.ts';
@@ -498,6 +499,8 @@ export class Relocator {
       result.boardsUpdated = outcome.updated;
       result.boardsWarning = outcome.warning;
     }));
+    // The files have moved; not being able to update the review file is no reason to undo that.
+    await followFlashcards(this.fs, plan.moves).catch(() => {});
     const newId = (id: string) => plan.moves.find(entry => entry.from === id)?.to ?? id;
     result.updated = plan.writes.map(([id, text]) => ({ id: newId(id), text })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const texts = new Map(result.updated.map(entry => [entry.id, entry.text]));

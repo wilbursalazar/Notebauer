@@ -378,6 +378,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       {tab === 'reader' && <>
         <section><h3>Highlights</h3>{select('highlightCard', 'Cards from highlights', [['quick', 'Quick card'], ['research', 'Research card'], ['zettel', 'Numbered card']])}</section>
         <section><h3>Zotero</h3>{select('zoteroStyle', 'Citation style', zoteroStyles)}
+          {values.highlightsOn && toggle('highlightsButton', 'Show the Highlights button above cards')}
           {zoteroPlugin && <>
             <div className="chrome-setting"><span>Make cards from Zotero</span>
               {zoteroPlugin.connected ? <span role="status">Connected</span>

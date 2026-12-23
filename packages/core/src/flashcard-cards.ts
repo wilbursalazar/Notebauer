@@ -1,12 +1,14 @@
 // Flashcards on disk: every flashcard in the vault, the review file (.notebauer/flashcards.json) and
-// new flashcards, written as ordinary cards in their deck's folder.
-import type { Drafts } from './drafts.ts';
+// imported flashcards, written as ordinary cards in their deck's folder.
+import { frontKey, wholeKey, type ImportCard, type KnownCards } from './anki-import.ts';
+import { IMAGE_FORMATS } from './assets.ts';
+import { imageMarkdown } from './attachments.ts';
+import { cleanTitle, newUid, type Drafts } from './drafts.ts';
 import {
   emptyFlashcardData, FLASHCARDS_FILE, flashcardTemplate, normalizeFlashcardData, parseFlashcard,
-  type Flashcard, type FlashcardData, type FlashcardType, withDeck,
+  renameFlashcards, type Flashcard, type FlashcardData, withDeck,
 } from './flashcards.ts';
-import { CONFIG_FOLDER } from './fs.ts';
-import { HEADER } from './text.ts';
+import { CONFIG_FOLDER, ExistsError, type FileSystem } from './fs.ts';
 import { isManuscript } from './vault.ts';
 
 export interface FlashcardSnapshot { cards: Flashcard[]; folders: string[]; data: FlashcardData; revision: string | null }
@@ -43,25 +45,7 @@ export async function writeFlashcardData(drafts: Drafts, revision: string | null
   return text;
 }
 
-export interface NewFlashcard { deck: string; type: FlashcardType; front: string; back: string; portrait?: boolean }
-
-/** Writes a new flashcard in its deck's folder ("Default" means the top of the vault). */
-export async function createFlashcard(drafts: Drafts, request: NewFlashcard) {
-  const front = request.front.trim(), back = request.back.trim();
-  if (!front) throw new Error('Write the front of the card.');
-  if (request.type !== 'cloze' && !back) throw new Error('Write the back of the card.');
-  if (request.type === 'cloze' && !/\{\{c\d+::/.test(front)) throw new Error('Mark the hidden part like {{c1::this}}.');
-  const folder = request.deck === 'Default' ? '' : request.deck.split('/').map(part => part.trim()).filter(Boolean).join('/');
-  const header = HEADER.exec(await drafts.beginDraft('quick', Boolean(request.portrait)))![0];
-  const typed = request.type === 'reverse' || request.type === 'typed' ? `flashcard: ${request.type}\n` : '';
-  const frontmatter = typed ? header.replace(/(\r?\n)(---|\.\.\.)[ \t]*(\r?\n|$)$/, `$1${typed}$2$3`) : header;
-  const text = `${frontmatter}${flashcardTemplate(request.type, front, back)}`;
-  const name = front.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '$1').replace(/[#*_`>\[\]\\/:?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[. ]+$/, '') || 'Flashcard';
-  const card = await drafts.publish(folder, name, text, true, false);
-  return { card, text };
-}
-
-/** Puts cards in new decks by editing each one's `deck:` line (files stay where they are). Returns what was written;
+/** Puts cards filed by a `deck:` line in new decks by editing that line (cards filed by their folder move instead). Returns what was written;
  *  a card that changed on disk meanwhile is left alone and listed in `skipped`. */
 export async function moveFlashcards(drafts: Drafts, moves: Array<{ path: string; deck: string }>) {
   const written: Array<{ id: string; text: string }> = [];
@@ -74,4 +58,112 @@ export async function moveFlashcards(drafts: Drafts, moves: Array<{ path: string
     } catch { skipped.push(path); }
   }
   return { written, skipped };
+}
+
+/** Review records follow cards that were renamed or moved. Without this a card with no uid would start over as new. */
+export async function followFlashcards(fs: FileSystem, moves: Array<{ from: string; to: string }>): Promise<void> {
+  if (!moves.length || !(await fs.stat(FLASHCARDS_FILE))) return;
+  const text = await fs.readText(FLASHCARDS_FILE);
+  let data: FlashcardData;
+  try { data = normalizeFlashcardData(JSON.parse(text)); } catch { return; }
+  const next = renameFlashcards(data, moves);
+  if (next !== data) await fs.writeText(FLASHCARDS_FILE, `${JSON.stringify(next, null, 1)}\n`, { expected: text });
+}
+
+// ---------- decks are folders ----------
+
+/** Makes a deck's folder, and the ones it sits in. */
+export async function makeDeckFolder(fs: FileSystem, deck: string): Promise<void> {
+  if (deck === 'Default') return;
+  const parts = deck.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const path = parts.slice(0, i).join('/');
+    const info = await fs.stat(path);
+    if (!info) await fs.mkdir(path);
+    else if (info.kind !== 'directory') throw new Error(`“${path}” is a file, so it can’t be a deck.`);
+  }
+}
+
+/** Moves an empty deck's folder to the Trash; one that holds anything at all stays. */
+export async function trashDeckFolder(fs: FileSystem, deck: string): Promise<boolean> {
+  if ((await fs.stat(deck))?.kind !== 'directory' || (await fs.list(deck)).some(entry => entry.name !== '.DS_Store')) return false;
+  await fs.trash(deck);
+  return true;
+}
+
+// ---------- importing ----------
+
+export const SOUND_FORMATS: Record<string, string> = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac' };
+
+/** What the vault already has, so importing a deck twice adds only what is new. */
+export function knownCards(cards: Flashcard[]): KnownCards {
+  return {
+    guids: cards.map(card => card.guid).filter(Boolean),
+    // A card with Anki's ID is recognised by it alone: two notes may well ask the same question.
+    keys: cards.filter(card => !card.guid).flatMap(card => [frontKey(card.deck, card.front), wholeKey(card.front, card.back)]),
+  };
+}
+
+/** Saves a picture or recording in Attachments; the same file is never kept twice. */
+async function saveMedia(fs: FileSystem, name: string, bytes: Uint8Array): Promise<string | null> {
+  const dot = name.lastIndexOf('.'), ext = name.slice(dot + 1).toLowerCase();
+  if (dot < 1 || !IMAGE_FORMATS.has(ext) && !(ext in SOUND_FORMATS)) return null;
+  const stem = name.slice(0, dot).replace(/[\\/:\u0000-\u001f]/g, ' ').replace(/^\.+/, '').trim() || 'Anki';
+  await makeDeckFolder(fs, 'Attachments');
+  for (let number = 1; ; number++) {
+    const path = `Attachments/${number === 1 ? stem : `${stem} ${number}`}.${ext}`;
+    try { await fs.writeBytes(path, bytes, { createOnly: true }); return path; }
+    catch (error) {
+      if (!(error instanceof ExistsError)) throw error;
+      const there = await fs.readBytes(path);
+      if (there.length === bytes.length && there.every((byte, i) => byte === bytes[i])) return path;
+    }
+  }
+}
+
+export interface ImportResult { created: Array<{ id: string; text: string }>; error: string | null }
+
+/** Writes imported cards into their decks' folders, with their pictures, recordings and review progress. Stops at the
+ *  first card that can't be written and says how far it got; importing again carries on from there. */
+export async function importFlashcards(drafts: Drafts, cards: ImportCard[], readMedia: (name: string) => Promise<Uint8Array | null>,
+  progress: (done: number) => void = () => {}): Promise<ImportResult> {
+  const fs = drafts.vault.fs;
+  const created: ImportResult['created'] = [], schedules: FlashcardData['items'] = {};
+  const media = new Map<string, string | null>();
+  let error: string | null = null;
+  try {
+    for (const card of cards) {
+      for (const name of card.media) {
+        if (media.has(name)) continue;
+        const bytes = await readMedia(name);
+        media.set(name, bytes && await saveMedia(fs, name, bytes));
+      }
+      const folder = card.deck === 'Default' ? '' : card.deck;
+      const place = `${folder ? `${folder}/` : ''}card.md`;
+      const own = (text: string) => text.replace(/(!?)\[([^\]]*)\]\(anki:([^)]+)\)/g, (_all, image, label, encoded) => {
+        const path = media.get(decodeURIComponent(encoded));
+        if (!path) return image ? '' : label;
+        const markdown = imageMarkdown(path, place);
+        return image ? markdown : `[${label}]${markdown.slice(markdown.indexOf(']('  ) + 1)}`;
+      });
+      const uid = newUid();
+      const header = ['---', `uid: ${uid}`, ...(card.type === 'reverse' || card.type === 'typed' ? [`flashcard: ${card.type}`] : []),
+        ...(card.guid ? [`anki_guid: "${card.guid}"`] : []), ...(card.tags ? [`anki_tags: "${card.tags}"`] : []), '---'].join('\n');
+      const text = `${header}\n${flashcardTemplate(card.type, own(card.front), own(card.back))}${card.type === 'cloze' && card.back ? `\n%% back %%\n\n${own(card.back)}\n` : ''}`;
+      const name = cleanTitle(card.front.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '$1').replace(/<[^>]+>|[*_`=~$▶]/g, ' ')).slice(0, 60).trim() || 'Flashcard';
+      const { id } = await drafts.publish(folder, name, text, true, false);
+      created.push({ id, text });
+      for (const [side, schedule] of Object.entries(card.schedules)) schedules[`${uid}#${side}`] = schedule;
+      progress(created.length);
+    }
+  } catch (problem) { error = problem instanceof Error ? problem.message : String(problem); }
+  if (Object.keys(schedules).length) {
+    // Another window may be saving an answer at this moment: read again and add to what is there now.
+    for (let attempt = 0; ; attempt++) {
+      const { data, revision } = await readFlashcardData(drafts);
+      try { await writeFlashcardData(drafts, revision, { ...data, items: { ...data.items, ...schedules } }); break; }
+      catch (problem) { if (attempt >= 4) { error ??= 'The cards are in, but their review progress couldn’t be saved.'; break; } }
+    }
+  }
+  return { created, error };
 }

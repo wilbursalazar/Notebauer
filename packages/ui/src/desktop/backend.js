@@ -12,8 +12,8 @@ import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
 import { createDebateCard, debateSnapshot, editDebateCard } from '@notebauer/core/debate-cards.ts';
-import { createFlashcard, flashcardSnapshot, moveFlashcards, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
-import { itemSides, reviewItems } from '@notebauer/core/flashcards.ts';
+import { flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeckFolder, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
+import { itemSides, reviewItems, studyQueue } from '@notebauer/core/flashcards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
 import { saveIndexSubject } from '@notebauer/core/subjects.ts';
@@ -38,7 +38,7 @@ import { readZoteroEvents, zoteroCardIndex } from '@notebauer/core/zotero-link.t
 import { annotationItem, ZoteroAnnotations, zoteroHighlightFootnote } from '@notebauer/core/zotero-annotations.ts';
 import { openBook, suggestedCitation } from '@notebauer/core/epub.ts';
 import bookFrame from '../shared/book-frame.js?raw';
-import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
+import { cardNumberEdit, cardTemplate, suggestedCardName, colorEdit, flashcardEdit, draftKind, InputError, orientationEdit, removeTagEdit, templateDefaults, themeEdit } from '@notebauer/core/drafts.ts';
 import { wasmTypesetter } from '../platform/wasm-typesetter.ts';
 import typstLayout from '@notebauer/core/typst-layout.typ?raw';
 import darkPlot from '@notebauer/core/dark-plot.typ?raw';
@@ -330,6 +330,13 @@ const commands = {
     const type = format === 'svg' ? 'image/svg+xml' : format === 'jpg' ? 'image/jpeg' : `image/${format}`;
     return { bytes: await fs.readBytes(path), type };
   },
+  /** A recording a card links to (Flashcards), or null when it isn't in the vault. */
+  async sound_data({ id, location }) {
+    const { fs } = active().vault;
+    const path = locateAsset(id, location, fs.location);
+    if (!path || !((path.split('.').pop() ?? '').toLowerCase() in SOUND_FORMATS) || (await fs.stat(path))?.kind !== 'file') return null;
+    return { bytes: await fs.readBytes(path) };
+  },
   /** An equation alone on a page cut to fit it, for the editor's math blocks. */
   math_pdf: ({ text, fontSize }) => typeset([{ id: '', text }], { snippet: true, fontSize, color: false }),
   preview_pdf: ({ id, text, portrait, fontSize, color, layout, document, interactive }) =>
@@ -416,6 +423,7 @@ const commands = {
   async card_metadata_edit({ id, text, change }) {
     const { field, value } = change;
     if (field === 'color') return colorEdit(text, value ?? null);
+    if (field === 'flashcard') return flashcardEdit(text, value);
     if (field === 'theme') return themeEdit(text, value);
     if (field === 'removeTag') return removeTagEdit(text, value);
     if (field === 'autoNumber') return active().drafts.autoNumberEdit(text, value ?? null);
@@ -495,12 +503,33 @@ const commands = {
   // Flashcards add-on: the vault's flashcards and review file, answers saved, new cards, printing.
   flashcards_snapshot: ({ vaultKey }) => flashcardSnapshot(active(vaultKey).drafts),
   write_flashcards: ({ vaultKey, revision, data }) => writeFlashcardData(active(vaultKey).drafts, revision ?? null, data),
-  async create_flashcard({ vaultKey, deck, type, front, back, portrait }) {
+  /** What's left to study today, from the index and the review file alone. */
+  async flashcards_due({ vaultKey }) {
     const current = active(vaultKey);
-    const created = await createFlashcard(current.drafts, { deck, type, front, back, portrait });
-    current.remember(created.card.id, created.text);
-    await report(current, [created.card.id], true);
-    return created;
+    return studyQueue(current.index.reviewItems(), (await readFlashcardData(current.drafts)).data, Date.now()).length;
+  },
+  make_deck: ({ vaultKey, deck }) => makeDeckFolder(active(vaultKey).vault.fs, deck),
+  trash_deck: ({ vaultKey, deck }) => trashDeckFolder(active(vaultKey).vault.fs, deck),
+  // Importing: choose a file, see what it holds (flashcard-import.jsx), then write the cards.
+  anki_available: () => typeof bridge().ankiOpen === 'function',
+  async open_anki_file({ vaultKey }) {
+    const current = active(vaultKey);
+    const file = await bridge().ankiOpen(current.vault.fs.token);
+    return file && { ...file, known: knownCards((await flashcardSnapshot(current.drafts)).cards) };
+  },
+  close_anki_file: ({ id }) => bridge().ankiClose(id),
+  known_flashcards: async ({ vaultKey }) => knownCards((await flashcardSnapshot(active(vaultKey).drafts)).cards),
+  async import_flashcards({ vaultKey, id, cards }) {
+    const current = active(vaultKey);
+    let shown = 0;
+    const { created, error } = await importFlashcards(current.drafts, cards, name => id ? bridge().ankiMedia(id, name) : Promise.resolve(null), done => {
+      if (done !== cards.length && Date.now() - shown < 100) return;
+      shown = Date.now();
+      emit('flashcards-import-progress', { done, total: cards.length });
+    });
+    for (const card of created) current.remember(card.id, card.text);
+    if (created.length) await report(current, created.map(card => card.id), true);
+    return { created: created.length, error };
   },
   async move_flashcards({ vaultKey, moves }) {
     const current = active(vaultKey);

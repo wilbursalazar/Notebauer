@@ -170,3 +170,24 @@
 #cards.library-cards .library-open-beside { background: transparent; border-radius: 5px; }
 #cards.library-cards .library-open-beside:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); color: var(--ink); }
 #cards.library-cards .library-card-row:is(:hover, :focus-within) > .library-card { padding-right: 40px; }
+
+/* ---- Quiet sidebar (Wilbur, 22 Dec): names and icons sit back in soft grey, a step smaller than the writing and
+   growing with it; what's open, and what the pointer is on, comes forward. ---- */
+.library { --side-text: color-mix(in srgb, var(--ink) 66%, var(--sidebar)); --side-icon: color-mix(in srgb, var(--ink) 50%, var(--sidebar));
+  --side-size: calc(var(--editor-size) * .3 + 7.7px); }
+.library .library-folder, .library .library-folder-row, .library #cards.library-cards .library-card { color: var(--side-text); }
+.library .library-folder { font-size: var(--side-size); }
+.library .library-folder[data-place] .library-folder-name, .library .library-folder-row-name { font-weight: 400; }
+.library .library-folder-row-name, [data-card-rows="line"] .library #cards.library-cards .library-card-title { font-size: var(--side-size); }
+[data-card-rows="line"] .library #cards.library-cards .library-card-title { font-weight: 400; }
+.library :is(.library-folder, .library-folder-row):is(:hover, [aria-selected="true"]), .library #cards.library-cards .library-card:is(:hover, [aria-current]) { color: var(--ink); }
+.library .chrome-list-title { font-size: var(--side-size); color: var(--side-text); }
+.library .library-folder:not([data-color]) .library-folder-icon, .library .library-folder-row:not([data-color]) .library-folder-icon,
+.library .library-disclosure, .library .chrome-icon-button { color: var(--side-icon); }
+.library .library-folder-icon { font-size: 14px; }
+.library .chrome-icon-button:hover:enabled { color: var(--ink); }
+.library .chrome-rail-button:not([aria-current]) { color: var(--side-icon); }
+.library .chrome-rail-button:not([aria-current]):hover:enabled { color: var(--ink); }
+.library .chrome-rail-button[aria-current] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.library :is(.chrome-rail .chrome-icon, .library-folder-icon) { stroke-width: 1.3; }
+.library .library-folder .library-folder-count { color: var(--side-icon); font-weight: 400; }

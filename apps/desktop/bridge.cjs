@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, net, safeStorage, shell } = require
 const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat, stat } = require('node:fs/promises');
 const path = require('node:path');
-const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, ZOTERO_LINK, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION } = require('./.build/node-fs.cjs');
+const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, ZOTERO_LINK, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION, readAnkiPackage } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 const { ADDONS_FOLDER, ENABLED_ADDONS_FILE, parseManifest, addonNetworkURL } = require('./.build/node-fs.cjs');
 const { readwiseExport, instapaperList, notionPage, addonToken } = require('./addon-credentials.cjs');
@@ -177,6 +177,7 @@ async function zoteroAttachmentFile(attachment) {
   return path.join(folder, name);
 }
 
+const ankiDecks = new Map(); // deck files open for an import preview, by ID
 const vaults = new Map(); // token -> FileSystem
 const activeAddonVaults = new WeakMap(); // webContents -> active vault token
 const addonRequests = new WeakMap(); // webContents -> pending approval or request
@@ -516,6 +517,38 @@ function register(isTrusted) {
     });
     if (result.canceled || !result.filePaths[0]) return null;
     return placeFile(event.sender, fs, result.filePaths[0]);
+  });
+  // An Anki deck file or text export. A deck file stays open while its preview is up, so pictures and
+  // recordings are read one at a time as cards are written.
+  handle('universal:anki-open', async (event, token) => {
+    const fs = vaults.get(token);
+    if (!fs) throw new Error('The vault is no longer open.');
+    const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: 'Import from Anki', properties: ['openFile'], filters: [{ name: 'Anki decks, text and CSV', extensions: ['apkg', 'colpkg', 'txt', 'csv', 'tsv'] }],
+    });
+    const file = result.filePaths[0];
+    if (result.canceled || !file) return null;
+    const name = path.basename(file);
+    if (!/\.(apkg|colpkg)$/i.test(file)) {
+      const bytes = await readFile(file);
+      const wide = bytes[0] === 0xff && bytes[1] === 0xfe;
+      return { name, text: bytes.toString(wide ? 'utf16le' : 'utf8').replace(/^\uFEFF/, '') };
+    }
+    const deck = await readAnkiPackage(file);
+    const id = crypto.randomUUID();
+    ankiDecks.set(id, { deck, sender: event.sender.id });
+    event.sender.once('destroyed', () => { if (ankiDecks.delete(id)) void deck.close().catch(() => {}); });
+    return { name, id, notes: deck.notes, media: deck.media };
+  });
+  const ankiDeck = (event, id) => { const open = ankiDecks.get(id); return open?.sender === event.sender.id ? open.deck : null; };
+  handle('universal:anki-media', async (event, id, name) => {
+    const deck = ankiDeck(event, id);
+    if (!deck) throw new Error('The Anki file was closed. Choose it again.');
+    return deck.readMedia(String(name));
+  });
+  handle('universal:anki-close', async (event, id) => {
+    const deck = ankiDeck(event, id);
+    if (deck) { ankiDecks.delete(id); await deck.close(); }
   });
   // A recovered draft of an external card: only the file last chosen in a dialog reopens.
   handle('universal:reopen-external', async (event, file) => {

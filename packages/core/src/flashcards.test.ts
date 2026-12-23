@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   answer, compareTyped, deckCounts, emptyFlashcardData, flashcardStats, flashcardTemplate, formatWait, intervalFor, itemSides,
-  newSchedule, normalizeFlashcardData, parseFlashcard, previewIntervals, renameFlashcard, retrievability, review, reviewItems,
+  newSchedule, normalizeFlashcardData, parseFlashcard, previewIntervals, renameFlashcards, retrievability, review, reviewItems,
   studyQueue, typedAnswer, type Rating,
 } from './flashcards.ts';
 
@@ -87,7 +87,7 @@ test('the queue: learning, then due reviews, then new cards up to the daily limi
   queue = studyQueue(items, data, NOW + 60_000);
   assert.equal(queue[0].id, items[0].id, 'learning comes first');
   assert.equal(queue.length, 3, 'one new card used today, two left, plus the learning one');
-  assert.deepEqual(deckCounts(items, data, NOW)[0], { deck: 'Deck', total: 8, fresh: 7, learning: 1, due: 0 });
+  assert.deepEqual(deckCounts(items, data, NOW)[0], { deck: 'Deck', cards: 4, total: 8, fresh: 7, learning: 1, due: 0 });
   assert.equal(studyQueue(items, data, NOW, 'Other').length, 0);
 });
 
@@ -95,7 +95,7 @@ test('the review file: answers logged, renames followed, bad entries dropped', (
   let data = answer(emptyFlashcardData(), 'Deck/A.md#forward', 4, NOW);
   assert.equal(data.items['Deck/A.md#forward'].state, 'review');
   assert.equal(data.log.length, 1);
-  data = renameFlashcard(data, 'Deck/A.md', 'Deck/Alpha.md');
+  data = renameFlashcards(data, [{ from: 'Deck/A.md', to: 'Deck/Alpha.md' }]);
   assert.deepEqual(Object.keys(data.items), ['Deck/Alpha.md#forward']);
   assert.equal(data.log[0].id, 'Deck/Alpha.md#forward');
   const read = normalizeFlashcardData(JSON.parse(JSON.stringify({ ...data, items: { ...data.items, bad: { state: 'x' } }, log: [...data.log, { id: 1 }] })));
@@ -130,16 +130,16 @@ test('flashcards on disk: new cards in their deck folder, the review file guarde
   const { nodeFileSystem } = await import('./node/node-fs.ts');
   const { Vault } = await import('./vault.ts');
   const { Drafts } = await import('./drafts.ts');
-  const { createFlashcard, flashcardSnapshot, writeFlashcardData } = await import('./flashcard-cards.ts');
+  const { flashcardSnapshot, importFlashcards, writeFlashcardData } = await import('./flashcard-cards.ts');
   const root = await mkdtemp(path.join(tmpdir(), 'notebauer-flash-'));
   try {
     const fs = await nodeFileSystem(root, async () => {});
     const drafts = new Drafts(new Vault(fs));
-    const made = await createFlashcard(drafts, { deck: 'Latin/Verbs', type: 'reverse', front: 'amo', back: 'I love' });
-    assert.equal(made.card.id, 'Latin/Verbs/amo.md');
-    assert.match(made.text, /^---\n[\s\S]*flashcard: reverse\n---\namo\n\n%% back %%\n\nI love\n$/);
-    await createFlashcard(drafts, { deck: 'Default', type: 'cloze', front: 'Nicaea met in {{c1::325}}.', back: '' });
-    await assert.rejects(createFlashcard(drafts, { deck: 'X', type: 'cloze', front: 'No marks', back: '' }), /\{\{c1::this\}\}/);
+    const card = { guid: '', tags: '', media: [], schedules: {} };
+    const made = await importFlashcards(drafts, [{ ...card, deck: 'Latin/Verbs', type: 'reverse', front: 'amo', back: 'I love' },
+      { ...card, deck: 'Default', type: 'cloze', front: 'Nicaea met in {{c1::325}}.', back: '' }], async () => null);
+    assert.equal(made.created[0].id, 'Latin/Verbs/amo.md');
+    assert.match(made.created[0].text, /^---\nuid: [\s\S]*flashcard: reverse\n---\namo\n\n%% back %%\n\nI love\n$/);
     let snapshot = await flashcardSnapshot(drafts);
     assert.deepEqual(snapshot.cards.map(card => [card.path, card.deck, card.type]).sort(),
       [['Latin/Verbs/amo.md', 'Latin/Verbs', 'reverse'], ['Nicaea met in 325.md', 'Default', 'cloze']]);
@@ -252,4 +252,74 @@ test('moving flashcards to another deck rewrites only their deck line and keeps 
     await moveFlashcards(drafts, [{ path: 'Spanish/hola.md', deck: 'Spanish' }]);
     assert.equal(await readFile(path.join(root, 'Spanish', 'hola.md'), 'utf8'), 'hola\n\n%% back %%\n\nhello\n');
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+async function scratchVault(t: { after(fn: () => Promise<void>): void }) {
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const { nodeFileSystem } = await import('./node/node-fs.ts');
+  const { Vault } = await import('./vault.ts');
+  const { Drafts } = await import('./drafts.ts');
+  const root = await mkdtemp(path.join(tmpdir(), 'notebauer-flash-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const fs = await nodeFileSystem(root, async () => {});
+  return { fs, drafts: new Drafts(new Vault(fs)) };
+}
+
+test('imported cards land in their deck folders with pictures and progress; a second import finds nothing new', async t => {
+  const { fs, drafts } = await scratchVault(t);
+  const { planImport } = await import('./anki-import.ts');
+  const { flashcardSnapshot, importFlashcards, knownCards } = await import('./flashcard-cards.ts');
+  const due = NOW + 5 * DAY;
+  const notes = [
+    { guid: 'a"1', type: 'Basic', html: true, tags: 'rome', deck: 'History::Rome', fields: [{ name: 'Front', value: 'Which city?' }, { name: 'Back', value: '<img src="map (1).png"> [sound:hi.mp3]' }],
+      schedules: { 0: { state: 'review' as const, due, stability: 9, difficulty: 5, reps: 3, lapses: 0, last: NOW, step: 0 } } },
+    { guid: 'b', type: 'Cloze', html: true, tags: '', deck: 'History', fields: [{ name: 'Text', value: 'In {{c1::325}}' }, { name: 'Extra', value: 'More' }] },
+  ];
+  const files = new Map([['map (1).png', new Uint8Array([1, 2])], ['hi.mp3', new Uint8Array([3])]]);
+  const run = async () => {
+    const plan = planImport(notes, knownCards((await flashcardSnapshot(drafts)).cards), { deck: 'X', media: [...files.keys()] });
+    return { plan, result: await importFlashcards(drafts, plan.cards, async name => files.get(name) ?? null) };
+  };
+  const first = await run();
+  assert.equal(first.result.error, null);
+  assert.equal(first.result.created.length, 2);
+  const { cards, data } = await flashcardSnapshot(drafts);
+  const city = cards.find(card => card.deck === 'History/Rome')!, creed = cards.find(card => card.deck === 'History')!;
+  assert.match(city.back, /!\[map \(1\)\]\(\.\.\/\.\.\/Attachments\/map%20\(1\)\.png\)/);
+  assert.match(city.back, /\[▶ hi\.mp3\]\(\.\.\/\.\.\/Attachments\/hi\.mp3\)/);
+  assert.ok(await fs.stat('Attachments/map (1).png'));
+  assert.equal(data.items[`${city.key}#forward`].due, due);
+  assert.deepEqual([creed.type, creed.front, creed.back, creed.named], ['cloze', 'In {{c1::325}}', 'More', false]);
+  const again = await run();
+  assert.deepEqual([again.plan.cards.length, again.plan.duplicates], [0, 2]);
+});
+
+test('renaming or moving a card without a uid keeps its history', async t => {
+  const { fs, drafts } = await scratchVault(t);
+  const { flashcardSnapshot, writeFlashcardData } = await import('./flashcard-cards.ts');
+  const { Relocator } = await import('./relocate.ts');
+  await fs.mkdir('Latin');
+  await fs.writeText('Latin/amo.md', 'amo\n\n%% back %%\n\nI love\n');
+  await writeFlashcardData(drafts, null, answer(emptyFlashcardData(), 'Latin/amo.md#forward', 3, NOW));
+  await new Relocator(drafts.vault).relocate({ kind: 'renameFolder', path: 'Latin', name: 'Greek' });
+  const { cards, data } = await flashcardSnapshot(drafts);
+  assert.equal(cards[0].deck, 'Greek');
+  assert.deepEqual([Object.keys(data.items), data.log[0].id], [['Greek/amo.md#forward'], 'Greek/amo.md#forward']);
+});
+
+test('deck folders are made whole and only empty ones go to the Trash; new counts respect the day’s limit', async t => {
+  const { fs } = await scratchVault(t);
+  const { makeDeckFolder } = await import('./flashcard-cards.ts');
+  const { deckTree, newLeftToday } = await import('./flashcards.ts');
+  await makeDeckFolder(fs, 'A/B/C');
+  await makeDeckFolder(fs, 'A/B/C');
+  assert.equal((await fs.stat('A/B/C'))?.kind, 'directory');
+  const items = Array.from({ length: 58 }, (_, i) => ({ id: `c${i}#forward`, path: `D/${i}.md`, deck: 'D', kind: 'forward' as const }));
+  let data = emptyFlashcardData();
+  const row = () => deckTree(deckCounts(items as never, data, NOW), newLeftToday(data, NOW))[0];
+  assert.deepEqual([row().cards, row().fresh], [58, 20]);
+  for (let i = 0; i < 20; i++) data = answer(data, `c${i}#forward`, 4, NOW);
+  assert.equal(row().fresh, 0, 'nothing new is promised once today’s are done');
 });

@@ -127,6 +127,12 @@ export function orientationEdit(text: string, portrait: boolean): MetadataEdit {
   return toEdit(frontmatterChange(text, ORIENTATION, `orientation: ${portrait ? 'portrait' : 'landscape'}`))!;
 }
 
+/** How a flashcard is asked: front and back (needs no line), both ways, or by typing the answer. */
+export function flashcardEdit(text: string, type: string): MetadataEdit | null {
+  if (!['basic', 'reverse', 'typed'].includes(type)) throw new Error('Choose how the flashcard is asked.');
+  return toEdit(frontmatterChange(text, /^flashcard:[^\r\n]*/m, type === 'basic' ? null : `flashcard: ${type}`));
+}
+
 export function colorEdit(text: string, color: string | null): MetadataEdit | null {
   let line: string | null = null;
   if (color != null) {

@@ -8,12 +8,16 @@ import { authoredTitle, body, HEADER, metadata } from './text.ts';
 // ---------- parsing ----------
 
 export type FlashcardType = 'basic' | 'reverse' | 'typed' | 'cloze';
-export interface Flashcard { path: string; key: string; title: string; deck: string; type: FlashcardType; front: string; back: string; clozes: number[] }
+export interface Flashcard { path: string; key: string; title: string; deck: string; type: FlashcardType; front: string; back: string; clozes: number[];
+  /** Filed by a `deck:` line rather than by its folder. */
+  named: boolean;
+  /** Anki's own ID for a note that was imported. */
+  guid: string }
 /** One thing to review: a side of a card, or one cloze number. */
 export interface ReviewItem { id: string; path: string; deck: string; kind: 'forward' | 'reverse' | 'typed' | 'cloze'; cloze: number | null }
 
-const BACK = /^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/im;
-const CLOZE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
+export const FLASHCARD_BACK = /^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/im;
+export const FLASHCARD_CLOZE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
 
 /** The deck a card belongs to: its `deck:` value, else its folder (top-level cards: "Default"). */
 export function deckOf(path: string, text: string): string {
@@ -26,18 +30,20 @@ export function deckOf(path: string, text: string): string {
 /** The card as a flashcard, or null when it has neither a back nor clozes. */
 export function parseFlashcard(path: string, text: string): Flashcard | null {
   const content = body(text);
-  const split = BACK.exec(content);
-  const clozes = [...new Set([...content.matchAll(CLOZE)].map(match => Number(match[1])))].filter(n => n > 0).sort((a, b) => a - b);
-  if (!split && !clozes.length) return null;
+  const split = FLASHCARD_BACK.exec(content);
   const front = (split ? content.slice(0, split.index) : content).trim();
-  const back = split ? content.slice(split.index + split[0].length).trim() : '';
+  // Blanks are asked from the front; one that strayed into the back just shows its words.
+  const clozes = [...new Set([...front.matchAll(FLASHCARD_CLOZE)].map(match => Number(match[1])))].filter(n => n > 0).sort((a, b) => a - b);
+  if (!split && !clozes.length) return null;
+  const back = split ? content.slice(split.index + split[0].length).trim().replace(FLASHCARD_CLOZE, '$2') : '';
   const declared = metadata(text, 'flashcard:')?.trim().toLowerCase();
   const type: FlashcardType = clozes.length && !split ? 'cloze'
     : declared === 'reverse' || declared === 'typed' ? declared : clozes.length ? 'cloze' : 'basic';
   const title = authoredTitle(text, false) ?? path.split('/').at(-1)!.replace(/\.md$/i, '');
   // Review records follow the card's uid (kept through renames and moves), else its path.
   const key = metadata(text, 'uid:')?.trim() || path;
-  return { path, key, title, deck: deckOf(path, text), type, front, back, clozes };
+  return { path, key, title, deck: deckOf(path, text), type, front, back, clozes,
+    named: Boolean(metadata(text, 'deck:')?.trim()), guid: metadata(text, 'anki_guid:')?.trim() ?? '' };
 }
 
 export function reviewItems(card: Flashcard): ReviewItem[] {
@@ -53,8 +59,8 @@ export function reviewItems(card: Flashcard): ReviewItem[] {
 export function itemSides(card: Flashcard, item: ReviewItem): { question: string; answer: string } {
   if (item.kind === 'cloze') {
     const text = card.front;
-    const question = text.replace(CLOZE, (_all, n, answer, hint) => Number(n) === item.cloze ? `[${hint?.trim() || '…'}]` : answer);
-    const answer = text.replace(CLOZE, (_all, n, answer) => Number(n) === item.cloze ? `**${answer}**` : answer);
+    const question = text.replace(FLASHCARD_CLOZE, (_all, n, answer, hint) => Number(n) === item.cloze ? `[${hint?.trim() || '…'}]` : answer);
+    const answer = text.replace(FLASHCARD_CLOZE, (_all, n, answer) => Number(n) === item.cloze ? `**${answer}**` : answer);
     return { question, answer: card.back ? `${answer}\n\n${card.back}` : answer };
   }
   if (item.kind === 'reverse') return { question: card.back, answer: card.front };
@@ -281,25 +287,40 @@ export function answer(data: FlashcardData, id: string, rating: Rating, now: num
     log: [...data.log, { id, at: now, rating, state: before.state, interval: Math.round((after.due - now) / MINUTE) }].slice(-20000) };
 }
 
-/** Moves review records with a card that was renamed or moved (ids are path#side). */
-export function renameFlashcard(data: FlashcardData, from: string, to: string): FlashcardData {
-  const items: Record<string, Schedule> = {};
-  for (const [id, item] of Object.entries(data.items)) items[id.startsWith(`${from}#`) ? `${to}${id.slice(from.length)}` : id] = item;
-  return { ...data, items, log: data.log.map(entry => entry.id.startsWith(`${from}#`) ? { ...entry, id: `${to}${entry.id.slice(from.length)}` } : entry) };
+/** Moves review records with cards that were renamed or moved (ids are path#side; a card with a uid keeps its own).
+ *  Returns the same data when none of them had any. */
+export function renameFlashcards(data: FlashcardData, moves: Array<{ from: string; to: string }>): FlashcardData {
+  const places = new Map(moves.map(move => [move.from, move.to]));
+  let changed = false;
+  const moved = (id: string) => {
+    const at = id.lastIndexOf('#'), to = places.get(id.slice(0, at));
+    if (to === undefined) return id;
+    changed = true;
+    return to + id.slice(at);
+  };
+  const items = Object.fromEntries(Object.entries(data.items).map(([id, item]) => [moved(id), item]));
+  const log = data.log.map(entry => { const id = moved(entry.id); return id === entry.id ? entry : { ...entry, id }; });
+  return changed ? { ...data, items, log } : data;
 }
 
 // ---------- queues and stats ----------
 
 const startOfDay = (now: number) => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
-export interface DeckCounts { deck: string; total: number; fresh: number; learning: number; due: number }
+/** How many more new cards today's limit allows. */
+export function newLeftToday(data: FlashcardData, now: number): number {
+  const today = startOfDay(now);
+  return Math.max(0, data.newPerDay - new Set(data.log.filter(entry => entry.at >= today && entry.state === 'new').map(entry => entry.id)).size);
+}
+
+/** `cards` counts cards, however many sides each is asked from; `fresh` its new sides (deckTree holds them to today's limit). */
+export interface DeckCounts { deck: string; cards: number; total: number; fresh: number; learning: number; due: number }
 
 /** What's waiting today, in Anki's order: learning first, then due reviews, then new cards up to the day's limit. */
 export function studyQueue(items: ReviewItem[], data: FlashcardData, now: number, deck: string | null = null): ReviewItem[] {
   const today = startOfDay(now), tomorrow = today + DAY;
   const chosen = deck == null ? items : items.filter(item => item.deck === deck || item.deck.startsWith(`${deck}/`));
-  const newToday = new Set(data.log.filter(entry => entry.at >= today && entry.state === 'new').map(entry => entry.id)).size;
-  let newLeft = Math.max(0, data.newPerDay - newToday);
+  let newLeft = newLeftToday(data, now);
   const learning: ReviewItem[] = [], due: ReviewItem[] = [], fresh: ReviewItem[] = [];
   for (const item of chosen) {
     const schedule = data.items[item.id];
@@ -325,10 +346,14 @@ function spread(queue: ReviewItem[]): ReviewItem[] {
 export function deckCounts(items: ReviewItem[], data: FlashcardData, now: number): DeckCounts[] {
   const tomorrow = startOfDay(now) + DAY;
   const decks = new Map<string, DeckCounts>();
-  for (const deck of data.decks ?? []) decks.set(deck, { deck, total: 0, fresh: 0, learning: 0, due: 0 });
+  const paths = new Map<string, Set<string>>();
+  for (const deck of data.decks ?? []) decks.set(deck, { deck, cards: 0, total: 0, fresh: 0, learning: 0, due: 0 });
   for (const item of items) {
-    const counts = decks.get(item.deck) ?? { deck: item.deck, total: 0, fresh: 0, learning: 0, due: 0 };
+    const counts = decks.get(item.deck) ?? { deck: item.deck, cards: 0, total: 0, fresh: 0, learning: 0, due: 0 };
     counts.total++;
+    const own = paths.get(item.deck) ?? new Set();
+    counts.cards = own.add(item.path).size;
+    paths.set(item.deck, own);
     const schedule = data.items[item.id];
     if (!schedule || schedule.state === 'new') counts.fresh++;
     else if (schedule.due < tomorrow) { if (schedule.state === 'review') counts.due++; else counts.learning++; }
@@ -369,8 +394,8 @@ export function flashcardStats(items: ReviewItem[], data: FlashcardData, now: nu
 }
 
 // ---- Organising decks: rename, nest, move cards ----
-// A card's deck is its `deck:` line, or else its folder. Organising decks only edits that line (files never
-// move, so links and review history stay put); a card that lands in its own folder's deck loses the line.
+// A card's deck is its `deck:` line, or else its folder. Whichever decides is what organising decks changes: folders
+// and files move (links and review history follow), or the line is edited; the line goes when the folder says the same.
 
 /** The deck a card gets from its folder alone. */
 export function folderDeck(path: string): string {
@@ -432,15 +457,16 @@ export function deckInside(deck: string, parent: string | null): string {
 
 export interface DeckRow extends DeckCounts { name: string; depth: number; parent: string | null; children: number }
 
-/** The decks as a tree: every level of "A/B/C" gets a row, a parent's counts include its subdecks. */
-export function deckTree(counts: DeckCounts[]): DeckRow[] {
+/** The decks as a tree: every level of "A/B/C" gets a row, a parent's counts include its subdecks. `newLeft` is what
+ *  today's limit still allows, so no row promises more new cards than studying it would give. */
+export function deckTree(counts: DeckCounts[], newLeft = Infinity): DeckRow[] {
   const rows = new Map<string, DeckRow>();
   const row = (deck: string): DeckRow => {
     let found = rows.get(deck);
     if (!found) {
       const slash = deck.lastIndexOf('/');
       const parent = slash > 0 ? deck.slice(0, slash) : null;
-      found = { deck, name: deck.slice(slash + 1), depth: deck.split('/').length - 1, parent, children: 0, total: 0, fresh: 0, learning: 0, due: 0 };
+      found = { deck, name: deck.slice(slash + 1), depth: deck.split('/').length - 1, parent, children: 0, cards: 0, total: 0, fresh: 0, learning: 0, due: 0 };
       rows.set(deck, found);
       if (parent) row(parent).children++;
     }
@@ -450,7 +476,7 @@ export function deckTree(counts: DeckCounts[]): DeckRow[] {
     row(count.deck);
     for (let deck: string | null = count.deck; deck; deck = rows.get(deck)!.parent) {
       const target = rows.get(deck)!;
-      target.total += count.total; target.fresh += count.fresh; target.learning += count.learning; target.due += count.due;
+      target.cards += count.cards; target.total += count.total; target.fresh += count.fresh; target.learning += count.learning; target.due += count.due;
     }
   }
   const order = (a: DeckRow, b: DeckRow) => {
@@ -461,6 +487,7 @@ export function deckTree(counts: DeckCounts[]): DeckRow[] {
     }
     return x.length - y.length;
   };
+  for (const item of rows.values()) item.fresh = Math.min(item.fresh, newLeft);
   return [...rows.values()].sort(order);
 }
 
