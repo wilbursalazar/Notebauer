@@ -142,7 +142,7 @@ function linkAt(event) {
 }
 
 export function sourceCompletion(context, sources) {
-  if (!sources || context.state.readOnly || !context.state.selection.main.empty) return null;
+  if (!sources?.items || context.state.readOnly || !context.state.selection.main.empty) return null;
   const match = context.matchBefore(/(?:^|\s)@[\p{L}\p{M}\d .’'-]*$/u);
   if (!match || atNode(syntaxTree(context.state), context.pos, ['FencedCode', 'CodeBlock', 'InlineCode'])) return null;
   const from = match.from + match.text.indexOf('@');

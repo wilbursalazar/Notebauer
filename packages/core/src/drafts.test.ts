@@ -229,3 +229,16 @@ test('mixed project folders keep draft kind on disk without reclassifying older 
   assert.equal(old, '# Legacy');
   assert.equal(describe('Research/Book/Legacy.md', old, null).kind, 'research');
 }));
+
+test('a new source is a source, not a Quick card; sources saved as Quick by earlier versions are recognised', () => withVault(async root => {
+  await mkdir(path.join(root, 'Bibliography'));
+}, async drafts => {
+  const source = '---\nisbn: 9780262527132\n---\n# Umberto Eco — How to Write a Thesis\n\nSource: Umberto Eco, *How to Write a Thesis* (MIT Press, 2015).\n\n## Notes\n\n';
+  const { card, text } = await drafts.createCard('quick', source, 'Bibliography');
+  assert.equal(card.kind, 'bibliography');
+  assert.doesNotMatch(text, /notebauer_kind/);
+  assert.equal(describe('Bibliography/Old.md', source.replace('---\n', '---\nnotebauer_kind: quick\n'), null).kind, 'bibliography');
+  assert.equal(describe('Quick/Old.md', source.replace('---\n', '---\nnotebauer_kind: quick\n'), null).kind, 'quick');
+  // Any other card made in the folder keeps its own kind.
+  assert.equal((await drafts.createCard('quick', '# A thought\n\nSource: Eco.\n', 'Bibliography')).card.kind, 'quick');
+}));

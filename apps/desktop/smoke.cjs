@@ -1023,6 +1023,40 @@ if (!process.versions.electron) {
         await click(cancel);
         await switchAddon('Writing History', false);
         assert.equal(await run('!!document.querySelector(' + JSON.stringify(historyIcon) + ')'), false);
+        // New Source belongs to the app: with the workshops off it looks an ISBN up, keeps it on the card, and knows a source it already has.
+        const { net } = require('electron');
+        const realFetch = net.fetch;
+        net.fetch = async (url, options) => String(url).startsWith('https://openlibrary.org/') ? new Response(JSON.stringify({ 'ISBN:9780262527132': {
+          title: 'How to Write a Thesis', authors: [{ name: 'Umberto Eco' }], publishers: [{ name: 'MIT Press' }], publish_date: '2015' } })) : realFetch(url, options);
+        const lookUp = async () => {
+          await click('.chrome-list-header [aria-label="New Source"]');
+          await waitFor('!!document.querySelector(".source-dialog[open]")', 'New Source from the Bibliography folder');
+          await run('document.querySelector(".source-dialog .source-lookup input").focus()');
+          await page.insertText('978-0-262-52713-2');
+          await press('Enter');
+          await waitFor('document.querySelector(".source-preview").textContent.includes("Umberto Eco, How to Write a Thesis (MIT Press, 2015)")', 'the looked-up source');
+          await click('.source-dialog button[value="save"]');
+        };
+        await click('.library-folder[data-path="Bibliography"]');
+        await waitFor('!!document.querySelector(\'.chrome-list-header [aria-label="New Source"]\')', 'New Source in the Bibliography folder');
+        await lookUp();
+        await waitFor('!document.querySelector(".source-dialog")', 'the saved source');
+        const thesis = path.join(vault, 'Bibliography', 'Umberto Eco — How to Write a Thesis.md');
+        assert.match(readFileSync(thesis, 'utf8'), /^---\n(?:.*\n)*isbn: 9780262527132\n(?:.*\n)*---\n[^]*Source: Umberto Eco, \*How to Write a Thesis\* \(MIT Press, 2015\)/);
+        await lookUp();
+        await waitFor('document.querySelector(".source-duplicate")?.textContent.includes("Already in your library")', 'the duplicate source');
+        await click('.source-duplicate button');
+        await waitFor('!document.querySelector(".source-dialog") && document.querySelector(".cm-content")?.textContent.includes("How to Write a Thesis")', 'the source it already had');
+        assert.equal(require('node:fs').readdirSync(path.join(vault, 'Bibliography')).filter(name => name.includes('Thesis')).length, 1);
+        await append(' @Augustine');
+        await wait(400);
+        assert.ok(!await run('document.querySelector(".cm-tooltip-autocomplete")?.textContent.includes("Source Library") ?? false'));
+        await append(' /citation');
+        await waitFor('document.querySelector(".cm-tooltip-autocomplete li")?.textContent.includes("Citation")', '/citation without the workshop');
+        await press('Enter');
+        await waitFor('!!document.querySelector(".source-dialog[open]")', 'New Source from /citation without the workshop');
+        await press('Escape');
+        net.fetch = realFetch;
         console.log('Author workflows passed');
         app.exit(0);
         return;
@@ -1097,13 +1131,13 @@ if (!process.versions.electron) {
       // The whole menu, grouped, each row with its description (Diagram, the 17th, used to be cut off).
       await page.insertText('/');
       await waitFor('document.querySelectorAll(".cm-tooltip-autocomplete .nb-slash-description").length > 10', 'the grouped block menu');
-      const slashMenu = await run(`(() => { const rows = [...document.querySelectorAll('.cm-tooltip-autocomplete li')]; return { rows: rows.length, diagram: rows.some(row => row.textContent.startsWith('Diagram')), groups: document.querySelectorAll('.cm-tooltip-autocomplete completion-section').length }; })()`);
+      const slashMenu = await run(`(() => { const rows = [...document.querySelectorAll('.cm-tooltip-autocomplete li')]; return { rows: rows.length, diagram: rows.some(row => row.textContent.startsWith('Diagram')), citation: rows.some(row => row.textContent.includes('Citation')), groups: document.querySelectorAll('.cm-tooltip-autocomplete completion-section').length }; })()`);
       await press('Escape'); await press('Backspace');
       await page.insertText('/heading 2');
       await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].length === 1', 'one match for /heading 2');
       await press('Escape');
       for (let i = 0; i < 10; i++) await press('Backspace');
-      const slashMenuOK = slashMenu.rows === 17 && slashMenu.diagram && slashMenu.groups === 4;
+      const slashMenuOK = slashMenu.rows === 18 && slashMenu.diagram && slashMenu.citation && slashMenu.groups === 4;
       if (!slashMenuOK) console.log('slash menu:', slashMenu);
       await page.insertText('/to');
       await waitFor('[...document.querySelectorAll(".cm-tooltip-autocomplete li")].some(e => e.textContent.startsWith("To-do"))', 'the block menu after /');

@@ -19,6 +19,7 @@ import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import { SOURCE_FOLDER, sourceCardMarkdown, typedSource } from '../shared/same-source.mjs';
+import { duplicateSource, sourceFrontmatter } from '../shared/source-identity.mjs';
 import { imageUrl, mathImage, pickImage } from './math-image.js';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
@@ -817,17 +818,13 @@ function Notebauer() {
 
   async function saveSource(fields, citation, addQuotes, anyway = false) {
     const key = recovery.current.key;
-    let frontmatter = '';
-    // Researcher's Workshop: one source card per work. A source already in the Bibliography folder (same DOI,
-    // ISBN, arXiv ID, or title and author) is offered instead of a second card; the new card keeps its identifiers.
-    if (researcherOn) {
-      const titled = (fields.title ?? '').trim() ? fields : { ...fields, title: citation.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_“”"]/g, '') };
-      if (!anyway && librarySources.length) {
-        const texts = await invoke('read_research_texts', { vaultKey: key, ids: librarySources.map(source => source.id) });
-        const found = await researcher('findDuplicateSource', titled, Object.entries(texts).map(([id, raw]) => ({ id, raw })));
-        if (found) return { duplicate: { id: found, title: librarySources.find(source => source.id === found)?.title ?? found } };
-      }
-      frontmatter = await researcher('newSourceFrontmatter', fields);
+    // One source card per work: a source already in the Bibliography folder (same DOI, ISBN, arXiv ID, or title and
+    // author) is offered instead of a second card; the new card keeps its identifiers.
+    if (!anyway && librarySources.length) {
+      const wanted = (fields.title ?? '').trim() ? fields : { ...fields, title: citation.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_“”"]/g, '') };
+      const texts = await invoke('read_research_texts', { vaultKey: key, ids: librarySources.map(source => source.id) });
+      const found = duplicateSource(wanted, Object.entries(texts).map(([id, raw]) => ({ id, raw })));
+      if (found) return { duplicate: { id: found, title: librarySources.find(source => source.id === found)?.title ?? found } };
     }
     if (!folders?.some(path => path.toLowerCase() === SOURCE_FOLDER.toLowerCase())) {
       await invoke('create_folder', { parent: '', name: SOURCE_FOLDER });
@@ -836,7 +833,7 @@ function Notebauer() {
     const titled = (fields.title ?? '').trim() ? fields
       : { title: citation.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_“”"]/g, '').trim().slice(0, 90) };
     const folder = folders?.find(path => path.toLowerCase() === SOURCE_FOLDER.toLowerCase()) ?? SOURCE_FOLDER;
-    const result = await invoke('create_card', { kind: 'quick', text: frontmatter + sourceCardMarkdown(titled, citation), folder });
+    const result = await invoke('create_card', { kind: 'quick', text: sourceFrontmatter(fields) + sourceCardMarkdown(titled, citation), folder });
     if (!result) throw new Error('Enter a title, or paste a citation.');
     if (key === recovery.current.key) setVault(previous => previous && ({
       ...previous, cards: [...previous.cards.filter(card => card.id !== result.card.id), result.card],
@@ -2386,6 +2383,7 @@ function Notebauer() {
     chooseFolder(path);
   }
   const shownFolder = !media && !writing && !searchQuery && !isExposition(folder) && folders?.includes(folder) ? folder : null;
+  const inSources = !manuscriptList && shownFolder?.toLowerCase() === SOURCE_FOLDER.toLowerCase(); // there, New makes a source
   const chooseFolder = useCallback(path => {
     setFolder(path);
     setEntireVault(false);
@@ -2458,10 +2456,10 @@ function Notebauer() {
     sameBook,
     newCard,
     openNewSource,
-    researchTools: researcherOn && {
+    researchTools: {
       openNewSource: () => chrome.current.openNewSource?.(),
-      items: librarySources,
-      choose: (item, from, to) => setAuthorTool({ kind: 'Cite Source', item, from, to, target: citationTarget() }),
+      ...(researcherOn && { items: librarySources,
+        choose: (item, from, to) => setAuthorTool({ kind: 'Cite Source', item, from, to, target: citationTarget() }) }),
     },
     openReference,
     webLink: insertWebLink,
@@ -4192,7 +4190,7 @@ function Notebauer() {
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
           title={media ? 'Media' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
-          newLabel={manuscriptList ? 'New Document' : 'New Card'} onNew={!media && vault && !busy ? () => newCard(manuscriptList, manuscriptList ? expositionFolder : folder) : null}
+          newLabel={manuscriptList ? 'New Document' : inSources ? 'New Source' : 'New Card'} onNew={!media && vault && !busy ? () => inSources ? openNewSource() : newCard(manuscriptList, manuscriptList ? expositionFolder : folder) : null}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed.filter(entry => !entry.manuscript)) : null} printDisabled={busy || !listed.some(entry => !entry.manuscript)}
@@ -4517,11 +4515,11 @@ function Notebauer() {
     {sourceForm && <SourceDialog initial={sourceForm.initial} save={saveSource} close={() => setSourceForm(null)}
       lookup={value => invoke('lookup_source', { value })}
       fromZotero={() => { setSourceForm(null); setCitationRequest({ book: true, forSource: true }); }}
-      openSource={researcherOn ? id => {
+      openSource={id => {
         const entry = cardsById.get(id);
         setSourceForm(null);
         if (entry) actions.current.openFromLibrary(entry);
-      } : null} />}
+      }} />}
     {citationRequest && (citationRequest.sources
       ? <CitationChoice title={citationRequest.title} sources={citationRequest.sources} close={() => setCitationRequest(null)}
         choose={source => {

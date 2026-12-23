@@ -52,8 +52,15 @@ function kindOverride(text: string) {
   return stored && ['quick', 'research', 'zettel', 'bibliography', 'manuscript'].includes(stored) ? stored : null;
 }
 
+/** A card New Source made: in the Bibliography folder, a title, then its Source line, then Notes. */
+export function isSourceCard(id: string, text: string): boolean {
+  return folderCardKind(id) === 'bibliography' && /^# [^\r\n]+\s+Source:[ \t]*\S[^\r\n]*[^]*^## Notes\b/m.test(text);
+}
+
 export function describe(id: string, text: string, modifiedAt: number | null): Card {
-  const override = kindOverride(text);
+  // Versions 1.0.20 to 1.0.31 marked new sources as Quick cards.
+  const stored = kindOverride(text);
+  const override = stored === 'quick' && isSourceCard(id, text) ? null : stored;
   const manuscript = override ? override === 'manuscript' : isManuscript(id);
   const stem = stemOf(id);
   const title = authoredTitle(text, manuscript) ?? stem;

@@ -1,6 +1,6 @@
-// Sources for Researcher's Workshop: what a source card is (its fields and identifiers), which cards and
+// Sources: what a source card is (its fields and identifiers), which cards and
 // manuscripts cite it and at which pages, and whether a new source is already in the library.
-// Pure functions over Markdown text; the app gathers the files, the workshop decides.
+// Pure functions over Markdown text; the app gathers the files. New Source uses these, and so does Researcher's Workshop.
 
 const FRONTMATTER = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 const SOURCE_LINE = /^(?:\[\d+\][ \t]*)?Source:[ \t]*(.+)$/i;
@@ -148,7 +148,7 @@ export function duplicateSource(fields, sources) {
   return null;
 }
 
-/** Frontmatter for a new source card: its identifiers, so the workshop can match it exactly. */
+/** Frontmatter for a new source card: its identifiers, so it can be matched exactly. */
 export function sourceFrontmatter(fields) {
   const lines = [];
   if (doiOf(fields.doi)) lines.push(`doi: ${doiOf(fields.doi)}`);

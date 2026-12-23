@@ -4,7 +4,7 @@ import { ExistsError, visible } from './fs.ts';
 import { authoredTitle, cardId, folded, HEADER, label, legacyFilenameId, OPENING, positionedTags, tags, validNumber } from './text.ts';
 import { withFilenamePolicy } from './filename-policy.ts';
 import { MANUSCRIPT_ROOT } from './fs.ts';
-import { describe, isManuscript, isManuscriptFolder, type Card, type Vault } from './vault.ts';
+import { describe, isManuscript, isManuscriptFolder, isSourceCard, type Card, type Vault } from './vault.ts';
 
 export type DraftKind = 'research' | 'zettel' | 'quick' | 'manuscript';
 export type CardTemplate = 'idea' | 'reading' | 'index';
@@ -389,7 +389,8 @@ export class Drafts {
     const top = folder?.split('/')[0].toLowerCase();
     if (kind === 'research' && folder != null && top !== 'research') text = setField(text, CARD_TYPE, 'card_type: research');
     if (kind === 'zettel' && folder != null && top !== 'zettel') text = setField(text, CARD_TYPE, 'card_type: zettel');
-    if (folder != null) text = keepKind(folder + '/' + name + '.md', text, kind);
+    const place = `${folder}/${name}.md`;
+    if (folder != null && !(kind === 'quick' && isSourceCard(place, text))) text = keepKind(place, text, kind);
     // A new card's filename follows its title (Swift's CardStore: new files are "automatic").
     if (kind !== 'manuscript') text = withFilenamePolicy(text, 'automatic');
     const card = await this.publish(folder ?? FOLDERS[kind], name, text, folder == null, false);
