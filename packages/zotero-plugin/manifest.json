@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Notebauer for Zotero",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Turn what you read in Zotero into Notebauer cards, and see your cards beside each source.",
   "homepage_url": "https://notebauer.com",
   "icons": { "48": "icons/icon.png", "96": "icons/icon@2x.png" },
