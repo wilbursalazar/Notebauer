@@ -326,7 +326,7 @@ export function TitleBar({ title = 'Notebauer', libraryVisible = true, onToggleL
       items={[...arrangements.map(([key, name]) => ({ label: name, checked: !writingOnly && key === arrangement, run: () => onArrangement(key) })),
         // No preview: only the card being written (Wilbur, 17 Dec: "a focused view of the cards").
         ...(onWritingOnly ? ['-', { label: 'Writing only · No preview', checked: writingOnly, run: () => onWritingOnly(!writingOnly) }] : [])]} />}
-    {cardActions.length > 0 && <ChromeMenu label="Card actions" icon="more" bare iconSize={16} items={cardActions} />}
+    {(typeof cardActions === 'function' || cardActions.length > 0) && <ChromeMenu label="Card actions" icon="more" bare iconSize={16} items={cardActions} />}
     {onPrint && <button type="button" className="chrome-print" title="Print or save a PDF (⌘P)" disabled={printDisabled} onClick={onPrint}>
       <ChromeIcon name="printerFill" size={15} /><span>Print</span></button>}
     </>}

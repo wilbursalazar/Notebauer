@@ -124,7 +124,7 @@
 .chrome-title-button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
 .chrome-title-button:disabled { opacity: .35; }
 .chrome-titlebar .chrome-menu-button.bare { width: 24px; height: 24px; padding: 0; justify-content: center; color: var(--muted); }
-.chrome-titlebar .chrome-menu-list { left: auto; right: 0; }
+.chrome-titlebar .chrome-menu-list { left: auto; right: 0; max-height: calc(100vh - 60px); }
 .exposition-titlebar { gap: 8px; padding-block: 4px; }
 .exposition-titlebar[data-mac-inset] { padding-block: calc(4px / var(--title-scale)); }
 .exposition-titlebar[data-mac-inset] > .chrome-title-button:first-child { min-width: 20px; }

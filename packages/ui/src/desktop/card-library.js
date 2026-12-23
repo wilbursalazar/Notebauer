@@ -157,7 +157,7 @@ export const pickedInOrder = (picked, entries) => entries.filter(entry => picked
 // ---- Smart lists: Recent, Favorites, Unprinted (Swift's library rail) ----
 
 export const SMART_LISTS = [
-  { key: 'all', title: 'Unfiled', icon: 'cards', empty: 'No unfiled cards. Browse folders or search the entire vault.' },
+  { key: 'all', title: 'Unfiled', icon: 'unfiled', empty: 'No unfiled cards. Browse folders or search the entire vault.' },
   { key: 'recent', title: 'Recent', icon: 'clock', empty: 'Cards you open appear here.' },
   { key: 'favorites', title: 'Favorites', icon: 'star', empty: 'Right-click a card and choose Add to Favorites.' },
   { key: 'unprinted', title: 'Unprinted', icon: 'printer', empty: 'Every card has been printed since it last changed.' },

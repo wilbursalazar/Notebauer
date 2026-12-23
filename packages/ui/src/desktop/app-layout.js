@@ -6,7 +6,7 @@ export { accentColor };
 /** Swift's railNodes, in order. Media, Index and Bibliography appear only when available. */
 export function railItems({ counts = {}, media = true, index = false, bibliography = false, debate = false, flashcards = false, flashcardsDue = 0, inbox = false } = {}) {
   return [
-    { key: 'all', title: 'Unfiled', icon: 'cards', count: counts.all },
+    { key: 'all', title: 'Unfiled', icon: 'unfiled', count: counts.all },
     { key: 'recent', title: 'Recent', icon: 'clock', count: counts.recent },
     { key: 'favorites', title: 'Favorites', icon: 'star', count: counts.favorites },
     { key: 'unprinted', title: 'Unprinted', icon: 'printer', count: counts.unprinted },
@@ -26,7 +26,7 @@ export function railItems({ counts = {}, media = true, index = false, bibliograp
  * (app menu), Unprinted and Bibliography are off unless the person adds them (right-click the icons).
  */
 // Four by default (Wilbur: too many icons); Recent and Boards are a right-click away.
-export const RAIL_DEFAULT = ['all', 'favorites', 'boards', 'flashcards', 'media', 'index'];
+export const RAIL_DEFAULT = ['all', 'favorites', 'boards', 'media', 'index'];
 export function railLayout(stored, available) {
   const keys = Array.isArray(stored) ? stored.filter(key => typeof key === 'string') : RAIL_DEFAULT;
   const shown = keys.filter((key, index) => available.includes(key) && keys.indexOf(key) === index);

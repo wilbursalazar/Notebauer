@@ -233,6 +233,14 @@ function Notebauer() {
       localStorage.setItem('rail-icons', JSON.stringify(keys));
       localStorage.setItem('rail-inbox-added', '1');
     }
+    // Flashcards left the sidebar (22 Dec): the top bar has it, with the number due. Take it out once; adding it back sticks.
+    if (!localStorage.getItem('rail-flashcards-removed')) {
+      if (Array.isArray(keys) && keys.includes('flashcards')) {
+        keys = keys.filter(key => key !== 'flashcards');
+        localStorage.setItem('rail-icons', JSON.stringify(keys));
+      }
+      localStorage.setItem('rail-flashcards-removed', '1');
+    }
     return keys;
   });
   const changeRailKeys = keys => { setRailKeys(keys); localStorage.setItem('rail-icons', JSON.stringify(keys)); };
@@ -252,7 +260,6 @@ function Notebauer() {
     });
   };
   useEffect(() => showAddonIcon('debate', debateOn), [debateOn]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => showAddonIcon('flashcards', true), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [sourceForm, setSourceForm] = useState(null);
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
@@ -3641,6 +3648,22 @@ function Notebauer() {
   const ribbonDraftFields = ribbonDraftText != null ? draftFields(ribbonDraftText) : {};
   // How the focused card is asked, if it is a flashcard; read as its menu opens, so typing costs nothing.
   const ribbonFlashcard = () => ribbonEntry ? parseFlashcard(ribbonEntry.id ?? 'Draft.md', getOutputText() ?? '')?.type ?? null : null;
+  // In the ⋯ menu: the top bar's Flashcards button opens the decks, so this card's own flashcard commands sit with
+  // the rest of what can be done to it.
+  const cardFlashcardActions = () => {
+    if (!ribbonEntry || manuscriptOpen) return [];
+    const asked = ribbonFlashcard();
+    return [
+      { label: 'New Flashcard… (⇧⌘A)', disabled: busy, run: cardFlashcard },
+      { label: 'Find Questions in This Card…', disabled: busy, run: flashcardsFromCard },
+      ...(asked ? [{ label: 'Hide Selection (⇧⌘C)', disabled: busy, run: () => focusedEditor()?.format('cloze') }] : []),
+      ...(asked && asked !== 'cloze' ? ['-',
+        ...[['basic', 'Front and Back'], ['reverse', 'Asked Both Ways'], ['typed', 'Type the Answer']].map(([type, label]) => ({
+          label, checked: asked === type, disabled: busy, run: () => changeCardMetadata('flashcard', type) })),
+      ] : []),
+      '-',
+    ];
+  };
   useEffect(() => {
     if (!vault || flashcardsOpen) return undefined;
     let timer = null, stop = null, gone = false;
@@ -4219,15 +4242,6 @@ function Notebauer() {
           <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}><ChromeIcon name="cite" /><span>Cite Zotero…</span></button>}
         {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
           title="New Research card from this card’s source (⌘⇧D)" onClick={sameBook}><ChromeIcon name="bibliography" /><span>Same Book…</span></button>}
-        {ribbonEntry && !manuscriptOpen && <ChromeMenu label="Flashcard" icon="flashcards" bare iconSize={15} disabled={busy} items={() => { const asked = ribbonFlashcard(); return [
-          ...(asked && asked !== 'cloze' ? [
-            ...[['basic', 'Front and Back'], ['reverse', 'Asked Both Ways'], ['typed', 'Type the Answer']].map(([type, label]) => ({
-              label, checked: asked === type, run: () => changeCardMetadata('flashcard', type) })), '-',
-          ] : []),
-          ...(asked ? [{ label: 'Hide Selection (⇧⌘C)', run: () => focusedEditor()?.format('cloze') }] : []),
-          { label: 'New Flashcard… (⇧⌘A)', run: cardFlashcard },
-          { label: 'Find Questions in This Card…', run: flashcardsFromCard },
-        ]; }} />}
         {ribbonEntry && !manuscriptOpen && cardFlashcards.id === ribbonEntry.id && cardFlashcards.list.length > 0 &&
           <ChromeMenu label={`${cardFlashcards.list.length} ${cardFlashcards.list.length === 1 ? 'flashcard' : 'flashcards'}`} items={() => cardFlashcards.list.map(id => ({
             label: cardsById.get(id)?.title ?? id, run: () => { const entry = cardsById.get(id); if (entry) openBeside(entry, null, undefined, undefined, true); } }))} />}
@@ -4271,7 +4285,8 @@ function Notebauer() {
         else if (sideGroups.length) setSidePreview(!on);
         else hideMainPreview(on);
       }}
-      cardActions={[
+      cardActions={() => [
+        ...cardFlashcardActions(),
         ...(card?.id && !card.external && !focusedSide ? [{ label: 'File History…', disabled: busy, run: showFileHistory }] : []),
         { label: 'Save PDF', disabled: !outputEntry?.id || busy, run: () => void savePdfBeside() },
         { label: 'Export PDF…', disabled: !outputEntry || busy, run: () => outputCard('export_pdf') },

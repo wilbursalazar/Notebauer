@@ -1827,7 +1827,7 @@ if (!process.versions.electron) {
       await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Source Library"))', 'the icon menu');
       await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Source Library")).click(); 0');
       await waitFor('Boolean(document.querySelector(\'.chrome-rail-button[aria-label^="Source Library"]\'))', 'the Source Library icon');
-      railCustomized = railDefault === 'Unfiled|Inbox|Favorites|Maps|Flashcards|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
+      railCustomized = railDefault === 'Unfiled|Inbox|Favorites|Maps|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
       if (!railCustomized) console.log('rail icons:', railDefault);
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Source Library"]').click(); 0`);
       await waitFor('[...document.querySelectorAll("dialog.reference-sheet[open] button")].some(b => b.textContent === "Print Bibliography Cards" && !b.disabled)', 'the Bibliography sheet');
@@ -2066,7 +2066,6 @@ if (!process.versions.electron) {
       // answer saved in .notebauer/flashcards.json, and the deck printed question/answer on facing pages.
       let flashcardsOK = false;
       try {
-        await waitFor(`[...document.querySelectorAll('.chrome-rail-button')].some(b => b.title === 'Flashcards')`, 'the Flashcards icon');
         // Opened from its switch in the top bar, beside Zettel and Manuscripts (Wilbur, 12 Dec); the switch shows it pressed.
         await waitFor(`Boolean(document.querySelector('.chrome-types [aria-label="Flashcards"]'))`, 'the Flashcards switch');
         await run(`document.querySelector('.chrome-types [aria-label="Flashcards"]').click(); 0`);
