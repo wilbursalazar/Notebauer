@@ -191,3 +191,7 @@
 .library .chrome-rail-button[aria-current] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .library :is(.chrome-rail .chrome-icon, .library-folder-icon) { stroke-width: 1.3; }
 .library .library-folder .library-folder-count { color: var(--side-icon); font-weight: 400; }
+.library .expo-row { color: var(--side-text); font-size: var(--side-size); }
+.library .expo-row .expo-name { font-weight: 400; }
+.library .expo-row:is(:hover, [aria-selected="true"], [aria-current]) { color: var(--ink); }
+.library .expo-icon { color: var(--side-icon); stroke-width: 1.3; }
