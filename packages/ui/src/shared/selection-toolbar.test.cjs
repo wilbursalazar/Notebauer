@@ -15,4 +15,6 @@ test('selection toolbar retains user ordering, visibility and defaults for new c
   assert.equal(ordered.length, selectionToolbarItems.size);
   assert.ok(ordered.find(item => item.title === 'Zotero source').visible);
   assert.deepEqual(readSelectionToolbar({ getItem: () => '{' }), original);
+  const before = original.filter(item => item.title !== 'Card');
+  assert.deepEqual(readSelectionToolbar({ getItem: () => JSON.stringify(before) }), original);
 });

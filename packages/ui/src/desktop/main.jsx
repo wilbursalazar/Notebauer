@@ -35,6 +35,7 @@ import FolderBrowser from './folder-browser.jsx';
 import EditorTabs from './editor-tabs.jsx';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
+import { passageCard } from './passage-card.js';
 import { cardLink, passageLink, headingLine, linkPickerItems, linkTitleLookup, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
@@ -438,6 +439,7 @@ function Notebauer() {
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       onCloze: view => flashcardFromEditor(view, 'cloze', () => activeCard.current),
       selectionActions: selection => [
+        ...(actions.current.canMakeCard?.() ? [{ title: 'Card', run: view => actions.current.cardFromPassage(view) }] : []),
         ...(canMakeFlashcards() ? [{ title: 'Flashcard', run: view => flashcardFromEditor(view, 'basic', () => activeCard.current) }] : []),
         ...(actions.current.passageActions?.(selection) ?? []),
         { title: 'Zotero source', run: () => actions.current.selectionZotero() },
@@ -2384,6 +2386,8 @@ function Notebauer() {
     linkTitle: target => links.current.title(target),
     followLink: (...args) => links.current.follow(...args),
     passageActions,
+    canMakeCard: () => Boolean(activeCard.current && !activeCard.current.external && !activeCard.current.manuscript),
+    cardFromPassage,
     selectionZotero(id, groupId) {
       if (busy) return;
       const group = sideGroups.find(group => group.id === groupId);
@@ -2396,6 +2400,8 @@ function Notebauer() {
       if (busy || (!items.length && !activeCard.current?.id)) return false;
       showWorkspaceMenu(event, [
         ...clipboard.map(([label, run]) => [label, () => run().catch(error => setStatus(String(error)))]),
+        ...(!manuscriptOpen && activeCard.current && !activeCard.current.external && selection.text.trim()
+          ? [['New Card from Selection', () => editor.current.flashcard(view => cardFromPassage(view))]] : []),
         ...(canMakeFlashcards() ? [['Flashcard…', 'basic'], ['Cloze…', 'cloze']].map(([label, type]) => [label, () => editor.current.flashcard(view =>
           flashcardFromEditor(view, type, () => activeCard.current) || view.state.selection.main.empty || editor.current.format('cloze'))]) : []),
         ...(activeCard.current?.id && !activeCard.current.external
@@ -3570,6 +3576,30 @@ function Notebauer() {
       { title: 'Make Zettel from Selection', run: () => collectPassage(selection, 'zettel') },
       { title: 'Copy selected Markdown', run: () => navigator.clipboard.writeText(selection.text).catch(error => setStatus(String(error))) },
     ];
+  }
+
+  /** A research card quoting the words chosen in a card, opened beside it to be written in. */
+  function cardFromPassage(view, tab = null, group = null) {
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to), note = view.state.doc.toString();
+    if (!text.trim()) return false;
+    void perform(async () => {
+      if (!tab) {
+        if (autosave.current.pending) await autosave.current.pending;
+        if (needsSave() && !(await persistCard(true))) return false;
+      }
+      const origin = tab ?? activeCard.current;
+      if (!origin?.id) { setStatus('Give this card a title first, then make a card from it.'); return false; }
+      const result = await invoke('create_card', { vaultKey: recovery.current.key, kind: 'research', text: passageCard(text, note, cardLink(origin.id, allCards)), folder: null });
+      if (!result) return false;
+      setVault(previous => previous && ({ ...previous, cards: [...previous.cards.filter(entry => entry.id !== result.card.id), result.card] }));
+      return result.card;
+    }).then(made => {
+      if (!made) return;
+      void openBeside(made, null, sideGroups.find(item => item.id === group));
+      setStatus(`Created “${made.title}” in ${folderLabel(parentOf(made.id))}.`);
+    });
+    return true;
   }
 
   function collectPassage({ text, line }, kind) {

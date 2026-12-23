@@ -8,7 +8,7 @@ const entries = [
   ['Bulleted list', 'bullet', true], ['Numbered list', 'numbered'], ['Checkbox list', 'task'], ['Block quote', 'quote'], ['Code block', '{}'],
   ['Wiki Link', 'link', true], ['Web link', 'web'], ['Footnote', '[¹]'], ['Zotero source', 'zotero', true],
   ['Inline Math', '$', true], ['Display Math', '$$'],
-  ['Flashcard', 'flashcards', true], ['Cloze', '[…]', true],
+  ['Card', 'cards', true], ['Flashcard', 'flashcards', true], ['Cloze', '[…]', true],
   ['Paragraph', '¶'], ['Heading 4', 'H4'], ['Heading 5', 'H5'], ['Heading 6', 'H6'],
   ['Make Research Card from Selection', 'R+', true], ['Make Quick Card from Selection', 'Q+', true],
   ['Make Zettel from Selection', 'Z+', true], ['Copy selected Markdown', 'copy', true],
@@ -25,8 +25,12 @@ export function readSelectionToolbar(storage) {
       }
     }
   } catch { /* Use the built-in layout when preferences are damaged. */ }
-  for (const [title, { visible }] of selectionToolbarItems) {
-    if (!ordered.has(title)) ordered.set(title, { title, visible });
+  const items = [...ordered.values()], titles = [...selectionToolbarItems.keys()];
+  // A button that is new since the layout was saved goes where it belongs, beside the one it normally precedes.
+  for (const title of ordered.size ? titles.slice().reverse() : titles) {
+    if (ordered.has(title)) continue;
+    const next = items.findIndex(item => item.title === titles[titles.indexOf(title) + 1]);
+    items.splice(ordered.size && next >= 0 ? next : items.length, 0, { title, visible: selectionToolbarItems.get(title).visible });
   }
-  return [...ordered.values()];
+  return items;
 }

@@ -198,7 +198,8 @@ export default function SideEditor({ tab, group, active, busy, source, color = n
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
       onCloze: view => flashcardFromEditor(view, 'cloze', () => tab),
-      selectionActions: () => [...(canMakeFlashcards() ? [{ title: 'Flashcard', run: view => flashcardFromEditor(view, 'basic', () => tab) }] : []),
+      selectionActions: () => [...(actions.current.cardFromPassage && !tab.external && !tab.manuscript ? [{ title: 'Card', run: view => actions.current.cardFromPassage(view, tab, group) }] : []),
+        ...(canMakeFlashcards() ? [{ title: 'Flashcard', run: view => flashcardFromEditor(view, 'basic', () => tab) }] : []),
         { title: 'Zotero source', run: () => actions.current.selectionZotero?.(tab.id, group) }],
       onFolds, onSelectionLine,
     });
