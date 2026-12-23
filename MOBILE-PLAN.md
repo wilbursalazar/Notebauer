@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 7 is installed and opened on both devices; how it does with the real vault is for Wilbur to say.
+Build 8 is installed and opened on both devices; how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -70,8 +70,9 @@ Already there: cards and all card types, Exposition with Research, preview, flas
 PDF reader, search and Open Quickly, print and PDF, links, colours, move, trash, deep links, themes, snippets, add-ons.
 
 Missing, most used first:
-- [ ] Pictures: `/` ▸ Image already picks one. Missing: a button for it, paste and drag. The camera
-  permission text is there now; Take Photo is not tried (the simulator has no camera).
+- [x] Pictures: a button in the bar above the keyboard (Photo Library, Take Photo, Files), paste, and drag onto the text. iPhone
+  photos (HEIC) become JPEG at full size. Tried in the iPad simulator with a sample photo; Take Photo and dragging from
+  another app by hand are not tried. In the preview the page count covers the card-shape button when the pane is narrow.
 - [ ] Undo after Trash and Move.
 - [ ] Same Book, card templates, and changing a card's type or orientation.
 - [ ] Maps: iPad with touch, trackpad and Pencil; iPhone to look around and open cards.

@@ -125,3 +125,15 @@ export function addonAccessText(permissions, capabilities, id) {
   }
   return requests.join(' · ');
 }
+
+/** Where pictures go: after the line at `at` (in its place when it is empty), with blank lines around them. */
+export function pictureEdit(text, at, markdown) {
+  const start = text.lastIndexOf('\n', at - 1) + 1;
+  const stop = text.indexOf('\n', at), end = stop < 0 ? text.length : stop;
+  const empty = !text.slice(start, end).trim();
+  const before = text.slice(0, empty ? start : end), after = text.slice(end);
+  const lead = !before.trim() ? '' : '\n'.repeat(Math.max(0, 2 - /\n*$/.exec(before)[0].length));
+  const tail = '\n'.repeat(Math.max(0, (after.trim() ? 2 : 1) - /^\n*/.exec(after)[0].length));
+  const insert = lead + markdown.join('\n\n') + tail;
+  return { changes: { from: before.length, to: end, insert }, caret: before.length + insert.length + (tail ? 0 : 1) };
+}

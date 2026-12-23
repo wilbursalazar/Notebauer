@@ -11,6 +11,7 @@ import { savedHeaderEdit } from '../desktop/saved-header.js';
 import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import { haptics } from './haptics.js';
+import { pictures } from './pictures.js';
 import { keepBoth, keepUnsaved, keepUnsavedNow, newSlot, openEditor, recoverUnsaved, sameText, settleEditors, textEdit, writtenEdit } from './unsaved.js';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
@@ -674,7 +675,7 @@ const KEYBOARD_TOOLS = [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['he
 const keyFace = label => (label.length === 1 ? label : <Glyph name={label} size={21} />);
 
 /** `passage` { flashcard(type), card() }: what words chosen in the text can become; its tools lead the bar while some are. */
-function KeyboardBar({ editor, host, passage = null }) {
+function KeyboardBar({ editor, host, passage = null, picture = null }) {
   const [shown, setShown] = useState(false);
   const [chosen, setChosen] = useState(false);
   const [place, setPlace] = useState({ bottom: 0, keyboard: false, left: 0 });
@@ -753,8 +754,10 @@ function KeyboardBar({ editor, host, passage = null }) {
       {chosen && passage && [['Flashcard', 'flashcards', () => passage.flashcard('basic')], ['Cloze', null, () => passage.flashcard('cloze')], ['Card', 'compose', passage.card]]
         .map(([label, glyph, run]) => <button key={label} type="button" className="m-key m-key-passage" tabIndex={-1} onPointerDown={keep} onMouseDown={keep}
           onClick={run} aria-label={label === 'Card' ? 'New Card from Selection' : label}>{glyph ? <Glyph name={glyph} size={17} /> : <span aria-hidden="true">[…]</span>}{label}</button>)}
-      {KEYBOARD_TOOLS.map(([name, label, title]) => <button key={name} type="button" className={`m-key m-key-${name}`} aria-label={title} title={title}
-        tabIndex={-1} onPointerDown={keep} onMouseDown={keep} onClick={() => tool(name)}>{keyFace(label)}</button>)}
+      {KEYBOARD_TOOLS.map(([name, label, title]) => <React.Fragment key={name}><button type="button" className={`m-key m-key-${name}`} aria-label={title} title={title}
+        tabIndex={-1} onPointerDown={keep} onMouseDown={keep} onClick={() => tool(name)}>{keyFace(label)}</button>
+        {name === 'highlight' && picture && <button type="button" className="m-key m-key-picture" aria-label="Picture" title="Picture" tabIndex={-1} onPointerDown={keep} onMouseDown={keep}
+        onClick={picture}><Glyph name="picture" size={21} /></button>}</React.Fragment>)}
     </div>
     <button type="button" className="m-key m-key-hide" aria-label="Hide Keyboard" title="Hide Keyboard" tabIndex={-1} onPointerDown={keep} onMouseDown={keep}
       onClick={() => document.activeElement?.blur?.()}><Glyph name="hideKeyboard" size={22} /></button>
@@ -770,6 +773,8 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: entry.draft ? null : undefined, draft: Boolean(entry.draft), timer: null, saving: null, slot: newSlot() });
   const live = useRef(true);
+  const latest = useRef(null);
+  const [picture] = useState(() => pictures({ editor, id: () => state.current.id, save: () => latest.current(), say: setStatus }));
   const [title, setTitle] = useState(entry.id ? entry.id.split('/').pop().replace(/\.md$/i, '') : bookOf(`${entry.folder}/draft`, writingRoot(library?.folders)) ? 'New Chapter' : 'New Document');
   const [words, setWords] = useState(0);
   const [saved, setSaved] = useState(false);
@@ -786,6 +791,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   const researchShown = roomy && research && besideList;
   const showResearch = value => { lendList?.(value); localStorage.setItem('m-manuscript-research', String(value)); setResearch(value); };
 
+  latest.current = save;
   async function save() {
     const current = state.current;
     clearTimeout(current.timer);
@@ -853,11 +859,12 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       follow: () => {},
       renderMath: mathImage,
       loadImage: location => imageUrl(state.current.id, location),
-      pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : Promise.resolve(null)),
+      pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : (setStatus('Give this a title first, then add the picture.'), Promise.resolve(null))),
       candidates: () => linkCandidates(library),
     });
     editor.current = view;
     const closed = openEditor({ id: () => state.current.id, save });
+    const stopPictures = picture.listen(host.current);
     live.current = true;
     (async () => {
       try {
@@ -875,7 +882,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
     // Leaving the app saves at once, as leaving the document does.
     const hidden = () => { if (document.visibilityState === 'hidden') { void keepUnsavedNow(); void save(); } };
     document.addEventListener('visibilitychange', hidden);
-    return () => { live.current = false; closed(); document.removeEventListener('visibilitychange', hidden); void save(); view.destroy?.(); };
+    return () => { live.current = false; closed(); stopPictures(); document.removeEventListener('visibilitychange', hidden); void save(); view.destroy?.(); };
   }, []);
 
   function noteUnsaved() {
@@ -936,7 +943,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
     </header>
     <div className="m-card-body m-manuscript-body">
       <div className="m-editor side-card-body" ref={host} />
-      <KeyboardBar editor={editor} host={host} passage={passageTools({ editor, state, title, library, save, setStatus })} />
+      <KeyboardBar editor={editor} host={host} picture={picture.choose} passage={passageTools({ editor, state, title, library, save, setStatus })} />
       {researchShown && library && state.current.id && <ManuscriptResearchPane library={library} manuscriptId={state.current.id} title={title}
         text={outlineText} editor={editor} setStatus={setStatus} />}
     </div>
@@ -1272,6 +1279,8 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, slot: newSlot(), listed: null });
   const live = useRef(true);
+  const latest = useRef(null);
+  const [picture] = useState(() => pictures({ editor, id: () => state.current.id, save: () => latest.current(), say: setStatus }));
   const schedule = useRef(null);
   const [card, setCard] = useState(entry.id ? { id: entry.id } : { id: '', draftKey: 'draft' });
   const [text, setText] = useState('');
@@ -1290,6 +1299,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   const getText = useCallback(() => editor.current?.text() ?? '', []);
   const placement = previewPlacement(width);
 
+  latest.current = save;
   async function save() {
     const current = state.current;
     clearTimeout(current.timer);
@@ -1415,11 +1425,12 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       // Math, images and "/" Image as on the desktop (desktop/math-image.js, the same backend commands).
       renderMath: mathImage,
       loadImage: location => imageUrl(state.current.id, location),
-      pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : Promise.resolve(null)),
+      pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : (setStatus('Give this a title first, then add the picture.'), Promise.resolve(null))),
       candidates: () => linkCandidates(library),
     });
     editor.current = view;
     const closed = openEditor({ id: () => state.current.id, save });
+    const stopPictures = picture.listen(host.current);
     live.current = true;
     (async () => {
       try {
@@ -1445,6 +1456,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     return () => {
       live.current = false;
       closed();
+      stopPictures();
       document.removeEventListener('visibilitychange', hidden);
       void save();
       view.destroy();
@@ -1527,7 +1539,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
         {cardColor && <div className="m-card-colorbar" aria-hidden="true" />}
         <div className="m-editor side-card-body" ref={host} />
       </div>
-      <KeyboardBar editor={editor} host={host} passage={passageTools({ editor, state, title, library, save, setStatus })} />
+      <KeyboardBar editor={editor} host={host} picture={picture.choose} passage={passageTools({ editor, state, title, library, save, setStatus })} />
       {preview && <div className="m-preview">
         <CardPreview card={card.id || card.draftKey ? card : null} getText={output.text} schedule={schedule} compact portrait={portrait}
           setPortrait={setPortrait} fontSize={printing.fontSize} setFontSize={() => {}} color={printing.color}

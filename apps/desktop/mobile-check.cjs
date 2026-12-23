@@ -615,6 +615,20 @@ if (!process.versions.electron) {
       results.links = await waitFor(`[...document.querySelectorAll('.m-sheet .m-section')].some(e => e.textContent === 'Links to') && document.querySelector('.m-sheet').textContent.includes('Memory palaces')`, 'the links', 40).catch(() => false);
       await shot('phone-links');
       await run(`document.querySelector('.m-sheet .m-sheet-bar button, .m-sheet header button')?.click(); 0`);
+      // A pasted picture is copied into Attachments and shown. (Dropping is checked in the Simulator: the Mac shell
+      // around this page takes file drops itself.)
+      const give = (kind, mime, name, transfer) => run(`(async () => { const canvas = Object.assign(document.createElement('canvas'), { width: 40, height: 30 }); canvas.getContext('2d').fillRect(0, 0, 40, 30);
+        const blob = await new Promise(done => canvas.toBlob(done, 'image/png')); const data = new DataTransfer(); data.items.add(new File([blob], ${JSON.stringify(name)}, { type: '${mime}' }));
+        const content = document.querySelector('.m-card .cm-content'), box = content.lastElementChild.getBoundingClientRect();
+        content.dispatchEvent(new ${kind}('paste', { ${transfer}: data, bubbles: true, cancelable: true, clientX: box.left + 5, clientY: box.top + 5 })); return true; })()`);
+      await give('ClipboardEvent', 'image/png', 'Pasted.png', 'clipboardData');
+      const shownPictures = count => waitFor(`document.querySelectorAll('.m-card .cm-content img:not(.cm-widgetBuffer)').length === ${count} && [...document.querySelectorAll('.m-card .cm-content img:not(.cm-widgetBuffer)')].every(e => e.naturalWidth === 40)`, `${count} pictures in the card`).catch(error => { console.log(error.message); return false; });
+      results.picturePasted = existsSync(path.join(vault, 'Attachments')) && await shownPictures(1) && existsSync(path.join(vault, 'Attachments', 'Pasted.png'));
+      await wait(1200);
+      results.pictureSaved = /!\[Pasted\]\(\.\.\/Attachments\/Pasted\.png\)/.test(readFileSync(path.join(vault, 'Research', 'Places.md'), 'utf8'));
+      results.pictureButton = await run(`Boolean(document.querySelector('.m-keybar [aria-label="Picture"]'))`) || (await run(`document.querySelector('.m-card .cm-content').focus(); 0`), await waitFor(`Boolean(document.querySelector('.m-keybar [aria-label="Picture"]'))`, 'the Picture button').catch(() => false));
+      await shot('phone-picture');
+      if (!results.picturePasted || !results.pictureSaved) console.log('pictures:', await run(`document.querySelector('.m-app').innerText.slice(-200)`), readdirSync(path.join(vault, 'Attachments')), readFileSync(path.join(vault, 'Research', 'Places.md'), 'utf8'));
       // The same card changed elsewhere: with nothing unsaved here it is shown; with unsaved words both are kept.
       const places = path.join(vault, 'Research', 'Places.md');
       await wait(1500);
@@ -636,7 +650,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

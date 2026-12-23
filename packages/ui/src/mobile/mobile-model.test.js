@@ -70,3 +70,18 @@ test('Exposition lists the expositions by path', () => {
     card('Manuscripts/Book/Intro.md', null, { manuscript: true }), card('Quick/Note.md')];
   assert.deepEqual(manuscriptList(cards).map(item => [item.name, item.folder]), [['Intro', 'Book'], ['Chapter 2', ''], ['Chapter 10', '']]);
 });
+
+test('a picture gets a line of its own, wherever the caret is', async () => {
+  const { pictureEdit } = await import('./mobile-model.js');
+  const put = (text, at, markdown = ['![a](a.png)']) => {
+    const { changes, caret } = pictureEdit(text, at, markdown);
+    const next = text.slice(0, changes.from) + changes.insert + text.slice(changes.to);
+    return [next, next.slice(0, caret)];
+  };
+  assert.equal(put('# T\n\nWords here', 8)[0], '# T\n\nWords here\n\n![a](a.png)\n');
+  assert.equal(put('# T\n\n', 5)[0], '# T\n\n![a](a.png)\n');
+  assert.equal(put('One\nTwo', 1)[0], 'One\n\n![a](a.png)\n\nTwo');
+  assert.equal(put('One\n\nTwo', 1)[0], 'One\n\n![a](a.png)\n\nTwo');
+  assert.equal(put('', 0, ['![a](a.png)', '![b](b.png)'])[0], '![a](a.png)\n\n![b](b.png)\n');
+  assert.match(put('# T\n\nWords', 8)[1], /a\.png\)\n$/);
+});
