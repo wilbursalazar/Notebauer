@@ -7,7 +7,7 @@ export const flashcardFromClip = (type, words, card) => newFlashcard({ type, fro
   place: card.id, label: card.title, source: { card: card.id, title: card.title } });
 
 // library: the vault's source cards ({ id, title }); chooseSource(id) reads one as a source; newSource() opens New Source….
-export default function CaptureDialog({ request, vault, save, chooseVault, close, library = [], chooseSource, newSource }) {
+export default function CaptureDialog({ request, vault, save, chooseVault, close, library = [], chooseSource, newSource, className = '' }) {
   const dialog = useRef(null);
   const body = useRef(null);
   const [title, setTitle] = useState(request.clip?.title || '');
@@ -52,7 +52,7 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
     } catch (error) { setError(String(error)); }
     finally { setPending(false); }
   }
-  return <dialog ref={dialog} className="quick-open capture-dialog" aria-label={label}
+  return <dialog ref={dialog} className={`quick-open capture-dialog ${className}`} aria-label={label}
     onCancel={event => { if (pending) event.preventDefault(); }} onClose={close}>
     <h2>{label}</h2>
     <form onSubmit={submit} onKeyDown={event => {

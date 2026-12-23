@@ -606,6 +606,59 @@ if (!process.versions.electron) {
       if (!results.source || !results.sourceTwice) console.log('source:', await run(`document.querySelector('.source-dialog')?.innerText ?? document.querySelector('.m-app').innerText.slice(0, 500)`));
       await run(`[...document.querySelectorAll('.source-dialog .actions button')].find(e => e.textContent === 'Cancel').click(); 0`);
 
+      // A card from a template, its type and orientation changed from its menu, then two quotes from the source just saved.
+      {
+        const files = folder => existsSync(path.join(vault, folder)) ? readdirSync(path.join(vault, folder)) : [];
+        const click = (where, text) => run(`[...document.querySelectorAll(${JSON.stringify(where)})].find(e => e.textContent.startsWith(${JSON.stringify(text)})).click(); 0`);
+        const until = async test => { for (let i = 0; i < 60; i++) { if (test()) return true; await wait(100); } return false; };
+        const menu = async label => { await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`); await wait(150); await click('.m-menu button', label); await wait(250); };
+        const sheet = async label => { await waitFor(`Boolean(document.querySelector('.m-cards .m-icon[aria-label="New Card"]'))`, 'the list'); await run(`document.querySelector('.m-cards .m-icon[aria-label="New Card"]').click(); 0`);
+          await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent === ${JSON.stringify(label)})`, label); await click('.m-sheet button', label); };
+        await sheet('From a Template…');
+        await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.startsWith('Reading'))`, 'the templates');
+        await click('.m-sheet button', 'Reading');
+        await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Source')`, 'the Reading template');
+        await run(`document.querySelector('.m-card .m-chevron, .m-card .m-back').click(); 0`); // looked at, nothing written
+        await wait(1200);
+        results.templateLeft = !['Research', 'Quick', 'Zettel'].some(folder => files(folder).some(name => name.startsWith('Reading note')));
+        await sheet('From a Template…');
+        await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.startsWith('Reading'))`, 'the templates');
+        await wait(300); await shot('phone-templates');
+        await click('.m-sheet button', 'Reading');
+        results.template = await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Source')`, 'the Reading template').catch(() => false);
+        await wait(400);
+        await type('Template trial');
+        await until(() => files('Research').includes('Template trial.md')); // the title was selected, so typing replaced it
+        const file = () => ['Research', 'Quick', 'Zettel'].flatMap(folder => files(folder).filter(name => name.includes('Template trial')).map(name => path.join(folder, name)));
+        results.template &&= file()[0] === path.join('Research', 'Template trial.md');
+        await menu('Turn to Landscape'); // portrait was chosen in Settings earlier
+        const sideways = await until(() => /orientation: ["']?landscape/i.test(readFileSync(path.join(vault, file()[0]), 'utf8')));
+        await menu('Turn to Portrait');
+        results.turned = sideways && await until(() => /orientation: ["']?portrait/i.test(readFileSync(path.join(vault, file()[0]), 'utf8')));
+        await run(`window.asked = []; window.confirm = text => { window.asked.push(text); return true; }; 0`);
+        await menu('Card Type…'); await shot('phone-type');
+        await click('.m-menu button', 'Quick');
+        results.typeQuick = await until(() => file().length === 1 && file()[0].startsWith('Quick')) && await run(`window.asked[0]?.startsWith('Make this a Quick card?')`);
+        await wait(500);
+        await menu('Card Type…'); await click('.m-menu button', 'Zettel');
+        results.typeZettel = await until(() => file().length === 1 && file()[0].startsWith('Zettel')) && /^card_id:/m.test(readFileSync(path.join(vault, file()[0]), 'utf8'))
+          && await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Template trial')`, 'the same card').catch(() => false);
+        if (!results.template || !results.turned || !results.typeQuick || !results.typeZettel) console.log('types:', file(), await run(`JSON.stringify([window.asked, document.querySelector('.m-status')?.textContent])`));
+        await run(`document.querySelector('.m-card .m-chevron, .m-card .m-back').click(); 0`);
+        await sheet('Quote from a Source…');
+        await waitFor(`Boolean(document.querySelector('.capture-dialog[open] textarea'))`, 'Same Book');
+        const fill = (what, value) => run(`(() => { const field = document.querySelector('.capture-dialog ' + ${JSON.stringify(what)}); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, ${JSON.stringify(value)}); field.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
+        await fill('textarea', 'Grandeur in this view'); await fill('input[maxlength="120"]', '490');
+        await wait(200); await shot('phone-same-book');
+        results.sameBookFits = await run(`[...document.querySelectorAll('.capture-dialog .actions button, .capture-dialog textarea')].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })`);
+        await click('.capture-dialog .actions button', 'Save and Add Another');
+        await until(() => files('Research').includes('Grandeur in this view.md'));
+        const quote = files('Research').includes('Grandeur in this view.md') ? readFileSync(path.join(vault, 'Research', 'Grandeur in this view.md'), 'utf8') : '';
+        results.sameBook = quote.includes('Origin of Species*, p. 490.') && quote.includes('Source card: [[') && await waitFor(`document.querySelector('.capture-dialog textarea')?.value === ''`, 'room for another').catch(() => false);
+        if (!results.sameBook) console.log('same book:', quote, await run(`document.querySelector('.capture-dialog')?.innerText`));
+        await click('.capture-dialog .actions button', 'Cancel');
+      }
+
       // More ▸ Colour… and Move to Folder…
       await waitFor(`Boolean(${row('Places')})`, 'the list');
       await run(`${row('Places')}.click(); 0`);
@@ -818,7 +871,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

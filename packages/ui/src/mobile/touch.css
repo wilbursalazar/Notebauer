@@ -128,3 +128,11 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .map-touch .map-card-picker { background: var(--m-bg); }
 .map-touch .map-idea-input:focus, .map-touch .map-idea-input:focus-visible { outline: 0; box-shadow: none; }
 .nb-keyboard-docked .map-touch-tools { display: none; }
+
+/* Same Book: the Mac's dialog, dressed as New Source is. */
+.m-app .capture-dialog :is(textarea, select) { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--m-text) 8%, transparent); color: var(--m-text); }
+.m-app .capture-dialog select { min-height: 42px; }
+.m-app .capture-dialog .capture-source { margin: 0; }
+.m-app .capture-dialog .actions { flex-wrap: wrap; }
+.m-app .capture-dialog :is(textarea, select, input) { font-family: inherit; }
+.m-app .capture-dialog label:has(select) + .capture-source { display: none; } /* the menu above already names it */

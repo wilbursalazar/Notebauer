@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 10 is installed and opened on both devices; how it does with the real vault is for Wilbur to say.
+Build 11 is installed on both devices (build 10 was also opened there); how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -75,7 +75,15 @@ Missing, most used first:
   another app by hand are not tried.
 - [x] Undo after Trash and Move, in the message at the foot of the screen (9 s). A card put back is a new file with its old text;
   the trashed one stays in Recently Deleted. Not for several cards whose names had to change in the move.
-- [ ] Same Book, card templates, and changing a card's type or orientation.
+- [x] Same Book, card templates, and changing a card's type or orientation (build 11). New ▸ From a Template… (built in, card
+      packs, community add-ons; the wording edited in Settings is used), New ▸ Quote from a Source…, and in the card's ⋯ menu
+      Same Book…, Card Type… (asks first, names the new place; Zettel can branch from a card) and Turn to Portrait/Landscape.
+      A template looked at and left without writing makes no card. Checked by mobile-check and by hand in the iPad simulator.
+      - iOS fault found on the way (27.2 simulator, plain Safari too): words typed over a selection are taken for one word and
+        autocorrect deletes the later ones. The editor now refuses corrections that drop words. Not covered: ordinary text boxes
+        (Same Book, New Source, search). Not tried on a real device.
+      - Not tested: Zettel Branching From… chosen by hand, a Zotero source on mobile (it is cited by its link; Zotero itself is
+        on the Mac), template packs and add-on templates on the device, changing a new card's type before it is saved.
 - [x] Maps: iPad with touch; iPhone too, with everything the iPad has. The Mac's own map view with fingers added: one finger
   moves, two zoom, a held finger opens the menu, two taps make an idea or open a card (beside the map on iPad), Select
   chooses several and moves them together, dots join. Half-typed ideas are kept when the app is left, and a map changed on

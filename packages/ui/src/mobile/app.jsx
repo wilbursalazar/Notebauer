@@ -39,6 +39,8 @@ import '../desktop/map-view.css';
 import { FlashcardBoxHost, flashcardFromEditor, newFlashcard } from '../desktop/flashcard-box.jsx';
 import SourceDialog from '../desktop/source-dialog.jsx';
 import { saveSourceCard } from '../desktop/save-source.js';
+import CaptureDialog from '../desktop/capture.jsx';
+import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } from './new-cards.js';
 import { passageCard } from '../desktop/passage-card.js';
 import { bookOf, ChapterSteps, Expositions, writingRoot } from './expositions.jsx';
 import { placeChapterLast } from '../desktop/exposition-list.jsx';
@@ -49,6 +51,7 @@ import './touch.css';
 
 const KINDS = [['zettel', 'New Zettel Card', 'zettel'], ['research', 'New Research Card', 'quote'], ['quick', 'New Quick Card', 'quick']];
 const LABEL_COLOURS = [['red', 'Red'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple']];
+const withoutHeader = text => text.replace(/^\uFEFF?---[ \t]*\r?\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, '');
 const folderOf = id => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
 const SAVE_DELAY = 900; // Swift's CardDetailView saves 0.9 s after the last change.
 const SAVE_RETRY = 5000; // a save that failed is tried again
@@ -138,6 +141,8 @@ export default function MobileApp() {
   const [naming, setNaming] = useState(null); // a name being asked for (NameSheet's props)
   const [actions, setActions] = useState(null); // { at, items }: a menu that isn't a card's
   const [sourcing, setSourcing] = useState(false);
+  const [quoting, setQuoting] = useState(null); // Same Book: { source, sourceId }
+  const [contributed, setContributed] = useState([]); // card templates from community add-ons
   const [flashCard, setFlashCard] = useState(null); // iPad: a card opened beside Flashcards
   const [mapCard, setMapCard] = useState(null); // iPad: a card opened beside the map
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('mobile-map'));
@@ -287,6 +292,26 @@ export default function MobileApp() {
     return undefined;
   }
 
+  // Same Book: a new Research card from what the open card cites, or from the source used last.
+  const readCard = id => invoke('read_card', { id });
+  const lastSource = `last-library-source:${library?.key}`;
+  async function sameBook(card = null) {
+    setSheet(null);
+    try {
+      const book = await bookFor(card, library.cards, readCard, localStorage.getItem(lastSource));
+      if (book) setQuoting(book); else setSourcing(true); // no sources yet: the first one is made here
+    } catch (error) { setStatus(String(error.message ?? error)); }
+  }
+  async function saveQuote(kind, text, another) {
+    const result = await invoke('create_card', { kind, text, folder: null });
+    if (!result) throw new Error('Give the card a title or write some text first.');
+    cardSaved(result.card);
+    haptics.done();
+    setStatus(`Saved “${result.card.title}”.`);
+    if (!another) setQuoting(null);
+    return result.card;
+  }
+
   function openManuscript(id) {
     openSerial.current++;
     setWriting({ id, serial: openSerial.current });
@@ -336,19 +361,21 @@ export default function MobileApp() {
     setScreen('card');
   }
 
-  async function newCard(kind, related = null) {
+  async function newCard(kind, related = null, template = null) {
     try {
       const parent = related?.number ?? null;
       const continuation = Boolean(related?.continuation);
       const timestamp = kind === 'zettel' && !parent ? zettelTimestamp(interfacePreferences(localStorage).zettelIdStyle) : null;
-      let text = await invoke('begin_draft', { kind, portrait: localStorage.getItem('card-orientation') === 'portrait', parent, continuation, timestamp });
+      let text = await invoke('begin_draft', { kind, portrait: localStorage.getItem('card-orientation') === 'portrait', parent, continuation, timestamp,
+        template: template?.markdown == null ? template?.key ?? null : null });
+      text = templatedDraft(text, kind, template);
       // As on the desktop: a continued or branched card links back to the card it came from.
       if (related) text += `${text.endsWith('\n') ? '' : '\n'}Related: ${cardLink(related.id, library.cards)} — ${continuation ? 'continues' : 'branches from'} this card.\n`;
       const folderKind = folder?.split('/')[0].toLowerCase();
       const draftFolder = related ? (related.id.includes('/') ? related.id.slice(0, related.id.lastIndexOf('/')) : null)
         : folderKind === kind ? folder : null;
       openSerial.current++;
-      setOpen({ draft: { kind, text, parent, continuation, folder: draftFolder }, serial: openSerial.current });
+      setOpen({ draft: { kind, text, parent, continuation, folder: draftFolder, template: Boolean(template) }, serial: openSerial.current });
       setBeside(null);
       setSheet(null);
       setScreen('card');
@@ -562,7 +589,7 @@ export default function MobileApp() {
     </div>
   </section>;
 
-  const cardTools = { relocate, trash, copyDeepLink, openLinked: id => openCard(id), showMenu: (at, items) => setActions({ at, items }) };
+  const cardTools = { sameBook, relocate, trash, copyDeepLink, openLinked: id => openCard(id), showMenu: (at, items) => setActions({ at, items }) };
   const detail = open
     ? <div className="m-column m-detail">
       <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={layout === 'regular' ? (cardOnly ? width : width - padSide) / (beside ? 2 : 1) : width} compact={layout === 'compact'}
@@ -626,15 +653,25 @@ export default function MobileApp() {
     {sourcing && <SourceDialog save={saveSource} close={() => setSourcing(false)} quotes={false}
       lookup={typeof window.notebauer.universal.lookupSource === 'function' ? value => invoke('lookup_source', { value }) : undefined}
       openSource={id => { setSourcing(false); openCard(id); }} />}
+    {quoting && <CaptureDialog request={quoting} vault={library} save={saveQuote} close={() => setQuoting(null)} className="source-dialog"
+      library={sourceCards(library.cards)} newSource={() => { setQuoting(null); setSourcing(true); }}
+      chooseSource={async id => { const source = await chooseSource(id, library.cards, readCard); localStorage.setItem(lastSource, id); return source; }} />}
     <FlashcardBoxHost vaultKey={library.key} openCard={made => openCard(made.id)} />
     {sheet === 'new' && <Sheet title="New" close={() => setSheet(null)} done="Cancel">
       <ul className="m-list m-inset">{KINDS.map(([kind, label, glyph]) => <li key={kind}>
-        <button onClick={() => newCard(kind)}><Glyph name={glyph} className="m-glyph" />{label}</button></li>)}</ul>
+        <button onClick={() => newCard(kind)}><Glyph name={glyph} className="m-glyph" />{label}</button></li>)}
+        <li><button onClick={() => { invoke('addons_contributions').then(value => setContributed(value.templates ?? []), () => {}); setSheet('templates'); }}><Glyph name="draft" className="m-glyph" />From a Template…</button></li>
+        <li><button onClick={() => void sameBook()}><Glyph name="research" className="m-glyph" />Quote from a Source…</button></li></ul>
       <ul className="m-list m-inset m-inset-next">
         <li><button onClick={() => { setSheet(null); newFlashcard({ type: 'basic' }); }}><Glyph name="flashcards" className="m-glyph" />New Flashcard</button></li>
         <li><button onClick={() => { setSheet(null); setSourcing(true); }}><Glyph name="bibliography" className="m-glyph" />New Source</button></li>
         <li><button onClick={() => { setSheet(null); newFolder(); }}><Glyph name="folder" className="m-glyph" />New Folder</button></li>
       </ul>
+    </Sheet>}
+    {sheet === 'templates' && <Sheet title="Templates" close={() => setSheet(null)} done="Cancel">
+      <ul className="m-list m-inset">{cardTemplates(contributed).map(template => <li key={template.key}>
+        <button className="m-two-line" onClick={() => newCard(template.kind, null, template)}><span>{template.title}</span>
+          <span className="m-row-detail">{template.kind[0].toUpperCase() + template.kind.slice(1)} card</span></button></li>)}</ul>
     </Sheet>}
     {sheet === 'pdfs' && <PdfPicker vaultKey={library.key} close={() => setSheet(null)} open={path => openReader({ id: path })} />}
     {sheet === 'quick' && <QuickOpen cards={library.cards} close={() => setSheet(null)} open={id => { setSheet(null); openCard(id); }} />}
@@ -1237,6 +1274,18 @@ function MoveSheet({ library, id, move, close }) {
   </Sheet>;
 }
 
+/** The card a new Zettel card branches from. */
+function ParentSheet({ cards, choose, close }) {
+  const [query, setQuery] = useState('');
+  const words = query.trim().toLowerCase();
+  const found = cards.filter(card => !words || `${card.number} ${card.title}`.toLowerCase().includes(words)).slice(0, 60);
+  return <Sheet title="Branch From" close={close} done="Cancel">
+    <div className="m-search"><input autoFocus type="search" placeholder="Find a card" aria-label="Find a card" value={query} onChange={event => setQuery(event.target.value)} /></div>
+    <ul className="m-list m-inset">{found.map(card => <li key={card.id}><button onClick={() => choose(card.number)}>
+      <span className="m-number">{card.number}</span>{displayCardTitle(card.title)}</button></li>)}</ul>
+  </Sheet>;
+}
+
 const exportArgs = (id, text) => ({ id, text, portrait: initialPortrait({ raw: text }, localStorage.getItem('card-orientation') === 'portrait'),
   fontSize: savedFontSize(), color: localStorage.getItem('print-ink') === 'color', layout: savedCardLayout(), document: false });
 function savedFontSize() {
@@ -1324,10 +1373,12 @@ function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, se
 }
 
 function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated, saved: cardSaved = null,
-  relocate = null, trash = null, copyDeepLink = null, openLinked = null, showMenu = null }) {
+  relocate = null, trash = null, copyDeepLink = null, openLinked = null, showMenu = null, sameBook = null }) {
   const host = useRef(null);
   const editor = useRef(null);
-  const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, slot: newSlot(), listed: null });
+  const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, slot: newSlot(), listed: null, blank: entry.draft?.text ?? null });
+  /** A new card nobody has written in: a template's own words alone don't make a card. */
+  const blankDraft = value => Boolean(state.current.draft) && (!value.trim() || withoutHeader(value) === withoutHeader(state.current.blank ?? ''));
   const live = useRef(true);
   const latest = useRef(null);
   const [picture] = useState(() => pictures({ editor, id: () => state.current.id, save: () => latest.current(), say: setStatus }));
@@ -1356,7 +1407,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     current.timer = null;
     if (current.saving) return current.saving.then(done => done && save()); // words typed while it was saving
     const value = getText();
-    if (current.draft ? !value.trim() : current.raw === null || sameText(value, current.raw)) { keepUnsaved(current.slot, null); return true; }
+    if (current.draft ? blankDraft(value) : current.raw === null || sameText(value, current.raw)) { keepUnsaved(current.slot, null); return true; }
     current.saving = (async () => {
       try {
         if (current.draft) {
@@ -1410,7 +1461,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   function noteUnsaved() {
     const { slot, id, raw, draft } = state.current;
     const value = getText();
-    const unsaved = draft ? value.trim() : raw !== null && !sameText(value, raw);
+    const unsaved = draft ? !blankDraft(value) : raw !== null && !sameText(value, raw);
     keepUnsaved(slot, unsaved ? { id, baseline: raw, text: value, draft: draft && { ...draft, text: undefined } } : null);
   }
 
@@ -1496,7 +1547,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
         // A new card: the caret on its title line, after the "# " (the frontmatter stays hidden).
         if (entry.draft) {
           const title = raw.split('\n').findIndex(line => /^#\s/.test(line));
-          requestAnimationFrame(() => (title >= 0 ? view.revealLine(title + 1, true) : view.focus()));
+          requestAnimationFrame(() => (title >= 0 ? view.revealLine(title + 1, !entry.draft.template, Boolean(entry.draft.template)) : view.focus()));
         }
       } catch (error) { if (live.current) setStatus(`Couldn't open this card: ${error.message ?? error}`); }
     })();
@@ -1516,12 +1567,55 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   const title = displayTitle(card.id || null, text);
   const number = /^card_id:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m.exec(text.slice(0, 600))?.[1] ?? null;
   const output = { id: card.id, text: getText, portrait };
-  const [side, setSide] = useState(null); // 'links' | 'move'
+  const [side, setSide] = useState(null); // 'links' | 'move' | 'parent'
+  const draftKind = state.current.draft?.kind;
+  const kind = draftKind ?? listed?.kind ?? (listed?.zettel || number ? 'zettel' : 'quick');
   const entryNow = () => library.cards.find(item => item.id === state.current.id) ?? { id: state.current.id, title };
   async function colour(value) {
     const edit = await invoke('card_metadata_edit', { id: state.current.id, text: getText(), change: { field: 'color', value } });
     if (edit) { editor.current.changeMetadata(edit); await save(); }
   }
+  /** The paper way up is part of the card, as on the Mac; the next new card starts the same way. */
+  async function turn(value) {
+    const edit = await invoke('change_orientation', { text: getText(), portrait: value });
+    if (edit) editor.current.changeMetadata(edit);
+    setPortrait(value);
+    setText(getText());
+    localStorage.setItem('card-orientation', value ? 'portrait' : 'landscape');
+    if (state.current.id) await save();
+  }
+  /** Zettel, Research or Quick: the card moves to that type's folder and gets or loses its number. Links follow. */
+  async function changeType(cardType, parent = null) {
+    const label = cardType[0].toUpperCase() + cardType.slice(1);
+    const timestamp = cardType === 'zettel' && !parent ? zettelTimestamp(interfacePreferences(localStorage).zettelIdStyle) : null;
+    try {
+      const current = state.current;
+      if (current.saving) await current.saving;
+      if (current.draft) {
+        const before = getText(), blank = blankDraft(before);
+        const after = await invoke('change_draft_type', { kind: cardType, text: before, parent, timestamp });
+        if (blank) current.blank = after;
+        current.draft = { ...current.draft, kind: cardType, parent, continuation: false, folder: null };
+        editor.current.changeMetadata({ from: 0, to: before.length, insert: after });
+        setText(getText());
+        noteUnsaved();
+        setStatus(`Now a ${label} card.`);
+        return;
+      }
+      if (!await save()) return;
+      const request = { kind: 'changeCardType', id: current.id, cardType, parent, timestamp };
+      const plan = await invoke('relocate', { request, dryRun: true });
+      const destination = plan.moved[0]?.to ?? current.id;
+      if (!window.confirm(`Make this a ${label} card? It moves to ${destination}. Links to it are updated.`)) return;
+      await relocate({ ...request, confirmedDestination: destination });
+      setStatus(`Now a ${label} card, in ${folderOf(destination)}.`);
+    } catch (error) { setStatus(String(error?.message ?? error)); }
+  }
+  const parents = library.cards.filter(item => item.zettel && item.number && item.id !== card.id);
+  const typeMenu = () => showMenu(printMenu, [
+    ...[['zettel', 'Zettel'], ['research', 'Research'], ['quick', 'Quick']].filter(([value]) => value !== kind).map(([value, name]) => [name, () => void changeType(value)]),
+    ...(kind !== 'zettel' && parents.length ? [['Zettel, Branching From…', () => setSide('parent')]] : []),
+  ]);
   async function move(folder) {
     try { await save(); await relocate({ kind: 'moveCards', ids: [state.current.id], folder, preserveKind: true }); }
     catch (error) { setStatus(String(error?.message ?? error)); }
@@ -1575,6 +1669,9 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       [preview ? 'Hide Card Preview' : 'Show Card Preview', () => { setPrintMenu(false); setPreview(value => !value); }],
       ...(card.id && openLinked ? [['Links…', () => setSide('links')]] : []),
       ...(card.id && showMenu ? [['Colour…', () => showMenu(printMenu, [...(cardColor ? [['No Colour', () => colour(null)]] : []), ...LABEL_COLOURS.map(([value, name]) => [name, () => colour(value)])])]] : []),
+      ...(sameBook && ['research', 'bibliography'].includes(kind) ? [['Same Book…', () => { void save(); void sameBook({ id: state.current.id, kind, text: getText() }); }]] : []),
+      ...(showMenu && relocate && ['zettel', 'research', 'quick'].includes(kind) ? [['Card Type…', typeMenu]] : []),
+      [portrait ? 'Turn to Landscape' : 'Turn to Portrait', () => void turn(!portrait)],
       ...(card.id && relocate ? [['Move to Folder…', () => setSide('move')]] : []),
       ['Print Card', () => { setPrintMenu(false); printCard(); }],
       ['Save PDF…', () => { setPrintMenu(false); savePdf(); }],
@@ -1583,6 +1680,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     ]} />}
     {side === 'links' && <LinkSheet library={library} id={state.current.id} open={openLinked} close={() => setSide(null)} />}
     {side === 'move' && <MoveSheet library={library} id={state.current.id} move={move} close={() => setSide(null)} />}
+    {side === 'parent' && <ParentSheet cards={parents} choose={number => { setSide(null); void changeType('zettel', number); }} close={() => setSide(null)} />}
     <div className="m-card-body">
       {/* On iPad the card sits as a card in the middle of the column, as on the desktop (a sheet with its colour bar). */}
       <div className="m-card-sheet" data-color={cardColor ?? undefined}>
@@ -1592,7 +1690,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       <KeyboardBar editor={editor} host={host} picture={picture.choose} passage={passageTools({ editor, state, title, library, save, setStatus })} />
       {preview && <div className="m-preview">
         <CardPreview card={card.id || card.draftKey ? card : null} getText={output.text} schedule={schedule} compact portrait={portrait}
-          setPortrait={setPortrait} fontSize={printing.fontSize} setFontSize={() => {}} color={printing.color}
+          setPortrait={value => void turn(value)} fontSize={printing.fontSize} setFontSize={() => {}} color={printing.color}
           layout={printing.layout} changeLayout={() => {}} vaultKey={library.key} followLink={(value, wiki) => followLink(value, wiki, state.current.id)} />
       </div>}
     </div>

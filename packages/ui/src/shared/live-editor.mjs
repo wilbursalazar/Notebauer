@@ -631,6 +631,33 @@ const formatKeys = [
   } },
 ];
 
+/**
+ * iOS (seen in 27.2, in Safari too) takes everything typed over a selection for one word: "Template by" is then
+ * "corrected" to "template", and what followed is gone. A correction that only drops words, or a capital, is refused.
+ */
+export const losesWords = (typed, correction) => {
+  const words = text => text.trim().split(/\s+/), joined = text => words(text).join('').toLowerCase();
+  if (words(correction).length < words(typed).length) return joined(typed) !== joined(correction); // "in to" may become "into"
+  return typed !== correction && correction === typed.toLowerCase();
+};
+const keepTypedWords = Prec.highest(EditorView.domEventHandlers({
+  beforeinput(event, view) {
+    if (event.inputType !== 'insertReplacementText') return false;
+    const range = event.getTargetRanges?.()[0];
+    const correction = event.data ?? event.dataTransfer?.getData('text/plain') ?? '';
+    if (!range || !correction) return false;
+    let from, to;
+    try { from = view.posAtDOM(range.startContainer, range.startOffset); to = view.posAtDOM(range.endContainer, range.endOffset); }
+    catch { return false; }
+    if (!losesWords(view.state.sliceDoc(from, to), correction)) return false;
+    event.preventDefault();
+    // iOS has selected those words by now; the space being typed comes next and must not replace them.
+    getSelection().collapse(range.endContainer, range.endOffset);
+    view.dispatch({ selection: { anchor: to } });
+    return true;
+  },
+}));
+
 export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onCloze, onSelectionLine, onCaret, onFolds,
   customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, researchTools, nativeTyping = false }) {
   const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
@@ -665,7 +692,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
     // On iPhone and iPad the keyboard's own help: capitals after a full stop, autocorrect, inline
     // predictions and Writing Tools (CodeMirror turns them off by default). Source mode keeps them off.
-    nativeTyping ? [cardSpace, EditorView.contentAttributes.of({ autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true' }),
+    nativeTyping ? [cardSpace, keepTypedWords, EditorView.contentAttributes.of({ autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true' }),
       // The caret stays clear of the formatting bar above the keyboard (about 52 points) as you type.
       EditorView.scrollMargins.of(() => ({ top: 12, bottom: 72 }))] : [],
     // Manuscripts (desktop and mobile): while typing, the caret stays a quarter of the view above the bottom edge
