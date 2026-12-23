@@ -62,7 +62,7 @@ test('the local API: list, permission asked once and kept for Always Allow, crea
   let stored: string | null = null;
   const zotero = new ZoteroAnnotations(async request => {
     requests.push(request);
-    if (request.path === 'users/0/items/ATT56789/children') return { status: 200, text: JSON.stringify([{ data: { ...annotationItem(highlight, 'ATT56789', 792), key: 'ANNO0001' } }]), headers: { 'zotero-server-id': 'SERVER' } };
+    if (request.path === 'users/0/items/ATT56789/children?itemType=annotation') return { status: 200, text: JSON.stringify([{ data: { ...annotationItem(highlight, 'ATT56789', 792), key: 'ANNO0001' } }]), headers: { 'zotero-server-id': 'SERVER' } };
     if (request.path === 'local/authorize') return { status: 200, text: JSON.stringify({ key: 'LOCALKEY', remember: true }), headers: {} };
     if (request.method === 'POST') return { status: 200, text: JSON.stringify({ successful: { 0: { key: 'NEWKEY01' } } }), headers: {} };
     if (request.method === 'GET') return { status: 200, text: JSON.stringify({ version: 12 }), headers: {} };

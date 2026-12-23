@@ -1,7 +1,7 @@
 {
   "id": "zotero-highlights",
   "name": "Zotero Highlights",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 2,
-  "description": "Choose passages from a local Zotero PDF or EPUB and insert cited quotations at the cursor. Reopen the exact annotation in Zotero or Reader. Needs Notebauer 1.0.30 or later on Mac, Windows or Linux."
+  "description": "Bring your Zotero highlights into cards, quoted and cited. With the Notebauer plugin in Zotero 10, make cards and cite without leaving Zotero, and see your cards beside each source. Needs Notebauer 1.0.31 or later on Mac, Windows or Linux."
 }

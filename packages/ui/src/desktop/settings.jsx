@@ -254,7 +254,7 @@ function ImportList({ items, add, remove, parse, label }) {
 }
 
 export default function SettingsDialog({ open, close, values, change, arrangements, vaultName, vaultPath, onChooseFolder, onShowFolder, revealLabel, onBeforeRestore, onRestored,
-  themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper, showClipperExtension, railChoices, railKeys, onRailKeys }) {
+  themePacks, importPack, removePack, addons, templates, importAddon, removeAddon, clipperCode, changeClipper, showClipperExtension, zoteroPlugin, railChoices, railKeys, onRailKeys }) {
   const dialog = useRef(null);
   const [tab, setTab] = useState('general');
   const [query, setQuery] = useState('');
@@ -377,7 +377,14 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       </>}
       {tab === 'reader' && <>
         <section><h3>Highlights</h3>{select('highlightCard', 'Cards from highlights', [['quick', 'Quick card'], ['research', 'Research card'], ['zettel', 'Numbered card']])}</section>
-        <section><h3>Zotero</h3>{select('zoteroStyle', 'Citation style', zoteroStyles)}</section>
+        <section><h3>Zotero</h3>{select('zoteroStyle', 'Citation style', zoteroStyles)}
+          {zoteroPlugin && <>
+            <div className="chrome-setting"><span>Make cards from Zotero</span>
+              {zoteroPlugin.connected ? <span role="status">Connected</span>
+                : <button type="button" onClick={() => void zoteroPlugin.show()}>Show Zotero Plugin</button>}</div>
+            {!zoteroPlugin.connected && <p>In Zotero, choose Tools → Plugins and drag “Notebauer for Zotero” onto that window. Then select text in a PDF and click Make Card.</p>}
+          </>}
+        </section>
       </>}
       {tab === 'capture' && <>
         <CaptureShortcutSetting />

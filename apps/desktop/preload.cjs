@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('notebauer', {
     openBook: (token, id, script) => request('universal:book-open', token, id, script),
     zotero: (path, params) => request('universal:zotero', path, params),
     zoteroRequest: request_ => request('universal:zotero-request', request_),
+    zoteroLink: (action, payload) => request('universal:zotero-link', action, payload),
+    zoteroPlugin: () => request('universal:zotero-plugin'),
     zoteroKey: (action, value) => request('universal:zotero-key', action, value),
     zoteroFile: (attachment, nameOnly) => request('universal:zotero-file', attachment, Boolean(nameOnly)),
     zoteroBook: (attachment, script) => request('universal:zotero-book-open', attachment, script),

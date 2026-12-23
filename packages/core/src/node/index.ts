@@ -10,4 +10,5 @@ export { saveCapture } from '../quick-capture.ts';
 export { VaultSnapshots, snapshotName } from './snapshots.ts';
 export { readZip } from '../zip.ts';
 export { ZOTERO_ANNOTATION_PATH } from '../zotero-annotations.ts';
+export { ZOTERO_LINK } from '../zotero-link.ts';
 export { LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION } from '../themes.ts';

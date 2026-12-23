@@ -34,6 +34,7 @@ import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibrari
 import { storeWebSource, createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
 import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
 import { checkPdf, listMedia, makeReaderCard, makeZoteroReaderCard, readerCardLinks, readNotes, updateReader, zoteroCardLinks, zoteroEntryKey } from '@notebauer/core/reader.ts';
+import { readZoteroEvents, zoteroCardIndex } from '@notebauer/core/zotero-link.ts';
 import { annotationItem, ZoteroAnnotations, zoteroHighlightFootnote } from '@notebauer/core/zotero-annotations.ts';
 import { openBook, suggestedCitation } from '@notebauer/core/epub.ts';
 import bookFrame from '../shared/book-frame.js?raw';
@@ -986,6 +987,32 @@ function zoteroCommands() {
     zotero_passages: ({ library, attachment }) => {
       if (!addons.contributions().providers?.includes('zotero-highlights')) throw Error('Enable Zotero Highlights first.');
       return zoteroPassages(zoteroTransport(), library, attachment);
+    },
+    // The live link with the Notebauer plugin in Zotero (core/zotero-link.ts).
+    async zotero_link_events() {
+      const text = await bridge().zoteroLink?.('events');
+      return typeof text === 'string' ? readZoteroEvents(text) : null;
+    },
+    zotero_link_result: async ({ id, ok, message }) => (await bridge().zoteroLink('result', { id, ok: Boolean(ok), message: String(message ?? '') })) != null,
+    async zotero_link_cards({ vaultKey, name }) {
+      const { cards, texts } = await active(vaultKey).vault.listWithFolders();
+      return (await bridge().zoteroLink('cards', zoteroCardIndex(cards, texts, name ?? null))) != null;
+    },
+    zotero_plugin_show: () => bridge().zoteroPlugin(),
+    /** Cards for highlights chosen in Zotero; one that already has a card keeps it. */
+    async zotero_make_cards({ vaultKey, zotero, annotations, images, kind }) {
+      const current = active(vaultKey);
+      const source = zoteroOf(`zotero:${zotero?.library}/${zotero?.attachment}/`, zotero);
+      const { highlights } = await zoteroList(source);
+      const before = await zoteroCardLinks(readerDeps(current), source.attachment, annotations);
+      const made = [], kept = [];
+      for (const mark of highlights.filter(item => annotations.includes(item.id))) {
+        const { card } = await makeZoteroReaderCard(readerDeps(current), source, mark, zoteroHighlightFootnote(source, mark), draftKind(kind), null, images?.[mark.id] ?? null);
+        current.remember(card.id, await current.vault.read(card.id));
+        (before[mark.id] === card.id ? kept : made).push(card);
+      }
+      if (!made.length && !kept.length) throw new Error('Zotero no longer has this highlight.');
+      return { made, kept };
     },
     zotero_libraries: () => zoteroLibraries(zoteroTransport()),
     zotero_collections: ({ library }) => zoteroCollections(zoteroTransport(), library),

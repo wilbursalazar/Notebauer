@@ -170,9 +170,9 @@ export class ZoteroAnnotations {
     try { return await this.send(request); } catch { throw new ZoteroAnnotationError('notRunning', MESSAGES.notRunning); }
   }
 
-  /** The attachment's annotations, plus Zotero's server ID (needed for writes). */
+  /** The attachment's annotations (Zotero 10 lists them only when asked for that type), plus Zotero's server ID (needed for writes). */
   async list(attachment: string, library: string): Promise<{ highlights: Highlight[]; serverId: string | null }> {
-    const response = await this.request({ method: 'GET', path: `${libraryPrefix(library)}/items/${checkKey(attachment)}/children`, timeout: 10000 });
+    const response = await this.request({ method: 'GET', path: `${libraryPrefix(library)}/items/${checkKey(attachment)}/children?itemType=annotation`, timeout: 10000 });
     let items: unknown[] = [];
     try { const parsed = JSON.parse(response.text); if (Array.isArray(parsed)) items = parsed; } catch { /* none */ }
     return { highlights: highlightsFromItems(items), serverId: header(response, 'Zotero-Server-ID') };
@@ -242,4 +242,4 @@ export class ZoteroAnnotations {
 }
 
 /** Zotero's local API paths this module may use (the main process allows only these). */
-export const ZOTERO_ANNOTATION_PATH = /^(?:local\/authorize|(?:users\/0|groups\/\d+)\/items(?:\/[A-Za-z0-9]{1,32}(?:\/children)?)?)$/;
+export const ZOTERO_ANNOTATION_PATH = /^(?:local\/authorize|(?:users\/0|groups\/\d+)\/items(?:\/[A-Za-z0-9]{1,32}(?:\/children\?itemType=annotation)?)?)$/;

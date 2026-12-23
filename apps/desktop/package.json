@@ -1,6 +1,6 @@
 {
   "name": "@notebauer/desktop",
-  "version": "1.0.30",
+  "version": "1.0.31",
   "license": "GPL-3.0-or-later",
   "private": true,
   "productName": "Notebauer",
@@ -9,7 +9,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build:bridge": "esbuild ../../packages/core/src/node/index.ts --bundle --platform=node --format=cjs --outfile=.build/node-fs.cjs && esbuild workers/workbook.mjs --bundle --platform=node --format=cjs --outfile=.build/workbook.cjs",
+    "build:bridge": "esbuild ../../packages/core/src/node/index.ts --bundle --platform=node --format=cjs --outfile=.build/node-fs.cjs && esbuild workers/workbook.mjs --bundle --platform=node --format=cjs --outfile=.build/workbook.cjs && node ../../packages/zotero-plugin/build.mjs",
     "start": "npm run build:bridge && npm run build -w @notebauer/ui && electron .",
     "smoke": "npm run build:bridge && npm run build -w @notebauer/ui && node smoke.cjs",
     "mobile-check": "npm run build:bridge && npm run build -w @notebauer/ui && node mobile-check.cjs",

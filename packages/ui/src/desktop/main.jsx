@@ -286,6 +286,8 @@ function Notebauer() {
   const [community, setCommunity] = useState({ commands: [], templates: [] });
   const writerOn = community.providers?.includes('writers-workshop');
   const highlightsOn = community.providers?.includes('zotero-highlights');
+  const zoteroEvent = useRef(null);
+  const [zoteroLink, setZoteroLink] = useState(null); // null, or the Notebauer plugin in Zotero answers: 'new' has no cards from here yet
   const highlightRequest = useRef(null);
   highlightRequest.current = highlightsOn ? citationRequest : null;
   const researcherOn = community.providers?.includes('researchers-workshop');
@@ -3239,6 +3241,58 @@ function Notebauer() {
     } catch { return source.text; }
   }
 
+  // The live link with Zotero (its Notebauer plugin): make cards and cite from there, and list each source's
+  // cards beside it. Each event stays in Zotero's queue until it is answered.
+  zoteroEvent.current = async event => {
+    if (event.type === 'card') {
+      const source = await invoke('zotero_source', { library: event.library, key: event.attachment, style: zoteroStyle, attachmentOnly: true });
+      const { made, kept } = await invoke('zotero_make_cards', { vaultKey: recovery.current.key, annotations: event.annotations, images: event.images,
+        kind: highlightCard === 'ask' ? 'quick' : highlightCard, zotero: { key: source.key, library: source.library, attachment: event.attachment, title: source.title,
+          cite: (zoteroMarkdown(source.citation) || source.title || `Zotero item ${source.key}`).trim().replace(/\.$/, '') } });
+      if (made.length) void refreshNotes();
+      if (made.length > 1) return `Made ${made.length} cards.`;
+      return made.length ? `Made “${made[0].title}”.` : `Already a card: “${kept[0].title}”.`;
+    }
+    const source = await invoke('zotero_source', { library: event.library, key: event.item, style: zoteroStyle, attachmentOnly: false });
+    if (!outputEntry || outputEntry.external) throw Error('Open the card you’re writing in Notebauer first.');
+    const request = citationTarget(focusedSide, focusedGroup);
+    if (!request || citationRequest) throw Error('Notebauer is busy. Try again in a moment.');
+    if (!await perform(() => writeCitation(request, formatZoteroCitation(source)), error => { throw error; })) throw Error('Notebauer is busy. Try again in a moment.');
+    rememberZotero(source);
+    return `Cited in “${outputEntry.title}”.`;
+  };
+  useEffect(() => {
+    if (!highlightsOn || !vault) return undefined;
+    let live = true, wake = null;
+    const done = new Set();
+    const pause = ms => new Promise(resolve => { wake = resolve; setTimeout(resolve, ms); });
+    void (async () => {
+      while (live) {
+        const answer = await invoke('zotero_link_events').catch(() => null);
+        if (!live) return;
+        setZoteroLink(answer ? (answer.hasCards ? 'ready' : 'new') : null);
+        if (!answer) { await pause(8000); continue; } // Zotero is closed, or without the plugin
+        if (!answer.hasCards && !answer.events.length) await pause(2000); // the cards are on their way
+        for (const event of answer.events) {
+          const key = `${answer.session}:${event.id}`;
+          let ok = true, message = '';
+          if (!done.has(key)) {
+            done.add(key);
+            try { message = await zoteroEvent.current(event); } catch (error) { ok = false; message = error?.message ?? String(error); }
+            if (message) setStatus(message);
+          }
+          if (!await invoke('zotero_link_result', { id: event.id, ok, message }).catch(() => false)) { await pause(2000); break; }
+        }
+      }
+    })();
+    return () => { live = false; wake?.(); setZoteroLink(null); };
+  }, [highlightsOn, vault?.session]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!zoteroLink || !vault) return undefined;
+    const timer = setTimeout(() => void invoke('zotero_link_cards', { vaultKey: recovery.current.key, name: vault.name }).catch(() => {}), zoteroLink === 'new' ? 0 : 1500);
+    return () => clearTimeout(timer);
+  }, [zoteroLink, vault?.cards]); // eslint-disable-line react-hooks/exhaustive-deps
+
   function showZoteroHighlights() {
     if (!highlightsOn || busy || !outputEntry || outputEntry.external) return;
     const request = citationTarget(focusedSide, focusedGroup);
@@ -4453,6 +4507,7 @@ function Notebauer() {
       values={{ ...preferences, ...interfaceSettings, ...cardLayout, highlightCard, zoteroStyle, output: documentOutput ? 'document' : 'card', arrangement }}
       change={changeSetting} vaultPath={vault?.path}
       vaultName={vault?.name ?? ''} onChooseFolder={() => { setSettingsOpen(false); chooseVault(); }}
+      zoteroPlugin={highlightsOn ? { connected: Boolean(zoteroLink), show: () => invoke('zotero_plugin_show').catch(error => setStatus(String(error))) } : null}
       clipperCode={clipperCode} changeClipper={changeClipper} showClipperExtension={() => invoke('show_clipper_extension').catch(error => setStatus(String(error)))}
       revealLabel={REVEAL_LABEL} onShowFolder={vault ? () => libraryActions.reveal('') : null}
       onBeforeRestore={() => actions.current.prepareClose()} onRestored={() => actions.current.reopenVault()} />

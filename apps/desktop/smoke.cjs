@@ -604,15 +604,31 @@ if (!process.versions.electron) {
           await click('[aria-label="Exposition actions"]');
         };
         if (process.env.NOTEBAUER_ZOTERO_HIGHLIGHTS) {
+          const link = { events: [], results: [], cards: null };
           const server = require('node:http').createServer((req, res) => {
             const book = { key: 'ECO1', data: { title: 'Thesis', itemType: 'book' }, citation: 'Eco, Thesis' };
             const routes = {
-              'items/top': [book], 'items/ECO1': book,
+              'items/top': [book], 'items/ECO1': book, 'items/PDF1': { key: 'PDF1', data: { itemType: 'attachment', contentType: 'application/pdf', parentItem: 'ECO1' } },
               'items/ECO1/children': [{ key: 'PDF1', data: { itemType: 'attachment', contentType: 'application/pdf' } }],
-              'items/PDF1/children': [{ key: 'ANN1', data: { itemType: 'annotation', parentItem: 'PDF1',
-                annotationType: 'highlight', annotationText: 'A passage', annotationPageLabel: 'iii', annotationPosition: '{"pageIndex":4}' } }],
+              'items/PDF1/children': [{ key: 'ANN1', data: { key: 'ANN1', itemType: 'annotation', parentItem: 'PDF1',
+                annotationType: 'highlight', annotationText: 'A passage', annotationPageLabel: 'iii', annotationColor: '#ffd400', annotationPosition: '{"pageIndex":4,"rects":[[72,600,300,612]]}' } }],
             };
-            res.end(JSON.stringify(routes[new URL(req.url, 'http://localhost').pathname.slice('/api/users/0/'.length)] || []));
+            const url = new URL(req.url, 'http://localhost'), route = url.pathname.slice('/api/users/0/'.length);
+            // The Notebauer plugin in Zotero: events stay queued until answered.
+            if (url.pathname.startsWith('/notebauer/')) {
+              let body = '';
+              req.on('data', chunk => { body += chunk; });
+              req.on('end', () => {
+                const data = body ? JSON.parse(body) : null;
+                if (url.pathname.endsWith('/cards')) link.cards = data;
+                if (url.pathname.endsWith('/result')) { link.results.push(data); link.events = link.events.filter(event => event.id !== data.id); }
+                const answer = () => res.end(JSON.stringify(url.pathname.endsWith('/events') ? { version: 1, session: 'S1', cards: Boolean(link.cards), events: link.events } : { ok: true }));
+                if (url.pathname.endsWith('/events') && !link.events.length) setTimeout(answer, 300); else answer();
+              });
+              return;
+            }
+            // As Zotero 10 does: a file's annotations come only when asked for by type.
+            res.end(JSON.stringify(route === 'items/PDF1/children' && url.searchParams.get('itemType') !== 'annotation' ? [] : routes[route] || []));
           });
           await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
           process.env.NOTEBAUER_ZOTERO_PORT = String(server.address().port);
@@ -641,7 +657,28 @@ if (!process.versions.electron) {
           await pick();
           assert.ok(await run('document.querySelector(".zh-list input").disabled'));
           await click('.zh-picker .actions button:nth-child(2)');
+          // From Zotero: a highlight becomes a card once, the source is cited, and its cards are listed there.
+          const answered = async (count, what) => { for (let i = 0; i < 80 && link.results.length < count; i++) await wait(100); assert.equal(link.results.length, count, what); return link.results.at(-1); };
+          link.events.push({ id: 1, type: 'card', library: 'personal', attachment: 'PDF1', annotations: ['ANN1'], images: {} });
+          const made = await answered(1, 'card from Zotero');
+          assert.ok(made.ok && made.message.startsWith('Made “A passage'), JSON.stringify(made));
+          const madeFile = path.join(vault, 'Quick', 'A passage.md');
+          assert.match(readFileSync(madeFile, 'utf8'), /> A passage\[\^1\][\s\S]*annotation=ANN1/);
+          link.events.push({ id: 2, type: 'card', library: 'personal', attachment: 'PDF1', annotations: ['ANN1'], images: {} });
+          assert.match((await answered(2, 'the same highlight again')).message, /^Already a card/);
+          assert.equal(require('node:fs').existsSync(path.join(vault, 'Quick', 'A passage 2.md')), false);
+          link.events.push({ id: 3, type: 'cite', library: 'personal', item: 'ECO1' });
+          const cited = await answered(3, 'cite from Zotero');
+          assert.ok(cited.ok && cited.message.startsWith('Cited in'), JSON.stringify(cited));
+          assert.ok((await run(view + '.state.doc.toString()')).includes('zotero://select/library/items/ECO1'));
+          for (let i = 0; i < 60 && link.cards?.annotations?.ANN1?.title !== 'A passage'; i++) await wait(100);
+          assert.match(link.cards.annotations.ANN1.link, /^notebauer:\/\/card/);
+          assert.ok(link.cards.items['personal/PDF1'].some(card => card.title === 'A passage'));
           await switchAddon('Zotero Highlights', false);
+          await wait(700);
+          link.events.push({ id: 4, type: 'cite', library: 'personal', item: 'ECO1' });
+          await wait(900);
+          assert.equal(link.results.length, 3, 'switched off, nothing is taken from Zotero');
           server.close();
           console.log('Zotero highlight import passed');
           app.exit(0); return;
@@ -2307,7 +2344,7 @@ if (!process.versions.electron) {
           if (route === 'GET /api/users/0/items/ITEM1234') return send(200, notecard);
           if (route === 'GET /api/users/0/items/ITEM1234/children') return send(200, [{ key: 'ATT56789', data: { itemType: 'attachment', linkMode: 'imported_file', contentType: 'application/pdf', filename: 'Notecards.pdf' } }]);
           if (route === 'GET /api/users/0/items/ATT56789') return send(200, { key: 'ATT56789', data: { itemType: 'attachment', parentItem: 'ITEM1234' } });
-          if (route === 'GET /api/users/0/items/ATT56789/children') return send(200, annotations, { 'Zotero-Server-ID': 'SERVER-1' });
+          if (route === 'GET /api/users/0/items/ATT56789/children') return send(200, !request.url.includes('itemType=annotation') ? [] : annotations, { 'Zotero-Server-ID': 'SERVER-1' });
           if (route === 'POST /api/local/authorize') return send(200, { key: 'LOCALKEY1', remember: true });
           const annotation = /^\/api\/users\/0\/items\/(ANNO\d+)$/.exec(url.pathname)?.[1];
           const stored = annotations.find(item => item.key === annotation);
@@ -2320,7 +2357,7 @@ if (!process.versions.electron) {
           if (route === 'GET /api/users/0/items/BOOK0001') return send(200, ahrensBook);
           if (route === 'GET /api/users/0/items/BOOK0001/children') return send(200, [{ key: 'ATTBOOK1', data: { itemType: 'attachment', linkMode: 'imported_file', contentType: 'application/epub+zip', filename: 'Ahrens.epub' } }]);
           if (route === 'GET /api/users/0/items/ATTBOOK1') return send(200, { key: 'ATTBOOK1', data: { itemType: 'attachment', parentItem: 'BOOK0001' } });
-          if (route === 'GET /api/users/0/items/ATTBOOK1/children') return send(200, annotations.filter(item => item.data.parentItem === 'ATTBOOK1'), { 'Zotero-Server-ID': 'SERVER-1' });
+          if (route === 'GET /api/users/0/items/ATTBOOK1/children') return send(200, !request.url.includes('itemType=annotation') ? [] : annotations.filter(item => item.data.parentItem === 'ATTBOOK1'), { 'Zotero-Server-ID': 'SERVER-1' });
           if (route === 'POST /api/users/0/items') {
             if (request.headers['zotero-api-key'] !== 'LOCALKEY1' || request.headers['zotero-server-id'] !== 'SERVER-1') return send(401, null);
             const [item] = JSON.parse(body);

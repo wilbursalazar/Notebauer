@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, ipcMain, net, safeStorage, shell } = require
 const { watch } = require('node:fs');
 const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat, stat } = require('node:fs/promises');
 const path = require('node:path');
-const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION } = require('./.build/node-fs.cjs');
+const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, ZOTERO_LINK, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION } = require('./.build/node-fs.cjs');
 const http = require('node:http');
 const { ADDONS_FOLDER, ENABLED_ADDONS_FILE, parseManifest, addonNetworkURL } = require('./.build/node-fs.cjs');
 const { readwiseExport, instapaperList, notionPage, addonToken } = require('./addon-credentials.cjs');
@@ -120,6 +120,28 @@ function zoteroRequest(request) {
     outgoing.on('close', () => clearTimeout(overall));
     outgoing.on('timeout', () => { if (method !== 'POST' || apiPath !== 'local/authorize') outgoing.destroy(new Error('Zotero timed out.')); });
     outgoing.on('error', reject);
+    outgoing.end(body ?? undefined);
+  });
+}
+/** The Notebauer plugin's addresses in Zotero (packages/zotero-plugin): the answer's text, or null when Zotero
+ * is closed or the plugin isn't installed. `events` waits in Zotero for up to 20 s. */
+function zoteroLink(action, payload) {
+  const route = Object.hasOwn(ZOTERO_LINK, action) ? ZOTERO_LINK[action] : null;
+  const body = route?.method === 'POST' ? JSON.stringify(payload ?? {}) : null;
+  if (!route) return Promise.reject(new Error('Invalid Zotero request.'));
+  const port = Number(process.env.NOTEBAUER_ZOTERO_PORT) || 23119;
+  return new Promise(resolve => {
+    const outgoing = http.request({ host: '127.0.0.1', port, method: route.method, path: route.path,
+      headers: body == null ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, response => {
+      const chunks = [];
+      let size = 0;
+      response.on('data', chunk => { size += chunk.length; if (size > 32 * 1024 * 1024) outgoing.destroy(); else chunks.push(chunk); });
+      response.on('end', () => resolve(response.statusCode === 200 ? Buffer.concat(chunks).toString('utf8') : null));
+      response.on('error', () => resolve(null));
+    });
+    const overall = setTimeout(() => outgoing.destroy(), action === 'events' ? 30000 : 10000);
+    outgoing.on('close', () => { clearTimeout(overall); resolve(null); });
+    outgoing.on('error', () => resolve(null));
     outgoing.end(body ?? undefined);
   });
 }
@@ -760,6 +782,9 @@ function register(isTrusted) {
     return folder;
   });
   handle('universal:zotero', async (_event, apiPath, params) => zoteroGet(apiPath, params));
+  handle('universal:zotero-link', async (_event, action, payload) => zoteroLink(action, payload));
+  // The plugin ships inside the app; Zotero installs it from the file.
+  handle('universal:zotero-plugin', async () => { shell.showItemInFolder(path.join(__dirname, '.build', 'zotero', 'Notebauer for Zotero.xpi')); return null; });
   handle('universal:zotero-request', async (_event, request) => zoteroRequest(request));
   handle('universal:zotero-key', async (_event, action, value) => {
     if (action === 'get') {

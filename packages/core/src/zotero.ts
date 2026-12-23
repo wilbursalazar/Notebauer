@@ -122,12 +122,13 @@ export async function zoteroSource(transport: ZoteroTransport, library: string, 
   return toSource(item, library, attachment, attachments);
 }
 
+/** A file's annotations. Zotero 10 leaves them out of a file's children unless asked for that type. */
 export async function zoteroPassages(transport: ZoteroTransport, library: string, attachment: string) {
   const path = `${libraryPath(library)}/items/${itemKey(attachment)}/children`;
   const rows: unknown[] = [];
   const seen = new Set<string>();
   for (let start = 0; ; start += 100) {
-    const page = await get(transport, path, [['include', 'data'], ['limit', '100'], ['start', String(start)]]);
+    const page = await get(transport, path, [['itemType', 'annotation'], ['include', 'data'], ['limit', '100'], ['start', String(start)]]);
     if (!Array.isArray(page)) throw Error('Zotero returned an invalid list of annotations.');
     const before = seen.size;
     for (const item of page) {
