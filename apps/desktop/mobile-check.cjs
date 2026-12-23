@@ -507,6 +507,27 @@ if (!process.versions.electron) {
       await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Read slowly')`, 'Eco');
       // Through the editor itself: in this hidden window it takes back a selection made on the page.
       await run(`(() => { const c = document.querySelector('.m-card .cm-content'); c.focus(); let tile = c.cmTile ?? c.cmView; const view = (tile.root ?? tile).view ?? tile.view; const at = view.state.doc.toString().indexOf('> Read slowly.'); view.dispatch({ selection: { anchor: at + 2, head: at + 14 } }); })(); 0`);
+      // The small menu over chosen words: with a trackpad or mouse yes, with a finger no (iOS has its own).
+      // As a hand does it: press first, then the words are chosen. The menu must be on the screen, near them.
+      const smallMenu = async (kind, picture) => {
+        await run(`(() => { const c = document.querySelector('.m-card .cm-content'); let tile = c.cmTile ?? c.cmView; const view = (tile.root ?? tile).view ?? tile.view; const chosen = view.state.selection.main;
+          view.dispatch({ selection: { anchor: chosen.from } });
+          c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: '${kind}' }));
+          view.dispatch({ selection: { anchor: chosen.from, head: chosen.to } }); })(); 0`);
+        await wait(400);
+        if (picture) await shot(picture);
+        return run(`(() => { const menu = document.querySelector('.nb-format-tooltip'); if (!menu) return 'none'; const box = menu.getBoundingClientRect(); const style = getComputedStyle(menu);
+          return style.display === 'none' ? 'hidden' : JSON.stringify([Math.round(box.left), Math.round(box.top), Math.round(box.width), Math.round(box.height), style.visibility, menu.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)), innerWidth]); })()`);
+      };
+      // The test's window is in the background; the menu shows only in the editor being written in.
+      window.webContents.debugger.attach();
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      const byCursor = await smallMenu('mouse', 'cursor-menu');
+      const byFinger = await smallMenu('touch');
+      window.webContents.debugger.detach();
+      const [left, , width, , visibility, onTop, room] = byCursor.startsWith('[') ? JSON.parse(byCursor) : [];
+      results.cursorMenu = width > 80 && left >= 0 && left + width <= room && visibility === 'visible' && onTop === true && byFinger === 'hidden';
+      if (!results.cursorMenu) console.log('cursor menu:', byCursor, byFinger, await run(`[...document.querySelectorAll('.cm-tooltip')].map(e => e.outerHTML.slice(0, 300)).join()`));
       await waitFor(`Boolean(document.querySelector('.m-key[aria-label="Flashcard"]'))`, 'Flashcard on the keyboard bar', 40).catch(async error => { console.log(await run(`JSON.stringify([getSelection().toString(), getSelection().isCollapsed, document.activeElement.className, Boolean(document.querySelector('.m-keybar')), document.querySelector('.m-card .cm-content').innerHTML.slice(0, 900)])`)); throw error; });
       await shot('phone-passage');
       await run(`document.querySelector('.m-key[aria-label="Flashcard"]').click(); 0`);
@@ -584,7 +605,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['chapters', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['chapters', 'cursorMenu', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

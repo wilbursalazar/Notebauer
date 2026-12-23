@@ -96,5 +96,7 @@
 .nb-keyboard-docked .m-sheet { padding-bottom: 0; }
 .m-app .m-status { bottom: calc(14px + max(var(--nb-keyboard, 0px), env(safe-area-inset-bottom))); }
 .m-regular .source-dialog { inset: 0 0 var(--nb-keyboard, 0px) 0; margin: auto; height: fit-content; }
-/* On a touch screen the bar above the keyboard has these tools, and iOS puts its own menu here. */
-@media (hover: none) { .m-app .cm-tooltip:has(.nb-format-tooltip), .m-app .nb-format-tooltip { display: none !important; } }
+/* Under a finger the bar above the keyboard has these tools, and iOS puts its own menu here. With a trackpad or
+   mouse (html.nb-cursor, set in app.jsx) iOS shows none, so the small menu does. */
+html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cursor) .m-app .nb-format-tooltip { display: none !important; }
+:is(#live-editor, .m-app) .m-editor .nb-format-tooltip button { min-height: 28px; min-width: 28px; font-size: 14px; }

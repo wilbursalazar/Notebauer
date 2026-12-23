@@ -146,6 +146,17 @@ export default function MobileApp() {
     if (result) setProblem('');
   }, []);
 
+  // Words chosen with a trackpad or mouse get the small formatting menu; a finger or Pencil has iOS's own menu there
+  // and the bar above the keyboard (touch.css). A finger on the menu itself doesn't put it away.
+  useEffect(() => {
+    const pointed = event => {
+      if (event.target.closest?.('.nb-format-tooltip')) return;
+      document.documentElement.classList.toggle('nb-cursor', event.pointerType === 'mouse');
+    };
+    window.addEventListener('pointerdown', pointed, true);
+    return () => window.removeEventListener('pointerdown', pointed, true);
+  }, []);
+
   useEffect(() => {
     invoke('reopen_vault').then(loadVault, error => { setLibrary(null); setProblem(String(error.message ?? error)); });
     const stops = [];
