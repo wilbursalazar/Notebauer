@@ -133,10 +133,7 @@
 .m-screen .m-detail, .m-stack > .m-detail { flex-direction: column; }
 .m-reader { display: flex; min-height: 0; }
 .m-reader > .reader { flex: 1; border-left: 0; }
-.m-compact .m-reader .reader-toolbar { flex-wrap: wrap; }
-.m-reader .reader-toolbar button { min-height: 36px; }
 .m-two-line { flex-direction: column; align-items: flex-start !important; justify-content: center; gap: 2px; padding-top: 6px !important; padding-bottom: 6px !important; }
-.m-compact .m-reader .reader-toolbar h2 { display: none; }
 
 /* Settings rows: a label on the left, its control on the right (iOS's grouped form). */
 .m-row-static select { max-width: 60%; border: 0; background: none; color: var(--m-secondary); font: inherit; text-align: right; }

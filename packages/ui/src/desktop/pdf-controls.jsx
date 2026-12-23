@@ -11,9 +11,12 @@ function chapters(items, depth = 0) {
   ]);
 }
 
-export default function PdfControls({ pdf, storageKey, page, label, navigate, zoom, changeZoom, find, status }) {
+export default function PdfControls({ pdf, storageKey, page, label, navigate, zoom, changeZoom, find, status, touch = null, menu = [], children }) {
   const input = useRef(null);
-  const select = useRef(null);
+  const button = useRef(null);
+  const zoomed = useRef(zoom);
+  zoomed.current = zoom;
+  const [open, setOpen] = useState(null); // on touch: 'places', or where the menu is
   const [query, setQuery] = useState(null);
   const [hits, setHits] = useState([]);
   const [index, setIndex] = useState(0);
@@ -43,9 +46,9 @@ export default function PdfControls({ pdf, storageKey, page, label, navigate, zo
     requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); });
   }
   useEffect(() => {
-    const reader = select.current.closest('.reader');
+    const reader = button.current.closest('.reader');
     const adjust = direction => {
-      const current = Number(select.current.value) || (reader.querySelector('.reader-sheet canvas')?.clientWidth ?? 0) * 75 /
+      const current = Number(zoomed.current) || (reader.querySelector('.reader-sheet canvas')?.clientWidth ?? 0) * 75 /
         (reader.querySelector('.reader-sheet')?.dataset.originalWidth || 612);
       changeZoom(String(direction > 0 ? steps.find(n => n > current + 0.1) ?? 300 : steps.findLast(n => n < current - 0.1) ?? 50));
     };
@@ -117,25 +120,14 @@ export default function PdfControls({ pdf, storageKey, page, label, navigate, zo
     find({ ...hits[next] });
   }
 
-  return <>
-    <button aria-label="Find in PDF" title="Find in PDF (⌘F)" onClick={openFind}><Glyph name="search" size={14} /></button>
-    <select ref={select} aria-label="PDF zoom" value={zoom} onChange={event => changeZoom(event.target.value)}>
-      <option value="width">Fit width</option><option value="page">Fit page</option>
-      {steps.map(n => <option key={n} value={n}>{n}%</option>)}
-    </select>
-    <button aria-label="Bookmark page" title={marked ? 'Remove bookmark' : 'Bookmark page'} aria-pressed={marked} onClick={bookmark}>{marked ? '★' : '☆'}</button>
-    {(outline.length > 0 || saved.length > 0) && <select className="pdf-sections" aria-label="PDF contents and bookmarks" value="" onChange={async event => {
-      const value = event.target.value;
-      if (value.startsWith('p')) return navigate(Number(value.slice(1)));
-      const target = await resolveChapter(pdf, outline[Number(value)].dest).catch(() => null);
-      if (target) navigate(target);
-      else status('Could not locate this section.');
-    }}>
-      <option value="" disabled>Jump to…</option>
-      {saved.length > 0 && <optgroup label="Bookmarks">{saved.map(n => <option key={n} value={'p' + n}>Page {label(n)}</option>)}</optgroup>}
-      {outline.length > 0 && <optgroup label="Contents">{outline.map((item, i) => <option key={i} value={i}>{item.title}</option>)}</optgroup>}
-    </select>}
-    {query !== null && <div className="pdf-find">
+  async function goTo(target) {
+    if (typeof target === 'number') { navigate(target); return; }
+    const place = await resolveChapter(pdf, target.dest).catch(() => null);
+    if (place) navigate(place);
+    else status('Could not locate this section.');
+  }
+
+  const finder = query !== null && <div className="pdf-find">
       <input ref={input} aria-label="Find text in PDF" placeholder="Find in PDF" value={query}
         onChange={event => setQuery(event.target.value)} onKeyDown={event => {
           if (event.key === 'Enter') { event.preventDefault(); step(event.shiftKey ? -1 : 1); }
@@ -145,6 +137,40 @@ export default function PdfControls({ pdf, storageKey, page, label, navigate, zo
       <button aria-label="Previous match" disabled={!hits.length} onClick={() => step(-1)}>↑</button>
       <button aria-label="Next match" disabled={!hits.length} onClick={() => step(1)}>↓</button>
       <button aria-label="Close PDF search" onClick={() => setQuery(null)}>×</button>
-    </div>}
+    </div>;
+
+  // iPhone and iPad: the page count opens Pages; zooming is a pinch; the rest is in the menu.
+  if (touch) return <>
+    <button ref={button} className="reader-place" aria-label="Pages" onClick={() => setOpen('places')}>{page === Number(label(page)) ? page : label(page)} / {pdf.numPages}</button>
+    <span className="m-spacer" />
+    <button className="m-icon" aria-label="Find in PDF" onClick={openFind}><Glyph name="search" size={20} /></button>
+    {children}
+    <button className="m-icon" aria-label="Reader Menu" aria-haspopup="menu" onClick={event => {
+      const box = event.currentTarget.getBoundingClientRect();
+      setOpen({ x: box.right - 220, y: box.bottom + 4 });
+    }}>⋯</button>
+    {finder}
+    {open === 'places' && <touch.PlacesSheet page={page} pages={pdf.numPages} label={label} saved={saved} outline={outline} go={target => void goTo(target)} close={() => setOpen(null)} />}
+    {open?.x !== undefined && <touch.ActionMenu at={open} close={() => setOpen(null)} items={[
+      [marked ? 'Remove Bookmark' : 'Bookmark Page', bookmark],
+      zoom === 'width' ? ['Fit Page', () => changeZoom('page')] : ['Fit Width', () => changeZoom('width')], ...menu]} />}
+  </>;
+
+  return <>
+    <button ref={button} aria-label="Find in PDF" title="Find in PDF (⌘F)" onClick={openFind}><Glyph name="search" size={14} /></button>
+    <select aria-label="PDF zoom" value={zoom} onChange={event => changeZoom(event.target.value)}>
+      <option value="width">Fit width</option><option value="page">Fit page</option>
+      {steps.map(n => <option key={n} value={n}>{n}%</option>)}
+    </select>
+    <button aria-label="Bookmark page" title={marked ? 'Remove bookmark' : 'Bookmark page'} aria-pressed={marked} onClick={bookmark}>{marked ? '★' : '☆'}</button>
+    {(outline.length > 0 || saved.length > 0) && <select className="pdf-sections" aria-label="PDF contents and bookmarks" value="" onChange={async event => {
+      const value = event.target.value;
+      await goTo(value.startsWith('p') ? Number(value.slice(1)) : outline[Number(value)]);
+    }}>
+      <option value="" disabled>Jump to…</option>
+      {saved.length > 0 && <optgroup label="Bookmarks">{saved.map(n => <option key={n} value={'p' + n}>Page {label(n)}</option>)}</optgroup>}
+      {outline.length > 0 && <optgroup label="Contents">{outline.map((item, i) => <option key={i} value={i}>{item.title}</option>)}</optgroup>}
+    </select>}
+    {finder}
   </>;
 }

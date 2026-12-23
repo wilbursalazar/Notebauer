@@ -46,6 +46,7 @@ import CaptureDialog from '../desktop/capture.jsx';
 import { AddToIndexSheet, fileUnder, IndexList } from './card-index.jsx';
 import { takeShared } from './shared-clips.js';
 import { HistorySheet } from './file-history.jsx';
+import { readerTouch } from './reader-touch.jsx';
 import { history } from './history.js';
 import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } from './new-cards.js';
 import { passageCard } from '../desktop/passage-card.js';
@@ -655,7 +656,7 @@ export default function MobileApp() {
 
   const placement = reading ? readerPlacement(layout, { cardOpen: Boolean(open), expanded: readerExpanded }) : null;
   const reader = reading && <div className="m-reader">
-    <PdfReader key={reading.key} source={reading} vaultKey={library.key} expanded={placement === 'alone' && layout === 'regular'}
+    <PdfReader touch={readerTouch} key={reading.key} source={reading} vaultKey={library.key} expanded={placement === 'alone' && layout === 'regular'}
       toggleExpanded={layout === 'regular' && open ? () => setReaderExpanded(value => !value) : null} close={closeReader}
       rememberPage={(id, page) => readerPages.current.set(id, page)} libraryCards={library.cards}
       preferredCardMode={localStorage.getItem('reader-card-mode') ?? 'quick'} changePreferredCardMode={value => localStorage.setItem('reader-card-mode', value)}

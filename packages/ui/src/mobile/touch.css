@@ -161,3 +161,59 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-history small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--m-secondary); }
 .m-history-text { margin: 0; padding: 4px 20px 24px; font: 17px/1.5 -apple-system, system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .m-history-restore { display: block; margin: 12px 20px; }
+
+/* The Reader: one bar, the page, and the passage's actions at the foot. */
+.m-reader .reader-touch-bar { flex-wrap: wrap; gap: 0; min-height: 44px; padding: 0 6px 0 12px; }
+.m-reader .reader-touch-bar h2 { flex: 0 1 auto; min-width: 0; margin-right: 10px; font-size: 15px; }
+.m-reader .reader-touch-bar button { min-height: 44px; border: 0; background: none; font: inherit; font-size: 17px; }
+.m-reader .reader-touch-bar .m-icon { display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 0 6px; }
+.m-reader .reader-touch-bar .m-icon svg { margin: 0; }
+.m-reader .reader-touch-bar .m-icon small { font-size: 14px; }
+.m-reader .reader-touch-bar .reader-place { padding: 0 8px; color: var(--m-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m-reader .pdf-find { flex: 0 0 100%; display: flex; align-items: center; gap: 2px; padding-bottom: 6px; }
+.m-reader .pdf-find input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--m-line); font-size: 17px; }
+.m-reader .pdf-find span { padding: 0 6px; font-size: 14px; color: var(--m-secondary); white-space: nowrap; }
+.m-reader .pdf-find button { min-width: 40px; }
+.m-reader > .reader { position: relative; min-width: 0; }
+.m-reader > .reader:not(.reader-expanded) .reader-content { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.m-reader .reader-document { overflow: hidden; }
+.m-reader .reader-stage { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+/* A page keeps showing what it had, at the new size, until it is drawn again. */
+.m-reader .reader-sheet > div:first-child { position: absolute; inset: 0; }
+.m-reader .reader-sheet canvas { width: 100% !important; height: 100% !important; }
+.m-reader .reader-highlight-docked { position: absolute; z-index: 5; inset: auto 0 0; max-width: none; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 0; box-shadow: none;
+  background: var(--m-bar); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); -webkit-user-select: none; user-select: none; }
+.nb-keyboard-docked .m-reader .reader-highlight-docked { padding-bottom: 8px; }
+.reader-highlight-docked .reader-highlight-actions { gap: 2px; justify-content: center; max-width: 620px; margin: 0 auto; width: 100%; }
+.reader-highlight-docked .reader-highlight-colors { gap: 0; }
+.reader-highlight-docked button { min-height: 44px; }
+.reader-highlight-docked :is(.reader-highlight-card, .reader-highlight-icon) { padding: 0 9px; font-size: 16px; color: var(--m-accent); }
+.reader-highlight-docked .reader-highlight-icon { min-width: 44px; justify-content: center; }
+.reader-highlight-docked .reader-highlight-icon svg { width: 19px; height: 19px; }
+.reader-highlight-docked .reader-highlight-colors { padding: 0 4px; }
+/* The dot is small; what can be tapped is not. */
+.reader-highlight-docked .reader-highlight-colors button { width: 44px; height: 44px; min-height: 44px; border: 10px solid transparent; border-radius: 50%; background-clip: padding-box; }
+.reader-highlight-docked .reader-highlight-colors button[aria-pressed='true'] { outline-offset: -8px; }
+.m-compact .reader-highlight-docked .reader-highlight-colors { flex: 0 0 100%; justify-content: space-evenly; border-right: 0; margin: 0; }
+.reader-highlight-docked .reader-highlight-inline-note { max-width: 620px; width: 100%; margin: 0 auto; }
+.reader-highlight-docked .reader-highlight-inline-note textarea { width: auto; min-height: 40px; padding: 8px 12px; border-radius: 10px; font-size: 17px; resize: none; -webkit-user-select: text; user-select: text; }
+.reader-highlight-docked .reader-highlight-inline-note button { padding: 0 12px; font-size: 16px; font-weight: 600; color: var(--m-accent); border: 0; background: none; }
+.m-reader .reader-status { position: absolute; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: 86%; margin: 0; padding: 9px 16px; border-radius: 18px;
+  background: var(--m-bar); box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16); font-size: 15px; }
+.m-reader-go { display: flex; align-items: center; gap: 8px; }
+.m-reader-go input { flex: 1; min-width: 0; }
+.m-reader-marks i { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.m-reader-marks button > span { flex: 1; min-width: 0; padding-block: 9px; }
+.m-reader-marks button > span > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: 16px; line-height: 1.35; }
+.m-reader-marks small { display: block; font-size: 14px; color: var(--m-secondary); }
+.m-reader .m-sheet .reader-card-prompt { display: grid; gap: 14px; padding: 12px 20px 20px; border: 0; font-size: 16px; }
+.m-reader .m-sheet .reader-card-prompt :is(select, input) { width: 100%; min-height: 44px; margin-top: 6px; padding: 0 12px; border: 1px solid var(--m-line); border-radius: 10px; font-size: 17px; }
+.m-reader .m-sheet .reader-card-prompt .actions button { min-height: 44px; padding: 0 14px; font-size: 16px; }
+.m-app:has(.reader-highlight-docked) .m-status, .m-reader:has(.reader-highlight-docked) .reader-status { bottom: calc(120px + env(safe-area-inset-bottom)); }
+.m-reader .reader-capture label:first-child { display: none; } /* the passage's own bar has the colours */
+.m-reader .m-sheet .reader-citation { display: grid; gap: 14px; padding: 4px 20px 20px; }
+.m-reader .m-sheet .reader-citation h2 { margin: 0; font-size: 16px; font-weight: 400; color: var(--m-secondary); }
+.m-reader .m-sheet .reader-citation label { display: grid; gap: 5px; font-size: 14px; color: var(--m-secondary); }
+.m-reader .m-sheet .reader-citation input { width: 100%; min-height: 44px; padding: 0 12px; box-sizing: border-box; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--m-text) 8%, transparent); color: var(--m-text); font-size: 17px; }
+.m-reader .m-sheet .reader-citation .actions [type='button'] { display: none; }
+.m-reader .m-sheet .reader-citation .primary { width: 100%; min-height: 48px; border-radius: 12px; background: var(--m-accent); color: var(--on-accent, #fff); font-size: 17px; font-weight: 600; }

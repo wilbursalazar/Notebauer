@@ -241,8 +241,13 @@ if (!process.versions.electron) {
       await shot('phone-reader');
       await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Phone passage'));
         const range = document.createRange(); range.selectNodeContents(span); getSelection().removeAllRanges(); getSelection().addRange(range); })(); 0`);
-      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card');
-      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      // Selected text brings its actions up at the foot of the page, and changing the selection changes what they act on.
+      await waitFor(`Boolean(document.querySelector('.reader-highlight-docked .reader-highlight-card'))`, 'the passage actions');
+      results.readerDocked = await run(`(() => { const bar = document.querySelector('.reader-highlight-docked').getBoundingClientRect();
+        return Math.abs(bar.bottom - innerHeight) < 2 && bar.width === innerWidth && [...document.querySelectorAll('.reader-highlight-docked button')].every(e => e.getBoundingClientRect().height >= 44)
+          && !document.querySelector('.reader-pages') && !document.querySelector('.reader-highlights'); })()`);
+      await shot('phone-passage');
+      await run('[...document.querySelectorAll(".reader-highlight-card")].find(e => e.textContent === "Card").click(); 0');
       await waitFor(`Boolean(document.querySelector('form.reader-citation input'))`, 'the citation form');
       await run(`(() => { const [author, , year] = document.querySelectorAll('form.reader-citation input');
         const set = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); };
@@ -259,6 +264,29 @@ if (!process.versions.electron) {
       results.phoneReader = passageText.includes('> Phone passage for the reader.[^1]') && passageText.includes('[^1]: Phone Author, *Reading list* (2026), [1](')
         && readerNotes.includes('"Attachments\\/Reading list.pdf" : {');
       if (!results.phoneReader) console.log('reader:', passage, readdirSync(path.join(vault, 'Quick')), JSON.stringify(passageText), readerNotes.slice(0, 600), await run(`JSON.stringify({ status: document.querySelector('.reader-status, .m-status')?.textContent, prompt: document.querySelector('.reader-card-prompt')?.textContent, screen: document.querySelector('.m-app').dataset.screen })`));
+      // Highlights is a sheet: a row goes to the passage, and its actions come up with the card it has.
+      await run(`document.querySelector('[aria-label="Highlights"]').click(); 0`);
+      await waitFor(`document.querySelectorAll('.m-reader-marks li').length === 1`, 'the highlights sheet');
+      await shot('phone-highlights');
+      await run(`document.querySelector('.m-reader-marks button').click(); 0`);
+      await waitFor(`document.querySelector('.reader-highlight-docked')?.textContent.includes('Open Card')`, 'the highlight\'s actions');
+      results.readerMark = await run(`!document.querySelector('.m-sheet')`);
+      // Pinch: the page grows about the fingers, up to 400%, and never below the width.
+      const pinch = async (from, to) => {
+        const at = await run(`(() => { const b = document.querySelector('.reader-stage').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 3]; })()`);
+        const fingers = gap => [{ x: at[0] - gap / 2, y: at[1], id: 1 }, { x: at[0] + gap / 2, y: at[1], id: 2 }];
+        await page.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(from) });
+        for (let i = 1; i <= 5; i++) await page.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(from + (to - from) * i / 5) });
+        await page.debugger.sendCommand('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await wait(400);
+        return run(`document.querySelector('.reader-sheet').offsetWidth`);
+      };
+      page.debugger.attach();
+      await page.debugger.sendCommand('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      const fitted = await run(`document.querySelector('.reader-sheet').offsetWidth`), bigger = await pinch(80, 200), smaller = await pinch(260, 40);
+      page.debugger.detach();
+      results.readerPinch = Math.abs(bigger / fitted - 2.5) < 0.1 && smaller === fitted;
+      if (!results.readerPinch) console.log('pinch:', fitted, bigger, smaller);
       await run(`document.querySelector('.m-detail .m-back').click(); 0`);
       await waitFor(`document.querySelector('.m-app').dataset.screen === 'library'`, 'back from the Reader to the library');
       results.readerBack = true;
@@ -377,7 +405,7 @@ if (!process.versions.electron) {
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.startsWith('Reading list.pdf')).click(); 0`);
       await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Phone passage"))', 'the PDF beside the card', 250);
       const besideCard = await run(`Boolean(document.querySelector('.m-detail > .m-card')) && Boolean(document.querySelector('.m-detail > .m-reader'))
-        && document.querySelector('.m-card')?.getAttribute('aria-label') === 'Eco on reading cards' && [...document.querySelectorAll('.reader-highlights li')].length >= 1`);
+        && document.querySelector('.m-card')?.getAttribute('aria-label') === 'Eco on reading cards' && document.querySelector('[aria-label="Highlights"] small')?.textContent >= '1'`);
       await shot('pad-reader-beside');
       await run(`document.querySelector('.reader [aria-label="Expand Reader"]').click(); 0`);
       await waitFor(`!document.querySelector('.m-detail > .m-card') && Boolean(document.querySelector('.reader.reader-expanded'))`, 'the expanded Reader');
@@ -1018,7 +1046,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

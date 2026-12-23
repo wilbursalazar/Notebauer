@@ -129,7 +129,7 @@ async function captureFigure(documentPdf, mark) {
 }
 
 export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, close, rememberPage, parentCard, showReaderCard,
-  detach, returnToEditor, destination, libraryCards, preferredCardMode, changePreferredCardMode }) {
+  detach, returnToEditor, destination, libraryCards, preferredCardMode, changePreferredCardMode, touch = null }) {
   const { id, zotero } = source;
   const pending = useRef(false);
   const mounted = useRef(true);
@@ -157,6 +157,8 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   const [savedCardMode, setCardMode] = useState(() => localStorage.getItem(cardModeKey) ?? 'quick');
   const cardMode = preferredCardMode ?? savedCardMode;
   const [cardPrompt, setCardPrompt] = useState(null);
+  const [marksOpen, setMarksOpen] = useState(false); // touch: the highlights are a sheet
+  const clearing = useRef(0);
   const [figureMode, setFigureMode] = useState(false);
   const [figureBox, setFigureBox] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -192,10 +194,20 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   }
   const selectPassage = useCallback(selection => {
     setSelected(selection);
+    if (touch) {
+      // Held text brings the actions up, and moving its handles changes what they act on. iOS can drop
+      // the selection as a button is tapped, so they outlast it by a moment.
+      clearTimeout(clearing.current);
+      if (selection) setPassage(current => ({ selection, anchor: selection.anchor, withNote: current?.withNote }));
+      else clearing.current = setTimeout(() => {
+        if (!document.activeElement?.closest('.reader-highlight-menu')) setPassage(current => current?.selection ? null : current);
+      }, 350);
+      return;
+    }
     if (!selection && !document.activeElement?.closest('.reader-highlight-menu')) {
       setPassage(current => current?.selection ? null : current);
     }
-  }, []);
+  }, [touch]);
   const displayedPage = useCallback(number => {
     setPage(number);
     rememberPage(id, number);
@@ -294,9 +306,10 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   useEffect(() => {
     if (!passage) return;
     const dismiss = event => {
+      if (touch && passage.selection) return; // it goes when the selection does
       if (!event.target.closest('.reader-highlight-menu')) setPassage(null);
     };
-    const resized = () => setPassage(null);
+    const resized = () => { if (!touch) setPassage(null); }; // on touch that is the keyboard, for the note
     document.addEventListener('pointerdown', dismiss, true);
     window.addEventListener('resize', resized);
     return () => {
@@ -304,6 +317,13 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       window.removeEventListener('resize', resized);
     };
   }, [passage]);
+
+  // On touch "Made …" lies over the page, so it goes by itself; a problem stays.
+  useEffect(() => {
+    if (!touch || !status.startsWith('Made ')) return undefined;
+    const timer = setTimeout(() => setStatus(''), 3500);
+    return () => clearTimeout(timer);
+  }, [touch, status]);
 
   async function save(change) {
     if (pending.current) return null;
@@ -356,6 +376,14 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     if (selected) void addHighlight('text', selected, makeCard);
   }
 
+  function chooseFigure() {
+    document.getSelection()?.removeAllRanges();
+    setSelected(null);
+    setPassage(null);
+    setFigureMode(value => !value);
+    if (touch) setStatus(figureMode ? '' : 'Drag a box around the figure.');
+  }
+
   function figurePoint(event, viewport) {
     const bounds = event.currentTarget.getBoundingClientRect();
     return [
@@ -387,6 +415,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     const rect = pdfRect(drag.viewport, drag.start, figurePoint(event, drag.viewport));
     if (rect[1].some(size => size <= 8)) return;
     setFigureMode(false);
+    if (touch) setStatus('');
     void addHighlight('area', { page: drag.page, text: '', rects: [rect] }, true);
   }
 
@@ -477,7 +506,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   }
 
   function showMark(mark) {
-    setPassage(null);
+    setPassage(touch ? { highlight: mark.id } : null);
     setActiveMark(mark.id);
     if (isBook) { bookView.current?.reveal(mark); return; }
     setJump({ page: mark.pageIndex + 1, rect: mark.rects?.[0] });
@@ -507,6 +536,42 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     setPassage(null);
     return newFlashcard({ type, front: type === 'cloze' ? text : '', back: type === 'cloze' ? '' : text, place: id,
       source: { href, label: `${name}, ${isBook ? where : `p. ${where}`}` }, anchor: box });
+  }
+
+  function citationForm() {
+    return <CitationForm id={id} suggested={record?.citation} busy={busy} close={() => setCitation(null)}
+        action={citation.mark ? 'Make Card' : 'Save'} save={async change => {
+          if (record.citation?.url) change.citation.url = record.citation.url;
+          if (!await save(change)) return;
+          setCitation(null);
+          if (citation.mark) requestCard(citation.mark, true);
+        }} />;
+  }
+
+  function promptForm() {
+    return <form className="reader-card-prompt" onSubmit={event => {
+            event.preventDefault();
+            void makeCard(cardPrompt.mark, cardPrompt.kind, cardPrompt.parent, !expanded);
+          }}>
+            <label>Make which card? <select value={cardPrompt.kind}
+              onChange={event => setCardPrompt({ ...cardPrompt, kind: event.target.value })}>
+              {cardModes.slice(0, 3).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></label>
+            {cardPrompt.kind === 'zettel' && !record.zettelParent &&
+              <label title="Each highlight becomes the next card in that branch (for example 21/3a, 21/3b…). Notebauer remembers it for this PDF.">
+                Branch cards from this PDF under which card? <input autoFocus required value={cardPrompt.parent}
+                onChange={event => setCardPrompt({ ...cardPrompt, parent: event.target.value })} placeholder="Card ID, e.g. 21/3" /></label>}
+            <div className="actions">
+              <button type="button" onClick={() => setCardPrompt(null)}>Cancel</button>
+              <button disabled={busy}>Create Card</button>
+            </div>
+    </form>;
+  }
+
+  function changeCardMode(value) {
+    setCardMode(value);
+    localStorage.setItem(cardModeKey, value);
+    changePreferredCardMode?.(value);
   }
 
   const title = record?.citation?.title || bookTitle(id);
@@ -548,7 +613,16 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
         }
       }
     }}>
-    <header className="reader-toolbar">
+    {touch ? <header className="reader-toolbar reader-touch-bar">
+      {expanded || toggleExpanded ? <h2>{title}</h2> : null}
+      {documentPdf ? <PdfControls touch={touch} menu={zotero ? [] : [['Citation…', () => setCitation({})]]} pdf={documentPdf} storageKey={'pdf-bookmarks:' + JSON.stringify([vaultKey, id])}
+        page={page} label={label} navigate={navigate} zoom={zoom} changeZoom={setZoom} find={findPassage} status={setStatus}>
+        <button className="m-icon" aria-label="Figure Tool" aria-pressed={figureMode} disabled={busy} onClick={chooseFigure}><Glyph name="rectangle" size={20} /></button>
+        {!expanded && <button className="m-icon" aria-label="Highlights" onClick={() => { setPassage(null); setMarksOpen(true); }}><Glyph name="mark" size={20} />{highlights.length > 0 && <small>{highlights.length}</small>}</button>}
+      </PdfControls> : <span className="m-spacer" />}
+      {toggleExpanded && <button className="m-icon" aria-label={expanded ? 'Read Beside Card' : 'Expand Reader'} onClick={toggleExpanded}><Glyph name="fullscreen" size={19} /></button>}
+      {(expanded || toggleExpanded) && <button className="m-icon" aria-label="Close Reader" onClick={close}><Glyph name="close" size={19} /></button>}
+    </header> : <header className="reader-toolbar">
       <h2 className={detach && loaded ? 'reader-tear-off' : undefined}
         title={detach && loaded ? `Drag the title to open the ${isBook ? 'book' : 'PDF'} in its own window` : title}
         onPointerDown={event => {
@@ -592,27 +666,16 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       </>}
       {!isBook && !zotero && <button disabled={!record || busy} onClick={() => setCitation({})}>Citation…</button>}
       {!isBook && <button aria-pressed={figureMode} disabled={busy || !documentPdf} title="Drag a box around a figure or table"
-        onClick={() => {
-          document.getSelection()?.removeAllRanges();
-          setSelected(null);
-          setPassage(null);
-          setFigureMode(value => !value);
-        }} className="reader-icon" aria-label="Figure Tool"><Glyph name="rectangle" size={14} /></button>}
+        onClick={chooseFigure} className="reader-icon" aria-label="Figure Tool"><Glyph name="rectangle" size={14} /></button>}
       {returnToEditor ? <button className="reader-icon" aria-label="Move to Main Window" title="Move to Main Window" disabled={busy || !loaded} onClick={() => returnToEditor(location)}><Glyph name="back" size={14} /></button> :
         toggleExpanded && <button className="reader-icon" aria-label={expanded ? 'Read Beside Card' : 'Expand Reader'} title={expanded ? 'Read Beside Card' : 'Expand Reader'} onClick={toggleExpanded}><Glyph name="fullscreen" size={14} /></button>}
       <button className="reader-icon" aria-label="Close Reader" title="Close Reader" onClick={close}><Glyph name="close" size={14} /></button>
-    </header>
-    {citation && <dialog className="library-name-dialog" ref={node => { if (node && !node.open) node.showModal(); }}
+    </header>}
+    {citation && (touch ? <touch.Sheet title="Citation" close={() => setCitation(null)} done="Cancel">{citationForm()}{status && <p className="m-problem" role="alert">{status}</p>}</touch.Sheet> : <dialog className="library-name-dialog" ref={node => { if (node && !node.open) node.showModal(); }}
       aria-label="PDF citation" onCancel={() => setCitation(null)}>
-      <CitationForm id={id} suggested={record?.citation} busy={busy} close={() => setCitation(null)}
-        action={citation.mark ? 'Make Card' : 'Save'} save={async change => {
-          if (record.citation?.url) change.citation.url = record.citation.url;
-          if (!await save(change)) return;
-          setCitation(null);
-          if (citation.mark) requestCard(citation.mark, true);
-        }} />
+      {citationForm()}
       {status && <p role="status">{status}</p>}
-    </dialog>}
+    </dialog>)}
     {isBook && record && !record.citation ? (!isBook || bookInfo ? <CitationForm id={id} save={save} close={close} busy={busy} suggested={bookInfo?.suggested} /> : null) :
       <div className={`reader-content${showCardStrip ? ' reader-with-cards' : ''}`}>
         <div className="reader-document">
@@ -621,7 +684,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             marks={highlights} activeMark={activeMark} settings={bookSettings} showContents={bookSettings.contents}
             onSelect={selectPassage} onPassage={openPassage} onDismiss={() => setPassage(null)}
             onOffsets={offsets => setPositions(current => ({ ...current, ...offsets }))} onError={setStatus} /> : <>
-          <div className="reader-pages">
+          {!touch && <div className="reader-pages">
             <button aria-label="Previous PDF page" disabled={!documentPdf || page <= 1} onClick={() => navigate(page - 1)}><Glyph name="back" size={12} /></button>
             <span aria-label="PDF page counter">{label(page) === String(page) ? `${page} / ${documentPdf?.numPages ?? '…'}` : `${label(page)} (${page} of ${documentPdf?.numPages ?? '…'})`}</span>
             <button aria-label="Next PDF page" disabled={!documentPdf || page >= documentPdf.numPages} onClick={() => navigate(page + 1)}><Glyph name="forward" size={12} /></button>
@@ -635,15 +698,15 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
               <input name="page" type="number" min="1" max={documentPdf?.numPages} aria-label="Go to PDF page" disabled={!documentPdf} />
               <button disabled={!documentPdf}>Go</button>
             </form>
-          </div>
-          {documentPdf && <ReaderPages zoom={zoom} match={match} pdf={documentPdf} initial={initial} jump={jump}
+          </div>}
+          {documentPdf && <ReaderPages onZoom={touch ? setZoom : null} zoom={zoom} match={match} pdf={documentPdf} initial={initial} jump={jump}
             marks={highlights} activeMark={activeMark} onPage={displayedPage} onSelect={selectPassage} onError={setStatus}
             onPassage={openPassage} onDismiss={() => setPassage(null)}
             figure={{ enabled: figureMode, start: startFigure, move: moveFigure, end: endFigure, box: figureBox }} />}
           </>}
           {passage && (passageMark || passage.selection) && <ReaderHighlightMenu
             key={passage.highlight ?? (passage.withNote ? 'note' : 'selection')}
-            anchor={passage.anchor} colors={colors} mark={passageMark} withNote={passage.withNote}
+            anchor={passage.anchor} docked={Boolean(touch)} colors={colors} mark={passageMark} withNote={passage.withNote}
             hasCard={Boolean(passageMark && linkedCard(passageMark))} busy={busy}
             onColor={color => updatePassage({ color })}
             onCard={note => {
@@ -656,36 +719,16 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             onNote={note => updatePassage({ note })}
             onCopy={copyPassage} onDelete={() => removeMark(passageMark)} />}
         </div>
-        <section className="reader-highlights" aria-label="Highlights">
+        {(!touch || expanded) && <section className="reader-highlights" aria-label="Highlights">
           <h3 className="reader-highlights-title">Highlights ({highlights.length})</h3>
           <div className="reader-capture">
             <label title="Colour for new highlights"><span className="reader-color-dot" style={{ backgroundColor: color }} />
               <select aria-label="Color" value={color} onChange={event => setColor(event.target.value)}>
               {colors.map(([name, hex]) => <option key={hex} value={hex}>{name}</option>)}
             </select></label>
-            <label>Card type <select value={cardMode} onChange={event => {
-              setCardMode(event.target.value);
-              localStorage.setItem(cardModeKey, event.target.value);
-              changePreferredCardMode?.(event.target.value);
-            }}>{cardModes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+            <label>Card type <select value={cardMode} onChange={event => changeCardMode(event.target.value)}>{cardModes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           </div>
-          {cardPrompt && <form className="reader-card-prompt" onSubmit={event => {
-            event.preventDefault();
-            void makeCard(cardPrompt.mark, cardPrompt.kind, cardPrompt.parent, !expanded);
-          }}>
-            <label>Make which card? <select value={cardPrompt.kind}
-              onChange={event => setCardPrompt({ ...cardPrompt, kind: event.target.value })}>
-              {cardModes.slice(0, 3).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select></label>
-            {cardPrompt.kind === 'zettel' && !record.zettelParent &&
-              <label title="Each highlight becomes the next card in that branch (for example 21/3a, 21/3b…). Notebauer remembers it for this PDF.">
-                Branch cards from this PDF under which card? <input autoFocus required value={cardPrompt.parent}
-                onChange={event => setCardPrompt({ ...cardPrompt, parent: event.target.value })} placeholder="Card ID, e.g. 21/3" /></label>}
-            <div className="actions">
-              <button type="button" onClick={() => setCardPrompt(null)}>Cancel</button>
-              <button disabled={busy}>Create Card</button>
-            </div>
-          </form>}
+          {cardPrompt && promptForm()}
           {!highlights.length && <p className="reader-highlights-hint">Select text to highlight it, make a card, or add a note. Drag a box with the Figure Tool to keep a figure.</p>}
           <ul>{highlights.map(mark => <li key={mark.id}>
             <button title={mark.text} onClick={() => showMark(mark)}>
@@ -711,7 +754,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
               </div>
             </form>}
           </li>)}</ul>
-        </section>
+        </section>}
         {showCardStrip && <section className="reader-source-cards" aria-labelledby="reader-source-card-heading">
           <h3 id="reader-source-card-heading">Cards from this PDF ({sourceCards.size})</h3>
           {sourceCards.size ? <ul>{[...sourceCards.keys()].sort().map(path => {
@@ -724,6 +767,8 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
           })}</ul> : <p>Cards you make with {navigator.platform.startsWith('Mac') ? '⌘E' : 'Ctrl+E'} appear here.</p>}
         </section>}
       </div>}
+    {touch && marksOpen && <touch.HighlightsSheet highlights={highlights} show={showMark} cardModes={cardModes} cardMode={cardMode} changeCardMode={changeCardMode} close={() => setMarksOpen(false)} />}
+    {touch && !expanded && cardPrompt && <touch.Sheet title="New Card" close={() => setCardPrompt(null)} done="Cancel">{promptForm()}</touch.Sheet>}
     {status && <p className="reader-status" role="status">{status}</p>}
   </aside>;
 }

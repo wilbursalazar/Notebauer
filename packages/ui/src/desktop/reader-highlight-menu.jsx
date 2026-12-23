@@ -2,14 +2,16 @@ import { Glyph } from './icons.jsx';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
 export default function ReaderHighlightMenu({
-  anchor, colors, mark, hasCard, withNote, busy, onColor, onCard, onFlashcard, onNote, onCopy, onDelete,
+  anchor, colors, mark, hasCard, withNote, busy, onColor, onCard, onFlashcard, onNote, onCopy, onDelete, docked = false,
 }) {
   const menu = useRef(null);
   const [noteOpen, setNoteOpen] = useState(Boolean(withNote));
   const [note, setNote] = useState(mark?.note ?? '');
-  const { rect, bounds } = anchor;
+  // On touch it sits at the foot of the Reader, clear of iOS's own menu, and stays while the selection is changed.
+  const { rect, bounds } = docked ? {} : anchor;
 
   useLayoutEffect(() => {
+    if (docked) return undefined;
     const element = menu.current;
     const place = () => {
       const { offsetWidth: width, offsetHeight: height } = element;
@@ -24,10 +26,10 @@ export default function ReaderHighlightMenu({
     const observer = new ResizeObserver(place);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [bounds, rect]);
+  }, [docked, bounds, rect]);
 
-  return <form className="reader-highlight-menu" ref={menu} aria-label="Passage actions"
-    style={{ maxWidth: Math.max(0, bounds.width - 8) }}
+  return <form className={`reader-highlight-menu${docked ? ' reader-highlight-docked' : ''}`} ref={menu} aria-label="Passage actions"
+    style={docked ? undefined : { maxWidth: Math.max(0, bounds.width - 8) }}
     onPointerDown={event => {
       if (event.target.closest('button')) event.preventDefault();
     }}

@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 15 is installed on both devices, with the share sheet (23 Dec); how it does with the real vault is for Wilbur to say.
+Build 16 is installed on both devices, with the share sheet (23 Dec); how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -119,7 +119,14 @@ Missing, most used first:
       and can be undone. mobile-check covers a card and an exposition; restore and Undo tried by hand on the iPhone simulator.
       - Not there: versions from the Mac, or of cards never changed on the device. A card without a uid loses its history when renamed.
       - Not tested: a real device, a long history, a version kept because the Mac overwrote an open card.
-- [ ] Reader: highlights into cards, checked against the Mac.
+- [x] Reader: highlights into cards (build 16). One slim bar and the page; the passage's colours, Card, Flashcard, Cloze, Note and Copy
+      sit at the foot, clear of iOS's own menu, and follow the selection as its handles are moved. Pinch to zoom (Fit Width to 400%).
+      Pages (go to, bookmarks, contents) and Highlights are sheets, and so is the citation. Fixed: holding a word took the line up to
+      the finger; the note closed as the keyboard opened. mobile-check covers the passage bar, the highlights sheet and pinching; by hand in the
+      simulators: hold, stretch, note, card with and without a citation, a figure.
+      - Not tested: a real device, Pencil, a long or scanned PDF, dark mode by hand, Flashcard and Cloze from the new bar, a Zotero PDF.
+      - Not there: EPUB books, adding a PDF from Files.
+      - Known: a figure card shows its picture in the preview but as link text in the card, because a footnote mark follows it (shared with the Mac).
 - [ ] Compile and export a manuscript; word goals.
 - [ ] Writer's and Researcher's Workshop, as far as they fit a touch screen.
 - [ ] Add-ons: install from the Library, not only switch on and off.

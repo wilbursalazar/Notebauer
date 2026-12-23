@@ -1,6 +1,7 @@
 import { markPassages } from './pdf-navigation.js';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { loadPdfLibrary } from './preview.jsx';
+import { pinchedZoom, scrollFor, wordAt } from './reader-zoom.js';
 
 export function pdfRect(viewport, start, end) {
   const [x1, y1] = viewport.convertToPdfPoint(...start);
@@ -143,13 +144,13 @@ function Page({ pdf, page, width, match, placeholder, marks, activeMark, figure,
   </div>;
 }
 
-export default function ReaderPages({ pdf, initial, zoom, match, jump, marks, activeMark, figure, onPage, onSelect, onPassage, onDismiss, onError }) {
+export default function ReaderPages({ pdf, initial, zoom, match, jump, marks, activeMark, figure, onPage, onSelect, onPassage, onDismiss, onError, onZoom = null }) {
   const stage = useRef(null);
   const pending = useRef(null);
   const viewports = useRef(new Map()).current;
   const [visible, setVisible] = useState(initial);
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
-  const width = React.useMemo(() => ({ ...bounds, zoom }), [bounds, zoom]);
+  const width = React.useMemo(() => ({ ...bounds, zoom }), [bounds.width, zoom === 'page' ? bounds.height : 0, zoom]); // the keyboard opening redraws nothing
   const [placeholder, setPlaceholder] = useState(null);
   const sizes = useRef(new Map()).current;
 
@@ -193,9 +194,67 @@ export default function ReaderPages({ pdf, initial, zoom, match, jump, marks, ac
     onError(error);
   }, [onError]);
 
+  const pinched = useRef(null);
   useLayoutEffect(() => {
-    if (stage.current.children.length) showPage(visible);
+    const held = pinched.current, surface = stage.current;
+    pinched.current = null;
+    if (!surface.children.length) return;
+    const sheet = held && surface.children[held.page - 1]?.querySelector('.reader-sheet');
+    if (!sheet) { showPage(visible); return; }
+    const slot = surface.children[held.page - 1];
+    const place = scrollFor({ left: slot.offsetLeft + Math.max(0, (slot.clientWidth - sheet.offsetWidth) / 2), top: slot.offsetTop, width: sheet.offsetWidth, height: sheet.offsetHeight }, held.at, held.finger);
+    surface.scrollLeft = place.left;
+    surface.scrollTop = place.top;
   }, [zoom]);
+
+  // Two fingers: the pages follow them as a picture, and are drawn sharp at the new size when they lift.
+  useEffect(() => {
+    if (!onZoom) return;
+    const surface = stage.current;
+    let hold = null;
+    const middle = touches => ({ x: (touches[0].clientX + touches[1].clientX) / 2, y: (touches[0].clientY + touches[1].clientY) / 2 });
+    const apart = touches => Math.max(1, Math.hypot(touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY));
+    const start = event => {
+      if (event.touches.length !== 2) return;
+      const point = middle(event.touches), box = surface.getBoundingClientRect();
+      const sheets = [...surface.querySelectorAll('.reader-sheet')];
+      const sheet = sheets.find(item => { const edge = item.getBoundingClientRect(); return point.y >= edge.top - 8 && point.y <= edge.bottom; }) ?? sheets[0];
+      if (!sheet) return;
+      event.preventDefault();
+      const edge = sheet.getBoundingClientRect(), original = Number(sheet.dataset.originalWidth);
+      hold = { apart: apart(event.touches), point, box, ratio: 1, page: Number(sheet.dataset.page), scale: edge.width / original, fit: Math.max(1, surface.clientWidth - 24) / original,
+        at: { x: (point.x - edge.left) / edge.width, y: (point.y - edge.top) / edge.height } };
+      surface.style.transformOrigin = `${point.x - box.left}px ${point.y - box.top}px`;
+    };
+    const move = event => {
+      if (!hold || event.touches.length < 2) return;
+      event.preventDefault();
+      const point = middle(event.touches);
+      hold.ratio = Math.min(400 / 75 / hold.scale, Math.max(hold.fit / hold.scale * 0.85, apart(event.touches) / hold.apart));
+      hold.now = point;
+      surface.style.transform = `translate(${point.x - hold.point.x}px, ${point.y - hold.point.y}px) scale(${hold.ratio})`;
+    };
+    const end = () => {
+      if (!hold) return;
+      const { page, at, box, point, now = point, scale, ratio, fit } = hold;
+      hold = null;
+      surface.style.transform = surface.style.transformOrigin = '';
+      pinched.current = { page, at, finger: { x: now.x - box.left, y: now.y - box.top } };
+      onZoom(pinchedZoom(scale, ratio, fit));
+      // Back at the size it had: nothing is laid out again, so nothing waits for this place.
+      requestAnimationFrame(() => { pinched.current = null; });
+    };
+    surface.addEventListener('touchstart', start, { passive: false });
+    surface.addEventListener('touchmove', move, { passive: false });
+    surface.addEventListener('touchend', end);
+    surface.addEventListener('touchcancel', end);
+    return () => {
+      surface.removeEventListener('touchstart', start);
+      surface.removeEventListener('touchmove', move);
+      surface.removeEventListener('touchend', end);
+      surface.removeEventListener('touchcancel', end);
+    };
+  }, [onZoom]);
 
   // A jump can target a page whose bitmap has not been rendered yet.
   const hasLayout = Boolean(placeholder && bounds.width);
@@ -208,6 +267,39 @@ export default function ReaderPages({ pdf, initial, zoom, match, jump, marks, ac
     setVisible(target.page);
     onPage(target.page);
   }, [jump, initial, hasLayout, pdf.numPages, onPage, showPage, viewports]);
+
+  // Holding a word on iOS takes everything from the line's start to the finger, because each word of a PDF
+  // is a piece of its own. When a hold that didn't move ends, the selection is set to the word under it
+  // (iOS puts its own back for as long as the finger is down).
+  useEffect(() => {
+    if (!onZoom) return;
+    const surface = stage.current;
+    let held = null;
+    const down = event => { held = event.isPrimary && !document.getSelection()?.toString() ? { x: event.clientX, y: event.clientY } : null; };
+    const moved = event => { if (held && Math.hypot(event.clientX - held.x, event.clientY - held.y) > 12) held = null; };
+    const settle = place => {
+      const selection = document.getSelection();
+      if (!selection?.toString() || !surface.contains(selection.anchorNode)) return;
+      const caret = document.caretRangeFromPoint?.(place.x, place.y), node = caret?.startContainer;
+      const word = node?.nodeType === Node.TEXT_NODE && surface.contains(node) && wordAt(node.data, caret.startOffset);
+      if (word) selection.setBaseAndExtent(node, word[0], node, word[1]);
+    };
+    const up = () => {
+      const place = held;
+      held = null;
+      if (place) setTimeout(settle, 60, place);
+    };
+    surface.addEventListener('pointerdown', down);
+    surface.addEventListener('pointermove', moved);
+    surface.addEventListener('pointerup', up);
+    surface.addEventListener('pointercancel', up);
+    return () => {
+      surface.removeEventListener('pointerdown', down);
+      surface.removeEventListener('pointermove', moved);
+      surface.removeEventListener('pointerup', up);
+      surface.removeEventListener('pointercancel', up);
+    };
+  }, [onZoom]);
 
   useEffect(() => {
     const surface = stage.current;
