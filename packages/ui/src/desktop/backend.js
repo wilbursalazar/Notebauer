@@ -517,6 +517,7 @@ const commands = {
     return (await active(vaultKey).vault.fs.stat(id))?.createdAt ?? null;
   },
   read_boards: ({ vaultKey }) => new Boards(active(vaultKey).vault.fs).library(),
+  board_list: ({ vaultKey }) => new Boards(active(vaultKey).vault.fs).boards(),
   write_boards: ({ vaultKey, revision, boards }) => new Boards(active(vaultKey).vault.fs).write(revision ?? null, boards),
   read_maps: ({ vaultKey }) => new MapNotes(active(vaultKey).vault.fs).read(),
   // Debate add-on (core/debate-cards.ts): the argument map's cards, new debate cards, edits to their links.

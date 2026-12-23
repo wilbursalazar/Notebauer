@@ -38,6 +38,16 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
                                                name: UIResponder.keyboardWillHideNotification, object: nil)
     }
 
+    #if DEBUG
+    /// Speed tests in the Simulator (apps/mobile/speed.py): runs NOTEBAUER_SCRIPT, a JavaScript file, in the page.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard let path = ProcessInfo.processInfo.environment["NOTEBAUER_SCRIPT"],
+              let script = try? String(contentsOfFile: path, encoding: .utf8) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { self.webView?.evaluateJavaScript(script) }
+    }
+    #endif
+
     private var keyboardOverlap: CGFloat = 0
 
     @objc private func keyboardFrameWillChange(_ notification: Notification) {

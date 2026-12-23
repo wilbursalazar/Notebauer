@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 // through the same commands as the desktop (desktop/backend.js). iPad and wide windows get Swift's
 // three columns, Library │ Cards │ Card; iPhone gets the same pieces as a navigation stack with an
 // edge swipe back. Long-press a card for its menu; swipe a row left to move it to the Trash.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
 import { cardDeepLink, missedCardLinkMessage, parseCardDeepLink, resolveCardDeepLink } from '@notebauer/core/deep-links.ts';
@@ -133,6 +133,7 @@ export default function MobileApp() {
   const [flashCard, setFlashCard] = useState(null); // iPad: a card opened beside Flashcards
   const [flashcardsDue, setFlashcardsDue] = useState(0);
   const openSerial = useRef(0);
+  const rowAct = useRef({});
 
   // A card the editor saved, created or renamed: its row in the list shows the new text and date at once.
   const cardSaved = useCallback((entry, previousId = null) => {
@@ -476,6 +477,10 @@ export default function MobileApp() {
       newCard={deck => { newFlashcard({ type: 'basic', deck }); }} offer={null} tookOffer={() => {}} />
   </section>;
 
+  // Rows are drawn again only when their own card changes, so what they do is looked up when they are used.
+  rowAct.current = { open: card => openCard(card.id), trash: card => trash(card), menu: (card, at) => setMenu({ card, at }) };
+  const today = new Date().toDateString(); // the dates say "Today": at midnight every row is drawn again
+
   const list = flashcards ? flashcardsScreen : exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
     <header className={`m-bar${listPast ? ' m-bar-scrolled' : ''}`}>
       {libraryBack}
@@ -487,8 +492,7 @@ export default function MobileApp() {
     <div className="m-search"><input type="search" placeholder="Search cards" aria-label="Search cards" value={query} onChange={event => setQuery(event.target.value)} /></div>
     {library.waiting > 0 && <p className="m-footnote m-waiting" role="status">{library.waiting === 1 ? 'One card is' : `${library.waiting} cards are`} still downloading from iCloud.</p>}
     <ul className="m-list m-rows">
-      {cards.map(card => <CardRow key={card.id} card={card} selected={open?.id === card.id} width={width}
-        open={() => openCard(card.id)} trash={() => trash(card)} showMenu={at => setMenu({ card, at })} />)}
+      {cards.map(card => <CardRow key={card.id} card={card} selected={open?.id === card.id} width={width} today={today} act={rowAct} />)}
       {!cards.length && !folderPdfs.length && <li className="m-empty">{query ? 'No cards match.' : 'No cards here yet.'}</li>}
     </ul>
     {folderPdfs.length > 0 && <>
@@ -604,7 +608,8 @@ function Opening({ reload, choose }) {
   </main>;
 }
 
-function CardRow({ card, selected, width, open, trash, showMenu }) {
+const CardRow = memo(function CardRow({ card, selected, width, act }) {
+  const open = () => act.current.open(card), trash = () => act.current.trash(card), showMenu = at => act.current.menu(card, at);
   const [dx, setOffset] = useState(0);
   const offset = useRef(0);
   const setDx = value => { offset.current = value; setOffset(value); };
@@ -645,7 +650,7 @@ function CardRow({ card, selected, width, open, trash, showMenu }) {
       <span className="m-row-detail">{rowMeta(card) || folder}</span>
     </button>
   </li>;
-}
+});
 
 // Bear and Obsidian's keyboard bar: basic formatting above the iOS keyboard while a card is being edited.
 const KEYBOARD_TOOLS = [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['heading', 'H', 'Heading'], ['bold', 'B', 'Bold'],

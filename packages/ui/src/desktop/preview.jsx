@@ -131,7 +131,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     if (!enabled || !vaultKey || !card?.id || card.external || card.manuscript) { setUses([]); return; }
     let live = true;
     const entry = cards?.get?.(card.id) ?? card;
-    const load = () => invoke('read_boards', { vaultKey }).then(result => { if (live) setUses(manuscriptUses(result.boards, entry)); }, () => {});
+    const load = () => invoke('board_list', { vaultKey }).then(boards => { if (live) setUses(manuscriptUses(boards, entry)); }, () => {});
     load();
     window.addEventListener('notebauer-boards-changed', load);
     return () => { live = false; window.removeEventListener('notebauer-boards-changed', load); };

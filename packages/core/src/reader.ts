@@ -71,6 +71,18 @@ export async function writeNotes(fs: FileSystem, notes: Notes): Promise<void> {
 export async function listMedia(fs: FileSystem): Promise<{ path: string; highlights: number }[]> {
   const { settings } = await readNotes(fs);
   const files: { path: string; highlights: number }[] = [];
+  const consider = (id: string, name: string) => {
+    if (!readableName(name) && !name.endsWith('.webclip')) return;
+    const highlights = settings.pdfs[id]?.highlights;
+    files.push({ path: id, highlights: Array.isArray(highlights) ? highlights.length : 0 });
+  };
+  if (fs.tree) {
+    for (const entry of await fs.tree()) {
+      const parts = entry.path.split('/');
+      if (entry.kind === 'file' && parts.every(visible)) consider(entry.path, parts[parts.length - 1]);
+    }
+    return files;
+  }
   const walk = async (folder: string) => {
     let entries;
     try { entries = await fs.list(folder); } catch (error) { if (folder) return; throw error; }
@@ -78,10 +90,7 @@ export async function listMedia(fs: FileSystem): Promise<{ path: string; highlig
       if (!visible(entry.name)) continue;
       const id = folder ? `${folder}/${entry.name}` : entry.name;
       if (entry.kind === 'directory') await walk(id);
-      else if (entry.kind === 'file' && (readableName(entry.name) || entry.name.endsWith('.webclip'))) {
-        const highlights = settings.pdfs[id]?.highlights;
-        files.push({ path: id, highlights: Array.isArray(highlights) ? highlights.length : 0 });
-      }
+      else if (entry.kind === 'file') consider(id, entry.name);
     }
   };
   await walk('');

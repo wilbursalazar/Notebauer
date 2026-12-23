@@ -10,6 +10,8 @@ import { Drafts } from './drafts.ts';
 import { Relocator } from './relocate.ts';
 import { Session } from './session.ts';
 import { Vault } from './vault.ts';
+import { Boards } from './boards.ts';
+import { listMedia } from './reader.ts';
 
 async function setup() {
   const root = await mkdtemp(path.join(tmpdir(), 'notebauer-tree-'));
@@ -98,5 +100,18 @@ test('nothing moves, and no number is given out, while a card is missing', async
     await move();
     assert.ok((await stat(path.join(root, 'Two.md'))).isFile());
     assert.ok(new Drafts(vault));
+  } finally { await done(); }
+});
+
+test('folders and PDFs found through the tree are the ones a walk finds', async () => {
+  const { root, base, fs, done } = await setup();
+  try {
+    await mkdir(path.join(root, 'Research/Papers'));
+    await writeFile(path.join(root, 'Research/Papers/A.pdf'), '%PDF-1.4');
+    await mkdir(path.join(root, '.secret'));
+    await writeFile(path.join(root, '.secret/B.pdf'), '%PDF-1.4');
+    assert.deepEqual(await new Boards(fs).folders(), await new Boards(base).folders());
+    assert.deepEqual(await listMedia(fs), await listMedia(base));
+    assert.deepEqual(await listMedia(fs), [{ path: 'Research/Papers/A.pdf', highlights: 0 }]);
   } finally { await done(); }
 });

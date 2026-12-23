@@ -12,8 +12,8 @@ Mobile keeps its own build and version number. PLAN.md holds the history; this f
 | iCloud slow, or a card not downloaded | list shows anyway; says how many are on their way | waits with no limit on "Opening…" |
 | Return from another app | nothing to wait for; only changed cards are read | every card is read again |
 | File requests to open 235 cards | under 20 | 491 |
-| Typing | under 16 ms a key, 2,000 cards | not measured |
-| Scrolling 2,000 cards | no dropped frames | not measured; every row is drawn |
+| Typing | under 16 ms a key, 2,000 cards | 8 ms |
+| Scrolling 2,000 cards | no dropped frames | 17 ms a frame |
 | Crashes and lost text | none, killed at any moment | drafts recover; not tested by killing the app |
 
 A debug build in the simulator is slower than the real app; the numbers are for comparing before and after.
@@ -37,9 +37,21 @@ Build 5 is on both devices; it opened on the iPhone, the iPad was locked.
 - [x] Coming back to the app reads only what changed.
 - [x] Start-up looked at: Notebauer's own code takes about 0.2 s to a drawn list (0.75 s with 2,000 cards); the rest is iOS
   starting the app and its web view. Loading code later would save almost nothing, so it is not done. Time it on a device.
-- [ ] Draw only the rows on screen.
-- [ ] Measure typing, opening a card, search and preview at 235 and 2,000 cards; fix what misses its target.
-- [ ] Keep the measurements as a script, so a slower build is noticed.
+- [x] Rows: scrolling 2,000 cards is already smooth (17 ms a frame) with every row drawn, so that stays; a row is now drawn again only when its own card changes.
+- [x] Measured and fixed. Opening a card looked through every folder of the vault (the preview's "Used in", on the Mac too); it no longer does.
+- [x] `apps/mobile/speed.py <simulator>` makes the vaults, runs the app and prints the numbers.
+
+Measured 23 Dec, iPad simulator, debug build, medians of two runs:
+
+| | 235 cards | 2,000 cards |
+|---|---|---|
+| Scrolling, per frame | 17 ms | 17 ms |
+| Open a card | 28 ms | 51 ms (was about 125) |
+| A typed letter on screen | 8 ms | 8 ms |
+| Search, after the 120 ms typing pause | 17 ms | 45 ms |
+| Longest pause on coming back to the app | 13–20 ms | about 40 ms |
+
+The first letter after opening a card takes 125 to 175 ms; not looked into yet. Preview typesetting is not measured.
 
 ## 3. Stability
 - [ ] Kill the app while typing, saving, moving and importing: no text lost, no half-written file.

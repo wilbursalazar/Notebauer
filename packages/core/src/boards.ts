@@ -36,6 +36,10 @@ export class Boards {
 
   /** Every visible folder, sorted; folders that can't be read are listed but not entered. */
   async folders(): Promise<string[]> {
+    if (this.fs.tree) {
+      return (await this.fs.tree()).filter(entry => entry.kind === 'directory' && entry.path.split('/').every(visible)).map(entry => entry.path)
+        .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    }
     const result: string[] = [];
     const walk = async (folder: string) => {
       let entries;
@@ -53,6 +57,9 @@ export class Boards {
     await walk('');
     return result.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   }
+
+  /** The boards alone, without looking through the vault's folders. */
+  async boards(): Promise<unknown[]> { return (await this.read()).boards; }
 
   async library(): Promise<BoardLibrary> {
     const { boards, revision: current } = await this.read();
