@@ -6,6 +6,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { mapPrintSvg, fills } from './map-print.js';
 import { invoke } from './backend.js';
 import { cardPath } from './board-folders.js';
+import { useMapTouch } from './map-touch.js';
+import { Glyph } from './icons.jsx';
 import { writeStackDrag, readResearchDrag, researchDragEffect } from './library-file-ops.js';
 
 // Mind maps, in the main window. A map is a freeform board: cards (pins, in .kaster-boards.json, which
@@ -44,7 +46,7 @@ const mapMime = 'application/x-notebauer-map';
 const isDivider = n => ['horizontal', 'vertical'].includes(n.shape);
 const sides = ['right', 'bottom', 'left', 'top'];
 
-export default function MapView({ saveMap, manuscripts, sendResearch, createSection, dropResearch, showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy }) {
+export default function MapView({ saveMap, manuscripts, sendResearch, createSection, dropResearch, showMenu, copyDeepLink, reveal, vaultKey, cards, boardId, chooseBoard, openCard, onCreatedCard, close, portrait, busy, touch = null }) {
   const [boards, setBoards] = useState(null);
   const [extras, setExtras] = useState(null);
   const mapRevision = useRef(null);
@@ -63,6 +65,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
   const [naming, setNaming] = useState(null);
   const [subset, setSubset] = useState(null);
   const [generating, setGenerating] = useState(false);
+  const [picking, setPicking] = useState(false); // touch: taps add to what is chosen, as ⇧ does
   const savedBoards = useRef([]);
   const queue = useRef(Promise.resolve());
   const history = useRef({ undo: [], redo: [] });
@@ -130,7 +133,8 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
       return false;
     }
   }
-  React.useImperativeHandle(saveMap, () => async () => {
+  const ownSave = useRef(null);
+  React.useImperativeHandle(saveMap ?? ownSave, () => async () => {
     // A window close does not necessarily blur the field before the page goes away.
     const field = canvas.current?.querySelector('.map-idea-input, .map-link-label.editing');
     const edit = editingRef.current;
@@ -354,6 +358,62 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
   });
+
+  // iPad and iPhone (`touch`: { leading }): fingers, and the map kept in step with the Mac around leaving the app.
+  const fingers = useRef(null);
+  fingers.current = {
+    cancel: () => { highlightSection(null); setDrag(null); },
+    zoom: zoomAt,
+    pinch(factor, from, to) {
+      const rect = canvas.current.getBoundingClientRect();
+      setView(now => {
+        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, now.zoom * factor));
+        return { zoom, x: to[0] - rect.left - (from[0] - rect.left - now.x) * (zoom / now.zoom), y: to[1] - rect.top - (from[1] - rect.top - now.y) * (zoom / now.zoom) };
+      });
+    },
+    // What is being typed, over the edge or behind the keyboard: the map comes along.
+    edited() {
+      const field = canvas.current?.querySelector('.map-idea-input, .map-link-label.editing');
+      if (!field) return;
+      const at = (field.closest('.map-node') ?? field).getBoundingClientRect(), room = canvas.current.getBoundingClientRect();
+      const into = (low, high, from, to) => (low < from + 16 || high - low > to - from - 32 ? from + 16 - low : high > to - 16 ? to - 16 - high : 0);
+      const x = into(at.left, at.right, room.left, room.right), y = into(at.top, at.bottom, room.top, room.bottom);
+      if (x || y) setView(now => ({ ...now, x: now.x + x, y: now.y + y }));
+    },
+  };
+  useMapTouch(canvas, Boolean(touch), fingers);
+  useEffect(() => {
+    if (!touch || !editing) return undefined;
+    const timer = setTimeout(() => fingers.current.edited(), 60); // once it has its size
+    return () => clearTimeout(timer);
+  }, [Boolean(touch), editing?.id]);
+  const around = useRef(null);
+  around.current = async () => {
+    if (document.visibilityState === 'hidden') { void (saveMap ?? ownSave).current?.(); return; }
+    if (pending.current || editingRef.current) return;
+    try {
+      const [library, notes] = await Promise.all([invoke('read_boards', { vaultKey }), invoke('read_maps', { vaultKey })]);
+      if (JSON.stringify(library.boards) !== JSON.stringify(savedBoards.current) || JSON.stringify(notes.revision) !== JSON.stringify(mapRevision.current)) void load();
+    } catch { /* the next save says what is wrong */ }
+  };
+  useEffect(() => {
+    if (!touch) return undefined;
+    const run = () => void around.current();
+    document.addEventListener('visibilitychange', run);
+    return () => document.removeEventListener('visibilitychange', run);
+  }, [Boolean(touch)]);
+
+  // Pressing anywhere else keeps what was being typed, before the press itself closes the field. A button waits for
+  // its click: iOS drops the click of a tap that changed the page on its way.
+  useEffect(() => {
+    const keep = event => {
+      const field = document.activeElement;
+      if (event.type === 'pointerdown' && !canvas.current?.contains(event.target)) return;
+      if (field !== event.target && field?.matches('.map-idea-input, .map-link-label.editing, .map-name-input')) field.blur();
+    };
+    for (const type of ['pointerdown', 'click']) window.addEventListener(type, keep, true);
+    return () => { for (const type of ['pointerdown', 'click']) window.removeEventListener(type, keep, true); };
+  }, []);
 
   // ---- editing actions ----
   function addIdea(position, text = '', linkFrom = null, fromSide, style = {}) {
@@ -607,7 +667,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
       item('Make Card', () => ideaToCard(node.id)),
     ] : [item('Open Card', () => openCard(node.card), !node.card),
       item('Copy Deep Link', () => copyDeepLink(node.card), !node.card),
-      item(REVEAL_LABEL, () => reveal(node.card.id), !node.card)];
+      item(touch ? 'Show in Folder' : REVEAL_LABEL, () => reveal(node.card.id), !node.card)];
     show([...transfer, ...actions, focusOnly, '-', ...format, '-',
       branchTools, select, focus, '-', remove(ids)]);
   }
@@ -618,11 +678,12 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
     event.stopPropagation();
     const additive = event.shiftKey || event.metaKey;
     let ids = selection.includes(node.id) ? selection : [node.id];
+    if (picking) ids = [...new Set([...selection, node.id])]; // all that is chosen moves; a tap on one chosen lets it go
     if (additive) ids = selection.includes(node.id) ? selection.filter(id => id !== node.id) : [...selection, node.id];
     setSelection(ids);
     if (additive) return;
     const start = [event.clientX, event.clientY];
-    setDrag({ kind: 'move', ids: ids.filter(id => nodeById.has(id)), start, delta: [0, 0], moved: false });
+    setDrag({ kind: 'move', ids: ids.filter(id => nodeById.has(id)), start, delta: [0, 0], moved: false, letGo: picking && selection.includes(node.id) ? node.id : null });
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
   function startConnect(event, node, fromSide) {
@@ -636,7 +697,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
   function startCanvas(event) {
     if (event.button !== 0 || event.target !== event.currentTarget && !event.target.classList?.contains('map-world')) return;
     setEditing(null);
-    if (event.shiftKey) {
+    if (event.shiftKey || picking) {
       const at = toWorld(event.clientX, event.clientY);
       setDrag({ kind: 'box', from: at, to: at, base: selection });
     } else {
@@ -693,6 +754,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
     const finished = drag;
     highlightSection(null);
     setDrag(null);
+    if (finished.letGo && !finished.moved) setSelection(now => now.filter(id => id !== finished.letGo));
     if (finished.kind === 'resize' && finished.width) formatNodes([finished.id], { width: finished.width, height: finished.height, autoFont: finished.autoFont });
     else if (finished.kind === 'bend' && finished.bend) editLine(finished.id, { bend: finished.bend });
     else if (finished.kind === 'move' && finished.moved) {
@@ -817,9 +879,62 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
     catch (error) { setProblem(`Couldn’t ${exportPdf ? 'export' : 'print'} the map: ${error?.message ?? error}`); }
   };
 
+  const touchBar = () => {
+    const tool = (glyph, label, run, disabled = false, pressed = undefined) => <button key={label} type="button" className="m-icon" aria-label={label} title={label}
+      aria-pressed={pressed} disabled={disabled} onClick={run}><Glyph name={glyph} size={22} /></button>;
+    return <header className="m-bar map-touch-bar">
+      {touch.leading}
+      {renaming && board ? <input className="map-name-input" ref={element => { if (element && !element.dataset.ready) { element.dataset.ready = '1'; element.focus(); element.select(); } }}
+        defaultValue={board.name} aria-label="Map name" onBlur={event => rename(event.target.value)}
+        onKeyDown={event => { if (event.key === 'Enter') rename(event.currentTarget.value); if (event.key === 'Escape') setRenaming(false); }} />
+        : maps.length ? <select className="map-picker" aria-label="Map" value={board?.id ?? ''} onChange={event => chooseBoard(event.target.value)}>
+          {maps.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select> : <h1>Maps</h1>}
+      <span className="map-spacer" />
+      {subset && <button type="button" className="m-text-button" onClick={() => isolate(null)}>Show All</button>}
+      {board && <>
+        {tool('undo', 'Undo', () => undo(), !history.current.undo.length)}
+        {!touch.compact && tool('redo', 'Redo', () => undo(true), !history.current.redo.length)}
+        <button type="button" className="m-text-button" aria-pressed={picking} onClick={() => { setPicking(on => !on); setSelection([]); }}>{picking ? 'Done' : 'Select'}</button>
+        {tool('plus', 'Add Card', () => setAdding({}))}
+      </>}
+      {boards && <button type="button" className="m-icon" aria-label="More" onClick={event => showMenu(event, [
+        ...(touch.compact && history.current.redo.length ? [{ label: 'Redo', run: () => undo(true) }] : []),
+        ...(board && nodes.length ? [{ label: 'Fit Map', run: () => fit() }] : []),
+        { label: 'New Map', run: () => createMap() },
+        { label: 'Zettelkasten Map', run: () => generateZettel(), disabled: generating },
+        ...(board ? [{ label: 'Rename Map…', run: () => setRenaming(true) },
+          ...(nodes.length ? [{ label: 'Print Map…', run: () => printMap() }, { label: 'Export PDF…', run: () => printMap(true) }] : []),
+          { label: 'Delete Map…', run: () => deleteMap(), destructive: true }] : []),
+      ], event.currentTarget)}><Glyph name="more" size={22} /></button>}
+    </header>;
+  };
+  // What is chosen, and what can be done with it, at the foot of the map.
+  const touchTools = () => {
+    const at = single && nodeById.get(single);
+    const b = at && box(at);
+    const menu = () => {
+      const target = canvas.current.querySelector(`[data-node="${selection[0]}"], [data-link="${selection[0]}"]`);
+      const rect = target?.getBoundingClientRect();
+      const inside = canvas.current.getBoundingClientRect();
+      if (rect) target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true,
+        clientX: Math.min(inside.right - 20, Math.max(inside.left + 20, rect.left + rect.width / 2)), clientY: Math.min(inside.bottom - 20, Math.max(inside.top + 20, rect.top + rect.height / 2)) }));
+    };
+    return <div className="map-touch-tools" role="toolbar" aria-label="Chosen">
+      {selection.length > 1 && <span className="map-touch-count">{selection.length} chosen</span>}
+      {singleCard?.card && <button type="button" onClick={() => openCard(singleCard.card)}>Open</button>}
+      {singleIdea && <button type="button" onClick={() => setEditing({ kind: 'idea', id: singleIdea })}>Edit</button>}
+      {singleIdea && <button type="button" onClick={() => void ideaToCard(singleIdea)} disabled={busy}>Make Card</button>}
+      {at && !isDivider(at) && <button type="button" onClick={() => addIdea([Math.round(b.x + b.w + 70), Math.round(b.y + links.filter(link => link.from === single).length * 64)], '', single)}>Branch</button>}
+      {single && !at && <button type="button" onClick={() => setEditing({ kind: 'link', id: single })}>Label</button>}
+      {chosenCards.length > 1 && <button type="button" onClick={() => setNaming(selection.filter(id => nodeById.get(id)?.card))}>Group…</button>}
+      <button type="button" className="map-touch-remove" onClick={() => removeSelected()}>Remove</button>
+      <button type="button" aria-label="More for this" onClick={menu}><Glyph name="more" size={20} /></button>
+    </div>;
+  };
+
   return (
-    <div className="map-view" tabIndex={-1}>
-      <header className="map-bar">
+    <div className={`map-view${touch ? ' map-touch' : ''}`} tabIndex={-1}>
+      {touch ? touchBar() : <header className="map-bar">
         {renaming && board
           ? <input className="map-name-input" ref={element => { if (element && !element.dataset.ready) { element.dataset.ready = '1'; element.focus(); element.select(); } }}
               defaultValue={board.name} aria-label="Map name"
@@ -863,7 +978,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
           <button type="button" onClick={() => zoomAt(1.2)} aria-label="Zoom in">+</button>
         </div>
         <button type="button" className="map-close" onClick={close} aria-label="Close the map" title="Back to writing">Done</button>
-      </header>
+      </header>}
       {notice && !problem && <div className="map-problem map-notice" role="status">{notice}</div>}
       {problem && <div className="map-problem" role="status">{problem}<button type="button" onClick={() => setProblem('')} aria-label="Dismiss">×</button></div>}
       <div ref={canvas} className={`map-canvas${drag?.kind === 'pan' ? ' panning' : ''}${drag?.kind === 'connect' ? ' connecting' : ''}`}
@@ -880,7 +995,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
           <h2>Maps</h2><p>Lay cards and ideas out freely and connect them.</p>
           <button type="button" className="primary" onClick={() => void createMap()} disabled={busy}>New Map</button>
         </div>}
-        {board && !nodes.length && <div className="map-hint">Double-click anywhere for an idea, or drag cards here from the list.</div>}
+        {board && !nodes.length && <div className="map-hint">{touch ? 'Double-tap anywhere for an idea, or tap + for a card.' : 'Double-click anywhere for an idea, or drag cards here from the list.'}</div>}
         {board && <div className="map-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
           {board.groups?.map(g => {
             const members = g.members?.map(id => nodeById.get(id)).filter(n => n && (!subset || subset.has(n.id)));
@@ -899,7 +1014,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
               }} onContextMenu={event => {
                 event.preventDefault(); event.stopPropagation();
                 showMenu(event, [
-                  { label:'Send to Exposition…', run:() => setSending(members.map(n => n.card).filter(Boolean)) },
+                  ...(sendResearch ? [{ label:'Send to Exposition…', run:() => setSending(members.map(n => n.card).filter(Boolean)) }] : []),
                   ...(createSection ? ['New Chapter from Group', 'New Section from Group'].map((label, index) => ({
                     label, run:async () => {
                       if (await flush() !== false) await createSection(board.id, g, index + 1);
@@ -998,6 +1113,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
             width: Math.abs(drag.to[0] - drag.from[0]), height: Math.abs(drag.to[1] - drag.from[1]) }} />}
         </div>}
       </div>
+      {touch && board && selection.some(id => nodeById.has(id) || links.some(link => link.id === id)) && !editing && !drag?.moved && touchTools()}
       {naming && <div className="map-picker-backdrop" onPointerDown={e => { if (e.target === e.currentTarget) setNaming(null); }}>
         <form className="map-card-picker" onSubmit={e => {
           e.preventDefault();

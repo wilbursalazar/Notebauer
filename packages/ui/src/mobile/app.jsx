@@ -34,6 +34,8 @@ import '../desktop/shell.css';
 import '../desktop/polish.css';
 import FlashcardsView from '../desktop/flashcards-view.jsx';
 import '../desktop/flashcards-view.css';
+import MapView from '../desktop/map-view.jsx';
+import '../desktop/map-view.css';
 import { FlashcardBoxHost, flashcardFromEditor, newFlashcard } from '../desktop/flashcard-box.jsx';
 import SourceDialog from '../desktop/source-dialog.jsx';
 import { saveSourceCard } from '../desktop/save-source.js';
@@ -137,6 +139,9 @@ export default function MobileApp() {
   const [actions, setActions] = useState(null); // { at, items }: a menu that isn't a card's
   const [sourcing, setSourcing] = useState(false);
   const [flashCard, setFlashCard] = useState(null); // iPad: a card opened beside Flashcards
+  const [mapCard, setMapCard] = useState(null); // iPad: a card opened beside the map
+  const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('mobile-map'));
+  const [mapWide, setMapWide] = useState(false); // iPad: the map has the whole width
   const [flashcardsDue, setFlashcardsDue] = useState(0);
   const openSerial = useRef(0);
   const rowAct = useRef({});
@@ -227,6 +232,7 @@ export default function MobileApp() {
   }
   const exposition = selection.kind === 'exposition';
   const flashcards = selection.kind === 'flashcards';
+  const mapsShown = selection.kind === 'maps';
   const manuscripts = useMemo(() => (library ? manuscriptList(library.cards) : []), [library]);
   // How many are due, counted again when cards change and when a study session ends.
   useEffect(() => {
@@ -322,6 +328,7 @@ export default function MobileApp() {
 
   function openCard(id, { besides = false } = {}) {
     if (flashcards && layout === 'regular') { setFlashCard(id); return; }
+    if (mapsShown && layout === 'regular') { setMapCard({ id, serial: ++openSerial.current }); return; }
     if (exposition) setSelection({ kind: 'all' });
     if (besides && layout === 'regular' && open?.id && open.id !== id) { setBeside(id); return; }
     openSerial.current++;
@@ -471,6 +478,8 @@ export default function MobileApp() {
           <Glyph name="cards" className="m-glyph" />All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
         <li><button aria-current={flashcards ? 'true' : undefined} onClick={() => { setSelection({ kind: 'flashcards' }); setFlashCard(null); setScreen('cards'); }}>
           <Glyph name="flashcards" className="m-glyph" />Flashcards{flashcardsDue > 0 && <span className="m-count">{flashcardsDue} due</span>}</button></li>
+        <li><button aria-current={mapsShown ? 'true' : undefined} onClick={() => { setSelection({ kind: 'maps' }); setMapCard(null); setScreen('cards'); }}>
+          <Glyph name="mindmap" className="m-glyph" />Maps</button></li>
         <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><Glyph name="research" className="m-glyph" />Read a PDF…</button></li>
         <li><button aria-current={exposition ? 'true' : undefined} onClick={() => { setSelection({ kind: 'exposition' }); setScreen('cards'); }}>
           <Glyph name="exposition" className="m-glyph" />Exposition<span className="m-count">{manuscripts.length}</span></button></li>
@@ -513,11 +522,24 @@ export default function MobileApp() {
       newCard={deck => { newFlashcard({ type: 'basic', deck }); }} offer={null} tookOffer={() => {}} />
   </section>;
 
+  // The Mac's menus for a map, as this app's own: a part with more in it opens in its place.
+  const mapMenu = (at, items) => setActions({ at, items: items.filter(item => item !== '-' && !item.disabled && (!item.children || item.children.some(child => !child.disabled)))
+    .map(item => [item.children ? `${item.label} ›` : item.label, item.children ? () => mapMenu(at, item.children) : () => item.run(), item.destructive || /^Remove/.test(item.label)]) });
+  const chooseMap = id => { setMapBoard(id); if (id) localStorage.setItem('mobile-map', id); else localStorage.removeItem('mobile-map'); };
+  const mapScreen = mapsShown && <section className="m-column m-maps" aria-label="Maps">
+    <MapView vaultKey={library.key} cards={library.cards} boardId={mapBoard} chooseBoard={chooseMap} openCard={card => openCard(card.id)} onCreatedCard={card => cardSaved(card)}
+      showMenu={(event, items) => mapMenu({ x: event.clientX, y: event.clientY }, items)} copyDeepLink={copyDeepLink} busy={false} portrait={localStorage.getItem('card-orientation') === 'portrait'}
+      reveal={id => { const place = folderOf(id); setSelection(place ? { kind: 'folder', path: place } : { kind: 'all' }); setScreen('cards'); }}
+      manuscripts={[]} sendResearch={null} createSection={null} dropResearch={null} close={() => { setSelection({ kind: 'all' }); setScreen('library'); }}
+      touch={{ compact: layout === 'compact', leading: layout === 'compact' ? <button className="m-back" aria-label="Library" onClick={() => setScreen('library')}>‹</button> : mapCard ? null
+        : <button className="m-icon" aria-label={mapWide ? 'Show Library' : 'Hide Library'} onClick={() => setMapWide(value => !value)}><Glyph name={mapWide ? 'showLibrary' : 'hideLibrary'} size={22} /></button> }} />
+  </section>;
+
   // Rows are drawn again only when their own card changes, so what they do is looked up when they are used.
   rowAct.current = { open: card => openCard(card.id), trash: card => trash(card), menu: (card, at) => setMenu({ card, at }) };
   const today = new Date().toDateString(); // the dates say "Today": at midnight every row is drawn again
 
-  const list = flashcards ? flashcardsScreen : exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
+  const list = mapsShown ? mapScreen : flashcards ? flashcardsScreen : exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
     <header className={`m-bar${listPast ? ' m-bar-scrolled' : ''}`}>
       {libraryBack}
       <h1>{listTitle(folder)}</h1>
@@ -566,7 +588,9 @@ export default function MobileApp() {
       openChapter={openManuscript} wide={layout === 'regular' ? listHidden : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760} wideScreen={width >= 1000} lendList={setListLent} /></div>
     : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">≡</div>
       <h2>Nothing Open</h2><p className="m-secondary">Choose something to write in, or start a new document.</p></div></div>;
-  const regularDetail = flashcards ? (flashCard ? <div className="m-column m-detail"><CardDetail key={`flash-${flashCard}`} entry={{ id: flashCard }} library={library} saved={cardSaved}
+  const regularDetail = mapsShown ? (mapCard ? <div className="m-column m-detail"><CardDetail key={`map-${mapCard.serial}`} entry={{ id: mapCard.id }} library={library} saved={cardSaved}
+      width={width / 2} besides close={() => setMapCard(null)} setStatus={setStatus} followLink={followLink} /></div> : null)
+    : flashcards ? (flashCard ? <div className="m-column m-detail"><CardDetail key={`flash-${flashCard}`} entry={{ id: flashCard }} library={library} saved={cardSaved}
       width={(width - padSide) / 2} besides close={() => setFlashCard(null)} setStatus={setStatus} followLink={followLink} /></div> : null)
     : exposition ? manuscriptDetail : placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
     : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={(cardOnly ? width : width - padSide) / 2}
@@ -577,13 +601,13 @@ export default function MobileApp() {
 
   return <main className={`m-app m-${layout}`} data-screen={screen}>
     {layout === 'regular'
-      ? <div className={`m-columns${flashcards && flashCard ? ' m-flash-beside' : ''}${(cardOnly && !exposition && !flashcards && (open || reading)) || (exposition && writing && listHidden) ? ' m-card-only' : ''}`}>
-        {flashcards || libraryShown ? sidebar : list}{flashcards ? list : null}{regularDetail}</div>
+      ? <div className={`m-columns${flashcards && flashCard ? ' m-flash-beside' : ''}${mapsShown ? mapCard ? ' m-map-beside' : mapWide ? ' m-card-only' : '' : ''}${(cardOnly && !mapsShown && !exposition && !flashcards && (open || reading)) || (exposition && writing && listHidden) ? ' m-card-only' : ''}`}>
+        {flashcards || mapsShown || libraryShown ? sidebar : list}{flashcards || mapsShown ? list : null}{regularDetail}</div>
       : <EdgeStack screen={screen} width={width} back={compactBack}>
         {screen === 'reader' && reading ? <div className="m-column m-detail">
           <header className="m-bar"><button className="m-back" onClick={closeReader}>‹ {reading.from === 'card' && open ? 'Card' : reading.from === 'library' ? 'Library' : 'Cards'}</button><h1>{reading.id.split('/').pop().replace(/\.pdf$/i, '')}</h1><span className="m-icon" /></header>
           {reader}</div>
-          : screen === 'library' ? sidebar : flashcards ? (screen === 'card' && open ? detail : list) : exposition ? (screen === 'card' && writing ? manuscriptDetail : list) : screen === 'cards' || !open ? list : detail}
+          : screen === 'library' ? sidebar : flashcards || mapsShown ? (screen === 'card' && open ? detail : list) : exposition ? (screen === 'card' && writing ? manuscriptDetail : list) : screen === 'cards' || !open ? list : detail}
       </EdgeStack>}
     {status && <div className="m-status" role="status">{status}{undo?.message === status && <button className="m-status-undo" onClick={() => {
       setUndo(null);

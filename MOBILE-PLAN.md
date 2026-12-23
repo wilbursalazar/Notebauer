@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 9 is installed and opened on both devices; how it does with the real vault is for Wilbur to say.
+Build 10 is installed and opened on both devices; how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -76,7 +76,12 @@ Missing, most used first:
 - [x] Undo after Trash and Move, in the message at the foot of the screen (9 s). A card put back is a new file with its old text;
   the trashed one stays in Recently Deleted. Not for several cards whose names had to change in the move.
 - [ ] Same Book, card templates, and changing a card's type or orientation.
-- [ ] Maps: iPad with touch, trackpad and Pencil; iPhone to look around and open cards.
+- [x] Maps: iPad with touch; iPhone too, with everything the iPad has. The Mac's own map view with fingers added: one finger
+  moves, two zoom, a held finger opens the menu, two taps make an idea or open a card (beside the map on iPad), Select
+  chooses several and moves them together, dots join. Half-typed ideas are kept when the app is left, and a map changed on
+  the Mac is shown on coming back. Checked with real touches in mobile-check and in the iPad simulator (iPhone: look only).
+  - Not tested: Pencil; a trackpad's two-finger scroll and pinch; Zettelkasten Map; groups; Export PDF; Delete Map past its question; a large map's speed.
+  - Not there: Send to Exposition, chapters from a group, dragging cards in from the list (+ adds them).
 - [ ] Index.
 - [ ] Debate.
 - [ ] Share to Notebauer from Safari and other apps (the Mac's Quick Add and clipper).

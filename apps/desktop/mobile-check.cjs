@@ -665,10 +665,160 @@ if (!process.versions.electron) {
       results.keepsWriting = existsSync(other) && readFileSync(other, 'utf8').includes('And more.') && readdirSync(path.join(vault, 'Research')).filter(name => name.startsWith('Places')).length === 2;
       if (!results.pulled || !results.bothKept || !results.keepsWriting) console.log('two places:', readdirSync(path.join(vault, 'Research')), existsSync(other) && readFileSync(other, 'utf8'), await run(`document.querySelector('.m-app').innerText.slice(0, 400)`));
       if (!results.colour || !results.move || !results.links) console.log('card menu:', readdirSync(path.join(vault, 'Research')), await run(`document.querySelector('.m-app').innerText.slice(0, 500)`));
+
+      // ---- Maps, with real touches (the DevTools protocol's, so pointer capture and touch-action are the browser's own) ----
+      {
+      const touching = page.debugger;
+      touching.attach('1.3');
+      const touch = (type, ...points) => touching.sendCommand('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+      const tap = async (x, y) => { await touch('touchStart', [x, y]); await wait(30); await touch('touchEnd'); await wait(60); };
+      const pull = async (from, to, steps = 8) => { await touch('touchStart', from); for (let i = 1; i <= steps; i++) { await touch('touchMove', [from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps]); await wait(16); } await touch('touchEnd'); await wait(80); };
+      const mapFile = path.join(vault, '.notebauer-maps.json');
+      const ideas = () => existsSync(mapFile) ? Object.values(JSON.parse(readFileSync(mapFile, 'utf8')).maps).flatMap(map => map.ideas) : [];
+      const connections = () => Object.values(JSON.parse(readFileSync(mapFile, 'utf8')).maps).flatMap(map => map.links);
+      const until = async (test, tries = 50) => { for (let i = 0; i < tries; i++) { try { if (test()) return true; } catch { /* being written */ } await wait(100); } return false; };
+      const place = selector => run(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; })()`);
+      const nodeAt = text => run(`(() => { const e = [...document.querySelectorAll('.map-node')].find(e => e.textContent.includes(${JSON.stringify(text)})); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; })()`);
+      const press = label => run(`(() => { const e = [...document.querySelectorAll('.m-menu button, .m-maps button')].find(e => (e.getAttribute('aria-label') ?? e.textContent) === ${JSON.stringify(label)} || e.textContent === ${JSON.stringify(label)}); if (!e) throw new Error('No ' + ${JSON.stringify(label)}); e.click(); return true; })()`);
+      window.setContentSize(1180, 820);
+      await waitFor(`Boolean(document.querySelector('.m-regular'))`, 'the iPad size');
+      await wait(300);
+      if (!await run(`Boolean(document.querySelector('.m-sidebar'))`)) await run(`document.querySelector('.m-cards .m-back').click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-sidebar'))`, 'the Library');
+      await run(`[...document.querySelectorAll('.m-sidebar li button')].find(e => e.textContent.startsWith('Maps')).click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.map-empty .primary'))`, 'no maps yet');
+      await shot('pad-maps-empty');
+      await run(`document.querySelector('.map-empty .primary').click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.map-hint') || document.querySelector('.map-name-input'))`, 'a new map');
+      if (await run(`Boolean(document.querySelector('.map-name-input'))`)) await run(`document.querySelector('.map-name-input').blur(); 0`);
+      const [cx, cy] = await place('.map-canvas');
+      // Two taps: an idea there, ready for typing.
+      await tap(cx - 160, cy - 120); await tap(cx - 160, cy - 120);
+      results.mapIdea = await waitFor(`document.activeElement?.classList.contains('map-idea-input')`, 'the idea', 30).catch(() => false);
+      await type('Memory');
+      await wait(500);
+      results.mapIdea = results.mapIdea && await run(`document.activeElement?.classList.contains('map-idea-input') && document.activeElement.value === 'Memory'`);
+      await tap(cx + 260, cy + 240);
+      results.mapSaved = await until(() => ideas().some(idea => idea.text === 'Memory'));
+      // One tap chooses it; what can be done is at the foot. Branch makes a second one, joined.
+      const memory = await nodeAt('Memory');
+      await tap(memory[0], memory[1]);
+      await waitFor(`Boolean(document.querySelector('.map-touch-tools'))`, 'the tools');
+      await shot('pad-map-chosen');
+      await press('Branch');
+      await waitFor(`document.activeElement?.classList.contains('map-idea-input')`, 'the branch');
+      await type('Places');
+      await tap(cx + 260, cy + 240);
+      results.mapBranch = await until(() => ideas().some(idea => idea.text === 'Places') && connections().length === 1);
+      // A finger on an idea moves it; Undo puts it back.
+      const before = ideas().find(idea => idea.text === 'Places').position;
+      const places2 = await nodeAt('Places');
+      await pull(places2, [places2[0] + 60, places2[1] + 90]);
+      results.mapMove = await until(() => Math.abs(ideas().find(idea => idea.text === 'Places').position[1] - before[1]) > 40);
+      await press('Undo');
+      results.mapUndo = await until(() => ideas().find(idea => idea.text === 'Places').position[1] === before[1]);
+      // The same with a mouse or trackpad: words are kept by clicking elsewhere.
+      const click = async (x, y, clickCount = 1) => { for (const type of ['mousePressed', 'mouseReleased']) await touching.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount }); await wait(60); };
+      await click(cx - 160, cy + 180); await click(cx - 160, cy + 180, 2);
+      await waitFor(`document.activeElement?.classList.contains('map-idea-input')`, 'an idea by mouse');
+      await type('By mouse');
+      await click(cx + 260, cy + 240);
+      results.mapMouse = await until(() => ideas().some(idea => idea.text === 'By mouse'));
+      await press('Undo');
+      results.mapMouse = results.mapMouse && await until(() => ideas().length === 2);
+      // One finger on the empty map moves all of it; two zoom, about the point between them.
+      const still = await nodeAt('Memory');
+      await pull([cx + 200, cy + 200], [cx + 150, cy + 240]);
+      const moved = await nodeAt('Memory');
+      results.mapPan = Math.abs(moved[0] - still[0] + 50) < 3 && Math.abs(moved[1] - still[1] - 40) < 3;
+      const center = [moved[0], moved[1]];
+      await touch('touchStart', [center[0] - 60, center[1]]);
+      await touch('touchStart', [center[0] - 60, center[1]], [center[0] + 60, center[1]]);
+      for (let i = 1; i <= 10; i++) { await touch('touchMove', [center[0] - 60 - 3 * i, center[1]], [center[0] + 60 + 3 * i, center[1]]); await wait(16); }
+      await touch('touchEnd'); await wait(150);
+      const zoomed = await nodeAt('Memory');
+      results.mapPinch = Math.abs(zoomed[2] / moved[2] - 1.5) < 0.06 && Math.abs(zoomed[0] - center[0]) < 8 && Math.abs(zoomed[1] - center[1]) < 8;
+      if (!results.mapPan || !results.mapPinch) console.log('map view:', still, moved, zoomed);
+      results.mapStays = await until(() => ideas().length === 2 && ideas().find(idea => idea.text === 'Places').position[1] === before[1], 5);
+      // A held finger opens the map's menu, here and with its parts one inside another.
+      await press('More'); await wait(100); await press('Fit Map'); await wait(150);
+      const held = await nodeAt('Memory');
+      await touch('touchStart', [held[0], held[1]]); await wait(650);
+      results.mapHold = await run(`[...document.querySelectorAll('.m-menu button')].some(e => e.textContent === 'Make Card')`);
+      await touch('touchEnd'); await wait(150);
+      results.mapHold = results.mapHold && await run(`Boolean(document.querySelector('.m-menu'))`);
+      await shot('pad-map-menu');
+      await press('Idea Color ›'); await wait(150);
+      await press('Green');
+      results.mapColour = await until(() => ideas().find(idea => idea.text === 'Memory').color === 'green');
+      // Pulling a dot joins; a card from the vault, opened beside the map.
+      await press('Add Card'); await waitFor(`Boolean(document.querySelector('.map-card-picker input'))`, 'the card picker');
+      await run(`[...document.querySelectorAll('.map-card-picker li')].find(e => e.textContent.includes('Slip boxes')).click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.map-card'))`, 'the card on the map');
+      await tap(cx + 300, cy + 280);
+      const card = await nodeAt('Slip boxes');
+      await pull(card, [card[0], card[1] + 190]);
+      const lower = await nodeAt('Slip boxes');
+      const from = await nodeAt('Memory');
+      await tap(from[0], from[1]);
+      const dot = await run(`(() => { const r = document.querySelector('.map-node.selected .map-connector[data-side=bottom]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2 + 8]; })()`);
+      await pull(dot, [lower[0], lower[1]], 14);
+      results.mapConnect = await until(() => connections().length === 2);
+      if (!results.mapConnect) console.log('join:', dot, lower, connections(), ideas());
+      // Select: taps choose and let go, and a drag moves all that is chosen.
+      const chosen = () => run(`document.querySelectorAll('.map-node.selected').length`);
+      const spots = () => ideas().map(idea => idea.position[1]);
+      const spotsBefore = spots();
+      await press('Select'); await wait(100);
+      const one = await nodeAt('Memory'), two = await nodeAt('Places');
+      await tap(one[0], one[1]); await tap(two[0], two[1]);
+      results.mapSelect = await chosen() === 2;
+      await wait(400);
+      await tap(one[0], one[1]);
+      results.mapSelect = results.mapSelect && await chosen() === 1;
+      await wait(400);
+      await tap(one[0], one[1]);
+      await pull([two[0], two[1]], [two[0], two[1] - 50]);
+      results.mapMoveAll = await until(() => spots().length === 2 && spots().every((spot, i) => spot < spotsBefore[i] - 20)) && await chosen() === 2;
+      await press('Undo'); await press('Done'); await wait(150);
+      const on = await nodeAt('Slip boxes');
+      await tap(on[0], on[1]); await tap(on[0], on[1]);
+      results.mapOpen = await waitFor(`document.querySelector('.m-map-beside .m-detail .cm-content')?.textContent.includes('Slip boxes')`, 'the card beside the map', 50).catch(() => false);
+      await shot('pad-map-beside');
+      // iPhone: the map alone, and a card over it that goes back to it.
+      window.setContentSize(390, 844);
+      await waitFor(`Boolean(document.querySelector('.m-compact'))`, 'the iPhone size');
+      await waitFor(`Boolean(document.querySelector('.m-maps .map-node'))`, 'the map on iPhone').catch(async error => { await run(`document.querySelector('.m-detail .m-back')?.click(); 0`); await waitFor(`Boolean(document.querySelector('.m-maps .map-node'))`, error.message); });
+      await wait(500);
+      await press('More'); await wait(100); await press('Fit Map'); await wait(200);
+      await shot('phone-map');
+      const small = await nodeAt('Slip boxes');
+      await tap(small[0], small[1]); await wait(100);
+      results.mapPhoneTools = await run(`(() => { const r = document.querySelector('.map-touch-tools')?.getBoundingClientRect(); return Boolean(r) && r.left >= 0 && r.right <= innerWidth; })()`);
+      await shot('phone-map-chosen');
+      await press('Open');
+      results.mapPhoneOpen = await waitFor(`document.querySelector('.m-detail .cm-content')?.textContent.includes('Slip boxes')`, 'the card on iPhone', 50).catch(() => false);
+      await run(`document.querySelector('.m-detail [aria-label="Back to Cards"]').click(); 0`);
+      results.mapPhoneBack = await waitFor(`Boolean(document.querySelector('.m-maps .map-node')) && !document.querySelector('.m-detail')`, 'the map again', 40).catch(() => false);
+      // Leaving the app in the middle of an idea keeps it; a map changed elsewhere meanwhile is shown on coming back.
+      const seen = state => run(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${state}' }); document.dispatchEvent(new Event('visibilitychange')); 0`);
+      const [px, py] = await place('.map-canvas');
+      await tap(px, py - 240); await tap(px, py - 240);
+      await waitFor(`document.activeElement?.classList.contains('map-idea-input')`, 'an idea on iPhone');
+      await type('Half a thought');
+      await seen('hidden');
+      results.mapLeft = await until(() => ideas().some(idea => idea.text === 'Half a thought'));
+      await wait(500);
+      writeFileSync(mapFile, readFileSync(mapFile, 'utf8').replace('Half a thought', 'Finished on the Mac'));
+      await seen('visible');
+      results.mapReturned = await waitFor(`document.querySelector('.map-world')?.textContent.includes('Finished on the Mac')`, 'the Mac\'s change', 50).catch(() => false);
+      await shot('phone-map-returned');
+      touching.detach();
+      }
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

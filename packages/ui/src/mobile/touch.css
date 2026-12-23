@@ -100,3 +100,31 @@
    mouse (html.nb-cursor, set in app.jsx) iOS shows none, so the small menu does. */
 html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cursor) .m-app .nb-format-tooltip { display: none !important; }
 :is(#live-editor, .m-app) .m-editor .nb-format-tooltip button { min-height: 28px; min-width: 28px; font-size: 14px; }
+
+/* Maps under a finger: the Mac's canvas, a short bar, and what is chosen at its foot. */
+.m-columns.m-map-beside { grid-template-columns: 0 1.15fr 1fr; }
+.m-map-beside > :first-child { border: 0; overflow: hidden; visibility: hidden; }
+.m-maps { border-right: 1px solid var(--m-line); }
+.map-touch .map-canvas { overflow: clip; -webkit-touch-callout: none; -webkit-user-select: none; }
+.map-touch-bar { gap: 2px; }
+.map-touch-bar .map-picker { appearance: none; -webkit-appearance: none; border: 0; min-width: 0; max-width: 46%; padding: 8px 6px; font: 600 17px/1.2 -apple-system, system-ui, sans-serif; color: var(--m-text); text-overflow: ellipsis; }
+.map-touch-bar .map-name-input { flex: 1; min-width: 0; font-size: 17px; padding: 6px 8px; }
+.map-touch-bar button:disabled { opacity: .3; }
+.map-touch-bar [aria-pressed="true"] { font-weight: 600; }
+.map-touch-tools { position: absolute; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 10; display: flex; align-items: center;
+  max-width: calc(100% - 16px); border-radius: 14px; overflow: hidden; background: var(--m-bar); box-shadow: 0 4px 18px rgb(0 0 0 / .18); }
+.map-touch-tools > * { min-height: 44px; padding: 0 13px; border: 0; background: none; color: var(--m-accent); font: 500 15px/1 -apple-system, system-ui, sans-serif; white-space: nowrap; display: inline-flex; align-items: center; }
+.map-touch-tools > * + * { border-left: 0.5px solid var(--m-line); }
+.map-touch-tools button:active { background: var(--m-selected); }
+.map-touch-tools .map-touch-remove { color: var(--m-destructive); }
+.map-touch-tools .map-touch-count { color: var(--m-secondary); }
+/* The dots and the corner stay small to look at and are easy to hit; they keep their size when the map is far away. */
+.map-touch .map-connector { width: 14px; height: 14px; opacity: 0; pointer-events: none; }
+.map-touch .map-node.selected .map-connector { opacity: 1; pointer-events: auto; transform: scale(clamp(.6, calc(1 / var(--map-zoom, 1)), 2.5)); }
+.map-touch .map-connector::after, .map-touch .map-resize::after { content: ''; position: absolute; inset: -13px; }
+.map-touch .map-link .map-link-hit { stroke-width: 30; }
+.map-touch .map-card-picker input { font-size: 17px; }
+.map-touch .map-card-picker li { padding: 12px 10px; font-size: 16px; }
+.map-touch .map-card-picker { background: var(--m-bg); }
+.map-touch .map-idea-input:focus, .map-touch .map-idea-input:focus-visible { outline: 0; box-shadow: none; }
+.nb-keyboard-docked .map-touch-tools { display: none; }
