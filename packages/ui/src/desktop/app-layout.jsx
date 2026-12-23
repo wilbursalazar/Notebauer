@@ -198,7 +198,7 @@ export function ZettelControls({ number, busy, onNumber, onAutoNumber, onBranch,
  * meaning; before 17 Dec the card types sat in the same row and, inside a manuscript, meant "back to cards").
  * Then, while a card is being edited, its type as a small menu, and the card's own controls.
  */
-// flashcards: { open, toggle } while the Flashcards add-on is on.
+// flashcards: { open, toggle } while a vault is open.
 export function CardTypeBar({ current, exposition = false, editingReference = false, onType, onExposition, flashcards = null, labels = true, children = null, trailing = null, titleRow = false }) {
   const place = flashcards?.open ? 'flashcards' : exposition ? 'manuscripts' : 'cards';
   const goTo = target => {

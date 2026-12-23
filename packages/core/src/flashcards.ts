@@ -1,4 +1,4 @@
-// Flashcards add-on: spaced repetition on ordinary cards, scheduled with FSRS (the algorithm modern
+// Flashcards: spaced repetition on ordinary cards, scheduled with FSRS (the algorithm modern
 // Anki uses). A card is a flashcard when it has a back (a `%% back %%` line, everything after it) or
 // cloze deletions ({{c1::answer}} or {{c1::answer::hint}}). Its deck is the `deck:` frontmatter
 // value, else its folder. `flashcard: reverse` also asks back → front; `flashcard: typed` asks for the

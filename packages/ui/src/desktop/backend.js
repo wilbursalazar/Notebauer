@@ -46,7 +46,6 @@ import darkPlot from '@notebauer/core/dark-plot.typ?raw';
 import { addonCapabilities, removeAddon } from './addon-access.js';
 import editorProviders from './editor-providers.json';
 import { BUILTIN_ADDONS } from '../shared/builtin-addons.js';
-import { addonOn } from './official-addons.js';
 
 const bridge = () => {
   const universal = window.notebauer?.universal;
@@ -192,7 +191,7 @@ async function broadcastSnippets(current) {
 let installingAddon = false;
 const addons = addonRuntime({
   editorProviders,
-  builtIns: BUILTIN_ADDONS.map(item => ({ ...item, on: () => addonOn(item.feature) })),
+  builtIns: BUILTIN_ADDONS.map(item => ({ ...item, on: () => true })),
   services: fs => {
     const owner = () => {
       if (!session || session.vault.fs !== fs) throw new Error('The vault was closed.');
@@ -500,7 +499,7 @@ const commands = {
   write_boards: ({ vaultKey, revision, boards }) => new Boards(active(vaultKey).vault.fs).write(revision ?? null, boards),
   read_maps: ({ vaultKey }) => new MapNotes(active(vaultKey).vault.fs).read(),
   // Debate add-on (core/debate-cards.ts): the argument map's cards, new debate cards, edits to their links.
-  // Flashcards add-on: the vault's flashcards and review file, answers saved, new cards, printing.
+  // Flashcards: the vault's flashcards and review file, answers saved, new cards, printing.
   flashcards_snapshot: ({ vaultKey }) => flashcardSnapshot(active(vaultKey).drafts),
   write_flashcards: ({ vaultKey, revision, data }) => writeFlashcardData(active(vaultKey).drafts, revision ?? null, data),
   /** What's left to study today, from the index and the review file alone. */

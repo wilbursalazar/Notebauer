@@ -103,7 +103,7 @@ const builtInTemplates = [
   { key: 'reading', kind: 'research', title: 'Reading' },
   { key: 'index', kind: 'quick', title: 'Index' },
 ];
-// Flashcards add-on: a card whose title is the question and whose answer follows %% back %% (an Anki "Basic" note).
+// Flashcards: a card whose title is the question and whose answer follows %% back %% (an Anki "Basic" note).
 const flashcardTemplate = { key: 'flashcard', kind: 'quick', title: 'Flashcard', markdown: '# \n\n%% back %%\n\n' };
 
 const writer = (method, ...args) => invoke('editor_provider', { id: 'writers-workshop', method, args });
@@ -155,7 +155,6 @@ function Notebauer() {
   const [authorTool, setAuthorTool] = useState(null);
   const historyOn = useAddonOn('writing-history');
   const debateOn = useAddonOn('debate');
-  const flashcardsOn = useAddonOn('flashcards');
   const saveMap = useRef(null);
   const canvasSetter = key => async next => {
     if (saveMap.current && !(key === 'map' && next === true) && await saveMap.current() === false) return;
@@ -253,7 +252,7 @@ function Notebauer() {
     });
   };
   useEffect(() => showAddonIcon('debate', debateOn), [debateOn]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => showAddonIcon('flashcards', flashcardsOn), [flashcardsOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => showAddonIcon('flashcards', true), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [sourceForm, setSourceForm] = useState(null);
   const [capture, setCapture] = useState(null);
   const [captureSignal, signalCapture] = useState(1);
@@ -307,10 +306,10 @@ function Notebauer() {
   const researcherOn = community.providers?.includes('researchers-workshop');
   const [addonPicker, setAddonPicker] = useState(false);
   const cardTemplates = useMemo(() => {
-    const all = [...builtInTemplates, ...(flashcardsOn ? [flashcardTemplate] : []), ...addonTemplates(cardAddons),
+    const all = [...builtInTemplates, flashcardTemplate, ...addonTemplates(cardAddons),
       ...community.templates.map(template => ({ key: template.key, kind: template.kind, title: template.name, markdown: template.markdown }))];
     return all.filter((template, index) => all.findIndex(other => other.key === template.key) === index);
-  }, [cardAddons, community, flashcardsOn]);
+  }, [cardAddons, community]);
   // Community add-ons tell the window what they add (commands, card templates) and what to show.
   useEffect(() => {
     let disposed = false;
@@ -742,7 +741,7 @@ function Notebauer() {
           const text = captureMarkdown({ title: clip.title || clip.source, text: clip.text, clip });
           const card = await saveCapture('research', text, false, clip.pdf ? clip : null);
           if (card && clip.make && canMakeFlashcards()) flashcardFromClip(clip.make, clip.text.trim(), card);
-          else if (clip.make) setStatus(`Saved “${card.title}”. Turn on the Flashcards add-on to make flashcards from clips.`);
+          else if (clip.make) setStatus(`Saved “${card.title}”. Open it to make a flashcard from it.`);
         } catch (error) { setStatus(String(error)); setCapture({ clip }); return; }
       }
     })().catch(error => setStatus(String(error))).finally(() => { takingCapture.current = false; });
@@ -2311,13 +2310,13 @@ function Notebauer() {
   const [cardFlashcards, setCardFlashcards] = useState({ id: null, list: [] });
   useEffect(() => {
     const id = outputEntry?.id;
-    if (!flashcardsOn || !id || outputEntry.external || !flashcardCount) { setCardFlashcards({ id: null, list: [] }); return undefined; }
+    if (!id || outputEntry.external || !flashcardCount) { setCardFlashcards({ id: null, list: [] }); return undefined; }
     let current = true;
     invoke('card_links', { vaultKey: recovery.current.key, id }).then(({ incoming }) => {
       if (current) setCardFlashcards({ id, list: incoming.map(([source]) => source).filter(source => cardsById.get(source)?.flashcard) });
     }, () => {});
     return () => { current = false; };
-  }, [flashcardsOn, outputEntry?.id, flashcardCount]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [outputEntry?.id, flashcardCount]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Questions already written in this card (tables, Q: and A: lines, {{hide:answer}}) as flashcards of their own. */
   function flashcardsFromCard() {
     const target = focusedEditor(), entry = outputEntry;
@@ -3643,7 +3642,7 @@ function Notebauer() {
   // How the focused card is asked, if it is a flashcard; read as its menu opens, so typing costs nothing.
   const ribbonFlashcard = () => ribbonEntry ? parseFlashcard(ribbonEntry.id ?? 'Draft.md', getOutputText() ?? '')?.type ?? null : null;
   useEffect(() => {
-    if (!flashcardsOn || !vault || flashcardsOpen) return undefined;
+    if (!vault || flashcardsOpen) return undefined;
     let timer = null, stop = null, gone = false;
     const count = () => invoke('flashcards_due', { vaultKey: recovery.current.key }).then(due => { if (!gone) setFlashcardsDue(due); }, () => {});
     const later = () => { clearTimeout(timer); timer = setTimeout(count, 1500); };
@@ -3652,11 +3651,11 @@ function Notebauer() {
     listen('vault-changed', later).then(off => { if (gone) off(); else stop = off; }, () => {});
     window.addEventListener('focus', later);
     return () => { gone = true; clearTimeout(timer); clearInterval(hourly); stop?.(); window.removeEventListener('focus', later); };
-  }, [flashcardsOn, flashcardsOpen, vaultSession, Boolean(vault)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: flashcardsOn, flashcardsDue, inbox: interfaceSettings.inbox });
+  }, [flashcardsOpen, vaultSession, Boolean(vault)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: true, flashcardsDue, inbox: interfaceSettings.inbox });
   // A flashcard's source opens beside the study card, and the pane closes again with either of them.
   useEffect(() => { if (!flashcardsOpen) setStudySource(false); }, [flashcardsOpen]);
-  const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || (flashcardsOpen && flashcardsOn) || (deskOpen && researcherOn && manuscriptOpen));
+  const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || flashcardsOpen || (deskOpen && researcherOn && manuscriptOpen));
   const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
     : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
   const ribbonTags = ribbonDraftText != null ? cardInfo(ribbonDraftText).tags : ribbonEntry?.tags ?? [];
@@ -4199,7 +4198,7 @@ function Notebauer() {
           ])} />;
   const cardRibbon = <CardTypeBar current={ribbonType} exposition={manuscriptOpen} editingReference={Boolean(focusedSide)} titleRow={expositionChrome}
         onType={changeRibbonType}
-        onExposition={showExposition} flashcards={flashcardsOn && vault ? { open: flashcardsOpen, due: flashcardsDue, toggle: () => setFlashcardsOpen(open => !open) } : null}
+        onExposition={showExposition} flashcards={vault ? { open: flashcardsOpen, due: flashcardsDue, toggle: () => setFlashcardsOpen(open => !open) } : null}
         trailing={manuscriptOpen && !flashcardsOpen && <div className="exposition-controls">
           {sideGroups.length > 0 && <div className="exposition-pane-tabs" role="group" aria-label="Research pane">
             <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
@@ -4220,7 +4219,7 @@ function Notebauer() {
           <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}><ChromeIcon name="cite" /><span>Cite Zotero…</span></button>}
         {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
           title="New Research card from this card’s source (⌘⇧D)" onClick={sameBook}><ChromeIcon name="bibliography" /><span>Same Book…</span></button>}
-        {flashcardsOn && ribbonEntry && !manuscriptOpen && <ChromeMenu label="Flashcard" icon="flashcards" bare iconSize={15} disabled={busy} items={() => { const asked = ribbonFlashcard(); return [
+        {ribbonEntry && !manuscriptOpen && <ChromeMenu label="Flashcard" icon="flashcards" bare iconSize={15} disabled={busy} items={() => { const asked = ribbonFlashcard(); return [
           ...(asked && asked !== 'cloze' ? [
             ...[['basic', 'Front and Back'], ['reverse', 'Asked Both Ways'], ['typed', 'Type the Answer']].map(([type, label]) => ({
               label, checked: asked === type, run: () => changeCardMetadata('flashcard', type) })), '-',
@@ -4295,7 +4294,7 @@ function Notebauer() {
     <main data-colour-mark={interfaceSettings.colourMark} data-card-rows={interfaceSettings.cardRows} className={`workspace tauri-workspace chrome-layout${manuscriptOpen ? ' exposition-workspace' : ''}${reading ? ' reading-workspace' : ''}${readerExpanded ? ' reading-expanded' : ''}${libraryVisible && !focusWriting ? '' : ' sidebars-hidden'}${focusWriting ? ' focus-writing' : ''}${cardListVisible ? '' : ' card-list-hidden'}`}>
       <aside id="card-library" className="library chrome-library" aria-label="Card library" hidden={readerExpanded || !libraryVisible || focusWriting}>
         <IconRail items={railList}
-          current={canvasOpen ? (flashcardsOpen && flashcardsOn ? 'flashcards' : debateOpen && debateOn ? 'debate' : 'boards') : media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null)}
+          current={canvasOpen ? (flashcardsOpen ? 'flashcards' : debateOpen && debateOn ? 'debate' : 'boards') : media ? 'media' : shownSmart ?? (!manuscriptList && !shownFolder && !searchQuery ? 'all' : null)}
           onRefresh={refreshNotes} refreshDisabled={!vault || busy || refreshing} navigationDisabled={!vault || busy}
           onSelect={(key, trigger) => {
             if (!vault || busy) return;
@@ -4438,7 +4437,7 @@ function Notebauer() {
         {deskOpen && researcherOn && manuscriptOpen && vault && <DeskView load={loadDesk} revision={`${vaultSession}:${card?.id ?? ""}`}
           themes={(notes, tag) => researcher('deskThemes', notes, tag)} close={() => setDeskOpen(false)}
           openCard={id => { const entry = cardsById.get(id); if (entry && !busy) openBeside(entry, null, undefined, undefined, true); }} />}
-        {flashcardsOpen && flashcardsOn && vault && <FlashcardsView vaultKey={recovery.current.key}
+        {flashcardsOpen && vault && <FlashcardsView vaultKey={recovery.current.key}
           busy={busy} portrait={portrait} close={() => setFlashcardsOpen(false)}
           ankiTools={community.commands.filter(command => command.id.startsWith('flashcards-anki:'))}
           runTool={id => void invoke('addon_run', { id }).catch(error => setStatus(String(error.message ?? error)))}
@@ -4802,7 +4801,7 @@ function Notebauer() {
             <option value="research">Research</option>
             <option value="zettel">Zettel</option>
             <option value="quick">Quick</option>
-            {flashcardsOn && <option value="flashcard">Flashcard</option>}
+            <option value="flashcard">Flashcard</option>
           </optgroup>
           <optgroup label="Templates">
             {cardTemplates.filter(template => template.key !== 'flashcard').map(template => <option key={template.key} value={template.key}>{template.title}</option>)}

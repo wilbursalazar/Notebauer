@@ -389,7 +389,6 @@ if (!process.versions.electron) {
       await toggleSource();
       await waitFor('!!document.querySelector(".nb-live-mode")', 'return to live mode');
       assert.equal(await run(rawCard), originalCard, 'metadata visibility preserves the full card');
-      await run(`localStorage.setItem('addon-on:flashcards', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       if (process.env.NOTEBAUER_TOOLBAR) await run(`localStorage.setItem('addon-on:writing-history', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       const bounds = window.getBounds();
       window.setBounds({ x: 0, y: 0, width: 850, height: bounds.height });
@@ -516,7 +515,6 @@ if (!process.versions.electron) {
           return;
         }
       }
-      await run(`localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       window.setBounds(bounds);
       const press = async keyCode => { page.sendInputEvent({ type: 'keyDown', keyCode }); page.sendInputEvent({ type: 'keyUp', keyCode }); await wait(80); };
       if (process.env.NOTEBAUER_PRODUCTION) {
@@ -1829,7 +1827,7 @@ if (!process.versions.electron) {
       await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Source Library"))', 'the icon menu');
       await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Source Library")).click(); 0');
       await waitFor('Boolean(document.querySelector(\'.chrome-rail-button[aria-label^="Source Library"]\'))', 'the Source Library icon');
-      railCustomized = railDefault === 'Unfiled|Inbox|Favorites|Maps|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
+      railCustomized = railDefault === 'Unfiled|Inbox|Favorites|Maps|Flashcards|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
       if (!railCustomized) console.log('rail icons:', railDefault);
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Source Library"]').click(); 0`);
       await waitFor('[...document.querySelectorAll("dialog.reference-sheet[open] button")].some(b => b.textContent === "Print Bibliography Cards" && !b.disabled)', 'the Bibliography sheet');
@@ -2064,11 +2062,10 @@ if (!process.versions.electron) {
         if (!sentOK) console.log('sent:', JSON.stringify(page));
         rmSync(outside, { recursive: true, force: true });
       } catch (error) { console.log('sent:', String(error)); }
-      // Flashcards add-on: switched on, a card is added from the form, studied (Show Answer, Good), the
+      // Flashcards: a card is added from the form, studied (Show Answer, Good), the
       // answer saved in .notebauer/flashcards.json, and the deck printed question/answer on facing pages.
       let flashcardsOK = false;
       try {
-        await run(`localStorage.setItem('addon-on:flashcards', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
         await waitFor(`[...document.querySelectorAll('.chrome-rail-button')].some(b => b.title === 'Flashcards')`, 'the Flashcards icon');
         // Opened from its switch in the top bar, beside Zettel and Manuscripts (Wilbur, 12 Dec); the switch shows it pressed.
         await waitFor(`Boolean(document.querySelector('.chrome-types [aria-label="Flashcards"]'))`, 'the Flashcards switch');
@@ -2139,7 +2136,7 @@ if (!process.versions.electron) {
           && renamed === card && importOK && addOK;
         if (!flashcardsOK) console.log('flashcards:', JSON.stringify({ importOK, addOK, preview, imported, card, saved, decks, listed, offered, renamed, pages: (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length }));
       } catch (error) { console.log('flashcards:', String(error), await run(`(document.querySelector('.flash-problem') ?? document.querySelector('.flash-view') ?? document.querySelector('main') ?? document.body).innerText.slice(0, 600)`).catch(() => null)); }
-      await run(`document.querySelector('.flash-done')?.click(); localStorage.removeItem('addon-on:flashcards'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
+      await run(`document.querySelector('.flash-done')?.click(); 0`);
       let debateOK = false;
       try {
         await run(`localStorage.setItem('addon-on:debate', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);

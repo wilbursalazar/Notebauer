@@ -26,7 +26,7 @@ export function railItems({ counts = {}, media = true, index = false, bibliograp
  * (app menu), Unprinted and Bibliography are off unless the person adds them (right-click the icons).
  */
 // Four by default (Wilbur: too many icons); Recent and Boards are a right-click away.
-export const RAIL_DEFAULT = ['all', 'favorites', 'boards', 'media', 'index'];
+export const RAIL_DEFAULT = ['all', 'favorites', 'boards', 'flashcards', 'media', 'index'];
 export function railLayout(stored, available) {
   const keys = Array.isArray(stored) ? stored.filter(key => typeof key === 'string') : RAIL_DEFAULT;
   const shown = keys.filter((key, index) => available.includes(key) && keys.indexOf(key) === index);

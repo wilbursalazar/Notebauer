@@ -7,8 +7,6 @@ export const OFFICIAL_ADDONS = [
     summary: 'Record exposition writing sessions on this device. Open the calendar in the title bar from any workspace to see daily word counts.' },
   { id: 'debate', name: 'Debate',
     summary: 'Build an argument map: a resolution, AFF and DEF points, and the objections, evidence and replies under each.' },
-  { id: 'flashcards', name: 'Flashcards',
-    summary: 'Spaced repetition on your own cards: write a front and back, or hide words, and review them on an FSRS schedule. A deck is a folder. Imports Anki decks with their pictures, recordings and progress.' },
 ];
 
 const key = id => `addon-on:${id}`;

@@ -1,4 +1,4 @@
-/* Flashcards add-on (flashcards-view.jsx): quiet chrome, one card at a time. */
+/* Flashcards (flashcards-view.jsx): quiet chrome, one card at a time. */
 .flash-view { --flash-new: light-dark(#2f6db5, #7fb2ec); --flash-learning: light-dark(#b5462f, #f09a85); --flash-due: light-dark(#2f7a4f, #7fcf9f);
   position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; height: 100%; color: var(--ink); font: 13px system-ui, sans-serif; }
 .flash-view button, .flash-view select, .flash-view input, .flash-view textarea { min-height: 0; font: inherit; }

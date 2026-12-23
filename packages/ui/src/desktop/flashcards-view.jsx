@@ -1,4 +1,4 @@
-// Flashcards add-on: decks, a study session (Anki's: show the question, reveal, rate Again/Hard/Good/
+// Flashcards: decks, a study session (Anki's: show the question, reveal, rate Again/Hard/Good/
 // Easy, scheduled with FSRS), stats, importing and printing. Cards are ordinary vault cards, written in the editor; see
 // core/flashcards.ts for the format. Answers are saved to .notebauer/flashcards.json as you go.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';

@@ -1,12 +1,11 @@
 // New Flashcard: one small box over whatever is being read or written. A passage goes on the back (Flashcard) or into the
 // text (Cloze, ⇧⌘C); ⌘↩ saves it as its own file, linked to where it came from, and the page underneath never moves.
-// Each window mounts one FlashcardBoxHost while the Flashcards add-on is on; everything else calls newFlashcard().
+// Each window mounts one FlashcardBoxHost; everything else calls newFlashcard().
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { cleanDeckName, parseFlashcard } from '@notebauer/core/flashcards.ts';
 import { invoke } from './backend.js';
 import { flowing } from './flashcard-text.js';
 import { FlashcardField } from './flashcard-field.jsx';
-import { useAddonOn } from './official-addons.js';
 import './flashcard-box.css';
 
 let host = null;
@@ -14,7 +13,7 @@ const watchers = new Set();
 const setHost = next => { host = next; for (const tell of watchers) tell(); };
 export { flowing };
 export const canMakeFlashcards = () => host !== null;
-/** Whether this window can make flashcards (the add-on is on and a vault is open). */
+/** Whether this window can make flashcards (a vault is open). */
 export const useCanMakeFlashcards = () => useSyncExternalStore(tell => { watchers.add(tell); return () => watchers.delete(tell); }, canMakeFlashcards);
 
 /** Opens the box. `type` 'basic' or 'cloze'; `front`, `back`; `source` { card, title } or { href, label }, or a function read
@@ -46,12 +45,11 @@ const deckKey = (vaultKey, place) => `flash-deck:${JSON.stringify([vaultKey, pla
 const showBlanks = text => text.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '$1');
 
 export function FlashcardBoxHost({ vaultKey, openCard }) {
-  const on = useAddonOn('flashcards');
   const [request, setRequest] = useState(null);
   const [notice, setNotice] = useState(null);
   const serial = useRef(0);
   useEffect(() => {
-    if (!on || !vaultKey) return undefined;
+    if (!vaultKey) return undefined;
     const mine = { open: next => {
       // Without a cursor to go back to, the page being read takes the keyboard again, so its keys go on working.
       const page = document.activeElement?.closest('.reader')?.querySelector('.reader-stage, article[tabindex], iframe') ?? document.activeElement;
@@ -60,7 +58,7 @@ export function FlashcardBoxHost({ vaultKey, openCard }) {
     }, say: text => setNotice({ text }) };
     setHost(mine);
     return () => { if (host === mine) setHost(null); setRequest(null); setNotice(null); };
-  }, [on, vaultKey]);
+  }, [vaultKey]);
   useEffect(() => {
     if (!notice) return undefined;
     const timer = setTimeout(() => setNotice(null), notice.made ? 6000 : 3500);
