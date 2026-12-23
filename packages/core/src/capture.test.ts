@@ -66,3 +66,12 @@ test('failed Reader metadata rolls back the card and PDF', async () => {
     assert.equal((await readdir(path.join(root, 'Attachments', 'Web Clips'))).length, 0);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('a clip reviewed in the browser keeps what to do with it; others never do', () => {
+  const page = { title: 'T', text: 'Words', source: 'https://example.org/', pageText: 'Words' };
+  const direct = validateClip({ ...page, direct: true, make: 'cloze', pdf: true });
+  assert.deepEqual([direct.direct, direct.make, direct.pdf], [true, 'cloze', true]);
+  const other = validateClip({ ...page, make: 'cloze', pdf: true });
+  assert.deepEqual([other.direct, other.make, other.pdf], [undefined, undefined, undefined]);
+  assert.equal(validateClip({ ...page, direct: true, make: 'delete' as never }).make, undefined);
+});

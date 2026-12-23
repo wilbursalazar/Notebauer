@@ -2145,24 +2145,20 @@ if (!process.versions.electron) {
         await run(`localStorage.setItem('addon-on:debate', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
         await waitFor(`[...document.querySelectorAll('.chrome-rail-button')].some(b => b.title === 'Debate')`, 'the Debate icon');
         await run(`[...document.querySelectorAll('.chrome-rail-button')].find(b => b.title === 'Debate').click(); 0`);
-        await waitFor(`[...document.querySelectorAll('.debate-view button')].some(b => b.textContent.trim() === 'New Resolution')`, 'the Debate map');
         const prompt = async text => {
           await waitFor('Boolean(document.querySelector(".debate-prompt input"))', 'a title field');
           await run('document.querySelector(".debate-prompt input").focus(); 0');
           await page.insertText(text);
           await press('Return');
         };
-        await run(`[...document.querySelectorAll('.debate-view button')].find(b => b.textContent.trim() === 'New Resolution').click(); 0`);
         await prompt('Smoke resolution');
         await waitFor('Boolean(document.querySelector(".debate-resolution-card"))', 'the resolution');
         await run(`document.querySelector('[aria-label="New AFF point"]').click(); 0`);
         await prompt('Smoke point');
-        await waitFor('document.querySelectorAll(".debate-column[data-side=aff] .debate-node").length === 1', 'the AFF point');
-        await run(`[...document.querySelectorAll('.debate-node')].find(n => /Smoke point/.test(n.textContent)).click(); 0`);
-        await waitFor(`[...document.querySelectorAll('.debate-develop button')].some(b => /Objection/.test(b.textContent))`, 'the develop buttons');
-        await run(`[...document.querySelectorAll('.debate-develop button')].find(b => /Objection/.test(b.textContent)).click(); 0`);
+        await waitFor('document.querySelectorAll(".debate-node[data-side=aff]").length === 1', 'the AFF point');
+        await run(`document.querySelector('[aria-label="Add to Smoke point"]').click(); 0`);
         await prompt('Smoke objection');
-        await waitFor('document.querySelectorAll(".debate-column[data-side=aff] .debate-node").length === 2', 'the objection');
+        await waitFor('document.querySelectorAll(".debate-node[data-side=aff]").length === 2', 'the objection');
         const folder = path.join(vault, 'Debate');
         const names = require('node:fs').readdirSync(folder).sort();
         const objection = readFileSync(path.join(folder, 'AFF-01-OB-01 Smoke objection.md'), 'utf8');

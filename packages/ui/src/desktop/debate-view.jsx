@@ -1,302 +1,272 @@
-// The Debate add-on's argument map (Swift: DebateView.swift, DebateHierarchyView.swift), shown in the
-// writing area. Choose a resolution; its AFF and DEF points sit in two columns, with the objections,
-// evidence, arguments and replies under each. Select a card to develop it: new connected cards are
-// numbered and filed as Swift does (Debate/AFF-01-OB-02 Title.md), and open beside the map.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// The Debate add-on: an argument read from the top down, on Maps' canvas. The resolution, its AFF and DEF points in a
+// row, and what's said about each stacked beneath it.
+//
+//   the + under a card      a new card about it; + AFF and + DEF add points
+//   drag a card             onto another, to put it under that one
+//   double-click            opens the card beside the map
+//   right-click             everything else
+//
+// Every card is an ordinary note, numbered and filed as before (Debate/AFF-01-OB-02 Title.md).
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { DebateHierarchy, debateDisplayName, debateProjects, parseDebate } from '@notebauer/core/debate.ts';
-import { ChromeIcon } from './app-layout.jsx';
+import { belowBranch, debateBoxes, debateNodes, NODE_WIDTH, ROOT_WIDTH, step, trunk } from './debate-layout.js';
 
-const KIND = { project: 'Resolution', aff: 'AFF', def: 'DEF', evidence: 'Evidence', objection: 'Objection', argument: 'Argument', reply: 'Reply' };
-const SHORT = { project: 'RES', aff: 'AFF', def: 'DEF', evidence: 'EV', objection: 'OB', argument: 'AR', reply: 'RE' };
-const STANCE = { supports: 'Supports parent', challenges: 'Challenges parent' };
-// Swift's "Develop this point" choices, the common ones first.
-const DEVELOP = [
-  { role: 'objection', stance: 'challenges', label: 'Objection', hint: 'Add objection or counterargument' },
-  { role: 'evidence', stance: 'supports', label: 'Evidence', hint: 'Add supporting evidence' },
-  { role: 'reply', stance: null, label: 'Response', hint: 'Add response' },
-  { role: 'argument', stance: 'supports', label: 'Argument', hint: 'Add supporting argument' },
-];
-const MORE = [
-  { role: 'evidence', stance: 'challenges', label: 'Challenging evidence' },
-  { role: null, stance: null, label: 'Another kind of note' },
-];
-const UNASSIGNED = ':unassigned';
+const KIND = { project: 'Resolution', aff: 'AFF', def: 'DEF', objection: 'Objection', evidence: 'Evidence', reply: 'Response', argument: 'Argument' };
+const STANCE = { objection: 'challenges', evidence: 'supports', argument: 'supports', reply: null };
+const NEW = ':new', UNASSIGNED = ':unassigned';
 const fileOf = path => `${path}.md`;
 const message = error => String(error?.message ?? error).replace(/^Error: /, '');
+const isPoint = info => info.role === 'aff' || info.role === 'def';
 
-export default function DebateView({ vaultKey, cards, openCard, onCreatedCard, close, portrait, busy }) {
+export default function DebateView({ vaultKey, cards, openCard, onCreatedCard, close, portrait, busy, showMenu }) {
   const [snapshot, setSnapshot] = useState(null);
   const [problem, setProblem] = useState('');
   const [project, setProject] = useState(() => localStorage.getItem('debate-resolution'));
   const [selected, setSelected] = useState(null);
-  const [focus, setFocus] = useState(false);
-  const [query, setQuery] = useState('');
-  const [creating, setCreating] = useState(null); // { role, stance, parent?, project?, label }
-  const [linking, setLinking] = useState(false);
+  const [focus, setFocus] = useState(null); // one card's branch alone
+  const [naming, setNaming] = useState(false); // a new resolution
+  const [linking, setLinking] = useState(null); // the card an existing one goes under
   const loads = useRef(0);
 
   const load = useCallback(async () => {
     const run = ++loads.current;
     try {
       const found = await invoke('debate_snapshot', { vaultKey });
-      if (run === loads.current) { setSnapshot(found); setProblem(''); }
+      if (run === loads.current) setSnapshot(found);
     } catch (error) { if (run === loads.current) setProblem(message(error)); }
   }, [vaultKey]);
   // The vault is watched: when its cards change, the map follows.
   useEffect(() => { const timer = setTimeout(() => void load(), snapshot ? 250 : 0); return () => clearTimeout(timer); }, [cards, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const projects = useMemo(() => snapshot ? debateProjects(snapshot) : [], [snapshot]);
-  const projectPath = project === UNASSIGNED ? null : projects.some(item => item.path === project) ? project : projects[0]?.path ?? null;
-  const unassigned = project === UNASSIGNED || !projects.length;
-  const map = useMemo(() => snapshot && DebateHierarchy.build(snapshot, unassigned ? null : projectPath), [snapshot, unassigned, projectPath]);
+  const loose = useMemo(() => snapshot ? DebateHierarchy.build(snapshot, null) : null, [snapshot]);
+  const hasLoose = Boolean(loose && (loose.aff.length || loose.def.length));
+  const unassigned = !projects.length || (project === UNASSIGNED && hasLoose);
+  const projectPath = unassigned ? null : projects.some(item => item.path === project) ? project : projects[0].path;
+  const map = useMemo(() => !snapshot ? null : unassigned ? loose : DebateHierarchy.build(snapshot, projectPath), [snapshot, unassigned, loose, projectPath]);
   const byPath = useMemo(() => new Map((snapshot?.cards ?? []).map(card => [card.path, card])), [snapshot]);
   const entries = useMemo(() => new Map((cards ?? []).map(card => [card.id, card])), [cards]);
-  const current = selected && byPath.get(selected) || (map?.project ?? null);
-  const info = current ? parseDebate(current.content) : null;
-  const startState = Boolean(map) && !projects.length && !map.aff.length && !map.def.length;
-  const chooseProject = value => { setProject(value); setSelected(null); setFocus(false); localStorage.setItem('debate-resolution', value); };
+  const choose = value => { setProject(value); setSelected(null); setFocus(null); localStorage.setItem('debate-resolution', value); };
 
-  const searchHits = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term || !map) return [];
-    return map.visibleCards.filter(card => debateDisplayName(card).toLowerCase().includes(term) || card.content.toLowerCase().includes(term)).slice(0, 50);
-  }, [map, query]);
-
-  async function create({ role, stance, parent, project: inResolution, title }) {
+  async function create({ role, stance, parent, title }) {
     try {
+      setProblem('');
       const { card } = await invoke('create_debate_card', { vaultKey, role, title, stance: stance ?? null, portrait,
-        parent: parent ? fileOf(parent) : null, project: inResolution ? fileOf(inResolution) : null });
-      setCreating(null);
+        parent: parent ? fileOf(parent) : null, project: isPoint({ role }) && projectPath ? fileOf(projectPath) : null });
+      setNaming(false);
       onCreatedCard?.(card);
-      if (role === 'project') chooseProject(card.id.replace(/\.md$/i, ''));
+      const path = card.id.replace(/\.md$/i, '');
+      if (role === 'project') choose(path);
       await load();
-      setSelected(card.id.replace(/\.md$/i, ''));
-      openCard(card);
-    } catch (error) { setProblem(message(error)); }
+      setSelected(path);
+      return true;
+    } catch (error) { setProblem(message(error)); return false; }
   }
-  async function edit(path, change) {
-    try { await invoke('edit_debate_card', { vaultKey, id: fileOf(path), edit: change }); await load(); }
+  async function edit(path, ...changes) {
+    try { setProblem(''); for (const change of changes) await invoke('edit_debate_card', { vaultKey, id: fileOf(path), edit: change }); }
     catch (error) { setProblem(message(error)); }
+    await load();
   }
   const open = path => { const entry = entries.get(fileOf(path)); if (entry && !busy) openCard(entry); };
+  // Moving a card keeps whether it supports or challenges: a new parent alone would clear that.
+  const putUnder = (path, parent) => {
+    const { primaryStance } = parseDebate(byPath.get(path).content);
+    return edit(path, { kind: 'primary', parent: fileOf(parent) }, ...(primaryStance ? [{ kind: 'stance', stance: primaryStance }] : []));
+  };
+  const name = path => byPath.has(path) ? debateDisplayName(byPath.get(path)) : path.split('/').at(-1);
 
-  if (!snapshot) return <section className="debate-view" aria-label="Debate"><DebateBar close={close} />
-    <div className="debate-empty">{problem || 'Reading the vault…'}</div></section>;
+  function menu(event, path) {
+    const info = parseDebate(byPath.get(path).content), items = [['Open Card', () => open(path)]];
+    setSelected(path);
+    if (info.role !== 'project') items.push([focus === path ? 'Show Whole Map' : 'Show Only This Branch', () => setFocus(focus === path ? null : path)]);
+    if (info.valid && info.role !== 'project') {
+      items.push(['Put an Existing Card Under This…', () => setLinking(path)]);
+      if (info.primary) {
+        items.push(info.primaryStance === 'supports' ? ['Mark as Challenging', () => edit(path, { kind: 'stance', stance: 'challenges' })]
+          : ['Mark as Supporting', () => edit(path, { kind: 'stance', stance: 'supports' })]);
+        for (const role of ['objection', 'evidence', 'reply', 'argument']) if (role !== info.role) items.push([`Change to ${KIND[role]}`, () => edit(path, { kind: 'role', role })]);
+        for (const { path: other } of info.related) items.push([`Unlink from ${name(other)}`, () => edit(path, { kind: 'removeRelated', parent: fileOf(other) })]);
+      } else if (isPoint(info)) {
+        const on = new Set(info.projects.map(item => item.path.toLowerCase()));
+        for (const item of projects) if (!on.has(item.path.toLowerCase())) items.push([`Add to ${debateDisplayName(item)}`, () => edit(path, { kind: 'project', project: fileOf(item.path) })]);
+        if (projectPath) items.push(['Take Off This Map', () => edit(path, { kind: 'removeProject', project: fileOf(projectPath) })]);
+      }
+    }
+    showMenu?.(event, items);
+  }
 
-  return (
-    <section className="debate-view" aria-label="Debate">
-      <DebateBar close={close}>
-        {projects.length > 0 && <select className="debate-resolution" aria-label="Resolution" value={unassigned ? UNASSIGNED : projectPath ?? ''}
-          onChange={event => chooseProject(event.target.value)}>
-          {projects.map(item => <option key={item.path} value={item.path}>{debateDisplayName(item)}</option>)}
-          <option value={UNASSIGNED}>Points without a resolution</option>
-        </select>}
-        <button type="button" className="debate-quiet" onClick={() => setCreating({ role: 'project', label: 'New resolution' })} disabled={busy}>New Resolution</button>
-        <span className="debate-spacer" />
-        {projects.length > 0 && <>
-          <div className="debate-search">
-            <input type="search" placeholder="Search this map" aria-label="Search this map" value={query} onChange={event => setQuery(event.target.value)}
-              onKeyDown={event => { if (event.key === 'Enter' && searchHits[0]) { setSelected(searchHits[0].path); setQuery(''); } if (event.key === 'Escape') setQuery(''); }} />
-            {query.trim() && <ul className="debate-hits" role="listbox">
-              {searchHits.map(card => <li key={card.path} role="option" aria-selected="false" onPointerDown={event => { event.preventDefault(); setSelected(card.path); setQuery(''); }}>{debateDisplayName(card)}</li>)}
-              {!searchHits.length && <li className="empty">No cards match.</li>}
-            </ul>}
-          </div>
-          <div className="debate-segment" role="group" aria-label="Map view">
-            <button type="button" aria-pressed={!focus} onClick={() => setFocus(false)}>Full Map</button>
-            <button type="button" aria-pressed={focus} disabled={!current} onClick={() => setFocus(true)}>Focus</button>
-          </div>
-        </>}
-      </DebateBar>
-      {problem && <p className="debate-problem" role="alert">{problem}<button type="button" aria-label="Dismiss" onClick={() => setProblem('')}>×</button></p>}
-      {startState
-        ? <div className="debate-start">
-            <h2>Start with a resolution</h2>
-            <p>The claim being debated, such as “Cities should close their centres to cars.” Then add AFF and DEF points, and develop each with objections, evidence and replies.</p>
-            {creating?.role === 'project'
-              ? <TitlePrompt label="Resolution" placeholder="The claim being debated" cancel={() => setCreating(null)} create={title => create({ role: 'project', title })} />
-              : <button type="button" className="debate-primary" onClick={() => setCreating({ role: 'project', label: 'New resolution' })}>New Resolution</button>}
-          </div>
-        : <div className="debate-body">
-            <div className="debate-map" onPointerDown={event => { if (event.target === event.currentTarget) setSelected(null); }}>
-              {focus && current
-                ? <FocusView map={map} selected={current.path} select={setSelected} open={open} />
-                : <>
-                    {map.project && <div className="debate-resolution-card">
-                      <Node card={map.project} selected={current?.path === map.project.path} select={setSelected} open={open} />
-                    </div>}
-                    <div className="debate-columns">
-                      <Column side="aff" label="AFF" branches={map.aff} selected={current?.path} select={setSelected} open={open}
-                        add={map.project || unassigned ? () => setCreating({ role: 'aff', project: map.project?.path, label: 'New AFF point' }) : null} />
-                      <Column side="def" label="DEF" branches={map.def} selected={current?.path} select={setSelected} open={open}
-                        add={map.project || unassigned ? () => setCreating({ role: 'def', project: map.project?.path, label: 'New DEF point' }) : null} />
-                    </div>
-                    {map.unresolved > 0 && <p className="debate-note">{map.unresolved} connection{map.unresolved === 1 ? '' : 's'} in the vault can’t be followed (a missing card, a name two cards share, or a loop).</p>}
-                  </>}
-            </div>
-            <Inspector card={current} info={info} map={map} byPath={byPath} creating={creating} setCreating={setCreating}
-              create={create} edit={edit} open={open} focus={focus} setFocus={setFocus} busy={busy} startLink={() => setLinking(true)}
-              projects={projects} />
-          </div>}
-      {creating && !creating.inline && !(startState && creating.role === 'project') && <div className="debate-sheet-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) setCreating(null); }}>
-        <div className="debate-sheet" role="dialog" aria-label={creating.label}>
-          <h3>{creating.label}</h3>
-          <TitlePrompt label="Title" placeholder={creating.role === 'project' ? 'The claim being debated' : 'The point, in a line'}
-            cancel={() => setCreating(null)} create={title => create({ ...creating, title })} />
-        </div>
-      </div>}
-      {linking && current && <LinkPicker cards={snapshot.cards} exclude={current.path} close={() => setLinking(false)}
-        choose={async picked => {
-          setLinking(false);
-          const pickedInfo = parseDebate(picked.content);
-          // A card without a home becomes a child; one that already has a parent gets a related link.
-          await edit(picked.path, pickedInfo.primary ? { kind: 'related', parent: fileOf(current.path) } : { kind: 'primary', parent: fileOf(current.path) });
-        }} />}
-    </section>
-  );
-}
-
-function DebateBar({ close, children }) {
-  return <div className="debate-bar">
-    <span className="debate-title"><ChromeIcon name="debate" size={15} /> Debate</span>
-    {children}
-    <button type="button" className="debate-done" onClick={close}>Done</button>
-  </div>;
-}
-
-function TitlePrompt({ label, placeholder, create, cancel }) {
-  const [title, setTitle] = useState('');
-  return <form className="debate-prompt" onSubmit={event => { event.preventDefault(); if (title.trim()) create(title.trim()); }}>
-    <input autoFocus aria-label={label} placeholder={placeholder} value={title} onChange={event => setTitle(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancel(); } if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); if (title.trim()) create(title.trim()); } }} />
-    <button type="button" className="debate-quiet" onClick={cancel}>Cancel</button>
-    <button type="submit" className="debate-primary" disabled={!title.trim()}>Create</button>
-  </form>;
-}
-
-function Node({ card, stance, selected, select, open, related }) {
-  const info = parseDebate(card.content);
-  const role = info.role;
-  const shown = stance === undefined ? info.primaryStance : stance;
-  return <button type="button" className="debate-node" data-role={role ?? 'note'} data-stance={shown ?? undefined} data-related={related || undefined}
-    aria-pressed={selected} title={`${card.path}\nDouble-click to open`}
-    onClick={() => select(card.path)} onDoubleClick={() => open(card.path)}>
-    <span className="debate-chip">{role ? SHORT[role] : 'NOTE'}</span>
-    <span className="debate-node-title">{debateDisplayName(card)}</span>
-    {shown && <span className="debate-stance" aria-label={STANCE[shown]}>{shown === 'supports' ? '+' : '−'}</span>}
-    {related && <span className="debate-related-mark">related</span>}
-  </button>;
-}
-
-function Branch({ branch, selected, select, open }) {
-  return <li>
-    <Node card={branch.parent} selected={selected === branch.parent.path} select={select} open={open} />
-    {(branch.primaryBranches.length > 0 || branch.related.length > 0) && <ul>
-      {branch.primaryBranches.map(child => <Branch key={child.parent.path} branch={child} selected={selected} select={select} open={open} />)}
-      {branch.related.map(card => <li key={`related-${card.path}`}><Node card={card} related selected={selected === card.path} select={select} open={open} /></li>)}
-    </ul>}
-  </li>;
-}
-
-function Column({ side, label, branches, selected, select, open, add }) {
-  return <section className="debate-column" data-side={side} aria-label={`${label} points`}>
-    <header><h3>{label}</h3><span>{branches.length}</span>
-      {add && <button type="button" className="debate-add" onClick={add} aria-label={`New ${label} point`} title={`New ${label} point`}><ChromeIcon name="plus" size={13} /></button>}</header>
-    {branches.length
-      ? <ul className="debate-tree">{branches.map(branch => <Branch key={branch.parent.path} branch={branch} selected={selected} select={select} open={open} />)}</ul>
-      : <p className="debate-note">No {label} points yet.</p>}
+  const empty = Boolean(map) && !projects.length && !hasLoose;
+  return <section className="debate-view" aria-label="Debate">
+    <header className="map-bar">
+      {map && !empty && <select className="map-picker" aria-label="Resolution" value={unassigned ? UNASSIGNED : projectPath} disabled={busy}
+        onChange={event => event.target.value === NEW ? setNaming(true) : choose(event.target.value)}>
+        {projects.map(item => <option key={item.path} value={item.path}>{debateDisplayName(item)}</option>)}
+        {hasLoose && <option value={UNASSIGNED}>Points without a resolution</option>}
+        <option value={NEW}>New Resolution…</option>
+      </select>}
+      {focus && <button type="button" className="map-quiet" onClick={() => setFocus(null)}>Show Whole Map</button>}
+      <span className="map-spacer" />
+      <button type="button" className="map-close debate-done" onClick={close}>Done</button>
+    </header>
+    {problem && <p className="debate-problem" role="alert">{problem}<button type="button" aria-label="Dismiss" onClick={() => setProblem('')}>×</button></p>}
+    {!map ? <div className="debate-empty">{problem ? '' : 'Reading the vault…'}</div>
+      : empty || naming ? <div className="debate-start">
+        <h2>What’s being debated?</h2>
+        <TitlePrompt create={title => create({ role: 'project', title })} cancel={empty ? null : () => setNaming(false)} busy={busy} />
+      </div>
+      : <DebateCanvas key={`${vaultKey}|${projectPath}|${focus}`} map={map} focus={focus} selected={selected} select={setSelected}
+        open={open} menu={menu} create={create} putUnder={putUnder} busy={busy} />}
+    {map?.unresolved > 0 && !empty && !naming && <p className="debate-note">{map.unresolved} link{map.unresolved === 1 ? '' : 's'} can’t be followed: a missing card, a name two cards share, or a loop.</p>}
+    {linking && <LinkPicker cards={snapshot.cards} exclude={linking} close={() => setLinking(null)} choose={picked => {
+      const parent = linking, info = parseDebate(picked.content);
+      setLinking(null);
+      void edit(picked.path, info.primary ? { kind: 'related', parent: fileOf(parent) } : { kind: 'primary', parent: fileOf(parent) });
+    }} />}
   </section>;
 }
 
-function FocusView({ map, selected, select, open }) {
-  const focus = map.focus(selected);
-  if (!focus) return <p className="debate-note">This card isn’t on this resolution’s map.</p>;
-  return <div className="debate-focus">
-    {focus.ancestors.length > 0 && <ol className="debate-trail">{focus.ancestors.map(card => <li key={card.path}><Node card={card} select={select} open={open} /></li>)}</ol>}
-    <div className="debate-focus-card"><Node card={focus.selected} selected select={select} open={open} /></div>
-    {focus.relatedOnly && <p className="debate-note">This card lives elsewhere; it is linked here as a related card.</p>}
-    {focus.children.length > 0 && <><h4>Under it</h4><ul className="debate-tree flat">{focus.children.map(card => <li key={card.path}><Node card={card} select={select} open={open} /></li>)}</ul></>}
-    {focus.related.length > 0 && <><h4>Related</h4><ul className="debate-tree flat">{focus.related.map(card => <li key={card.path}><Node card={card} related select={select} open={open} /></li>)}</ul></>}
+function TitlePrompt({ create, cancel, busy }) {
+  const [title, setTitle] = useState('');
+  return <form className="debate-prompt" onSubmit={event => { event.preventDefault(); if (title.trim()) create(title.trim()); }}>
+    <input autoFocus aria-label="Resolution" placeholder="Rome should have moved its capital" value={title} disabled={busy} onChange={event => setTitle(event.target.value)}
+      onKeyDown={event => { if (event.key === 'Escape' && cancel) { event.preventDefault(); cancel(); } if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} />
+    {cancel && <button type="button" className="map-quiet" onClick={cancel}>Cancel</button>}
+    <button type="submit" className="map-close" disabled={!title.trim() || busy}>Start</button>
+  </form>;
+}
+
+function DebateCanvas({ map, focus, selected, select, open, menu, create, putUnder, busy }) {
+  const canvas = useRef(null), elements = useRef(new Map()), fitted = useRef(false);
+  const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
+  const [heights, setHeights] = useState({});
+  const [drag, setDrag] = useState(null); // the canvas, or a card on its way to another
+  const [draft, setDraft] = useState(null); // the card being written: { parent, side, role, stance }
+  const nodes = useMemo(() => debateNodes(map, focus), [map, focus]);
+  const { boxes, next } = debateBoxes(nodes, heights);
+  const root = nodes.find(node => !node.side);
+
+  useLayoutEffect(() => {
+    const found = {};
+    for (const node of nodes) { const element = elements.current.get(node.id); if (element) found[node.id] = element.offsetHeight; }
+    if (Object.keys(found).length !== Object.keys(heights).length || Object.entries(found).some(([id, h]) => heights[id] !== h)) setHeights(found);
+    else if (!fitted.current) { fitted.current = true; fit(); }
+  });
+
+  /** The whole width in view with the resolution at the top; a long debate runs on below. */
+  function fit() {
+    const rect = canvas.current.getBoundingClientRect(), all = Object.values(boxes);
+    const left = Math.min(next.aff.x - 64, ...all.map(b => b.x)), right = Math.max(next.def.x + 64, ...all.map(b => b.x + b.w));
+    const zoom = Math.min(1, Math.max(.5, (rect.width - 48) / (right - left)));
+    setView({ zoom, x: rect.width / 2 - (left + right) / 2 * zoom, y: 36 });
+  }
+  function reveal(box) {
+    const rect = canvas.current.getBoundingClientRect(), nudge = (low, high, size) => low < 16 ? 16 - low : high > size - 16 ? Math.max(size - 16 - high, 16 - low) : 0;
+    setView(now => ({ ...now, x: now.x + nudge(box.x * now.zoom + now.x, (box.x + box.w) * now.zoom + now.x, rect.width),
+      y: now.y + nudge(box.y * now.zoom + now.y, (box.y + box.h) * now.zoom + now.y, rect.height) }));
+  }
+  useEffect(() => { if (selected && boxes[selected]) reveal(boxes[selected]); }, [selected, nodes]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const element = canvas.current;
+    const wheel = event => {
+      event.preventDefault();
+      const rect = element.getBoundingClientRect(), px = event.clientX - rect.left, py = event.clientY - rect.top;
+      setView(now => {
+        if (!event.ctrlKey && !event.metaKey) return { ...now, x: now.x - event.deltaX, y: now.y - event.deltaY };
+        const zoom = Math.min(2, Math.max(.2, now.zoom * Math.exp(-event.deltaY * .0045)));
+        return { zoom, x: px - (px - now.x) * (zoom / now.zoom), y: py - (py - now.y) * (zoom / now.zoom) };
+      });
+    };
+    element.addEventListener('wheel', wheel, { passive: false });
+    return () => element.removeEventListener('wheel', wheel);
+  }, []);
+
+  function write(next) {
+    if (busy) return;
+    setDraft(next);
+    reveal({ ...placeOf(next), w: NODE_WIDTH, h: 72 });
+  }
+  const placeOf = ({ parent, side }) => parent ? belowBranch(nodes, boxes, parent) : side === 'aff' ? { x: next.aff.x - NODE_WIDTH, y: next.aff.y } : next.def;
+  const under = event => document.elementFromPoint(event.clientX, event.clientY)?.closest?.('.debate-node')?.dataset.node ?? null;
+  const branchOf = id => { const found = new Set([id]); for (const node of nodes) if (found.has(node.parent)) found.add(node.id); return found; };
+
+  function down(event) {
+    if (event.button !== 0 || event.target.closest('button, .debate-draft')) return;
+    const id = under(event), node = nodes.find(item => item.id === id);
+    canvas.current.setPointerCapture(event.pointerId);
+    // AFF and DEF points belong to the resolution, so only what's beneath them is carried.
+    setDrag({ id, carry: Boolean(node && node.depth > 1 && !busy), start: [event.clientX, event.clientY], view, by: [0, 0], moved: false });
+  }
+  function move(event) {
+    if (!drag) return;
+    const by = [event.clientX - drag.start[0], event.clientY - drag.start[1]];
+    if (!drag.moved && Math.hypot(...by) < 5) return;
+    if (!drag.carry) setView({ ...drag.view, x: drag.view.x + by[0], y: drag.view.y + by[1] });
+    const over = drag.carry ? under(event) : null;
+    setDrag({ ...drag, by, moved: true, over: over && over !== root?.id && !branchOf(drag.id).has(over) && over !== nodes.find(node => node.id === drag.id).parent ? over : null });
+  }
+  function up() {
+    if (!drag) return;
+    setDrag(null);
+    if (!drag.moved) { select(drag.id); if (!drag.id) setDraft(null); }
+    else if (drag.over) void putUnder(drag.id, drag.over);
+  }
+  const carried = drag?.carry && drag.moved ? branchOf(drag.id) : null;
+  const at = id => carried?.has(id) ? { ...boxes[id], x: boxes[id].x + drag.by[0] / view.zoom, y: boxes[id].y + drag.by[1] / view.zoom } : boxes[id];
+  const place = draft && placeOf(draft);
+  const line = (parent, box) => parent === null || parent === root?.id ? root && trunk(boxes[root.id], box) : step(at(parent), box);
+
+  return <div ref={canvas} className={`map-canvas debate-map${drag?.moved && !drag.carry ? ' panning' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up}
+    onPointerCancel={() => setDrag(null)} onScroll={event => { event.currentTarget.scrollTop = 0; event.currentTarget.scrollLeft = 0; }}
+    onDoubleClick={event => { const id = under(event); if (id && !event.target.closest('button, .debate-draft')) open(id); }}
+    onContextMenu={event => { const id = under(event); if (id) menu(event, id); }}
+    style={{ '--grid-x': `${view.x}px`, '--grid-y': `${view.y}px`, '--grid-size': `${24 * view.zoom}px` }}>
+    <div className="map-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+      <svg className="map-links" aria-hidden="true">
+        {nodes.filter(node => node.side && !(carried && node.id === drag.id)).map(node => <g key={node.id} className="map-link"><path fill="none" d={line(node.parent, at(node.id)) || ''} /></g>)}
+        {draft && <path className="map-link-draft" fill="none" d={line(draft.parent, place) || ''} />}
+      </svg>
+      {nodes.map(node => {
+        const info = parseDebate(node.card.content), box = at(node.id), kind = KIND[info.role] ?? 'Note';
+        return <div key={node.id} ref={element => { if (element) elements.current.set(node.id, element); else elements.current.delete(node.id); }}
+          data-node={node.id} data-tone={info.role === 'aff' || info.primaryStance === 'supports' ? 'for' : info.role === 'def' || info.primaryStance === 'challenges' ? 'against' : undefined}
+          data-side={node.side ?? undefined} className={`map-node map-card debate-node${node.side ? '' : ' debate-resolution-card'}${selected === node.id ? ' selected' : ''}${drag?.over === node.id ? ' target' : ''}${carried?.has(node.id) ? ' moving' : ''}`}
+          style={{ left: box.x, top: box.y, width: node.side ? NODE_WIDTH : ROOT_WIDTH, pointerEvents: carried?.has(node.id) ? 'none' : undefined }}
+          role="button" tabIndex={0} aria-pressed={selected === node.id} aria-label={`${kind}: ${node.card.title}`}
+          onKeyDown={event => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key === 'Enter') { event.preventDefault(); open(node.id); }
+            else if (event.key === ' ') { event.preventDefault(); select(node.id); }
+            else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); menu(event, node.id); }
+          }}>
+          {node.side && <div className="debate-node-kind">{kind}</div>}
+          <div className="map-card-title">{node.card.title}</div>
+          {node.side && info.valid && <button type="button" className="debate-add" aria-label={`Add to ${node.card.title}`} title="Add a card under this one" disabled={busy}
+            onClick={() => { const role = info.role === 'objection' ? 'reply' : 'objection'; write({ parent: node.id, side: node.side, role, stance: STANCE[role] }); }}>+</button>}
+        </div>;
+      })}
+      {!focus && ['aff', 'def'].filter(side => !(draft && !draft.parent && draft.side === side)).map(side => <button key={side} type="button" className="debate-point" data-tone={side === 'aff' ? 'for' : 'against'}
+        aria-label={`New ${side.toUpperCase()} point`} style={side === 'aff' ? { right: -next.aff.x, top: next.aff.y } : { left: next.def.x, top: next.def.y }} disabled={busy}
+        onClick={() => write({ parent: null, side, role: side, stance: null })}>+ {side.toUpperCase()}</button>)}
+      {draft && <Draft key={`${draft.parent}|${draft.side}`} draft={draft} place={place} change={role => setDraft({ ...draft, role, stance: STANCE[role] })}
+        save={async title => { if (await create({ ...draft, title })) setDraft(null); }} cancel={() => setDraft(null)} />}
+    </div>
   </div>;
 }
 
-function Inspector({ card, info, map, byPath, creating, setCreating, create, edit, open, focus, setFocus, busy, startLink, projects }) {
-  const [more, setMore] = useState(false);
-  useEffect(() => { setMore(false); }, [card?.path]);
-  if (!card || !info) return <aside className="debate-inspector"><p className="debate-note">Select a card on the map to open it or add to its argument.</p></aside>;
-  const isPoint = info.role === 'aff' || info.role === 'def';
-  const parentName = path => { const found = byPath.get(path); return found ? debateDisplayName(found) : path.split('/').at(-1); };
-  const inline = creating && creating.parent === card.path;
-  const startChild = option => setCreating({ ...option, parent: card.path, inline: true, label: option.hint ?? option.label });
-  const body = card.content.replace(/^﻿?---[\s\S]*?\n(?:---|\.\.\.)[ \t]*\r?\n/, '').split(/\r?\n/)
-    .filter(line => line.trim() && !/^#{1,6}\s/.test(line) && !/^<!-- cardify:/.test(line) && !/^(Debate project|Primary parent|Related parent): /.test(line)
-      && !/^(Argument|Defense|Reasons|Source|Evidence|Objection|Response|Reasoning|Reply):\s*$/.test(line))
-    .join(' ').slice(0, 260);
-  return <aside className="debate-inspector" aria-label="Selected card">
-    <div className="debate-kind"><span>{KIND[info.role] ?? (info.primary ? 'Connected card' : 'Card')}</span>{card.cardId && <code>{card.cardId}</code>}</div>
-    <h3 className="debate-card-title">{card.title}</h3>
-    {body && <p className="debate-excerpt">{body}</p>}
-    <div className="debate-actions">
-      <button type="button" className="debate-primary" onClick={() => open(card.path)} disabled={busy}>Open Card</button>
-      {info.role !== 'project' && <button type="button" className="debate-quiet" onClick={() => setFocus(!focus)}>{focus ? 'Show Full Map' : 'Focus on Branch'}</button>}
-    </div>
-    {!info.valid && <p className="debate-note">This card’s debate lines need fixing by hand before they can be changed here.</p>}
-    {info.valid && info.role === 'project' && <section>
-      <h4>Add a major point</h4>
-      <div className="debate-develop">
-        <button type="button" onClick={() => setCreating({ role: 'aff', project: card.path, label: 'New AFF point' })}>New AFF</button>
-        <button type="button" onClick={() => setCreating({ role: 'def', project: card.path, label: 'New DEF point' })}>New DEF</button>
-      </div>
-    </section>}
-    {info.valid && info.role !== 'project' && <>
-      {info.primary && <section className="debate-links">
-        <div className="debate-link-row"><span>Parent</span><button type="button" className="link-button" onClick={() => open(info.primary.path)}>{parentName(info.primary.path)}</button></div>
-        <label className="debate-link-row"><span>Relationship</span>
-          <select value={info.primaryStance ?? ''} onChange={event => void edit(card.path, { kind: 'stance', stance: event.target.value || null })}>
-            <option value="supports">Supports parent</option><option value="challenges">Challenges parent</option><option value="">Not specified</option>
-          </select></label>
-        {info.related.map(relation => <div className="debate-link-row" key={relation.path}><span>Related</span>
-          <button type="button" className="link-button" onClick={() => open(relation.path)}>{parentName(relation.path)}</button>
-          <button type="button" className="debate-remove" aria-label={`Remove related link to ${parentName(relation.path)}`} onClick={() => void edit(card.path, { kind: 'removeRelated', parent: fileOf(relation.path) })}>×</button></div>)}
-      </section>}
-      {isPoint && !info.primary && <section className="debate-links">
-        {info.projects.map(relation => <div className="debate-link-row" key={relation.path}><span>Resolution</span>
-          <button type="button" className="link-button" onClick={() => open(relation.path)}>{parentName(relation.path)}</button>
-          <button type="button" className="debate-remove" aria-label={`Remove from ${parentName(relation.path)}`} onClick={() => void edit(card.path, { kind: 'removeProject', project: fileOf(relation.path) })}>×</button></div>)}
-        {projects.filter(item => !info.projects.some(relation => relation.path.toLowerCase() === item.path.toLowerCase())).length > 0 &&
-          <label className="debate-link-row"><span>Add to</span>
-            <select value="" onChange={event => { if (event.target.value) void edit(card.path, { kind: 'project', project: fileOf(event.target.value) }); }}>
-              <option value="">A resolution…</option>
-              {projects.filter(item => !info.projects.some(relation => relation.path.toLowerCase() === item.path.toLowerCase()))
-                .map(item => <option key={item.path} value={item.path}>{debateDisplayName(item)}</option>)}
-            </select></label>}
-      </section>}
-      <section>
-        <h4>Develop this point</h4>
-        {inline
-          ? <><p className="debate-note">{creating.label}</p>
-              <TitlePrompt label="Title" placeholder="The point, in a line" cancel={() => setCreating(null)} create={title => create({ ...creating, title })} /></>
-          : <>
-              <div className="debate-develop">
-                {DEVELOP.map(option => <button type="button" key={option.label} title={option.hint} onClick={() => startChild(option)} disabled={busy}>
-                  <span className="debate-chip" data-role={option.role}>{SHORT[option.role]}</span>{option.label}</button>)}
-              </div>
-              <button type="button" className="debate-more" aria-expanded={more} onClick={() => setMore(!more)}>More options</button>
-              {more && <div className="debate-develop">
-                {MORE.map(option => <button type="button" key={option.label} onClick={() => startChild(option)} disabled={busy}>{option.label}</button>)}
-                <button type="button" onClick={startLink} disabled={busy}>Link an existing card…</button>
-                <label className="debate-link-row"><span>Kind</span>
-                  <select value={info.role ?? ''} onChange={event => { if (event.target.value) void edit(card.path, { kind: 'role', role: event.target.value }); }}>
-                    {!info.role && <option value="">Not marked</option>}
-                    {Object.entries(KIND).filter(([role]) => role !== 'project').map(([role, name]) => <option key={role} value={role}>{name}</option>)}
-                  </select></label>
-              </div>}
-            </>}
-      </section>
-    </>}
-    {map.unreadable > 0 && <p className="debate-note">Some notes couldn’t be read.</p>}
-  </aside>;
+/** The card being written, in the place it will take. */
+function Draft({ draft, place, change, save, cancel }) {
+  const [title, setTitle] = useState(''), [saving, setSaving] = useState(false), field = useRef(null);
+  useEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
+  const submit = async () => { if (!title.trim() || saving) return; setSaving(true); await save(title.trim()); setSaving(false); };
+  return <form className="map-node map-card debate-draft debate-prompt" style={{ left: place.x, top: place.y, width: NODE_WIDTH }} onSubmit={event => { event.preventDefault(); void submit(); }}
+    onBlur={event => { if (!title.trim() && !event.currentTarget.contains(event.relatedTarget)) cancel(); }}>
+    {draft.parent ? <select aria-label="Kind" value={draft.role} onChange={event => { change(event.target.value); field.current.focus({ preventScroll: true }); }}>
+      {Object.keys(STANCE).map(role => <option key={role} value={role}>{KIND[role]}</option>)}</select>
+      : <div className="debate-node-kind">{KIND[draft.role]}</div>}
+    <input ref={field} aria-label="Title" placeholder="In a line" value={title} disabled={saving} onChange={event => setTitle(event.target.value)}
+      onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); cancel(); } if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); } }} />
+  </form>;
 }
 
 function LinkPicker({ cards, exclude, choose, close }) {

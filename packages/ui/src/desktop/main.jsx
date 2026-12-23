@@ -39,7 +39,7 @@ import { cardLink, passageLink, headingLine, linkPickerItems, linkTitleLookup, m
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
-import CaptureDialog from './capture.jsx';
+import CaptureDialog, { captureMarkdown, flashcardFromClip } from './capture.jsx';
 import SourceDialog from './source-dialog.jsx';
 import GoalDialog from './goal-dialog.jsx';
 import { goalEdit, manuscriptWords, readGoals, sectionWordCounts, trackToday, withManuscriptGoal, withSectionGoal } from './word-goals.js';
@@ -732,10 +732,19 @@ function Notebauer() {
   useEffect(() => {
     if (capture || !captureSignal || takingCapture.current) return;
     takingCapture.current = true;
-    void invoke('take_capture').then(clip => {
-      if (clip) setCapture({ clip });
-    }, error => setStatus(String(error))).finally(() => { takingCapture.current = false; });
-  }, [captureSignal, capture]);
+    void (async () => {
+      // Clips reviewed in the browser save themselves, one after another; anything else opens the form.
+      for (let clip = await invoke('take_capture'); clip; clip = await invoke('take_capture')) {
+        if (!clip.direct || !recovery.current.key) { setCapture({ clip }); return; }
+        try {
+          const text = captureMarkdown({ title: clip.title || clip.source, text: clip.text, clip });
+          const card = await saveCapture('research', text, false, clip.pdf ? clip : null);
+          if (card && clip.make && canMakeFlashcards()) flashcardFromClip(clip.make, clip.text.trim(), card);
+          else if (clip.make) setStatus(`Saved “${card.title}”. Turn on the Flashcards add-on to make flashcards from clips.`);
+        } catch (error) { setStatus(String(error)); setCapture({ clip }); return; }
+      }
+    })().catch(error => setStatus(String(error))).finally(() => { takingCapture.current = false; });
+  }, [captureSignal, capture, vault === null]);
 
   async function changeClipper(enable) {
     try { setClipperCode(await invoke('browser_clipper_code', { enable })); }
@@ -883,6 +892,7 @@ function Notebauer() {
     if (clip) setMediaRevision(value => value + 1);
     setStatus(clip ? `Saved “${result.card.title}” and its PDF snapshot.` : `Saved “${result.card.title}”.`);
     if (!another) setCapture(null);
+    return result.card;
   }
 
   const searchQuery = query.trim();
@@ -4390,7 +4400,7 @@ function Notebauer() {
           openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
           onCreatedCard={entry => setVault(previous => previous && ({
             ...previous, cards: [...previous.cards.filter(item => item.id !== entry.id), entry] }))} />}
-        {debateOpen && debateOn && vault && !mapOpen && <DebateView vaultKey={recovery.current.key} cards={vault.cards}
+        {debateOpen && debateOn && vault && !mapOpen && <DebateView vaultKey={recovery.current.key} cards={vault.cards} showMenu={showWorkspaceMenu}
           busy={busy} portrait={portrait} close={() => setDebateOpen(false)}
           openCard={entry => { if (!busy) openBeside(entry, null, undefined, undefined, true); }}
           onCreatedCard={entry => setVault(previous => previous && ({

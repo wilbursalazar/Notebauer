@@ -789,12 +789,15 @@ function register(isTrusted) {
   // Web capture (capture.rs): the clipper endpoint and its queue live here; the main page takes clips.
   const clipper = require('./clipper.cjs');
   const windows = require('./windows.cjs');
-  clipper.onReady(() => {
+  clipper.onReady(clip => {
     const main = windows.main();
     if (!main || main.isDestroyed()) return;
-    if (main.isMinimized()) main.restore();
-    main.show();
-    main.focus();
+    // A finished clip saves itself, so the browser stays in front; one that starts a flashcard needs the window.
+    if (!clip.direct || clip.make) {
+      if (main.isMinimized()) main.restore();
+      main.show();
+      main.focus();
+    }
     main.webContents.send('universal:event', { name: 'notebauer-capture-ready', payload: null });
   });
   // Send to notebauer: the files Finder handed the app (sent-files.cjs), for the open vault.

@@ -17,7 +17,7 @@ const tokenFile = () => path.join(app.getPath('userData'), 'clipper-pairing');
 function enqueue(clip) {
   if (queue.length >= 20) throw new Error('Finish the pending captures first.');
   queue.push(clip);
-  onReady();
+  onReady(clip);
 }
 
 function serve(request, response, code) {

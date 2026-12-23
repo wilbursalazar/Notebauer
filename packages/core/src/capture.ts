@@ -11,6 +11,12 @@ export const MAX_CLIP = 512 * 1024;
 export interface Clip {
   title: string; text: string; source: string; author: string; published: string; site: string;
   selection: boolean; pageText: string; headings: { text: string; level: number }[];
+  /** Reviewed in the browser: `text` is Markdown, saved without asking again. */
+  direct?: boolean;
+  /** Then a flashcard is started from it. */
+  make?: 'basic' | 'cloze';
+  /** Keep a PDF of the page too. */
+  pdf?: boolean;
 }
 export interface Snapshot { title: string; url: string; credit: string; paragraphs: { text: string; heading: number }[] }
 
@@ -32,6 +38,11 @@ export function validateClip(input: Partial<Clip>): Clip {
       str(heading?.text).trim() && Number.isInteger(heading.level) && heading.level >= 1 && heading.level <= 6
       && new TextEncoder().encode(heading.text).length <= 512).map(heading => ({ text: heading.text, level: heading.level })),
   };
+  if (input.direct === true) {
+    result.direct = true;
+    if (input.make === 'basic' || input.make === 'cloze') result.make = input.make;
+    if (input.pdf === true && result.pageText.trim()) result.pdf = true;
+  }
   if (!result.text.trim() && !result.title) throw new Error('This page has no readable text or title.');
   return result;
 }

@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const folder = name => path.join(__dirname, 'browser-clipper', name);
 test('Chromium and Firefox carry the same code and the same permissions', () => {
-  for (const file of ['background.js', 'options.html', 'options.js']) {
+  for (const file of ['background.js', 'options.html', 'options.js', 'page.css', 'page.js', 'popup.css', 'popup.html', 'popup.js', 'reader.js']) {
     assert.equal(fs.readFileSync(path.join(folder('chromium'), file), 'utf8'), fs.readFileSync(path.join(folder('firefox'), file), 'utf8'), file);
   }
   const chromium = JSON.parse(fs.readFileSync(path.join(folder('chromium'), 'manifest.json'), 'utf8'));
@@ -17,9 +17,11 @@ test('Chromium and Firefox carry the same code and the same permissions', () => 
   assert.deepEqual({ ...firefox, background: undefined, browser_specific_settings: undefined }, { ...chromium, background: undefined, browser_specific_settings: undefined });
   assert.equal(chromium.background.service_worker, 'background.js');
   assert.deepEqual(firefox.background.scripts, ['background.js']);
+  // Browsers refuse extension files with characters that aren't valid text; plain ASCII can't have any.
+  assert.match(fs.readFileSync(path.join(folder('chromium'), 'reader.js'), 'latin1'), /^[\x00-\x7f]*$/);
 });
-test('the right-click menu: Notebauer ▸ Clip Selection, Clip Page, Pair with Notebauer…', () => {
+test('the right-click menu: Notebauer ▸ Clip Selection, Clip Page, Highlighter, Pair with Notebauer…', () => {
   const code = fs.readFileSync(path.join(folder('chromium'), 'background.js'), 'utf8');
-  for (const title of ["title: 'Notebauer'", "title: 'Clip Selection'", "title: 'Clip Page'", "title: 'Pair with Notebauer…'"]) assert.ok(code.includes(title), title);
+  for (const title of ["title: 'Notebauer'", "title: 'Clip Selection'", "title: 'Clip Page'", "title: 'Highlighter'", "title: 'Pair with Notebauer…'"]) assert.ok(code.includes(title), title);
   assert.match(code, /endpoint = 'http:\/\/127\.0\.0\.1:23120\/clip'/);
 });

@@ -7,5 +7,5 @@ api.storage.local.get('pairingCode').then(({ pairingCode }) => {
 form.addEventListener('submit', async event => {
   event.preventDefault();
   await api.storage.local.set({ pairingCode: form.elements.pairingCode.value.trim() });
-  status.textContent = 'Paired. Right-click any page and choose Notebauer ▸ Clip Page, or select text and choose Clip Selection.';
+  status.textContent = 'Paired. Click the Notebauer button on any page to clip it.';
 });

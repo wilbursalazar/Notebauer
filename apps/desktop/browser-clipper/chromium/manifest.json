@@ -1,16 +1,58 @@
 {
   "manifest_version": 3,
   "name": "Send to Notebauer",
-  "version": "1.0.0",
-  "description": "Right-click to clip a web page or a passage into Notebauer on this computer.",
-  "icons": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
-  "permissions": ["activeTab", "scripting", "contextMenus", "storage"],
-  "host_permissions": ["http://127.0.0.1:23120/*"],
-  "background": { "service_worker": "background.js" },
-  "options_ui": { "page": "options.html", "open_in_tab": true },
-  "action": {
-    "default_icon": { "16": "icon16.png", "32": "icon32.png", "48": "icon48.png", "128": "icon128.png" },
-    "default_title": "Clip this page to Notebauer"
+  "version": "2.0.0",
+  "description": "Clip a web page, a passage or your highlights into Notebauer on this computer.",
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
   },
-  "commands": { "clip-page": { "suggested_key": { "default": "Alt+Shift+N" }, "description": "Clip this page to Notebauer" } }
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:23120/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "action": {
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    },
+    "default_title": "Clip to Notebauer",
+    "default_popup": "popup.html"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+O",
+        "mac": "Command+Shift+O"
+      }
+    },
+    "clip-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+N"
+      },
+      "description": "Clip to Notebauer without the window"
+    },
+    "highlighter": {
+      "suggested_key": {
+        "default": "Alt+Shift+H"
+      },
+      "description": "Turn the highlighter on or off"
+    }
+  }
 }

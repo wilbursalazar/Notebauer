@@ -397,7 +397,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
           <details><summary>How to connect your browser</summary>
             <p>In Chrome, Edge, Brave or Arc, open Extensions, enable Developer mode and use Load unpacked to select the chromium folder.</p>
             <p>In Firefox, open about:debugging and load the extension from the firefox folder.</p>
-            <p>Enable browser clips above, paste the pairing code into the extension, then right-click a page and choose Notebauer → Clip Page or Clip Selection.</p>
+            <p>Enable browser clips above, then click the Notebauer button in the browser and paste the pairing code.</p>
           </details>
           {showClipperExtension && <div className="chrome-setting"><span>Browser extension</span>
             <button type="button" onClick={() => void showClipperExtension()}>Show Extension Folder</button></div>}

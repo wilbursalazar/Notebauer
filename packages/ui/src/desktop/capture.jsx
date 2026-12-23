@@ -1,31 +1,17 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { formatZoteroCitation } from './zotero-citations.js';
-import { typedCitation } from '../shared/same-source.mjs';
+import { newFlashcard, useCanMakeFlashcards } from './flashcard-box.jsx';
+import { captureMarkdown, heading } from './capture-text.js';
 
-const heading = text => text.trim().replace(/\s+/g, ' ');
-const linkLabel = text => heading(text).replace(/[\[\]\\]/g, '\\$&');
-const literalWebText = text => text.replace(/[\\`*_\[\]<>~]/g, '\\$&');
-
-export function captureMarkdown({ title, text, clip, source, page }) {
-  const hasCitation = Boolean(clip?.source || source);
-  const quoted = clip?.selection || source;
-  const original = clip?.source ? literalWebText(text.trim()) : text.trim();
-  const body = quoted ? original.split(/\r?\n/).map(line => '> ' + line.trimEnd()).join('\n') : original;
-  if (source?.typed && source.form === 'line') return `# ${heading(title)}\n\n${body}${body ? '\n\n' : ''}Source: ${typedCitation(source, page)}\n`
-    + (source.link ? `Source card: ${source.link}\n` : '');
-  const citation = source?.typed ? typedCitation(source, page) : source ? formatZoteroCitation(source, page) : clip?.source
-    ? [clip.author && literalWebText(heading(clip.author)), `[${linkLabel(clip.title || clip.source)}](<${clip.source}>)`,
-      clip.site && literalWebText(heading(clip.site)), clip.published && literalWebText(heading(clip.published))].filter(Boolean).join(', ') + '.'
-    : '';
-  return `# ${heading(title)}\n\n${body}${hasCitation && body ? '[^1]' : ''}${hasCitation && !body ? 'Source: ' : ''}${citation ? (body ? '\n\n[^1]: ' : '') + citation : ''}\n`;
-}
+export { captureMarkdown };
+export const flashcardFromClip = (type, words, card) => newFlashcard({ type, front: type === 'cloze' ? words : '', back: type === 'cloze' ? '' : words,
+  place: card.id, label: card.title, source: { card: card.id, title: card.title } });
 
 // library: the vault's source cards ({ id, title }); chooseSource(id) reads one as a source; newSource() opens New Source….
 export default function CaptureDialog({ request, vault, save, chooseVault, close, library = [], chooseSource, newSource }) {
   const dialog = useRef(null);
   const body = useRef(null);
   const [title, setTitle] = useState(request.clip?.title || '');
-  const [text, setText] = useState((!request.clip?.selection && request.clip?.pageText) || request.clip?.text || '');
+  const [text, setText] = useState((!request.clip?.selection && !request.clip?.direct && request.clip?.pageText) || request.clip?.text || '');
   const [page, setPage] = useState('');
   const [attachment, setAttachment] = useState(request.source?.attachment ?? '');
   const [error, setError] = useState('');
@@ -35,8 +21,10 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
   const [source, setSource] = useState(request.source);
   const [sourceId, setSourceId] = useState(request.sourceId ?? '');
   const clip = request.clip;
-  const article = clip?.source && !clip.selection && Boolean(clip.pageText?.trim() || clip.text?.trim());
+  const article = clip?.source && !clip.direct && !clip.selection && Boolean(clip.pageText?.trim() || clip.text?.trim());
   const canSaveSnapshot = !article && Boolean(clip?.source && (clip.pageText?.trim() || (!clip.selection && clip.text?.trim())));
+  // A passage can become a flashcard as it arrives: its card is saved with the source, and the flashcard links to that card.
+  const passage = Boolean(source || clip?.selection), flashcards = useCanMakeFlashcards() && passage;
   const label = source ? 'New card from the same book' : clip?.source ? 'Send to Notebauer' : 'Quick Add';
   const defaultTitle = heading(text).slice(0, 80);
   // Save and Add Another: back to the passage once the fields are enabled again (a disabled field can't take focus).
@@ -52,10 +40,12 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
         await save('web-source', text, false, { ...clip, title: title.trim() || defaultTitle, pageText: text, text });
         return;
       }
-      await save(source || clip?.source ? 'research' : 'quick', captureMarkdown({
+      const made = event.nativeEvent.submitter?.value, words = text.trim();
+      const card = await save(source || clip?.source ? 'research' : 'quick', captureMarkdown({
         title: title.trim() || defaultTitle, text, clip, source: source ? { ...source, attachment } : null, page,
       }), Boolean(source && event.nativeEvent.submitter?.value === 'another'), canSaveSnapshot && saveSnapshot ? clip : null);
       if (canSaveSnapshot) localStorage.setItem('save-web-snapshot', String(saveSnapshot));
+      if (card && (made === 'basic' || made === 'cloze')) flashcardFromClip(made, words, card);
       if (source && event.nativeEvent.submitter?.value === 'another') {
         setTitle(''); setText(''); setPage(''); refocus.current = true;
       }
@@ -97,6 +87,8 @@ export default function CaptureDialog({ request, vault, save, chooseVault, close
       <div className="actions">
         <button type="button" disabled={pending} onClick={close}>Cancel</button>
         {!vault && <button type="button" onClick={chooseVault}>Choose a Vault…</button>}
+        {vault && flashcards && [['basic', 'Flashcard', 'Save the card, then write a question for this passage'], ['cloze', 'Cloze', 'Save the card, then hide words in this passage']].map(([type, name, hint]) =>
+          <button key={type} type="submit" value={type} title={hint} disabled={pending || !text.trim()}>{name}</button>)}
         {vault && source && <button type="submit" value="another" disabled={pending || !(title.trim() || text.trim())}>Save and Add Another</button>}
         {vault && <button className="primary" type="submit" disabled={pending || !(title.trim() || text.trim())}>{pending ? 'Saving…' : article ? 'Save Source' : 'Save Card'}</button>}
       </div>
