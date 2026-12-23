@@ -155,3 +155,9 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .map-touch .debate-sheet-backdrop { padding: 12px 0; place-items: start center; grid-template-rows: minmax(0, 1fr); }
 .map-touch .debate-picker { display: flex; flex-direction: column; max-height: 100%; box-sizing: border-box; }
 .map-touch .debate-picker ul { flex: 0 1 auto; min-height: 0; max-height: none; }
+
+/* File History: when, and what that version has that the card now hasn't. */
+.m-history button > span { display: block; min-width: 0; padding-block: 9px; }
+.m-history small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 2px; font-size: 14px; line-height: 1.35; color: var(--m-secondary); }
+.m-history-text { margin: 0; padding: 4px 20px 24px; font: 17px/1.5 -apple-system, system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.m-history-restore { display: block; margin: 12px 20px; }

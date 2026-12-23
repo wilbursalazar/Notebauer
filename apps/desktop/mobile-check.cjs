@@ -120,6 +120,28 @@ if (!process.versions.electron) {
       await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
       await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Hide Card Preview').click(); 0`);
       await waitFor(`!document.querySelector('.m-preview')`, 'the phone preview hidden');
+      // File History: the text before the change comes back under the metadata the card has now; what it had is kept as well.
+      const past = async (file, root) => {
+        const all = () => readFileSync(file, 'utf8'), had = all();
+        const sheet = async wanted => {
+          await run(`document.querySelector('${root} [aria-label="More"]').click(); 0`);
+          await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'File History…').click(); 0`);
+          await waitFor(`Boolean(document.querySelector('.m-history button'))`, 'the versions');
+          if (wanted === 0) await shot(root === '.m-card' ? 'phone-history' : 'pad-history');
+          await run(`document.querySelector('.m-history button').click(); 0`);
+          await waitFor(`Boolean(document.querySelector('.m-history-text'))`, 'one version');
+          if (wanted === 0) await shot(root === '.m-card' ? 'phone-history-text' : 'pad-history-text');
+          await run(`document.querySelector('.m-history-restore').click(); 0`);
+          await waitFor(`!document.querySelector('.m-sheet')`, 'the version put back');
+        };
+        await sheet(0);
+        const back = all();
+        await sheet(1);
+        return { had, back, again: all() };
+      };
+      const cardPast = await past(memory, '.m-card');
+      results.historyCard = !cardPast.back.includes('Written on the phone.') && cardPast.back.startsWith("---\ncard_id: '21'\nkaster_filename: explicit\n---\n# Memory palaces\n") && cardPast.again === cardPast.had;
+      if (!results.historyCard) console.log('history:', JSON.stringify(cardPast));
       // A swipe from the left edge goes back to the list.
       await drag(`document.querySelector('.m-stack')`, [6, 400], [260, 410]);
       await waitFor(`Boolean(${row('Places')})`, 'the edge swipe back');
@@ -433,6 +455,9 @@ if (!process.versions.electron) {
       const expositionSaved = readFileSync(draftFile, 'utf8') === '# Draft\n and a few more words';
       if (!expositionSaved) console.log('exposition:', JSON.stringify(readFileSync(draftFile, 'utf8')));
       await shot('pad-exposition');
+      const writingPast = await past(draftFile, '.m-manuscript');
+      results.historyExposition = !writingPast.back.includes('a few more words') && writingPast.back.startsWith('# Draft') && writingPast.again === writingPast.had;
+      if (!results.historyExposition) console.log('history:', JSON.stringify(writingPast));
       // Writing comfort: room below the last line and the caret kept a quarter of the view off the bottom edge.
       results.writingRoom = await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller');
         return parseFloat(getComputedStyle(c).paddingBottom) > innerHeight * 0.3 && parseFloat(getComputedStyle(s).fontSize) >= 17; })()`);
@@ -993,7 +1018,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

@@ -7,7 +7,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from '
 import { createRoot } from 'react-dom/client';
 import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
 import { cardDeepLink, missedCardLinkMessage, parseCardDeepLink, resolveCardDeepLink } from '@notebauer/core/deep-links.ts';
-import { savedHeaderEdit } from '../desktop/saved-header.js';
+import { headerOf, savedHeaderEdit } from '../desktop/saved-header.js';
 import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import { haptics } from './haptics.js';
@@ -45,6 +45,8 @@ import { saveSourceCard } from '../desktop/save-source.js';
 import CaptureDialog from '../desktop/capture.jsx';
 import { AddToIndexSheet, fileUnder, IndexList } from './card-index.jsx';
 import { takeShared } from './shared-clips.js';
+import { HistorySheet } from './file-history.jsx';
+import { history } from './history.js';
 import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } from './new-cards.js';
 import { passageCard } from '../desktop/passage-card.js';
 import { bookOf, ChapterSteps, Expositions, writingRoot } from './expositions.jsx';
@@ -904,6 +906,16 @@ function KeyboardBar({ editor, host, passage = null, picture = null }) {
   </div>, document.querySelector('.m-app') ?? document.body);
 }
 
+/** File History's Restore: the earlier text, under the metadata the card has now. What it had is kept first, and Undo works. */
+async function restoreText({ body, vault, state, editor, save, setStatus }) {
+  if (!await save()) return false;
+  await history.keep(vault, state.current.id, editor.current.text(), true);
+  editor.current.restoreBody(headerOf(editor.current.text()).length, body);
+  const saved = await save();
+  if (saved) setStatus('Restored. The text it had is in File History too.');
+  return saved;
+}
+
 /**
  * A manuscript (Swift's PadExpositionEditor): the writing in a centred column, Settings ▸ Exposition's
  * typeface, width and spacing; ⌘+ ⌘− ⌘0 size the writing; words and Saved below; saved as you write.
@@ -926,6 +938,8 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   // Shown at first on a wide screen (landscape, the 13-inch); on a narrower iPad the bar's Research button shows it.
   const [research, setResearch] = useState(() => roomy && (localStorage.getItem('m-manuscript-research') ?? String(wideScreen)) === 'true');
   const [outlineText, setOutlineText] = useState('');
+  const [menu, setMenu] = useState(null);
+  const [past, setPast] = useState(false);
   // Upright, the list, the writing and the research don't fit side by side: research takes the list's place, never the writing's.
   const besideList = wide || wideScreen;
   const researchShown = roomy && research && besideList;
@@ -950,7 +964,9 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
           setTitle(created.card.id.split('/').pop().replace(/\.md$/i, ''));
           opened?.(created.card.id);
         } else {
-          current.raw = (await invoke('save_card', { id: current.id, expected: current.raw, text: value })).text;
+          const before = current.raw;
+          current.raw = (await invoke('save_card', { id: current.id, expected: before, text: value })).text;
+          history.keep(library?.key, current.id, before);
         }
         setSaved(sameText(getText(), current.raw));
         noteUnsaved();
@@ -1045,6 +1061,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
     invoke('read_card', { id: listed.id }).then(disk => {
       if (disk === current.raw || !clean()) return;
       const change = textEdit(getText(), disk.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
+      history.keep(library?.key, current.id, current.raw, true); // what was here before it changed elsewhere
       current.raw = disk;
       if (change) editor.current?.syncChanges(change);
       setOutlineText(getText());
@@ -1077,10 +1094,17 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       {wide != null && <button className="m-icon" aria-label={wide ? 'Show Sidebar' : 'Hide Sidebar'} onClick={toggleWide}>
         <Glyph name={wide ? 'showLibrary' : 'hideLibrary'} size={22} /></button>}
       <h1>{title}</h1>
-      {compact && <span className="m-icon" />}
+      {library && !state.current.draft && <button className="m-icon m-more" aria-label="More" aria-haspopup="menu" onClick={event => {
+        const box = event.currentTarget.getBoundingClientRect();
+        setMenu({ x: box.right - 220, y: box.bottom + 4 });
+      }}>⋯</button>}
+      {compact && !(library && !state.current.draft) && <span className="m-icon" />}
       {roomy && library && <button className="m-icon" aria-label={researchShown ? 'Hide Research' : 'Show Research'} aria-pressed={researchShown}
         onClick={() => showResearch(!researchShown)}><Glyph name="inspector" size={22} /></button>}
     </header>
+    {menu && <ActionMenu at={menu} close={() => setMenu(null)} items={[['File History…', () => { void save(); setPast(true); }]]} />}
+    {past && <HistorySheet vault={library.key} id={state.current.id} text={getText} close={() => setPast(false)}
+      restore={body => restoreText({ body, vault: library.key, state, editor, save, setStatus })} />}
     <div className="m-card-body m-manuscript-body">
       <div className="m-editor side-card-body" ref={host} />
       <KeyboardBar editor={editor} host={host} picture={picture.choose} passage={passageTools({ editor, state, title, library, save, setStatus })} />
@@ -1478,8 +1502,10 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
           setCard({ id: created.card.id });
           opened?.(created.card.id);
         } else {
-          const saved = await invoke('save_card', { id: current.id, expected: current.raw, text: value });
+          const before = current.raw;
+          const saved = await invoke('save_card', { id: current.id, expected: before, text: value });
           current.raw = saved.text;
+          history.keep(library.key, current.id, before);
           adoptHeader(value, saved.text);
           cardSaved?.(saved.card);
           await followTitle(current, saved.text, saved.card);
@@ -1541,6 +1567,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     invoke('read_card', { id: listed.id }).then(disk => {
       if (disk === current.raw || !clean()) return;
       const change = textEdit(getText(), disk.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
+      history.keep(library?.key, current.id, current.raw, true); // what was here before it changed elsewhere
       current.raw = disk;
       take(change);
     }, () => {});
@@ -1620,6 +1647,8 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       view.destroy();
     };
   }, []);
+
+  const restore = body => restoreText({ body, vault: library.key, state, editor, save, setStatus });
 
   const title = displayTitle(card.id || null, text);
   const number = /^card_id:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m.exec(text.slice(0, 600))?.[1] ?? null;
@@ -1733,9 +1762,11 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       ...(card.id && relocate ? [['Move to Folder…', () => setSide('move')]] : []),
       ['Print Card', () => { setPrintMenu(false); printCard(); }],
       ['Save PDF…', () => { setPrintMenu(false); savePdf(); }],
+      ...(card.id ? [['File History…', () => { void save(); setSide('history'); }]] : []),
       ...(card.id && copyDeepLink ? [['Copy Deep Link', () => copyDeepLink(entryNow())]] : []),
       ...(card.id && trash ? [['Move to Trash', () => trash(entryNow()), true]] : []),
     ]} />}
+    {side === 'history' && <HistorySheet vault={library.key} id={state.current.id} text={getText} restore={restore} close={() => setSide(null)} />}
     {side === 'links' && <LinkSheet library={library} id={state.current.id} open={openLinked} close={() => setSide(null)} />}
     {side === 'move' && <MoveSheet library={library} id={state.current.id} move={move} close={() => setSide(null)} />}
     {side === 'parent' && <ParentSheet cards={parents} choose={number => { setSide(null); void changeType('zettel', number); }} close={() => setSide(null)} />}
