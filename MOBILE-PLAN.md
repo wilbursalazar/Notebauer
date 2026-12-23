@@ -142,7 +142,7 @@ Missing, most used first:
       its number right; Research Desk shows chapters (words, research cards not used yet), themes, and sources (cited where, at which
       pages); a card on it can be put in the text, a source cited. Compile Manuscript lists loose ends (TODO, TK, footnotes that lead
       nowhere). No add-on is needed. The lists the text offers ([[, @, /) have rows a finger can hit.
-      Tried in the simulators on iPhone and iPad. Not tried: a real device, a book-length project, the Themes tab by hand, VoiceOver.
+      Tried in the simulators on iPhone and iPad. Not tried: a real device, a book-length project, VoiceOver.
       Not there: Update Bibliography (Zotero is on the Mac), references into another chapter, comparing drafts (File History does part of it).
 - [ ] Add-ons: install from the Library, not only switch on and off.
 
