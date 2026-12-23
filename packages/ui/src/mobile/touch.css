@@ -231,3 +231,27 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-compile-ends textarea { width: 100%; padding: 12px 14px; box-sizing: border-box; border: 0; border-radius: 12px; background: var(--m-panel); color: inherit; font: inherit; resize: none; field-sizing: content; }
 .m-compile-ends .m-problem { margin: 0; font-size: 14px; white-space: pre-line; }
 .m-compile-ends button:disabled { opacity: .45; }
+
+/* Research Desk, Cite Source, Cross-reference. */
+.m-tabs { display: flex; margin: 4px 12px 14px; padding: 2px; border-radius: 10px; background: color-mix(in srgb, var(--m-text) 8%, transparent); }
+.m-tabs button { flex: 1; min-height: 36px; border-radius: 8px; font-size: 15px; }
+.m-tabs [aria-selected='true'] { background: color-mix(in srgb, var(--m-text) 9%, var(--m-panel)) !important; box-shadow: 0 1px 3px rgb(0 0 0 / .14); font-weight: 600; }
+.m-desk button { padding-block: 9px; }
+.m-desk button > span { min-width: 0; }
+.m-desk button > span > span { display: block; }
+.m-desk small { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--m-secondary); }
+.m-desk .m-desk-unused button { padding-left: 30px; color: var(--m-accent); }
+.m-desk-tags { display: flex; gap: 8px; padding: 0 12px 4px; overflow-x: auto; }
+.m-desk-tags button { flex: none; min-height: 36px; padding: 0 14px; border-radius: 18px; background: color-mix(in srgb, var(--m-text) 8%, transparent); font-size: 15px; }
+.m-desk-tags [aria-pressed='true'] { background: var(--m-accent) !important; color: var(--on-accent, #fff); }
+.m-desk-source { text-transform: none; letter-spacing: 0; }
+.m-desk-text { margin: 4px 20px 18px; font-size: 17px; line-height: 1.5; white-space: pre-line; -webkit-user-select: text; user-select: text; }
+.m-desk-insert { display: block; width: calc(100% - 24px); margin: 0 12px 20px; }
+.m-loose .m-row-static { font-size: 15px; box-sizing: border-box; padding-block: 8px; }
+
+/* What the text offers while typing ([[ for cards, @ for sources, / for blocks): rows a finger can hit. */
+:is(#live-editor, .m-app) .cm-tooltip.cm-tooltip-autocomplete > ul { max-width: min(440px, calc(100vw - 24px)); font-size: 16px; }
+:is(#live-editor, .m-app) .cm-tooltip.cm-tooltip-autocomplete > ul > li { min-height: 44px; padding: 6px 14px; box-sizing: border-box; }
+:is(#live-editor, .m-app) .cm-tooltip.cm-tooltip-autocomplete .cm-completionLabel { overflow: hidden; text-overflow: ellipsis; }
+.m-app .cm-tooltip-autocomplete .cm-completionIcon:not([class*='notebauer']) { display: none; }
+.m-app .cm-tooltip-autocomplete li:not(:has([class*='notebauer'])) .cm-completionDetail { display: none; }

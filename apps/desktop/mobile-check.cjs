@@ -617,6 +617,56 @@ if (!process.versions.electron) {
           && at(part, 'Opening') > 0 && at(part, 'Middle') < 0 && /Thesis/.test(asked[0]);
         if (!results.compile) console.log('compile:', JSON.stringify({ whole, part, asked }));
       } catch (error) { console.log('compile:', error.message); results.compile = false; }
+      // The Workshops' tools: cite a source with @, name a section, and the Research Desk sees both.
+      try {
+        const openingFile = path.join(vault, 'Manuscripts', 'Thesis', 'Opening.md');
+        const text = () => readFileSync(openingFile, 'utf8');
+        mkdirSync(path.join(vault, 'Bibliography'), { recursive: true });
+        writeFileSync(path.join(vault, 'Bibliography', 'Augustine Confessions.md'), '---\nkind: bibliography\n---\n# Augustine Confessions\n\nSource: Augustine, *Confessions*.\n');
+        // The device's bridge says what changed; this test window has no watcher to.
+        const changed = async paths => { for (let token = 1; token < 6; token++) page.send('universal:changed', { token, paths, full: false }); await wait(800); };
+        await changed(['Bibliography/Augustine Confessions.md']);
+        const menu = async label => {
+          await run(`document.querySelector('.m-manuscript [aria-label="More"]').click(); 0`);
+          await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === ${JSON.stringify(label)}).click(); 0`);
+        };
+        await menu('Cite Source…');
+        await waitFor(`document.querySelector('.m-sheet')?.innerText.includes('Augustine')`, 'the source listed', 50);
+        await run(`[...document.querySelectorAll('.m-sheet-bar button')].at(-1).click(); 0`);
+        await wait(300);
+        await caretEnd();
+        for (const key of ' memory @Aug') { await type(key); await wait(30); } // as fingers do it
+        await waitFor(`[...document.querySelectorAll('.cm-tooltip-autocomplete li')].some(e => e.textContent.includes('Augustine'))`, 'the source offered');
+        await run(`(() => { const li = [...document.querySelectorAll('.cm-tooltip-autocomplete li')].find(e => e.textContent.includes('Augustine')); li.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); li.click(); })(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-name input[aria-label="Page or range"]'))`, 'the page asked for');
+        await setInput('.m-name input', '12');
+        await wait(100);
+        await run(`document.querySelector('.m-name').requestSubmit(); 0`);
+        for (let i = 0; i < 40 && !text().includes('[^cite-1]:'); i++) await wait(100);
+        const cited = text();
+        await wait(300);
+        await menu('Cross-reference…');
+        await waitFor(`document.querySelectorAll('.m-desk button').length === 1`, 'the things to refer to');
+        await run(`document.querySelector('.m-desk button').click(); 0`);
+        for (let i = 0; i < 40 && !text().includes('<!--nb-ref:'); i++) await wait(100);
+        const referred = text();
+        await wait(300);
+        await menu('Research Desk');
+        await waitFor(`document.querySelectorAll('.m-desk li').length === 2`, 'the chapters on the desk');
+        await shot('pad-desk');
+        const chapters = await run(`document.querySelector('.m-desk').innerText`);
+        await run(`[...document.querySelectorAll('.m-tabs button')].at(-1).click(); 0`);
+        await waitFor(`document.querySelector('.m-desk')?.innerText.includes('Confessions')`, 'the source on the desk');
+        const source = await run(`document.querySelector('.m-desk').innerText`);
+        await shot('pad-desk-sources');
+        await run(`[...document.querySelectorAll('.m-sheet-bar button')].at(-1).click(); 0`);
+        results.workshops = /memory \[\^cite-1\]/.test(cited) && !cited.includes('@') && /\[\^cite-1\]: .*Confessions.*12/.test(cited)
+          && /Chapter 1<!--nb-ref:([\w-]+)-->/.test(referred) && /# Opening.*<!--nb-target:/.test(referred)
+          && chapters.includes('Opening') && chapters.includes('Middle') && /cited once/.test(source) && /p\. 12/.test(source);
+        rmSync(path.join(vault, 'Bibliography', 'Augustine Confessions.md')); // a later check starts without one
+        await changed(['Bibliography/Augustine Confessions.md']);
+        if (!results.workshops) console.log('workshops:', JSON.stringify({ cited, referred, chapters, source }));
+      } catch (error) { console.log('workshops:', error.message, await run(`JSON.stringify({ focus: document.hasFocus(), active: document.activeElement?.className, tips: [...document.querySelectorAll('.cm-tooltip')].map(e => e.outerHTML.slice(0, 300)) })`)); results.workshops = false; }
 
       // Words chosen in a card become a flashcard, linked to it; the card itself is not changed. Then it is studied.
       window.setContentSize(390, 844);
@@ -1105,7 +1155,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

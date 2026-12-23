@@ -973,6 +973,13 @@ if (!process.versions.electron) {
         await waitFor(rawCard + '.includes("Chapter 2<!--nb-ref:")', 'renumber reference');
         await run(view + '.dispatch({changes:{from:0,insert:"Another[^c]\\n\\n[^c]: Source: Alice, *Example*, p. 9.\\n\\n"}});0');
         await waitFor(rawCard + '.includes("Alice, *Example*.")', 'automatic bibliography refresh');
+        // Research Desk reads the open exposition as a project: its chapters, and the source just cited with its pages.
+        await click('[aria-label="Research Desk"]');
+        await waitFor('document.querySelector(".desk-table tbody")?.innerText.includes("Prior chapter")', 'the desk\'s chapters');
+        await run(`[...document.querySelectorAll('.desk-tabs button')].at(-1).click();0`);
+        await waitFor('/Augustine[^]*pp\\. 22–24/.test(document.querySelector(".desk-body")?.innerText ?? "")', 'the desk\'s sources');
+        await click('.desk-view .flash-done');
+        await waitFor('!document.querySelector(".desk-view")', 'back to writing');
         await click(historyIcon);
         await waitFor('!!document.querySelector(".author-heat")', 'history from exposition title bar');
         assert.equal(await run('document.querySelectorAll(".author-heat button").length'), 365 + new Date().getDay());

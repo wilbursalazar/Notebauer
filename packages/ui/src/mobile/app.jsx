@@ -49,6 +49,8 @@ import { HistorySheet } from './file-history.jsx';
 import { CompileSheet } from './compile.jsx';
 import { countToday, GoalsSheet, useWritingStats, WordCount } from './writing-goals.jsx';
 import { goalEdit } from '../desktop/word-goals.js';
+import { CiteSheet, DeskSheet, ReferenceSheet } from './research-tools.jsx';
+import { refreshReferences } from '../../../workshops/src/writers-workshop.js';
 import { readerTouch } from './reader-touch.jsx';
 import { history } from './history.js';
 import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } from './new-cards.js';
@@ -942,7 +944,17 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   const [research, setResearch] = useState(() => roomy && (localStorage.getItem('m-manuscript-research') ?? String(wideScreen)) === 'true');
   const [outlineText, setOutlineText] = useState(null); // null until it is read
   const stats = useWritingStats(library?.key, state.current.id, outlineText);
-  const [sheet, setSheet] = useState(null); // 'goals' or 'compile'
+  const [sheet, setSheet] = useState(null); // 'goals', 'compile', 'desk' or 'reference'
+  const [citing, setCiting] = useState(null); // { from, to, text, source? }
+  const latestLibrary = useRef(library);
+  latestLibrary.current = library;
+  const citeAtCaret = source => { const { to } = editor.current.selectionRange(); setCiting({ from: to, to, text: getText(), source }); };
+  // Cross-references keep the numbers of what they name.
+  useEffect(() => {
+    if (!outlineText?.includes('<!--nb-ref:') || outlineText !== getText()) return;
+    const changes = refreshReferences(outlineText);
+    if (changes.length) editor.current?.updateGenerated(changes);
+  }, [outlineText]);
   const [menu, setMenu] = useState(null);
   const [past, setPast] = useState(false);
   // Upright, the list, the writing and the research don't fit side by side: research takes the list's place, never the writing's.
@@ -1021,6 +1033,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       loadImage: location => imageUrl(state.current.id, location),
       pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : (setStatus('Give this a title first, then add the picture.'), Promise.resolve(null))),
       candidates: () => linkCandidates(library),
+      researchTools: () => ({ items: sourceCards(latestLibrary.current?.cards ?? []), choose: (source, from, to) => setCiting({ source, from, to, text: getText() }) }),
     });
     editor.current = view;
     const closed = openEditor({ id: () => state.current.id, save });
@@ -1111,6 +1124,9 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
         onClick={() => showResearch(!researchShown)}><Glyph name="inspector" size={22} /></button>}
     </header>
     {menu && <ActionMenu at={menu} close={() => setMenu(null)} items={[
+      ['Cite Source…', () => citeAtCaret()],
+      ['Cross-reference…', () => setSheet('reference')],
+      ['Research Desk', () => setSheet('desk')],
       ['Word Goals…', () => setSheet('goals')],
       ['Save PDF…', () => void output('export_pdf')],
       ['Print…', () => void output('print_card')],
@@ -1121,6 +1137,11 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       const before = getText(), after = edit(before);
       if (after !== before) editor.current?.changeMetadata(goalEdit(before, after));
     }} />}
+    {citing && <CiteSheet library={library} editor={editor.current} at={citing} source={citing.source} close={() => setCiting(null)} />}
+    {sheet === 'reference' && <ReferenceSheet editor={editor.current} close={() => setSheet(null)} />}
+    {sheet === 'desk' && <DeskSheet library={library} id={state.current.id} book={book} text={getText} close={() => setSheet(null)} citeSource={source => { setSheet(null); citeAtCaret(source); }}
+      open={id => { setSheet(null); void save(); openChapter?.(id); }}
+      insert={raw => { const done = editor.current?.editAtCursor((value, at) => manuscriptInsertion(raw, value, at)); if (!done) setStatus('Nothing to insert from this card.'); return done; }} />}
     {sheet === 'compile' && <CompileSheet library={library} book={book} close={() => setSheet(null)} />}
     {past && <HistorySheet vault={library.key} id={state.current.id} text={getText} close={() => setPast(false)}
       restore={body => restoreText({ body, vault: library.key, state, editor, save, setStatus })} />}

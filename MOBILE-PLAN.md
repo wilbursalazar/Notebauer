@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 17 is installed on both devices, with the share sheet (23 Dec); how it does with the real vault is for Wilbur to say.
+Build 18 is installed on both devices, with the share sheet (23 Dec); how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -137,7 +137,13 @@ Missing, most used first:
         at every app update, because iOS moves the app's folder. Fixed (`steadyPath`) and tried by reinstalling. iCloud vaults were not affected.
       - Not tested: a real device, a book-length manuscript, printing on paper, dark mode by hand, a goal set on one device and read on another.
       - Not there: page numbers and a contents page (nor on the Mac), section counts beside the headings (they are in the goals sheet).
-- [ ] Writer's and Researcher's Workshop, as far as they fit a touch screen.
+- [x] Writer's and Researcher's Workshop, as far as they fit a touch screen (build 18). In a document or chapter: @ and a title, or
+      ⋯ ▸ Cite Source…, asks for the page and writes the footnote; Cross-reference… names a chapter, section, figure or table and keeps
+      its number right; Research Desk shows chapters (words, research cards not used yet), themes, and sources (cited where, at which
+      pages); a card on it can be put in the text, a source cited. Compile Manuscript lists loose ends (TODO, TK, footnotes that lead
+      nowhere). No add-on is needed. The lists the text offers ([[, @, /) have rows a finger can hit.
+      Tried in the simulators on iPhone and iPad. Not tried: a real device, a book-length project, the Themes tab by hand, VoiceOver.
+      Not there: Update Bibliography (Zotero is on the Mac), references into another chapter, comparing drafts (File History does part of it).
 - [ ] Add-ons: install from the Library, not only switch on and off.
 
 Not possible the same way: Zotero's live link needs the Zotero app on the same Mac. Cards and citations made from it open
