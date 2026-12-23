@@ -523,6 +523,19 @@ if (!process.versions.electron) {
       window.webContents.debugger.attach();
       await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
       const byCursor = await smallMenu('mouse', 'cursor-menu');
+      // At the very top of the card there is no room above: the menu goes below, whole, inside the card's frame.
+      const whole = `(() => { const menu = document.querySelector('.nb-format-tooltip')?.getBoundingClientRect(), frame = document.querySelector('.m-card .m-editor').getBoundingClientRect(), bar = document.querySelector('.m-keybar')?.getBoundingClientRect();
+        const foot = Math.min(frame.bottom, bar?.top ?? innerHeight); return JSON.stringify([Boolean(menu) && menu.width > 80 && menu.top >= frame.top && menu.bottom <= foot && menu.left >= frame.left && menu.right <= frame.right, menu && [menu.left, menu.top, menu.right, menu.bottom], [frame.left, frame.top, frame.right, foot]]); })()`;
+      const chooseWords = (from, to) => run(`(() => { const c = document.querySelector('.m-card .cm-content'); let tile = c.cmTile ?? c.cmView; const view = (tile.root ?? tile).view ?? tile.view; const text = view.state.doc.toString(); const before = [view.state.selection.main.from, view.state.selection.main.to]; view.dispatch({ selection: { anchor: ${from}, head: ${to} } }); return JSON.stringify(before); })()`);
+      const [beforeFrom, beforeTo] = JSON.parse(await chooseWords(`text.indexOf('Eco on')`, `text.indexOf('Eco on') + 3`));
+      await wait(400); await shot('cursor-menu-top');
+      const atTop = JSON.parse(await run(whole));
+      await chooseWords(`text.indexOf(' cards') + 1`, `text.indexOf(' cards') + 6`);
+      await wait(400); await shot('cursor-menu-edge');
+      const atEdge = JSON.parse(await run(whole));
+      await chooseWords(beforeFrom, beforeTo); await wait(200);
+      results.menuInside = atTop[0] && atEdge[0];
+      if (!results.menuInside) console.log('menu inside the card:', JSON.stringify({ atTop, atEdge }));
       const byFinger = await smallMenu('touch');
       window.webContents.debugger.detach();
       const [left, , width, , visibility, onTop, room] = byCursor.startsWith('[') ? JSON.parse(byCursor) : [];
@@ -605,7 +618,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['chapters', 'cursorMenu', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

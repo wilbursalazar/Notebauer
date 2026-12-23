@@ -3,7 +3,7 @@ import { autocompletion, pickedCompletion } from '@codemirror/autocomplete';
 import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { codeFolding, foldedRanges, foldEffect, unfoldEffect, unfoldAll, syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
-import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, ViewPlugin, WidgetType } from '@codemirror/view';
+import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, tooltips, ViewPlugin, WidgetType } from '@codemirror/view';
 import { blockOptionParts, blocks, slashCompletion } from './blocks-editor.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
@@ -517,6 +517,20 @@ const formatDismissed = StateField.define({
     return !transaction.docChanged && transaction.startState.selection.eq(transaction.newSelection) && value;
   },
 });
+// On iPhone and iPad the card's own frame scrolls and cuts off what sticks out of it, and a bar lies over its foot:
+// menus keep inside what is left (above the words if they fit there, else below), not merely inside the window.
+const cardSpace = tooltips({ tooltipSpace(view) {
+  const page = view.dom.ownerDocument;
+  const space = { top: 0, left: 0, right: page.documentElement.clientWidth, bottom: page.documentElement.clientHeight };
+  const frame = view.dom.closest('.m-editor')?.getBoundingClientRect();
+  if (frame) {
+    space.top = Math.max(space.top, frame.top); space.bottom = Math.min(space.bottom, frame.bottom);
+    space.left = Math.max(space.left, frame.left + 4); space.right = Math.min(space.right, frame.right - 4);
+  }
+  const bar = page.querySelector('.m-keybar')?.getBoundingClientRect();
+  if (bar?.height && bar.left < space.right && bar.right > space.left) space.bottom = Math.min(space.bottom, bar.top);
+  return space;
+} });
 const selectionTools = (extraActions, options, icon) => showTooltip.compute(['selection', 'doc', EditorState.readOnly, formatDismissed], state => {
   const { from, to, empty } = state.selection.main;
   if (state.readOnly || empty || state.field(formatDismissed) || from < (state.field(frontmatterField, false)?.to ?? 0)) return null;
@@ -577,13 +591,19 @@ const selectionTools = (extraActions, options, icon) => showTooltip.compute(['se
       menu.className = 'nb-format-more';
       menu.hidden = true;
       menu.append(...[...blockFormats, ...moreInlineFormats, ...extras.slice(1)].map(actionButton));
+      let space = null;
       more.addEventListener('click', () => {
         menu.hidden = !menu.hidden;
+        menu.classList.remove('nb-up');
+        if (!menu.hidden && space) {
+          const bar = dom.getBoundingClientRect(), { height } = menu.getBoundingClientRect();
+          menu.classList.toggle('nb-up', bar.bottom + 4 + height > space.bottom && bar.top - 4 - height >= space.top);
+        }
         more.setAttribute('aria-expanded', String(!menu.hidden));
       });
       menu.addEventListener('click', () => { menu.hidden = true; more.setAttribute('aria-expanded', 'false'); });
       dom.append(more, menu);
-      return { dom };
+      return { dom, positioned(room) { space = room; } };
     },
   };
 });
@@ -645,7 +665,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),
     // On iPhone and iPad the keyboard's own help: capitals after a full stop, autocorrect, inline
     // predictions and Writing Tools (CodeMirror turns them off by default). Source mode keeps them off.
-    nativeTyping ? [EditorView.contentAttributes.of({ autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true' }),
+    nativeTyping ? [cardSpace, EditorView.contentAttributes.of({ autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true' }),
       // The caret stays clear of the formatting bar above the keyboard (about 52 points) as you type.
       EditorView.scrollMargins.of(() => ({ top: 12, bottom: 72 }))] : [],
     // Manuscripts (desktop and mobile): while typing, the caret stays a quarter of the view above the bottom edge

@@ -172,6 +172,7 @@ textarea, .preview {
 :is(#live-editor, .side-card-body) .nb-format-tooltip button:hover:enabled { background: var(--selection); }
 .nb-format-more { position: absolute; z-index: 2; top: calc(100% + 4px); right: 0; min-width: 145px; max-height: 240px; overflow: auto;
   display: grid; padding: 4px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 6px 18px #0002; }
+.nb-format-more.nb-up { top: auto; bottom: calc(100% + 4px); }
 .nb-format-more button { text-align: left; }
 
 .preview { overflow: auto; font: 17px/1.65 Georgia, serif; }
