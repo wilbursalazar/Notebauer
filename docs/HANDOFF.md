@@ -1,5 +1,11 @@
 # Notebauer core workspace handoff
 
+## Desktop 1.0.30 (22 December)
+
+Zotero Highlights (started on `codex/zotero-highlights`) is finished on `claude/universal`: Highlights… in the card toolbar and Import Zotero Highlights… in the card menu open a Zotero source, list its highlights and underlines, and insert the chosen ones as cited quotations. It was tested against a stand-in Zotero server (`NOTEBAUER_AUTHOR=1 NOTEBAUER_ZOTERO_HIGHLIGHTS=1 node smoke.cjs`), not yet against a real Zotero library. `codex/zotero-highlights` still holds an older uncommitted copy: continue from `claude/universal`.
+
+The icon is the cream stacked cards with an N and a red bookmark. Every size, for desktop, mobile, the clippers and the website, comes from `design/icon/notebauer-icon.png` through `node design/icon/make-icons.mjs <notebauer-site folder>`. Don't restore the dark card icon.
+
 ## Desktop 1.0.29 bug pass
 
 The installed Mac build matches `cca1e91` on `codex/map-refresh-fixes`. The branch is separate from `claude/universal`. No new GitHub release was published in this pass.
