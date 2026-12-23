@@ -16,6 +16,8 @@ export interface Highlight {
   rects: [[number, number], [number, number]][]; color: string; created: string; note: string;
   /** EPUB only: where the passage is ("epubcfi(/6/4!/4/2,/1:0,/1:20)"); pageIndex is the chapter. */
   cfi?: string;
+  /** On a web page saved in Zotero, which only Zotero opens; there are no pages. */
+  web?: boolean;
 }
 export type ReaderChange =
   | { action: 'citation'; citation: Citation }

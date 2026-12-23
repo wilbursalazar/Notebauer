@@ -62,6 +62,10 @@ export function highlightsFromItems(items: unknown[]): Highlight[] {
         color, note, created, cfi: position.value });
       continue;
     }
+    if (position.type === 'CssSelector' || position.type === 'TextPositionSelector') {
+      if (type !== 'image') found.push({ id: data.key, kind: 'text', pageIndex: 0, pageLabel: '', text, rects: [], color, note, created, web: true });
+      continue;
+    }
     if (!Number.isInteger(position.pageIndex)) continue;
     const pageIndex = position.pageIndex as number;
     const rects = (Array.isArray(position.rects) ? position.rects : [])
@@ -121,17 +125,18 @@ export function zoteroFootnote(source: ZoteroReaderSource, rawPage: string | nul
 
 /** The footnote for a card from a Zotero highlight: the page link opens the highlight itself
  * (Swift's HighlightCards.citation). */
-export function zoteroHighlightFootnote(source: ZoteroReaderSource, highlight: Pick<Highlight, 'id' | 'pageLabel'>): string {
-  let footnote = zoteroFootnote(source, highlight.pageLabel);
-  if (!source.attachment) return footnote;
-  const base = `zotero://open-pdf/${itemPath(source.library, source.attachment)}`;
+export function zoteroHighlightFootnote(source: ZoteroReaderSource, highlight: Pick<Highlight, 'id' | 'pageLabel' | 'web'>): string {
+  if (!source.attachment) return zoteroFootnote(source, highlight.pageLabel);
+  // Without a page (most ebooks, web pages) the link still needs words: “passage”, as in imported highlights.
+  const pageLabel = highlight.pageLabel || 'passage';
+  let footnote = zoteroFootnote(source, pageLabel);
+  // Notebauer's reader takes open-pdf links; a web page opens in Zotero.
+  const base = `zotero://${highlight.web ? 'open' : 'open-pdf'}/${itemPath(source.library, source.attachment)}`;
   if (footnote.includes(`(${base}?page=`)) return footnote.replace(`(${base}?page=`, `(${base}?annotation=${highlight.id}&page=`);
-  if (highlight.pageLabel) {
-    // A book location that isn't a page number ("“Chapter One”") links to the highlight too.
-    const label = escapeLabel(highlight.pageLabel);
-    const at = footnote.lastIndexOf(label);
-    if (at >= 0) footnote = `${footnote.slice(0, at)}[${label}](${base}?annotation=${highlight.id})${footnote.slice(at + label.length)}`;
-  }
+  // A book location that isn't a page number ("“Chapter One”") links to the highlight too.
+  const label = escapeLabel(pageLabel);
+  const at = footnote.lastIndexOf(label);
+  if (at >= 0) footnote = `${footnote.slice(0, at)}[${label}](${base}?annotation=${highlight.id})${footnote.slice(at + label.length)}`;
   return footnote;
 }
 

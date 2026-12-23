@@ -26,6 +26,15 @@ test('a book heading links to the highlight too (Swift Tests/Book)', () => {
     .includes('[“Commentary on Matthew”](zotero://open-pdf/library/items/EPUB1234?annotation=ANNO9999)'));
 });
 
+test('a highlight without a page still links to its passage; a saved web page opens in Zotero', () => {
+  assert.ok(zoteroHighlightFootnote(source, { id: 'ANNO9999', pageLabel: '' })
+    .endsWith('(zotero://select/library/items/ITEM1234), [passage](zotero://open-pdf/library/items/ATT56789?annotation=ANNO9999).'));
+  const [web] = highlightsFromItems([{ data: { key: 'WEBANNO1', itemType: 'annotation', annotationType: 'highlight', annotationText: 'A slip outlives the book.',
+    annotationPosition: '{"type":"CssSelector","value":"p:first-of-type"}' } }]);
+  assert.deepEqual([web.text, web.pageLabel, web.web], ['A slip outlives the book.', '', true]);
+  assert.ok(zoteroHighlightFootnote(source, web).endsWith(', [passage](zotero://open/library/items/ATT56789?annotation=WEBANNO1).'));
+});
+
 test('annotation JSON both ways, PDF text and figures (Swift Tests/Reader)', () => {
   const item = annotationItem(highlight, 'ATT56789', 792);
   assert.equal(item.itemType, 'annotation');
