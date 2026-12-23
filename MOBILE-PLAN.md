@@ -8,10 +8,10 @@ Mobile keeps its own build and version number. PLAN.md holds the history; this f
 
 | | Target | Today (iPad simulator, debug build, 23 Dec) |
 |---|---|---|
-| Reopen: tap to a list you can use | under 1 s | 4.5 s with 235 cards; 7.6 s with 2,000 |
-| iCloud slow, or a card not downloaded | list shows anyway; says how many are on their way | waits with no limit on "Opening…" |
-| Return from another app | nothing to wait for; only changed cards are read | every card is read again |
-| File requests to open 235 cards | under 20 | 491 |
+| Reopen: tap to a list you can use | under 1 s | was 4.5 s and 7.6 s (2,000 cards); now about 3.7 s and 4.2 s, 3.5 s of it iOS starting the app in the simulator |
+| iCloud slow, or a card not downloaded | list shows anyway; says how many are on their way | does so (tried with a pretend iCloud) |
+| Return from another app | nothing to wait for; only changed cards are read | only changed cards are read |
+| File requests to open 235 cards | under 20 | 12 (was 491) |
 | Typing | under 16 ms a key, 2,000 cards | 8 ms |
 | Scrolling 2,000 cards | no dropped frames | 17 ms a frame |
 | Crashes and lost text | none, killed at any moment | drafts recover; not tested by killing the app |
@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 5 is on both devices; it opened on the iPhone, the iPad was locked.
+Build 6 is installed and opened on both devices; how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -65,7 +65,8 @@ Already there: cards and all card types, Exposition with Research, preview, flas
 PDF reader, search and Open Quickly, print and PDF, links, colours, move, trash, deep links, themes, snippets, add-ons.
 
 Missing, most used first:
-- [ ] Pictures: from Photos and the camera, and by paste and drag.
+- [ ] Pictures: `/` ▸ Image already picks one. Missing: a button for it, paste and drag, and the camera permission text
+  (Info.plist has none, so Take Photo may end the app; not tried).
 - [ ] Undo after Trash and Move.
 - [ ] Same Book, card templates, and changing a card's type or orientation.
 - [ ] Maps: iPad with touch, trackpad and Pencil; iPhone to look around and open cards.
