@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 11 is installed on both devices (build 10 was also opened there); how it does with the real vault is for Wilbur to say.
+Build 12 is installed on both devices, without the share sheet (build 10 was also opened there); how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -101,8 +101,10 @@ Missing, most used first:
       become Research cards with their source, words alone Quick cards. iOS lets only the app itself open the vault, so what was
       shared waits in a folder the two share, and becomes a card when Notebauer is next in front; it is removed only once saved.
       Tried in Safari by hand: whole page and selection (iPad), a Wikipedia article with Notebauer closed, and plain text (iPhone).
-      - **Not on the devices yet:** it needs a second app ID and an app group in Wilbur's Apple account. Ask first. Any device
-        build from here on needs them.
+      - **Not on the devices yet:** it needs a second app ID and an app group in the Apple account. Wilbur left the choice to Claude
+        (23 Dec): register them. Xcode has no account signed in, so Wilbur must sign in first (Xcode ▸ Settings ▸ Apple Accounts);
+        renewing the install before 30 Dec needs that as well. Until then device builds leave the share sheet out (in the build copy only:
+        no Share target embedded, no App.entitlements).
       - Not tested: apps other than Safari, an address shared without its page, very long pages, dark mode, a failed save (unit test only).
       - Not there: the highlighter, flashcards from the sheet, a PDF of the page; pictures are kept as links, as the Mac's clipper does.
 - [ ] File History.

@@ -22,6 +22,8 @@ enum SharedClips {
 
     /// Oldest first.
     static func waiting() throws -> [[String: String]] {
+        // A build without the share sheet has no shared folder, and nothing waiting.
+        guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil else { return [] }
         let folder = try folder()
         return try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".json") }.sorted().compactMap { name in
             guard let text = try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) else { return nil }
