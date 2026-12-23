@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 18 is installed on both devices, with the share sheet (23 Dec); how it does with the real vault is for Wilbur to say.
+Build 19 is installed on the iPhone (23 Dec); the iPad was out of reach and still has 18; how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -144,7 +144,11 @@ Missing, most used first:
       nowhere). No add-on is needed. The lists the text offers ([[, @, /) have rows a finger can hit.
       Tried in the simulators on iPhone and iPad. Not tried: a real device, a book-length project, VoiceOver.
       Not there: Update Bibliography (Zotero is on the Mac), references into another chapter, comparing drafts (File History does part of it).
-- [ ] Add-ons: install from the Library, not only switch on and off.
+- [x] Add-ons and themes from the Library (build 19): Settings ▸ Get Add-ons… and Get Themes…, with Update and Remove. The
+  same checksum check as the Mac. Add-ons that cannot run here (Pandoc, the Zotero ones) are named as "Only on the Mac"; the
+  Workshops are left out, being part of the app. Tried with the real Library in both simulators: installed, run, removed.
+  Fixed on the way: a removal that failed (a folder with no Trash) switched the add-on off anyway; and rows stayed tinted
+  after a tap. Not tested: a real device, no connection, an update from the real Library (only with stand-in files).
 
 Not possible the same way: Zotero's live link needs the Zotero app on the same Mac. Cards and citations made from it open
 and print on iPhone and iPad.

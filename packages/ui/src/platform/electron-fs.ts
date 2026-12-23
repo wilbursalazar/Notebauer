@@ -21,6 +21,9 @@ export interface UniversalBridge {
   openExternal(url: string): Promise<void>;
   /** New Source… lookup: an ISBN, DOI, arXiv ID or web address → the work's fields. */
   lookupSource?(value: string): Promise<unknown>;
+  /** The notebauer Library: its catalog (null) or one of its files; the add-on catalog (null) or one release's code. */
+  library?(file: string | null): Promise<string>;
+  addonDownload?(id: string | null, version?: string): Promise<string>;
   /** Card deep links (notebauer://card/…) waiting for the window, oldest first. */
   takeLinks?(): Promise<string[]>;
   /** iPhone and iPad: what was shared from other apps, waiting to become cards. */

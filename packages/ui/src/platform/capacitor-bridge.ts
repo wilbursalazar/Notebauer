@@ -8,6 +8,7 @@ import { accountHosts, requestAccount } from '../mobile/addon-account.js';
 import { addonPrompt } from '../desktop/addon-prompt.js';
 import sourceLookup from '../../../../apps/desktop/source-lookup.cjs';
 import { searchHosts, searchRequest } from '../mobile/addon-search.js';
+import { libraryFiles } from '../mobile/library-files.js';
 import { exchangeTable } from '../mobile/addon-tables.js';
 import type { OpenedVault, UniversalBridge } from './electron-fs.ts';
 
@@ -69,7 +70,14 @@ const opened = (vault: OpenedVault | null) => {
   return vault;
 };
 
+// The Library, fetched natively and never from a cache, so a new release is seen at once.
+const library = libraryFiles(async (url: string) => {
+  const answer = await CapacitorHttp.get({ url, headers: { 'User-Agent': 'notebauer', 'Cache-Control': 'no-cache' }, responseType: 'text', connectTimeout: 15000, readTimeout: 20000 });
+  return { status: answer.status, text: typeof answer.data === 'string' ? answer.data : JSON.stringify(answer.data) };
+});
+
 export const capacitorBridge: UniversalBridge = {
+  ...library,
   bulk: Capacitor.getPlatform() === 'ios',
   choose: async () => opened((await Vault.choose()).vault),
   restore: async () => opened((await Vault.restore()).vault),

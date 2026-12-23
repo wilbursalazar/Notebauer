@@ -49,6 +49,7 @@ import { HistorySheet } from './file-history.jsx';
 import { CompileSheet } from './compile.jsx';
 import { countToday, GoalsSheet, useWritingStats, WordCount } from './writing-goals.jsx';
 import { goalEdit } from '../desktop/word-goals.js';
+import { AddonLibrary, ThemeLibrary } from './library-sheets.jsx';
 import { CiteSheet, DeskSheet, ReferenceSheet } from './research-tools.jsx';
 import { refreshReferences } from '../../../workshops/src/writers-workshop.js';
 import { readerTouch } from './reader-touch.jsx';
@@ -1169,6 +1170,8 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
 function Settings({ library, close, chooseVault }) {
   const packs = useMemo(() => { try { return readThemePacks(localStorage); } catch { return []; } }, []);
   const [appearance, setAppearance] = useState(() => readPreferences(localStorage).appearance);
+  const [over, setOver] = useState(null); // the Library over the settings: 'themes' or 'addons'
+  const [addonsRevision, setAddonsRevision] = useState(0);
   const [portrait, setPortrait] = useState(() => localStorage.getItem('card-orientation') === 'portrait');
   const [fontSize, setFontSize] = useState(savedFontSize);
   const [layout, setLayout] = useState(savedCardLayout);
@@ -1182,11 +1185,12 @@ function Settings({ library, close, chooseVault }) {
   const [writingStyle, setWritingStyle] = useState(() => interfacePreferences(localStorage));
   const changeWriting = (field, key, value) => { setWritingStyle(current => ({ ...current, [field]: value })); localStorage.setItem(key, String(value)); };
   const changeDotGrid = value => { const next = { ...layout, dotGrid: value }; setLayout(next); localStorage.setItem('card-layout', JSON.stringify(next)); };
-  return <Sheet title="Settings" close={close}>
+  return <><Sheet title="Settings" close={() => { if (!over) close(); }}>
     <h2 className="m-section">Appearance</h2>
     <ul className="m-list m-inset">
       <li><label className="m-row-static">Theme<select aria-label="Theme" value={appearance} onChange={event => changeAppearance(event.target.value)}>
         {appearanceOptions(packs).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label></li>
+      <li><button onClick={() => setOver('themes')}>Get Themes…</button></li>
     </ul>
     <h2 className="m-section">Cards</h2>
     <ul className="m-list m-inset">
@@ -1210,13 +1214,15 @@ function Settings({ library, close, chooseVault }) {
     </ul>
     <p className="m-footnote">While writing an exposition, ⌘+ and ⌘− change the text size.</p>
     <SnippetSettings />
-    <AddonSettings />
+    <AddonSettings get={() => setOver('addons')} revision={addonsRevision} />
     <h2 className="m-section">Notes folder</h2>
     <ul className="m-list m-inset">
       <li><span className="m-row-static">Folder<span className="m-secondary">{library.name}</span></span></li>
       <li><button onClick={chooseVault}>Choose Another Folder…</button></li>
     </ul>
-  </Sheet>;
+  </Sheet>
+  {over === 'themes' && <ThemeLibrary current={appearance} use={changeAppearance} close={() => setOver(null)} />}
+  {over === 'addons' && <AddonLibrary changed={() => setAddonsRevision(value => value + 1)} close={() => setOver(null)} />}</>;
 }
 
 const problemText = error => String(error?.message ?? error).replace(/^Error: /, '');
@@ -1241,13 +1247,13 @@ function SnippetSettings() {
 }
 
 /** Community add-ons: off until turned on (kept on this device), then each one switched on here. */
-function AddonSettings() {
+function AddonSettings({ get, revision }) {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
   const [removing, setRemoving] = useState(null);
   const load = () => invoke('addons_state').then(value => { setState(value); setMessage(''); }, error => setMessage(problemText(error)));
-  useEffect(() => { void load(); }, []);
-  const act = (command, args) => invoke(command, args).then(load, error => setMessage(problemText(error)));
+  useEffect(() => { void load(); }, [revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = (command, args) => invoke(command, args).then(load, async error => { await load(); setMessage(problemText(error)); });
   const debate = useAddonOn('debate');
   return <>
     <h2 className="m-section">Add-ons</h2>
@@ -1283,7 +1289,7 @@ function AddonSettings() {
         </li>}
         {addon.commands.map(command => <li key={command.id}><button onClick={() => act('addon_run', { id: command.id })}>{command.name}</button></li>)}
         <li>{removing === addon.manifest.id
-          ? <span className="m-row-static">Move {addon.manifest.name} to the Trash?
+          ? <span className="m-row-static m-ask"><span>Move {addon.manifest.name} to the Trash?</span>
             <button className="m-destructive" onClick={() => { setRemoving(null); void act('addon_remove', { id: addon.manifest.id }); }}>Move to Trash</button>
             <button onClick={() => setRemoving(null)}>Cancel</button></span>
           : <button className="m-destructive" aria-label={`Remove ${addon.manifest.name}`} onClick={() => setRemoving(addon.manifest.id)}>Remove {addon.manifest.name}…</button>}</li>
@@ -1293,7 +1299,7 @@ function AddonSettings() {
         const stale = state?.addons.filter(addon => addon.problem && !addon.manifest.version) ?? [];
         if (!stale.length) return null;
         return <li>{removing === ':stale'
-          ? <span className="m-row-static">Move {stale.length === 1 ? 'it' : `all ${stale.length}`} to the Trash?
+          ? <span className="m-row-static m-ask"><span>Move {stale.length === 1 ? 'it' : `all ${stale.length}`} to the Trash?</span>
             <button className="m-destructive" onClick={async () => {
               setRemoving(null);
               try { for (const addon of stale) await invoke('addon_remove', { id: addon.manifest.id }); } catch (error) { setMessage(problemText(error)); }
@@ -1304,8 +1310,9 @@ function AddonSettings() {
             <span>{stale.length === 1 ? '1 folder isn’t an add-on' : `${stale.length} folders aren’t add-ons`} this app can run</span>
             <span className="m-secondary">{stale.map(addon => addon.manifest.id).join(', ')} · Move to Trash…</span></button>}</li>;
       })()}
+      <li><button onClick={() => get()}>Get Add-ons…</button></li>
     </ul>
-    <p className="m-footnote">{message || 'Only enable add-ons you trust. They can read and change cards and save settings. Review any extra permissions listed above before enabling. Put them in Notebauer ▸ Add-ons in your notes folder.'}</p>
+    <p className="m-footnote">{message || 'Only use add-ons you trust: they can read and change your cards.'}</p>
   </>;
 }
 

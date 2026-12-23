@@ -66,9 +66,14 @@ test('themes are .notebauer-theme files in Notebauer/Themes, one per id', () => 
 test('removing an add-on switches it off and moves its folder to the Trash', () => vault({
   'Notebauer/Add-ons/word-count/manifest.json': '{}', '.notebauer/community-addons.json': '["word-count","other"]',
 }, async root => {
-  const { removeAddon } = await import('./addons.ts');
+  const { removeAddon, ENABLED_ADDONS_FILE } = await import('./addons.ts');
   const trashed: string[] = [];
   const fs = await nodeFileSystem(root, async absolute => { trashed.push(absolute); await rm(absolute, { recursive: true }); });
+  // Where there is no Trash (a folder in the app itself on iPhone), a failed removal leaves the add-on on.
+  const noTrash = Object.assign(Object.create(fs), { trash: async () => { throw new Error('Trash is not available for this folder.'); } });
+  const before = await fs.readText(ENABLED_ADDONS_FILE);
+  await assert.rejects(removeAddon(noTrash, 'word-count'), /Trash is not available/);
+  assert.equal(await fs.readText(ENABLED_ADDONS_FILE), before);
   await removeAddon(fs, 'word-count');
   assert.equal(trashed.length, 1); assert.ok(trashed[0].endsWith('/Notebauer/Add-ons/word-count'));
   assert.deepEqual(JSON.parse(readFileSync(path.join(root, '.notebauer/community-addons.json'), 'utf8')), ['other']);

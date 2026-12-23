@@ -118,8 +118,9 @@ export async function removeAddon(fs: FileSystem, id: string): Promise<void> {
   if (typeof id !== 'string' || !id || id.includes('/') || id.startsWith('.')) throw new AddonError('Choose an add-on to remove.');
   const folder = `${ADDONS_FOLDER}/${id}`;
   if ((await fs.stat(folder))?.kind !== 'directory') throw new AddonError('That add-on is no longer in the vault.');
-  if ((await enabledIds(fs)).includes(id)) await setAddonEnabled(fs, id, false);
+  // The folder first: where there is no Trash this fails, and the add-on stays as it was.
   await fs.trash(folder);
+  if ((await enabledIds(fs)).includes(id)) await setAddonEnabled(fs, id, false);
 }
 
 /** Switches one add-on on or off. */

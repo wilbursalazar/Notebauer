@@ -461,6 +461,64 @@ if (!process.versions.electron) {
       await run(`document.querySelector('.m-sheet input[aria-label="Turn on community add-ons"]').click(); 0`);
       results.extensions = padSnippet && padLocked && padStamp;
       if (!results.extensions) console.log('extensions:', { padSnippet, padLocked, padStamp });
+      // Get Add-ons and Get Themes: the Library's files stand in here; the install, its checksum and the switch are the app's own.
+      try {
+        const { ipcMain } = require('electron');
+        const sha = text => require('node:crypto').createHash('sha256').update(text).digest('hex');
+        const code = version => `notebauer.commands.add({ id: 'hello', name: 'Hello ${version}', callback: async () => {} });`;
+        let version = '1.0.0', altered = false;
+        ipcMain.removeHandler('universal:addon-download');
+        ipcMain.handle('universal:addon-download', async (_event, id) => ({ value: id === null ? JSON.stringify({ format: 1, addons: [
+          { manifest: { id: 'hello-pad', name: 'Hello Pad', version, apiVersion: 2, description: 'Says hello.' }, sha256: sha(code(version)) },
+          { manifest: { id: 'zotero-highlights', name: 'Zotero Highlights', version: '1.0.0', apiVersion: 2, description: 'x' }, sha256: sha('x') }] }) : code(version) + (altered ? ' ' : '') }));
+        const theme = { format: 1, id: 'pad-paper', name: 'Pad Paper', author: 'Test', version: '1.0.0', description: 'Cream', license: 'CC0-1.0', appearance: 'light',
+          colors: { background: '#F6F2E6', gradientEnd: '#F7E0DE', text: '#302F1A', accent: '#837E31', onAccent: '#F6F2E6' } };
+        const themeText = JSON.stringify(theme);
+        ipcMain.removeHandler('universal:library');
+        ipcMain.handle('universal:library', async (_event, file) => ({ value: file == null
+          ? JSON.stringify({ format: 1, themes: [{ theme, file: 'themes/pad-paper.notebauer-theme', builtIn: false }], addons: [], decks: [] }) : themeText }));
+        const sheet = `[...document.querySelectorAll('.m-sheet')].at(-1)`;
+        const press = async label => { await waitFor(`[...${sheet}.querySelectorAll('button')].some(e => (e.getAttribute('aria-label') ?? e.textContent) === ${JSON.stringify(label)} && !e.disabled)`, label, 60);
+          await run(`[...${sheet}.querySelectorAll('button')].find(e => (e.getAttribute('aria-label') ?? e.textContent) === ${JSON.stringify(label)}).click(); 0`); };
+        const manifest = () => JSON.parse(readFileSync(path.join(vault, 'Notebauer', 'Add-ons', 'hello-pad', 'manifest.json'), 'utf8')).version;
+        await press('Get Add-ons…');
+        altered = true;
+        await press('Install Hello Pad');
+        await waitFor(`${sheet}.innerText.includes('does not match the catalog')`, 'an altered download refused', 60);
+        const refused = !existsSync(path.join(vault, 'Notebauer', 'Add-ons', 'hello-pad'));
+        altered = false;
+        await press('Install Hello Pad');
+        await waitFor(`${sheet}.innerText.includes("Installed Hello Pad. It's on.")`, 'the add-on installed', 60);
+        const first = manifest();
+        const macOnly = await run(`${sheet}.innerText.includes('Only on the Mac: Zotero Highlights')`);
+        await shot('pad-addon-library');
+        await press('Done');
+        await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent === 'Hello 1.0.0')`, 'its command in Settings', 60);
+        version = '1.1.0';
+        await press('Get Add-ons…');
+        await press('Update Hello Pad');
+        await waitFor(`${sheet}.innerText.includes('Updated Hello Pad to 1.1.0.')`, 'the add-on updated', 60);
+        await press('Done');
+        await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent === 'Hello 1.1.0')`, 'the new command', 60);
+        const second = manifest();
+        await press('Get Themes…');
+        await press('Get Pad Paper');
+        await waitFor(`${sheet}.innerText.includes('In use')`, 'the theme in use', 60);
+        const paper = await run(`getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()`);
+        await shot('pad-theme-library');
+        await press('Remove Pad Paper');
+        await press('Get Pad Paper'); // there to get again
+        await waitFor(`${sheet}.innerText.includes('In use')`, 'the theme again', 60);
+        await press('Remove Pad Paper');
+        await waitFor(`localStorage.getItem('appearance') === 'system'`, 'the system theme', 60);
+        await press('Done');
+        await press('Remove Hello Pad'); await press('Move to Trash');
+        for (let i = 0; i < 40 && existsSync(path.join(vault, 'Notebauer', 'Add-ons', 'hello-pad')); i++) await wait(100);
+        const removed = !existsSync(path.join(vault, 'Notebauer', 'Add-ons', 'hello-pad'));
+        await run(`{ const all = document.querySelector('.m-sheet input[aria-label="Turn on community add-ons"]'); if (all.checked) all.click(); } 0`);
+        results.library = refused && first === '1.0.0' && second === '1.1.0' && macOnly && /837e31/i.test(paper) && removed;
+        if (!results.library) console.log('library:', { refused, first, second, macOnly, paper, removed });
+      } catch (error) { console.log('library:', error.message, await run(`[...document.querySelectorAll('.m-sheet')].map(e => e.innerText).join('\\n----\\n').slice(-1500)`)); results.library = false; }
       await choose('Theme', 'system');
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent === 'Done').click(); 0`);
       rmSync(padStampFile, { force: true });
@@ -1155,7 +1213,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

@@ -145,7 +145,8 @@ export function addonRuntime({ services, changed = () => {}, storage = globalThi
       await stop(id);
       if (fs !== opened) throw new Error('The vault changed.');
       failures.delete(id);
-      await removeAddon(fs, id);
+      try { await removeAddon(fs, id); }
+      catch (error) { await this.reload(); throw error; } // still there: running again if it was on
       announce();
     },
     async state() {
