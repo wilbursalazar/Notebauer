@@ -117,6 +117,9 @@
 .library-folder-count { margin-left: auto; padding-left: 6px; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted); }
 #cards.library-cards .library-card-heading { display: flex; align-items: center; gap: 4px; min-width: 0; }
 #cards.library-cards .library-card-heading .library-card-title { min-width: 0; }
+/* A nib marks an Exposition among cards. Rows with a preview line already show it there, beside the date. */
+#cards.library-cards .library-card-nib { display: none; }
+[data-card-rows="line"] #cards.library-cards .library-card-nib { display: block; flex: none; width: 13px; height: 13px; margin-inline-end: 2px; color: var(--muted); }
 #cards.library-cards .library-card-star { flex: none; color: var(--accent); font-size: 10px; }
 
 /* ---- Name prompt (New Folder) ---- */

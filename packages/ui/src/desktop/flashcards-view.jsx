@@ -283,15 +283,15 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
       {tab('browse', 'Browse', () => browse(null))}
       {tab('stats', 'Stats', () => setMode('stats'))}
       <span className="flash-spacer" />
-      {controller && <button type="button" className="flash-quiet flash-pad on" onClick={() => setPairing(true)} title={`${controller} connected`} aria-label={`${controller} connected`}>
+      <button type="button" className={`flash-quiet flash-pad${controller ? ' on' : ''}`} onClick={() => setPairing(true)}
+        title={controller ? `${controller} connected` : 'Connect a controller'} aria-label={controller ? `${controller} connected` : 'Connect a controller'}>
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
           <path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 3.6l.9 4.6a2.6 2.6 0 0 1-4.5 2.2L15.2 15H8.8l-2.1 2.4a2.6 2.6 0 0 1-4.5-2.2l.9-4.6A4.5 4.5 0 0 1 7.5 7Z" />
           <path d="M8 9.8v3M6.5 11.3h3" /><circle cx="15.6" cy="10.6" r=".5" fill="currentColor" /><circle cx="17.2" cy="12.2" r=".5" fill="currentColor" />
-        </svg></button>}
+        </svg></button>
       <MoreMenu disabled={busy || !snapshot || mode === 'import'} items={[
         ...(canImport ? [['Import from Anki or CSV…', () => void importFile()]] : []),
         ...(ankiTools ?? []).map(tool => [tool.name, () => runTool(tool.id)]),
-        ...(controller ? [] : [['Connect a Controller…', () => setPairing(true)]]),
       ]} />
       <button type="button" className="flash-done" onClick={close} title="Back to writing">Done</button>
     </header>

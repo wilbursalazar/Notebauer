@@ -195,6 +195,7 @@ const CardRow = memo(function CardRow({ entry, index, current, tabStop, picked, 
       onClick={event => onRowClick(event, entry, index)} onContextMenu={event => onRowMenu(event, entry, index)}>
       <span className="library-card-heading">
         {showColors && entry.color && <span className="card-label-mark" data-color={entry.color} role="img" aria-label={`Colour label: ${entry.color}`} />}
+        {entry.manuscript && <Icon name="exposition" className="library-card-nib" />}
         <span className="library-card-title">{entry.manuscript ? manuscriptName(entry.id) : displayCardTitle(entry.title)}</span>
         {showTheme && theme && <span className="library-card-theme" title={`Theme: #${theme}`}>#{theme}</span>}
         {favorite && <Icon name="starFill" title="Favorite" className="library-card-star" />}</span>

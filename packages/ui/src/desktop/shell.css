@@ -167,6 +167,7 @@
 .quick-open [role="listbox"] { overflow: auto; }
 .quick-open [role="option"] { display: grid; width: 100%; text-align: left; border-color: transparent; }
 .quick-open [role="option"][aria-selected="true"] { background: var(--selection); }
+.quick-open [role="option"] svg { margin-inline-end: 5px; vertical-align: -2px; color: var(--muted); }
 .quick-open small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-open p { margin: 0; color: var(--muted); }
 .zotero-dialog { width: min(500px, 92vw); }

@@ -1,5 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
+import { displayCardTitle } from './app-layout.js';
+import { manuscriptName } from './card-library.js';
+import { Glyph } from './icons.jsx';
 
 const titleOrder = new Intl.Collator(undefined, { numeric: true });
 /** Cards for Go to Card, ranked in the core as Swift's QuickOpen does. */
@@ -92,7 +95,7 @@ export default function QuickOpen({ cards, choose, close, label = 'Go to Card', 
       <div id="quick-open-results" role="listbox" aria-label="Matching cards">
         {visible.map((entry, index) => <button type="button" role="option" aria-selected={index === selected}
           tabIndex={-1} key={entry.id} id={`quick-open-${index}`} onClick={() => open(entry)}>
-          <span>{entry.title}</span><small>{entry.id}</small>
+          <span>{entry.manuscript && <Glyph name="exposition" size={13} />}{entry.manuscript ? manuscriptName(entry.id) : displayCardTitle(entry.title)}</span><small>{entry.id}</small>
         </button>)}
       </div>
       {(error || (text && results.query === text && !visible.length)) && <p role="status">{error || 'No matching cards.'}</p>}
