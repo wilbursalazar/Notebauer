@@ -34,3 +34,9 @@ test('skip deleted, unrelated, empty and non-text annotations, keep EPUB and und
   assert.deepEqual(rows.map(r=>r.id),['EPUB']);
   assert.ok(compose(rows,source,{}).includes('FILE1234?annotation=EPUB'));
 });
+test('a passage that opens like a list item stays a quotation', () => {
+  const quote = annotationText => compose(prepare([mark('ONE',0,'1',{annotationText})],source,''),source,{}).split('\n')[0];
+  assert.equal(quote('1. First, the plan'), '> 1\\. First, the plan');
+  assert.equal(quote('- a dash'), '> \\- a dash');
+  assert.equal(quote('1984 was a year'), '> 1984 was a year');
+});

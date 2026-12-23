@@ -1,7 +1,7 @@
 // zotero.rs's test (Zotero's library object in bibliography entries), plus the request shapes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bibliographyCards, zoteroBibliography, zoteroLibraries, zoteroSearch, zoteroSource, type ZoteroTransport } from './zotero.ts';
+import { zoteroPassages, bibliographyCards, zoteroBibliography, zoteroLibraries, zoteroSearch, zoteroSource, type ZoteroTransport } from './zotero.ts';
 
 function fake(routes: Record<string, unknown>, calls: string[] = []): ZoteroTransport {
   return async (path, params) => {
@@ -47,4 +47,14 @@ test('bibliography cards hold five entries titled by letter', () => {
   assert.deepEqual(bibliographyCards(['Eco.', 'Luhmann.']), ['# Bibliography\n\nEco.\n\nLuhmann.\n']);
   const many = ['Adler.', 'Barthes.', 'Calvino.', 'Derrida.', 'Eco.', '“Foucault.”'];
   assert.deepEqual(bibliographyCards(many).map(card => card.split('\n')[0]), ['# Bibliography A–E', '# Bibliography F']);
+});
+
+test('highlight pages stay in the selected group and cannot loop', async () => {
+  const page = Array.from({length: 100}, (_, i) => ({key: 'A'+i, data: {itemType:'annotation'}}));
+  const path = 'groups/42/items/PDF1/children';
+  const read: ZoteroTransport = (route, params) => fake({[path]: new URLSearchParams(params).get('start') === '0'
+    ? page : [page[0], {...page[0], key:'LAST'}]})(route, params);
+  assert.equal((await zoteroPassages(read, '42', 'PDF1')).length, 101);
+  await assert.rejects(zoteroPassages(fake({[path]:page}), '42', 'PDF1'), /repeated/);
+  await assert.rejects(zoteroPassages(read, '42', '../'));
 });

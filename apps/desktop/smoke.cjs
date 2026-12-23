@@ -90,7 +90,7 @@ if (!process.versions.electron) {
       writeFileSync(path.join(folder, '.kaster-order'), 'Beta.md\nAlpha.md\nPart\n');
     }
     const root = process.env.NOTEBAUER_WORKSHOPS || path.join(__dirname, '../../packages/workshops');
-    for (const id of ['writers-workshop', 'researchers-workshop']) {
+    for (const id of ['writers-workshop', 'researchers-workshop', ...(process.env.NOTEBAUER_ZOTERO_HIGHLIGHTS ? ['zotero-highlights'] : [])]) {
       require('node:fs').cpSync(path.join(root, id), path.join(vault, 'Notebauer', 'Add-ons', id), { recursive: true });
     }
     mkdirSync(path.join(vault, 'Bibliography'));
@@ -603,6 +603,49 @@ if (!process.versions.electron) {
           assert.equal(labels.includes('Update Bibliography'), researcher);
           await click('[aria-label="Exposition actions"]');
         };
+        if (process.env.NOTEBAUER_ZOTERO_HIGHLIGHTS) {
+          const server = require('node:http').createServer((req, res) => {
+            const book = { key: 'ECO1', data: { title: 'Thesis', itemType: 'book' }, citation: 'Eco, Thesis' };
+            const routes = {
+              'items/top': [book], 'items/ECO1': book,
+              'items/ECO1/children': [{ key: 'PDF1', data: { itemType: 'attachment', contentType: 'application/pdf' } }],
+              'items/PDF1/children': [{ key: 'ANN1', data: { itemType: 'annotation', parentItem: 'PDF1',
+                annotationType: 'highlight', annotationText: 'A passage', annotationPageLabel: 'iii', annotationPosition: '{"pageIndex":4}' } }],
+            };
+            res.end(JSON.stringify(routes[new URL(req.url, 'http://localhost').pathname.slice('/api/users/0/'.length)] || []));
+          });
+          await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+          process.env.NOTEBAUER_ZOTERO_PORT = String(server.address().port);
+          await switchAddon('Zotero Highlights', true);
+          await append('Before');
+          const pick = async () => {
+            await menu('Import Zotero Highlights');
+            await waitFor('!!document.querySelector(".zotero-results button")', 'Zotero book');
+            await click('.zotero-results button');
+            await click('.zotero-form .primary');
+            await waitFor('!!document.querySelector(".zh-list input")', 'passages');
+          };
+          await pick();
+          await click('.zh-list input');
+          await run(view + '.dispatch({changes:{from:0,insert:"Changed "}});0');
+          await click('.zh-picker .primary');
+          await waitFor('!!document.querySelector(".zh-picker [role=alert]")', 'reject stale target');
+          assert.ok(!(await run(view + '.state.doc.toString()')).includes('A passage'));
+          await click('.zh-picker .actions button:nth-child(2)');
+          await pick();
+          await click('.zh-list input');
+          await click('.zh-picker .primary');
+          await waitFor('!document.querySelector(".zh-picker")', 'insert');
+          const doc = await run(view + '.state.doc.toString()');
+          assert.ok(doc.includes('Before') && doc.includes('> A passage') && doc.includes('[iii](zotero://open/library/items/PDF1?page=5&annotation=ANN1)'), doc);
+          await pick();
+          assert.ok(await run('document.querySelector(".zh-list input").disabled'));
+          await click('.zh-picker .actions button:nth-child(2)');
+          await switchAddon('Zotero Highlights', false);
+          server.close();
+          console.log('Zotero highlight import passed');
+          app.exit(0); return;
+        }
         if (process.env.NOTEBAUER_MAP_DROP) {
           await waitFor('!!document.querySelector("#exposition-research .chrome-stack")', 'exposition Research');
           await run(`window.dispatchEvent(new KeyboardEvent('keydown',{key:'b',code:'KeyB',altKey:true,metaKey:true,bubbles:true}));0`);

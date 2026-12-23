@@ -101,6 +101,7 @@ const builtInTemplates = [
 const flashcardTemplate = { key: 'flashcard', kind: 'quick', title: 'Flashcard', markdown: '# \n\n%% back %%\n\n' };
 
 const writer = (method, ...args) => invoke('editor_provider', { id: 'writers-workshop', method, args });
+const highlightProvider = (method, ...args) => invoke('editor_provider', { id: 'zotero-highlights', method, args });
 const researcher = (method, ...args) => invoke('editor_provider', { id: 'researchers-workshop', method, args });
 const Workshop = React.lazy(() => import('../../../workshops/src/Workshop.jsx'));
 const AuthorDialog = React.lazy(() => import('./author-dialog.jsx'));
@@ -284,6 +285,9 @@ function Notebauer() {
   const [cardAddons, setCardAddons] = useState(() => readCardAddons(localStorage));
   const [community, setCommunity] = useState({ commands: [], templates: [] });
   const writerOn = community.providers?.includes('writers-workshop');
+  const highlightsOn = community.providers?.includes('zotero-highlights');
+  const highlightRequest = useRef(null);
+  highlightRequest.current = highlightsOn ? citationRequest : null;
   const researcherOn = community.providers?.includes('researchers-workshop');
   const [addonPicker, setAddonPicker] = useState(false);
   const cardTemplates = useMemo(() => {
@@ -3213,10 +3217,17 @@ function Notebauer() {
       throw new Error('The editor changed. Place the cursor again and retry the citation.');
     }
     setCitationRequest(null);
-    current.editAtCursor((raw, at) => insertCitation(raw, at, text));
+    current.editAtCursor((raw, at) => {
+      if (!request.highlights) return insertCitation(raw, at, text);
+      const before = raw.slice(0, at), after = raw.slice(at);
+      const prefix = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+      const suffix = after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+      const insert = prefix + text + suffix;
+      return { changes: [{ from: at, insert }], caret: at + insert.length };
+    });
     if (request.side) requestAnimationFrame(() => current.focus());
     else focusPrimary();
-    setStatus('Inserted citation.');
+    setStatus(request.highlights ? 'Inserted Zotero highlights.' : 'Inserted citation.');
     return true;
   }
 
@@ -3226,6 +3237,12 @@ function Notebauer() {
       const parent = await invoke('zotero_source', { library: source.library, key: source.key, style: zoteroStyle, attachmentOnly: true });
       return `${formatZoteroCitation(parent)} ${source.text}`;
     } catch { return source.text; }
+  }
+
+  function showZoteroHighlights() {
+    if (!highlightsOn || busy || !outputEntry || outputEntry.external) return;
+    const request = citationTarget(focusedSide, focusedGroup);
+    if (request) setCitationRequest({ ...request, highlights: true, at: request.target.selectionRange().to });
   }
 
   function showZoteroPicker() {
@@ -3961,6 +3978,7 @@ function Notebauer() {
     { label: 'File History…', disabled: busy || !card?.id || card.external, run: showFileHistory },
     '-',
     ...(researcherOn ? [{ label: 'Research Desk', disabled: busy || !card?.id, run: () => setDeskOpen(true) }] : []),
+    ...(highlightsOn ? [{ label: 'Import Zotero Highlights…', disabled: busy, run: showZoteroHighlights }] : []),
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
     { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
     ...workshopAction,
@@ -4022,6 +4040,8 @@ function Notebauer() {
             onClick={() => updateWritingFocus(true)}><ChromeIcon name="focus" /></button>
           {manuscriptActions}
         </div>}>
+        {highlightsOn && outputEntry && !manuscriptOpen && !outputEntry.external &&
+          <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroHighlights} title="Import Zotero Highlights"><ChromeIcon name="cite" /><span>Highlights…</span></button>}
         {outputEntry && !manuscriptOpen && ribbonType === 'research' && !outputEntry.external &&
           <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}><ChromeIcon name="cite" /><span>Cite Zotero…</span></button>}
         {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
@@ -4454,7 +4474,17 @@ function Notebauer() {
           setCitationRequest(null);
           void perform(async () => writeCitation(request, await citationText(source)));
         }} />
-      : <ZoteroPicker book={citationRequest.book} read={citationRequest.read} style={zoteroStyle} close={() => setCitationRequest(null)}
+      : <ZoteroPicker highlights={citationRequest.highlights ? {
+          load: async source => highlightProvider('prepare', await invoke('zotero_passages', {
+            library: source.library, attachment: source.attachment,
+          }), source, citationRequest.snapshot.toString()),
+          insert: async (source, rows, options) => {
+            const text = await highlightProvider('compose', rows, { ...source, cite: zoteroMarkdown(source.citation) || source.title }, options);
+            if (highlightRequest.current !== citationRequest) return;
+            if (citationRequest.target.selectionRange().to !== citationRequest.at) throw Error('The cursor moved. Reopen Zotero Highlights.');
+            writeCitation(citationRequest, text);
+          },
+        } : null} book={citationRequest.book} read={citationRequest.read} style={zoteroStyle} close={() => setCitationRequest(null)}
         choose={async (source, locator, pdfPage) => {
           if (citationRequest.read && source.attachment) {
             setCitationRequest(null);

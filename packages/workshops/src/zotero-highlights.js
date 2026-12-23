@@ -1,7 +1,8 @@
 // All transformations run in the installed add-on's worker. No Zotero writes.
 const key = value => typeof value === 'string' && /^[A-Za-z0-9]{1,32}$/.test(value);
 const clean = value => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
-const escape = value => clean(value).replace(/[\\_*<>~$\x60[\]|#=!%]/g, '\\$&');
+const escape = value => clean(value).replace(/[\\_*<>~$\x60[\]|#=!%]/g, '\\$&')
+  .replace(/^([-+])(?= )/, '\\$1').replace(/^(\d{1,9})([.)])(?= )/, '$1\\$2'); // not a list item
 
 function scope(source) {
   if (!key(source.key) || !key(source.attachment) || !(source.library === 'personal' || /^\d+$/.test(source.library))) {

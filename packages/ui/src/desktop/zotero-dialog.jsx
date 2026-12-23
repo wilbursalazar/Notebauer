@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 
+const Highlights = React.lazy(() => import('../../../workshops/src/ZoteroHighlights.jsx'));
+
 function ZoteroModal({ title, close, pending, children }) {
   const dialog = useRef(null);
   useEffect(() => { if (!dialog.current.open) dialog.current.showModal(); }, []);
@@ -37,7 +39,8 @@ function collectionOptions(collections, parent = null, depth = 0) {
   ]);
 }
 
-export default function ZoteroPicker({ style, choose, close, book = false, read = false }) {
+export default function ZoteroPicker({ style, choose, close, book = false, read = false, highlights }) {
+  const [passages, setPassages] = useState(null);
   const [libraries, setLibraries] = useState(personal);
   const [library, setLibrary] = useState('personal');
   const [collections, setCollections] = useState([]);
@@ -92,21 +95,24 @@ export default function ZoteroPicker({ style, choose, close, book = false, read 
     setPending(true);
     setError('');
     try {
-      if (resolved) {
-        await choose({ ...resolved, attachment: attachment === 'text' ? null : attachment }, locator, pdfPage);
-      } else {
-        const source = await invoke('zotero_source', { library: selected.library, key: selected.key, style, attachmentOnly: false });
-        if ((read || locator.trim()) && source.attachments.length > 1) {
-          setAttachment('');
-          setResolved(source);
-        } else await choose(source, locator, pdfPage);
-      }
+      const source = resolved ? { ...resolved, attachment: attachment === 'text' ? null : attachment }
+        : await invoke('zotero_source', { library: selected.library, key: selected.key, style, attachmentOnly: false });
+      if (!resolved && (highlights || read || locator.trim()) && source.attachments.length > 1) {
+        setAttachment('');
+        setResolved(source);
+      } else if (highlights) {
+        if (!source.attachment) throw Error('No PDF or EPUB found. Attach a file in Zotero and refresh.');
+        setPassages({ source, rows: await highlights.load(source) });
+      } else await choose(source, locator, pdfPage);
     } catch (error) { setError(String(error)); }
     finally { setPending(false); }
   }
 
-  return <ZoteroModal title={read ? 'Read from Zotero' : book ? 'Choose a Zotero Source' : 'Add Zotero citation'} close={close} pending={pending}>
-    <form onSubmit={cite} className="zotero-form">
+  return <ZoteroModal title={highlights ? 'Zotero Highlights' : read ? 'Read from Zotero' : book ? 'Choose a Zotero Source' : 'Add Zotero citation'} close={close} pending={pending}>
+    {passages ? <React.Suspense fallback={<p>Loading highlights…</p>}>
+      <Highlights {...passages} close={close} back={() => setPassages(null)}
+        insert={(rows, options) => highlights.insert(passages.source, rows, options)} />
+    </React.Suspense> : <form onSubmit={cite} className="zotero-form">
       <div className="zotero-search">
         <label>Library<select value={library} disabled={pending} onChange={event => {
           reset(); setCollection(''); setCollections([]); setLibrary(event.target.value);
@@ -136,7 +142,7 @@ export default function ZoteroPicker({ style, choose, close, book = false, read 
         <button type="button" disabled={!start || pending || loading} onClick={() => { setSelected(null); setResolved(null); setStart(start - 40); }}>Previous</button>
         <button type="button" disabled={results.length <= 40 || pending || loading} onClick={() => { setSelected(null); setResolved(null); setStart(start + 40); }}>Next</button>
       </div>}
-      {!book && !read && <label>Page or location<input value={locator} disabled={pending} placeholder="Optional" maxLength={120}
+      {!highlights && !book && !read && <label>Page or location<input value={locator} disabled={pending} placeholder="Optional" maxLength={120}
         onChange={event => { setLocator(event.target.value); setPdfPage(''); setResolved(null); }} /></label>}
       {locator.trim() && !resolved && <label>PDF page, if different<input value={pdfPage} disabled={pending}
         inputMode="numeric" pattern="[1-9][0-9]*" maxLength={8} placeholder="Optional"
@@ -145,13 +151,13 @@ export default function ZoteroPicker({ style, choose, close, book = false, read 
         onChange={event => setAttachment(event.target.value)}>
         <option value="" disabled>Choose an attachment</option>
         {resolved.attachments.map(item => <option key={item.key} value={item.key}>{item.title || item.key}</option>)}
-        <option value="text">{read ? 'Open the Zotero item' : 'Keep the page as text'}</option>
+        {!highlights && <option value="text">{read ? 'Open the Zotero item' : 'Keep the page as text'}</option>}
       </select></label>}
       <div className="actions">
         {error && <button type="button" disabled={pending} onClick={() => { reset(); setReload(value => value + 1); }}>Refresh</button>}
         <button type="button" onClick={close} disabled={pending}>Cancel</button>
-        <button className="primary" disabled={!selected || pending || loading}>{pending ? 'Loading…' : read ? 'Read' : book ? 'Use Source' : 'Insert Citation'}</button>
+        <button className="primary" disabled={!selected || pending || loading}>{pending ? 'Loading…' : highlights ? 'View highlights' : read ? 'Read' : book ? 'Use Source' : 'Insert Citation'}</button>
       </div>
-    </form>
+    </form>}
   </ZoteroModal>;
 }

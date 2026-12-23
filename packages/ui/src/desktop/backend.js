@@ -30,7 +30,7 @@ import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
 import { imageMarkdown, renameAttachment, saveImage } from '@notebauer/core/attachments.ts';
-import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource } from '@notebauer/core/zotero.ts';
+import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource, zoteroPassages } from '@notebauer/core/zotero.ts';
 import { storeWebSource, createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
 import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
 import { checkPdf, listMedia, makeReaderCard, makeZoteroReaderCard, readerCardLinks, readNotes, updateReader, zoteroCardLinks, zoteroEntryKey } from '@notebauer/core/reader.ts';
@@ -983,6 +983,10 @@ function zoteroTransport() {
 }
 function zoteroCommands() {
   return {
+    zotero_passages: ({ library, attachment }) => {
+      if (!addons.contributions().providers?.includes('zotero-highlights')) throw Error('Enable Zotero Highlights first.');
+      return zoteroPassages(zoteroTransport(), library, attachment);
+    },
     zotero_libraries: () => zoteroLibraries(zoteroTransport()),
     zotero_collections: ({ library }) => zoteroCollections(zoteroTransport(), library),
     zotero_search: ({ library, collection, query, fullText, start }) =>

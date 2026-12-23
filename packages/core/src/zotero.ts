@@ -122,6 +122,25 @@ export async function zoteroSource(transport: ZoteroTransport, library: string, 
   return toSource(item, library, attachment, attachments);
 }
 
+export async function zoteroPassages(transport: ZoteroTransport, library: string, attachment: string) {
+  const path = `${libraryPath(library)}/items/${itemKey(attachment)}/children`;
+  const rows: unknown[] = [];
+  const seen = new Set<string>();
+  for (let start = 0; ; start += 100) {
+    const page = await get(transport, path, [['include', 'data'], ['limit', '100'], ['start', String(start)]]);
+    if (!Array.isArray(page)) throw Error('Zotero returned an invalid list of annotations.');
+    const before = seen.size;
+    for (const item of page) {
+      const key = item?.key ?? item?.data?.key;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      if (item.data?.itemType === 'annotation') rows.push(item);
+    }
+    if (page.length < 100) return rows;
+    if (before === seen.size) throw Error('Zotero repeated a page of results. Refresh and try again.');
+  }
+}
+
 /** Formatted bibliography entries, fetched 50 at a time per library. */
 export async function zoteroBibliography(transport: ZoteroTransport, sources: { library: string; key: string }[], style: string): Promise<BibliographyEntry[]> {
   citationStyle(style);

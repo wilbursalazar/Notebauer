@@ -25,7 +25,7 @@ var workshop = (() => {
   });
   var key = (value) => typeof value === "string" && /^[A-Za-z0-9]{1,32}$/.test(value);
   var clean = (value) => typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-  var escape = (value) => clean(value).replace(/[\\_*<>~$\x60[\]|#=!%]/g, "\\$&");
+  var escape = (value) => clean(value).replace(/[\\_*<>~$\x60[\]|#=!%]/g, "\\$&").replace(/^([-+])(?= )/, "\\$1").replace(/^(\d{1,9})([.)])(?= )/, "$1\\$2");
   function scope(source) {
     if (!key(source.key) || !key(source.attachment) || !(source.library === "personal" || /^\d+$/.test(source.library))) {
       throw Error("Choose a Zotero attachment.");
