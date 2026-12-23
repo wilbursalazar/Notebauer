@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, visibleCards, manuscriptList, pdfChoices, readerPlacement } from './mobile-model.js';
+import { applyChanges, backFrom, displayTitle, fileable, indexRows, isEdgeSwipe, layoutFor, listTitle, previewPlacement, sidebarFolders, swipeOutcome, visibleCards, manuscriptList, pdfChoices, readerPlacement } from './mobile-model.js';
 
 const card = (id, number = null, extra = {}) => ({ id, title: id.split('/').pop().replace(/\.md$/, ''), number, manuscript: false, ...extra });
 
@@ -84,4 +84,14 @@ test('a picture gets a line of its own, wherever the caret is', async () => {
   assert.equal(put('One\n\nTwo', 1)[0], 'One\n\n![a](a.png)\n\nTwo');
   assert.equal(put('', 0, ['![a](a.png)', '![b](b.png)'])[0], '![a](a.png)\n\n![b](b.png)\n');
   assert.match(put('# T\n\nWords', 8)[1], /a\.png\)\n$/);
+});
+
+test('the Index is A–Z with each card’s own title, and a link to nowhere keeps its words', () => {
+  const cards = [{ id: 'Index/b.md', title: 'beta' }, { id: 'Index/A.md', title: 'Alpha' }, { id: 'Zettel/1.md', title: 'One' }];
+  const rows = indexRows([{ id: 'Index/b.md', links: [{ target: 'Zettel/1.md', label: '1', number: '1' }, { target: null, label: 'Gone', number: null }] }, { id: 'Index/A.md', links: [] }], cards);
+  assert.deepEqual(rows.map(row => row.title), ['Alpha', 'beta']);
+  assert.deepEqual(rows[1].links, [{ target: 'Zettel/1.md', number: '1', title: 'One' }, { target: null, number: null, title: 'Gone' }]);
+  const typed = fileable(rows, 'be', 'Zettel/1.md');
+  assert.deepEqual([typed.found.map(row => [row.title, row.has]), typed.fresh], [[['beta', true]], 'be']);
+  assert.equal(fileable(rows, ' BETA ', 'x').fresh, null);
 });

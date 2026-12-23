@@ -90,7 +90,11 @@ Missing, most used first:
   the Mac is shown on coming back. Checked with real touches in mobile-check and in the iPad simulator (iPhone: look only).
   - Not tested: Pencil; a trackpad's two-finger scroll and pinch; Zettelkasten Map; groups; Export PDF; Delete Map past its question; a large map's speed.
   - Not there: Send to Exposition, chapters from a group, dragging cards in from the list (+ adds them).
-- [ ] Index.
+- [x] Index (build 12): Library ▸ Index lists the subjects A–Z with their cards, searches them and makes new ones; Add to Index… is in a
+      card's ⋯ menu and its long-press menu. Same subject cards as the Mac. Old Register.md keywords can be turned into index cards.
+      Checked by mobile-check (iPhone) and by hand in the iPad simulator. Found on the way: a card changed elsewhere while open was
+      shown, but its preview stayed as it was; fixed.
+      - Not there: Print Index (each index card prints by itself), the Source Library list. Not tested: a very long Index.
 - [ ] Debate.
 - [x] Share to Notebauer from Safari and other apps (written, simulators only). The share sheet shows what will be saved, ready to
       change: the page's article, or the selection. It reads the page with the browser clipper's own scripts. Pages and passages

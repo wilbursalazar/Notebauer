@@ -153,7 +153,7 @@ if (!process.versions.electron) {
       await run(`(() => { const target = ${row('Places')}; const box = target.getBoundingClientRect();
         target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 9, isPrimary: true, clientX: box.left + 60, clientY: box.top + 20 })); })()`);
       await waitFor(`Boolean(document.querySelector('.m-menu'))`, 'the long-press menu', 30);
-      results.longPress = await run(`JSON.stringify([...document.querySelectorAll('.m-menu button')].map(e => e.textContent)) === JSON.stringify(['Open', 'Share PDF…', 'Copy Deep Link', 'Move to Trash'])`);
+      results.longPress = await run(`JSON.stringify([...document.querySelectorAll('.m-menu button')].map(e => e.textContent)) === JSON.stringify(['Open', 'Share PDF…', 'Add to Index…', 'Copy Deep Link', 'Move to Trash'])`);
       await shot('phone-menu');
       await run(`document.querySelector('.m-scrim').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 0`);
       // A deep link (notebauer://card/…, as from another app or a link in a card) opens its card.
@@ -659,6 +659,40 @@ if (!process.versions.electron) {
         await click('.capture-dialog .actions button', 'Cancel');
       }
 
+      // The Index: a card filed under a new subject from its menu, then found there; a subject made with +.
+      {
+        const tap = (where, text) => run(`[...document.querySelectorAll(${JSON.stringify(where)})].find(e => e.textContent.startsWith(${JSON.stringify(text)})).click(); 0`);
+        const subject = path.join(vault, 'Index', 'Mnemonics.md');
+        await waitFor(`Boolean(${row('Places')})`, 'the list');
+        await run(`${row('Places')}.click(); 0`);
+        await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`, 'Places');
+        await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`); await wait(150);
+        await tap('.m-menu button', 'Add to Index…');
+        await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Subject"]'))`, 'Add to Index');
+        await run(`document.querySelector('.m-sheet input[aria-label="Subject"]').focus(); 0`);
+        await type('Mnemonics');
+        await waitFor(`[...document.querySelectorAll('.m-sheet li button')].some(e => e.textContent.startsWith('New Subject'))`, 'the new subject');
+        await tap('.m-sheet li button', 'New Subject');
+        for (let i = 0; i < 60 && !existsSync(subject); i++) await wait(100);
+        results.indexFiled = existsSync(subject) && /^cardify_index: true$/m.test(readFileSync(subject, 'utf8')) && readFileSync(subject, 'utf8').endsWith('- [[Places]]\n');
+        await wait(300);
+        await run(`document.querySelector('.m-card .m-chevron, .m-card .m-back').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-cards .m-back'))`, 'the list');
+        await run(`document.querySelector('.m-cards .m-back').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-sidebar'))`, 'the library');
+        await tap('.m-sidebar li button', 'Index');
+        results.indexListed = await waitFor(`[...document.querySelectorAll('.m-subject')].some(e => e.textContent.startsWith('Mnemonics') && e.querySelector('.m-subject-card')?.textContent.startsWith('Places'))`, 'the subject', 40).catch(() => false);
+        await wait(400); await shot('phone-index');
+        await tap('.m-subject-card', 'Places');
+        results.indexOpens = await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`, 'the card from the Index', 40).catch(() => false);
+        await run(`document.querySelector('.m-card .m-chevron, .m-card .m-back').click(); 0`);
+        results.indexOpens &&= await waitFor(`Boolean(document.querySelector('.m-index'))`, 'the Index again', 40).catch(() => false);
+        if (!results.indexFiled || !results.indexListed || !results.indexOpens) console.log('index:', existsSync(subject) && readFileSync(subject, 'utf8'), await run(`document.querySelector('.m-app').innerText.slice(0, 500)`));
+        await run(`document.querySelector('.m-index .m-back').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-sidebar'))`, 'the library');
+        await tap('.m-sidebar li button', 'All Cards');
+      }
+
       // More ▸ Colour… and Move to Folder…
       await waitFor(`Boolean(${row('Places')})`, 'the list');
       await run(`${row('Places')}.click(); 0`);
@@ -871,7 +905,7 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

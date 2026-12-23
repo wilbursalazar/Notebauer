@@ -323,3 +323,16 @@ body:not(.nb-keyboard-docked *):has(.m-keybar:not(.m-keybar-over-keyboard)) .m-d
 
 .m-addon-info { display: block; font-size: 14px; line-height: 1.4; color: var(--m-secondary); white-space: normal; overflow-wrap: anywhere; }
 .m-row-static.m-addon-info { padding-block: 10px; }
+
+/* The Index, set like a book's: the subject, then its cards beneath. */
+.m-subject { padding: 6px 0 8px; }
+.m-subject + .m-subject { box-shadow: inset 16px 0.5px 0 var(--m-panel), inset 0 0.5px 0 var(--m-line); }
+.m-subject button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 16px; text-align: left; }
+.m-subject .m-subject-name { min-height: 44px; font-weight: 600; }
+.m-subject .m-subject-card { padding-left: 32px; }
+.m-subject .m-subject-card > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-subject .m-subject-card .m-number { flex: none; margin: 0 0 0 auto; font-size: 14px; }
+.m-subject button:disabled { color: var(--m-secondary); }
+.m-subject button[aria-current='true'] { background: var(--m-selected) !important; }
+.m-subject button:active { background: var(--m-line) !important; }
+.m-index-register button { color: var(--m-accent); min-height: 32px; }

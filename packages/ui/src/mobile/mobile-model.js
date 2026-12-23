@@ -137,3 +137,19 @@ export function pictureEdit(text, at, markdown) {
   const insert = lead + markdown.join('\n\n') + tail;
   return { changes: { from: before.length, to: end, insert }, caret: before.length + insert.length + (tail ? 0 : 1) };
 }
+
+const subjectOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/** The Index as shown: subjects A–Z, each link with the card's own title (the link's words when it leads nowhere). */
+export function indexRows(subjects, cards) {
+  const byId = new Map(cards.map(card => [card.id, card]));
+  return subjects.filter(subject => byId.has(subject.id)).map(subject => ({ id: subject.id, title: byId.get(subject.id).title,
+    links: subject.links.map(link => ({ target: byId.has(link.target) ? link.target : null, number: link.number ?? null, title: byId.get(link.target)?.title ?? link.label })) }))
+    .sort((a, b) => subjectOrder.compare(a.title, b.title));
+}
+/** The subjects a card can be filed under for what is typed, and the new one it would make. */
+export function fileable(subjects, typed, id) {
+  const name = typed.trim(), words = name.toLowerCase();
+  const found = subjects.filter(subject => subject.id !== id && subject.title.toLowerCase().includes(words))
+    .map(subject => ({ ...subject, has: subject.links.some(link => link.target === id) }));
+  return { found, fresh: name && !subjects.some(subject => subject.title.toLowerCase() === words) ? name : null };
+}

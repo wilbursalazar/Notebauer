@@ -40,6 +40,7 @@ import { FlashcardBoxHost, flashcardFromEditor, newFlashcard } from '../desktop/
 import SourceDialog from '../desktop/source-dialog.jsx';
 import { saveSourceCard } from '../desktop/save-source.js';
 import CaptureDialog from '../desktop/capture.jsx';
+import { AddToIndexSheet, fileUnder, IndexList } from './card-index.jsx';
 import { takeShared } from './shared-clips.js';
 import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } from './new-cards.js';
 import { passageCard } from '../desktop/passage-card.js';
@@ -239,6 +240,8 @@ export default function MobileApp() {
   const exposition = selection.kind === 'exposition';
   const flashcards = selection.kind === 'flashcards';
   const mapsShown = selection.kind === 'maps';
+  const indexShown = selection.kind === 'index';
+  const [filing, setFiling] = useState(null); // the card Add to Index… was chosen for
   const manuscripts = useMemo(() => (library ? manuscriptList(library.cards) : []), [library]);
   // How many are due, counted again when cards change and when a study session ends.
   useEffect(() => {
@@ -530,6 +533,8 @@ export default function MobileApp() {
           <Glyph name="flashcards" className="m-glyph" />Flashcards{flashcardsDue > 0 && <span className="m-count">{flashcardsDue} due</span>}</button></li>
         <li><button aria-current={mapsShown ? 'true' : undefined} onClick={() => { setSelection({ kind: 'maps' }); setMapCard(null); setScreen('cards'); }}>
           <Glyph name="mindmap" className="m-glyph" />Maps</button></li>
+        <li><button aria-current={indexShown ? 'true' : undefined} onClick={() => { setSelection({ kind: 'index' }); setScreen('cards'); }}>
+          <Glyph name="index" className="m-glyph" />Index</button></li>
         <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><Glyph name="research" className="m-glyph" />Read a PDF…</button></li>
         <li><button aria-current={exposition ? 'true' : undefined} onClick={() => { setSelection({ kind: 'exposition' }); setScreen('cards'); }}>
           <Glyph name="exposition" className="m-glyph" />Exposition<span className="m-count">{manuscripts.length}</span></button></li>
@@ -589,7 +594,14 @@ export default function MobileApp() {
   rowAct.current = { open: card => openCard(card.id), trash: card => trash(card), menu: (card, at) => setMenu({ card, at }) };
   const today = new Date().toDateString(); // the dates say "Today": at midnight every row is drawn again
 
-  const list = mapsShown ? mapScreen : flashcards ? flashcardsScreen : exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
+  const newSubject = () => setNaming({ title: 'New Subject', label: 'Subject', action: 'Create', done: async name => {
+    const card = await fileUnder(name);
+    cardSaved(card);
+    openCard(card.id);
+  } });
+  const indexScreen = indexShown && <IndexList library={library} back={libraryBack} openId={layout === 'regular' ? open?.id : null} open={id => openCard(id)} newSubject={newSubject} changed={refresh} setStatus={setStatus} />;
+
+  const list = indexShown ? indexScreen : mapsShown ? mapScreen : flashcards ? flashcardsScreen : exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
     <header className={`m-bar${listPast ? ' m-bar-scrolled' : ''}`}>
       {libraryBack}
       <h1>{listTitle(folder)}</h1>
@@ -612,7 +624,7 @@ export default function MobileApp() {
     </div>
   </section>;
 
-  const cardTools = { sameBook, relocate, trash, copyDeepLink, openLinked: id => openCard(id), showMenu: (at, items) => setActions({ at, items }) };
+  const cardTools = { addToIndex: setFiling, sameBook, relocate, trash, copyDeepLink, openLinked: id => openCard(id), showMenu: (at, items) => setActions({ at, items }) };
   const detail = open
     ? <div className="m-column m-detail">
       <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={layout === 'regular' ? (cardOnly ? width : width - padSide) / (beside ? 2 : 1) : width} compact={layout === 'compact'}
@@ -668,10 +680,13 @@ export default function MobileApp() {
       ['Open', () => { setMenu(null); if (menu.card.manuscript) openManuscript(menu.card.id); else openCard(menu.card.id); }],
       ...(layout === 'regular' && !menu.card.manuscript && open?.id && open.id !== menu.card.id ? [['Open Beside', () => { setMenu(null); setBeside(menu.card.id); }]] : []),
       ['Share PDF…', () => share(menu.card)],
+      ...(menu.card.manuscript || menu.card.index_subject ? [] : [['Add to Index…', () => { setMenu(null); setFiling(menu.card); }]]),
       ['Copy Deep Link', () => { setMenu(null); copyDeepLink(menu.card); }],
       ['Move to Trash', () => trash(menu.card), true],
     ]} />}
     {actions && <ActionMenu at={actions.at} items={actions.items} close={() => setActions(null)} />}
+    {filing && <AddToIndexSheet library={library} card={filing} close={() => setFiling(null)}
+      filed={(card, title) => { cardSaved(card); haptics.done(); setStatus(`Added to the Index under “${title}”.`); }} />}
     {naming && <NameSheet {...naming} close={() => setNaming(null)} />}
     {sourcing && <SourceDialog save={saveSource} close={() => setSourcing(false)} quotes={false}
       lookup={typeof window.notebauer.universal.lookupSource === 'function' ? value => invoke('lookup_source', { value }) : undefined}
@@ -1396,7 +1411,7 @@ function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, se
 }
 
 function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated, saved: cardSaved = null,
-  relocate = null, trash = null, copyDeepLink = null, openLinked = null, showMenu = null, sameBook = null }) {
+  relocate = null, trash = null, copyDeepLink = null, openLinked = null, showMenu = null, sameBook = null, addToIndex = null }) {
   const host = useRef(null);
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, slot: newSlot(), listed: null, blank: entry.draft?.text ?? null });
@@ -1493,6 +1508,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     if (!change || !live.current) return;
     editor.current?.syncChanges(change);
     setText(getText());
+    schedule.current?.(); // the preview follows too
   }
 
   // The card changed elsewhere (the Mac, another pane) and nothing is unsaved here: show how it is now, the caret kept.
@@ -1691,6 +1707,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
         ['Branch (card below)', () => { setPrintMenu(false); void save().then(() => newRelated({ id: state.current.id, number }, false)); }]] : []),
       [preview ? 'Hide Card Preview' : 'Show Card Preview', () => { setPrintMenu(false); setPreview(value => !value); }],
       ...(card.id && openLinked ? [['Links…', () => setSide('links')]] : []),
+      ...(card.id && addToIndex && !listed?.index_subject ? [['Add to Index…', () => addToIndex(entryNow())]] : []),
       ...(card.id && showMenu ? [['Colour…', () => showMenu(printMenu, [...(cardColor ? [['No Colour', () => colour(null)]] : []), ...LABEL_COLOURS.map(([value, name]) => [name, () => colour(value)])])]] : []),
       ...(sameBook && ['research', 'bibliography'].includes(kind) ? [['Same Book…', () => { void save(); void sameBook({ id: state.current.id, kind, text: getText() }); }]] : []),
       ...(showMenu && relocate && ['zettel', 'research', 'quick'].includes(kind) ? [['Card Type…', typeMenu]] : []),
