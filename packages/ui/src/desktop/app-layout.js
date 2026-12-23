@@ -1,6 +1,7 @@
 // Layout data for Swift's window chrome (CardSidebar.iconRail, NotebauerChrome, ContentView+CardTypes),
 // kept free of React for node:test.
 import { accentColor, readThemePacks, resolveAppearance } from './appearance.js';
+import { withPlainMath } from '@notebauer/core/text.ts';
 export { accentColor };
 
 /** Swift's railNodes, in order. Media, Index and Bibliography appear only when available. */
@@ -93,9 +94,11 @@ export function wordCount(text = '') {
 export const wordLabel = count => count == null ? '— words' : `${count} ${count === 1 ? 'word' : 'words'}`;
 
 export function displayCardTitle(title) {
-  // Inline code loses its single backticks; a run of them (a code fence like ```typst) is kept as typed, as Swift shows it.
+  // A card that opens with a code or Typst block is named for it (```typst → Typst); inline code loses its backticks, math reads as symbols.
+  const block = /^(?:```|~~~)\s*(\w*)/.exec(title);
+  if (block) return block[1] ? block[1][0].toUpperCase() + block[1].slice(1) : 'Code';
   // A cloze shows its answer, as list previews do (clozes are new in this app; Swift has none).
-  const plain = title.replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1').replace(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/g, '$2')
+  const plain = withPlainMath(title).replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1').replace(/(\*\*|__|~~)(\S(?:.*?\S)?)\1/g, '$2')
     .replace(/(?<!\x60)\x60([^\x60\s](?:[^\x60]*[^\x60\s])?)\x60(?!\x60)/g, '$1');
   return plainTitle(plain) || title;
 }

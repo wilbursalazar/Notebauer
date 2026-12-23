@@ -29,9 +29,21 @@ import { applySnippets } from '../desktop/snippet-styles.js';
 import '../shared/styles.css';
 import '../desktop/shell.css';
 import '../desktop/polish.css';
+import FlashcardsView from '../desktop/flashcards-view.jsx';
+import '../desktop/flashcards-view.css';
+import { FlashcardBoxHost, flashcardFromEditor, newFlashcard } from '../desktop/flashcard-box.jsx';
+import SourceDialog from '../desktop/source-dialog.jsx';
+import { saveSourceCard } from '../desktop/save-source.js';
+import { passageCard } from '../desktop/passage-card.js';
+import { bookOf, ChapterSteps, Expositions, writingRoot } from './expositions.jsx';
+import { placeChapterLast } from '../desktop/exposition-list.jsx';
+import { ActionMenu, NameSheet, Sheet } from './parts.jsx';
 import './mobile-app.css';
+import './touch.css';
 
-const KINDS = [['zettel', 'New Zettel Card', '#'], ['research', 'New Research Card', '❝'], ['quick', 'New Quick Card', 'ϟ']];
+const KINDS = [['zettel', 'New Zettel Card', 'zettel'], ['research', 'New Research Card', 'quote'], ['quick', 'New Quick Card', 'quick']];
+const LABEL_COLOURS = [['red', 'Red'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple']];
+const folderOf = id => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
 const SAVE_DELAY = 900; // Swift's CardDetailView saves 0.9 s after the last change.
 
 
@@ -78,7 +90,6 @@ export default function MobileApp() {
   const [listPast, listScroll] = useScrolledPast();
   const width = useWidth();
   const layout = layoutFor(width);
-  const narrowPad = layout === 'regular' && width < 1000;
   const [library, setLibrary] = useState(undefined); // undefined: opening; null: no vault yet
   const [problem, setProblem] = useState('');
   const [selection, setSelection] = useState({ kind: 'all' });
@@ -87,14 +98,21 @@ export default function MobileApp() {
   const [open, setOpen] = useState(null); // { id } or { draft: { kind, text, parent, continuation, folder } }
   const [beside, setBesideCard] = useState(null);
   // iPad: all three columns, or the card alone (Swift's NavigationSplitView column visibility).
+  const padSide = 300; // the one column left of the writing (mobile-app.css)
   const [cardOnly, setCardOnly] = useState(false);
   // iPad: an open manuscript takes the whole width (its centred column needs the room), as on the Mac; its bar
   // brings the lists back. Remembered.
-  const [manuscriptWide, setManuscriptWide] = useState(() => localStorage.getItem('m-manuscript-wide') !== 'false');
+  const [manuscriptWide, setManuscriptWide] = useState(() => localStorage.getItem('m-manuscript-wide') === 'true');
   const toggleManuscriptWide = () => setManuscriptWide(value => { localStorage.setItem('m-manuscript-wide', String(!value)); return !value; });
   // iPad in Split View or the 11-inch upright: the Library folds away behind a "‹ Library" button.
-  const [libraryShown, setLibraryShown] = useState(false);
-  const setBeside = id => { setBesideCard(id); if (id) setCardOnly(true); };
+  const [libraryShown, setLibraryShown] = useState(false); // iPad: the left column shows the Library instead of the list
+  // Two pages side by side need the room, so the left column folds; it comes back with one page (unless it was folded by hand).
+  const foldedFor = useRef(false);
+  const makeRoom = needed => {
+    if (needed && !cardOnly) { foldedFor.current = true; setCardOnly(true); }
+    else if (!needed && foldedFor.current) { foldedFor.current = false; setCardOnly(false); }
+  };
+  const setBeside = id => { setBesideCard(id); makeRoom(Boolean(id)); };
   const [screen, setScreen] = useState('cards'); // iPhone's stack
   const [sheet, setSheet] = useState(null); // 'quick' | 'new' | 'settings' | 'pdfs'
   // The Reader (Swift's PadReaderView): one PDF at a time, beside the card or alone.
@@ -106,6 +124,11 @@ export default function MobileApp() {
   const readerSerial = useRef(0);
   const [menu, setMenu] = useState(null); // { card, at }
   const [status, setStatus] = useState('');
+  const [naming, setNaming] = useState(null); // a name being asked for (NameSheet's props)
+  const [actions, setActions] = useState(null); // { at, items }: a menu that isn't a card's
+  const [sourcing, setSourcing] = useState(false);
+  const [flashCard, setFlashCard] = useState(null); // iPad: a card opened beside Flashcards
+  const [flashcardsDue, setFlashcardsDue] = useState(0);
   const openSerial = useRef(0);
 
   // A card the editor saved, created or renamed: its row in the list shows the new text and date at once.
@@ -174,16 +197,61 @@ export default function MobileApp() {
     });
   }
   const exposition = selection.kind === 'exposition';
+  const flashcards = selection.kind === 'flashcards';
   const manuscripts = useMemo(() => (library ? manuscriptList(library.cards) : []), [library]);
+  // How many are due, counted again when cards change and when a study session ends.
+  useEffect(() => {
+    if (!library?.key || flashcards) return undefined;
+    let live = true;
+    const timer = setTimeout(() => invoke('flashcards_due', { vaultKey: library.key }).then(due => { if (live) setFlashcardsDue(due); }, () => {}), 300);
+    return () => { live = false; clearTimeout(timer); };
+  }, [library?.key, library?.cards, flashcards]);
+
+  const refresh = () => invoke('refresh_vault', { session: library.session });
+  /** Moves or renames files (links follow), then shows what is open at its new place. */
+  async function relocate(request) {
+    const result = await invoke('relocate', { request, expected: {} });
+    const moved = new Map(result.moved.map(item => [item.from, item.to]));
+    await refresh();
+    openSerial.current++;
+    if (moved.has(open?.id)) setOpen({ id: moved.get(open.id), serial: openSerial.current });
+    if (moved.has(writing?.id)) setWriting({ id: moved.get(writing.id), serial: openSerial.current });
+    if (beside && moved.has(beside)) setBeside(moved.get(beside));
+    return result;
+  }
+  const flashcardFiles = {
+    moveCards: async (ids, folder) => Boolean(await relocate({ kind: 'moveCards', ids, folder, preserveKind: true, asCard: false })),
+    moveFolder: (path, into) => relocate({ kind: 'moveFolder', path, into, preserveKind: true }),
+    renameFolder: (path, name) => relocate({ kind: 'renameFolder', path, name, preserveKind: true }),
+    cardsIn: path => library.cards.filter(card => card.id.startsWith(`${path}/`)),
+  };
+  const newFolder = () => setNaming({ title: folder ? `New Folder in ${listTitle(folder)}` : 'New Folder', label: 'Folder name', action: 'Create', done: async name => {
+    const path = await invoke('create_folder', { parent: folder ?? '', name });
+    setLibrary(state => state && ({ ...state, folders: [...new Set([...state.folders, path])] }));
+    setSelection({ kind: 'folder', path });
+    setScreen('cards');
+  } });
+  async function saveSource(fields, citation, _quotes, anyway) {
+    const sources = library.cards.filter(card => card.kind === 'bibliography' && !card.manuscript).map(card => ({ id: card.id, title: card.title }));
+    const result = await saveSourceCard({ vaultKey: library.key, fields, citation, anyway, sources, folders: library.folders });
+    if (result.duplicate) return result;
+    cardSaved(result.card);
+    if (result.newFolder) void refresh();
+    setSourcing(false);
+    haptics.done();
+    setStatus(`Saved in ${result.folder}.`);
+    openCard(result.card.id);
+    return undefined;
+  }
 
   function openManuscript(id) {
     openSerial.current++;
     setWriting({ id, serial: openSerial.current });
     setScreen('card');
   }
-  function newManuscript() {
+  function newManuscript(into = writingRoot(library.folders)) {
     openSerial.current++;
-    setWriting({ draft: true, serial: openSerial.current });
+    setWriting({ draft: true, folder: into, serial: openSerial.current });
     setScreen('card');
   }
 
@@ -216,6 +284,8 @@ export default function MobileApp() {
   }, [linkSignal, Boolean(library)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function openCard(id, { besides = false } = {}) {
+    if (flashcards && layout === 'regular') { setFlashCard(id); return; }
+    if (exposition) setSelection({ kind: 'all' });
     if (besides && layout === 'regular' && open?.id && open.id !== id) { setBeside(id); return; }
     openSerial.current++;
     setOpen({ id, serial: openSerial.current });
@@ -266,12 +336,13 @@ export default function MobileApp() {
     setSheet(null);
     setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ?? 1, key: ++readerSerial.current, from: screen === 'reader' ? reading?.from ?? 'cards' : screen });
     setScreen('reader');
-    if (layout === 'regular') setCardOnly(true); // the Reader needs the room, like Open Beside
+    if (layout === 'regular') makeRoom(true); // the Reader needs the room, like Open Beside
   }
 
   function closeReader() {
     setReading(null);
     setReaderExpanded(false);
+    makeRoom(Boolean(beside));
     setScreen(current => (current === 'reader' ? (reading?.from === 'card' && open ? 'card' : reading?.from === 'library' ? 'library' : 'cards') : current));
   }
 
@@ -339,7 +410,7 @@ export default function MobileApp() {
     </main>;
   }
 
-  const sidebar = <nav className="m-column m-sidebar" aria-label="Library" onClick={event => { if (narrowPad && event.target.closest('li button')) setLibraryShown(false); }}>
+  const sidebar = <nav className="m-column m-sidebar" aria-label="Library" onClick={event => { if (event.target.closest('li button') && !event.target.closest('.m-folder-disclosure')) setLibraryShown(false); }}>
     <header className={`m-bar${sidebarPast ? ' m-bar-scrolled' : ''}`}><h1>Notebauer</h1><button className="m-icon" aria-label="Settings" onClick={() => setSheet('settings')}><Glyph name="settings" size={22} /></button></header>
     <div className="m-scroll" onScroll={sidebarScroll}>
       <h2 className="m-large-title" aria-hidden="true">Notebauer</h2>
@@ -347,6 +418,8 @@ export default function MobileApp() {
       <ul className="m-list m-inset">
         <li><button aria-current={selection.kind === 'all' ? 'true' : undefined} onClick={() => { setSelection({ kind: 'all' }); setScreen('cards'); }}>
           <Glyph name="cards" className="m-glyph" />All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
+        <li><button aria-current={flashcards ? 'true' : undefined} onClick={() => { setSelection({ kind: 'flashcards' }); setFlashCard(null); setScreen('cards'); }}>
+          <Glyph name="flashcards" className="m-glyph" />Flashcards{flashcardsDue > 0 && <span className="m-count">{flashcardsDue} due</span>}</button></li>
         <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><Glyph name="research" className="m-glyph" />Read a PDF…</button></li>
         <li><button aria-current={exposition ? 'true' : undefined} onClick={() => { setSelection({ kind: 'exposition' }); setScreen('cards'); }}>
           <Glyph name="exposition" className="m-glyph" />Exposition<span className="m-count">{manuscripts.length}</span></button></li>
@@ -374,22 +447,24 @@ export default function MobileApp() {
     </div>
   </nav>;
 
-  const manuscriptsList = <section className="m-column m-cards" aria-label="Manuscripts">
-    <header className="m-bar">
-      {(layout === 'compact' || (narrowPad && !libraryShown)) && <button className="m-back" onClick={() => (layout === 'compact' ? setScreen('library') : setLibraryShown(true))}>‹ Library</button>}
-      <h1>Exposition</h1>
-      <button className="m-icon" aria-label="New Exposition" title="New Exposition" onClick={newManuscript}><Glyph name="compose" size={22} /></button>
-    </header>
-    <ul className="m-list m-rows m-scroll">
-      {manuscripts.map(item => <ManuscriptRow key={item.id} item={item} current={writing?.id === item.id} open={() => openManuscript(item.id)}
-        showMenu={at => setMenu({ card: { id: item.id, title: item.name, manuscript: true }, at })} />)}
-      {!manuscripts.length && <li className="m-empty"><strong>No Expositions</strong><br />Start one with the New Exposition button.</li>}
-    </ul>
+  const libraryBack = <button className="m-back" onClick={() => (layout === 'compact' ? setScreen('library') : setLibraryShown(true))}>‹ Library</button>;
+  const manuscriptsList = <section className="m-column m-cards" aria-label="Exposition">
+    <header className="m-bar">{libraryBack}<h1>Exposition</h1><span className="m-icon" /></header>
+    <h2 className="m-large-title" aria-hidden="true">Exposition</h2>
+    <Expositions library={library} active={writing?.id} draft={layout === 'regular' && writing?.draft ? { title: 'Untitled', draftFolder: writing.folder } : null}
+      open={openManuscript} create={newManuscript} relocate={relocate} refresh={refresh} trash={trash} setStatus={setStatus}
+      showMenu={(at, items) => setActions({ at, items })} ask={setNaming} />
   </section>;
 
-  const list = exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
+  const flashcardsScreen = flashcards && <section className="m-column m-cards m-flashcards" aria-label="Flashcards">
+    <FlashcardsView vaultKey={library.key} leading={layout === 'compact' ? libraryBack : null} busy={false} close={() => { setSelection({ kind: 'all' }); setScreen('library'); }}
+      openCard={id => openCard(id)} openLink={followLink} ankiTools={[]} runTool={() => {}} files={flashcardFiles}
+      newCard={deck => { newFlashcard({ type: 'basic', deck }); }} offer={null} tookOffer={() => {}} />
+  </section>;
+
+  const list = flashcards ? flashcardsScreen : exposition ? manuscriptsList : <section className="m-column m-cards" aria-label={listTitle(folder)}>
     <header className={`m-bar${listPast ? ' m-bar-scrolled' : ''}`}>
-      {(layout === 'compact' || (narrowPad && !libraryShown)) && <button className="m-back" onClick={() => (layout === 'compact' ? setScreen('library') : setLibraryShown(true))}>‹ Library</button>}
+      {libraryBack}
       <h1>{listTitle(folder)}</h1>
       <button className="m-icon" aria-label="New Card" title="New Card" onClick={() => setSheet('new')}><Glyph name="compose" size={22} /></button>
     </header>
@@ -410,12 +485,13 @@ export default function MobileApp() {
     </div>
   </section>;
 
+  const cardTools = { relocate, trash, copyDeepLink, openLinked: id => openCard(id), showMenu: (at, items) => setActions({ at, items }) };
   const detail = open
     ? <div className="m-column m-detail">
-      <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={layout === 'regular' ? (cardOnly ? width : width - 600) / (beside ? 2 : 1) : width} compact={layout === 'compact'}
+      <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={layout === 'regular' ? (cardOnly ? width : width - padSide) / (beside ? 2 : 1) : width} compact={layout === 'compact'}
         back={() => setScreen('cards')} cardOnly={layout === 'regular' ? cardOnly : null} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink} opened={id => setOpen(current => ({ ...current, id, draft: undefined }))}
-        newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} />
-      {beside && layout === 'regular' && <CardDetail key={`beside-${beside}`} entry={{ id: beside }} library={library} saved={cardSaved} width={(cardOnly ? width : width - 600) / 2} besides
+        newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} {...cardTools} />
+      {beside && layout === 'regular' && <CardDetail key={`beside-${beside}`} entry={{ id: beside }} library={library} saved={cardSaved} width={(cardOnly ? width : width - padSide) / 2} besides
         close={() => setBeside(null)} setStatus={setStatus} followLink={followLink} />}
     </div>
     : <div className="m-column m-detail m-unavailable"><div className="m-empty">
@@ -432,25 +508,27 @@ export default function MobileApp() {
   const manuscriptDetail = writing
     ? <div className="m-column m-detail"><ManuscriptDetail key={writing.serial} entry={writing} compact={layout === 'compact'} back={() => setScreen('cards')}
       setStatus={setStatus} opened={id => setWriting(current => ({ ...current, id, draft: undefined }))} library={library}
-      wide={layout === 'regular' ? manuscriptWide : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760} wideScreen={width >= 1000} /></div>
+      openChapter={openManuscript} wide={layout === 'regular' ? manuscriptWide : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760} wideScreen={width >= 1000} foldList={() => { if (!manuscriptWide) toggleManuscriptWide(); }} /></div>
     : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">≡</div>
-      <h2>No Exposition Selected</h2><p className="m-secondary">Choose an exposition, or start a new one.</p></div></div>;
-  const regularDetail = exposition ? manuscriptDetail : placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
-    : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={(cardOnly ? width : width - 600) / 2}
+      <h2>Nothing Open</h2><p className="m-secondary">Choose something to write in, or start a new document.</p></div></div>;
+  const regularDetail = flashcards ? (flashCard ? <div className="m-column m-detail"><CardDetail key={`flash-${flashCard}`} entry={{ id: flashCard }} library={library} saved={cardSaved}
+      width={(width - padSide) / 2} besides close={() => setFlashCard(null)} setStatus={setStatus} followLink={followLink} /></div> : null)
+    : exposition ? manuscriptDetail : placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
+    : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={(cardOnly ? width : width - padSide) / 2}
       back={() => setScreen('cards')} cardOnly={cardOnly} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink}
-      opened={id => setOpen(current => ({ ...current, id, draft: undefined }))} newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} />}{reader}</div>
+      opened={id => setOpen(current => ({ ...current, id, draft: undefined }))} newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} {...cardTools} />}{reader}</div>
     : detail;
   const compactBack = () => (screen === 'reader' ? closeReader() : setScreen(backFrom(screen) ?? screen));
 
   return <main className={`m-app m-${layout}`} data-screen={screen}>
     {layout === 'regular'
-      ? <div className={`m-columns${(cardOnly && !exposition && (open || reading)) || (exposition && writing && manuscriptWide) ? ' m-card-only' : narrowPad ? (libraryShown ? ' m-library-over' : ' m-no-library') : ''}`}
-        onPointerDown={event => { if (narrowPad && libraryShown && !event.target.closest('.m-sidebar')) setLibraryShown(false); }}>{sidebar}{list}{regularDetail}</div>
+      ? <div className={`m-columns${flashcards && flashCard ? ' m-flash-beside' : ''}${(cardOnly && !exposition && !flashcards && (open || reading)) || (exposition && writing && manuscriptWide) ? ' m-card-only' : ''}`}>
+        {flashcards || libraryShown ? sidebar : list}{flashcards ? list : null}{regularDetail}</div>
       : <EdgeStack screen={screen} width={width} back={compactBack}>
         {screen === 'reader' && reading ? <div className="m-column m-detail">
           <header className="m-bar"><button className="m-back" onClick={closeReader}>‹ {reading.from === 'card' && open ? 'Card' : reading.from === 'library' ? 'Library' : 'Cards'}</button><h1>{reading.id.split('/').pop().replace(/\.pdf$/i, '')}</h1><span className="m-icon" /></header>
           {reader}</div>
-          : screen === 'library' ? sidebar : exposition ? (screen === 'card' && writing ? manuscriptDetail : list) : screen === 'cards' || !open ? list : detail}
+          : screen === 'library' ? sidebar : flashcards ? (screen === 'card' && open ? detail : list) : exposition ? (screen === 'card' && writing ? manuscriptDetail : list) : screen === 'cards' || !open ? list : detail}
       </EdgeStack>}
     {status && <div className="m-status" role="status">{status}</div>}
     {menu && <ActionMenu at={menu.at} close={() => setMenu(null)} items={[
@@ -460,9 +538,20 @@ export default function MobileApp() {
       ['Copy Deep Link', () => { setMenu(null); copyDeepLink(menu.card); }],
       ['Move to Trash', () => trash(menu.card), true],
     ]} />}
-    {sheet === 'new' && <Sheet title="New Card" close={() => setSheet(null)}>
+    {actions && <ActionMenu at={actions.at} items={actions.items} close={() => setActions(null)} />}
+    {naming && <NameSheet {...naming} close={() => setNaming(null)} />}
+    {sourcing && <SourceDialog save={saveSource} close={() => setSourcing(false)} quotes={false}
+      lookup={typeof window.notebauer.universal.lookupSource === 'function' ? value => invoke('lookup_source', { value }) : undefined}
+      openSource={id => { setSourcing(false); openCard(id); }} />}
+    <FlashcardBoxHost vaultKey={library.key} openCard={made => openCard(made.id)} />
+    {sheet === 'new' && <Sheet title="New" close={() => setSheet(null)} done="Cancel">
       <ul className="m-list m-inset">{KINDS.map(([kind, label, glyph]) => <li key={kind}>
-        <button onClick={() => newCard(kind)}><span className="m-glyph">{glyph}</span>{label}</button></li>)}</ul>
+        <button onClick={() => newCard(kind)}><Glyph name={glyph} className="m-glyph" />{label}</button></li>)}</ul>
+      <ul className="m-list m-inset m-inset-next">
+        <li><button onClick={() => { setSheet(null); newFlashcard({ type: 'basic' }); }}><Glyph name="flashcards" className="m-glyph" />New Flashcard</button></li>
+        <li><button onClick={() => { setSheet(null); setSourcing(true); }}><Glyph name="bibliography" className="m-glyph" />New Source</button></li>
+        <li><button onClick={() => { setSheet(null); newFolder(); }}><Glyph name="folder" className="m-glyph" />New Folder</button></li>
+      </ul>
     </Sheet>}
     {sheet === 'pdfs' && <PdfPicker vaultKey={library.key} close={() => setSheet(null)} open={path => openReader({ id: path })} />}
     {sheet === 'quick' && <QuickOpen cards={library.cards} close={() => setSheet(null)} open={id => { setSheet(null); openCard(id); }} />}
@@ -490,15 +579,6 @@ function EdgeStack({ screen, width, back, children }) {
 }
 
 /** A card in a list: tap to open, long-press for its menu, swipe left for Trash. */
-/** A manuscript in the list: tap to write, long-press (or right-click) for Share PDF and Move to Trash. */
-function ManuscriptRow({ item, current, open, showMenu }) {
-  const press = useLongPress(showMenu);
-  return <li className="m-row"><button className="m-row-main m-manuscript-row" aria-selected={current ? 'true' : undefined} {...press}
-    onClick={open}>
-    <span className="m-row-title">{item.name}</span>{item.folder && <span className="m-row-detail">{item.folder}</span>}
-    {current && <span className="m-check" aria-hidden="true">✓</span>}</button></li>;
-}
-
 function CardRow({ card, selected, width, open, trash, showMenu }) {
   const [dx, setOffset] = useState(0);
   const offset = useRef(0);
@@ -550,13 +630,20 @@ const KEYBOARD_TOOLS = [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['he
 // Letters for the type styles, as in the system's own formatting bar; line icons for the rest.
 const keyFace = label => (label.length === 1 ? label : <Glyph name={label} size={21} />);
 
-function KeyboardBar({ editor, host }) {
+/** `passage` { flashcard(type), card() }: what words chosen in the text can become; its tools lead the bar while some are. */
+function KeyboardBar({ editor, host, passage = null }) {
   const [shown, setShown] = useState(false);
+  const [chosen, setChosen] = useState(false);
   const [place, setPlace] = useState({ bottom: 0, keyboard: false, left: 0 });
   useEffect(() => {
     const node = host.current;
     if (!node) return undefined;
-    const check = () => setShown(node.contains(document.activeElement));
+    const check = () => {
+      const inside = node.contains(document.activeElement);
+      setShown(inside);
+      const selection = window.getSelection();
+      setChosen(inside && Boolean(selection) && !selection.isCollapsed && node.contains(selection.anchorNode));
+    };
     const focusIn = () => setShown(true);
     const focusOut = () => setTimeout(check, 0);
     const viewport = window.visualViewport;
@@ -574,7 +661,7 @@ function KeyboardBar({ editor, host }) {
         const keyboard = tallest - height > 120;
         // With the on-screen keyboard hidden (an iPad with a hardware keyboard, or after Hide Keyboard) the bar
         // stays under the card's own column, so it doesn't cover the card list beside it.
-        const left = keyboard ? 0 : Math.max(0, Math.round(node.closest('.m-column')?.getBoundingClientRect().left ?? 0));
+        const left = keyboard || !node.closest('.m-regular') ? 0 : Math.max(0, Math.round(node.closest('.m-column')?.getBoundingClientRect().left ?? 0));
         setPlace(previous => {
           const next = { bottom, keyboard, left };
           return previous.bottom === next.bottom && previous.keyboard === next.keyboard && previous.left === next.left ? previous : next;
@@ -587,6 +674,11 @@ function KeyboardBar({ editor, host }) {
     viewport?.addEventListener('resize', measure);
     viewport?.addEventListener('scroll', measure);
     window.addEventListener('resize', measure);
+    // What was tapped stays in sight when the keyboard comes up over it.
+    const risen = event => { if (event.detail?.overlap > 0) setTimeout(() => {
+      if (node.contains(document.activeElement)) editor.current?.flashcard(view => view.dispatch({ effects: view.constructor.scrollIntoView(view.state.selection.main, { y: 'nearest', yMargin: 24 }) }));
+    }, 80); };
+    window.addEventListener('notebauer-keyboard', risen);
     window.addEventListener('notebauer-keyboard', measure); // iPad: the docked keyboard's height, from the native side
     measure();
     check(); // already focused (a new card opens with the caret in it)
@@ -599,6 +691,7 @@ function KeyboardBar({ editor, host }) {
       viewport?.removeEventListener('scroll', measure);
       window.removeEventListener('resize', measure);
       window.removeEventListener('notebauer-keyboard', measure);
+      window.removeEventListener('notebauer-keyboard', risen);
     };
   }, [host]);
   if (!shown) return null;
@@ -614,6 +707,9 @@ function KeyboardBar({ editor, host }) {
   return createPortal(<div className={`m-keybar${place.keyboard ? ' m-keybar-over-keyboard' : ''}`} role="toolbar" aria-label="Formatting"
     style={{ bottom: `max(${place.bottom}px, var(--nb-keyboard, 0px))`, left: place.left }}>
     <div className="m-keybar-tools">
+      {chosen && passage && [['Flashcard', 'flashcards', () => passage.flashcard('basic')], ['Cloze', null, () => passage.flashcard('cloze')], ['Card', 'compose', passage.card]]
+        .map(([label, glyph, run]) => <button key={label} type="button" className="m-key m-key-passage" tabIndex={-1} onPointerDown={keep} onMouseDown={keep}
+          onClick={run} aria-label={label === 'Card' ? 'New Card from Selection' : label}>{glyph ? <Glyph name={glyph} size={17} /> : <span aria-hidden="true">[…]</span>}{label}</button>)}
       {KEYBOARD_TOOLS.map(([name, label, title]) => <button key={name} type="button" className={`m-key m-key-${name}`} aria-label={title} title={title}
         tabIndex={-1} onPointerDown={keep} onMouseDown={keep} onClick={() => tool(name)}>{keyFace(label)}</button>)}
     </div>
@@ -622,38 +718,15 @@ function KeyboardBar({ editor, host }) {
   </div>, document.querySelector('.m-app') ?? document.body);
 }
 
-function ActionMenu({ at, items, close }) {
-  const left = Math.min(at.x, window.innerWidth - 230), top = Math.min(at.y, window.innerHeight - items.length * 46 - 16);
-  return <div className="m-scrim m-scrim-clear" onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>
-    <ul className="m-menu" role="menu" style={{ left: Math.max(8, left), top: Math.max(8, top) }}>
-      {items.map(([label, run, destructive]) => <li key={label}><button role="menuitem" className={destructive ? 'm-destructive' : undefined} onClick={run}>{label}</button></li>)}
-    </ul>
-  </div>;
-}
-
-function Sheet({ title, close, children, done }) {
-  useEffect(() => {
-    const escape = event => { if (event.key === 'Escape') close(); };
-    window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
-  }, [close]);
-  return <div className="m-scrim" onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>
-    <section className="m-sheet" role="dialog" aria-modal="true" aria-label={title}>
-      <header className="m-sheet-bar"><span /><h2>{title}</h2><button className="m-text-button" onClick={close}>{done ?? 'Done'}</button></header>
-      <div className="m-scroll">{children}</div>
-    </section>
-  </div>;
-}
-
 /**
  * A manuscript (Swift's PadExpositionEditor): the writing in a centred column, Settings ▸ Exposition's
  * typeface, width and spacing; ⌘+ ⌘− ⌘0 size the writing; words and Saved below; saved as you write.
  */
-function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = null, wide = null, toggleWide = null, roomy = false, wideScreen = false }) {
+function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter, library = null, wide = null, toggleWide = null, roomy = false, wideScreen = false, foldList = null }) {
   const host = useRef(null);
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: entry.draft ? null : undefined, draft: Boolean(entry.draft), timer: null, saving: null });
-  const [title, setTitle] = useState(entry.id ? entry.id.split('/').pop().replace(/\.md$/i, '') : 'New Exposition');
+  const [title, setTitle] = useState(entry.id ? entry.id.split('/').pop().replace(/\.md$/i, '') : bookOf(`${entry.folder}/draft`, writingRoot(library?.folders)) ? 'New Chapter' : 'New Document');
   const [words, setWords] = useState(0);
   const [saved, setSaved] = useState(false);
   const [problem, setProblem] = useState('');
@@ -664,19 +737,23 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = n
   // Shown at first on a wide screen (landscape, the 13-inch); on a narrower iPad the bar's Research button shows it.
   const [research, setResearch] = useState(() => roomy && (localStorage.getItem('m-manuscript-research') ?? String(wideScreen)) === 'true');
   const [outlineText, setOutlineText] = useState('');
-  const showResearch = value => { localStorage.setItem('m-manuscript-research', String(value)); setResearch(value); };
+  // Upright, the list, the writing and the research don't fit side by side: research takes the list's place, never the writing's.
+  const besideList = wide || wideScreen;
+  const researchShown = roomy && research && besideList;
+  const showResearch = value => { if (value && !besideList) foldList?.(); localStorage.setItem('m-manuscript-research', String(value)); setResearch(value); };
 
   async function save() {
     const current = state.current;
     clearTimeout(current.timer);
     if (current.saving) return current.saving;
     const value = getText();
-    if (current.draft ? !value.trim() : value === current.raw) return true;
+    if (current.draft ? !value.replace(/^#+\s*/, '').trim() : value === current.raw) return true;
     current.saving = (async () => {
       try {
         if (current.draft) {
-          const created = await invoke('create_card', { kind: 'manuscript', text: value, folder: 'Manuscripts', parent: null, continuation: false, proposedNumber: null });
+          const created = await invoke('create_card', { kind: 'manuscript', text: value, folder: entry.folder ?? 'Manuscripts', parent: null, continuation: false, proposedNumber: null });
           if (!created) return false;
+          await placeChapterLast(library.key, created.card.id, library.cards.filter(card => card.manuscript)).catch(() => {}); // it is written; only its place is a guess
           current.draft = false;
           current.id = created.card.id;
           current.raw = created.text;
@@ -709,20 +786,24 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = n
         state.current.timer = setTimeout(() => void save(), 650); // the desktop's manuscript autosave
       },
       follow: () => {},
-      candidates: () => [],
+      renderMath: mathImage,
+      loadImage: location => imageUrl(state.current.id, location),
+      pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : Promise.resolve(null)),
+      candidates: () => linkCandidates(library),
     });
     editor.current = view;
     let live = true;
     (async () => {
       try {
-        const raw = entry.draft ? '' : await invoke('read_card', { id: entry.id });
+        const raw = entry.draft ? '# ' : await invoke('read_card', { id: entry.id });
         if (!live) return;
         state.current.raw = entry.draft ? null : raw;
         view.load(raw);
         setOutlineText(raw);
         setWords(raw.split(/\s+/).filter(Boolean).length);
         setSaved(!entry.draft);
-        requestAnimationFrame(() => view.focus());
+        // A new one is ready to be typed in; one opened to read keeps the keyboard away until it is tapped.
+        if (entry.draft) requestAnimationFrame(() => view.focus());
       } catch (error) { if (live) setStatus(`Couldn't open this exposition: ${error.message ?? error}`); }
     })();
     return () => { live = false; void save(); view.destroy?.(); };
@@ -754,16 +835,18 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, library = n
         <Glyph name={wide ? 'showLibrary' : 'hideLibrary'} size={22} /></button>}
       <h1>{title}</h1>
       {compact && <span className="m-icon" />}
-      {roomy && library && <button className="m-icon" aria-label={research ? 'Hide Research' : 'Show Research'} aria-pressed={research}
-        onClick={() => showResearch(!research)}><Glyph name="inspector" size={22} /></button>}
+      {roomy && library && <button className="m-icon" aria-label={researchShown ? 'Hide Research' : 'Show Research'} aria-pressed={researchShown}
+        onClick={() => showResearch(!researchShown)}><Glyph name="inspector" size={22} /></button>}
     </header>
     <div className="m-card-body m-manuscript-body">
       <div className="m-editor side-card-body" ref={host} />
-      {roomy && research && library && state.current.id && <ManuscriptResearchPane library={library} manuscriptId={state.current.id} title={title}
+      <KeyboardBar editor={editor} host={host} passage={passageTools({ editor, state, title, library, save, setStatus })} />
+      {researchShown && library && state.current.id && <ManuscriptResearchPane library={library} manuscriptId={state.current.id} title={title}
         text={outlineText} editor={editor} setStatus={setStatus} />}
     </div>
     <footer className="m-manuscript-footer">
       {problem && <span className="m-problem">{problem}</span>}
+      {library && state.current.id && <ChapterSteps library={library} id={state.current.id} open={id => { void save(); openChapter?.(id); }} />}
       <span className="m-spacer" />
       <span>{words} {words === 1 ? 'word' : 'words'}</span>
       {saved && <span>✓ Saved</span>}
@@ -946,7 +1029,58 @@ function QuickOpen({ cards, open, close }) {
     <div className="m-search"><input autoFocus type="search" placeholder="Find a card" aria-label="Find a card" value={query}
       onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && results[0]) open(results[0].id); }} /></div>
     <ul className="m-list m-inset">{results.map(item => <li key={item.id}><button onClick={() => open(item.id)}>
-      {item.number && <span className="m-number">{item.number}</span>}{item.title}</button></li>)}</ul>
+      {item.number && <span className="m-number">{item.number}</span>}{displayCardTitle(item.title)}</button></li>)}</ul>
+  </Sheet>;
+}
+
+const linkCandidates = library => (library?.cards ?? []).flatMap(item => {
+  const destination = item.id.replace(/\.md$/i, '');
+  return /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
+});
+
+/** What the chosen words can become: a flashcard, a cloze flashcard, or a card of their own (as on the Mac). */
+const passageTools = ({ editor, state, title, library, save, setStatus }) => ({
+  flashcard: type => editor.current?.flashcard(view => {
+    const made = flashcardFromEditor(view, type, () => (state.current.id ? { id: state.current.id, title } : null));
+    if (!made) editor.current.format('cloze'); // already a flashcard: its own words are hidden
+  }),
+  card: () => editor.current?.flashcard(view => {
+    const { from, to } = view.state.selection.main;
+    const text = view.state.sliceDoc(from, to), note = view.state.doc.toString();
+    if (!text.trim()) return;
+    void (async () => {
+      try {
+        await save();
+        if (!state.current.id) { setStatus('Give this card a title first, then make a card from it.'); return; }
+        const made = await invoke('create_card', { kind: 'research', text: passageCard(text, note, cardLink(state.current.id, library.cards)), folder: null });
+        if (made) { haptics.done(); setStatus(`Made “${made.card.title}” in ${folderOf(made.card.id) || 'the vault'}.`); void invoke('refresh_vault', { session: library.session }); }
+      } catch (error) { setStatus(String(error?.message ?? error)); }
+    })();
+  }),
+});
+
+/** A card's links both ways and the flashcards made from it. */
+function LinkSheet({ library, id, open, close }) {
+  const [links, setLinks] = useState(null);
+  useEffect(() => { invoke('card_links', { vaultKey: library.key, id }).then(setLinks, () => setLinks({ incoming: [], outgoing: [] })); }, [id, library.key]);
+  const byId = new Map(library.cards.map(card => [card.id, card]));
+  const from = (links?.incoming ?? []).map(([source]) => byId.get(source)).filter(Boolean);
+  const groups = [['Linked from', from.filter(card => !card.flashcard)], ['Links to', (links?.outgoing ?? []).map(target => byId.get(target)).filter(Boolean)],
+    ['Flashcards', from.filter(card => card.flashcard)]];
+  return <Sheet title="Links" close={close}>
+    {links && groups.every(([, cards]) => !cards.length) && <p className="m-empty">Nothing links here yet. Type [[ in a card to link another.</p>}
+    {groups.filter(([, cards]) => cards.length).map(([name, cards]) => <React.Fragment key={name}><h2 className="m-section">{name}</h2>
+      <ul className="m-list m-inset">{cards.map(card => <li key={card.id}><button className="m-two-line" onClick={() => { close(); open(card.id); }}>
+        <span>{displayCardTitle(card.title)}</span><span className="m-row-detail">{folderOf(card.id)}</span></button></li>)}</ul></React.Fragment>)}
+  </Sheet>;
+}
+
+/** Where a card goes: the vault's folders, its own left out. */
+function MoveSheet({ library, id, move, close }) {
+  const own = folderOf(id);
+  return <Sheet title="Move to Folder" close={close} done="Cancel">
+    <ul className="m-list m-inset">{sidebarFolders(library.folders).filter(item => item.path !== own).map(item => <li key={item.path}>
+      <button style={{ paddingLeft: 14 + item.depth * 18 }} onClick={() => { close(); void move(item.path); }}><Glyph name="folder" className="m-glyph" />{item.name}</button></li>)}</ul>
   </Sheet>;
 }
 
@@ -1036,7 +1170,8 @@ function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, se
   </aside>;
 }
 
-function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated, saved: cardSaved = null }) {
+function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated, saved: cardSaved = null,
+  relocate = null, trash = null, copyDeepLink = null, openLinked = null, showMenu = null }) {
   const host = useRef(null);
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, failed: false });
@@ -1134,10 +1269,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       renderMath: mathImage,
       loadImage: location => imageUrl(state.current.id, location),
       pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : Promise.resolve(null)),
-      candidates: () => (library.cards ?? []).flatMap(item => {
-        const destination = item.id.replace(/\.md$/i, '');
-        return /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
-      }),
+      candidates: () => linkCandidates(library),
     });
     editor.current = view;
     let live = true;
@@ -1173,6 +1305,16 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   const title = displayTitle(card.id || null, text);
   const number = /^card_id:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m.exec(text.slice(0, 600))?.[1] ?? null;
   const output = { id: card.id, text: getText, portrait };
+  const [side, setSide] = useState(null); // 'links' | 'move'
+  const entryNow = () => library.cards.find(item => item.id === state.current.id) ?? { id: state.current.id, title };
+  async function colour(value) {
+    const edit = await invoke('card_metadata_edit', { id: state.current.id, text: getText(), change: { field: 'color', value } });
+    if (edit) { editor.current.changeMetadata(edit); await save(); }
+  }
+  async function move(folder) {
+    try { await save(); await relocate({ kind: 'moveCards', ids: [state.current.id], folder, preserveKind: true }); setStatus(`Moved to ${folder}.`); }
+    catch (error) { setStatus(String(error?.message ?? error)); }
+  }
 
   async function printCard() {
     setPrintMenu(false);
@@ -1220,16 +1362,23 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
         ['Continue (next card)', () => { setPrintMenu(false); void save().then(() => newRelated({ id: state.current.id, number }, true)); }],
         ['Branch (card below)', () => { setPrintMenu(false); void save().then(() => newRelated({ id: state.current.id, number }, false)); }]] : []),
       [preview ? 'Hide Card Preview' : 'Show Card Preview', () => { setPrintMenu(false); setPreview(value => !value); }],
+      ...(card.id && openLinked ? [['Links…', () => setSide('links')]] : []),
+      ...(card.id && showMenu ? [['Colour…', () => showMenu(printMenu, [...(cardColor ? [['No Colour', () => colour(null)]] : []), ...LABEL_COLOURS.map(([value, name]) => [name, () => colour(value)])])]] : []),
+      ...(card.id && relocate ? [['Move to Folder…', () => setSide('move')]] : []),
       ['Print Card', () => { setPrintMenu(false); printCard(); }],
       ['Save PDF…', () => { setPrintMenu(false); savePdf(); }],
+      ...(card.id && copyDeepLink ? [['Copy Deep Link', () => copyDeepLink(entryNow())]] : []),
+      ...(card.id && trash ? [['Move to Trash', () => trash(entryNow()), true]] : []),
     ]} />}
+    {side === 'links' && <LinkSheet library={library} id={state.current.id} open={openLinked} close={() => setSide(null)} />}
+    {side === 'move' && <MoveSheet library={library} id={state.current.id} move={move} close={() => setSide(null)} />}
     <div className="m-card-body">
       {/* On iPad the card sits as a card in the middle of the column, as on the desktop (a sheet with its colour bar). */}
       <div className="m-card-sheet" data-color={cardColor ?? undefined}>
         {cardColor && <div className="m-card-colorbar" aria-hidden="true" />}
         <div className="m-editor side-card-body" ref={host} />
       </div>
-      <KeyboardBar editor={editor} host={host} />
+      <KeyboardBar editor={editor} host={host} passage={passageTools({ editor, state, title, library, save, setStatus })} />
       {preview && <div className="m-preview">
         <CardPreview card={card.id || card.draftKey ? card : null} getText={output.text} schedule={schedule} compact portrait={portrait}
           setPortrait={setPortrait} fontSize={printing.fontSize} setFontSize={() => {}} color={printing.color}

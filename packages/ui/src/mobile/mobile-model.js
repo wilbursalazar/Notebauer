@@ -5,7 +5,7 @@
 export const layoutFor = width => (width >= 700 ? 'regular' : 'compact');
 
 /** The card's preview sits beside the editor when there's room, else below it (Swift's CardDetailView). */
-export const previewPlacement = width => (width > 760 ? 'beside' : 'below');
+export const previewPlacement = width => (width >= 700 ? 'beside' : 'below');
 
 const parentOf = id => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

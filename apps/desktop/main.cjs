@@ -34,7 +34,8 @@ app.on('second-instance', (_event, argv) => {
 
 // A packaged app (package-mac.cjs) carries the interface in ./ui; a checkout serves packages/ui/dist.
 const bundled = path.join(__dirname, 'ui');
-const dist = require('node:fs').existsSync(bundled) ? bundled : path.join(__dirname, '..', '..', 'packages', 'ui', 'dist');
+// The mobile check opens the iPhone and iPad build in this shell (never in a packaged app).
+const dist = !app.isPackaged && process.env.NOTEBAUER_UI ? process.env.NOTEBAUER_UI : require('node:fs').existsSync(bundled) ? bundled : path.join(__dirname, '..', '..', 'packages', 'ui', 'dist');
 const ASSET = /^(?:index\.html|assets\/[\w.-]+\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|wasm)|typst-mobile\/(?:manifest\.json|fonts\/[\w.-]+\.(?:otf|ttf)|packages\/[\w.-]+\.tar\.gz|pdfjs\/(?:cmaps\/[\w.-]+\.bcmap|standard_fonts\/[\w.-]+\.(?:pfb|ttf)|wasm\/[\w.-]+\.(?:wasm|js))))$/;
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'notebauer', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);

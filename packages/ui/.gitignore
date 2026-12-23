@@ -1,4 +1,5 @@
 /node_modules/
 /dist/
+/dist-mobile/
 /.mobile-assets/
 /.mobile-downloads/

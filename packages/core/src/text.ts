@@ -166,18 +166,46 @@ export function legacyFilenameId(name: string): string | null {
 
 // ---- list preview (preview.rs) ----
 
-const SYMBOLS = /\[\^[^\]]+\]|[*_>`=~]|^#+ |\[\[|\]\]|<!--[^>]*-->/g;
+const SYMBOLS = /\[\^[^\]]+\]|==|~~|[*_>`]|^#+ |\[\[|\]\]|<!--[^>]*-->/g;
 const LINKS = /\[([^\]]*)\]\([^)]*\)/g;
 const HEADINGS = /#{1,6} /g;
 export const LABELS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'] as const;
+
+const GREEK: Record<string, string> = { alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+  infty: '∞', times: '×', cdot: '·', div: '÷', pm: '±', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', equiv: '≡', to: '→', rightarrow: '→', Rightarrow: '⇒',
+  int: '∫', sum: '∑', prod: '∏', partial: '∂', nabla: '∇', in: '∈', subset: '⊂', cup: '∪', cap: '∩', forall: '∀', exists: '∃', emptyset: '∅', land: '∧', lor: '∨', neg: '¬', ldots: '…', dots: '…' };
+const RAISED: Record<string, string> = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', n: 'ⁿ', i: 'ⁱ' };
+const LOWERED: Record<string, string> = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', n: 'ₙ', i: 'ᵢ' };
+const shifted = (text: string, table: Record<string, string>, mark: string) =>
+  [...text].every(ch => table[ch]) ? [...text].map(ch => table[ch]).join('') : `${mark}${text.length > 1 ? `(${text})` : text}`;
+
+/** An equation as one readable line for a list: `E = m c^2` → `E = m c²`, `\\frac{a}{b}` → `a/b`. */
+export function plainMath(math: string): string {
+  return math.replace(/\\(?:(?:left|right|displaystyle|quad)(?![a-zA-Z])|[,;!])/g, ' ')
+    .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '$1/$2').replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)')
+    .replace(/\\(?:text|mathrm|mathbf|mathbb|mathcal|operatorname)\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\([a-zA-Z]+)/g, (_, name) => GREEK[name] ?? name)
+    .replace(/\^\{([^{}]*)\}|\^\(([^()]*)\)|\^(\S)/g, (_, a, b, c) => shifted(a ?? b ?? c, RAISED, '^'))
+    .replace(/_\{([^{}]*)\}|_\(([^()]*)\)|_(\S)/g, (_, a, b, c) => shifted(a ?? b ?? c, LOWERED, ''))
+    .replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+}
+const INLINE_MATH = /(?<![$\\\w])\$(?=[^\s$])([^$\n]+?)(?<=[^\s\\$])\$(?![$\w])/g;
+/** Inline `$…$` read as plain words; prices ($5 and $10) are left alone, as in the editor. */
+export const withPlainMath = (text: string): string => text.includes('$') ? text.replace(INLINE_MATH, (_, math) => plainMath(math)) : text;
 
 export function previewText(text: string): string {
   const kept: string[] = [];
   let skippedTitle = false;
   let habits = false;
+  let fence: string | null = null; // inside a code, Typst or $$ block: its source says nothing in a list
   for (const line of text.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
+    if (fence) { if (trimmed.startsWith(fence) || (fence === '$$' && trimmed.endsWith('$$'))) fence = null; continue; }
+    const opening = /^(```|~~~|\$\$)/.exec(trimmed)?.[1];
+    if (opening) { if (!trimmed.slice(opening.length).includes(opening)) fence = opening; else if (opening === '$$') kept.push(plainMath(trimmed.replace(/\$\$/g, ''))); continue; }
     // A habit tracker's row of days says nothing; each habit row gives just its name, not its ticks.
     if (/^\|\s*Habit\s*\|\s*Mon\s*\|\s*Tue\s*\|\s*Wed\s*\|\s*Thu\s*\|\s*Fri\s*\|\s*Sat\s*\|\s*Sun\s*\|$/.test(trimmed)) { habits = true; continue; }
     if (habits && !trimmed.startsWith('|')) habits = false;
@@ -194,7 +222,7 @@ export function previewText(text: string): string {
     // A flashcard's back marker becomes a dash; other %% comments and cloze markup keep only their words (1.0.19).
     if (/^%%\s*source\s*%%$/i.test(trimmed)) break;
     if (/^%%\s*back\s*%%$/i.test(trimmed)) { if (kept.length) kept.push('—'); continue; }
-    const words = trimmed
+    const words = withPlainMath(trimmed)
       .replace(/ \^nb-[\w-]+$/, '').replace(/%%.*?%%/g, '').replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1')
       .replace(/^(>\s*)+/, '').replace(/^\[![\w-]+\][+-]?\s*/, '')
       .replace(/^([-*+]|\d{1,9}[.)])\s+(\[[ xX]\]\s+)?/, '')

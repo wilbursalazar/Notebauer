@@ -57,7 +57,7 @@ function MoreMenu({ items, disabled }) {
 
 /** `files` moves and renames through the library, so links and open cards follow; `newCard(deck)` starts a flashcard in
  *  the editor; `offer` is an import another part of the app has ready (Make Flashcards from This Card). */
-export default function FlashcardsView({ vaultKey, close, openCard, openLink, busy, ankiTools, runTool, files, newCard, offer, tookOffer }) {
+export default function FlashcardsView({ vaultKey, close, openCard, openLink, busy, ankiTools, runTool, files, newCard, offer, tookOffer, leading }) {
   const place = places.get(vaultKey);
   const [snapshot, setSnapshot] = useState(null);
   const [problem, setProblem] = useState('');
@@ -279,6 +279,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
   const tab = (key, name, open) => <button type="button" className="flash-quiet" onClick={open} disabled={!snapshot} aria-pressed={mode === key}>{name}</button>;
   return <OpenLink.Provider value={openLink ?? null}><section className="flash-view" aria-label="Flashcards" ref={view} tabIndex={-1}>
     <header className="flash-bar">
+      {leading}
       {tab('decks', 'Decks', finish)}
       {tab('browse', 'Browse', () => browse(null))}
       {tab('stats', 'Stats', () => setMode('stats'))}
@@ -293,7 +294,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
         ...(canImport ? [['Import from Anki or CSV…', () => void importFile()]] : []),
         ...(ankiTools ?? []).map(tool => [tool.name, () => runTool(tool.id)]),
       ]} />
-      <button type="button" className="flash-done" onClick={close} title="Back to writing">Done</button>
+      {leading === undefined && <button type="button" className="flash-done" onClick={close} title="Back to writing">Done</button>}
     </header>
     {(problem || notice) && <p className={`flash-problem${problem ? '' : ' good'}`} role="status">{problem || notice}<button type="button" onClick={() => { setProblem(''); setNotice(''); }} aria-label="Dismiss">×</button></p>}
     {!snapshot ? <div className="flash-empty">{problem ? '' : 'Loading…'}</div>
@@ -605,7 +606,8 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish, sessi
   const left = queue.length;
   return <div className="flash-study" data-kind={current.kind}>
     <div className="flash-progress"><span>{deck ?? 'All decks'}</span><span>{left} left</span></div>
-    <article className="flash-card" aria-live="polite">
+    <article className="flash-card" aria-live="polite" onClick={event => { // on a touch screen, a tap on the card turns it
+      if (!shown && event.currentTarget.closest('.m-app') && !event.target.closest('a, button, input')) setShown(true); }}>
       <div className="flash-question"><CardFace text={sides.question} source={current.path} /></div>
       {current.kind === 'typed' && <input ref={input} className="flash-typed" value={typed} readOnly={shown} placeholder="Type the answer, then press Return"
         onChange={event => setTyped(event.target.value)} aria-label="Your answer" />}

@@ -18,8 +18,8 @@ import { replayMenuKey } from './menu-keys.js';
 import { Text } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { create as createEditor } from '../shared/live-editor.mjs';
-import { SOURCE_FOLDER, sourceCardMarkdown, typedSource } from '../shared/same-source.mjs';
-import { duplicateSource, sourceFrontmatter } from '../shared/source-identity.mjs';
+import { SOURCE_FOLDER, typedSource } from '../shared/same-source.mjs';
+import { saveSourceCard } from './save-source.js';
 import { imageUrl, mathImage, pickImage } from './math-image.js';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
@@ -850,23 +850,10 @@ function Notebauer() {
 
   async function saveSource(fields, citation, addQuotes, anyway = false) {
     const key = recovery.current.key;
-    // One source card per work: a source already in the Bibliography folder (same DOI, ISBN, arXiv ID, or title and
-    // author) is offered instead of a second card; the new card keeps its identifiers.
-    if (!anyway && librarySources.length) {
-      const wanted = (fields.title ?? '').trim() ? fields : { ...fields, title: citation.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_“”"]/g, '') };
-      const texts = await invoke('read_research_texts', { vaultKey: key, ids: librarySources.map(source => source.id) });
-      const found = duplicateSource(wanted, Object.entries(texts).map(([id, raw]) => ({ id, raw })));
-      if (found) return { duplicate: { id: found, title: librarySources.find(source => source.id === found)?.title ?? found } };
-    }
-    if (!folders?.some(path => path.toLowerCase() === SOURCE_FOLDER.toLowerCase())) {
-      await invoke('create_folder', { parent: '', name: SOURCE_FOLDER });
-      await refreshNotes?.();
-    }
-    const titled = (fields.title ?? '').trim() ? fields
-      : { title: citation.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_“”"]/g, '').trim().slice(0, 90) };
-    const folder = folders?.find(path => path.toLowerCase() === SOURCE_FOLDER.toLowerCase()) ?? SOURCE_FOLDER;
-    const result = await invoke('create_card', { kind: 'quick', text: sourceFrontmatter(fields) + sourceCardMarkdown(titled, citation), folder });
-    if (!result) throw new Error('Enter a title, or paste a citation.');
+    const result = await saveSourceCard({ vaultKey: key, fields, citation, anyway, sources: librarySources, folders });
+    if (result.duplicate) return result;
+    const { folder } = result;
+    if (result.newFolder) await refreshNotes?.();
     if (key === recovery.current.key) setVault(previous => previous && ({
       ...previous, cards: [...previous.cards.filter(card => card.id !== result.card.id), result.card],
     }));

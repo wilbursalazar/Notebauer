@@ -15,7 +15,7 @@ const withItalics = text => text.split(/(\*[^*]+\*)/).map((part, index) =>
 // (Chicago note style) unless a citation is pasted as written.
 // initial: { fields, pasted } (from Zotero or the open card's Source line); lookup(value) → fields or null; fromZotero() opens the picker.
 // save(fields, citation, addQuotes, anyway) may answer { duplicate: { id, title } }: the work is already in the library.
-export default function SourceDialog({ save, close, initial = null, lookup, fromZotero, openSource }) {
+export default function SourceDialog({ save, close, initial = null, lookup, fromZotero, openSource, quotes = true }) {
   const dialog = useRef(null);
   const [fields, setFields] = useState(initial?.fields ?? {});
   const [pasted, setPasted] = useState(initial?.pasted ?? '');
@@ -76,8 +76,8 @@ export default function SourceDialog({ save, close, initial = null, lookup, from
       <div className="actions">
         <button type="button" disabled={pending} onClick={close}>Cancel</button>
         {duplicate ? <button type="submit" value="anyway" disabled={pending}>Save Anyway</button> : <>
-          <button type="submit" value="save" disabled={pending || !ready}>Save Source</button>
-          <button className="primary" type="submit" value="quotes" disabled={pending || !ready}>Save and Add Quotes</button></>}
+          <button type="submit" value="save" className={quotes ? undefined : 'primary'} disabled={pending || !ready}>Save Source</button>
+          {quotes && <button className="primary" type="submit" value="quotes" disabled={pending || !ready}>Save and Add Quotes</button>}</>}
       </div>
     </form>
   </dialog>;

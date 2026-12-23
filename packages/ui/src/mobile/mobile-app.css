@@ -24,17 +24,13 @@
 .m-problem { color: var(--m-destructive); }
 
 /* Columns (iPad) and the stack (iPhone). */
-.m-columns { flex: 1; display: grid; grid-template-columns: 260px 340px 1fr; min-height: 0; transition: grid-template-columns 0.2s cubic-bezier(0, 0.55, 0.45, 1); }
-.m-columns.m-card-only { grid-template-columns: 0 0 1fr; }
-.m-card-only > .m-sidebar, .m-card-only > .m-cards { overflow: hidden; visibility: hidden; }
-.m-columns.m-no-library { grid-template-columns: 0 320px 1fr; }
-.m-no-library > .m-sidebar { overflow: hidden; visibility: hidden; }
-.m-columns.m-library-over { position: relative; grid-template-columns: 0 320px 1fr; }
-.m-library-over > .m-cards { grid-column: 2; } .m-library-over > .m-detail { grid-column: 3; }
-.m-library-over > .m-sidebar { position: absolute; inset: 0 auto 0 0; width: 300px; z-index: 6; box-shadow: 0 0 40px rgba(0, 0, 0, 0.28); animation: m-slide-in 0.2s cubic-bezier(0, 0.55, 0.45, 1); }
-@keyframes m-slide-in { from { transform: translateX(-100%); } to { transform: none; } }
+.m-columns { flex: 1; display: grid; grid-template-columns: 300px 1fr; min-height: 0; transition: grid-template-columns 0.2s cubic-bezier(0, 0.55, 0.45, 1); }
+/* iPad: one column on the left (the Library, or the list it opens), the writing in the middle, its preview or research on the right. */
+.m-columns.m-card-only { grid-template-columns: 0 1fr; }
+.m-card-only > :first-child { border: 0; overflow: hidden; visibility: hidden; }
+.m-columns.m-flash-beside { grid-template-columns: 300px 1fr 1fr; }
 .m-column { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--m-bg); }
-.m-cards { background: var(--m-panel); border-left: 1px solid var(--m-line); border-right: 1px solid var(--m-line); }
+.m-cards { background: var(--m-panel); border-right: 1px solid var(--m-line); }
 .m-detail { flex-direction: row; background: var(--m-panel); }
 .m-stack { flex: 1; display: flex; min-height: 0; transition: transform 0.2s cubic-bezier(0, 0.55, 0.45, 1); }
 .m-screen { flex: 1; display: flex; flex-direction: column; min-width: 0; animation: m-push 0.22s cubic-bezier(0, 0.55, 0.45, 1); }
@@ -103,7 +99,8 @@
 .m-editor { flex: 1; min-width: 0; min-height: 0; overflow: auto; -webkit-user-select: text; user-select: text; background: var(--paper, var(--m-panel)); }
 .m-editor .cm-editor { min-height: 100%; font-size: calc(19px * var(--m-type-scale, 1)); }
 .m-preview { display: flex; min-height: 0; background: var(--m-bg); border-left: 1px solid var(--m-line); }
-.m-preview-beside .m-preview { width: 42%; }
+.m-preview-beside .m-preview { flex: none; width: max(300px, 36%); }
+.m-regular .m-preview-beside .m-card-sheet { flex: 1 1 0 !important; width: auto !important; margin: 8px 16px 24px !important; }
 .m-preview-below .m-preview { height: 36%; border-left: 0; border-top: 1px solid var(--m-line); }
 .m-preview > .print-preview { flex: 1; min-width: 0; }
 

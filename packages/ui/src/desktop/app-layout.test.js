@@ -129,7 +129,8 @@ test('tab and sidebar titles show styled headings as readable labels', async () 
   const { displayCardTitle } = await import('./app-layout.js');
   assert.equal(displayCardTitle('**Science Based Learning Techniques**'), 'Science Based Learning Techniques');
   assert.equal(displayCardTitle('[[Quick/Recall|Active recall]] in C#'), 'Active recall in C#');
-  assert.equal(displayCardTitle('```typst'), '```typst', 'a code fence title is shown as Swift shows it');
+  assert.equal(displayCardTitle('```typst'), 'Typst', 'a card that opens with a block is named for it');
+  assert.equal(displayCardTitle('Euler: $e^{i\\pi}$ costs $5 and $10'), 'Euler: e^(iπ) costs $5 and $10');
   assert.equal(displayCardTitle('Use `grep` daily'), 'Use grep daily');
   assert.equal(displayCardTitle('A * B'), 'A * B');
   assert.equal(displayCardTitle('Chalcedon ({{c1::451}}) defined Christ'), 'Chalcedon (451) defined Christ', 'a cloze shows its answer');

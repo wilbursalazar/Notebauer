@@ -130,4 +130,33 @@ function fromPage(html, address) {
   };
 }
 
-module.exports = { lookupRequest, fromOpenLibrary, fromCrossref, fromArxiv, fromPage };
+const HOST = { isbn: 'Open Library', doi: 'Crossref', arxiv: 'arXiv', page: 'That page' };
+const ACCEPT = { page: 'text/html,application/xhtml+xml', arxiv: 'application/atom+xml' };
+
+/** The whole lookup, for the Mac and the phone alike: `get(url, accept)` fetches, answering { status, text }. */
+async function lookupSource(value, get) {
+  async function fetchText(lookup) {
+    let answer;
+    try { answer = await get(lookup.url, ACCEPT[lookup.kind] ?? 'application/json'); }
+    catch { throw new Error(`${HOST[lookup.kind]} couldn't be reached. Check the connection, or fill in the fields.`); }
+    if (answer.status === 404) return null;
+    if (answer.status < 200 || answer.status > 299) throw new Error(`The lookup failed (error ${answer.status}).`);
+    if (answer.text.length > 4 * 1024 * 1024) throw new Error("The lookup's answer was too large.");
+    return answer.text;
+  }
+  const lookup = lookupRequest(value);
+  if (!lookup) throw new Error('Enter an ISBN, a DOI, an arXiv ID or a web address.');
+  const answer = await fetchText(lookup);
+  if (answer === null) return null;
+  if (lookup.kind === 'isbn') return fromOpenLibrary(JSON.parse(answer), lookup.id);
+  if (lookup.kind === 'doi') return fromCrossref(JSON.parse(answer), lookup.id);
+  if (lookup.kind === 'arxiv') return fromArxiv(answer, lookup.id);
+  const found = fromPage(answer, lookup.id);
+  if (!found?.doi || found.title) return found;
+  // The page names its DOI: Crossref's record is the better one; keep the page's own address.
+  const doi = lookupRequest(found.doi);
+  const record = doi && await fetchText(doi).catch(() => null);
+  return record ? fromCrossref(JSON.parse(record), doi.id) : null;
+}
+
+module.exports = { lookupSource, lookupRequest, fromOpenLibrary, fromCrossref, fromArxiv, fromPage };

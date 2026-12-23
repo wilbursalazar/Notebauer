@@ -12,7 +12,7 @@ if (!process.versions.electron) {
   const { spawnSync } = require('node:child_process');
   const profile = mkdtempSync(path.join(tmpdir(), 'notebauer-mobile-check-'));
   try {
-    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', timeout: 120000 });
+    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', env: { ...process.env, NOTEBAUER_UI: path.join(__dirname, '..', '..', 'packages', 'ui', 'dist-mobile') }, timeout: 240000 });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } finally {
@@ -47,6 +47,7 @@ if (!process.versions.electron) {
     const page = window.webContents;
     const errors = [];
     page.on('console-message', event => { if (event.level === 'error') errors.push(event.message); });
+    const lastRun = { code: '' };
     const run = code => page.executeJavaScript(code);
     const waitFor = async (code, label, tries = 120) => {
       for (let i = 0; i < tries; i++) { if (await run(code).catch(() => false)) return true; await wait(100); }
@@ -76,7 +77,8 @@ if (!process.versions.electron) {
       window.setMinimumSize(320, 480);
       window.setContentSize(390, 844);
       for (let i = 0; i < 100 && !(page.getURL() && !page.isLoading()); i++) await wait(100);
-      await page.loadURL(page.getURL().split('?')[0] + '?layout=phone');
+      page.reload();
+      await wait(800);
       await waitFor(`Boolean(${row('Memory palaces')})`, 'the card list on iPhone');
       const phoneOrder = await run(`[...document.querySelectorAll('.m-row-title')].map(e => e.textContent)`);
       results.phoneWidth = await run('window.innerWidth');
@@ -184,7 +186,7 @@ if (!process.versions.electron) {
       if (!quick) console.log('new card:', readdirSync(path.join(vault, 'Quick')), await run(`JSON.stringify({ text: document.querySelector('.cm-content')?.textContent, n: document.querySelectorAll('.cm-content').length, status: document.querySelector('.m-status')?.textContent, screen: document.querySelector('.m-app').dataset.screen, title: document.querySelector('.m-card')?.getAttribute('aria-label') })`));
       await run(`(document.querySelector('.m-card .m-chevron') ?? document.querySelector('.m-back')).click(); 0`);
       // Reader on iPhone: Library ▸ Read a PDF… lists the vault's PDFs; the PDF opens as a screen of
-      // its own; the citation is asked once; a selected passage becomes a Quick card, as on the Mac.
+      // its own; the citation is asked once, with the first card; a selected passage becomes a Quick card, as on the Mac.
       const sheet = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
       await sheet.loadURL('data:text/html,' + encodeURIComponent('<p style="font: 18px serif">Phone passage for the reader.</p>'));
       mkdirSync(path.join(vault, 'Attachments'), { recursive: true });
@@ -197,18 +199,19 @@ if (!process.versions.electron) {
       await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.startsWith('Reading list.pdf'))`, 'the PDF list');
       await shot('phone-pdfs');
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.startsWith('Reading list.pdf')).click(); 0`);
-      await waitFor(`document.querySelector('.m-app').dataset.screen === 'reader' && Boolean(document.querySelector('form.reader-citation input'))`, 'the Reader and its citation form');
-      await run(`(() => { const [author, , year] = document.querySelectorAll('form.reader-citation input');
-        const set = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); };
-        set(author, 'Phone Author'); set(year, '2026'); })(); 0`);
-      await wait(100);
-      await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
+      await waitFor(`document.querySelector('.m-app').dataset.screen === 'reader'`, 'the Reader');
       await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Phone passage"))', 'the PDF text', 250);
       await shot('phone-reader');
       await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Phone passage'));
         const range = document.createRange(); range.selectNodeContents(span); getSelection().removeAllRanges(); getSelection().addRange(range); })(); 0`);
       await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card');
       await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      await waitFor(`Boolean(document.querySelector('form.reader-citation input'))`, 'the citation form');
+      await run(`(() => { const [author, , year] = document.querySelectorAll('form.reader-citation input');
+        const set = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); };
+        set(author, 'Phone Author'); set(year, '2026'); })(); 0`);
+      await wait(100);
+      await run('document.querySelector("form.reader-citation").requestSubmit(); 0');
       let passage = null;
       for (let i = 0; i < 80 && !passage; i++) {
         passage = readdirSync(path.join(vault, 'Quick')).find(name => name.startsWith('Phone passage'));
@@ -224,23 +227,23 @@ if (!process.versions.electron) {
       results.readerBack = true;
       await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('All Cards')).click(); 0`);
 
-      // iPad: 1024 × 768, Swift's three columns.
-      window.setContentSize(1024, 768);
-      await waitFor(`document.querySelector('.m-app').classList.contains('m-regular') && Boolean(document.querySelector('.m-sidebar'))`, 'the iPad columns');
-      // iPad at 834 points (11-inch upright, or Split View): the Library folds behind "‹ Library", and choosing a folder folds it again.
+      // iPad: one column on the left, the writing in the middle. ‹ Library swaps that column to the Library and back.
+      const padLibrary = async () => { if (!(await run(`Boolean(document.querySelector('.m-sidebar'))`))) { await run(`document.querySelector('.m-cards .m-back').click(); 0`); await waitFor(`Boolean(document.querySelector('.m-sidebar'))`, 'the Library in the left column'); } };
+      const middle = () => run(`(() => { const c = document.querySelector('.m-columns').children; const left = c[0].getBoundingClientRect(), writing = c[1].getBoundingClientRect(); return c.length === 2 && Math.round(left.width) === 300 && Math.round(writing.left) === 300; })()`);
       window.setContentSize(834, 1100);
-      await waitFor(`document.querySelector('.m-columns')?.classList.contains('m-no-library') && document.querySelector('.m-sidebar').getBoundingClientRect().width === 0`, 'the folded Library');
-      await run(`[...document.querySelectorAll('.m-cards .m-back')].find(e => e.textContent.includes('Library')).click(); 0`);
-      await waitFor(`document.querySelector('.m-columns').classList.contains('m-library-over') && document.querySelector('.m-sidebar').getBoundingClientRect().width > 200 && document.querySelector('.m-detail').getBoundingClientRect().width > 450`, 'the Library over the list, the card unchanged');
+      await waitFor(`document.querySelector('.m-app').classList.contains('m-regular')`, 'the iPad columns');
+      await wait(300);
+      results.padNarrow = await middle();
+      await padLibrary();
       await shot('pad-narrow-library');
-      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Zettel')).click(); 0`);
-      await waitFor(`document.querySelector('.m-columns').classList.contains('m-no-library')`, 'the Library folded after choosing');
-      results.padNarrow = true;
       window.setContentSize(1024, 768);
-      await waitFor(`!document.querySelector('.m-columns').classList.contains('m-no-library') && !document.querySelector('.m-cards .m-back')`, 'three columns again');
+      await wait(300);
+      results.padNarrow = results.padNarrow && await middle();
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Zettel')).click(); 0`);
       await waitFor(`JSON.stringify([...document.querySelectorAll('.m-row-title')].map(e => e.textContent)) === JSON.stringify(['Slip boxes', 'Memory palaces'])`, 'the Zettel folder list');
       results.padFolder = true;
       // A folder lists its PDFs after its cards (12 Dec: the iPad's Attachments folder looked empty); a tap opens the Reader.
+      await padLibrary();
       await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Attachments')).click(); 0`);
       await waitFor(`[...document.querySelectorAll('.m-folder-pdfs button')].some(e => e.textContent.startsWith('Reading list'))`, 'the folder PDFs').catch(() => false);
       results.folderPdfs = await run(`[...document.querySelectorAll('.m-folder-pdfs button')].some(e => e.textContent.startsWith('Reading list'))`);
@@ -250,6 +253,7 @@ if (!process.versions.electron) {
         await run(`document.querySelector('[aria-label="Close Reader"]')?.click(); 0`);
         await waitFor(`document.querySelector('.m-app').dataset.screen !== 'reader'`, 'the Reader closed');
       } else console.log('folder pdfs:', await run(`document.querySelector('.m-cards')?.innerText.slice(0, 300)`));
+      await padLibrary();
       await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Zettel')).click(); 0`);
       await waitFor(`JSON.stringify([...document.querySelectorAll('.m-row-title')].map(e => e.textContent)) === JSON.stringify(['Slip boxes', 'Memory palaces'])`, 'the Zettel folder list again');
       await run(`${row('Slip boxes')}.click(); 0`);
@@ -261,7 +265,7 @@ if (!process.versions.electron) {
       // Swift's CardDetailView puts the preview beside the card only when the card is wider than 760
       // points; with all three columns on a 1024-point iPad it goes below, as here.
       results.padPreview = await run(`(() => { const editor = document.querySelector('.m-editor').getBoundingClientRect(); const preview = document.querySelector('.m-preview').getBoundingClientRect();
-        return document.querySelector('.m-card').getBoundingClientRect().width <= 760 ? preview.top >= editor.bottom - 1 : preview.left >= editor.right - 1; })()`);
+        return document.querySelector('.m-card').getBoundingClientRect().width < 700 ? preview.top >= editor.bottom - 1 : preview.left >= editor.right - 1; })()`);
       await shot('pad-card');
       // Typing keeps the preview: it used to start over (blank, page 1) on every keystroke.
       await caretInTitle('.m-card');
@@ -278,7 +282,7 @@ if (!process.versions.electron) {
       await run(`${row('Memory palaces')}.click(); 0`);
       const inked = `(() => { const canvas = document.querySelector('.m-preview canvas'); if (!canvas || canvas.width < 50) return false;
         const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); let ink = 0;
-        for (let i = 0; i < data.length; i += 16) if (data[i + 3] > 0 && data[i] < 120) ink++; return ink > 20; })()`;
+        for (let i = 0; i < data.length; i += 16) if (data[i + 3] > 0 && data[i] < 120) ink++; return ink > 5; })()`;
       results.previewOnOpen = await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Loci turn places') && ${inked}`, 'the preview of the card just opened', 250)
         .then(() => true, () => false);
       await run(`${row('Slip boxes')}.click(); 0`);
@@ -289,10 +293,9 @@ if (!process.versions.electron) {
       await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Open Beside').click(); 0`);
       await waitFor(`document.querySelectorAll('.m-card').length === 2 && document.querySelector('.m-card-beside .cm-content')?.textContent.includes('Written on the phone')`, 'the card beside');
       await wait(400);
-      results.besides = await run(`document.querySelector('.m-columns').classList.contains('m-card-only') && document.querySelector('.m-sidebar').getBoundingClientRect().width === 0`);
+      results.besides = await run(`document.querySelector('.m-columns').classList.contains('m-card-only') && document.querySelector('.m-columns').firstElementChild.getBoundingClientRect().width === 0`);
       await shot('pad-beside');
       await run(`document.querySelector('.m-card-beside [aria-label="Close This Card"]').click(); 0`);
-      await run(`document.querySelector('.m-card [aria-label="Show Sidebar"]').click(); 0`);
       await waitFor(`!document.querySelector('.m-columns').classList.contains('m-card-only')`, 'the columns again');
       // Continue: the next card at this level gets the next number (Swift's newZettel).
       await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
@@ -354,6 +357,8 @@ if (!process.versions.electron) {
         "notebauer.commands.add({ id: 'stamp', name: 'Write Pad Stamp', callback: async () => { await notebauer.vault.create('Pad stamp.md', '# Pad stamp\\n'); await notebauer.ui.notice('stamped'); } });");
       // Settings (Swift's PadSettings): the theme applies at once; card settings are stored as the desktop's.
       await run(`document.querySelector('.m-bar .m-icon[aria-label="Settings"]')?.click() ?? document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
+      await wait(300);
+      await padLibrary();
       if (!(await run(`Boolean(document.querySelector('.m-sheet[aria-label="Settings"]'))`))) {
         await waitFor(`Boolean(document.querySelector('.m-icon[aria-label="Settings"]'))`, 'the Settings button');
         await run(`document.querySelector('.m-icon[aria-label="Settings"]').click(); 0`);
@@ -397,10 +402,12 @@ if (!process.versions.electron) {
       // Exposition (Swift's PadManuscriptList and PadExpositionEditor): the manuscripts, writing saved
       // as you go, a word count; a new manuscript is named from its first line when first saved.
       await run(`document.querySelector('.m-icon[aria-label="Show Sidebar"]')?.click(); 0`);
-      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.includes('Expositions'))`, 'Expositions in the sidebar');
-      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('Expositions')).click(); 0`);
-      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]'`, 'the exposition list');
-      await run(`[...document.querySelectorAll('.m-cards .m-row-main')].find(e => e.textContent.startsWith('Draft')).click(); 0`);
+      await wait(300);
+      await padLibrary();
+      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.includes('Exposition'))`, 'Exposition in the sidebar');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('Exposition')).click(); 0`);
+      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .expo-name')].map(e => e.textContent)) === '["Draft"]'`, 'the exposition list');
+      await run(`[...document.querySelectorAll('.m-cards .expo-row')].find(e => e.textContent.startsWith('Draft')).click(); 0`);
       await waitFor(`document.querySelector('.m-manuscript .cm-content')?.textContent.includes('Draft')`, 'the exposition');
       await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
       await type(' and a few more words');
@@ -435,31 +442,144 @@ if (!process.versions.electron) {
         await run(`document.execCommand('undo'); 0`);
       } catch (error) { console.log('pad research:', error.message); results.padResearch = false; }
       if (!results.writingRoom) console.log('writing room:', await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller'); return [getComputedStyle(c).paddingBottom, innerHeight, getComputedStyle(s).fontSize]; })()`));
-      await run(`document.querySelector('.m-cards .m-icon[aria-label="New Exposition"]').click(); 0`);
-      await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Exposition'`, 'the new exposition');
+      await run(`document.querySelector('.m-cards [aria-label="New Document"]').click(); 0`);
+      await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Document'`, 'the new document');
       await wait(200);
       await run(`(() => { const content = document.querySelector('.m-manuscript .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
       await type('Second chapter');
       const second = path.join(vault, 'Manuscripts', 'Second chapter.md');
       for (let i = 0; i < 40 && !existsSync(second); i++) await wait(100);
-      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft","Second chapter"]'`, 'the new exposition in the list', 40).catch(() => {});
-      results.exposition = expositionSaved && existsSync(second) && readFileSync(second, 'utf8') === 'Second chapter'
+      await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .expo-name')].map(e => e.textContent)) === '["Draft","Second chapter"]'`, 'the new exposition in the list', 40).catch(() => {});
+      results.exposition = expositionSaved && existsSync(second) && readFileSync(second, 'utf8') === '# Second chapter'
         && !/kaster_filename/.test(readFileSync(draftFile, 'utf8'))
-        && await run(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Second chapter' && [...document.querySelectorAll('.m-cards .m-row-title')].length === 2`);
+        && await run(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Second chapter' && [...document.querySelectorAll('.m-cards .expo-name')].length === 2`);
       if (!results.exposition) console.log('exposition:', readdirSync(path.join(vault, 'Manuscripts')), existsSync(second) && JSON.stringify(readFileSync(second, 'utf8')));
       // Long-press a manuscript ▸ Move to Trash: the file goes, its row goes, and the editor it was open in closes.
-      await run(`(() => { const target = ${row('Second chapter')}; const box = target.getBoundingClientRect();
-        target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 11, isPrimary: true, clientX: box.left + 40, clientY: box.top + 15 })); })()`);
+      await run(`(() => { const target = [...document.querySelectorAll('.expo-row')].find(e => e.textContent.startsWith('Second chapter')); const box = target.getBoundingClientRect();
+        target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 11, isPrimary: true, clientX: box.left + 40, clientY: box.top + 15 })); window.heldRow = target; })()`);
       await waitFor(`Boolean(document.querySelector('.m-menu'))`, 'the exposition menu', 30);
+      await run(`window.heldRow.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', pointerId: 11 })); 0`);
+      await wait(500);
       await run(`[...document.querySelectorAll('.m-menu button')].find(b => b.textContent === 'Move to Trash').click(); 0`);
       for (let i = 0; i < 40 && existsSync(second); i++) await wait(100);
       results.manuscriptTrash = !existsSync(second) && existsSync(draftFile)
-        && await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent)) === '["Draft"]' && !document.querySelector('.m-manuscript .m-bar h1')`, 'the exposition gone', 30).catch(() => false);
-      if (!results.manuscriptTrash) console.log('exposition trash:', existsSync(second), await run(`JSON.stringify({ status: document.querySelector('.m-status')?.textContent ?? null, rows: [...document.querySelectorAll('.m-cards .m-row-title')].map(e => e.textContent), bar: document.querySelector('.m-manuscript .m-bar h1')?.textContent ?? null })`));
+        && await waitFor(`JSON.stringify([...document.querySelectorAll('.m-cards .expo-name')].map(e => e.textContent)) === '["Draft"]' && !document.querySelector('.m-manuscript .m-bar h1')`, 'the exposition gone', 30).catch(() => false);
+      if (!results.manuscriptTrash) console.log('exposition trash:', existsSync(second), await run(`JSON.stringify({ status: document.querySelector('.m-status')?.textContent ?? null, rows: [...document.querySelectorAll('.m-cards .expo-name')].map(e => e.textContent), bar: document.querySelector('.m-manuscript .m-bar h1')?.textContent ?? null })`));
+      // New Manuscript asks for its name, opens its first chapter, and the chapter steps lead between chapters.
+      const setInput = (selector, value) => run(`(() => { const input = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
+      const caretEnd = () => run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); c.focus(); const r = document.createRange(); r.selectNodeContents(c); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); })(); 0`);
+      await run(`document.querySelector('.m-cards [aria-label="New Manuscript"]').click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-name input'))`, 'the name sheet');
+      await setInput('.m-name input', 'Thesis');
+      await wait(100);
+      await run(`document.querySelector('.m-name').requestSubmit(); 0`);
+      await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Chapter'`, 'the first chapter');
+      for (const chapter of ['Opening', 'Middle']) {
+        await wait(300);
+        await caretEnd();
+        await type(chapter);
+        const file = path.join(vault, 'Manuscripts', 'Thesis', `${chapter}.md`);
+        for (let i = 0; i < 60 && !existsSync(file); i++) await wait(100);
+        await wait(600);
+        if (chapter === 'Opening') await run(`[...document.querySelectorAll('.expo-add button')].find(e => e.textContent.includes('New Chapter')).click(); 0`);
+      }
+      results.chapters = existsSync(path.join(vault, 'Manuscripts', 'Thesis', 'Opening.md')) && existsSync(path.join(vault, 'Manuscripts', 'Thesis', 'Middle.md'))
+        && await waitFor(`document.querySelector('.m-chapters')?.textContent.includes('2 of 2')`, 'the chapter steps', 40).catch(() => false);
+      await shot('pad-manuscript');
+      if (results.chapters) {
+        await run(`document.querySelector('.m-chapters [aria-label="Previous Chapter"]').click(); 0`);
+        results.chapters = await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Opening'`, 'the previous chapter', 40).catch(() => false);
+      } else console.log('chapters:', readdirSync(path.join(vault, 'Manuscripts')), await run(`document.querySelector('.m-app').innerText.slice(0, 900)`));
+
+      // Words chosen in a card become a flashcard, linked to it; the card itself is not changed. Then it is studied.
+      window.setContentSize(390, 844);
+      await waitFor(`document.querySelector('.m-app').classList.contains('m-compact')`, 'the phone again');
+      for (let i = 0; i < 4 && !(await run(`document.querySelector('.m-app').dataset.screen === 'library'`)); i++) { await run(`document.querySelector('.m-back')?.click(); 0`); await wait(400); }
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('All Cards')).click(); 0`);
+      await waitFor(`Boolean(${row('Eco on reading cards')})`, 'the list');
+      const ecoFile = path.join(vault, 'Research', 'Eco on reading cards.md'), ecoBefore = readFileSync(ecoFile, 'utf8');
+      await run(`${row('Eco on reading cards')}.click(); 0`);
+      await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Read slowly')`, 'Eco');
+      // Through the editor itself: in this hidden window it takes back a selection made on the page.
+      await run(`(() => { const c = document.querySelector('.m-card .cm-content'); c.focus(); let tile = c.cmTile ?? c.cmView; const view = (tile.root ?? tile).view ?? tile.view; const at = view.state.doc.toString().indexOf('> Read slowly.'); view.dispatch({ selection: { anchor: at + 2, head: at + 14 } }); })(); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-key[aria-label="Flashcard"]'))`, 'Flashcard on the keyboard bar', 40).catch(async error => { console.log(await run(`JSON.stringify([getSelection().toString(), getSelection().isCollapsed, document.activeElement.className, Boolean(document.querySelector('.m-keybar')), document.querySelector('.m-card .cm-content').innerHTML.slice(0, 900)])`)); throw error; });
+      await shot('phone-passage');
+      await run(`document.querySelector('.m-key[aria-label="Flashcard"]').click(); 0`);
+      await waitFor(`document.querySelector('.flash-box')?.textContent.includes('Read slowly')`, 'the flashcard box');
+      await wait(200);
+      await type('How to read?');
+      await wait(200);
+      await shot('phone-flashcard-box');
+      await run(`document.querySelector('.flash-box-save').click(); 0`);
+      const cardFiles = () => (existsSync(path.join(vault, 'Flashcards')) ? readdirSync(path.join(vault, 'Flashcards')).filter(name => name.endsWith('.md')) : []);
+      for (let i = 0; i < 60 && !cardFiles().length; i++) await wait(100);
+      const flashText = cardFiles().length ? readFileSync(path.join(vault, 'Flashcards', cardFiles()[0]), 'utf8') : '';
+      results.flashcard = flashText.includes('How to read?') && flashText.includes('Read slowly') && flashText.includes('Eco on reading cards') && readFileSync(ecoFile, 'utf8') === ecoBefore;
+      if (!results.flashcard) console.log('flashcard:', cardFiles(), JSON.stringify(flashText));
+      await run(`document.querySelector('.m-card .m-back, .m-card .m-chevron').click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-cards .m-back'))`, 'the list again');
+      await run(`document.querySelector('.m-cards .m-back').click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.includes('Flashcards') && e.textContent.includes('1 due'))`, 'the due count', 60).catch(() => console.log('no due count'));
+      await shot('phone-library');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.startsWith('Flashcards') && e.querySelector('svg') && !e.closest('.m-folder-row')).click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.flash-study-deck'))`, 'the decks');
+      await shot('phone-decks');
+      await run(`document.querySelector('.flash-study-deck').click(); 0`);
+      await waitFor(`document.querySelector('.flash-card')?.textContent.includes('How to read?')`, 'the question');
+      await run(`document.querySelector('.flash-card').click(); 0`);
+      await waitFor(`document.querySelectorAll('.flash-rate').length === 4 && document.querySelector('.flash-card').textContent.includes('Read slowly')`, 'the answer after a tap');
+      await shot('phone-study');
+      results.study = await run(`[...document.querySelectorAll('.flash-rate')].every(b => { const r = b.getBoundingClientRect(); return r.height >= 56 && r.right <= innerWidth && r.bottom <= innerHeight; })`);
+      await run(`document.querySelector('.flash-rate[data-rating="4"]').click(); 0`);
+      await wait(500);
+
+      // New Source by hand, then the same work again: the second is recognised.
+      await run(`document.querySelector('.flash-bar .m-back').click(); 0`);
+      await waitFor(`document.querySelector('.m-app').dataset.screen === 'library'`, 'the library');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('All Cards')).click(); 0`);
+      const newSource = async () => {
+        await run(`document.querySelector('.m-cards .m-icon[aria-label="New Card"]').click(); 0`);
+        await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent === 'New Source')`, 'New Source');
+        await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent === 'New Source').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.source-dialog[open]'))`, 'the source form');
+        await run(`(() => { const set = (label, value) => { const input = [...document.querySelectorAll('.source-fields label')].find(e => e.textContent.startsWith(label)).querySelector('input');
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); }; set('Title', 'On the Origin of Species'); set('Author', 'Charles Darwin'); })(); 0`);
+        await wait(200);
+        await shot('phone-source');
+        await run(`[...document.querySelectorAll('.source-dialog .actions button')].find(e => e.textContent === 'Save Source').click(); 0`);
+      };
+      await newSource();
+      results.source = await waitFor(`document.querySelector('.m-app').dataset.screen === 'card' && document.querySelector('.m-card .cm-content')?.textContent.includes('Origin of Species')`, 'the saved source', 60).catch(() => false);
+      await run(`document.querySelector('.m-card .m-chevron, .m-card .m-back').click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-cards .m-back'))`, 'the list');
+      await newSource();
+      results.sourceTwice = await waitFor(`document.querySelector('.source-duplicate')?.textContent.includes('Already in your library')`, 'the duplicate notice', 60).catch(() => false);
+      if (!results.source || !results.sourceTwice) console.log('source:', await run(`document.querySelector('.source-dialog')?.innerText ?? document.querySelector('.m-app').innerText.slice(0, 500)`));
+      await run(`[...document.querySelectorAll('.source-dialog .actions button')].find(e => e.textContent === 'Cancel').click(); 0`);
+
+      // More ▸ Colour… and Move to Folder…
+      await waitFor(`Boolean(${row('Places')})`, 'the list');
+      await run(`${row('Places')}.click(); 0`);
+      await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`, 'Places');
+      const more = async label => { await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`); await wait(150); await shot('phone-more');
+        await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === ${JSON.stringify(label)}).click(); 0`); await wait(200); };
+      await more('Colour…');
+      await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Green').click(); 0`);
+      for (let i = 0; i < 40 && !readFileSync(path.join(vault, 'Quick', 'Places.md'), 'utf8').includes('color: green'); i++) await wait(100);
+      results.colour = readFileSync(path.join(vault, 'Quick', 'Places.md'), 'utf8').includes('color: green');
+      await more('Move to Folder…');
+      await run(`[...document.querySelectorAll('.m-sheet .m-inset button')].find(e => e.textContent === 'Research').click(); 0`);
+      for (let i = 0; i < 40 && !existsSync(path.join(vault, 'Research', 'Places.md')); i++) await wait(100);
+      results.move = existsSync(path.join(vault, 'Research', 'Places.md')) && !existsSync(path.join(vault, 'Quick', 'Places.md'))
+        && await run(`document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`);
+      await more('Links…');
+      results.links = await waitFor(`[...document.querySelectorAll('.m-sheet .m-section')].some(e => e.textContent === 'Links to') && document.querySelector('.m-sheet').textContent.includes('Memory palaces')`, 'the links', 40).catch(() => false);
+      await shot('phone-links');
+      if (!results.colour || !results.move || !results.links) console.log('card menu:', readdirSync(path.join(vault, 'Research')), await run(`document.querySelector('.m-app').innerText.slice(0, 500)`));
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['chapters', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

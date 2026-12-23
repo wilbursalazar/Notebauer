@@ -86,7 +86,7 @@ function Box({ request, vaultKey, close, saved }) {
   const [turned, setTurned] = useState(0); // the fields start again when the type changes
   const [extra, setExtra] = useState(Boolean(request.type === 'cloze' && request.back));
   const [decks, setDecks] = useState([]);
-  const [deck, setDeck] = useState(() => localStorage.getItem(deckKey(vaultKey, request.place)) ?? localStorage.getItem(deckKey(vaultKey)) ?? 'Flashcards');
+  const [deck, setDeck] = useState(() => request.deck ?? localStorage.getItem(deckKey(vaultKey, request.place)) ?? localStorage.getItem(deckKey(vaultKey)) ?? 'Flashcards');
   const [naming, setNaming] = useState(null);
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
@@ -96,9 +96,11 @@ function Box({ request, vaultKey, close, saved }) {
     const element = box.current;
     const place = () => {
       const { offsetWidth: width, offsetHeight: height } = element;
+      // iPad: the docked keyboard's height, set by the native side.
+      const floor = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nb-keyboard')) || 0);
       const at = request.anchor ?? { left: innerWidth / 2, right: innerWidth / 2, top: innerHeight / 3, bottom: innerHeight / 3 };
       const below = at.bottom + 10, above = at.top - height - 10;
-      const top = below + height <= innerHeight - 12 ? below : above >= 12 ? above : Math.max(12, innerHeight - height - 12);
+      const top = below + height <= floor - 12 ? below : above >= 12 ? above : Math.max(12, floor - height - 12);
       element.style.left = `${Math.max(12, Math.min((at.left + at.right - width) / 2, innerWidth - width - 12))}px`;
       element.style.top = `${top}px`;
     };
@@ -106,7 +108,8 @@ function Box({ request, vaultKey, close, saved }) {
     const observer = new ResizeObserver(place);
     observer.observe(element);
     window.addEventListener('resize', place);
-    return () => { observer.disconnect(); window.removeEventListener('resize', place); };
+    window.addEventListener('notebauer-keyboard', place);
+    return () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('notebauer-keyboard', place); };
   }, [request]);
 
   const write = side => value => { words.current[side] = value; setProblem(''); redraw(n => n + 1); };

@@ -7,7 +7,7 @@ const card = (id, number = null, extra = {}) => ({ id, title: id.split('/').pop(
 test('iPhone gets a stack, iPad columns; the preview goes beside a wide card (Swift CardDetailView)', () => {
   assert.equal(layoutFor(390), 'compact');
   assert.equal(layoutFor(1024), 'regular');
-  assert.equal(previewPlacement(700), 'below');
+  assert.equal(previewPlacement(560), 'below');
   assert.equal(previewPlacement(900), 'beside');
 });
 

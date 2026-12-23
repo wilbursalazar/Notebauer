@@ -1,11 +1,12 @@
 // The vault bridge on iPhone, iPad and Android: the same shape as Electron's, backed by the
 // NotebauerVault plugin (apps/mobile/ios/App/App/VaultPlugin.swift), so the interface and core
 // run unchanged. Outside edits (iCloud, the Mac) are picked up when the app comes back to the front.
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { accountHosts, requestAccount } from '../mobile/addon-account.js';
 import { addonPrompt } from '../desktop/addon-prompt.js';
+import sourceLookup from '../../../../apps/desktop/source-lookup.cjs';
 import { searchHosts, searchRequest } from '../mobile/addon-search.js';
 import { exchangeTable } from '../mobile/addon-tables.js';
 import type { OpenedVault, UniversalBridge } from './electron-fs.ts';
@@ -141,6 +142,11 @@ export const capacitorBridge: UniversalBridge = {
     }
     return `${clean}.pdf`;
   },
+  // New Source… lookup (ISBN, DOI, arXiv ID, web address), fetched natively: a web view may not read other sites' answers.
+  lookupSource: (value: string) => sourceLookup.lookupSource(value, async (url: string, accept: string) => {
+    const answer = await CapacitorHttp.get({ url, headers: { 'User-Agent': 'notebauer (source lookup)', Accept: accept }, responseType: 'text', connectTimeout: 15000, readTimeout: 15000 });
+    return { status: answer.status, text: typeof answer.data === 'string' ? answer.data : JSON.stringify(answer.data) };
+  }),
   reveal: async () => { throw new Error('Open the Files app to find this card.'); },
   saveAs: async () => { throw new Error('Save As is not available on iPhone and iPad yet.'); },
   readRecovery: async key => (await Vault.readRecovery({ key })).text,

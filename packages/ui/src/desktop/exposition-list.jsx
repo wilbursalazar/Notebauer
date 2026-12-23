@@ -167,3 +167,12 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
 export async function saveChapterOrder(vaultKey, folder, ids, expected) {
   await invoke('save_manuscript_order', { vaultKey, folder, names: ids.map(entryName), expected });
 }
+
+/** A new chapter goes after the ones already there, not where its name falls in the alphabet. */
+export async function placeChapterLast(vaultKey, id, manuscripts) {
+  const book = parentOf(id);
+  if (!isExposition(parentOf(book))) return; // a document, not a chapter
+  const { orders } = await chapterOrder(vaultKey, book, manuscripts.filter(entry => entry.id !== id));
+  const current = orders.get(book);
+  if (current?.siblings.length) await saveChapterOrder(vaultKey, book, [...current.siblings, id], current.order);
+}
