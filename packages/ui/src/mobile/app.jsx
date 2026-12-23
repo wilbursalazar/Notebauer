@@ -40,6 +40,7 @@ import { FlashcardBoxHost, flashcardFromEditor, newFlashcard } from '../desktop/
 import SourceDialog from '../desktop/source-dialog.jsx';
 import { saveSourceCard } from '../desktop/save-source.js';
 import CaptureDialog from '../desktop/capture.jsx';
+import { takeShared } from './shared-clips.js';
 import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } from './new-cards.js';
 import { passageCard } from '../desktop/passage-card.js';
 import { bookOf, ChapterSteps, Expositions, writingRoot } from './expositions.jsx';
@@ -338,6 +339,28 @@ export default function MobileApp() {
     void listen('notebauer-card-link', arrived).then(unlisten => { if (live) stop = unlisten; else unlisten(); }, () => {}); // the desktop shell
     return () => { live = false; stop?.(); window.removeEventListener('notebauer-card-link', arrived); };
   }, []);
+  // Pages and passages shared from Safari and other apps become cards as soon as the app is in front.
+  const takingShared = useRef(false);
+  useEffect(() => {
+    const bridge = window.notebauer.universal;
+    if (!library?.key || typeof bridge.sharedClips !== 'function') return undefined;
+    const take = async () => {
+      if (document.visibilityState !== 'visible' || takingShared.current) return;
+      takingShared.current = true;
+      try {
+        const cards = await takeShared({ bridge, create: async ({ kind, text }) => {
+          const made = await invoke('create_card', { kind, text, vaultKey: library.key, folder: null });
+          if (made) cardSaved(made.card);
+          return made;
+        } });
+        if (cards.length) setStatus(cards.length === 1 ? `Added “${cards[0].title}”.` : `Added ${cards.length} cards you shared.`);
+      } catch (error) { setStatus(`Couldn't add what you shared yet: ${error?.message ?? error} It is kept, and tried again next time.`); }
+      finally { takingShared.current = false; }
+    };
+    void take();
+    document.addEventListener('visibilitychange', take);
+    return () => document.removeEventListener('visibilitychange', take);
+  }, [library?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const takingLinks = useRef(false);
   useEffect(() => {
     if (!library || takingLinks.current) return;

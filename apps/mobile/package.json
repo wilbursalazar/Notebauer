@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "sync": "npm run build:mobile -w @notebauer/ui && cap sync",
+    "capacitor:copy:after": "node scripts/clip-script.mjs",
     "ios:device": "npm run sync && node scripts/ios-device.mjs"
   },
   "dependencies": {

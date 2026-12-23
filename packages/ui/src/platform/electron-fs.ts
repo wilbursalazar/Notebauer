@@ -23,6 +23,9 @@ export interface UniversalBridge {
   lookupSource?(value: string): Promise<unknown>;
   /** Card deep links (notebauer://card/…) waiting for the window, oldest first. */
   takeLinks?(): Promise<string[]>;
+  /** iPhone and iPad: what was shared from other apps, waiting to become cards. */
+  sharedClips?(): Promise<{ id: string; clip: string }[]>;
+  removeShared?(id: string): Promise<void>;
   /** Opens the system print dialog for a typeset PDF (its page size in inches); false when cancelled. Absent where printing isn't available. */
   print?(job: { pdf: Uint8Array; width: number; height: number }): Promise<boolean>;
   /** Saves a PDF where the person chooses (desktop: a save dialog; iPhone and iPad: the share sheet). */

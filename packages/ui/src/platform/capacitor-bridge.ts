@@ -30,6 +30,10 @@ const Links = registerPlugin<{
   take(): Promise<{ links: string[] }>;
   addListener(event: 'link', listener: () => void): Promise<{ remove(): Promise<void> }>;
 }>('NotebauerLinks');
+const Shared = registerPlugin<{
+  waiting(): Promise<{ clips: { id: string; clip: string }[] }>;
+  remove(request: { id: string }): Promise<void>;
+}>('NotebauerShared');
 const localLinks: string[] = [];
 const announceLink = () => window.dispatchEvent(new CustomEvent('notebauer-card-link'));
 if (Capacitor.isNativePlatform()) void Links.addListener('link', announceLink).catch(() => {});
@@ -123,6 +127,8 @@ export const capacitorBridge: UniversalBridge = {
     if (/^notebauer:\/\/card(?:[/?]|$)/i.test(String(url).trim())) { localLinks.push(String(url).trim()); announceLink(); return; }
     await Native.openExternal({ url });
   },
+  sharedClips: async () => (Capacitor.isNativePlatform() ? (await Shared.waiting()).clips : []),
+  removeShared: id => Shared.remove({ id }),
   takeLinks: async () => {
     const native = Capacitor.isNativePlatform() ? (await Links.take().catch(() => ({ links: [] }))).links : [];
     return [...native, ...localLinks.splice(0)];

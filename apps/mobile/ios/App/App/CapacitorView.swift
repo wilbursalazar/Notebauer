@@ -27,6 +27,7 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(NotebauerVaultPlugin())
         bridge?.registerPluginInstance(NotebauerHapticsPlugin())
         bridge?.registerPluginInstance(NotebauerLinksPlugin())
+        bridge?.registerPluginInstance(NotebauerSharedPlugin())
         // A long press on a link in a card selects or opens the app's own menu, not Safari's preview.
         webView?.allowsLinkPreview = false
         // The page ends where a docked keyboard begins, on iPhone and iPad. The Keyboard plugin's own resizing
@@ -263,5 +264,22 @@ final class NotebauerLinksPlugin: CAPPlugin, CAPBridgedPlugin {
             Self.pending = []
             call.resolve(["links": links])
         }
+    }
+}
+
+/// Pages and text shared from other apps (Share/SharedClips.swift). The page makes a card of each, then removes it here.
+@objc(NotebauerSharedPlugin)
+final class NotebauerSharedPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "NotebauerSharedPlugin"
+    let jsName = "NotebauerShared"
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "waiting", returnType: CAPPluginReturnPromise),
+                                            CAPPluginMethod(name: "remove", returnType: CAPPluginReturnPromise)]
+
+    @objc func waiting(_ call: CAPPluginCall) {
+        do { call.resolve(["clips": try SharedClips.waiting()]) } catch { call.reject(error.localizedDescription) }
+    }
+
+    @objc func remove(_ call: CAPPluginCall) {
+        do { try SharedClips.remove(call.getString("id") ?? ""); call.resolve() } catch { call.reject(error.localizedDescription) }
     }
 }

@@ -92,7 +92,15 @@ Missing, most used first:
   - Not there: Send to Exposition, chapters from a group, dragging cards in from the list (+ adds them).
 - [ ] Index.
 - [ ] Debate.
-- [ ] Share to Notebauer from Safari and other apps (the Mac's Quick Add and clipper).
+- [x] Share to Notebauer from Safari and other apps (written, simulators only). The share sheet shows what will be saved, ready to
+      change: the page's article, or the selection. It reads the page with the browser clipper's own scripts. Pages and passages
+      become Research cards with their source, words alone Quick cards. iOS lets only the app itself open the vault, so what was
+      shared waits in a folder the two share, and becomes a card when Notebauer is next in front; it is removed only once saved.
+      Tried in Safari by hand: whole page and selection (iPad), a Wikipedia article with Notebauer closed, and plain text (iPhone).
+      - **Not on the devices yet:** it needs a second app ID and an app group in Wilbur's Apple account. Ask first. Any device
+        build from here on needs them.
+      - Not tested: apps other than Safari, an address shared without its page, very long pages, dark mode, a failed save (unit test only).
+      - Not there: the highlighter, flashcards from the sheet, a PDF of the page; pictures are kept as links, as the Mac's clipper does.
 - [ ] File History.
 - [ ] Reader: highlights into cards, checked against the Mac.
 - [ ] Compile and export a manuscript; word goals.
