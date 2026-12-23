@@ -1,0 +1,74 @@
+# iPhone and iPad: fast, stable, on par with the Mac
+
+Wilbur, 23 Dec 2026: "ensure the app feels super fast and stable and fully on par with the desktop version."
+Work runs top to bottom. A box is ticked only when its check has passed; "device" means seen on a real iPhone or iPad.
+Mobile keeps its own build and version number. PLAN.md holds the history; this file holds what is next.
+
+## What "done" means
+
+| | Target | Today (iPad simulator, debug build, 23 Dec) |
+|---|---|---|
+| Reopen: tap to a list you can use | under 1 s | 4.5 s with 235 cards; 7.6 s with 2,000 |
+| iCloud slow, or a card not downloaded | list shows anyway; says how many are on their way | waits with no limit on "Opening…" |
+| Return from another app | nothing to wait for; only changed cards are read | every card is read again |
+| File requests to open 235 cards | under 20 | 491 |
+| Typing | under 16 ms a key, 2,000 cards | not measured |
+| Scrolling 2,000 cards | no dropped frames | not measured; every row is drawn |
+| Crashes and lost text | none, killed at any moment | drafts recover; not tested by killing the app |
+
+A debug build in the simulator is slower than the real app; the numbers are for comparing before and after.
+
+## 1. Opening never gets stuck
+Cause found in the code: the app reads every card one after another, and each read waits for iCloud with no time limit.
+All file work shares one queue, so one card that will not download stops everything behind it.
+- [ ] Read the whole vault in one request; skip cards iCloud has not downloaded, and ask for them.
+- [ ] Show the list at once, with "12 cards still downloading from iCloud", and fill them in as they arrive.
+- [ ] A card, picture or PDF that is not here yet says so after a while instead of freezing the app.
+- [ ] Moving or renaming waits until every card is here, so no link is missed.
+- [ ] Device: opens on the real iPad with iCloud on, and in Airplane Mode.
+
+## 2. Speed
+- [ ] Show the last list at once from the app's own storage, then bring it up to date.
+- [ ] Coming back to the app reads only what changed.
+- [ ] Cut start-up: load Typst (30 MB), PDF, flashcard and add-on code only when first used.
+- [ ] Draw only the rows on screen.
+- [ ] Measure typing, opening a card, search and preview at 235 and 2,000 cards; fix what misses its target.
+- [ ] Keep the measurements as a script, so a slower build is noticed.
+
+## 3. Stability
+- [ ] Kill the app while typing, saving, moving and importing: no text lost, no half-written file.
+- [ ] The same card edited on the Mac and the iPad: keep both texts and say so (iCloud conflict copies too).
+- [ ] Low memory: come back to the same card, place and draft after iOS drops the page.
+- [ ] An error screen with Try Again and Choose Another Folder instead of a blank page.
+- [ ] mobile-check three times in a row before each install.
+
+## 4. On par with the Mac
+Already there: cards and all card types, Exposition with Research, preview, flashcards and study, New Source lookup,
+PDF reader, search and Open Quickly, print and PDF, links, colours, move, trash, deep links, themes, snippets, add-ons.
+
+Missing, most used first:
+- [ ] Pictures: from Photos and the camera, and by paste and drag.
+- [ ] Undo after Trash and Move.
+- [ ] Same Book, card templates, and changing a card's type or orientation.
+- [ ] Maps: iPad with touch, trackpad and Pencil; iPhone to look around and open cards.
+- [ ] Index.
+- [ ] Debate.
+- [ ] Share to Notebauer from Safari and other apps (the Mac's Quick Add and clipper).
+- [ ] File History.
+- [ ] Reader: highlights into cards, checked against the Mac.
+- [ ] Compile and export a manuscript; word goals.
+- [ ] Writer's and Researcher's Workshop, as far as they fit a touch screen.
+- [ ] Add-ons: install from the Library, not only switch on and off.
+
+Not possible the same way: Zotero's live link needs the Zotero app on the same Mac. Cards and citations made from it open
+and print on iPhone and iPad.
+
+## 5. Feel
+- [ ] Every screen on iPhone, and iPad upright, sideways and in Split View: nothing cut off, nothing behind the keyboard.
+- [ ] Trackpad and hardware keyboard: hover, right-click and the Mac's shortcuts.
+- [ ] VoiceOver names, large text, Reduce Motion.
+- [ ] Same words and icons as the Mac.
+
+## How each step ships
+Test first (it must fail without the change), then unit tests, mobile-check, the simulators, commit and push. Shared code
+also runs the Mac's smoke test. Install on Wilbur's devices at the end of each numbered part. The current install runs out on 30 Dec 2026.
