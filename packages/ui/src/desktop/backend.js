@@ -462,6 +462,12 @@ const commands = {
     current.remember(card.id, text);
     return { card, text };
   },
+  async keep_copy({ id, text }) {
+    const current = active();
+    const made = await current.drafts.saveCopy(id, text);
+    current.remember(made.card.id, made.text);
+    return made;
+  },
   async open_or_create_linked_quick_card({ title }) {
     const current = active();
     const card = await current.drafts.openOrCreateLinkedQuickCard(title);

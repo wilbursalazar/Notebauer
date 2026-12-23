@@ -30,6 +30,8 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     /// must not keep the vault, or another one, from opening.
     private let opening = DispatchQueue(label: "com.notebauer.vault.opening", qos: .userInitiated)
     private let looking = DispatchQueue(label: "com.notebauer.vault.looking", qos: .userInitiated)
+    /// Unsaved writing is kept even while a vault file is held up.
+    private let keeping = DispatchQueue(label: "com.notebauer.vault.keeping", qos: .userInitiated)
     private struct Opened { var root: URL?; var scoped = false; var token = 0 }
     private let lock = NSLock()
     private var opened = Opened()
@@ -498,7 +500,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     }
 
     @objc func readRecovery(_ call: CAPPluginCall) {
-        queue.async {
+        keeping.async {
             do {
                 let url = try self.recoveryFile(call.getString("key") ?? "")
                 guard let data = try? Data(contentsOf: url) else { call.resolve(["text": NSNull()]); return }
@@ -508,7 +510,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     }
 
     @objc func writeRecovery(_ call: CAPPluginCall) {
-        queue.async {
+        keeping.async {
             do {
                 let url = try self.recoveryFile(call.getString("key") ?? "")
                 if let text = call.getString("text") {

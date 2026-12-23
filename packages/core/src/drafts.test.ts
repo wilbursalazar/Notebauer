@@ -77,6 +77,19 @@ test('exposition copy preserves the original and uses the next free name', () =>
   await assert.rejects(drafts.saveManuscriptCopy('Manuscripts/../../Outside.md', local));
 }));
 
+test('a copy kept beside a changed card has its own uid and name, and no number', () => withVault(async root => {
+  await put(root, 'Notes/7-Idea.md', '---\nuid: abc\ncard_id: "7"\n---\n# Idea\n\nTheirs');
+}, async (drafts, root) => {
+  const made = await drafts.saveCopy('Notes/7-Idea.md', '---\nuid: abc\ncard_id: "7"\n---\n# Idea\n\nMine\n\n# Second');
+  assert.equal(made.card.id, 'Notes/7-Idea (copy).md');
+  assert.match(made.text, /# Idea \(copy\)\n\nMine\n\n# Second$/);
+  assert.match(made.text, /^uid: (?!abc)/m);
+  assert.doesNotMatch(made.text, /card_id/);
+  assert.equal(await drafts.vault.read(made.card.id), made.text);
+  assert.match(await drafts.vault.read('Notes/7-Idea.md'), /Theirs/);
+  assert.equal((await drafts.saveCopy('Plain.md', 'no title')).card.id, 'Plain (copy).md');
+}));
+
 test('creates native cards and checks the number again on save', () => withVault(async root => {
   await put(root, '92-Branch.md', '---\ncard_id: "22/3a"\n---\n# Branch');
   await put(root, '26-11-28 Dated import.md', '# Dated');

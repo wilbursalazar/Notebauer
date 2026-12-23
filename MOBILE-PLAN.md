@@ -14,7 +14,7 @@ Mobile keeps its own build and version number. PLAN.md holds the history; this f
 | File requests to open 235 cards | under 20 | 12 (was 491) |
 | Typing | under 16 ms a key, 2,000 cards | 8 ms |
 | Scrolling 2,000 cards | no dropped frames | 17 ms a frame |
-| Crashes and lost text | none, killed at any moment | drafts recover; not tested by killing the app |
+| Crashes and lost text | none, killed at any moment | none in six kills while typing |
 
 A debug build in the simulator is slower than the real app; the numbers are for comparing before and after.
 
@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 6 is installed and opened on both devices; how it does with the real vault is for Wilbur to say.
+Build 7 is installed and opened on both devices; how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -54,10 +54,15 @@ Measured 23 Dec, iPad simulator, debug build, medians of two runs:
 The first letter after opening a card takes 125 to 175 ms; not looked into yet. Preview typesetting is not measured.
 
 ## 3. Stability
-- [ ] Kill the app while typing, saving, moving and importing: no text lost, no half-written file.
-- [ ] The same card edited on the Mac and the iPad: keep both texts and say so (iCloud conflict copies too).
+- [x] Unsaved words are kept in the app's own storage 0.3 s after they are typed and put back at the next start. Before this
+  the mobile app kept nothing (this plan said drafts recover; they did not), and expositions did not save on leaving the app.
+  Tried by killing the app in the iPad simulator 0.4 to 1 s after typing, six times: the words came back each time.
+- [ ] The same while moving and importing, and in an exposition (written, not tried).
+- [x] The same card edited in two places: both are kept, yours as "Title (copy)", and writing goes on there. An open card with
+  nothing unsaved shows the change from elsewhere when the app is come back to.
+- [ ] Versions iCloud itself sets aside when both devices were offline: not shown yet; needs two real devices.
 - [ ] Low memory: come back to the same card, place and draft after iOS drops the page.
-- [ ] An error screen with Try Again and Choose Another Folder instead of a blank page.
+- [x] An error screen with Try Again instead of a blank page (written; not seen, nothing makes it fail).
 - [ ] mobile-check three times in a row before each install.
 
 ## 4. On par with the Mac
@@ -65,8 +70,8 @@ Already there: cards and all card types, Exposition with Research, preview, flas
 PDF reader, search and Open Quickly, print and PDF, links, colours, move, trash, deep links, themes, snippets, add-ons.
 
 Missing, most used first:
-- [ ] Pictures: `/` ▸ Image already picks one. Missing: a button for it, paste and drag, and the camera permission text
-  (Info.plist has none, so Take Photo may end the app; not tried).
+- [ ] Pictures: `/` ▸ Image already picks one. Missing: a button for it, paste and drag. The camera
+  permission text is there now; Take Photo is not tried (the simulator has no camera).
 - [ ] Undo after Trash and Move.
 - [ ] Same Book, card templates, and changing a card's type or orientation.
 - [ ] Maps: iPad with touch, trackpad and Pencil; iPhone to look around and open cards.

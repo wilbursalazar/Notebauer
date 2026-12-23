@@ -456,6 +456,19 @@ export class Drafts {
     return this.publish(folder, `${cleanTitle(name)} (copy)`, text, true, false);
   }
 
+  /** A card's other version, kept beside it: its own uid, no number of its own, and "(copy)" in its name and title. */
+  async saveCopy(id: string, text: string): Promise<{ card: Card; text: string }> {
+    if (isManuscript(id)) return { card: await this.saveManuscriptCopy(id, text), text };
+    const slash = id.lastIndexOf('/');
+    let copy = text;
+    const header = HEADER.exec(copy)?.[0] ?? '';
+    if (UID.test(header)) copy = setField(copy, UID, `uid: ${newUid()}`);
+    const top = HEADER.exec(copy)?.[0] ?? '';
+    copy = top.replace(/^card_id:[^\r\n]*\r?\n/m, '') + copy.slice(top.length).replace(/^(#[ \t]+\S[^\r\n]*?)[ \t]*$/m, '$1 (copy)');
+    copy = withFilenamePolicy(copy, 'explicit');
+    return { card: await this.publish(id.slice(0, Math.max(slash, 0)), `${cleanTitle(stem(id))} (copy)`, copy, true, false), text: copy };
+  }
+
   private async folderExists(path: string) {
     if (!path) return true;
     for (const part of path.split('/')) if (!visible(part) || part === '..') throw new InputError('Invalid vault folder path.');

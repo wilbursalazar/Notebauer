@@ -11,6 +11,7 @@ import { savedHeaderEdit } from '../desktop/saved-header.js';
 import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import { haptics } from './haptics.js';
+import { keepBoth, keepUnsaved, keepUnsavedNow, newSlot, openEditor, recoverUnsaved, sameText, settleEditors, textEdit, writtenEdit } from './unsaved.js';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
 import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
@@ -37,6 +38,7 @@ import { saveSourceCard } from '../desktop/save-source.js';
 import { passageCard } from '../desktop/passage-card.js';
 import { bookOf, ChapterSteps, Expositions, writingRoot } from './expositions.jsx';
 import { placeChapterLast } from '../desktop/exposition-list.jsx';
+import { Guard } from './guard.jsx';
 import { ActionMenu, NameSheet, Sheet } from './parts.jsx';
 import './mobile-app.css';
 import './touch.css';
@@ -45,6 +47,7 @@ const KINDS = [['zettel', 'New Zettel Card', 'zettel'], ['research', 'New Resear
 const LABEL_COLOURS = [['red', 'Red'], ['orange', 'Orange'], ['yellow', 'Yellow'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple']];
 const folderOf = id => (id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '');
 const SAVE_DELAY = 900; // Swift's CardDetailView saves 0.9 s after the last change.
+const SAVE_RETRY = 5000; // a save that failed is tried again
 
 
 function useWidth() {
@@ -144,7 +147,14 @@ export default function MobileApp() {
 
   const loadVault = useCallback(result => {
     setLibrary(result ? { session: result.session, key: result.recovery_key, name: result.name, cards: result.cards, folders: result.folders, waiting: result.waiting ?? 0 } : null);
-    if (result) setProblem('');
+    if (!result) return;
+    setProblem('');
+    void recoverUnsaved({ key: result.recovery_key, left: result.recovery, cards: result.cards }).then(back => {
+      if (!back.length) return;
+      const ids = new Set(back.map(card => card.id));
+      setLibrary(state => state && state.key === result.recovery_key ? { ...state, cards: [...state.cards.filter(card => !ids.has(card.id)), ...back] } : state);
+      setStatus(back.length === 1 ? `Unsaved writing was put back in “${back[0].title}”.` : `Unsaved writing was put back in ${back.length} cards.`);
+    });
   }, []);
 
   // Words chosen with a trackpad or mouse get the small formatting menu; a finger or Pencil has iOS's own menu there
@@ -225,7 +235,8 @@ export default function MobileApp() {
   const refresh = () => invoke('refresh_vault', { session: library.session });
   /** Moves or renames files (links follow), then shows what is open at its new place. */
   async function relocate(request) {
-    const result = await invoke('relocate', { request, expected: {} });
+    const now = await settleEditors(); // what is open is saved first: a move must not leave typed words behind
+    const result = await invoke('relocate', { request: request.ids ? { ...request, ids: request.ids.map(now) } : request, expected: {} });
     const moved = new Map(result.moved.map(item => [item.from, item.to]));
     await refresh();
     openSerial.current++;
@@ -329,6 +340,8 @@ export default function MobileApp() {
   async function trash(card) {
     setMenu(null);
     try {
+      const id = (await settleEditors())(card.id);
+      if (id !== card.id) card = { ...card, id };
       await invoke('trash_card', { id: card.id, expected: null });
       // The row goes now: iOS sends no change event for our own trash (the Mac's watcher does).
       setLibrary(state => state && ({ ...state, cards: state.cards.filter(item => item.id !== card.id) }));
@@ -755,7 +768,8 @@ function KeyboardBar({ editor, host, passage = null }) {
 function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter, library = null, wide = null, toggleWide = null, roomy = false, wideScreen = false, lendList = null }) {
   const host = useRef(null);
   const editor = useRef(null);
-  const state = useRef({ id: entry.id ?? null, raw: entry.draft ? null : undefined, draft: Boolean(entry.draft), timer: null, saving: null });
+  const state = useRef({ id: entry.id ?? null, raw: entry.draft ? null : undefined, draft: Boolean(entry.draft), timer: null, saving: null, slot: newSlot() });
+  const live = useRef(true);
   const [title, setTitle] = useState(entry.id ? entry.id.split('/').pop().replace(/\.md$/i, '') : bookOf(`${entry.folder}/draft`, writingRoot(library?.folders)) ? 'New Chapter' : 'New Document');
   const [words, setWords] = useState(0);
   const [saved, setSaved] = useState(false);
@@ -775,9 +789,9 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   async function save() {
     const current = state.current;
     clearTimeout(current.timer);
-    if (current.saving) return current.saving;
+    if (current.saving) return current.saving.then(done => done && save()); // words typed while it was saving
     const value = getText();
-    if (current.draft ? !value.replace(/^#+\s*/, '').trim() : value === current.raw) return true;
+    if (current.draft ? !value.replace(/^#+\s*/, '').trim() : current.raw === undefined || sameText(value, current.raw)) { keepUnsaved(current.slot, null); return true; }
     current.saving = (async () => {
       try {
         if (current.draft) {
@@ -792,11 +806,31 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
         } else {
           current.raw = (await invoke('save_card', { id: current.id, expected: current.raw, text: value })).text;
         }
-        setSaved(getText() === current.raw);
+        setSaved(sameText(getText(), current.raw));
+        noteUnsaved();
         setProblem('');
         return true;
       } catch (error) {
-        setProblem(/changed on disk/i.test(String(error)) ? 'Not saved: this exposition changed elsewhere. Reopen it to see the latest.' : `Not saved: ${error.message ?? error}`);
+        try {
+          if (current.id && /changed on disk|does not exist|ENOENT/i.test(`${error?.code ?? ''} ${error}`)) {
+            const kept = await keepBoth(current.id, value);
+            if (kept.same !== undefined) current.raw = kept.same;
+            else {
+              current.id = kept.card.id;
+              current.raw = kept.text;
+              setTitle(kept.card.id.split('/').pop().replace(/\.md$/i, ''));
+              opened?.(kept.card.id);
+              setStatus(`This also changed elsewhere. Both are kept; yours is now “${kept.card.title}”.`);
+            }
+            setSaved(sameText(getText(), current.raw));
+            noteUnsaved();
+            setProblem('');
+            return true;
+          }
+        } catch { /* said below; the text stays in the journal */ }
+        noteUnsaved();
+        setProblem(`Not saved yet: ${error.message ?? error} Your words are kept on this device.`);
+        if (live.current) current.timer = setTimeout(() => void save(), SAVE_RETRY);
         return false;
       } finally { current.saving = null; }
     })();
@@ -810,6 +844,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
         const value = getText();
         setWords(value.split(/\s+/).filter(Boolean).length);
         setSaved(false);
+        noteUnsaved();
         clearTimeout(state.current.outlineTimer);
         state.current.outlineTimer = setTimeout(() => setOutlineText(getText()), 500);
         clearTimeout(state.current.timer);
@@ -822,11 +857,12 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       candidates: () => linkCandidates(library),
     });
     editor.current = view;
-    let live = true;
+    const closed = openEditor({ id: () => state.current.id, save });
+    live.current = true;
     (async () => {
       try {
         const raw = entry.draft ? '# ' : await invoke('read_card', { id: entry.id });
-        if (!live) return;
+        if (!live.current) return;
         state.current.raw = entry.draft ? null : raw;
         view.load(raw);
         setOutlineText(raw);
@@ -834,10 +870,40 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
         setSaved(!entry.draft);
         // A new one is ready to be typed in; one opened to read keeps the keyboard away until it is tapped.
         if (entry.draft) requestAnimationFrame(() => view.focus());
-      } catch (error) { if (live) setStatus(`Couldn't open this exposition: ${error.message ?? error}`); }
+      } catch (error) { if (live.current) setStatus(`Couldn't open this exposition: ${error.message ?? error}`); }
     })();
-    return () => { live = false; void save(); view.destroy?.(); };
+    // Leaving the app saves at once, as leaving the document does.
+    const hidden = () => { if (document.visibilityState === 'hidden') { void keepUnsavedNow(); void save(); } };
+    document.addEventListener('visibilitychange', hidden);
+    return () => { live.current = false; closed(); document.removeEventListener('visibilitychange', hidden); void save(); view.destroy?.(); };
   }, []);
+
+  function noteUnsaved() {
+    const { slot, id, raw, draft } = state.current;
+    const value = getText();
+    const unsaved = draft ? value.replace(/^#+\s*/, '').trim() : raw !== undefined && !sameText(value, raw);
+    keepUnsaved(slot, unsaved ? { id, baseline: raw, text: value, draft: draft ? { kind: 'manuscript', folder: entry.folder ?? 'Manuscripts' } : null } : null);
+  }
+
+  // It changed elsewhere and nothing is unsaved here: show how it is now, the caret kept.
+  const listed = (library?.cards ?? []).find(item => item.id === entry.id) ?? null;
+  const seen = useRef(null);
+  useEffect(() => {
+    const current = state.current;
+    const first = seen.current === null;
+    seen.current = listed;
+    if (first || !listed || current.draft || current.raw === undefined) return;
+    const clean = () => live.current && !current.saving && current.id === listed.id && sameText(getText(), current.raw);
+    if (!clean()) return;
+    invoke('read_card', { id: listed.id }).then(disk => {
+      if (disk === current.raw || !clean()) return;
+      const change = textEdit(getText(), disk.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
+      current.raw = disk;
+      if (change) editor.current?.syncChanges(change);
+      setOutlineText(getText());
+      setWords(getText().split(/\s+/).filter(Boolean).length);
+    }, () => {});
+  }, [listed]);
 
   useEffect(() => {
     const keys = event => {
@@ -1204,7 +1270,8 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   relocate = null, trash = null, copyDeepLink = null, openLinked = null, showMenu = null }) {
   const host = useRef(null);
   const editor = useRef(null);
-  const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, failed: false });
+  const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, slot: newSlot(), listed: null });
+  const live = useRef(true);
   const schedule = useRef(null);
   const [card, setCard] = useState(entry.id ? { id: entry.id } : { id: '', draftKey: 'draft' });
   const [text, setText] = useState('');
@@ -1227,9 +1294,9 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     const current = state.current;
     clearTimeout(current.timer);
     current.timer = null;
-    if (current.saving) return current.saving;
+    if (current.saving) return current.saving.then(done => done && save()); // words typed while it was saving
     const value = getText();
-    if (current.draft ? !value.trim() : value === current.raw) return true;
+    if (current.draft ? !value.trim() : current.raw === null || sameText(value, current.raw)) { keepUnsaved(current.slot, null); return true; }
     current.saving = (async () => {
       try {
         if (current.draft) {
@@ -1250,17 +1317,66 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
           cardSaved?.(saved.card);
           await followTitle(current, saved.text, saved.card);
         }
-        current.failed = false;
+        noteUnsaved();
         return true;
       } catch (error) {
-        current.failed = true;
-        setStatus(/changed on disk/i.test(String(error))
-          ? 'Not saved: this card changed elsewhere (perhaps on your Mac). Reopen it to see the latest.' : `Not saved: ${error.message ?? error}`);
+        try {
+          if (current.id && /changed on disk|does not exist|ENOENT/i.test(`${error?.code ?? ''} ${error}`)) {
+            const kept = await keepBoth(current.id, value);
+            if (kept.same !== undefined) current.raw = kept.same;
+            else {
+              current.id = kept.card.id;
+              current.raw = kept.text;
+              take(writtenEdit(value, kept.text, getText()));
+              cardSaved?.(kept.card);
+              setCard({ id: kept.card.id });
+              opened?.(kept.card.id);
+              setStatus(`This card also changed elsewhere. Both are kept; yours is now “${kept.card.title}”.`);
+            }
+            noteUnsaved();
+            return true;
+          }
+        } catch { /* said below; the text stays in the journal */ }
+        noteUnsaved();
+        setStatus(`Not saved yet: ${error.message ?? error} Your words are kept on this device.`);
+        if (live.current) current.timer = setTimeout(() => void save(), SAVE_RETRY);
         return false;
       } finally { current.saving = null; }
     })();
     return current.saving;
   }
+
+  /** Text that isn't in the vault goes in the journal (unsaved.js); text that is comes out of it. */
+  function noteUnsaved() {
+    const { slot, id, raw, draft } = state.current;
+    const value = getText();
+    const unsaved = draft ? value.trim() : raw !== null && !sameText(value, raw);
+    keepUnsaved(slot, unsaved ? { id, baseline: raw, text: value, draft: draft && { ...draft, text: undefined } } : null);
+  }
+
+  /** An edit from outside the editor: not typing, so nothing to save. */
+  function take(change) {
+    if (!change || !live.current) return;
+    editor.current?.syncChanges(change);
+    setText(getText());
+  }
+
+  // The card changed elsewhere (the Mac, another pane) and nothing is unsaved here: show how it is now, the caret kept.
+  const listed = (library.cards ?? []).find(item => item.id === card.id) ?? null;
+  useEffect(() => {
+    const current = state.current;
+    const first = current.listed === null;
+    current.listed = listed;
+    if (first || !listed || current.draft || current.raw === null) return;
+    const clean = () => live.current && !current.saving && current.id === listed.id && sameText(getText(), current.raw);
+    if (!clean()) return;
+    invoke('read_card', { id: listed.id }).then(disk => {
+      if (disk === current.raw || !clean()) return;
+      const change = textEdit(getText(), disk.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'));
+      current.raw = disk;
+      take(change);
+    }, () => {});
+  }, [listed]);
 
   /** The save added metadata above the text (a new card's number, its filename policy): the editor takes it too. */
   function adoptHeader(sent, written) {
@@ -1290,6 +1406,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       nonce: '', nativeTyping: true,
       changed: () => {
         setText(getText());
+        noteUnsaved();
         schedule.current?.();
         clearTimeout(state.current.timer);
         state.current.timer = setTimeout(() => void save(), SAVE_DELAY);
@@ -1302,11 +1419,12 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       candidates: () => linkCandidates(library),
     });
     editor.current = view;
-    let live = true;
+    const closed = openEditor({ id: () => state.current.id, save });
+    live.current = true;
     (async () => {
       try {
         const raw = entry.draft ? entry.draft.text : await invoke('read_card', { id: entry.id });
-        if (!live) return;
+        if (!live.current) return;
         state.current.raw = entry.draft ? null : raw;
         view.load(raw);
         setText(raw);
@@ -1319,13 +1437,14 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
           const title = raw.split('\n').findIndex(line => /^#\s/.test(line));
           requestAnimationFrame(() => (title >= 0 ? view.revealLine(title + 1, true) : view.focus()));
         }
-      } catch (error) { if (live) setStatus(`Couldn't open this card: ${error.message ?? error}`); }
+      } catch (error) { if (live.current) setStatus(`Couldn't open this card: ${error.message ?? error}`); }
     })();
     // Leaving the card or the app saves at once.
-    const hidden = () => { if (document.visibilityState === 'hidden') void save(); };
+    const hidden = () => { if (document.visibilityState === 'hidden') { void keepUnsavedNow(); void save(); } };
     document.addEventListener('visibilitychange', hidden);
     return () => {
-      live = false;
+      live.current = false;
+      closed();
       document.removeEventListener('visibilitychange', hidden);
       void save();
       view.destroy();
@@ -1425,7 +1544,7 @@ export function boot(element) {
   try { packs = readThemePacks(localStorage); } catch { /* none */ }
   applyAppearance(document.documentElement, preferences.appearance, interfacePreferences(localStorage).accent, packs);
   followTextSize();
-  createRoot(element).render(<MobileApp />);
+  createRoot(element).render(<Guard><MobileApp /></Guard>);
 }
 
 /**

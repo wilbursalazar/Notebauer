@@ -614,11 +614,29 @@ if (!process.versions.electron) {
       await more('Links…');
       results.links = await waitFor(`[...document.querySelectorAll('.m-sheet .m-section')].some(e => e.textContent === 'Links to') && document.querySelector('.m-sheet').textContent.includes('Memory palaces')`, 'the links', 40).catch(() => false);
       await shot('phone-links');
+      await run(`document.querySelector('.m-sheet .m-sheet-bar button, .m-sheet header button')?.click(); 0`);
+      // The same card changed elsewhere: with nothing unsaved here it is shown; with unsaved words both are kept.
+      const places = path.join(vault, 'Research', 'Places.md');
+      await wait(1500);
+      writeFileSync(places, `${readFileSync(places, 'utf8').trimEnd()}\n\nWritten on the Mac.\n`);
+      changedOutside('Research/Places.md'); // as when the app is come back to
+      results.pulled = await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Written on the Mac.')`, 'the change from elsewhere').catch(() => false);
+      await run(`(() => { const content = document.querySelector('.m-card .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); return true; })()`);
+      await type(' Typed here.');
+      writeFileSync(places, readFileSync(places, 'utf8').replace('Written on the Mac.', 'Changed again on the Mac.'));
+      const other = path.join(vault, 'Research', 'Places (copy).md');
+      for (let i = 0; i < 50 && !existsSync(other); i++) await wait(100);
+      results.bothKept = existsSync(other) && readFileSync(other, 'utf8').includes('Typed here.') && readFileSync(other, 'utf8').includes('# Places (copy)')
+        && readFileSync(places, 'utf8').includes('Changed again on the Mac.') && !readFileSync(places, 'utf8').includes('Typed here.');
+      await type(' And more.');
+      await wait(1600);
+      results.keepsWriting = existsSync(other) && readFileSync(other, 'utf8').includes('And more.') && readdirSync(path.join(vault, 'Research')).filter(name => name.startsWith('Places')).length === 2;
+      if (!results.pulled || !results.bothKept || !results.keepsWriting) console.log('two places:', readdirSync(path.join(vault, 'Research')), existsSync(other) && readFileSync(other, 'utf8'), await run(`document.querySelector('.m-app').innerText.slice(0, 400)`));
       if (!results.colour || !results.move || !results.links) console.log('card menu:', readdirSync(path.join(vault, 'Research')), await run(`document.querySelector('.m-app').innerText.slice(0, 500)`));
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
