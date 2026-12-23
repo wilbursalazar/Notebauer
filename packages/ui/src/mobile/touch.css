@@ -113,7 +113,7 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .map-touch-bar [aria-pressed="true"] { font-weight: 600; }
 .map-touch-tools { position: absolute; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 10; display: flex; align-items: center;
   max-width: calc(100% - 16px); border-radius: 14px; overflow: hidden; background: var(--m-bar); box-shadow: 0 4px 18px rgb(0 0 0 / .18); }
-.map-touch-tools > * { min-height: 44px; padding: 0 13px; border: 0; background: none; color: var(--m-accent); font: 500 15px/1 -apple-system, system-ui, sans-serif; white-space: nowrap; display: inline-flex; align-items: center; }
+.map-touch-tools > * { min-height: 44px; padding: 0 13px; border: 0; border-radius: 0; background: none; color: var(--m-accent); font: 500 15px/1 -apple-system, system-ui, sans-serif; white-space: nowrap; display: inline-flex; align-items: center; }
 .map-touch-tools > * + * { border-left: 0.5px solid var(--m-line); }
 .map-touch-tools button:active { background: var(--m-selected); }
 .map-touch-tools .map-touch-remove { color: var(--m-destructive); }
@@ -136,3 +136,22 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-app .capture-dialog .actions { flex-wrap: wrap; }
 .m-app .capture-dialog :is(textarea, select, input) { font-family: inherit; }
 .m-app .capture-dialog label:has(select) + .capture-source { display: none; } /* the menu above already names it */
+
+/* Debate under a finger: Maps' canvas. What is chosen is answered from the foot of the screen, so the Mac's + goes. */
+.map-touch.debate-view { font-size: 15px; }
+.map-touch .debate-add { display: none; }
+.debate-view .map-touch-tools > * { min-height: 44px; border-radius: 0; font: 500 15px/1 -apple-system, system-ui, sans-serif; }
+.debate-view .map-touch-bar .map-picker { max-width: none; min-height: 44px; flex: 0 1 auto; font: 600 17px/1.2 -apple-system, system-ui, sans-serif; }
+.map-touch .debate-point { min-height: 44px; padding: 0 14px; font-size: 15px; opacity: 1; }
+.map-touch .debate-draft select { min-height: 26px; font-size: 13px !important; }
+.map-touch .debate-start { padding: 16px; }
+.map-touch .debate-start .debate-prompt { flex-wrap: wrap; justify-content: center; gap: 10px; }
+.map-touch .debate-start input { width: min(420px, calc(100vw - 32px)); min-height: 44px; font-size: 17px; }
+.map-touch .debate-start button { min-height: 44px; padding: 0 20px; font-size: 16px; }
+.map-touch .debate-picker input { min-height: 44px; font-size: 17px; }
+.map-touch .debate-picker li { padding: 12px 10px; font-size: 16px; }
+.map-touch .debate-sheet { background: var(--m-bg); }
+/* The picker stays above the keyboard: its list takes what is left of the screen. */
+.map-touch .debate-sheet-backdrop { padding: 12px 0; place-items: start center; grid-template-rows: minmax(0, 1fr); }
+.map-touch .debate-picker { display: flex; flex-direction: column; max-height: 100%; box-sizing: border-box; }
+.map-touch .debate-picker ul { flex: 0 1 auto; min-height: 0; max-height: none; }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { belowBranch, debateBoxes, debateNodes } from './debate-layout.js';
+import { belowBranch, debateBoxes, debateNodes, debateStack } from './debate-layout.js';
 
 const branch = (path, ...children) => ({ parent: { path, title: path }, primaryBranches: children, related: [] });
 const map = { project: { path: 'R', title: 'R' }, aff: [branch('A1', branch('A1o', branch('A1or')), branch('A1e')), branch('A2')], def: [branch('D1')] };
@@ -29,4 +29,17 @@ test('one branch alone keeps the way up to the resolution', () => {
 test('points without a resolution still have their sides', () => {
   const { boxes } = debateBoxes(debateNodes({ project: null, aff: [branch('A')], def: [branch('D')] }));
   assert.ok(boxes.A.x + boxes.A.w < 0 && boxes.D.x > 0);
+});
+
+test('on a phone a debate is one column that makes room for the card being written', () => {
+  const nodes = debateNodes(map), { boxes, next } = debateStack(nodes, { A1o: 120 });
+  const order = ['R', 'A1', 'A1o', 'A1or', 'A1e', 'A2', 'D1'];
+  for (let i = 1; i < order.length; i++) assert.ok(boxes[order[i]].y >= boxes[order[i - 1]].y + boxes[order[i - 1]].h, order[i]);
+  assert.ok(next.aff.y > boxes.A2.y + boxes.A2.h && next.aff.y + 44 <= boxes.D1.y && next.def.y > boxes.D1.y);
+  assert.ok(Object.values(boxes).every(box => box.x >= 0 && box.x + box.w <= 350));
+  for (const parent of ['A1o', 'A1', 'A2', 'D1']) { // the new card lies on nothing, wherever it goes
+    const place = belowBranch(nodes, boxes, parent), room = debateStack(nodes, { A1o: 120 }, { y: place.y, h: 72 });
+    for (const [id, box] of Object.entries(room.boxes)) assert.ok(box.y + box.h <= place.y || box.y >= place.y + 72, `${id} under a new card for ${parent}`);
+    for (const side of ['aff', 'def']) assert.ok(room.next[side].y + 44 <= place.y || room.next[side].y >= place.y + 72, `${side} +`);
+  }
 });

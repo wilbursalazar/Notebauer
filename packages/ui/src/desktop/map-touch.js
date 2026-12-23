@@ -21,7 +21,7 @@ export function useMapTouch(canvas, on, api) {
     const rest = () => { clearTimeout(hold); hold = null; };
     const finger = event => event.pointerType === 'touch' || event.pointerType === 'pen';
     const down = event => {
-      if (!finger(event) || event.target.closest?.('textarea, input')) return;
+      if (!finger(event) || event.target.closest?.('textarea, input, select')) return;
       fingers.set(event.pointerId, [event.clientX, event.clientY]);
       if (fingers.size === 1) {
         taken = false;
@@ -74,7 +74,7 @@ export function useMapTouch(canvas, on, api) {
     const lifted = event => {
       last = event.timeStamp;
       if (taken) chose = event.timeStamp;
-      if (event.target.closest?.('textarea, input')) return;
+      if (event.target.closest?.('textarea, input, select')) return;
       if ((taken || twice) && event.cancelable) event.preventDefault();
       if (!twice) return;
       const { target, x, y } = twice;
@@ -83,7 +83,7 @@ export function useMapTouch(canvas, on, api) {
     };
     // iOS still sends a mouse press for the first of two taps, after the second: it may not move the caret, nor put one in
     // the card that has just opened under the finger.
-    const late = event => { if (event.isTrusted && event.timeStamp - last < 700 && !event.target.closest?.('textarea, input')) { event.preventDefault(); if (!element.contains(event.target)) event.stopPropagation(); } };
+    const late = event => { if (event.isTrusted && event.timeStamp - last < 700 && !event.target.closest?.('textarea, input, select')) { event.preventDefault(); if (!element.contains(event.target)) event.stopPropagation(); } };
     // The menu opens under the held finger: lifting it is not a press of what lies there.
     const stray = event => { if (event.isTrusted && event.timeStamp - chose < 400) { event.preventDefault(); event.stopPropagation(); } };
     // A trackpad's pinch (Safari's gesture events; fingers on the glass send them too and are handled above).

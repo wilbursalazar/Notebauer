@@ -43,6 +43,24 @@ export function debateBoxes(nodes, heights = {}) {
   return { boxes, next: { aff: { x: left, y: top }, def: { x: right, y: top } } };
 }
 
+/** The same debate on a phone: one column read down the page, each card stepped in under the one it answers, AFF before DEF.
+ * `gap`: room kept for a card being written, { y, h }. */
+export const STACK_WIDTH = 250;
+export function debateStack(nodes, heights = {}, gap = null) {
+  const boxes = {}, next = {}, root = nodes.find(node => !node.side), base = root ? 1 : 0;
+  let y = 0;
+  const clear = () => { if (gap && y === gap.y) y += gap.h + DOWN; };
+  const put = (node, x, w) => { const h = heights[node.id] ?? 58; boxes[node.id] = { x, y, w, h }; y += h + DOWN; };
+  if (root) { put(root, 0, ROOT_WIDTH); y += DOWN; }
+  for (const side of ['aff', 'def']) {
+    for (const node of nodes) if (node.side === side) { clear(); put(node, STEP * (node.depth - 1 + base), STACK_WIDTH); }
+    clear();
+    next[side] = { x: STEP * base, y };
+    y += 44 + DOWN; // the + for the next point
+  }
+  return { boxes, next };
+}
+
 /** Where a new card under `id` goes: below everything already under it. */
 export function belowBranch(nodes, boxes, id) {
   const at = nodes.findIndex(node => node.id === id), depth = nodes[at].depth;

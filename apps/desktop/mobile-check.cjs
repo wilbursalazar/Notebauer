@@ -900,12 +900,100 @@ if (!process.versions.electron) {
       await seen('visible');
       results.mapReturned = await waitFor(`document.querySelector('.map-world')?.textContent.includes('Finished on the Mac')`, 'the Mac\'s change', 50).catch(() => false);
       await shot('phone-map-returned');
+      // ---- Debate, on iPhone first: a resolution, a point, a response, all by finger ----
+      {
+      const debate = path.join(vault, 'Debate');
+      const filed = () => existsSync(debate) ? require('node:fs').readdirSync(debate).sort() : [];
+      const read = part => readFileSync(path.join(debate, filed().find(name => name.includes(part))), 'utf8');
+      const debateNode = text => run(`(() => { const e = [...document.querySelectorAll('.debate-node')].find(e => e.textContent.includes(${JSON.stringify(text)})); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; })()`);
+      const drafting = what => waitFor(`document.activeElement?.closest('.debate-draft') && document.activeElement.tagName === 'INPUT'`, what);
+      const drafted = `Boolean(document.querySelector('.debate-draft'))`;
+      const empty = async () => { const [x, , , ] = await place('.debate-map'); const r = await run(`(() => { const r = document.querySelector('.debate-map').getBoundingClientRect(); return r.bottom; })()`); return [x, r - 90]; };
+      results.debateHidden = await run(`![...document.querySelectorAll('.m-sidebar li button')].some(e => e.textContent.trim() === 'Debate')`);
+      await run(`localStorage.setItem('addon-on:debate', '1'); window.dispatchEvent(new Event('notebauer-official-addons')); document.querySelector('.m-maps .m-back').click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sidebar li button')].some(e => e.textContent.trim() === 'Debate')`, 'Debate in the Library');
+      await run(`[...document.querySelectorAll('.m-sidebar li button')].find(e => e.textContent.trim() === 'Debate').click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.debate-start input'))`, 'the question');
+      await shot('phone-debate-start');
+      await run(`document.querySelector('.debate-start input').focus(); 0`);
+      await type('Rome should have kept its capital'); await wait(60);
+      const start = await place('.debate-start button[type=submit]');
+      await tap(start[0], start[1]);
+      results.debateStart = await waitFor(`Boolean(document.querySelector('.debate-resolution-card'))`, 'the resolution', 50).catch(() => false);
+      await wait(200);
+      const aff = await place('[aria-label="New AFF point"]');
+      await tap(aff[0], aff[1]); await drafting('a point');
+      await type('Trade came by sea');
+      // Tapping elsewhere keeps what was typed.
+      await tap(...await empty());
+      results.debateTapSaves = await until(() => filed().some(name => name.startsWith('AFF-01 Trade came')));
+      await waitFor(`!${drafted}`, 'the point filed');
+      // Nothing typed: tapping elsewhere drops it.
+      const def = await place('[aria-label="New DEF point"]');
+      await tap(def[0], def[1]); await drafting('an empty point');
+      await tap(...await empty()); await wait(200);
+      results.debateEmpty = !await run(drafted) && filed().length === 2;
+      const point = await debateNode('Trade came');
+      await tap(point[0], point[1]); await wait(150);
+      results.debateTools = await run(`(() => { const r = document.querySelector('.debate-map .map-touch-tools')?.getBoundingClientRect(); return Boolean(r) && r.left >= 0 && r.right <= innerWidth; })()`);
+      results.debateColumn = await run(`[...document.querySelectorAll('.debate-node, .debate-point')].every(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })`);
+      await shot('phone-debate-chosen');
+      await press('Respond'); await drafting('a response');
+      results.debateKind = await run(`document.querySelector('.debate-draft select').value`) === 'objection';
+      await type('Goths came by land');
+      await shot('phone-debate-draft');
+      // Leaving the app keeps it as well.
+      await seen('hidden');
+      results.debateLeft = await until(() => filed().some(name => name.startsWith('AFF-01-OB-01 Goths')));
+      await seen('visible');
+      await waitFor(`!${drafted}`, 'the response filed');
+      results.debateLinked = read('Goths').includes('Primary parent: [[Debate/AFF-01 Trade came by sea]]') && read('Goths').includes('<!-- cardify:stance=challenges -->');
+      // A held finger opens the menu.
+      const goths = await debateNode('Goths');
+      await touch('touchStart', [goths[0], goths[1]]); await wait(650); await touch('touchEnd'); await wait(150);
+      results.debateMenu = await run(`[...document.querySelectorAll('.m-menu button')].map(e => e.textContent).includes('Mark as Supporting')`);
+      await shot('phone-debate-menu');
+      await press('Mark as Supporting');
+      results.debateStance = await until(() => read('Goths').includes('<!-- cardify:stance=supports -->'));
+      await waitFor(`document.querySelector('.debate-node.selected')?.dataset.tone === 'for'`, 'the stance shown');
+      await press('Open');
+      results.debatePhoneOpen = await waitFor(`document.querySelector('.m-detail .cm-content')?.textContent.includes('Goths')`, 'the card on iPhone', 50).catch(() => false);
+      await run(`document.querySelector('.m-detail [aria-label="Back to Cards"]').click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.debate-node'))`, 'the debate again');
+      // iPad: moving the map never moves a card; a chosen card is carried onto another; two taps open it beside.
+      window.setContentSize(1180, 820);
+      await waitFor(`Boolean(document.querySelector('.m-regular .debate-node'))`, 'the debate on iPad'); await wait(400);
+      const write = async (label, text) => { const at = await place(`[aria-label="${label}"]`); await tap(at[0], at[1]); await drafting(text); await type(text); await tap(...await empty()); await until(() => filed().some(name => name.includes(text))); await waitFor(`!${drafted}`, text); await wait(300); };
+      await write('New AFF point', 'Walls held');
+      await tap(...await empty()); await wait(100);
+      const before = await debateNode('Goths'), wasAt = read('Goths');
+      await pull([before[0], before[1]], [before[0] + 60, before[1] + 40]);
+      const panned = await debateNode('Goths');
+      results.debatePan = Math.abs(panned[0] - before[0] - 60) < 4 && Math.abs(panned[1] - before[1] - 40) < 4 && read('Goths') === wasAt;
+      await tap(panned[0], panned[1]); await wait(250);
+      const from = await debateNode('Goths'), onto = await debateNode('Walls held');
+      await pull([from[0], from[1]], [onto[0], onto[1]], 12);
+      results.debateCarry = await until(() => read('Goths').includes('Primary parent: [[Debate/AFF-02 Walls held]]') && read('Goths').includes('<!-- cardify:stance=supports -->'));
+      await wait(500);
+      await shot('pad-debate');
+      const wide = await debateNode('Walls held');
+      await tap(wide[0], wide[1]); await tap(wide[0], wide[1]);
+      results.debateBeside = await waitFor(`document.querySelector('.m-map-beside .m-detail .cm-content')?.textContent.includes('Walls held')`, 'the card beside the debate', 50).catch(() => false);
+      await wait(300);
+      // Two fingers zoom.
+      const width = (await debateNode('Walls held'))[2], [mx, my] = await place('.debate-map');
+      await touch('touchStart', [mx - 40, my], [mx + 40, my]);
+      for (let i = 1; i <= 6; i++) { await touch('touchMove', [mx - 40 - i * 5, my], [mx + 40 + i * 5, my]); await wait(16); }
+      await touch('touchEnd'); await wait(150);
+      results.debatePinch = (await debateNode('Walls held'))[2] > width * 1.3;
+      await shot('pad-debate-beside');
+      }
       touching.detach();
       }
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
