@@ -30,11 +30,13 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
+Build 5 is on both devices; it opened on the iPhone, the iPad was locked.
 
 ## 2. Speed
-- [ ] Show the last list at once from the app's own storage, then bring it up to date.
+- [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
 - [x] Coming back to the app reads only what changed.
-- [ ] Cut start-up: load Typst (30 MB), PDF, flashcard and add-on code only when first used.
+- [x] Start-up looked at: Notebauer's own code takes about 0.2 s to a drawn list (0.75 s with 2,000 cards); the rest is iOS
+  starting the app and its web view. Loading code later would save almost nothing, so it is not done. Time it on a device.
 - [ ] Draw only the rows on screen.
 - [ ] Measure typing, opening a card, search and preview at 235 and 2,000 cards; fix what misses its target.
 - [ ] Keep the measurements as a script, so a slower build is noticed.
