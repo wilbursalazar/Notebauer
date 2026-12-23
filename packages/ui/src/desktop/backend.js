@@ -12,7 +12,7 @@ import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
 import { createDebateCard, debateSnapshot, editDebateCard } from '@notebauer/core/debate-cards.ts';
-import { createFlashcard, flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeckFolder, undoFlashcard, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
+import { createFlashcard, deckContents, flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeck, trashDeckFolder, undoFlashcard, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
 import { itemSides, reviewItems, studyQueue } from '@notebauer/core/flashcards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
@@ -531,6 +531,14 @@ const commands = {
   },
   make_deck: ({ vaultKey, deck }) => makeDeckFolder(active(vaultKey).vault.fs, deck),
   trash_deck: ({ vaultKey, deck }) => trashDeckFolder(active(vaultKey).vault.fs, deck),
+  deck_contents: ({ vaultKey, deck }) => deckContents(active(vaultKey).drafts, deck),
+  async delete_deck({ vaultKey, deck, cards }) {
+    const current = active(vaultKey);
+    const result = await trashDeck(current.drafts, deck, cards);
+    for (const path of result.trashed) addons.emit('card-deleted', { path });
+    await report(current, result.trashed, true);
+    return result;
+  },
   // Importing: choose a file, see what it holds (flashcard-import.jsx), then write the cards.
   anki_available: () => typeof bridge().ankiOpen === 'function',
   async open_anki_file({ vaultKey }) {

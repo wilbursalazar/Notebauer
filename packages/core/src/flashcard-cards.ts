@@ -5,11 +5,12 @@ import { IMAGE_FORMATS } from './assets.ts';
 import { imageMarkdown } from './attachments.ts';
 import { cleanTitle, newUid, type Drafts } from './drafts.ts';
 import {
-  cleanDeckName, emptyFlashcardData, FLASHCARD_CLOZE, FLASHCARDS_FILE, flashcardTemplate, normalizeFlashcardData, parseFlashcard,
+  cleanDeckName, deckOf, emptyFlashcardData, FLASHCARD_BACK, FLASHCARD_CLOZE, FLASHCARDS_FILE, flashcardTemplate, normalizeFlashcardData, parseFlashcard,
   renameFlashcards, type Flashcard, type FlashcardData, withDeck,
 } from './flashcards.ts';
 import { CONFIG_FOLDER, ExistsError, type FileSystem } from './fs.ts';
 import { encodeLink } from './reader.ts';
+import { metadata } from './text.ts';
 import { isManuscript, type Card } from './vault.ts';
 
 export interface FlashcardSnapshot { cards: Flashcard[]; folders: string[]; data: FlashcardData; revision: string | null }
@@ -90,6 +91,60 @@ export async function trashDeckFolder(fs: FileSystem, deck: string): Promise<boo
   if ((await fs.stat(deck))?.kind !== 'directory' || (await fs.list(deck)).some(entry => entry.name !== '.DS_Store')) return false;
   await fs.trash(deck);
   return true;
+}
+
+/** Made to be studied, as opposed to a note that only has questions in it. */
+const isStudyCard = (text: string) => metadata(text, 'notebauer_kind:') === 'flashcard' || Boolean(metadata(text, 'anki_guid:')?.trim())
+  || (FLASHCARD_BACK.test(text) && !metadata(text, 'card_id:')?.trim());
+
+/** What deleting a deck takes, its subdecks included: `going` are cards made to be studied; `staying` counts notes that
+ *  only have questions in them (a numbered card, or a note with hidden words), which are never deleted with a deck. */
+export async function deckContents(drafts: Drafts, deck: string): Promise<{ going: string[]; staying: number }> {
+  const going: string[] = [];
+  let staying = 0;
+  if (deck === 'Default') return { going, staying };
+  for (const card of (await flashcardSnapshot(drafts)).cards) {
+    if (card.deck !== deck && !card.deck.startsWith(`${deck}/`)) continue;
+    const text = await drafts.vault.read(card.path);
+    if (isStudyCard(text)) going.push(card.path);
+    else staying++;
+  }
+  return { going, staying };
+}
+
+/** Moves a deck's flashcards to the Trash, as whole folders where nothing else is in them, so they can be put back in one go.
+ *  Only cards in `agreed` (what the person was shown) go; anything else keeps its folder. */
+export async function trashDeck(drafts: Drafts, deck: string, agreed: string[]): Promise<{ trashed: string[]; left: boolean }> {
+  const fs = drafts.vault.fs, going = new Set<string>();
+  // Anything moved, refiled or turned into a note since it was shown stays.
+  for (const path of agreed) {
+    const text = await drafts.vault.read(path).catch(() => null), filed = text === null ? '' : deckOf(path, text);
+    if (text !== null && isStudyCard(text) && (filed === deck || filed.startsWith(`${deck}/`))) going.add(path);
+  }
+  const trashed: string[] = [];
+  const clear = async (folder: string): Promise<boolean> => {
+    const entries = (await fs.list(folder)).filter(entry => entry.name !== '.DS_Store');
+    const inside: string[] = [];
+    const only = async (path: string, entry: { name: string; kind: string }): Promise<boolean> => {
+      if (entry.kind !== 'directory') { inside.push(path); return going.has(path); }
+      for (const child of await fs.list(path)) if (child.name !== '.DS_Store' && !(await only(`${path}/${child.name}`, child))) return false;
+      return true;
+    };
+    let all = true;
+    for (const entry of entries) if (!(await only(`${folder}/${entry.name}`, entry))) { all = false; break; }
+    if (all) { await fs.trash(folder); trashed.push(...inside); return true; }
+    for (const entry of entries) {
+      const path = `${folder}/${entry.name}`;
+      if (entry.kind === 'directory') await clear(path);
+      else if (going.has(path)) { await fs.trash(path); trashed.push(path); }
+    }
+    return false;
+  };
+  const folder = (await fs.stat(deck))?.kind === 'directory', cleared = folder ? await clear(deck) : true;
+  // Cards filed here by their `deck:` line live in other folders.
+  const done = new Set(trashed);
+  for (const path of going) if (!done.has(path)) { await fs.trash(path); trashed.push(path); }
+  return { trashed, left: !cleared };
 }
 
 // ---------- making one while reading or writing ----------

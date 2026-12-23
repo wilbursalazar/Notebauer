@@ -212,8 +212,22 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
     catch (error) { setProblem(`Couldn’t make the deck: ${error?.message ?? error}`); }
   };
   const deleteDeck = async name => {
-    try { await invoke('trash_deck', { vaultKey, deck: name }); update(data => removeEmptyDeck(data, name)); await saving.current; await load(); }
-    catch (error) { setProblem(`Couldn’t delete the deck: ${error?.message ?? error}`); }
+    const many = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+    try {
+      const { going, staying } = await invoke('deck_contents', { vaultKey, deck: name });
+      if (going.length || staying) {
+        const stay = staying ? ` ${many(staying, 'note')} with questions in ${staying === 1 ? 'it stays' : 'them stay'} where ${staying === 1 ? 'it is' : 'they are'}, so the deck stays too.` : '';
+        if (!going.length) { setProblem(`“${name}” only holds your own notes, and deleting a deck never deletes those. Move them to another folder first.`); return; }
+        if (!window.confirm(`Move ${staying ? `the ${many(going.length, 'flashcard')} in “${name}”` : `“${name}” and its ${many(going.length, 'flashcard')}`} to the Trash?${stay} You can put them back from the Trash.`)) return;
+        const gone = new Set((await invoke('delete_deck', { vaultKey, deck: name, cards: going })).trashed);
+        // Off the screen at once; reading a large vault again takes a moment.
+        latest.current = { ...latest.current, cards: latest.current.cards.filter(card => !gone.has(card.path)) };
+        setSnapshot(latest.current);
+      } else await invoke('trash_deck', { vaultKey, deck: name });
+      if (!staying) update(data => removeEmptyDeck(data, name));
+      await saving.current;
+      await load();
+    } catch (error) { await load(); setProblem(`Couldn’t delete the deck: ${error?.message ?? error}`); }
   };
   const add = async which => {
     const target = which ?? deck ?? counts[0]?.deck ?? 'Flashcards';
@@ -461,9 +475,9 @@ function Decks({ waiting, showWaiting, counts, newLeft, study, browse, add, impo
                   </label>
                   <button type="button" role="menuitem" onClick={() => { setMenu(null); void print(row); }} disabled={printing !== null || !row.cards}
                     title="Print questions and answers double-sided (flip on the short edge)">{printing === own ? 'Printing…' : 'Print…'}</button>
-                  <button type="button" role="menuitem" className="flash-danger" disabled={row.cards > 0 || isDefault}
-                    title={row.cards ? 'Only an empty deck can be deleted. Move its cards to another deck first.' : 'Remove this empty deck'}
-                    onClick={() => { setMenu(null); deleteDeck(own); }}>Delete Deck</button>
+                  <button type="button" role="menuitem" className="flash-danger" disabled={isDefault}
+                    title={isDefault ? 'Default holds the cards at the top of the vault, so it can’t be deleted' : 'Move this deck and its flashcards to the Trash'}
+                    onClick={() => { setMenu(null); deleteDeck(own); }}>{row.cards ? 'Delete Deck…' : 'Delete Deck'}</button>
                 </div>}
               </span>
             </td>
