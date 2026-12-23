@@ -31,7 +31,9 @@ export function useHeldMenu() {
       held.current.timer = setTimeout(() => {
         held.current.fired = true;
         haptics.press();
-        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }));
+        // A save can redraw the list under a resting finger: the row that is there now gets the menu.
+        const row = target.isConnected ? target : document.elementFromPoint(clientX, clientY);
+        row?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY }));
       }, 480);
     },
     onPointerMoveCapture: event => { const [x, y] = held.current.at ?? [0, 0]; if (Math.hypot(event.clientX - x, event.clientY - y) > 10) stop(); },

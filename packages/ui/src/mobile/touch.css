@@ -87,7 +87,10 @@
 .m-app .flash-box .cm-scroller { font-size: 17px; }
 /* New Source: Save stays in reach however long the form is. */
 .m-app .source-dialog .actions { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--m-panel); border-top: 0.5px solid var(--m-line); }
-.m-preview .inspector-tab { padding: 0 10px !important; }
+/* Three tabs on one line, however narrow the column: the words say enough without icons. */
+.m-preview .inspector-tabs { flex-wrap: nowrap; }
+.m-preview .inspector-tab { padding: 0 10px !important; white-space: nowrap; }
+.m-preview .inspector-tab svg { display: none; }
 /* Sheets and dialogs end where the keyboard begins. */
 .m-scrim:not(.m-scrim-clear) { bottom: var(--nb-keyboard, 0px); }
 .nb-keyboard-docked .m-sheet { padding-bottom: 0; }

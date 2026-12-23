@@ -160,7 +160,7 @@ if (!process.versions.electron) {
       await type('Phone thought');
       // Wait for the settled file: a save can land while the title is still being typed, so an in-between name
       // ("Phone thoug.md") may exist for a moment before the rename to the full title.
-      const newCardFile = () => readdirSync(path.join(vault, 'Quick')).find(name => readFileSync(path.join(vault, 'Quick', name), 'utf8').startsWith('---') && readFileSync(path.join(vault, 'Quick', name), 'utf8').includes('# Phone thought'));
+      const newCardFile = () => readdirSync(path.join(vault, 'Quick')).find(name => name.endsWith('.md') && readFileSync(path.join(vault, 'Quick', name), 'utf8').startsWith('---') && readFileSync(path.join(vault, 'Quick', name), 'utf8').includes('# Phone thought'));
       const settled = name => name === 'Phone thought.md' && /^---\n(?:[^\n]*\n)*kaster_filename: automatic\n---\n# Phone thought\b/.test(readFileSync(path.join(vault, 'Quick', name), 'utf8'));
       let quick = null;
       for (let i = 0; i < 80; i++) {
@@ -306,7 +306,7 @@ if (!process.versions.electron) {
       await type('Next box');
       let next = null;
       for (let i = 0; i < 50 && !next; i++) {
-        next = readdirSync(path.join(vault, 'Zettel')).find(name => readFileSync(path.join(vault, 'Zettel', name), 'utf8').includes('# Next box'));
+        next = readdirSync(path.join(vault, 'Zettel')).find(name => name.endsWith('.md') && readFileSync(path.join(vault, 'Zettel', name), 'utf8').includes('# Next box'));
         if (!next) await wait(100);
       }
       const nextText = next ? readFileSync(path.join(vault, 'Zettel', next), 'utf8') : '';
