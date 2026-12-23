@@ -3,6 +3,10 @@
 // place of the NotebauerVault plugin. Touch gestures are sent as touch pointer events.
 // Run: npm run mobile-check   (screenshots in $NOTEBAUER_MOBILE_SHOTS when set)
 const assert = require('node:assert/strict');
+// iOS never reports the app's own writes, so neither does this check: a list that waits for the Mac's watcher fails here.
+// Only files the check itself drops in from outside are announced, with changedOutside.
+let changedOutside = () => {};
+require('node:fs').watch = (_place, _options, heard) => { changedOutside = name => heard('rename', name); return { on() { return this; }, close() {} }; };
 const { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -191,6 +195,7 @@ if (!process.versions.electron) {
       await sheet.loadURL('data:text/html,' + encodeURIComponent('<p style="font: 18px serif">Phone passage for the reader.</p>'));
       mkdirSync(path.join(vault, 'Attachments'), { recursive: true });
       writeFileSync(path.join(vault, 'Attachments', 'Reading list.pdf'), await sheet.webContents.printToPDF({}));
+      changedOutside('Attachments'); changedOutside('Attachments/Reading list.pdf');
       sheet.destroy();
       await waitFor(`Boolean(document.querySelector('.m-cards .m-back'))`, 'the card list');
       await run(`document.querySelector('.m-cards .m-back').click(); 0`);

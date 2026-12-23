@@ -103,7 +103,10 @@ export default function MobileApp() {
   // iPad: an open manuscript takes the whole width (its centred column needs the room), as on the Mac; its bar
   // brings the lists back. Remembered.
   const [manuscriptWide, setManuscriptWide] = useState(() => localStorage.getItem('m-manuscript-wide') === 'true');
-  const toggleManuscriptWide = () => setManuscriptWide(value => { localStorage.setItem('m-manuscript-wide', String(!value)); return !value; });
+  // Research upright borrows the list's place; the list is back when there is room again. Only the sidebar button is remembered.
+  const [listLent, setListLent] = useState(false);
+  const listHidden = manuscriptWide || (listLent && width < 1000);
+  const toggleManuscriptWide = () => listHidden && !manuscriptWide ? setListLent(false) : setManuscriptWide(value => { localStorage.setItem('m-manuscript-wide', String(!value)); return !value; });
   // iPad in Split View or the 11-inch upright: the Library folds away behind a "‹ Library" button.
   const [libraryShown, setLibraryShown] = useState(false); // iPad: the left column shows the Library instead of the list
   // Two pages side by side need the room, so the left column folds; it comes back with one page (unless it was folded by hand).
@@ -507,8 +510,8 @@ export default function MobileApp() {
   </div>;
   const manuscriptDetail = writing
     ? <div className="m-column m-detail"><ManuscriptDetail key={writing.serial} entry={writing} compact={layout === 'compact'} back={() => setScreen('cards')}
-      setStatus={setStatus} opened={id => setWriting(current => ({ ...current, id, draft: undefined }))} library={library}
-      openChapter={openManuscript} wide={layout === 'regular' ? manuscriptWide : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760} wideScreen={width >= 1000} foldList={() => { if (!manuscriptWide) toggleManuscriptWide(); }} /></div>
+      setStatus={setStatus} opened={id => { setWriting(current => ({ ...current, id, draft: undefined })); void refresh(); }} library={library}
+      openChapter={openManuscript} wide={layout === 'regular' ? listHidden : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760} wideScreen={width >= 1000} lendList={setListLent} /></div>
     : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">≡</div>
       <h2>Nothing Open</h2><p className="m-secondary">Choose something to write in, or start a new document.</p></div></div>;
   const regularDetail = flashcards ? (flashCard ? <div className="m-column m-detail"><CardDetail key={`flash-${flashCard}`} entry={{ id: flashCard }} library={library} saved={cardSaved}
@@ -522,7 +525,7 @@ export default function MobileApp() {
 
   return <main className={`m-app m-${layout}`} data-screen={screen}>
     {layout === 'regular'
-      ? <div className={`m-columns${flashcards && flashCard ? ' m-flash-beside' : ''}${(cardOnly && !exposition && !flashcards && (open || reading)) || (exposition && writing && manuscriptWide) ? ' m-card-only' : ''}`}>
+      ? <div className={`m-columns${flashcards && flashCard ? ' m-flash-beside' : ''}${(cardOnly && !exposition && !flashcards && (open || reading)) || (exposition && writing && listHidden) ? ' m-card-only' : ''}`}>
         {flashcards || libraryShown ? sidebar : list}{flashcards ? list : null}{regularDetail}</div>
       : <EdgeStack screen={screen} width={width} back={compactBack}>
         {screen === 'reader' && reading ? <div className="m-column m-detail">
@@ -722,7 +725,7 @@ function KeyboardBar({ editor, host, passage = null }) {
  * A manuscript (Swift's PadExpositionEditor): the writing in a centred column, Settings ▸ Exposition's
  * typeface, width and spacing; ⌘+ ⌘− ⌘0 size the writing; words and Saved below; saved as you write.
  */
-function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter, library = null, wide = null, toggleWide = null, roomy = false, wideScreen = false, foldList = null }) {
+function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter, library = null, wide = null, toggleWide = null, roomy = false, wideScreen = false, lendList = null }) {
   const host = useRef(null);
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: entry.draft ? null : undefined, draft: Boolean(entry.draft), timer: null, saving: null });
@@ -740,7 +743,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   // Upright, the list, the writing and the research don't fit side by side: research takes the list's place, never the writing's.
   const besideList = wide || wideScreen;
   const researchShown = roomy && research && besideList;
-  const showResearch = value => { if (value && !besideList) foldList?.(); localStorage.setItem('m-manuscript-research', String(value)); setResearch(value); };
+  const showResearch = value => { lendList?.(value); localStorage.setItem('m-manuscript-research', String(value)); setResearch(value); };
 
   async function save() {
     const current = state.current;
