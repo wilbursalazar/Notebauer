@@ -66,6 +66,7 @@ const opened = (vault: OpenedVault | null) => {
 };
 
 export const capacitorBridge: UniversalBridge = {
+  bulk: Capacitor.getPlatform() === 'ios',
   choose: async () => opened((await Vault.choose()).vault),
   restore: async () => opened((await Vault.restore()).vault),
   async fs(token, op, ...args) {

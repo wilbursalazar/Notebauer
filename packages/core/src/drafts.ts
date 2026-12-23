@@ -4,7 +4,7 @@ import { ExistsError, visible } from './fs.ts';
 import { authoredTitle, cardId, folded, HEADER, label, legacyFilenameId, OPENING, positionedTags, tags, validNumber } from './text.ts';
 import { withFilenamePolicy } from './filename-policy.ts';
 import { MANUSCRIPT_ROOT } from './fs.ts';
-import { describe, isManuscript, isManuscriptFolder, isSourceCard, type Card, type Vault } from './vault.ts';
+import { describe, isManuscript, isManuscriptFolder, isSourceCard, requireAll, type Card, type Vault } from './vault.ts';
 
 export type DraftKind = 'research' | 'zettel' | 'quick' | 'manuscript';
 export type CardTemplate = 'idea' | 'reading' | 'index';
@@ -306,7 +306,7 @@ export class Drafts {
 
   private async nextZettel(): Promise<number> {
     let greatest = 0;
-    const { texts } = await this.vault.listWithFolders();
+    const { texts } = requireAll(await this.vault.listWithFolders());
     for (const [path, text] of texts) {
       if (isManuscript(path)) continue;
       const name = path.split('/').pop()!;

@@ -1,5 +1,5 @@
 // The vault: scanning, describing, reading and saving cards. Ported from tauri/vault-core/src/lib.rs.
-import { checkPath, ConflictError, NOTEBAUER_FOLDER, visible, type FileSystem } from './fs.ts';
+import { checkPath, ConflictError, NOTEBAUER_FOLDER, visible, type FileSystem, type FileText, type TreeEntry } from './fs.ts';
 import {
   authoredTitle, cardId, header, isIndexSubject, label, legacyFilenameId, LUHMANN_ROOT, metadata,
   previewText, tags, validNumber,
@@ -101,14 +101,78 @@ export function describe(id: string, text: string, modifiedAt: number | null): C
 
 const sortKey = (id: string) => id.toLowerCase();
 
+export interface Listing {
+  cards: Card[];
+  folders: string[];
+  texts: Map<string, string>;
+  /** Cards that exist but can't be read yet: iCloud is still bringing them. */
+  waiting: string[];
+}
+
+const READ_AT_ONCE = 200;
+
+function sorted(listing: Listing): Listing {
+  listing.cards.sort((a, b) => (sortKey(a.id) < sortKey(b.id) ? -1 : sortKey(a.id) > sortKey(b.id) ? 1 : 0));
+  listing.folders.sort();
+  return listing;
+}
+
+/** For work that must see every card (following links, choosing the next number). */
+export function requireAll(listing: Listing): Listing {
+  const count = listing.waiting.length;
+  if (count) throw new Error(`${count === 1 ? 'One card is' : `${count} cards are`} still downloading from iCloud. Try again when ${count === 1 ? 'it is' : 'they are'} here.`);
+  return listing;
+}
+
 export class Vault {
   readonly fs: FileSystem;
   constructor(fs: FileSystem) { this.fs = fs; }
 
   get name() { return this.fs.name; }
 
+  /** What each card held when last read, for file systems with `tree`: only changed files are read again. */
+  private readonly known = new Map<string, { size: number; modifiedAt: number | null; text: string; card: Card }>();
+
+  /** listWithFolders in a few calls. Cards iCloud hasn't brought here are named in `waiting`, not waited for. */
+  private async listTree(): Promise<Listing> {
+    const folders: string[] = [], waiting: string[] = [];
+    const files: TreeEntry[] = [];
+    for (const entry of await this.fs.tree!()) {
+      const parts = entry.path.split('/');
+      if (!parts.every(visible) || parts[0] === NOTEBAUER_FOLDER && (parts.length > 1 || entry.kind === 'directory')) continue;
+      if (entry.kind === 'directory') { folders.push(entry.path); if (entry.waiting) waiting.push(entry.path); }
+      else if (entry.kind === 'file' && entry.path.toLowerCase().endsWith('.md')) files.push(entry);
+    }
+    const same = (entry: TreeEntry) => {
+      const before = this.known.get(entry.path);
+      return before && entry.modifiedAt !== null && before.size === entry.size && before.modifiedAt === entry.modifiedAt ? before : null;
+    };
+    const wanted = files.filter(entry => !entry.waiting && !same(entry)).map(entry => entry.path);
+    const read = new Map<string, FileText | null>();
+    for (let start = 0; start < wanted.length; start += READ_AT_ONCE) {
+      const paths = wanted.slice(start, start + READ_AT_ONCE);
+      const found = await this.fs.readTexts!(paths);
+      paths.forEach((path, index) => read.set(path, found[index] ?? null));
+    }
+    const cards: Card[] = [], texts = new Map<string, string>();
+    for (const entry of files) {
+      const before = same(entry);
+      if (before) { cards.push(before.card); texts.set(entry.path, before.text); continue; }
+      const found = read.get(entry.path);
+      if (!found) { if (entry.waiting) waiting.push(entry.path); continue; }
+      const { text } = found, card = describe(entry.path, text, entry.modifiedAt);
+      cards.push(card);
+      texts.set(entry.path, text);
+      if (found.stale) this.known.delete(entry.path);
+      else this.known.set(entry.path, { size: entry.size, modifiedAt: entry.modifiedAt, text, card });
+    }
+    for (const path of this.known.keys()) if (!texts.has(path)) this.known.delete(path);
+    return sorted({ cards, folders, texts, waiting });
+  }
+
   /** Every Markdown card and every visible folder. Unreadable files are skipped. */
-  async listWithFolders(): Promise<{ cards: Card[]; folders: string[]; texts: Map<string, string> }> {
+  async listWithFolders(): Promise<Listing> {
+    if (this.fs.tree && this.fs.readTexts) return this.listTree();
     const cards: Card[] = [], folders: string[] = [];
     const texts = new Map<string, string>();
     const scan = async (folder: string) => {
@@ -129,9 +193,7 @@ export class Vault {
       }
     };
     await scan('');
-    cards.sort((a, b) => (sortKey(a.id) < sortKey(b.id) ? -1 : sortKey(a.id) > sortKey(b.id) ? 1 : 0));
-    folders.sort();
-    return { cards, folders, texts };
+    return sorted({ cards, folders, texts, waiting: [] });
   }
 
   async list(): Promise<Card[]> {

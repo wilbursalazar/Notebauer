@@ -21,15 +21,19 @@ A debug build in the simulator is slower than the real app; the numbers are for 
 ## 1. Opening never gets stuck
 Cause found in the code: the app reads every card one after another, and each read waits for iCloud with no time limit.
 All file work shares one queue, so one card that will not download stops everything behind it.
-- [ ] Read the whole vault in one request; skip cards iCloud has not downloaded, and ask for them.
-- [ ] Show the list at once, with "12 cards still downloading from iCloud", and fill them in as they arrive.
+- [x] Read the whole vault in one request; skip cards iCloud has not downloaded, and ask for them.
+- [x] Show the list at once, with "12 cards still downloading from iCloud", and fill them in as they arrive.
 - [ ] A card, picture or PDF that is not here yet says so after a while instead of freezing the app.
-- [ ] Moving or renaming waits until every card is here, so no link is missed.
+- [x] Moving or renaming waits until every card is here, so no link is missed.
 - [ ] Device: opens on the real iPad with iCloud on, and in Airplane Mode.
+
+Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
+cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
+iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date.
-- [ ] Coming back to the app reads only what changed.
+- [x] Coming back to the app reads only what changed.
 - [ ] Cut start-up: load Typst (30 MB), PDF, flashcard and add-on code only when first used.
 - [ ] Draw only the rows on screen.
 - [ ] Measure typing, opening a card, search and preview at 235 and 2,000 cards; fix what misses its target.

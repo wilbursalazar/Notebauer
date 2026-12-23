@@ -26,9 +26,16 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     /// The settings folder (snippets, add-ons), allowed as a path's first part as in core's checkPath.
     private static let configFolder = ".notebauer"
     private let queue = DispatchQueue(label: "com.notebauer.vault", qos: .userInitiated)
-    private var root: URL?
-    private var scoped = false
-    private var token = 0
+    /// Opening a folder and finding what is in it have their own queues: one file operation held up by iCloud
+    /// must not keep the vault, or another one, from opening.
+    private let opening = DispatchQueue(label: "com.notebauer.vault.opening", qos: .userInitiated)
+    private let looking = DispatchQueue(label: "com.notebauer.vault.looking", qos: .userInitiated)
+    private struct Opened { var root: URL?; var scoped = false; var token = 0 }
+    private let lock = NSLock()
+    private var opened = Opened()
+    private var state: Opened { lock.lock(); defer { lock.unlock() }; return opened }
+    private var root: URL? { state.root }
+    private var token: Int { state.token }
     private var pickerCall: CAPPluginCall?
 
     // MARK: Opening the vault
@@ -81,7 +88,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
     }
 
     private func open(_ url: URL, remember: Bool, call: CAPPluginCall) {
-        queue.async {
+        opening.async {
             let accessing = url.startAccessingSecurityScopedResource()
             var isFolder: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue else {
@@ -92,26 +99,12 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
             if remember, let data = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
                 UserDefaults.standard.set(data, forKey: Self.bookmarkKey)
             }
-            if self.scoped { self.root?.stopAccessingSecurityScopedResource() }
-            self.root = url.standardizedFileURL.resolvingSymlinksInPath()
-            self.scoped = accessing
-            self.token += 1
-            Self.requestDownloads(in: self.root!)
-            call.resolve(["vault": ["token": self.token, "name": url.lastPathComponent, "location": self.root!.path]])
-        }
-    }
-
-    /// Cards iCloud hasn't downloaded are hidden placeholders (".Name.md.icloud"); ask for all of them.
-    private static func requestDownloads(in root: URL) {
-        DispatchQueue.global(qos: .utility).async {
-            let files = FileManager.default
-            guard let walker = files.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsPackageDescendants]) else { return }
-            for case let url as URL in walker {
-                let name = url.lastPathComponent
-                guard name.hasPrefix("."), name.hasSuffix(".icloud"), name.count > 8 else { continue }
-                let original = String(name.dropFirst().dropLast(".icloud".count))
-                try? files.startDownloadingUbiquitousItem(at: url.deletingLastPathComponent().appendingPathComponent(original))
-            }
+            let before = self.state
+            if before.scoped { before.root?.stopAccessingSecurityScopedResource() }
+            let root = url.standardizedFileURL.resolvingSymlinksInPath()
+            let now = Opened(root: root, scoped: accessing, token: before.token + 1)
+            self.lock.lock(); self.opened = now; self.lock.unlock()
+            call.resolve(["vault": ["token": now.token, "name": url.lastPathComponent, "location": root.path]])
         }
     }
 
@@ -170,10 +163,154 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
         let op = call.getString("op") ?? ""
         let args = call.getArray("args") ?? []
         let wanted = call.getInt("token") ?? -1
+        if ["readText", "readBytes"].contains(op), let root, let url = try? resolve(string(args, 0), in: root) {
+            arrive(url, since: Date()) { here in
+                if here { self.run(op, args, wanted, call, on: self.queue) }
+                else { call.reject("“\(url.lastPathComponent)” is still downloading from iCloud. Try again in a moment.", "EWAITING") }
+            }
+            return
+        }
+        run(op, args, wanted, call, on: ["tree", "readTexts"].contains(op) ? looking : queue)
+    }
+
+    // MARK: iCloud
+
+    private enum Presence { case here, stale, waiting }
+
+    #if DEBUG
+    /// The Simulator has no iCloud: files named "Cloud …" pretend to arrive this many seconds after launch.
+    private static let pretend = ProcessInfo.processInfo.environment["NOTEBAUER_CLOUD_SECONDS"].flatMap(Double.init)
+    private static let launched = Date()
+    #endif
+
+    private static func presence(of url: URL) -> Presence {
+        #if DEBUG
+        if let pretend, url.lastPathComponent.hasPrefix("Cloud "), Date().timeIntervalSince(launched) < pretend { return .waiting }
+        #endif
+        var url = url
+        url.removeAllCachedResourceValues()
+        guard let values = (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])),
+              let status = values.ubiquitousItemDownloadingStatus else { return .here } // not in iCloud
+        return status == .notDownloaded ? .waiting : status == .downloaded ? .stale : .here
+    }
+
+    /// Waits for a file iCloud hasn't brought yet without holding the queue, for at most 20 seconds.
+    private func arrive(_ url: URL, since start: Date, _ done: @escaping (Bool) -> Void) {
+        looking.async {
+            guard Self.presence(of: url) == .waiting else { return done(true) }
+            if Date().timeIntervalSince(start) > 20 { return done(false) }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.3) { self.arrive(url, since: start, done) }
+        }
+    }
+
+    /// Folders iCloud hasn't listed on this device yet, already asked for (used on `looking` only).
+    private var asked: Set<String> = []
+
+    /// Every visible file and folder with its size and date, and whether it is on this device; nothing is opened.
+    /// The file system marks what iCloud hasn't brought ("dataless"), which costs nothing to see; asking iCloud about
+    /// each file took a millisecond apiece.
+    private func tree(_ root: URL) throws -> [JSObject] {
+        let files = FileManager.default
+        let dataless: UInt32 = 0x4000_0000 // SF_DATALESS
+        var found: [JSObject] = []
+        func walk(_ folder: String, _ prefix: String) throws {
+            for stored in try files.contentsOfDirectory(atPath: folder) {
+                var name = stored
+                // On older systems ".Name.md.icloud" stands for a Name.md that isn't here.
+                let placeholder = name.hasPrefix(".") && name.hasSuffix(".icloud") && name.count > 8
+                if placeholder { name = String(name.dropFirst().dropLast(".icloud".count)) }
+                if name.hasPrefix(".") { continue }
+                let path = prefix + name, place = folder + "/" + name
+                let card = name.lowercased().hasSuffix(".md")
+                if placeholder {
+                    if card { try? files.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: place)) }
+                    found.append(["path": path, "kind": "file", "size": 0, "modifiedAt": NSNull(), "waiting": true])
+                    continue
+                }
+                var info = stat()
+                guard lstat(place, &info) == 0 else { continue }
+                let type = info.st_mode & S_IFMT
+                let kind = type == S_IFREG ? "file" : type == S_IFDIR ? "directory" : "other"
+                var entry: JSObject = ["path": path, "kind": kind, "size": Int(info.st_size),
+                                       "modifiedAt": Double(info.st_mtimespec.tv_sec) * 1000 + Double(info.st_mtimespec.tv_nsec) / 1_000_000]
+                let marked = info.st_flags & dataless != 0
+                if kind == "directory" {
+                    if marked {
+                        // Listing it would wait for iCloud: that wait happens elsewhere, once, and brings it here.
+                        entry["waiting"] = true
+                        if asked.insert(place).inserted {
+                            DispatchQueue.global(qos: .utility).async { _ = try? files.contentsOfDirectory(atPath: place) }
+                        }
+                        found.append(entry)
+                        continue
+                    }
+                    found.append(entry)
+                    try? walk(place, path + "/")
+                    continue
+                }
+                if kind == "file", Self.absent(place, marked: marked, empty: info.st_blocks == 0 && info.st_size > 0) {
+                    entry["waiting"] = true
+                    if card { try? files.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: place)) }
+                }
+                found.append(entry)
+            }
+        }
+        try walk(root.path, "")
+        return found
+    }
+
+    /// A file with no contents here. One that merely takes no blocks may be small or compressed, so iCloud is asked.
+    private static func absent(_ place: String, marked: Bool, empty: Bool) -> Bool {
+        #if DEBUG
+        if pretend != nil { return presence(of: URL(fileURLWithPath: place)) == .waiting }
+        #endif
+        return marked || (empty && presence(of: URL(fileURLWithPath: place)) == .waiting)
+    }
+
+    /// Texts of files already on this device; null for the rest. iCloud replaces files whole, so no coordination
+    /// (which waits for downloads) is needed to read one.
+    private func readTexts(_ args: JSArray, _ root: URL) throws -> [Any] {
+        guard let paths = args.first as? [Any], paths.count <= 1000 else { throw Failure(message: "Invalid vault request.") }
+        let cloud = FileManager.default.isUbiquitousItem(at: root)
+        var checked: Set<String> = []
+        return try paths.map { path -> Any in
+            guard let path = path as? String else { throw Failure(message: "Invalid vault request.") }
+            let url = try resolve(path, in: root)
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { return NSNull() }
+            let folder = url.deletingLastPathComponent()
+            if info.st_mode & S_IFMT == S_IFLNK { try inside(url, root: root) }
+            else if checked.insert(folder.path).inserted { try inside(folder, root: root) }
+            var entry: JSObject = [:]
+            #if DEBUG
+            let ask = cloud || Self.pretend != nil
+            #else
+            let ask = cloud
+            #endif
+            if ask {
+                switch Self.presence(of: url) {
+                case .waiting: return NSNull()
+                case .stale: entry["stale"] = true
+                case .here: break
+                }
+            }
+            guard let data = try? Data(contentsOf: url) else { return NSNull() }
+            entry["text"] = String(decoding: data, as: UTF8.self)
+            return entry
+        }
+    }
+
+    private func run(_ op: String, _ args: JSArray, _ wanted: Int, _ call: CAPPluginCall, on queue: DispatchQueue) {
         queue.async {
             do {
-                guard let root = self.root, wanted == self.token else { throw Failure(message: "The vault is no longer open.") }
-                call.resolve(["value": try self.perform(op, args, root: root)])
+                let now = self.state
+                guard let root = now.root, wanted == now.token else { throw Failure(message: "The vault is no longer open.") }
+                switch op {
+                case "tree": call.resolve(["value": try self.tree(root)])
+                case "readTexts": call.resolve(["value": try self.readTexts(args, root)])
+                default: call.resolve(["value": try self.perform(op, args, root: root)])
+                }
             } catch let failure as Failure {
                 call.reject(failure.message, failure.code)
             } catch {

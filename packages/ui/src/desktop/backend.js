@@ -245,10 +245,30 @@ function report(current, paths, full) {
     if (change && current === session) {
       emit('vault-changed', change);
       if (bridge().emitTo) void bridge().emitTo('*', 'vault-changed', change).catch(() => {});
+      if (full && !change.error) awaitArrivals(current, change.waiting);
     }
   }).catch(error => console.error(error));
   return changeQueue;
 }
+
+// iPhone and iPad have no file watcher: while iCloud is still bringing cards, look again now and then.
+let arrivals = 0;
+function awaitArrivals(current, waiting, delay = 1500) {
+  clearTimeout(arrivals);
+  if (!waiting) return;
+  arrivals = setTimeout(async () => {
+    if (current !== session) return;
+    if (document.visibilityState === 'hidden') { awaitArrivals(current, waiting, delay); return; }
+    const change = await current.changes([], true).catch(() => null);
+    if (current !== session) return;
+    const left = change?.waiting ?? waiting;
+    if (change && !change.error && left !== waiting) emit('vault-changed', change);
+    awaitArrivals(current, left, left < waiting ? 1500 : Math.min(delay * 1.5, 15000));
+  }, delay);
+}
+
+// Things that dress the library but mustn't hold it up (a theme file iCloud hasn't brought yet).
+const within = (work, limit) => Promise.race([work, new Promise(done => setTimeout(done, limit))]);
 
 async function openVault(opened) {
   if (!opened) return null;
@@ -272,7 +292,8 @@ async function openVault(opened) {
   } catch (error) {
     library.migration_warning = [library.migration_warning, `Could not move add-ons and snippets to the Notebauer folder: ${error.message ?? error}`].filter(Boolean).join(' ');
   }
-  await syncThemes(current).catch(error => console.error(error));
+  await within(syncThemes(current).catch(error => console.error(error)), bridge().bulk ? 1000 : 10000);
+  awaitArrivals(current, library.waiting);
   void addons.open(current.vault.fs).catch(error => console.error(error));
   void broadcastSnippets(current).catch(() => {});
   return library;

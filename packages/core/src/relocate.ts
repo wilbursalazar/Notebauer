@@ -13,7 +13,7 @@ import { cleanTitle, draftKind, Drafts, FOLDERS, keepKind, setField, fieldRange,
 import { followFlashcards } from './flashcard-cards.ts';
 import { linkMapping, rewriteLinks } from './relink.ts';
 import { titleFollowingName } from './filename-policy.ts';
-import { describe, isManuscript, isManuscriptFolder, LEGACY_MANUSCRIPT_ROOT, MANUSCRIPT_ROOT, type Card, type Vault } from './vault.ts';
+import { describe, isManuscript, isManuscriptFolder, LEGACY_MANUSCRIPT_ROOT, MANUSCRIPT_ROOT, requireAll, type Card, type Vault } from './vault.ts';
 
 export type Relocation =
   | { kind: 'moveCard'; id: string; folder: string }
@@ -341,7 +341,7 @@ export class Relocator {
   }
 
   private async plan(request: Relocation): Promise<Plan> {
-    const { texts } = await this.vault.listWithFolders();
+    const { texts } = requireAll(await this.vault.listWithFolders()); // a card not here yet may link to what moves
     const read = async (id: string) => texts.get(id) ?? this.vault.read(id);
     let moves: Moved[] = [];
     let folder: Moved | null = null;
@@ -630,7 +630,8 @@ export class Relocator {
    * pointed at the same file in Manuscripts, when it is there.
    */
   async repairLegacyBoardPaths(): Promise<boolean> {
-    const original = await this.readOrder(BOARDS_FILE).catch(() => null);
+    // Runs as the vault opens, so it doesn't wait for iCloud to bring the file; the next opening sees to it.
+    const original = this.fs.readTexts ? (await this.fs.readTexts([BOARDS_FILE]))[0]?.text ?? null : await this.readOrder(BOARDS_FILE).catch(() => null);
     if (original === null || !original.includes(`${LEGACY_MANUSCRIPT_ROOT}/`)) return false;
     let boards: Array<Record<string, any>>;
     try { boards = JSON.parse(original); } catch { return false; }

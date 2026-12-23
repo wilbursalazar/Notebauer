@@ -142,7 +142,7 @@ export default function MobileApp() {
   }, []);
 
   const loadVault = useCallback(result => {
-    setLibrary(result ? { session: result.session, key: result.recovery_key, name: result.name, cards: result.cards, folders: result.folders } : null);
+    setLibrary(result ? { session: result.session, key: result.recovery_key, name: result.name, cards: result.cards, folders: result.folders, waiting: result.waiting ?? 0 } : null);
     if (result) setProblem('');
   }, []);
 
@@ -413,7 +413,7 @@ export default function MobileApp() {
     return () => window.removeEventListener('keydown', keys);
   });
 
-  if (library === undefined) return <main className="m-app m-welcome"><p className="m-secondary">Opening…</p></main>;
+  if (library === undefined) return <Opening reload={() => window.location.reload()} choose={() => invoke('choose_vault').then(result => { if (result) loadVault(result); }, error => setProblem(String(error.message ?? error)))} />;
   if (!library) {
     return <main className="m-app m-welcome">
       <div className="m-welcome-icon" aria-hidden="true">▤</div>
@@ -485,6 +485,7 @@ export default function MobileApp() {
     <div className="m-scroll" onScroll={listScroll}>
     <h2 className="m-large-title" aria-hidden="true">{listTitle(folder)}<span className="m-large-count">{cards.length} {cards.length === 1 ? 'card' : 'cards'}</span></h2>
     <div className="m-search"><input type="search" placeholder="Search cards" aria-label="Search cards" value={query} onChange={event => setQuery(event.target.value)} /></div>
+    {library.waiting > 0 && <p className="m-footnote m-waiting" role="status">{library.waiting === 1 ? 'One card is' : `${library.waiting} cards are`} still downloading from iCloud.</p>}
     <ul className="m-list m-rows">
       {cards.map(card => <CardRow key={card.id} card={card} selected={open?.id === card.id} width={width}
         open={() => openCard(card.id)} trash={() => trash(card)} showMenu={at => setMenu({ card, at })} />)}
@@ -593,6 +594,16 @@ function EdgeStack({ screen, width, back, children }) {
 }
 
 /** A card in a list: tap to open, long-press for its menu, swipe left for Trash. */
+/** While the vault opens. It takes a moment; if it takes long, say so and offer a way out. */
+function Opening({ reload, choose }) {
+  const [long, setLong] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setLong(true), 8000); return () => clearTimeout(timer); }, []);
+  return <main className="m-app m-welcome">
+    <p className="m-secondary">{long ? 'Still opening. iCloud may be busy or offline.' : 'Opening…'}</p>
+    {long && <><button className="m-prominent" onClick={reload}>Try Again</button><button onClick={choose}>Choose Another Folder…</button></>}
+  </main>;
+}
+
 function CardRow({ card, selected, width, open, trash, showMenu }) {
   const [dx, setOffset] = useState(0);
   const offset = useRef(0);

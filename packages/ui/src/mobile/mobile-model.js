@@ -61,7 +61,7 @@ export function applyChanges(state, change) {
     const gone = new Set([...change.removed, ...change.updated.map(card => card.id)]);
     cards = [...cards.filter(card => !gone.has(card.id)), ...change.updated];
   }
-  return { ...state, cards, folders: change.folders ?? state.folders };
+  return { ...state, cards, folders: change.folders ?? state.folders, waiting: change.waiting ?? state.waiting };
 }
 
 /** The title a card shows: its first heading, else its file name (Swift's displayTitle). */

@@ -1,9 +1,11 @@
 // FileSystem for the renderer in Electron: every call goes to the main process, which confines it
 // to the vault folder the user chose (electron/universal-bridge.cjs).
-import { ConflictError, ExistsError, type FileSystem } from '@notebauer/core/fs.ts';
+import { ConflictError, ExistsError, type FileSystem, type FileText, type TreeEntry } from '@notebauer/core/fs.ts';
 import { checkKey, parseDraft, type RecoveryStore } from '@notebauer/core/recovery.ts';
 
 export interface UniversalBridge {
+  /** The bridge answers `tree` and `readTexts` (iPhone and iPad): the vault is read in a few calls. */
+  bulk?: boolean;
   addonToken?(token: number, id: string, value: string | null): Promise<void>;
   addonAccountGet?(token: number, addon: { id: string }, url: string, signal: AbortSignal): Promise<{ status: number; contentType: string; text: string }>;
   addonSearchHosts?: Record<string, string>;
@@ -81,6 +83,10 @@ export function electronFileSystem(bridge: UniversalBridge, vault: OpenedVault):
     stat: path => call('stat', path),
     readText: path => call('readText', path),
     readBytes: path => call('readBytes', path),
+    ...(bridge.bulk && {
+      tree: () => call<TreeEntry[]>('tree'),
+      readTexts: (paths: string[]) => call<Array<FileText | null>>('readTexts', paths),
+    }),
     writeText: (path, text, options) => call('writeText', path, text, options),
     writeBytes: (path, data, options) => call('writeBytes', path, data, options),
     mkdir: path => call('mkdir', path),

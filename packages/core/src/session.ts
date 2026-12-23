@@ -18,6 +18,8 @@ export interface Library {
   recovery_error: string | null;
   /** Set when moving the old Workspaces/Exposition folder to Manuscripts left something behind. */
   migration_warning?: string | null;
+  /** How many cards iCloud is still bringing to this device. */
+  waiting?: number;
 }
 
 /** What changed in the vault, in the shape the interfaces apply (Tauri's vault-changed event). */
@@ -31,6 +33,8 @@ export interface VaultChanges {
   media_changed: boolean;
   manuscript_order_changed: boolean;
   error: string | null;
+  /** With `full`: how many cards iCloud is still bringing to this device. */
+  waiting?: number;
 }
 
 let nextSession = 1;
@@ -62,7 +66,7 @@ export class Session {
     } catch (error) {
       migration = `Could not move the expositions to the Manuscripts folder: ${error instanceof Error ? error.message : error}`;
     }
-    const { cards, folders, texts } = await this.vault.listWithFolders();
+    const { cards, folders, texts, waiting } = await this.vault.listWithFolders();
     this.index.clear();
     for (const card of cards) this.index.update(card, texts.get(card.id) ?? '');
     this.key = await vaultKey(this.vault.fs.location);
@@ -75,7 +79,7 @@ export class Session {
     }
     return {
       name: this.vault.name, path: this.vault.fs.location, cards, folders, session: this.id,
-      recovery_key: this.key, recovery, recovery_error: recoveryError, migration_warning: migration,
+      recovery_key: this.key, recovery, recovery_error: recoveryError, migration_warning: migration, waiting: waiting.length,
     };
   }
 
@@ -110,6 +114,7 @@ export class Session {
         const library = await this.library();
         change.full = library.cards;
         change.folders = library.folders;
+        change.waiting = library.waiting;
         return change;
       }
       for (const id of [...files].sort()) {

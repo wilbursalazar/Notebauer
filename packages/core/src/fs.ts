@@ -15,6 +15,19 @@ export interface Stat {
   identity?: string;
 }
 
+/** One visible file or folder of the vault, as `tree` finds it without opening it. */
+export interface TreeEntry {
+  path: string;
+  kind: 'file' | 'directory' | 'other';
+  size: number;
+  modifiedAt: number | null;
+  /** In iCloud and not on this device yet; it has been asked for. */
+  waiting?: boolean;
+}
+
+/** A file's text; `stale` when iCloud has a newer one on its way (readable, not worth remembering). */
+export interface FileText { text: string; stale?: boolean }
+
 export interface FileSystem {
   /** Display name of the vault folder. */
   readonly name: string;
@@ -25,6 +38,10 @@ export interface FileSystem {
   stat(path: string): Promise<Stat | null>;
   readText(path: string): Promise<string>;
   readBytes(path: string): Promise<Uint8Array>;
+  /** Where every call is a slow round trip (iPhone, iPad): the whole vault in one, never waiting for iCloud. */
+  tree?(): Promise<TreeEntry[]>;
+  /** Many files' texts in one call; null for one that can't be read now. */
+  readTexts?(paths: string[]): Promise<Array<FileText | null>>;
   /** Replaces the file through a temporary file and rename, keeping its permissions. With
    * `expected`, fails without writing when the file's current text differs. */
   writeText(path: string, text: string, options?: { expected?: string; createOnly?: boolean }): Promise<void>;
