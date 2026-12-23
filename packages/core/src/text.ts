@@ -105,7 +105,7 @@ export function authoredTitle(text: string, manuscript: boolean): string | null 
   }
   for (const raw of lines(rest)) {
     const line = raw.trim().replace(/ \^nb-[\w-]+$/, '');
-    if (!line || (line.startsWith('<!--') && line.endsWith('-->'))) continue;
+    if (!line || (line.startsWith('<!--') && line.endsWith('-->')) || /^%%[^%]*%%$/.test(line)) continue;
     if (!manuscript && ((line.startsWith('Related: ') && line.endsWith(' this card.'))
       || line.split(/\s+/).every(word => word.startsWith('#') && tags(word).some(tag => tag.length + 1 === word.length)))) continue;
     if (!manuscript && ['## Quotation', '>', '## Response', '## Related cards', 'Author:', 'Year:'].includes(line)) continue;
@@ -192,6 +192,7 @@ export function previewText(text: string): string {
     // separator row; pipes, list and to-do markers and callout tags go, keeping the words.
     if (/^(```|~~~|\$\$|-{3,}$|\*{3,}$|_{3,}$)/.test(trimmed) || /^\|?[\s:|-]+\|[\s:|-]*$/.test(trimmed) && trimmed.includes('-')) continue;
     // A flashcard's back marker becomes a dash; other %% comments and cloze markup keep only their words (1.0.19).
+    if (/^%%\s*source\s*%%$/i.test(trimmed)) break;
     if (/^%%\s*back\s*%%$/i.test(trimmed)) { if (kept.length) kept.push('—'); continue; }
     const words = trimmed
       .replace(/ \^nb-[\w-]+$/, '').replace(/%%.*?%%/g, '').replace(/\{\{c\d+::(.*?)(?:::[^}]*)?\}\}/g, '$1')

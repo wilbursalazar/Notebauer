@@ -12,11 +12,15 @@ export interface Flashcard { path: string; key: string; title: string; deck: str
   /** Filed by a `deck:` line rather than by its folder. */
   named: boolean;
   /** Anki's own ID for a note that was imported. */
-  guid: string }
+  guid: string;
+  /** The link back to what it was made from (its `%% source %%` line), as Markdown. */
+  source: string }
 /** One thing to review: a side of a card, or one cloze number. */
 export interface ReviewItem { id: string; path: string; deck: string; kind: 'forward' | 'reverse' | 'typed' | 'cloze'; cloze: number | null }
 
 export const FLASHCARD_BACK = /^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/im;
+/** Starts the last part of a flashcard made from something else: the link back to it, never part of the answer. */
+export const FLASHCARD_SOURCE = /^[ \t]*%%[ \t]*source[ \t]*%%[ \t]*$/im;
 export const FLASHCARD_CLOZE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
 
 /** The deck a card belongs to: its `deck:` value, else its folder (top-level cards: "Default"). */
@@ -29,7 +33,8 @@ export function deckOf(path: string, text: string): string {
 
 /** The card as a flashcard, or null when it has neither a back nor clozes. */
 export function parseFlashcard(path: string, text: string): Flashcard | null {
-  const content = body(text);
+  const whole = body(text), origin = FLASHCARD_SOURCE.exec(whole);
+  const content = origin ? whole.slice(0, origin.index) : whole;
   const split = FLASHCARD_BACK.exec(content);
   const front = (split ? content.slice(0, split.index) : content).trim();
   // Blanks are asked from the front; one that strayed into the back just shows its words.
@@ -43,10 +48,15 @@ export function parseFlashcard(path: string, text: string): Flashcard | null {
   // Review records follow the card's uid (kept through renames and moves), else its path.
   const key = metadata(text, 'uid:')?.trim() || path;
   return { path, key, title, deck: deckOf(path, text), type, front, back, clozes,
-    named: Boolean(metadata(text, 'deck:')?.trim()), guid: metadata(text, 'anki_guid:')?.trim() ?? '' };
+    named: Boolean(metadata(text, 'deck:')?.trim()), guid: metadata(text, 'anki_guid:')?.trim() ?? '',
+    source: origin ? whole.slice(origin.index + origin[0].length).trim() : '' };
 }
 
+/** Saved while reading, its question still to be written: it waits in Flashcards and isn't asked. */
+export const needsQuestion = (card: Flashcard): boolean => card.type !== 'cloze' && !card.front;
+
 export function reviewItems(card: Flashcard): ReviewItem[] {
+  if (needsQuestion(card)) return [];
   const item = (suffix: string, kind: ReviewItem['kind'], cloze: number | null = null): ReviewItem =>
     ({ id: `${card.key}#${suffix}`, path: card.path, deck: card.deck, kind, cloze });
   if (card.type === 'cloze') return card.clozes.map(n => item(`c${n}`, 'cloze', n));

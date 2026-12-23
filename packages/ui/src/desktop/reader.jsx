@@ -5,8 +5,10 @@ import { loadPdfLibrary } from './preview.jsx';
 import { Glyph } from './icons.jsx';
 import ReaderPages, { markRect, pdfRect } from './reader-pages.jsx';
 import ReaderHighlightMenu from './reader-highlight-menu.jsx';
+import { flowing, newFlashcard, useCanMakeFlashcards } from './flashcard-box.jsx';
 import BookPages from './book-pages.jsx';
 import { locationLabel } from '@notebauer/core/epub.ts';
+import { encodeLink } from '@notebauer/core/reader.ts';
 import { parentOf } from './library-file-ops.js';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 
@@ -490,6 +492,23 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     setJump({ page: Math.min(documentPdf.numPages, Math.max(1, number)) });
   }
 
+  const canFlashcard = useCanMakeFlashcards();
+  /** The chosen passage as a flashcard: its answer, or its text to hide words in. The page stays where it is. */
+  function flashcard(type) {
+    const mark = passageMark, chosen = mark ?? passage?.selection ?? selected;
+    const text = flowing(chosen?.text ?? '');
+    if (!canFlashcard || !text) return false;
+    const place = mark ? mark.pageIndex + 1 : isBook ? chosen.chapter + 1 : chosen.page;
+    const where = mark ? mark.pageLabel : isBook ? locationLabel(bookInfo.book, chosen.page ?? null, chosen.toc ?? null, chosen.chapter) : label(place);
+    const name = zotero?.title || title;
+    const href = zotero ? `zotero://open-pdf/${zotero.library === 'personal' ? 'library' : `groups/${zotero.library}`}/items/${zotero.attachment}${isBook ? '' : `?page=${encodeURIComponent(where)}`}`
+      : `/${encodeLink(id)}#${isBook ? 'chapter' : 'page'}=${place}`;
+    const box = (passage?.anchor ?? selected?.anchor)?.rect;
+    setPassage(null);
+    return newFlashcard({ type, front: type === 'cloze' ? text : '', back: type === 'cloze' ? '' : text, place: id,
+      source: { href, label: `${name}, ${isBook ? where : `p. ${where}`}` }, anchor: box });
+  }
+
   const title = record?.citation?.title || bookTitle(id);
   const loaded = isBook ? Boolean(bookInfo) : Boolean(documentPdf);
   const shownPage = isBook ? (bookView.current?.chapter ?? 0) + 1 : page;
@@ -515,7 +534,10 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
         event.stopPropagation();
         setPassage(null);
       } else if ((event.metaKey || event.ctrlKey) && selected && !figureMode && !busy) {
-        if (key === 'e' || (event.shiftKey && key === 'h')) {
+        if (event.shiftKey && !event.altKey && (key === 'a' || key === 'c') && flashcard(key === 'c' ? 'cloze' : 'basic')) {
+          event.preventDefault();
+          event.stopPropagation();
+        } else if (key === 'e' || (event.shiftKey && key === 'h')) {
           event.preventDefault();
           event.stopPropagation();
           if (key === 'e' && event.shiftKey) {
@@ -630,6 +652,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
                 requestCard(passageMark);
               } else updatePassage({ note, card: true });
             }}
+            onFlashcard={canFlashcard && (passageMark ? passageMark.text : passage.selection?.text) ? flashcard : null}
             onNote={note => updatePassage({ note })}
             onCopy={copyPassage} onDelete={() => removeMark(passageMark)} />}
         </div>

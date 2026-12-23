@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { invoke } from './backend.js';
 import { listen } from './backend.js';
 import { getCurrentWebviewWindow } from './backend.js';
+import { FlashcardBoxHost } from './flashcard-box.jsx';
 import SideEditor, { sideDocument } from './side-editor.jsx';
 import { cardLink, headingLine, linkPickerItems, linkTitleLookup } from './card-links.js';
 import { savedCardLayout } from './card-formatting.jsx';
@@ -522,5 +523,6 @@ export default function EditorWindow() {
         setCitationChoice(null);
         void run(() => writeResearchCitation(view, expected, source));
       }} />}
+    <FlashcardBoxHost vaultKey={vaultKey} openCard={({ id }) => actions.current.followLink('/' + id.replace(/\.md$/i, ''), true)} />
   </div>;
 }

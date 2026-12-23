@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { captureMarkdown } from './capture.jsx';
+import ReaderHighlightMenu from './reader-highlight-menu.jsx';
+import { flowing, newFlashcard, useCanMakeFlashcards } from './flashcard-box.jsx';
+import { encodeLink } from '@notebauer/core/reader.ts';
 import './web-study.css';
 
 export default function WebStudy({ source, vaultKey, close, expanded, toggle, created }) {
@@ -37,7 +40,8 @@ export default function WebStudy({ source, vaultKey, close, expanded, toggle, cr
     const i = Number(p.dataset.paragraph);
     const section = article.paragraphs.slice(0,i+1).findLast(row => row.heading)?.text;
     const text = s.toString().trim();
-    setSelection(text ? {text, i, section} : null);
+    const { left, right, top, bottom } = range.getBoundingClientRect();
+    setSelection(text ? {text, i, section, anchor: { bounds: body.current.getBoundingClientRect(), rect: { left, right, top, bottom } }} : null);
     setStatus('');
   }
   function find(event) {
@@ -48,6 +52,18 @@ export default function WebStudy({ source, vaultKey, close, expanded, toggle, cr
     index.current = (index.current+1) % matches.length;
     reveal(matches[index.current]);
     setStatus((index.current+1) + ' of ' + matches.length + ' matching paragraphs');
+  }
+  const canFlashcard = useCanMakeFlashcards();
+  function flashcard(type) {
+    if (!selection || !canFlashcard) return false;
+    const text = flowing(selection.text);
+    const { i, section, anchor } = selection;
+    setSelection(null);
+    return newFlashcard({ type, front: type === 'cloze' ? text : '', back: type === 'cloze' ? '' : text, place: source.id, anchor: anchor.rect,
+      source: { href: `/${encodeLink(source.id)}#page=${i + 1}`, label: `${article.title}, ${section || `paragraph ${i + 1}`}` } });
+  }
+  async function copy() {
+    try { await navigator.clipboard.writeText(selection.text); setSelection(null); } catch (error) { setStatus(error.message); }
   }
   async function makeCard() {
     if (!selection || pending) return;
@@ -74,7 +90,12 @@ export default function WebStudy({ source, vaultKey, close, expanded, toggle, cr
       <button type="button" onClick={toggle}>{expanded ? 'Split view' : 'Expand'}</button>
       <button type="button" onClick={close}>Close</button>
     </form>
-    <article style={{fontSize:size}} ref={body} onMouseUp={select} onKeyUp={select} tabIndex={0}>
+    <article style={{fontSize:size}} ref={body} onMouseUp={select} onKeyUp={select} tabIndex={0} onScroll={() => setSelection(null)}
+      onKeyDown={event => {
+        const key = event.key.toLowerCase();
+        if (event.key === 'Escape' && selection) { event.preventDefault(); event.stopPropagation(); setSelection(null); }
+        else if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && (key === 'a' || key === 'c') && flashcard(key === 'c' ? 'cloze' : 'basic')) { event.preventDefault(); event.stopPropagation(); }
+      }}>
       {article && <>
         <h1>{article.title}</h1>
         <small>{[article.author,article.site,article.published].filter(x=>typeof x==='string' && x).join(' · ')}</small>
@@ -85,9 +106,8 @@ export default function WebStudy({ source, vaultKey, close, expanded, toggle, cr
         })}
       </>}
     </article>
-    <footer><span role="status">{status || (selection ? 'Paragraph ' + (selection.i+1) : 'Select a passage to quote it.')}</span>
-      <button className="primary" onMouseDown={e=>e.preventDefault()} disabled={!selection || pending} onClick={makeCard}>Create cited card</button>
-    </footer>
+    {selection && <ReaderHighlightMenu anchor={selection.anchor} busy={pending} onCard={makeCard} onCopy={copy} onFlashcard={canFlashcard ? flashcard : null} />}
+    <footer><span role="status">{status || (selection ? 'Paragraph ' + (selection.i+1) : 'Select a passage to quote it.')}</span></footer>
   </aside>;
 }
 

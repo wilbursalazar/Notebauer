@@ -232,3 +232,7 @@
   .flash-card { min-height: 180px; padding: 22px 18px; }
   .flash-primary.wide { min-width: 0; width: 100%; }
 }
+
+.flash-origin { display: flex; align-items: baseline; justify-content: center; gap: 4px; margin-top: 18px; color: var(--muted); font-size: 12px; }
+.flash-origin .flash-face, .flash-origin .flash-face p { margin: 0; font: inherit; color: inherit; }
+.flash-origin a { color: inherit; }

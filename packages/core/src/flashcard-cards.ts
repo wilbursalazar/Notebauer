@@ -5,11 +5,12 @@ import { IMAGE_FORMATS } from './assets.ts';
 import { imageMarkdown } from './attachments.ts';
 import { cleanTitle, newUid, type Drafts } from './drafts.ts';
 import {
-  emptyFlashcardData, FLASHCARDS_FILE, flashcardTemplate, normalizeFlashcardData, parseFlashcard,
+  cleanDeckName, emptyFlashcardData, FLASHCARD_CLOZE, FLASHCARDS_FILE, flashcardTemplate, normalizeFlashcardData, parseFlashcard,
   renameFlashcards, type Flashcard, type FlashcardData, withDeck,
 } from './flashcards.ts';
 import { CONFIG_FOLDER, ExistsError, type FileSystem } from './fs.ts';
-import { isManuscript } from './vault.ts';
+import { encodeLink } from './reader.ts';
+import { isManuscript, type Card } from './vault.ts';
 
 export interface FlashcardSnapshot { cards: Flashcard[]; folders: string[]; data: FlashcardData; revision: string | null }
 
@@ -91,6 +92,76 @@ export async function trashDeckFolder(fs: FileSystem, deck: string): Promise<boo
   return true;
 }
 
+// ---------- making one while reading or writing ----------
+
+export interface NewFlashcard {
+  type: 'basic' | 'cloze'; deck: string;
+  /** The question, or a cloze card's text with its blanks. */
+  front: string;
+  /** The answer, or what a cloze card adds under it. */
+  back: string;
+  /** What it was made from: a card in the vault, or a place in a source with its address. */
+  source?: { card: string; title: string } | { href: string; label: string } | null;
+}
+
+const plainLabel = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** The link back: a wiki link for a card (so it counts as a backlink and follows renames), else an ordinary one. */
+function sourceLink(source: NewFlashcard['source']): string {
+  if (!source) return '';
+  if ('card' in source) {
+    if (/[#|[\]]/.test(source.card)) return sourceLink({ href: `/${encodeLink(source.card)}`, label: source.title });
+    const path = source.card.replace(/\.md$/i, ''), title = plainLabel(source.title.replace(/[[\]|#]/g, ' '));
+    return `[[/${path}${title ? `|${title}` : ''}]]`;
+  }
+  return `[${plainLabel(source.label).replace(/[\\[\]]/g, '\\$&') || 'Source'}](${source.href})`;
+}
+
+/** Pictures and files a passage links to by their place beside its card, as links that work from the deck's folder. */
+function movedLinks(text: string, card: string, deck: string): string {
+  const up = deck === 'Default' ? '' : '../'.repeat(deck.split('/').length);
+  return text.replace(/(\]\()(<?)([^)\s>]+)(>?)(\))/g, (all, open, lt, href, gt, close) => {
+    if (/^(?:[a-z][a-z\d+.-]*:|[/#])/i.test(href)) return all;
+    const parts = card.split('/').slice(0, -1);
+    for (const part of href.split('/')) {
+      if (part === '..') { if (!parts.length) return all; parts.pop(); } else if (part !== '.') parts.push(part);
+    }
+    return `${open}${lt}${up}${parts.join('/')}${gt}${close}`;
+  });
+}
+
+/** Writes one flashcard as its own small file in its deck's folder. What it was made from is never touched. */
+export async function createFlashcard(drafts: Drafts, card: NewFlashcard): Promise<{ card: Card; text: string }> {
+  const deck = cleanDeckName(card.deck) || 'Flashcards';
+  const own = (text: string) => {
+    const moved = card.source && 'card' in card.source ? movedLinks(text, card.source.card, deck) : text;
+    return moved.replace(/\[\^[^\]\s]+\](?!:)/g, '').trim(); // a footnote's text stays with the note
+  };
+  const front = own(card.front), back = own(card.back);
+  if (!front && !back) throw new Error('Write something on the flashcard first.');
+  if (card.type === 'cloze' && !(front.match(FLASHCARD_CLOZE))) throw new Error('Hide at least one word first.');
+  if (isManuscript(`${deck}/`)) throw new Error('A deck can’t be inside your writing folder.');
+  await makeDeckFolder(drafts.vault.fs, deck);
+  const link = sourceLink(card.source);
+  const text = `---\nuid: ${newUid()}\nnotebauer_kind: flashcard\n---\n${front}\n`
+    + (card.type === 'basic' || back ? `\n%% back %%\n\n${back}\n` : '') + (link ? `\n%% source %%\n\n${link}\n` : '');
+  const made = await drafts.publish(deck === 'Default' ? '' : deck, flashcardName(front || back), text, true, false);
+  return { card: made, text };
+}
+
+/** Takes back a flashcard just made, unless it has been changed since. */
+export async function undoFlashcard(drafts: Drafts, id: string, text: string): Promise<boolean> {
+  const fs = drafts.vault.fs;
+  if ((await fs.readText(id)) !== text) return false;
+  await fs.trash(id);
+  return true;
+}
+
+/** A file name from a flashcard's words. */
+function flashcardName(text: string): string {
+  return cleanTitle(text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '$1').replace(/<[^>]+>|[*_`=~$▶]|^\s*(?:#+|>)\s+/gm, ' ')).slice(0, 60).trim() || 'Flashcard';
+}
+
 // ---------- importing ----------
 
 export const SOUND_FORMATS: Record<string, string> = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac' };
@@ -147,10 +218,10 @@ export async function importFlashcards(drafts: Drafts, cards: ImportCard[], read
         return image ? markdown : `[${label}]${markdown.slice(markdown.indexOf(']('  ) + 1)}`;
       });
       const uid = newUid();
-      const header = ['---', `uid: ${uid}`, ...(card.type === 'reverse' || card.type === 'typed' ? [`flashcard: ${card.type}`] : []),
+      const header = ['---', `uid: ${uid}`, 'notebauer_kind: flashcard', ...(card.type === 'reverse' || card.type === 'typed' ? [`flashcard: ${card.type}`] : []),
         ...(card.guid ? [`anki_guid: "${card.guid}"`] : []), ...(card.tags ? [`anki_tags: "${card.tags}"`] : []), '---'].join('\n');
       const text = `${header}\n${flashcardTemplate(card.type, own(card.front), own(card.back))}${card.type === 'cloze' && card.back ? `\n%% back %%\n\n${own(card.back)}\n` : ''}`;
-      const name = cleanTitle(card.front.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '$1').replace(/<[^>]+>|[*_`=~$▶]/g, ' ')).slice(0, 60).trim() || 'Flashcard';
+      const name = flashcardName(card.front);
       const { id } = await drafts.publish(folder, name, text, true, false);
       created.push({ id, text });
       for (const [side, schedule] of Object.entries(card.schedules)) schedules[`${uid}#${side}`] = schedule;

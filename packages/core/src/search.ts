@@ -109,6 +109,7 @@ interface Entry {
   indexSubject: boolean;
   links: WikiLink[];
   reviews: ReviewItem[] | null;
+  flashcard: boolean;
 }
 
 // Finder-like order, as Foundation's localizedStandardCompare.
@@ -148,6 +149,7 @@ export class SearchIndex {
       indexSubject: card.index_subject,
       links: wikiLinks(text),
       reviews: reviewsOf(card, text),
+      flashcard: Boolean(card.flashcard),
     });
     if (isNew) this.linkIndex = null;
   }
@@ -290,6 +292,7 @@ export class SearchIndex {
     const index = this.links();
     const connected = new Set<string>();
     for (const [source, entry] of this.entries) {
+      if (entry.flashcard) continue; // a flashcard's link to its note doesn't file the note
       for (const link of entry.links) {
         const target = index.resolve(entry.path, link);
         if (!target || target === source || this.entries.get(target)?.kind === 'bibliography') continue;

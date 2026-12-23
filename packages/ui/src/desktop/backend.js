@@ -12,7 +12,7 @@ import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
 import { createDebateCard, debateSnapshot, editDebateCard } from '@notebauer/core/debate-cards.ts';
-import { flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeckFolder, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
+import { createFlashcard, flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeckFolder, undoFlashcard, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
 import { itemSides, reviewItems, studyQueue } from '@notebauer/core/flashcards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
@@ -507,6 +507,27 @@ const commands = {
   async flashcards_due({ vaultKey }) {
     const current = active(vaultKey);
     return studyQueue(current.index.reviewItems(), (await readFlashcardData(current.drafts)).data, Date.now()).length;
+  },
+  /** The decks a new flashcard can go in, from the index and the review file alone. */
+  async flashcard_decks({ vaultKey }) {
+    const current = active(vaultKey);
+    const { data } = await readFlashcardData(current.drafts);
+    return [...new Set([...current.index.reviewItems().map(item => item.deck), ...data.decks])].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  },
+  async create_flashcard({ vaultKey, card }) {
+    const current = active(vaultKey);
+    const newFolder = card.deck !== 'Default' && !(await current.vault.fs.stat(card.deck));
+    const made = await createFlashcard(current.drafts, card);
+    current.remember(made.card.id, made.text);
+    addons.emit('card-created', { path: made.card.id });
+    await report(current, [made.card.id], newFolder);
+    return made;
+  },
+  async undo_flashcard({ vaultKey, id, text }) {
+    const current = active(vaultKey);
+    const undone = await undoFlashcard(current.drafts, id, text);
+    if (undone) { addons.emit('card-deleted', { path: id }); await report(current, [id], false); }
+    return undone;
   },
   make_deck: ({ vaultKey, deck }) => makeDeckFolder(active(vaultKey).vault.fs, deck),
   trash_deck: ({ vaultKey, deck }) => trashDeckFolder(active(vaultKey).vault.fs, deck),

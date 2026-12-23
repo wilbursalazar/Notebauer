@@ -202,11 +202,12 @@ class LinkTitleWidget extends WidgetType {
 
 /** A flashcard's "%% back %%" line drawn as a rule with a small label; the text itself is there when the cursor is. */
 class BackDivider extends WidgetType {
-  eq() { return true; }
-  toDOM() { const rule = document.createElement('span'); rule.className = 'nb-card-back'; rule.textContent = 'Back'; return rule; }
+  constructor(label) { super(); this.label = label; }
+  eq(other) { return other.label === this.label; }
+  toDOM() { const rule = document.createElement('span'); rule.className = 'nb-card-back'; rule.textContent = this.label; return rule; }
   ignoreEvent() { return false; }
 }
-const backDivider = Decoration.replace({ widget: new BackDivider() });
+const dividers = Object.fromEntries(['Back', 'Source'].map(label => [label.toLowerCase(), Decoration.replace({ widget: new BackDivider(label) })]));
 
 function createDecorations(view, active) {
   const { state } = view;
@@ -302,7 +303,8 @@ function createDecorations(view, active) {
       if (!/^ {4}|^\t/.test(line.text)) {
         const passage = / \^nb-[\w-]+$/.exec(line.text);
         if (passage && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) markerRange(line.from + passage.index, line.to);
-        if (/^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/i.test(line.text) && !isEditing(line.from, line.to) && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) ranges.push(backDivider.range(line.from, line.to));
+        const divider = /^[ \t]*%%[ \t]*(back|source)[ \t]*%%[ \t]*$/i.exec(line.text);
+        if (divider && !isEditing(line.from, line.to) && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) ranges.push(dividers[divider[1].toLowerCase()].range(line.from, line.to));
         const comment = /^<!-- cardify:[^\r\n]*-->[ \t]*$/.exec(line.text);
         if (comment) markerRange(line.from, line.to);
         for (const mark of line.text.matchAll(/<!--(?:nb-(?:target|ref):[\w-]+| \/?notebauer-zotero-bibliography | nb-auto:\w+ )-->/g)) {
@@ -428,7 +430,10 @@ export function clozeEdit(text, from, to, same = false) {
   const open = `{{c${n}::`, inner = text.slice(from, to);
   return { from, to, insert: `${open}${inner}}}`, anchor: from + open.length, head: from + open.length + inner.length };
 }
+/** Where Flashcards is on, a passage chosen in a note becomes a flashcard of its own; the note keeps its words. */
+const clozeElsewhere = Facet.define({ combine: values => values[0] ?? null });
 const cloze = same => view => {
+  if (view.state.facet(clozeElsewhere)?.(view)) return true;
   if (view.state.readOnly) return false;
   const { from, to } = view.state.selection.main;
   const edit = clozeEdit(view.state.doc.toString(), from, to, same);
@@ -521,6 +526,7 @@ const selectionTools = (extraActions, options, icon) => showTooltip.compute(['se
   const wikiAllowed = doc.lineAt(from).number === doc.lineAt(to).number && !/[\[\]]/.test(doc.sliceString(from, to));
   const extras = extraActions?.({ text, line: line.number }) ?? [];
   const available = options && new Map([...allFormats, ...extras].map(item => [item.title, item]));
+  if (!extras.some(item => item.title === 'Flashcard')) available?.delete('Cloze');
   const ordered = options?.filter(({ title, visible }) => visible && available.has(title)).map(({ title }) => available.get(title));
   if (ordered && !ordered.length) return null;
   return {
@@ -601,7 +607,7 @@ const formatKeys = [
   } },
 ];
 
-export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onSelectionLine, onCaret, onFolds,
+export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onCloze, onSelectionLine, onCaret, onFolds,
   customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, researchTools, nativeTyping = false }) {
   const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
   const mode = new Compartment();
@@ -642,7 +648,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     // instead of riding it, as in long-form writing apps. Cards keep CodeMirror's default.
     EditorView.scrollMargins.of(view => view.dom.closest('#writing-pane[data-manuscript], .m-manuscript')
       ? { top: 40, bottom: Math.round(view.scrollDOM.clientHeight * 0.25) } : null),
-    formatDismissed, selectionToolbar.of(toolbarExtension()), growth.of([]),
+    clozeElsewhere.of(onCloze ?? null), formatDismissed, selectionToolbar.of(toolbarExtension()), growth.of([]),
     EditorView.domEventHandlers({
       contextmenu(event, view) {
         const { from, to, empty } = view.state.selection.main;
@@ -715,6 +721,8 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     follow(target.target, target.wiki);
   }, { capture: true });
   return {
+    /** Runs a flashcard command on the editor's own view (its selection and where it is on screen). */
+    flashcard: run => run(view),
     /** Reads typed input CodeMirror is holding until the next frame (it waits for animation
      * frames, which stop while the window isn't painted), so a save never misses it. */
     flushInput() {

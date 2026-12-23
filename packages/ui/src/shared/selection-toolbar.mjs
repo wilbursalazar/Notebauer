@@ -8,6 +8,7 @@ const entries = [
   ['Bulleted list', 'bullet', true], ['Numbered list', 'numbered'], ['Checkbox list', 'task'], ['Block quote', 'quote'], ['Code block', '{}'],
   ['Wiki Link', 'link', true], ['Web link', 'web'], ['Footnote', '[¹]'], ['Zotero source', 'zotero', true],
   ['Inline Math', '$', true], ['Display Math', '$$'],
+  ['Flashcard', 'flashcards', true], ['Cloze', '[…]', true],
   ['Paragraph', '¶'], ['Heading 4', 'H4'], ['Heading 5', 'H5'], ['Heading 6', 'H6'],
   ['Make Research Card from Selection', 'R+', true], ['Make Quick Card from Selection', 'Q+', true],
   ['Make Zettel from Selection', 'Z+', true], ['Copy selected Markdown', 'copy', true],

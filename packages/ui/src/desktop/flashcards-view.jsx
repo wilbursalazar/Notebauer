@@ -4,7 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDeck, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, deckInside, deckRenameProblem, deckTree, flashcardStats, folderDeck,
-  itemSides, newLeftToday, newSchedule, paramsOf, planDeckRename, previewIntervals, removeEmptyDeck, renamedDeck, reviewItems, studyQueue, typedAnswer,
+  itemSides, needsQuestion, newLeftToday, newSchedule, paramsOf, planDeckRename, previewIntervals, removeEmptyDeck, renamedDeck, reviewItems, studyQueue, typedAnswer,
 } from '@notebauer/core/flashcards.ts';
 import { MIN_REVIEWS } from '@notebauer/core/fsrs-optimizer.ts';
 import { invoke, listen } from './backend.js';
@@ -103,6 +103,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
 
   const cardsByPath = useMemo(() => new Map((snapshot?.cards ?? []).map(card => [card.path, card])), [snapshot]);
   const items = useMemo(() => (snapshot?.cards ?? []).flatMap(reviewItems), [snapshot]);
+  const waiting = useMemo(() => (snapshot?.cards ?? []).filter(needsQuestion), [snapshot]);
   const counts = useMemo(() => snapshot ? deckCounts(items, snapshot.data, now) : [], [items, snapshot, now]);
 
   // Saves after each change, one write at a time; if the file changed elsewhere, the answer is re-applied on the fresh copy.
@@ -290,17 +291,19 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
       : mode === 'stats' ? <Stats items={items} data={snapshot.data} now={now} training={training} train={() => void train()}
           setNewPerDay={value => update(data => ({ ...data, newPerDay: value }))}
           setRetention={value => update(data => ({ ...data, retention: value }))} />
+      : mode === 'waiting' ? <Browse title="Need a question" cards={waiting} data={snapshot.data} now={now} openCard={openCard}
+          decks={deckTree(counts).map(row => row.deck)} moveCards={moveCards} back={() => setMode('decks')} />
       : mode === 'browse' ? <Browse deck={deck} cards={snapshot.cards} data={snapshot.data} now={now} openCard={openCard}
           decks={deckTree(counts).map(row => row.deck)} moveCards={moveCards}
           study={() => study(deck)} add={() => void add(deck)} back={() => setMode('decks')} />
-      : <Decks counts={counts} newLeft={newLeft} study={study} browse={browse} add={which => void add(which)} vaultKey={vaultKey} setProblem={setProblem}
+      : <Decks waiting={waiting.length} showWaiting={() => { setDeck(null); setMode('waiting'); }} counts={counts} newLeft={newLeft} study={study} browse={browse} add={which => void add(which)} vaultKey={vaultKey} setProblem={setProblem}
           importFile={canImport ? () => void importFile() : null} blocked={pairing}
           cards={snapshot.cards} newDeck={name => void newDeck(name)} renameDeck={renameDeck} deleteDeck={name => void deleteDeck(name)} />}
     {pairing && <Pairing name={controller} close={() => setPairing(false)} />}
   </section></OpenLink.Provider>;
 }
 
-function Decks({ counts, newLeft, study, browse, add, importFile, blocked, vaultKey, cards, setProblem, newDeck, renameDeck, deleteDeck }) {
+function Decks({ waiting, showWaiting, counts, newLeft, study, browse, add, importFile, blocked, vaultKey, cards, setProblem, newDeck, renameDeck, deleteDeck }) {
   const [printing, setPrinting] = useState(null);
   const [naming, setNaming] = useState(null); // { parent, text }: a new deck being named (parent null: top level)
   const [renaming, setRenaming] = useState(null); // { deck, text }
@@ -393,10 +396,12 @@ function Decks({ counts, newLeft, study, browse, add, importFile, blocked, vault
     catch (error) { setProblem(`Couldn’t print the deck: ${error?.message ?? error}`); }
     finally { setPrinting(null); }
   };
+  const waitingLine = waiting > 0 && <button type="button" className="flash-quiet flash-waiting" onClick={showWaiting}>{waiting} {waiting === 1 ? 'flashcard needs' : 'flashcards need'} a question ›</button>;
   if (!counts.length) return <div className="flash-start">
     <h2>Your first flashcard</h2>
-    <p>Any card becomes a flashcard when it has a back. Write the question, a line with <code>%% back %%</code>, then the answer;
-      or hide words for a cloze card like <code>{'{{c1::325}}'}</code>. Its folder is its deck, or set <code>deck:</code> in its frontmatter.</p>
+    <p>Select a passage in anything you read or write and choose Flashcard (⇧⌘A), or Cloze (⇧⌘C) to hide words in it.
+      Your notes stay as they are; each flashcard links back to where it came from.</p>
+    {waitingLine}
     <div className="flash-actions"><button type="button" className="flash-primary" onClick={() => add(null)}>Write a Card</button>
       {importFile && <button type="button" className="flash-quiet" onClick={importFile}>Import from Anki…</button>}
       {naming && !naming.parent ? nameForm(null) : <button type="button" className="flash-quiet" onClick={() => setNaming({ parent: null, text: '' })}>+ New Deck</button>}</div>
@@ -410,6 +415,7 @@ function Decks({ counts, newLeft, study, browse, add, importFile, blocked, vault
     <div className="flash-deck-bar">
       {naming && !naming.parent ? nameForm(null)
         : <button type="button" className="flash-quiet flash-new-deck-button" onClick={() => setNaming({ parent: null, text: '' })} title="A deck is a folder in your vault">+ New Deck</button>}
+      {waitingLine}
     </div>
     <table>
       <thead><tr><th>Deck</th><th title="New cards waiting">New</th><th title="Being learned today">Learning</th><th title="Reviews due today">Due</th><th /></tr></thead>
@@ -593,6 +599,7 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish, sessi
         <hr />
         {verdict && <p className={`flash-verdict ${verdict}`}>{verdict === 'exact' ? '✓ Correct' : verdict === 'close' ? `Almost: ${expected}` : `The answer: ${expected}`}</p>}
         <div className="flash-answer"><CardFace text={sides.answer} source={current.path} /></div>
+        {card.source && <div className="flash-origin" title="Where this comes from">↗ <CardFace text={card.source} source={current.path} /></div>}
       </>}
     </article>
     <footer className="flash-controls">
@@ -667,7 +674,7 @@ function Memory({ data, training, train, setRetention }) {
 }
 
 /** The cards in a deck (and its subdecks), with where each stands. Click one to edit it. */
-function Browse({ deck, cards, data, now, openCard, study, add, back, decks, moveCards }) {
+function Browse({ title, deck = null, cards, data, now, openCard, study, add, back, decks, moveCards }) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState(() => new Set()); // paths ticked for Move to Deck
   const [newName, setNewName] = useState(null);
@@ -699,18 +706,18 @@ function Browse({ deck, cards, data, now, openCard, study, add, back, decks, mov
     return days === 1 ? 'Tomorrow' : days < 60 ? `In ${days} days` : new Date(due).toLocaleDateString();
   };
   const firstLine = text => text.replace(/^#+\s*/, '').split('\n').find(line => line.trim())?.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '[$1]') ?? '';
-  useGamepadButtons(button => { if (button === BUTTON.circle || button === BUTTON.options) back(); else if (button === BUTTON.cross) study(); });
+  useGamepadButtons(button => { if (button === BUTTON.circle || button === BUTTON.options) back(); else if (button === BUTTON.cross) study?.(); });
   return <div className="flash-browse">
     <div className="flash-browse-bar">
       <button type="button" className="flash-quiet" onClick={back}>‹ Decks</button>
-      <h2>{deck ?? 'All cards'}</h2>
+      <h2>{title ?? deck ?? 'All cards'}</h2>
       <span className="flash-spacer" />
       <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search cards" aria-label="Search cards" />
       <select value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort by">
         <option value="due">By due date</option><option value="name">By name</option><option value="lapses">Most forgotten</option>
       </select>
-      <button type="button" className="flash-quiet" onClick={add}>Add Card</button>
-      <button type="button" className="flash-primary small" onClick={study} disabled={!rows.length}>Study</button>
+      {add && <button type="button" className="flash-quiet" onClick={add}>Add Card</button>}
+      {study && <button type="button" className="flash-primary small" onClick={study} disabled={!rows.length}>Study</button>}
     </div>
     {picked.size > 0 && <div className="flash-move-bar">
       <b>{picked.size} {picked.size === 1 ? 'card' : 'cards'} selected</b>
@@ -737,7 +744,7 @@ function Browse({ deck, cards, data, now, openCard, study, add, back, decks, mov
         <tbody>{rows.map(({ card, due, state, sides, lapses }) => <tr key={card.path} onClick={() => openCard(card.path)} title="Open this card" className={picked.has(card.path) ? 'picked' : undefined}>
           <td className="flash-pick" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${card.title}`}
             checked={picked.has(card.path)} onChange={event => pick(card.path, event.target.checked)} /></td>
-          <td><b>{firstLine(card.title)}</b>{card.back ? <small>→ {firstLine(card.back)}</small>
+          <td><b>{needsQuestion(card) ? 'No question yet' : firstLine(card.title)}</b>{card.back ? <small>→ {firstLine(card.back)}</small>
             : firstLine(card.front) !== firstLine(card.title) ? <small>{firstLine(card.front)}</small> : null}</td>
           {deck == null && <td>{card.deck}</td>}
           <td>{TYPES.find(([value]) => value === card.type)?.[1] ?? card.type}{sides > 1 ? <small>{sides} sides</small> : null}</td>

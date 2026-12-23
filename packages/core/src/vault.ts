@@ -23,6 +23,8 @@ export interface Card {
   preview: string;
   color: string | null;
   index_subject: boolean;
+  /** A flashcard of its own (made with New Flashcard), not a note: it stays out of the card lists. */
+  flashcard?: boolean;
 }
 
 export { MANUSCRIPT_ROOT, LEGACY_MANUSCRIPT_ROOT } from './fs.ts';
@@ -92,6 +94,7 @@ export function describe(id: string, text: string, modifiedAt: number | null): C
     modified_at: modifiedAt,
     preview: previewText(text.slice(header(text)?.length ?? 0)),
     color: label(metadata(text, 'color:')),
+    ...(!manuscript && metadata(text, 'notebauer_kind:') === 'flashcard' ? { flashcard: true } : {}),
     index_subject: !manuscript && id !== 'Register.md' && isIndexSubject(text),
   };
 }

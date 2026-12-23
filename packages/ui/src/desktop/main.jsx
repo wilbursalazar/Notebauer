@@ -69,6 +69,7 @@ import DebateView from './debate-view.jsx';
 import './debate-view.css';
 import FlashcardsView from './flashcards-view.jsx';
 import './flashcards-view.css';
+import { canMakeFlashcards, FlashcardBoxHost, flashcardFromEditor, newFlashcard } from './flashcard-box.jsx';
 import { notesFromCard } from '@notebauer/core/anki-import.ts';
 import { parseTable } from '@notebauer/core/blocks.ts';
 import { parseFlashcard } from '@notebauer/core/flashcards.ts';
@@ -173,6 +174,7 @@ function Notebauer() {
   };
   const [cardOffer, setCardOffer] = useState(null); // questions found in a card, on their way to Flashcards
   const [flashcardsDue, setFlashcardsDue] = useState(0);
+  const [studySource, setStudySource] = useState(false);
   const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards', deskOpen = canvas === 'desk';
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
   const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
@@ -434,7 +436,9 @@ function Notebauer() {
       openDiagram: () => diagramOpener.current?.(),
       researchTools: () => chrome.current.researchTools,
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
+      onCloze: view => flashcardFromEditor(view, 'cloze', () => activeCard.current),
       selectionActions: selection => [
+        ...(canMakeFlashcards() ? [{ title: 'Flashcard', run: view => flashcardFromEditor(view, 'basic', () => activeCard.current) }] : []),
         ...(actions.current.passageActions?.(selection) ?? []),
         { title: 'Zotero source', run: () => actions.current.selectionZotero() },
       ],
@@ -555,6 +559,7 @@ function Notebauer() {
           chrome.current.navigateZettel?.(key)) { event.preventDefault(); return; }
       if (!(event.metaKey || event.ctrlKey)) return;
       if (key === 'enter' && event.shiftKey && !event.altKey && chrome.current.toggleWritingFocus?.()) { event.preventDefault(); return; }
+      if (key === 'a' && event.shiftKey && !event.altKey && event.target.closest?.('.cm-editor') && chrome.current.cardFlashcard?.()) { event.preventDefault(); return; }
       if (key === 't' && event.shiftKey && !event.altKey) {
         event.preventDefault();
         void chrome.current.reopenTab();
@@ -2277,14 +2282,30 @@ function Notebauer() {
   function focusedEditor() {
     return focusedSide ? sideEditors.current.get(focusedSide.id)?.view(focusedGroup.id) : editor.current;
   }
-  /** Adds the line between question and answer at the end, ready to write the answer. */
-  function addFlashcardBack() {
-    const target = focusedEditor();
-    if (!target) return;
-    const text = target.snapshot().toString(), end = text.trimEnd().length;
-    target.replaceRange(end, text.length, '\n\n%% back %%\n\n');
-    target.focus?.();
+  /** A flashcard from the card being written: the chosen passage, or the whole card with its title as the question to reword. */
+  function cardFlashcard() {
+    const target = focusedEditor(), entry = outputEntry;
+    if (!target || !entry || !canMakeFlashcards()) return false;
+    const now = () => focusedSide ? entry : activeCard.current;
+    if (target.flashcard?.(view => !view.state.selection.main.empty && flashcardFromEditor(view, 'basic', now))) return true;
+    const text = target.snapshot().toString().replace(/^\uFEFF?---[ \t]*\r?\n(?:[^\n]*\n)*?(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/, '');
+    const bounds = document.activeElement?.closest?.('.cm-editor')?.getBoundingClientRect();
+    return newFlashcard({ type: 'basic', front: entry.title ?? '', back: text.replace(/^\s*# [^\n]*\n?/, '').replace(/^\[\^[^\]]+\]:.*$/gm, '').trim(), place: entry.id, label: entry.title,
+      source: () => { const card = now(); return card?.id && !card.external ? { card: card.id, title: card.title ?? '' } : null; },
+      anchor: bounds ? { left: bounds.left, right: bounds.right, top: bounds.top + 40, bottom: bounds.top + 60 } : null, returnTo: () => target.focus?.() });
   }
+  // The flashcards made from the card on show, for the quiet count beside the Flashcard button.
+  const flashcardCount = useMemo(() => vault?.cards.filter(entry => entry.flashcard).length ?? 0, [vault?.cards]);
+  const [cardFlashcards, setCardFlashcards] = useState({ id: null, list: [] });
+  useEffect(() => {
+    const id = outputEntry?.id;
+    if (!flashcardsOn || !id || outputEntry.external || !flashcardCount) { setCardFlashcards({ id: null, list: [] }); return undefined; }
+    let current = true;
+    invoke('card_links', { vaultKey: recovery.current.key, id }).then(({ incoming }) => {
+      if (current) setCardFlashcards({ id, list: incoming.map(([source]) => source).filter(source => cardsById.get(source)?.flashcard) });
+    }, () => {});
+    return () => { current = false; };
+  }, [flashcardsOn, outputEntry?.id, flashcardCount]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Questions already written in this card (tables, Q: and A: lines, {{hide:answer}}) as flashcards of their own. */
   function flashcardsFromCard() {
     const target = focusedEditor(), entry = outputEntry;
@@ -2365,6 +2386,8 @@ function Notebauer() {
       if (busy || (!items.length && !activeCard.current?.id)) return false;
       showWorkspaceMenu(event, [
         ...clipboard.map(([label, run]) => [label, () => run().catch(error => setStatus(String(error)))]),
+        ...(canMakeFlashcards() ? [['Flashcard…', 'basic'], ['Cloze…', 'cloze']].map(([label, type]) => [label, () => editor.current.flashcard(view =>
+          flashcardFromEditor(view, type, () => activeCard.current) || view.state.selection.main.empty || editor.current.format('cloze'))]) : []),
         ...(activeCard.current?.id && !activeCard.current.external
           ? [['Copy Passage Link', () => copyPassageLink(selection)]] : []),
         ...items.slice(0, 3).map(item => [item.title, item.run]),
@@ -2485,6 +2508,7 @@ function Notebauer() {
     return null;
   };
   chrome.current = {
+    cardFlashcard,
     async reopenTab() {
       while (closedTabs.current.length) {
         const id = closedTabs.current.pop();
@@ -3590,6 +3614,8 @@ function Notebauer() {
     return () => { gone = true; clearTimeout(timer); clearInterval(hourly); stop?.(); window.removeEventListener('focus', later); };
   }, [flashcardsOn, flashcardsOpen, vaultSession, Boolean(vault)]); // eslint-disable-line react-hooks/exhaustive-deps
   const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: flashcardsOn, flashcardsDue, inbox: interfaceSettings.inbox });
+  // A flashcard's source opens beside the study card, and the pane closes again with either of them.
+  useEffect(() => { if (!flashcardsOpen) setStudySource(false); }, [flashcardsOpen]);
   const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || (flashcardsOpen && flashcardsOn) || (deskOpen && researcherOn && manuscriptOpen));
   const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
     : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
@@ -4158,10 +4184,14 @@ function Notebauer() {
           ...(asked && asked !== 'cloze' ? [
             ...[['basic', 'Front and Back'], ['reverse', 'Asked Both Ways'], ['typed', 'Type the Answer']].map(([type, label]) => ({
               label, checked: asked === type, run: () => changeCardMetadata('flashcard', type) })), '-',
-          ] : [{ label: 'Add a Back', run: addFlashcardBack }]),
-          { label: 'Hide Selection (⇧⌘C)', run: () => focusedEditor()?.format('cloze') },
-          { label: 'Make Flashcards from This Card…', run: flashcardsFromCard },
+          ] : []),
+          ...(asked ? [{ label: 'Hide Selection (⇧⌘C)', run: () => focusedEditor()?.format('cloze') }] : []),
+          { label: 'New Flashcard… (⇧⌘A)', run: cardFlashcard },
+          { label: 'Find Questions in This Card…', run: flashcardsFromCard },
         ]; }} />}
+        {ribbonEntry && !manuscriptOpen && cardFlashcards.id === ribbonEntry.id && cardFlashcards.list.length > 0 &&
+          <ChromeMenu label={`${cardFlashcards.list.length} ${cardFlashcards.list.length === 1 ? 'flashcard' : 'flashcards'}`} items={() => cardFlashcards.list.map(id => ({
+            label: cardsById.get(id)?.title ?? id, run: () => { const entry = cardsById.get(id); if (entry) openBeside(entry, null, undefined, undefined, true); } }))} />}
         {ribbonColor}
         {ribbonType === 'zettel' ? <ZettelControls key={`zettel:${ribbonKey}`} number={ribbonDraftFields.number ?? ribbonEntry.number}
           busy={busy} onBranch={() => createRelatedZettel(false)} onContinue={() => createRelatedZettel(true)}
@@ -4342,7 +4372,7 @@ function Notebauer() {
         onCollapse={reading ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))
           : !manuscriptOpen ? (sideGroups.length ? (sidePreview ? () => setSidePreview(false) : null) : () => hideMainPreview(true)) : null}
         reader={Boolean(reading)} expanded={readerExpanded} zoom={interfaceSettings.zoom}
-        writingOnly={(canvasOpen && !(mapOpen && researchVisible)) || !reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
+        writingOnly={(canvasOpen && !(mapOpen && researchVisible) && !(flashcardsOpen && studySource && reading)) || !reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
         hideBeside={manuscriptOpen && (focusWriting || expositionPane !== 'cards')}
         panes={[{ id: 'primary', title: card?.title ?? 'Writing', content:
@@ -4382,9 +4412,11 @@ function Notebauer() {
             // A link on a flashcard follows like one in the editor, read from the flashcard's own place in the vault.
             if (busy) return;
             try {
+              const zoteroLink = !wiki && zoteroReaderLink(value);
+              if (zoteroLink) { setStudySource(true); void openZoteroLink(zoteroLink, value.trim()); return; }
               if (!wiki && /^[a-z][a-z\d+.-]*:/i.test(value.trim())) { void invoke('open_external_card_link', { value }).catch(error => setStatus(String(error))); return; }
               const pdf = pdfLink(value, wiki, source);
-              if (pdf) { void (wiki ? openWikiPdf(pdf) : openPdf(pdf)); return; }
+              if (pdf) { setStudySource(true); void (wiki ? openWikiPdf(pdf) : openPdf(pdf)); return; }
               const { entry, heading, newTitle } = resolveCardLink(value, wiki, source, vault?.cards ?? []);
               if (entry) openBeside(entry, heading, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, true);
               else if (newTitle) void openMissingWikiCard(newTitle);
@@ -4642,6 +4674,7 @@ function Notebauer() {
       print={printSupported ? entries => { setReference(null); void (reference === 'index' ? printBatch(entries) : printBibliography(entries)); } : null} />}
     {indexRequest && <IndexSubjectSheet entry={indexRequest.entry} cards={cardsById} error={status} close={() => setIndexRequest(null)}
       save={saveIndexSubject} zoom={interfaceSettings.zoom} />}
+    {vault && <FlashcardBoxHost vaultKey={recovery.current.key} openCard={made => openBeside(cardsById.get(made.id) ?? made, null, undefined, undefined, true)} />}
     {besideMenu && <PopupMenu x={besideMenu.x} y={besideMenu.y} items={besideMenu.items} close={focus => {
       setBesideMenu(null);
       if (focus) besideMenu.trigger.focus();

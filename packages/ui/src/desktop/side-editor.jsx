@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { canMakeFlashcards, flashcardFromEditor } from './flashcard-box.jsx';
 import { Text } from '@codemirror/state';
 import { invoke } from './backend.js';
 import { savedHeaderEdit } from './saved-header.js';
@@ -196,7 +197,9 @@ export default function SideEditor({ tab, group, active, busy, source, color = n
       linkTitle: target => actions.current.linkTitle?.(target) ?? null,
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
-      selectionActions: () => [{ title: 'Zotero source', run: () => actions.current.selectionZotero?.(tab.id, group) }],
+      onCloze: view => flashcardFromEditor(view, 'cloze', () => tab),
+      selectionActions: () => [...(canMakeFlashcards() ? [{ title: 'Flashcard', run: view => flashcardFromEditor(view, 'basic', () => tab) }] : []),
+        { title: 'Zotero source', run: () => actions.current.selectionZotero?.(tab.id, group) }],
       onFolds, onSelectionLine,
     });
     const detach = document.attach(group, editor, (modified, message) => {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { getCurrentWebviewWindow } from './backend.js';
+import { FlashcardBoxHost } from './flashcard-box.jsx';
 import PdfReader from './reader.jsx';
 
 export default function ReaderWindow() {
@@ -49,6 +50,7 @@ export default function ReaderWindow() {
       rememberPage={rememberPage} close={() => act({ type: 'close' })}
       returnToEditor={({ page, highlight }) => act({ type: 'return', page, highlight })}
       showReaderCard={(card, open) => act({ type: 'card', id: card.id, open })} />}
+    {context && <FlashcardBoxHost vaultKey={context.vaultKey} openCard={card => act({ type: 'card', id: card.id, open: true })} />}
     {status && <p role="status">{status}</p>}
   </>;
 }

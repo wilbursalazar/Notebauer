@@ -197,6 +197,8 @@ export function toggleListed(list, id) {
  */
 export function smartListCards(key, cards, { recents = [], favorites = [], lastPrint = 0, boards = [], connected = new Set() } = {}) {
   if (isStackKey(key)) return { entries: stackCards(boards, key, cards), sorted: false };
+  // Flashcards of their own live in Flashcards, search and their deck's folder, so they never bury the notes.
+  cards = cards.filter(card => !card.flashcard);
   const library = cards.filter(card => !card.manuscript);
   switch (key) {
     case 'all':

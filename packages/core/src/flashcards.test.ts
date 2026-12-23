@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  answer, compareTyped, deckCounts, emptyFlashcardData, flashcardStats, flashcardTemplate, formatWait, intervalFor, itemSides,
+  answer, compareTyped, deckCounts, emptyFlashcardData, flashcardStats, flashcardTemplate, formatWait, intervalFor, itemSides, needsQuestion,
   newSchedule, normalizeFlashcardData, parseFlashcard, previewIntervals, renameFlashcards, retrievability, review, reviewItems,
   studyQueue, typedAnswer, type Rating,
 } from './flashcards.ts';
@@ -322,4 +322,57 @@ test('deck folders are made whole and only empty ones go to the Trash; new count
   assert.deepEqual([row().cards, row().fresh], [58, 20]);
   for (let i = 0; i < 20; i++) data = answer(data, `c${i}#forward`, 4, NOW);
   assert.equal(row().fresh, 0, 'nothing new is promised once today’s are done');
+});
+
+test('a flashcard made from a note is its own file, linked back, and the note is left alone', async t => {
+  const { fs, drafts } = await scratchVault(t);
+  const { createFlashcard, undoFlashcard } = await import('./flashcard-cards.ts');
+  const { SearchIndex } = await import('./search.ts');
+  await fs.mkdir('Zettel');
+  const note = '---\ncard_id: "1/2"\n---\n# Health | optimism\n\nNicaea met in 325.[^1] ![map](../Attachments/map.png)\n\n[^1]: Eusebius\n';
+  await fs.writeText('Zettel/1-2-Health.md', note);
+  const source = { card: 'Zettel/1-2-Health.md', title: 'Health | optimism' };
+  const cloze = await createFlashcard(drafts, { type: 'cloze', deck: 'Church/Councils', front: 'Nicaea met in {{c1::325}}.[^1] ![map](../Attachments/map.png)', back: '', source });
+  assert.equal(cloze.card.id.startsWith('Church/Councils/'), true);
+  assert.equal(cloze.card.flashcard, true);
+  assert.match(cloze.text, /\[\[\/Zettel\/1-2-Health\|Health optimism\]\]/);
+  assert.match(cloze.text, /\]\(\.\.\/\.\.\/Attachments\/map\.png\)/);
+  assert.equal(await fs.readText('Zettel/1-2-Health.md'), note);
+  const parsed = parseFlashcard(cloze.card.id, cloze.text)!;
+  assert.equal(parsed.type, 'cloze');
+  assert.equal(parsed.back, '', 'the back stays empty');
+  assert.equal(parsed.front.includes('%%'), false);
+  assert.equal(parsed.source, '[[/Zettel/1-2-Health|Health optimism]]');
+  const extra = await createFlashcard(drafts, { type: 'cloze', deck: 'Church', front: '{{c1::Constantine}} called it.', back: 'In spring.', source });
+  const withExtra = parseFlashcard(extra.card.id, extra.text)!;
+  assert.equal(withExtra.type, 'cloze');
+  assert.equal(itemSides(withExtra, reviewItems(withExtra)[0]).answer, '**Constantine** called it.\n\nIn spring.');
+  // It counts as a backlink, but doesn't file the note.
+  const index = new SearchIndex();
+  for (const id of ['Zettel/1-2-Health.md', cloze.card.id]) { const text = await fs.readText(id); index.update(await drafts.vault.describeFile(id, text), text); }
+  assert.deepEqual(index.linksFor('Zettel/1-2-Health.md').incoming.map(([id]) => id), [cloze.card.id]);
+  assert.deepEqual(index.connectedIds(), []);
+  await fs.writeText(extra.card.id, extra.text + 'more', { expected: extra.text });
+  assert.equal(await undoFlashcard(drafts, extra.card.id, extra.text), false, 'a changed flashcard stays');
+  await assert.rejects(createFlashcard(drafts, { type: 'cloze', deck: 'Church', front: 'No blank', back: '' }), /Hide at least one word/);
+  await assert.rejects(createFlashcard(drafts, { type: 'basic', deck: 'Manuscripts/Book', front: 'Q', back: 'A' }), /writing folder/);
+});
+
+test('a flashcard saved without a question waits instead of being asked', async t => {
+  const { drafts } = await scratchVault(t);
+  const { createFlashcard } = await import('./flashcard-cards.ts');
+  const made = await createFlashcard(drafts, { type: 'basic', deck: '', front: ' ', back: 'AD 325', source: { href: '/Books/Church%20History.pdf#page=143', label: 'Church History, p. 143' } });
+  assert.equal(made.card.id, 'Flashcards/AD 325.md');
+  const card = parseFlashcard(made.card.id, made.text)!;
+  assert.equal(needsQuestion(card), true);
+  assert.deepEqual(reviewItems(card), []);
+  assert.equal(card.source, '[Church History, p. 143](/Books/Church%20History.pdf#page=143)');
+  const asked = parseFlashcard(made.card.id, made.text.replace('\n\n%% back', '\nWhen was Nicaea?\n\n%% back'))!;
+  assert.equal(needsQuestion(asked), false);
+  assert.equal(reviewItems(asked).length, 1);
+  assert.equal(asked.back, 'AD 325');
+});
+
+test('a card without a question is named after its answer, never after the back marker', () => {
+  assert.equal(parseFlashcard('F/a.md', '%% back %%\n\nConstantine called it.\n')?.title, 'Constantine called it.');
 });

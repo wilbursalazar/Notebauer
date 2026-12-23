@@ -2,7 +2,7 @@ import { Glyph } from './icons.jsx';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
 export default function ReaderHighlightMenu({
-  anchor, colors, mark, hasCard, withNote, busy, onColor, onCard, onNote, onCopy, onDelete,
+  anchor, colors, mark, hasCard, withNote, busy, onColor, onCard, onFlashcard, onNote, onCopy, onDelete,
 }) {
   const menu = useRef(null);
   const [noteOpen, setNoteOpen] = useState(Boolean(withNote));
@@ -36,20 +36,24 @@ export default function ReaderHighlightMenu({
       if (noteOpen && !busy) onNote(note);
     }}>
     <div className="reader-highlight-actions">
-      <div className="reader-highlight-colors" role="group" aria-label="Highlight color">
+      {colors && <div className="reader-highlight-colors" role="group" aria-label="Highlight color">
         {colors.map(([name, color]) => <button key={color} type="button" disabled={busy}
           aria-label={`${mark ? 'Change to' : 'Highlight in'} ${name}`}
           aria-pressed={mark ? mark.color?.toLowerCase() === color : undefined}
           title={name} onClick={() => onColor(color)} style={{ backgroundColor: color }} />)}
-      </div>
+      </div>}
       {/* Swift's HighlightMenu: Card with its label, then Note, Copy and Delete as icons with Swift's tooltips. */}
       <button type="button" className="reader-highlight-card" disabled={busy} onClick={() => onCard(noteOpen ? note : '')}
-        title={hasCard ? 'Open the card made from this highlight' : 'Highlight and make a card (⌘E)'}>
+        title={hasCard ? 'Open the card made from this highlight' : colors ? 'Highlight and make a card (⌘E)' : 'Make a card that quotes this passage'}>
         <Glyph name="cards" size={13} />{hasCard ? 'Open Card' : 'Card'}
       </button>
-      <button type="button" className="reader-highlight-icon" disabled={busy} aria-expanded={noteOpen} aria-label="Note"
+      {onFlashcard && <>
+        <button type="button" className="reader-highlight-card" title="The passage is the answer; you write the question (⇧⌘A)" onClick={() => onFlashcard('basic')}>Flashcard</button>
+        <button type="button" className="reader-highlight-card" title="Hide words in this passage (⇧⌘C)" onClick={() => onFlashcard('cloze')}>Cloze</button>
+      </>}
+      {onNote && <button type="button" className="reader-highlight-icon" disabled={busy} aria-expanded={noteOpen} aria-label="Note"
         title="Add a note: it's kept with the highlight and written into the card"
-        onClick={() => setNoteOpen(open => !open)}><Glyph name="draft" size={14} /></button>
+        onClick={() => setNoteOpen(open => !open)}><Glyph name="draft" size={14} /></button>}
       <button type="button" className="reader-highlight-icon" aria-label="Copy" title="Copy the passage" onClick={onCopy}><Glyph name="copy" size={14} /></button>
       {mark && <button type="button" className="reader-highlight-icon" disabled={busy} aria-label="Delete" title="Delete this highlight (its card stays)"
         onClick={onDelete}><Glyph name="trash" size={14} /></button>}
