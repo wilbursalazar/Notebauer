@@ -1176,7 +1176,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       ['Cite Source…', () => citeAtCaret()],
       ['Cross-reference…', () => setSheet('reference')],
       ['Research Desk', () => setSheet('desk')],
-      ['Word Goals…', () => setSheet('goals')],
+      ['Writing Goals…', () => setSheet('goals')],
       ['Save PDF…', () => void output('export_pdf')],
       ['Print…', () => void output('print_card')],
       ...(book ? [['Compile Manuscript…', () => setSheet('compile')]] : []),

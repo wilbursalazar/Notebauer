@@ -65,7 +65,7 @@ export function GoalsSheet({ stats, vault, chapter, change, close }) {
     close();
   };
   const top = Math.min(...stats.sections.map(section => section.level));
-  return <Sheet title="Word Goals" close={done}>
+  return <Sheet title="Writing Goals" close={done}>
     <ul className="m-list m-inset">
       <Goal label={chapter ? 'This chapter' : 'This document'} detail={words(stats.words)} value={whole} change={setWhole} />
       <Goal label="Each day" detail={`${words(stats.today)} today`} value={daily} change={setDaily} />

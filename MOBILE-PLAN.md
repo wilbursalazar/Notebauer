@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 19 is installed on the iPhone (23 Dec); the iPad was out of reach and still has 18; how it does with the real vault is for Wilbur to say.
+Build 20 is installed on the iPhone (23 Dec); the iPad was out of reach and still has 18; how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -166,7 +166,8 @@ and print on iPhone and iPad.
   Not looked at: Debate, Index, Research Desk and Compile in a small window or with large text; two apps side by side; any of it on a device.
 - [ ] Trackpad and hardware keyboard on a real iPad: hover, right-click and the shortcuts above.
 - [ ] VoiceOver itself, read through once on a device.
-- [ ] Same words and icons as the Mac.
+- [x] Same words and icons as the Mac. The icons are the Mac's own set; every menu name was compared with the Mac's. One differed: Word Goals is
+  now Writing Goals (in the next build, not in 20).
 
 ## How each step ships
 Test first (it must fail without the change), then unit tests, mobile-check, the simulators, commit and push. Shared code
