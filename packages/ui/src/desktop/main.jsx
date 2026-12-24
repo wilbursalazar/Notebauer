@@ -1,5 +1,5 @@
 import FileHistory from './file-history.jsx';
-import { restoreWorkspace } from './workspace-session.js';
+import { entryAt, restoreWorkspace } from './workspace-session.js';
 import { recordSession } from './writing-history.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AddonPalette } from './addon-palette.jsx';
@@ -1323,10 +1323,12 @@ function Notebauer() {
     saved.current = null;
     if (!sameVault) await restoreDraft(next.recovery, next.cards);
     // As Swift does: with no recovered draft taking its place, the last card opens again.
-    const last = !sameVault && !activeCard.current && localStorage.getItem(lastCardKey(next.recovery_key));
-    const lastEntry = last && next.cards.find(entry => entry.id === last);
+    // The app opens where it was left: Cards, Exposition or Flashcards (Wilbur, 24 Dec).
+    const lastEntry = !sameVault && !activeCard.current && entryAt(workspace.place, next.cards,
+      localStorage.getItem(lastCardKey(next.recovery_key)), localStorage.getItem(lastManuscriptKey(next.recovery_key)));
     if (lastEntry && await loadCard(lastEntry).catch(() => false)) setStatus(`Reopened ${lastEntry.id.split('/').at(-1)}.`);
     if (!next.recovery) {
+      if (!sameVault && workspace.place === 'flashcards') setCanvas('flashcards');
       setFolder(workspace.folder);
       if (workspace.reader) {
         const files = await invoke('reader_media', { vaultKey: next.recovery_key }).catch(() => []);
@@ -2653,9 +2655,10 @@ function Notebauer() {
     const tabs = openTabs.filter(tab => !tab.external).map(tab => tab.id);
     const reader = reading && !reading.zotero ? reading.id : null;
     try {
-      localStorage.setItem('workspace:' + vaultKey, JSON.stringify({ tabs, folder, reader, expanded: readerExpanded }));
+      localStorage.setItem('workspace:' + vaultKey, JSON.stringify({ tabs, folder, reader, expanded: readerExpanded,
+        place: flashcardsOpen ? 'flashcards' : card?.manuscript || card?.draftKind === 'manuscript' ? 'exposition' : 'cards' }));
     } catch { setStatus('Could not remember this workspace.'); }
-  }, [busy, vaultKey, openTabs, folder, reading, readerExpanded]);
+  }, [busy, vaultKey, openTabs, folder, reading, readerExpanded, flashcardsOpen, card]);
   const folderSortKey = shownFolder && 'folder-sort:' + JSON.stringify([vaultKey, shownFolder]);
   const [sortChoice, setSortChoice] = useState(null);
   const librarySort = useMemo(() => {

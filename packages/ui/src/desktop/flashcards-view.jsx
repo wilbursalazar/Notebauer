@@ -1,11 +1,11 @@
 // Flashcards: decks, a study session (Anki's: show the question, reveal, rate Again/Hard/Good/
-// Easy, scheduled with FSRS), stats, importing and printing. Cards are ordinary vault cards, written in the editor; see
+// Easy, scheduled with FSRS), a home page with the stats, importing and printing. Cards are ordinary vault cards, written in the editor; see
 // core/flashcards.ts for the format. Answers are saved to .notebauer/flashcards.json as you go.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Glyph } from './icons.jsx';
 import {
-  addDeck, allowMoreToday, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, deckInside, deckRenameProblem, deckTree, DRAWN_BLANKS, drawnCovers, flashcardStats, folderDeck,
+  addDeck, allowMoreToday, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, deckInside, deckRenameProblem, deckTree, DRAWN_BLANKS, drawnCovers, flashcardStats, folderDeck, hardest,
   isPaused, isStuck, itemSides, keyOf, needsQuestion, newLeftToday, newSchedule, paramsOf, pauseCards, planDeckRename, previewIntervals, removeEmptyDeck, renamedDeck, reviewItems, startOfTomorrow, startOver, studyQueue, typedAnswer,
 } from '@notebauer/core/flashcards.ts';
 import { MIN_REVIEWS } from '@notebauer/core/fsrs-optimizer.ts';
@@ -64,7 +64,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
   const [snapshot, setSnapshot] = useState(null);
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
-  const [mode, setMode] = useState(place?.mode ?? 'decks'); // decks | browse | waiting | study | import | stats
+  const [mode, setMode] = useState(place?.mode ?? (leading === undefined ? 'home' : 'decks')); // home | decks | browse | waiting | study | import (phones start at the decks)
   const [source, setSource] = useState(null); // the file being imported
   const [pairing, setPairing] = useState(false);
   const [training, setTraining] = useState(null); // null | 'running' | { report } | { error }
@@ -153,7 +153,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
   const browse = which => { setDeck(which); setMode('browse'); };
   // With the decks at the side there is always a deck here: the one chosen, or all of them.
   const here = deck !== null && counts.some(row => inDeck(row.deck, deck)) ? deck : null;
-  const showing = side && mode === 'decks' ? 'study' : mode;
+  const showing = side && mode === 'decks' ? 'study' : mode === 'home' && snapshot && !counts.length ? 'decks' : mode;
   const pickDeck = which => {
     if (showing === 'browse') browse(which);
     else if (showing !== 'study' || which !== here || only) study(which);
@@ -315,15 +315,15 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
   const view = useRef(null);
   useEffect(() => { if (snapshot && !view.current?.contains(document.activeElement)) view.current?.focus({ preventScroll: true }); }, [mode, Boolean(snapshot)]); // eslint-disable-line react-hooks/exhaustive-deps
   const tab = (key, name, open) => <button type="button" className="flash-quiet" onClick={open} disabled={!snapshot} aria-pressed={showing === key}>{name}</button>;
-  const decks = where => <Decks side={where} active={here} pick={pickDeck} waiting={waiting.length} showWaiting={() => { setDeck(null); setMode('waiting'); }} counts={counts} newLeft={newLeft} study={study} browse={browse} add={add} vaultKey={vaultKey} setProblem={setProblem}
+  const decks = where => <Decks side={where} active={showing === 'home' ? undefined : here} pick={pickDeck} waiting={waiting.length} showWaiting={() => { setDeck(null); setMode('waiting'); }} counts={counts} newLeft={newLeft} study={study} browse={browse} add={add} vaultKey={vaultKey} setProblem={setProblem}
     importFile={canImport ? () => void importFile() : null} blocked={pairing}
     cards={snapshot.cards} newDeck={name => void newDeck(name)} renameDeck={renameDeck} deleteDeck={name => void deleteDeck(name)} />;
   return <OpenLink.Provider value={openLink ?? null}><section className="flash-view" aria-label="Flashcards" ref={view} tabIndex={-1}>
     <header className="flash-bar">
       {leading}
+      {tab('home', 'Home', () => { setNow(Date.now()); setMode('home'); })}
       {side ? tab('study', 'Study', () => setMode('study')) : tab('decks', 'Decks', finish)}
       {tab('browse', 'Browse', () => browse(side ? here : null))}
-      {tab('stats', 'Stats', () => setMode('stats'))}
       <span className="flash-spacer" />
       <button type="button" className={`flash-quiet flash-pad${controller ? ' on' : ''}`} onClick={() => setPairing(true)}
         title={controller ? `${controller} connected` : 'Connect a controller'} aria-label={controller ? `${controller} connected` : 'Connect a controller'}>
@@ -344,7 +344,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
       : mode === 'import' && source ? <ImportCards key={source.id ?? source.name} vaultKey={vaultKey} source={source} folders={snapshot.folders}
           cancel={() => { setSource(null); setMode('decks'); }}
           done={(message, failed) => { setSource(null); setMode('decks'); void load().then(() => (failed ? setProblem : setNotice)(message)); }} />
-      : mode === 'stats' ? <Stats items={items} data={snapshot.data} now={now} training={training} train={() => void train()}
+      : showing === 'home' ? <Home items={items} data={snapshot.data} now={now} cardsByPath={cardsByPath} study={study} openCard={openFlashcard} blocked={pairing} training={training} train={() => void train()}
           setNewPerDay={value => update(data => ({ ...data, newPerDay: value }))}
           setRetention={value => update(data => ({ ...data, retention: value }))} />
       : mode === 'waiting' ? <Questions cards={waiting} openCard={openCard} back={() => setMode('decks')} beside={Boolean(side)}
@@ -719,32 +719,75 @@ function Study({ deck, only, items: every, cardsByPath, data, update, openCard, 
   </div>;
 }
 
-function Stats({ items, data, now, setNewPerDay, setRetention, training, train }) {
+/** The first screen: what's waiting, how the year has gone, the week ahead, and the cards that won't stick. */
+function Home({ items, data, now, cardsByPath, study, openCard, blocked, setNewPerDay, setRetention, training, train }) {
   const stats = useMemo(() => flashcardStats(items, data, now), [items, data, now]);
-  const peak = Math.max(1, ...stats.byDay.map(day => day.count));
+  const queue = useMemo(() => studyQueue(items, data, now), [items, data, now]);
+  const hard = useMemo(() => hardest(items, data, now), [items, data, now]);
+  const waiting = { learning: 0, due: 0, fresh: 0 };
+  for (const item of queue) { const state = data.items[item.id]?.state ?? 'new'; waiting[state === 'new' ? 'fresh' : state === 'review' ? 'due' : 'learning']++; }
   const ahead = Math.max(1, ...stats.forecast);
   const percent = value => value == null ? '—' : `${Math.round(value * 100)}%`;
-  return <div className="flash-stats">
+  const start = () => { if (queue.length) study(null); };
+  useGamepadButtons(button => { if (button === BUTTON.cross) start(); }, !blocked);
+  // Space or Return starts, as they go on to the next card once studying.
+  useEffect(() => {
+    const keys = event => {
+      if (event.defaultPrevented || event.repeat || blocked || event.metaKey || event.ctrlKey || event.altKey || !queue.length || event.key !== ' ' && event.key !== 'Enter') return;
+      if (event.target !== document.body && !event.target?.closest?.('.flash-view') || event.target?.closest?.('button, summary, input, textarea, select, [role="menu"]')) return;
+      event.preventDefault();
+      start();
+    };
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
+  });
+  return <div className="flash-stats flash-home">
+    <div className="flash-today">
+      <p>{queue.length ? <><b>{queue.length}</b> to study today
+        <small>{[[waiting.fresh, 'new'], [waiting.learning, 'learning'], [waiting.due, 'due']].filter(([count]) => count).map(([count, name]) =>
+          <span key={name} className={`flash-${name}`}>{count} {name}</span>)}</small></> : 'Nothing left to study today.'}</p>
+      {queue.length > 0 && <button type="button" className="flash-primary" onClick={start}>Study<kbd>Space</kbd></button>}
+    </div>
     <div className="flash-tiles">
       <div><b>{stats.reviewedToday}</b><span>reviewed today</span></div>
       <div><b>{stats.streak}</b><span>{stats.streak === 1 ? 'day' : 'days'} in a row</span></div>
       <div><b>{percent(stats.retention30)}</b><span>remembered (30 days)</span></div>
       <div><b>{stats.mature}</b><span>mature · {stats.young} young · {stats.fresh} new</span></div>
     </div>
-    <h3>The last 30 days</h3>
-    <div className="flash-bars" role="img" aria-label="Reviews each day for the last 30 days">
-      {stats.byDay.map(day => <span key={day.day} style={{ height: `${(day.count / peak) * 100}%` }} title={`${day.count} on ${new Date(now + day.day * 86_400_000).toLocaleDateString()}`} />)}
-    </div>
+    <Year days={stats.byDay} studied={stats.studied} longest={stats.longest} />
     <h3>Due this week</h3>
     <div className="flash-forecast">
       {stats.forecast.map((count, day) => <div key={day}><span style={{ height: `${(count / ahead) * 100}%` }} /><small>{day === 0 ? 'Today' : new Date(now + day * 86_400_000).toLocaleDateString(undefined, { weekday: 'short' })}</small><b>{count}</b></div>)}
     </div>
-    <label className="flash-setting">New cards a day
-      <input type="number" min="0" max="9999" value={data.newPerDay} onChange={event => { const value = Math.round(Number(event.target.value)); if (Number.isFinite(value) && value >= 0 && value <= 9999) setNewPerDay(value); }} />
-    </label>
-    <Memory data={data} training={training} train={train} setRetention={setRetention} />
-    <p className="flash-note">Scheduled with FSRS-5. History is kept in the vault’s .notebauer/flashcards.json.</p>
+    {hard.length > 0 && <><h3>Often forgotten</h3>
+      <ul className="flash-hard">{hard.map(item => <li key={item.id}><button type="button" title="Open to reword it" onClick={() => openCard(item.path)}>
+        <span>{cardsByPath.get(item.path)?.title}</span><small>{data.items[item.id].lapses} times</small></button></li>)}</ul></>}
+    <details className="flash-options"><summary>Study settings</summary>
+      <label className="flash-setting">New cards a day
+        <input type="number" min="0" max="9999" value={data.newPerDay} onChange={event => { const value = Math.round(Number(event.target.value)); if (Number.isFinite(value) && value >= 0 && value <= 9999) setNewPerDay(value); }} />
+      </label>
+      <Memory data={data} training={training} train={train} setRetention={setRetention} />
+      <p className="flash-note">Scheduled with FSRS-5. History is kept in the vault’s .notebauer/flashcards.json.</p>
+    </details>
   </div>;
+}
+
+/** A year of reviews, a square a day, a column a week. Shades are set against this person's own busy days. */
+function Year({ days, studied, longest }) {
+  const counts = days.map(day => day.count).filter(Boolean).sort((a, b) => a - b);
+  const busy = Math.max(20, counts[Math.floor(counts.length * 0.9)] ?? 0);
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  const weeks = Array.from({ length: Math.ceil(days.length / 7) }, (_, i) => days.slice(i * 7, i * 7 + 7));
+  const plural = (count, name) => `${count.toLocaleString()} ${name}${count === 1 ? '' : 's'}`;
+  const summary = `${plural(total, 'review')} on ${plural(studied, 'day')}${longest > 1 ? `, ${longest} in a row at best` : ''}`;
+  return <><h3>The last year</h3>
+    <div className="flash-year" role="img" aria-label={`The last year: ${summary}`}>
+      {weeks.map((week, i) => { const first = week.find(day => new Date(day.at).getDate() === 1);
+        return <div key={week[0].at}><small>{first && i < weeks.length - 1 ? new Date(first.at).toLocaleDateString(undefined, { month: 'short' }) : ''}</small>
+          {week.map(day => <span key={day.at} data-level={day.count ? Math.min(4, Math.ceil(day.count / busy * 4)) : undefined}
+            title={`${new Date(day.at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}: ${day.count ? plural(day.count, 'review') : 'no reviews'}`} />)}</div>; })}
+    </div>
+    <p className="flash-note">{summary}</p></>;
 }
 
 /** FSRS settings: desired retention, and weights trained on your own reviews with how well they predict you. */

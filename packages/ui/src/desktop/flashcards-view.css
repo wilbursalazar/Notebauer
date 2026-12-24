@@ -85,8 +85,6 @@
 .flash-tiles b { font-size: 22px; font-variant-numeric: tabular-nums; }
 .flash-tiles span { color: var(--muted); font-size: 12px; }
 .flash-stats h3 { margin: 22px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.flash-bars { display: flex; align-items: flex-end; gap: 3px; height: 90px; padding-bottom: 1px; border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); }
-.flash-bars span { flex: 1; min-height: 1px; border-radius: 2px 2px 0 0; background: color-mix(in srgb, var(--accent) 70%, transparent); }
 .flash-forecast { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; align-items: end; }
 .flash-forecast > div { display: grid; grid-template-rows: 70px auto auto; justify-items: center; gap: 3px; }
 .flash-forecast span { align-self: end; width: 60%; min-height: 1px; border-radius: 3px 3px 0 0; background: color-mix(in srgb, var(--flash-due) 70%, transparent); }
@@ -318,3 +316,26 @@
 .flash-side .flash-rename { display: inline-block; width: calc(100% - 20px); }
 .flash-side .flash-waiting { margin-top: 8px; font-size: 12px; }
 @media (hover: hover) { .flash-side .flash-decks tr.selected:not(:hover, :focus-within) .flash-row-actions:not(:has([aria-expanded="true"])) > * { opacity: 0; } .flash-side .flash-decks tr:hover .flash-row-actions > * { opacity: 1 !important; } }
+
+/* Home: today, the year, the week ahead. */
+.flash-today { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.flash-today p { margin: 0; font-size: 14px; }
+.flash-today b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.flash-today small { display: inline-flex; gap: 10px; margin-left: 12px; font-size: 12px; }
+.flash-year { display: flex; gap: 2px; }
+.flash-year > div { flex: 1; min-width: 0; max-width: 14px; display: grid; gap: 2px; align-content: start; }
+.flash-year small { height: 14px; overflow: visible; white-space: nowrap; width: 0; font-size: 10.5px; color: var(--muted); }
+.flash-year span { aspect-ratio: 1; border-radius: 2px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.flash-year [data-level="1"] { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.flash-year [data-level="2"] { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+.flash-year [data-level="3"] { background: color-mix(in srgb, var(--accent) 72%, transparent); }
+.flash-year [data-level="4"] { background: var(--accent); }
+.flash-year + .flash-note { margin: 6px 0 0; }
+.flash-hard { margin: 0 -8px; padding: 0; list-style: none; }
+.flash-hard button { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); text-align: left; }
+.flash-hard button:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.flash-hard span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flash-hard small { flex: none; color: var(--muted); }
+.flash-options { margin-top: 18px; }
+.flash-options summary { width: fit-content; color: var(--muted); font-size: 12px; cursor: default; }
+@container (max-width: 560px) { .flash-year > div:nth-child(-n+27) { display: none; } }

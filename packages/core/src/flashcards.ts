@@ -471,19 +471,31 @@ export function deckCounts(items: ReviewItem[], data: FlashcardData, now: number
 export interface FlashcardStats {
   reviewedToday: number; streak: number; retention30: number | null; mature: number; young: number; fresh: number;
   forecast: number[]; // reviews due on each of the next 7 days (today first)
-  byDay: { day: number; count: number }[]; // the last 30 days
+  /** Reviews each day, whole weeks (Sunday first), 53 of them, ending today; `at` is that day's midnight. */
+  byDay: { at: number; count: number }[];
+  /** Days studied in that time, and the longest run of them. */
+  studied: number; longest: number;
+}
+
+/** The sides forgotten most often (three times or more), worst first: they want rewording. */
+export function hardest(items: ReviewItem[], data: FlashcardData, now: number, most = 5): ReviewItem[] {
+  const lapses = (item: ReviewItem) => data.items[item.id]?.lapses ?? 0;
+  const seen = new Set<string>();
+  return items.filter(item => lapses(item) >= 3 && !isPaused(data, keyOf(item.id), now))
+    .sort((a, b) => lapses(b) - lapses(a)).filter(item => !seen.has(item.path) && seen.add(item.path)).slice(0, most);
 }
 
 export function flashcardStats(items: ReviewItem[], data: FlashcardData, now: number): FlashcardStats {
   const today = startOfDay(now);
   const ids = new Set(items.map(item => item.id));
-  const log = data.log.filter(entry => ids.has(entry.id));
+  // What was studied counts even if its card is gone since; how well things are remembered is about the cards there are.
+  const log = data.log;
   const dayOf = (at: number) => Math.round((startOfDay(at) - today) / DAY);
   const reviewedToday = log.filter(entry => entry.at >= today).length;
   const days = new Set(log.map(entry => dayOf(entry.at)));
   let streak = 0;
   for (let d = days.has(0) ? 0 : -1; days.has(d); d--) streak++;
-  const recent = log.filter(entry => entry.at >= today - 30 * DAY && entry.state === 'review');
+  const recent = log.filter(entry => entry.at >= today - 30 * DAY && entry.state === 'review' && ids.has(entry.id));
   const retention30 = recent.length ? recent.filter(entry => entry.rating > 1).length / recent.length : null;
   let mature = 0, young = 0, fresh = 0;
   const forecast = Array(7).fill(0);
@@ -494,9 +506,12 @@ export function flashcardStats(items: ReviewItem[], data: FlashcardData, now: nu
     const day = Math.max(0, dayOf(schedule.due));
     if (day < 7) forecast[day]++;
   }
-  const byDay = Array.from({ length: 30 }, (_, i) => ({ day: i - 29, count: 0 }));
-  for (const entry of log) { const d = dayOf(entry.at); if (d > -30 && d <= 0) byDay[d + 29].count++; }
-  return { reviewedToday, streak, retention30, mature, young, fresh, forecast, byDay };
+  const date = new Date(today), before = 52 * 7 + date.getDay();
+  const byDay = Array.from({ length: before + 1 }, (_, i) => ({ at: new Date(date.getFullYear(), date.getMonth(), date.getDate() - before + i).getTime(), count: 0 }));
+  for (const entry of log) { const d = dayOf(entry.at); if (d >= -before && d <= 0) byDay[d + before].count++; }
+  let studied = 0, longest = 0, run = 0;
+  for (const { count } of byDay) { run = count ? run + 1 : 0; if (count) studied++; longest = Math.max(longest, run); }
+  return { reviewedToday, streak, retention30, mature, young, fresh, forecast, byDay, studied, longest };
 }
 
 // ---- Organising decks: rename, nest, move cards ----

@@ -114,7 +114,22 @@ test('stats: today, streak, retention and the week ahead', () => {
   assert.equal(stats.retention30, 1);
   assert.equal(stats.fresh, 1);
   assert.equal(stats.byDay.at(-1)!.count, 1);
+  assert.equal(new Date(stats.byDay[0].at).getDay(), 0, 'weeks start on Sunday');
+  assert.equal(Math.ceil(stats.byDay.length / 7), 53);
+  assert.deepEqual([stats.studied, stats.longest], [2, 2]);
+  assert.equal(flashcardStats([], data, NOW).streak, 2, 'days studied count after their cards are gone');
   assert.equal(stats.forecast.reduce((a, b) => a + b, 0), 0, 'nothing due this week after a Good');
+});
+
+test('the hardest cards: forgotten three times or more, worst first, a card once, set-aside ones left out', async () => {
+  const { hardest } = await import('./flashcards.ts');
+  const items = ['A', 'B', 'C', 'D'].flatMap(name => reviewItems(parseFlashcard(`D/${name}.md`, `---\nuid: ${name}\nflashcard: reverse\n---\nQ\n%% back %%\nA`)!));
+  const data = emptyFlashcardData();
+  const lapsed = (lapses: number) => ({ state: 'review' as const, due: NOW, stability: 1, difficulty: 9, reps: 9, lapses, last: NOW, step: 0 });
+  const of = (name: string) => items.filter(item => item.path === `D/${name}.md`);
+  data.items = { [of('A')[0].id]: lapsed(3), [of('B')[0].id]: lapsed(7), [of('B')[1].id]: lapsed(4), [of('C')[0].id]: lapsed(2), [of('D')[0].id]: lapsed(9) };
+  data.paused = { [of('D')[0].id.split('#')[0]]: 0 };
+  assert.deepEqual(hardest(items, data, NOW).map(item => item.path), ['D/B.md', 'D/A.md']);
 });
 
 test('waits read like Anki; templates', () => {

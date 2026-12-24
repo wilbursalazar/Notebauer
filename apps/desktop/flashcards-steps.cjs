@@ -4,7 +4,12 @@ const path = require('node:path');
 
 module.exports = async ({ window, printFile, put, card, vault, file, run, until, click, key, shot, saved, study, browse, pickDeck, shown, text, check, page, wait }) => {
   await check('sideDecks', async () => { // decks at the side, studying here, and neither mixed in with the notes
-    if (!await run(`!!document.querySelector('#writing-pane .flash-study')`)) return 'not studying at once';
+    // Flashcards opens at Home: a year of squares up to today, and Space goes straight to studying.
+    if (!await run(`!!document.querySelector('#writing-pane .flash-home')`)) return 'not at home';
+    if (await run(`document.querySelectorAll('.flash-year span').length`) !== 365 + new Date().getDay()) return 'the year is wrong';
+    await key('Space');
+    if (!await run(`!!document.querySelector('#writing-pane .flash-study')`)) return 'Space did not start studying';
+    if (await shown()) return 'the same Space also showed the answer';
     await pickDeck('Latin');
     const chosen = await run(`document.querySelector('.flash-side tr.selected .flash-deck-name')?.innerText`);
     await run(`document.querySelector('.flash-side tr.selected .flash-deck-more').click(); 0`); await wait(100); await shot('deckmenu');
@@ -121,7 +126,7 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
     return true;
   });
   await check('moreNew', async () => {
-    await click('Stats'); await shot('stats');
+    await click('Home'); await shot('home');
     await run(`(() => { const box = document.querySelector('.flash-setting input[type=number]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, '0'); box.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
     await study('History'); await shot('finished');
     if (await run(`!!document.querySelector('.flash-study')`)) for (let i = 0; i < 9 && await run(`!!document.querySelector('.flash-study')`); i++) { await key('Space'); await key('4'); }
@@ -241,5 +246,19 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
     await until(`document.querySelector('.flash-stage img')?.naturalWidth === 600`, 'the picture in the box');
     await shot('picture-beside');
     return (await text('.flash-box-source')).includes('Leibniz');
+  });
+  await check('reopens', async () => { // the app opens in Cards, Exposition or Flashcards, wherever it was left
+    put('Manuscripts/Essay.md', '# Essay\n\nA long argument.\n'); await wait(1500);
+    const at = () => run(`document.querySelector('.chrome-types [aria-pressed="true"]')?.getAttribute('aria-label')`), seen = [];
+    for (const place of ['Exposition', 'Flashcards', 'Cards', 'Flashcards', 'Exposition', 'Cards']) {
+      await run(`document.querySelector('.chrome-types [aria-label="${place}"]').click(); 0`);
+      await until(`document.querySelector('.chrome-types [aria-pressed="true"]')?.getAttribute('aria-label') === ${JSON.stringify(place)}`, place); await wait(900);
+      const loaded = new Promise(done => page.once('did-finish-load', done)); page.reload(); await loaded;
+      await until(`document.querySelector('.chrome-status')?.innerText.includes('Flash Vault')`, 'the vault again'); await wait(1500);
+      seen.push(await at());
+      if (seen.at(-1) !== place) return `left in ${place}, opened in ${seen.at(-1)}`;
+      if (place === 'Flashcards' && !await run(`!!document.querySelector('.flash-home')`)) return 'Flashcards did not open at Home';
+    }
+    return true;
   });
 };
