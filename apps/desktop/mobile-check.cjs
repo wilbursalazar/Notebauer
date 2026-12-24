@@ -874,6 +874,38 @@ if (!process.versions.electron) {
       await run(`document.querySelector('.flash-rate[data-rating="4"]').click(); 0`);
       await wait(500);
 
+      // A picture flashcard: a photo chosen, a cover dragged with a finger's pointer, saved and asked.
+      try {
+        await run(`[...document.querySelectorAll('.flash-bar button')].find(b => b.textContent === 'Browse').click(); 0`);
+        await waitFor(`[...document.querySelectorAll('.flash-view button')].some(b => b.textContent === 'Add Card')`, 'Add Card');
+        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent === 'Add Card').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.flash-box'))`, 'the box');
+        await run(`[...document.querySelectorAll('.flash-box button')].find(b => b.textContent === 'Picture').click(); 0`);
+        await run(`(async () => { const c = document.createElement('canvas'); c.width = 400; c.height = 300; const p = c.getContext('2d'); p.fillStyle = '#9cc4d8'; p.fillRect(0, 0, 400, 300); p.fillStyle = '#222'; p.font = '30px serif'; p.fillText('Hippo', 60, 90);
+          const blob = await new Promise(done => c.toBlob(done, 'image/png')), data = new DataTransfer(); data.items.add(new File([blob], 'Africa.png', { type: 'image/png' }));
+          const input = document.querySelector('.flash-box input[type=file]'); input.files = data.files; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await waitFor(`document.querySelector('.flash-stage img')?.naturalWidth === 400`, 'the photo');
+        await wait(300);
+        const [sx, sy, sw, sh] = await run(`(() => { const b = document.querySelector('.flash-stage').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })()`);
+        await run(`(() => { const stage = document.querySelector('.flash-stage'); stage.setPointerCapture = () => {}; const send = (type, x, y) => stage.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', button: type === 'pointermove' ? -1 : 0, clientX: x, clientY: y }));
+          send('pointerdown', ${sx + sw * 0.1}, ${sy + sh * 0.18}); send('pointermove', ${sx + sw * 0.3}, ${sy + sh * 0.3}); send('pointermove', ${sx + sw * 0.4}, ${sy + sh * 0.36}); send('pointerup', ${sx + sw * 0.4}, ${sy + sh * 0.36}); })(); 0`);
+        await wait(250); await shot('phone-picture-box');
+        const fits = await run(`(() => { const b = document.querySelector('.flash-box').getBoundingClientRect(), s = document.querySelector('.flash-box-save').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && s.bottom <= innerHeight && document.querySelectorAll('.flash-stage .flash-cover').length === 1; })()`);
+        await run(`document.querySelector('.flash-box-save').click(); 0`);
+        await waitFor(`document.querySelector('.flash-card-list')?.textContent.includes('Africa')`, 'the picture card in the list');
+        await run(`document.querySelector('.flash-box-close')?.click(); 0`);
+        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent === 'Study').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.flash-card .flash-cover.ask'))`, 'the covered picture');
+        await wait(200); await shot('phone-picture-card');
+        const inside = await run(`document.querySelector('.flash-picture').getBoundingClientRect().right <= innerWidth`);
+        await run(`document.querySelector('.flash-card').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.flash-card .flash-cover.found'))`, 'the cover lifted');
+        await run(`document.querySelector('.flash-rate[data-rating="4"]').click(); 0`);
+        results.pictureCard = fits && inside;
+        if (!results.pictureCard) console.log('pictureCard:', { fits, inside });
+      } catch (error) { results.pictureCard = false; console.log('pictureCard:', error.message); }
+      await wait(400);
+
       // New Source by hand, then the same work again: the second is recognised.
       await run(`document.querySelector('.flash-bar .m-back').click(); 0`);
       await waitFor(`document.querySelector('.m-app').dataset.screen === 'library'`, 'the library');
@@ -1325,7 +1357,7 @@ if (!process.versions.electron) {
     results.backWidth = slimBacks.length === 0;
     if (slimBacks.length) console.log('narrow Back:', slimBacks.join(', '));
     for (const [control, screen] of unnamed) console.log('no name:', screen, control);
-    const names = ['deckName', 'named', 'resumeCard', 'resumeChapter', 'resumeSafe', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['pictureCard', 'deckName', 'named', 'resumeCard', 'resumeChapter', 'resumeSafe', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

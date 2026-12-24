@@ -161,6 +161,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   const clearing = useRef(0);
   const [figureMode, setFigureMode] = useState(false);
   const [figureBox, setFigureBox] = useState(null);
+  const [figureFlash, setFigureFlash] = useState(() => localStorage.getItem('reader-figure') === 'flashcard'); // what a dragged box becomes
   const [busy, setBusy] = useState(false);
   const isBook = isBookFile(id);
   const bookView = useRef(null);
@@ -416,6 +417,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
     if (rect[1].some(size => size <= 8)) return;
     setFigureMode(false);
     if (touch) setStatus('');
+    if (figureFlash && canFlashcard) { void pictureFlashcard({ pageIndex: drag.page - 1, rects: [rect] }); return; }
     void addHighlight('area', { page: drag.page, text: '', rects: [rect] }, true);
   }
 
@@ -522,16 +524,29 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
   }
 
   const canFlashcard = useCanMakeFlashcards();
+  /** A box on the page, or a figure already kept, as a flashcard with parts to cover. */
+  async function pictureFlashcard(area) {
+    const place = area.pageIndex + 1, box = passage?.anchor?.rect, name = zotero?.title || title;
+    setPassage(null);
+    try {
+      const png = await captureFigure(documentPdf, area);
+      if (!mounted.current) return;
+      newFlashcard({ type: 'picture', picture: { name: `${name.replace(/[\\/:]/g, ' ').slice(0, 60).trim()} p${label(place)} flashcard.png`, bytes: Uint8Array.from(atob(png), ch => ch.charCodeAt(0)) },
+        place: id, source: { href: passageLink(place, label(place)), label: `${name}, p. ${label(place)}` }, anchor: box });
+    } catch (error) { if (mounted.current) setStatus(String(error?.message ?? error)); }
+  }
+  const passageLink = (place, where) => zotero ? `zotero://open-pdf/${zotero.library === 'personal' ? 'library' : `groups/${zotero.library}`}/items/${zotero.attachment}${isBook ? '' : `?page=${encodeURIComponent(where)}`}`
+    : `/${encodeLink(id)}#${isBook ? 'chapter' : 'page'}=${place}`;
   /** The chosen passage as a flashcard: its answer, or its text to hide words in. The page stays where it is. */
   function flashcard(type) {
     const mark = passageMark, chosen = mark ?? passage?.selection ?? selected;
+    if (canFlashcard && mark?.kind === 'area' && !isBook) { void pictureFlashcard(mark); return true; }
     const text = flowing(chosen?.text ?? '');
     if (!canFlashcard || !text) return false;
     const place = mark ? mark.pageIndex + 1 : isBook ? chosen.chapter + 1 : chosen.page;
     const where = mark ? mark.pageLabel : isBook ? locationLabel(bookInfo.book, chosen.page ?? null, chosen.toc ?? null, chosen.chapter) : label(place);
     const name = zotero?.title || title;
-    const href = zotero ? `zotero://open-pdf/${zotero.library === 'personal' ? 'library' : `groups/${zotero.library}`}/items/${zotero.attachment}${isBook ? '' : `?page=${encodeURIComponent(where)}`}`
-      : `/${encodeLink(id)}#${isBook ? 'chapter' : 'page'}=${place}`;
+    const href = passageLink(place, where);
     const box = (passage?.anchor ?? selected?.anchor)?.rect;
     setPassage(null);
     return newFlashcard({ type, front: type === 'cloze' ? text : '', back: type === 'cloze' ? '' : text, place: id,
@@ -704,6 +719,9 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             onPassage={openPassage} onDismiss={() => setPassage(null)}
             figure={{ enabled: figureMode, start: startFigure, move: moveFigure, end: endFigure, box: figureBox }} />}
           </>}
+          {figureMode && canFlashcard && <div className="reader-figure-choice segments" role="group" aria-label="What the box becomes">
+            {[[false, 'Card'], [true, 'Flashcard']].map(([flash, name]) => <button key={name} type="button" aria-pressed={figureFlash === flash}
+              onClick={() => { setFigureFlash(flash); localStorage.setItem('reader-figure', flash ? 'flashcard' : 'card'); }}>{name}</button>)}</div>}
           {passage && (passageMark || passage.selection) && <ReaderHighlightMenu
             key={passage.highlight ?? (passage.withNote ? 'note' : 'selection')}
             anchor={passage.anchor} docked={Boolean(touch)} colors={colors} mark={passageMark} withNote={passage.withNote}
@@ -715,7 +733,8 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
                 requestCard(passageMark);
               } else updatePassage({ note, card: true });
             }}
-            onFlashcard={canFlashcard && (passageMark ? passageMark.text : passage.selection?.text) ? flashcard : null}
+            picture={passageMark?.kind === 'area'}
+            onFlashcard={canFlashcard && (passageMark ? passageMark.text || passageMark.kind === 'area' && !isBook : passage.selection?.text) ? flashcard : null}
             onNote={note => updatePassage({ note })}
             onCopy={copyPassage} onDelete={() => removeMark(passageMark)} />}
         </div>

@@ -703,6 +703,8 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     clozeElsewhere.of(onCloze ?? null), formatDismissed, selectionToolbar.of(toolbarExtension()), growth.of([]),
     EditorView.domEventHandlers({
       contextmenu(event, view) {
+        const figure = event.target.closest?.('.nb-image-block[data-location]');
+        if (figure && selectionContext) return selectionContext(event, { text: '', picture: figure.dataset.location }, view.contentDOM, []);
         const { from, to, empty } = view.state.selection.main;
         if (!selectionContext || empty || view.state.readOnly) return false;
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });

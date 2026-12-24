@@ -1,16 +1,16 @@
 // Flashcards on disk: every flashcard in the vault, the review file (.notebauer/flashcards.json) and
 // imported flashcards, written as ordinary cards in their deck's folder.
 import { frontKey, wholeKey, type ImportCard, type KnownCards } from './anki-import.ts';
-import { IMAGE_FORMATS } from './assets.ts';
+import { IMAGE_FORMATS, locateAsset } from './assets.ts';
 import { imageMarkdown } from './attachments.ts';
 import { cleanTitle, newUid, type Drafts } from './drafts.ts';
 import {
   cleanDeckName, deckOf, emptyFlashcardData, FLASHCARD_BACK, FLASHCARD_CLOZE, FLASHCARDS_FILE, flashcardTemplate, normalizeFlashcardData, parseFlashcard,
-  renameFlashcards, type Flashcard, type FlashcardData, withDeck,
+  PICTURE_LINE, renameFlashcards, writeCovers, type Cover, type Flashcard, type FlashcardData, withDeck,
 } from './flashcards.ts';
 import { CONFIG_FOLDER, ExistsError, type FileSystem } from './fs.ts';
 import { encodeLink } from './reader.ts';
-import { metadata } from './text.ts';
+import { body, metadata } from './text.ts';
 import { isManuscript, type Card } from './vault.ts';
 
 export interface FlashcardSnapshot { cards: Flashcard[]; folders: string[]; data: FlashcardData; revision: string | null }
@@ -159,7 +159,9 @@ export async function trashDeck(drafts: Drafts, deck: string, agreed: string[]):
 // ---------- making one while reading or writing ----------
 
 export interface NewFlashcard {
-  type: 'basic' | 'reverse' | 'cloze'; deck: string;
+  type: 'basic' | 'reverse' | 'cloze' | 'picture'; deck: string;
+  /** A picture card's picture, by its place in the vault, and what covers it. */
+  picture?: string; covers?: Cover[];
   /** The question, or a cloze card's text with its blanks. */
   front: string;
   /** The answer, or what a cloze card adds under it. */
@@ -201,16 +203,48 @@ export async function createFlashcard(drafts: Drafts, card: NewFlashcard): Promi
     const moved = card.source && 'card' in card.source ? movedLinks(text, card.source.card, deck) : text;
     return moved.replace(/\[\^[^\]\s]+\](?!:)/g, '').trim(); // a footnote's text stays with the note
   };
-  const front = own(card.front), back = own(card.back);
+  const back = own(card.back);
+  let front = own(card.front), named = front;
+  if (card.type === 'picture') {
+    if (!card.picture) throw new Error('Choose a picture first.');
+    if (!card.covers?.some(cover => cover.n > 0)) throw new Error('Drag over what you want to hide first.');
+    named ||= [...new Set(card.covers.map(cover => cover.label).filter(Boolean))].join(', ') || card.picture.split('/').at(-1)!.replace(/\.[^.]+$/, '');
+    front = pictureFront(front, imageMarkdown(card.picture, deck === 'Default' ? 'card.md' : `${deck}/card.md`), card.covers);
+  }
   if (!front && !back) throw new Error('Write something on the flashcard first.');
   if (card.type === 'cloze' && !(front.match(FLASHCARD_CLOZE))) throw new Error('Hide at least one word first.');
   if (isManuscript(`${deck}/`)) throw new Error('A deck can’t be inside your writing folder.');
   await makeDeckFolder(drafts.vault.fs, deck);
   const link = sourceLink(card.source);
   const text = `---\nuid: ${newUid()}\nnotebauer_kind: flashcard\n${card.type === 'reverse' ? 'flashcard: reverse\n' : ''}---\n${front}\n`
-    + (card.type !== 'cloze' || back ? `\n%% back %%\n\n${back}\n` : '') + (link ? `\n%% source %%\n\n${link}\n` : '');
-  const made = await drafts.publish(deck === 'Default' ? '' : deck, flashcardName(front || back), text, true, false);
+    + (card.type !== 'cloze' && card.type !== 'picture' || back ? `\n%% back %%\n\n${back}\n` : '') + (link ? `\n%% source %%\n\n${link}\n` : '');
+  const made = await drafts.publish(deck === 'Default' ? '' : deck, flashcardName(named || back), text, true, false);
   return { card: made, text };
+}
+
+const pictureFront = (question: string, image: string, covers: Cover[]) => [question.trim(), image, writeCovers(covers)].filter(Boolean).join('\n\n');
+
+/** Changes a picture flashcard's question, covers and back; its picture, header and source stay. Returns the new text. */
+export async function editPicture(drafts: Drafts, path: string, change: { front: string; covers: Cover[]; back: string }): Promise<string> {
+  const text = await drafts.vault.read(path), card = parseFlashcard(path, text);
+  if (card?.type !== 'picture') throw new Error('This isn’t a picture flashcard any more.');
+  if (!change.covers.some(cover => cover.n > 0)) throw new Error('Drag over what you want to hide first.');
+  const back = change.back.trim();
+  return drafts.vault.save(path, text, `${text.slice(0, text.length - body(text).length)}${pictureFront(change.front, PICTURE_LINE.exec(card.front)![0].trim(), change.covers)}\n`
+    + (back ? `\n%% back %%\n\n${back}\n` : '') + (card.source ? `\n%% source %%\n\n${card.source}\n` : ''));
+}
+
+/** Where a picture flashcard's picture is in the vault: one a card shows already, or new bytes, kept in Attachments (`fresh` when no file held them yet). */
+export async function placePicture(fs: FileSystem, picture: { card: string; location: string } | { name: string; bytes: Uint8Array }): Promise<{ path: string; fresh: boolean }> {
+  if ('location' in picture) {
+    const path = locateAsset(picture.card, picture.location, fs.location);
+    if (!path || (await fs.stat(path))?.kind !== 'file') throw new Error('That picture isn’t in the vault.');
+    return { path, fresh: false };
+  }
+  let fresh = false;
+  const path = await saveMedia(fs, picture.name, picture.bytes, () => { fresh = true; });
+  if (!path || !IMAGE_FORMATS.has(path.split('.').at(-1)!.toLowerCase())) throw new Error('Notebauer can’t show this kind of picture (PNG, JPEG, GIF, WebP or SVG).');
+  return { path, fresh };
 }
 
 /** Writes the question a flashcard was saved without. Returns the new text. */
@@ -244,7 +278,7 @@ export async function undoFlashcard(drafts: Drafts, id: string, text: string): P
 
 /** A file name from a flashcard's words. */
 function flashcardName(text: string): string {
-  return cleanTitle(text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '$1').replace(/<[^>]+>|[*_`=~$▶]|^\s*(?:#+|>)\s+/gm, ' ')).slice(0, 60).trim() || 'Flashcard';
+  return cleanTitle(text.replace(/%%[^\n]*?%%/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '$1').replace(/<[^>]+>|[*_`=~$▶]|^\s*(?:#+|>)\s+/gm, ' ')).slice(0, 60).trim() || 'Flashcard';
 }
 
 // ---------- importing ----------
@@ -261,14 +295,14 @@ export function knownCards(cards: Flashcard[]): KnownCards {
 }
 
 /** Saves a picture or recording in Attachments; the same file is never kept twice. */
-async function saveMedia(fs: FileSystem, name: string, bytes: Uint8Array): Promise<string | null> {
+async function saveMedia(fs: FileSystem, name: string, bytes: Uint8Array, wrote = () => {}): Promise<string | null> {
   const dot = name.lastIndexOf('.'), ext = name.slice(dot + 1).toLowerCase();
   if (dot < 1 || !IMAGE_FORMATS.has(ext) && !(ext in SOUND_FORMATS)) return null;
   const stem = name.slice(0, dot).replace(/[\\/:\u0000-\u001f]/g, ' ').replace(/^\.+/, '').trim() || 'Anki';
   await makeDeckFolder(fs, 'Attachments');
   for (let number = 1; ; number++) {
     const path = `Attachments/${number === 1 ? stem : `${stem} ${number}`}.${ext}`;
-    try { await fs.writeBytes(path, bytes, { createOnly: true }); return path; }
+    try { await fs.writeBytes(path, bytes, { createOnly: true }); wrote(); return path; }
     catch (error) {
       if (!(error instanceof ExistsError)) throw error;
       const there = await fs.readBytes(path);
@@ -305,7 +339,7 @@ export async function importFlashcards(drafts: Drafts, cards: ImportCard[], read
       const uid = newUid();
       const header = ['---', `uid: ${uid}`, 'notebauer_kind: flashcard', ...(card.type === 'reverse' || card.type === 'typed' ? [`flashcard: ${card.type}`] : []),
         ...(card.guid ? [`anki_guid: "${card.guid}"`] : []), ...(card.tags ? [`anki_tags: "${card.tags}"`] : []), '---'].join('\n');
-      const text = `${header}\n${flashcardTemplate(card.type, own(card.front), own(card.back))}${card.type === 'cloze' && card.back ? `\n%% back %%\n\n${own(card.back)}\n` : ''}`;
+      const text = `${header}\n${flashcardTemplate(card.type, own(card.front), own(card.back))}${(card.type === 'cloze' || card.type === 'picture') && card.back ? `\n%% back %%\n\n${own(card.back)}\n` : ''}`;
       const name = flashcardName(card.front);
       const { id } = await drafts.publish(folder, name, text, true, false);
       created.push({ id, text });

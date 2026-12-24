@@ -1,0 +1,20 @@
+/* Covers on a picture flashcard (picture-covers.jsx): solid while they hide something, an outline once lifted. */
+.flash-picture, .flash-stage { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+.flash-picture img, .flash-stage img { display: block; }
+.flash-cover { position: absolute; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; border-radius: 4px; font: 600 14px/1 system-ui, sans-serif; }
+.flash-cover.shut { background: light-dark(#d9d6dd, #57535f); }
+.flash-cover.ask { background: var(--accent); color: var(--on-accent, #fff); }
+.flash-cover.found { border: 2px solid var(--accent); }
+.flash-stage { justify-self: center; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; }
+.flash-stage img { max-width: 100%; max-height: min(56vh, 560px); border-radius: 6px; pointer-events: none; }
+.flash-cover.edit { overflow: visible; background: color-mix(in srgb, var(--accent) 62%, transparent); color: var(--on-accent, #fff); cursor: move; font-size: 12px; }
+.flash-cover.edit:has(> span:not(:empty)) { background: color-mix(in srgb, var(--accent) 90%, transparent); }
+.flash-cover.edit > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+.flash-cover.picked { box-shadow: 0 0 0 1.5px var(--paper), 0 0 0 3px var(--accent); }
+.flash-cover-size { position: absolute; right: -6px; bottom: -6px; width: 11px; height: 11px; border: 1.5px solid var(--paper); border-radius: 50%; background: var(--accent); cursor: nwse-resize; }
+.flash-box.picture { width: min(620px, calc(100vw - 24px)); }
+.flash-choose { padding: 34px 12px; border: 1px dashed color-mix(in srgb, var(--ink) 22%, transparent); border-radius: 8px; background: transparent; color: var(--muted); text-align: center; }
+.flash-choose:hover { color: var(--ink); }
+.flash-under { display: flex; align-items: center; gap: 6px; min-height: 28px; color: var(--muted); font-size: 12px; }
+.flash-under input { flex: 1; min-width: 0; padding: 4px 9px; border: 1px solid color-mix(in srgb, var(--ink) 11%, transparent); border-radius: 8px; background: transparent; color: var(--ink); font-size: 13px; }
+.flash-under input:focus { outline: none; border-color: color-mix(in srgb, var(--accent) 60%, transparent); }

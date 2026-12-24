@@ -1,27 +1,58 @@
 // Flashcards: spaced repetition on ordinary cards, scheduled with FSRS (the algorithm modern
 // Anki uses). A card is a flashcard when it has a back (a `%% back %%` line, everything after it) or
 // cloze deletions ({{c1::answer}} or {{c1::answer::hint}}). Its deck is the `deck:` frontmatter
-// value, else its folder. `flashcard: reverse` also asks back → front; `flashcard: typed` asks for the
+// value, else its folder. A picture with `%% cover … %%` lines asks for what each cover hides. `flashcard: reverse` also asks back → front; `flashcard: typed` asks for the
 // answer to be typed. Review history lives in `.notebauer/flashcards.json`, never in the cards.
 import { authoredTitle, body, HEADER, metadata } from './text.ts';
 
 // ---------- parsing ----------
 
-export type FlashcardType = 'basic' | 'reverse' | 'typed' | 'cloze';
+export type FlashcardType = 'basic' | 'reverse' | 'typed' | 'cloze' | 'picture';
 export interface Flashcard { path: string; key: string; title: string; deck: string; type: FlashcardType; front: string; back: string; clozes: number[];
   /** Filed by a `deck:` line rather than by its folder. */
   named: boolean;
   /** Anki's own ID for a note that was imported. */
   guid: string;
   /** The link back to what it was made from (its `%% source %%` line), as Markdown. */
-  source: string }
+  source: string;
+  /** What hides parts of a picture card's picture. */
+  covers: Cover[] }
+/** A part of a picture kept from sight, in percent of its width and height. Covers with one number are asked together;
+ *  number 0 is never asked. `open`: it shows while another cover is asked. */
+export interface Cover { n: number; x: number; y: number; w: number; h: number; oval: boolean; open: boolean; label: string }
 /** One thing to review: a side of a card, or one cloze number. */
-export interface ReviewItem { id: string; path: string; deck: string; kind: 'forward' | 'reverse' | 'typed' | 'cloze'; cloze: number | null }
+export interface ReviewItem { id: string; path: string; deck: string; kind: 'forward' | 'reverse' | 'typed' | 'cloze' | 'picture'; cloze: number | null }
 
 export const FLASHCARD_BACK = /^[ \t]*%%[ \t]*back[ \t]*%%[ \t]*$/im;
 /** Starts the last part of a flashcard made from something else: the link back to it, never part of the answer. */
 export const FLASHCARD_SOURCE = /^[ \t]*%%[ \t]*source[ \t]*%%[ \t]*$/im;
 export const FLASHCARD_CLOZE = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
+
+/** `%% cover 1: 12.5 30 20 8 = Antioch %%`: number, left, top, width, height; `, oval` and `, open` may follow them. */
+const COVER = /^[ \t]*%%[ \t]*cover[ \t]+(\d+):[ \t]*([\d.]+)[ \t]+([\d.]+)[ \t]+([\d.]+)[ \t]+([\d.]+)((?:,[ \t]*[a-z]+)*)[ \t]*(?:=[ \t]*(.*?))?[ \t]*%%[ \t]*$/gim;
+/** A picture alone on its line. */
+export const PICTURE_LINE = /^[ \t]*!\[[^\]\n]*\]\((?:<([^>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))(?:[ \t]+"[^"\n]*")?\)[ \t]*$/m;
+
+export function readCovers(text: string): Cover[] {
+  return [...text.matchAll(COVER)].map(match => {
+    const [x, y, w, h] = match.slice(2, 6).map(value => Math.min(100, Number(value)));
+    return { n: Number(match[1]), x, y, w, h, oval: /oval/i.test(match[6]), open: /open/i.test(match[6]), label: match[7] ?? '' };
+  }).filter(cover => cover.w > 0 && cover.h > 0);
+}
+
+export function writeCovers(covers: Cover[]): string {
+  const number = (value: number) => String(Math.round(value * 100) / 100);
+  return covers.map(({ n, x, y, w, h, oval, open, label }) => {
+    const words = label.replace(/%%+/g, '%').replace(/\s+/g, ' ').trim();
+    return `%% cover ${n}: ${[x, y, w, h].map(number).join(' ')}${oval ? ', oval' : ''}${open ? ', open' : ''}${words ? ` = ${words}` : ''} %%`;
+  }).join('\n');
+}
+
+/** A picture card's question and the address of its picture. */
+export function pictureParts(card: Flashcard): { question: string; location: string } {
+  const match = PICTURE_LINE.exec(card.front);
+  return { question: match ? `${card.front.slice(0, match.index).trimEnd()}\n\n${card.front.slice(match.index + match[0].length).trimStart()}`.trim() : card.front, location: match?.[1] ?? match?.[2] ?? '' };
+}
 
 /** The deck a card belongs to: its `deck:` value, else its folder (top-level cards: "Default"). */
 export function deckOf(path: string, text: string): string {
@@ -36,30 +67,34 @@ export function parseFlashcard(path: string, text: string): Flashcard | null {
   const whole = body(text), origin = FLASHCARD_SOURCE.exec(whole);
   const content = origin ? whole.slice(0, origin.index) : whole;
   const split = FLASHCARD_BACK.exec(content);
-  const front = (split ? content.slice(0, split.index) : content).trim();
+  const asked = (split ? content.slice(0, split.index) : content).trim();
+  const covers = PICTURE_LINE.test(asked) ? readCovers(asked) : [];
+  const picture = covers.some(cover => cover.n > 0);
+  const front = picture ? asked.replace(COVER, '').replace(FLASHCARD_CLOZE, '$2').replace(/\n{3,}/g, '\n\n').trim() : asked;
   // Blanks are asked from the front; one that strayed into the back just shows its words.
   const clozes = [...new Set([...front.matchAll(FLASHCARD_CLOZE)].map(match => Number(match[1])))].filter(n => n > 0).sort((a, b) => a - b);
-  if (!split && !clozes.length) return null;
+  if (!split && !clozes.length && !picture) return null;
   const back = split ? content.slice(split.index + split[0].length).trim().replace(FLASHCARD_CLOZE, '$2') : '';
   const declared = metadata(text, 'flashcard:')?.trim().toLowerCase();
-  const type: FlashcardType = clozes.length && !split ? 'cloze'
+  const type: FlashcardType = picture ? 'picture' : clozes.length && !split ? 'cloze'
     : declared === 'reverse' || declared === 'typed' ? declared : clozes.length ? 'cloze' : 'basic';
   const title = authoredTitle(text, false) ?? path.split('/').at(-1)!.replace(/\.md$/i, '');
   // Review records follow the card's uid (kept through renames and moves), else its path.
   const key = metadata(text, 'uid:')?.trim() || path;
-  return { path, key, title, deck: deckOf(path, text), type, front, back, clozes,
+  return { path, key, title, deck: deckOf(path, text), type, front, back, clozes, covers: picture ? covers : [],
     named: Boolean(metadata(text, 'deck:')?.trim()), guid: metadata(text, 'anki_guid:')?.trim() ?? '',
     source: origin ? whole.slice(origin.index + origin[0].length).trim() : '' };
 }
 
 /** Saved while reading, its question still to be written: it waits in Flashcards and isn't asked. */
-export const needsQuestion = (card: Flashcard): boolean => card.type !== 'cloze' && !card.front;
+export const needsQuestion = (card: Flashcard): boolean => card.type !== 'cloze' && card.type !== 'picture' && !card.front;
 
 export function reviewItems(card: Flashcard): ReviewItem[] {
   if (needsQuestion(card)) return [];
   const item = (suffix: string, kind: ReviewItem['kind'], cloze: number | null = null): ReviewItem =>
     ({ id: `${card.key}#${suffix}`, path: card.path, deck: card.deck, kind, cloze });
   if (card.type === 'cloze') return card.clozes.map(n => item(`c${n}`, 'cloze', n));
+  if (card.type === 'picture') return [...new Set(card.covers.map(cover => cover.n))].filter(n => n > 0).sort((a, b) => a - b).map(n => item(`c${n}`, 'picture', n));
   if (card.type === 'reverse') return [item('forward', 'forward'), item('reverse', 'reverse')];
   if (card.type === 'typed') return [item('typed', 'typed')];
   return [item('forward', 'forward')];
@@ -72,6 +107,14 @@ const MARKDOWN_BLANKS: BlankMarks = { gap: hint => `[${hint || '…'}]`, found: 
 export const GAP = ['\uE000', '\uE001'], FOUND = ['\uE002', '\uE003'];
 export const DRAWN_BLANKS: BlankMarks = { gap: hint => `${GAP[0]}${hint || '…'}${GAP[1]}`, found: words => `${FOUND[0]}${words}${FOUND[1]}` };
 
+/** A cover as it is drawn: the one asked for, another that stays shut, or the one now lifted. */
+export interface DrawnCover { x: number; y: number; w: number; h: number; oval: boolean; kind: 'ask' | 'shut' | 'found' }
+/** The covers on an item's picture, before or after its answer. The others stay shut: they are questions of their own. */
+export function drawnCovers(card: Flashcard, item: ReviewItem, shown: boolean): DrawnCover[] {
+  return card.covers.filter(cover => cover.n === item.cloze || !cover.open)
+    .map(({ n, x, y, w, h, oval }) => ({ x, y, w, h, oval, kind: n !== item.cloze ? 'shut' : shown ? 'found' : 'ask' }));
+}
+
 /** What to show for an item: the question, and the answer revealed under it. */
 export function itemSides(card: Flashcard, item: ReviewItem, marks = MARKDOWN_BLANKS): { question: string; answer: string } {
   if (item.kind === 'cloze') {
@@ -79,6 +122,10 @@ export function itemSides(card: Flashcard, item: ReviewItem, marks = MARKDOWN_BL
     const question = text.replace(FLASHCARD_CLOZE, (_all, n, answer, hint) => Number(n) === item.cloze ? marks.gap(hint?.trim() ?? '') : answer);
     const answer = text.replace(FLASHCARD_CLOZE, (_all, n, answer) => Number(n) === item.cloze ? marks.found(answer) : answer);
     return { question, answer: card.back ? `${answer}\n\n${card.back}` : answer };
+  }
+  if (item.kind === 'picture') {
+    const labels = [...new Set(card.covers.filter(cover => cover.n === item.cloze && cover.label).map(cover => cover.label))].join(', ');
+    return { question: card.front, answer: [labels && marks.found(labels), card.back].filter(Boolean).join('\n\n') };
   }
   if (item.kind === 'reverse') return { question: card.back, answer: card.front };
   return { question: card.front, answer: card.back };
@@ -110,6 +157,7 @@ function editDistance(a: string, b: string): number {
 
 /** A new flashcard's text (frontmatter comes from the drafts layer). */
 export function flashcardTemplate(type: FlashcardType, front = '', back = ''): string {
+  if (type === 'picture') return `${front}\n`;
   if (type === 'cloze') return `${front || 'The {{c1::answer}} goes here.'}\n`;
   return `${front || 'Question'}\n\n%% back %%\n\n${back || 'Answer'}\n`;
 }

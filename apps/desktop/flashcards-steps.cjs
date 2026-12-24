@@ -1,8 +1,8 @@
 // What flashcards-check.cjs does and expects.
-const { readdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { existsSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
-module.exports = async ({ put, card, vault, file, run, until, click, key, shot, saved, study, shown, text, check, page, wait }) => {
+module.exports = async ({ window, printFile, put, card, vault, file, run, until, click, key, shot, saved, study, shown, text, check, page, wait }) => {
   await check('typedSpace', async () => { // a typed answer can have several words
     await study('Latin');
     for (let i = 0; i < 4 && await run(`document.querySelector('.flash-study').dataset.kind !== 'typed'`); i++) { await key('Space'); await key('3'); }
@@ -120,5 +120,87 @@ module.exports = async ({ put, card, vault, file, run, until, click, key, shot, 
     await wait(1200);
     const now = saved();
     return now.newPerDay === 33 && now.log.length === before.log.length + 2 || `${now.newPerDay}, ${now.log.length - before.log.length} answers`;
+  });
+  const covers = () => run(`[...document.querySelectorAll('.flash-stage .flash-cover')].map(c => c.textContent)`);
+  const over = async (selector, from, to) => { // a real drag, in parts of the element's width and height
+    const [x, y, w, h] = await run(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })()`);
+    const at = ([fx, fy]) => ({ x: Math.round(x + w * fx), y: Math.round(y + h * fy) }), a = at(from), b = at(to);
+    page.sendInputEvent({ type: 'mouseMove', ...a });
+    page.sendInputEvent({ type: 'mouseDown', ...a, button: 'left', clickCount: 1 });
+    for (let i = 1; i <= 5; i++) { page.sendInputEvent({ type: 'mouseMove', x: Math.round(a.x + (b.x - a.x) * i / 5), y: Math.round(a.y + (b.y - a.y) * i / 5), button: 'left', modifiers: ['leftButtonDown'] }); await wait(20); }
+    page.sendInputEvent({ type: 'mouseUp', ...b, button: 'left', clickCount: 1 });
+    await wait(150);
+  };
+  const drawn = `(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 360; const p = c.getContext('2d');
+    p.fillStyle = '#e8dcc0'; p.fillRect(0, 0, 600, 360); p.fillStyle = '#9cc4d8'; p.fillRect(0, 210, 600, 60); p.fillStyle = '#222'; p.font = '24px serif';
+    p.fillText('Rome', 90, 100); p.fillText('Antioch', 430, 160); p.fillText('Alexandria', 300, 320);
+    return new Promise(done => c.toBlob(done, 'image/png')); })()`;
+  const pictureFile = () => readdirSync(path.join(vault, 'History')).filter(name => /cover 1:/.test(readFileSync(path.join(vault, 'History', name), 'utf8')));
+  await check('pictureMade', async () => { // paste a picture, drag covers, name them
+    await click('Decks'); await click('History'); await click('Add Card');
+    await until(`!!document.querySelector('.flash-box')`, 'the box');
+    await click('Picture', '.flash-box'); await shot('picture-choose');
+    await run(`${drawn}.then(blob => { const data = new DataTransfer(); data.items.add(new File([blob], 'The (three) sees.png', { type: 'image/png' }));
+      document.querySelector('.flash-box').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })`);
+    await until(`document.querySelector('.flash-stage img')?.naturalWidth === 600`, 'the picture');
+    window.setIgnoreMouseEvents(false);
+    await over('.flash-stage', [.13, .19], [.27, .31]); await page.insertText('Rome'); await key('Return');
+    await over('.flash-stage', [.70, .35], [.86, .48]); await page.insertText('Antioch'); await key('Return');
+    await over('.flash-stage', [.1, .8], [.2, .9]);
+    if ((await covers()).length !== 3) return JSON.stringify(await covers());
+    await click('Remove', '.flash-box');
+    await over('[data-cover="1"]', [.5, .5], [.5, .1]); await shot('picture-box');
+    await click('Save', '.flash-box');
+    await until(`document.querySelector('.flash-toast')?.innerText.includes('Flashcard added')`, 'the note');
+    await key('Escape');
+    const [name] = pictureFile(), text = name && readFileSync(path.join(vault, 'History', name), 'utf8');
+    return /!\[The \(three\) sees\]\(\.\.\/Attachments\/The%20%28three%29%20sees\.png\)\n\n%% cover 1: 1[23][^\n]* = Rome %%\n%% cover 2: [67]\d[^\n]* = Antioch %%\n$/.test(text) && name.startsWith('Rome') || text;
+  });
+  await check('pictureAsked', async () => { // one cover asked at a time, the other shut, the answer lifts only its own
+    await until(`document.querySelector('.flash-card-list')?.innerText.includes('Rome, Antioch')`, 'the picture card');
+    await shot('picture-listed');
+    await run(`(() => { const box = document.querySelector('.flash-browse input[type=search]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, 'antioch'); box.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
+    await click('Study These');
+    const kinds = () => run(`[...document.querySelectorAll('.flash-card .flash-cover')].map(c => c.className.split(' ')[1]).join()`);
+    if (await run(`!!document.querySelector('.flash-finished')`)) await click('Study ');
+    await until(`!!document.querySelector('.flash-card .flash-cover')`, 'the covers');
+    const before = await kinds(); await shot('picture-asked');
+    await key('Space'); await wait(100);
+    const after = await kinds(), answer = await text('.flash-answer'); await shot('picture-found');
+    await key('3'); await wait(300);
+    const next = await kinds();
+    return before === 'ask,shut' && after === 'found,shut' && answer.trim() === 'Rome' && next === 'shut,ask' || JSON.stringify([before, after, answer, next]);
+  });
+  await check('pictureEdited', async () => {
+    await click('Edit Card');
+    await until(`document.querySelectorAll('.flash-stage .flash-cover').length === 2`, 'the covers again');
+    await over('.flash-stage', [.48, .8], [.72, .93]); await page.insertText('Alexandria'); await key('Return');
+    await click('Save', '.flash-box');
+    await until(`!document.querySelector('.flash-box') && document.querySelectorAll('.flash-card .flash-cover').length === 3`, 'the new cover');
+    const text = readFileSync(path.join(vault, 'History', pictureFile()[0]), 'utf8');
+    return /cover 3: [^\n]* = Alexandria %%\n$/.test(text) && Object.keys(saved().items).some(id => id.endsWith('#c1')) || text;
+  });
+  await check('picturePrinted', async () => { // each cover on two facing cards, the picture covered on paper too
+    if (await run(`!!document.querySelector('.flash-box')`)) await key('Escape');
+    await click('Decks');
+    const printed = await run(`(async () => { const row = [...document.querySelectorAll('.flash-decks tr')].find(r => r.querySelector('.flash-deck-name')?.innerText === 'History'); row.querySelector('.flash-deck-more').click(); await new Promise(r => setTimeout(r, 100)); const item = [...row.querySelectorAll('[role=menuitem]')].find(b => /Print/.test(b.innerText)); item?.click(); return item?.innerText; })()`);
+    for (let i = 0; i < 100 && !existsSync(printFile); i++) await wait(100);
+    if (!existsSync(printFile)) return `no print from ${printed}`;
+    await wait(300);
+    if (process.env.NOTEBAUER_FLASH_SHOTS) writeFileSync(path.join(process.env.NOTEBAUER_FLASH_SHOTS, 'print.pdf'), readFileSync(printFile));
+    const pages = (readFileSync(printFile, 'latin1').match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
+    return pages === 16 || `${pages} pages`;
+  });
+  await check('pictureFromCard', async () => { // right-click on a picture in a card
+    put('Zettel/Leibniz.md', '# Leibniz\n\nThe sees:\n\n![](../Attachments/The%20%28three%29%20sees.png)\n\nMore.\n');
+    await click('Done'); await wait(500);
+    await run(`[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'Leibniz').click(); 0`);
+    await until(`!!document.querySelector('.nb-image-block img')?.naturalWidth`, 'the picture in the card');
+    await run(`(() => { const b = document.querySelector('.nb-image-block').getBoundingClientRect(); document.querySelector('.nb-image-block img').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: b.x + 40, clientY: b.y + 30 })); })(); 0`);
+    await wait(200); await shot('picture-menu');
+    await run(`[...document.querySelectorAll('button, [role=menuitem]')].find(b => b.innerText.trim() === 'Flashcard…').click(); 0`);
+    await until(`document.querySelector('.flash-stage img')?.naturalWidth === 600`, 'the picture in the box');
+    await shot('picture-beside');
+    return (await text('.flash-box-source')).includes('Leibniz');
   });
 };

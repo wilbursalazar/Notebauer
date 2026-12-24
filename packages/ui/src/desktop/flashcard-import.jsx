@@ -5,15 +5,15 @@ import { deckFolder, guessTable, planImport, tableNotes } from '@notebauer/core/
 import { cleanDeckName } from '@notebauer/core/flashcards.ts';
 import { invoke, listen } from './backend.js';
 
-const KINDS = { basic: 'front and back', reverse: 'asked both ways', typed: 'type the answer', cloze: 'fill in the blank' };
+const KINDS = { basic: 'front and back', reverse: 'asked both ways', typed: 'type the answer', cloze: 'fill in the blank', picture: 'covered pictures' };
 const REASONS = {
-  occlusion: 'Image Occlusion: hides parts of a picture, which flashcards here can’t do',
+  occlusion: 'Image Occlusion with no shapes to hide',
   picture: 'Only a picture, and the file doesn’t include it',
   sound: 'Only a recording, and the file doesn’t include it',
   front: 'No question', back: 'No answer',
 };
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-const plain = text => text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, (_all, label) => label || '▨').replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '[$1]')
+const plain = text => text.replace(/%%[^\n]*?%%/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, (_all, label) => label || '▨').replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '[$1]')
   .replace(/<[^>]+>|\*\*|==|~~/g, '').replace(/\s+/g, ' ').trim();
 
 /** `source`: { name, notes } or { name, rows }, with { known, media, id } from open_anki_file. */

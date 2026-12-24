@@ -71,7 +71,7 @@ import DebateView from './debate-view.jsx';
 import './debate-view.css';
 import FlashcardsView from './flashcards-view.jsx';
 import './flashcards-view.css';
-import { canMakeFlashcards, FlashcardBoxHost, flashcardFromEditor, newFlashcard } from './flashcard-box.jsx';
+import { canMakeFlashcards, FlashcardBoxHost, flashcardFromEditor, newFlashcard, pictureFromCard } from './flashcard-box.jsx';
 import { notesFromCard } from '@notebauer/core/anki-import.ts';
 import { parseTable } from '@notebauer/core/blocks.ts';
 import { parseFlashcard } from '@notebauer/core/flashcards.ts';
@@ -435,7 +435,8 @@ function Notebauer() {
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
       renderMath: mathImage,
-      loadImage: location => imageUrl(activeCard.current?.id, location),
+      // A card's text is drawn a moment before it becomes the open card: its pictures are looked up from its own folder.
+      loadImage: async location => { await null; return imageUrl(activeCard.current?.id, location); },
       // "/" then Image: choose a picture; it is copied into Attachments and shown in the card.
       pickImage: () => {
         if (activeCard.current?.external) { setStatus('Images can be added to cards inside the vault.'); return Promise.resolve(null); }
@@ -2390,6 +2391,12 @@ function Notebauer() {
       setCitationRequest(citationTarget(id ? entry : null, group));
     },
     passageContext(event, selection, trigger, clipboard) {
+      if (selection.picture) {
+        if (busy || !canMakeFlashcards()) return false;
+        const location = /[\s()]/.test(selection.picture) ? `<${selection.picture}>` : selection.picture;
+        showWorkspaceMenu(event, [['Flashcard…', () => pictureFromCard(`![](${location})`, () => activeCard.current, () => editor.current?.focus?.())]], trigger);
+        return true;
+      }
       const items = passageActions(selection);
       if (busy || (!items.length && !activeCard.current?.id)) return false;
       showWorkspaceMenu(event, [
@@ -3581,8 +3588,8 @@ function Notebauer() {
     return [
       { label: 'New Flashcard… (⇧⌘A)', disabled: busy, run: cardFlashcard },
       { label: 'Find Questions in This Card…', disabled: busy, run: flashcardsFromCard },
-      ...(asked ? [{ label: 'Hide Selection (⇧⌘C)', disabled: busy, run: () => focusedEditor()?.format('cloze') }] : []),
-      ...(asked && asked !== 'cloze' ? ['-',
+      ...(asked && asked !== 'picture' ? [{ label: 'Hide Selection (⇧⌘C)', disabled: busy, run: () => focusedEditor()?.format('cloze') }] : []),
+      ...(asked && asked !== 'cloze' && asked !== 'picture' ? ['-',
         ...[['basic', 'Front and Back'], ['reverse', 'Asked Both Ways'], ['typed', 'Type the Answer']].map(([type, label]) => ({
           label, checked: asked === type, disabled: busy, run: () => changeCardMetadata('flashcard', type) })),
       ] : []),

@@ -28,6 +28,7 @@ if (!process.versions.electron) {
   writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
   process.env.NOTEBAUER_CLIPPER_PORT = String(20000 + (process.pid % 20000));
   process.env.NOTEBAUER_NO_GLOBALS = '1';
+  const printFile = process.env.NOTEBAUER_PRINT_TO_PDF = path.join(profile, 'printed.pdf');
   for (const name of ['disable-backgrounding-occluded-windows', 'disable-renderer-backgrounding', 'disable-background-timer-throttling']) app.commandLine.appendSwitch(name);
   require('./main.cjs');
   app.on('window-all-closed', () => {});
@@ -71,7 +72,7 @@ if (!process.versions.electron) {
       try { results[name] = await test(); } catch (error) { results[name] = `error: ${error.message}`; }
       if (results[name] !== true) await shot(`failed-${name}`);
     };
-    const context = { run, until, click, key, shot, saved, study, shown, text, check, page, put, card, vault, file, wait, readdirSync, readFileSync, path, results, window };
+    const context = { run, until, click, key, shot, saved, study, shown, text, check, page, put, card, vault, file, wait, readdirSync, readFileSync, path, results, window, printFile };
     try {
       await until('document.body.innerText.includes("Leibniz")', 'the library');
       page.focus();

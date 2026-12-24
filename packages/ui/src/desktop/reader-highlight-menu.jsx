@@ -2,7 +2,7 @@ import { Glyph } from './icons.jsx';
 import React, { useLayoutEffect, useRef, useState } from 'react';
 
 export default function ReaderHighlightMenu({
-  anchor, colors, mark, hasCard, withNote, busy, onColor, onCard, onFlashcard, onNote, onCopy, onDelete, docked = false,
+  anchor, colors, mark, hasCard, withNote, busy, picture, onColor, onCard, onFlashcard, onNote, onCopy, onDelete, docked = false,
 }) {
   const menu = useRef(null);
   const [noteOpen, setNoteOpen] = useState(Boolean(withNote));
@@ -50,8 +50,8 @@ export default function ReaderHighlightMenu({
         <Glyph name="cards" size={13} />{hasCard ? 'Open Card' : 'Card'}
       </button>
       {onFlashcard && <>
-        <button type="button" className="reader-highlight-card" title="The passage is the answer; you write the question (⇧⌘A)" onClick={() => onFlashcard('basic')}>Flashcard</button>
-        <button type="button" className="reader-highlight-card" title="Hide words in this passage (⇧⌘C)" onClick={() => onFlashcard('cloze')}>Cloze</button>
+        <button type="button" className="reader-highlight-card" title={picture ? 'Cover parts of this figure and ask for them' : 'The passage is the answer; you write the question (⇧⌘A)'} onClick={() => onFlashcard('basic')}>Flashcard</button>
+        {!picture && <button type="button" className="reader-highlight-card" title="Hide words in this passage (⇧⌘C)" onClick={() => onFlashcard('cloze')}>Cloze</button>}
       </>}
       {onNote && <button type="button" className="reader-highlight-icon" disabled={busy} aria-expanded={noteOpen} aria-label="Note"
         title="Add a note: it's kept with the highlight and written into the card"

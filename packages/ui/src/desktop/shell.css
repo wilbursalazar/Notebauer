@@ -544,3 +544,7 @@ dialog.print-review[open] { display: flex; flex-direction: column; gap: 12px; wi
 .proof-controls, .print-review .actions { display: flex; align-items: center; gap: 8px; }
 .proof-controls select { flex: 1; min-width: 0; }
 .print-review .actions span { margin-right: auto; }
+
+/* The Figure Tool's choice: what the box dragged on the page becomes. */
+.reader-document:has(> .reader-figure-choice) { position: relative; }
+.reader-figure-choice { position: absolute; z-index: 6; top: 46px; left: 50%; transform: translateX(-50%); background: var(--paper); box-shadow: 0 4px 18px rgb(0 0 0 / 20%); }

@@ -1718,6 +1718,26 @@ if (!process.versions.electron) {
       const figure = require('node:fs').existsSync(figurePath) && readFileSync(figurePath).subarray(1, 4).toString() === 'PNG'
         && figureCards.length === 1 && /"kind" : "area"/.test(readFileSync(readerFile, 'utf8'));
       if (!figure) console.log('figure:', { file: require('node:fs').existsSync(figurePath), figureCards: figureCards.length, notes: readFileSync(readerFile, 'utf8').slice(0, 500) });
+      // The same box as a picture flashcard: covers are dragged over it, and it links back to the page.
+      const dragOn = async (selector, from, to) => {
+        const [x, y, w, h] = await run(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })()`);
+        const spot = (fx, fy) => ({ x: Math.round(x + w * fx), y: Math.round(y + h * fy) }), a = spot(...from), b = spot(...to);
+        page.sendInputEvent({ type: 'mouseMove', ...a }); page.sendInputEvent({ type: 'mouseDown', ...a, button: 'left', clickCount: 1 });
+        for (let step = 1; step <= 6; step++) { page.sendInputEvent({ type: 'mouseMove', x: Math.round(a.x + (b.x - a.x) * step / 6), y: Math.round(a.y + (b.y - a.y) * step / 6), button: 'left', modifiers: ['leftButtonDown'] }); await wait(20); }
+        page.sendInputEvent({ type: 'mouseUp', ...b, button: 'left', clickCount: 1 });
+      };
+      await run('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Figure Tool").click(); 0');
+      await waitFor('Boolean(document.querySelector(".reader-figure-choice"))', 'Card or Flashcard');
+      await run('[...document.querySelectorAll(".reader-figure-choice button")].find(e => e.textContent === "Flashcard").click(); 0');
+      await dragOn('.reader-sheet.reader-figure', [0.1, 0.05], [0.6, 0.2]);
+      await waitFor('Boolean(document.querySelector(".flash-stage img")?.naturalWidth)', 'the figure in the flashcard box');
+      await dragOn('.flash-stage', [0.1, 0.2], [0.5, 0.6]);
+      await waitFor('document.querySelectorAll(".flash-stage .flash-cover").length === 1', 'a cover');
+      await run('document.querySelector(".flash-box-save").click(); 0');
+      await waitFor('!document.querySelector(".flash-box")', 'the flashcard saved');
+      const pictureCard = require('node:fs').readdirSync(vault, { recursive: true }).filter(name => name.endsWith('.md')).map(name => readFileSync(path.join(vault, name), 'utf8')).find(text => /%% cover 1:/.test(text));
+      assert.match(pictureCard ?? '', /!\[Reading list p1 flashcard\]\([^\n]*\)\n\n%% cover 1: [^\n]*%%\n\n%% source %%\n\n\[Reading list, p\. 1\]\(\/[^\n]*#page=1\)/, 'a picture flashcard from the page');
+      await run('localStorage.removeItem("reader-figure"); 0');
       // A numbered Zettel from a highlight: the Reader asks once for the parent card ID, files the
       // card under it (21/1, Swift's first child of a top-level card), and remembers the parent for this PDF.
       const chooseIn = (selector, value) => `(() => { const select = [...document.querySelectorAll('label')].find(l => l.textContent.startsWith(${JSON.stringify(selector)}))?.querySelector('select');

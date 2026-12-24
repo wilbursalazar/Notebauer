@@ -12,8 +12,8 @@ import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
 import { createDebateCard, debateSnapshot, editDebateCard } from '@notebauer/core/debate-cards.ts';
-import { createFlashcard, deckContents, flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeck, trashDeckFolder, trashFlashcards, undoFlashcard, writeFlashcardData, writeQuestion } from '@notebauer/core/flashcard-cards.ts';
-import { itemSides, reviewItems, studyQueue } from '@notebauer/core/flashcards.ts';
+import { placePicture, createFlashcard, deckContents, editPicture, flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeck, trashDeckFolder, trashFlashcards, undoFlashcard, writeFlashcardData, writeQuestion } from '@notebauer/core/flashcard-cards.ts';
+import { drawnCovers, itemSides, PICTURE_LINE, reviewItems, studyQueue } from '@notebauer/core/flashcards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
 import { saveIndexSubject } from '@notebauer/core/subjects.ts';
@@ -83,6 +83,45 @@ async function defaultPaper() {
 }
 
 /** Typesets cards with the shared layout; index subjects resolve against the open vault. */
+/** Draws a picture flashcard's covers onto its picture, for paper. */
+async function coverImages(images, cards) {
+  for (const [index, { text, covers }] of cards.entries()) {
+    const location = covers && (match => match?.[1] ?? match?.[2])(PICTURE_LINE.exec(text)), name = location && images.names[index].get(location);
+    if (!name) continue;
+    const url = URL.createObjectURL(new Blob([images.binary[name]], { type: name.endsWith('.svg') ? 'image/svg+xml' : '' }));
+    try {
+      const picture = new Image();
+      picture.src = url;
+      await picture.decode();
+      const canvas = globalThis.document.createElement('canvas'), grow = Math.max(1, Math.min(4, 1200 / (picture.naturalWidth || 1200)));
+      const width = Math.round((picture.naturalWidth || 1200) * grow), height = canvas.height = Math.round((picture.naturalHeight || 900) * grow);
+      // White at its sides keeps a tall picture and its answer on one printed card, so fronts and backs still meet.
+      canvas.width = Math.max(width, Math.round(height * 2.5));
+      const pen = canvas.getContext('2d');
+      pen.fillStyle = '#fff';
+      pen.fillRect(0, 0, canvas.width, height);
+      pen.translate((canvas.width - width) / 2, 0);
+      pen.drawImage(picture, 0, 0, width, height);
+      pen.lineWidth = Math.max(2, width / 300);
+      for (const { x, y, w, h, oval, kind } of covers) {
+        const [left, top, wide, high] = [x / 100 * width, y / 100 * height, w / 100 * width, h / 100 * height];
+        pen.beginPath();
+        if (oval) pen.ellipse(left + wide / 2, top + high / 2, wide / 2, high / 2, 0, 0, 2 * Math.PI); else pen.rect(left, top, wide, high);
+        pen.fillStyle = kind === 'ask' ? '#fff' : '#c8c8c8';
+        pen.strokeStyle = '#000';
+        if (kind !== 'found') pen.fill();
+        if (kind !== 'shut') pen.stroke();
+        if (kind === 'ask') { pen.fillStyle = '#000'; pen.textAlign = 'center'; pen.textBaseline = 'middle'; pen.font = `${Math.min(high * 0.7, width / 20)}px sans-serif`; pen.fillText('?', left + wide / 2, top + high / 2); }
+      }
+      const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      const made = `${name.replace(/\.[^.]+$/, '')}-covered.png`;
+      images.binary[made] = new Uint8Array(await png.arrayBuffer());
+      delete images.binary[name];
+      images.names[index].set(location, made);
+    } finally { URL.revokeObjectURL(url); }
+  }
+}
+
 async function typeset(cards, { portrait, fontSize, color, layout, document, interactive, paper, snippet, warnings }) {
   const benchStart = performance.now();
   const page = snippet ? { kind: 'snippet', fontSize } : document ? { kind: 'document', ...(paper ? { paper: await defaultPaper() } : {}) } : { kind: 'card', portrait: Boolean(portrait), fontSize };
@@ -90,6 +129,7 @@ async function typeset(cards, { portrait, fontSize, color, layout, document, int
   const lone = cards.length === 1 ? outside(cards[0].id) : null;
   const images = lone ? await stageImages(lone.vault.fs, [{ id: lone.name, text: cards[0].text }], Boolean(color), canvasGrayscaler)
     : session ? await stageImages(session.vault.fs, cards, Boolean(color), canvasGrayscaler) : undefined;
+  if (images && cards.some(card => card.covers)) await coverImages(images, cards);
   if (warnings) jobCards.forEach((card, index) => {
     card.image = location => {
       const name = images?.names[index]?.get(location);
@@ -555,18 +595,30 @@ const commands = {
     const { data } = await readFlashcardData(current.drafts);
     return [...new Set([...current.index.reviewItems().map(item => item.deck), ...data.decks])].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   },
-  async create_flashcard({ vaultKey, card }) {
+  async create_flashcard({ vaultKey, card: { picture, ...card } }) {
     const current = active(vaultKey);
+    const placed = card.type === 'picture' && picture ? await placePicture(current.vault.fs, picture) : null;
+    if (placed) card.picture = placed.path;
     const newFolder = card.deck !== 'Default' && !(await current.vault.fs.stat(card.deck));
-    const made = await createFlashcard(current.drafts, card);
+    const made = await createFlashcard(current.drafts, card).catch(async error => {
+      if (placed?.fresh) await current.vault.fs.trash(placed.path).catch(() => {});
+      throw error;
+    });
     current.remember(made.card.id, made.text);
     addons.emit('card-created', { path: made.card.id });
-    await report(current, [made.card.id], newFolder);
-    return made;
+    await report(current, [made.card.id, ...(placed?.fresh ? [placed.path] : [])], newFolder);
+    return placed?.fresh ? { ...made, picture: placed.path } : made;
   },
-  async undo_flashcard({ vaultKey, id, text }) {
+  async edit_picture({ vaultKey, path, front, covers, back }) {
+    const current = active(vaultKey);
+    current.remember(path, await editPicture(current.drafts, path, { front, covers, back }));
+    await report(current, [path], false);
+  },
+  async undo_flashcard({ vaultKey, id, text, picture }) {
     const current = active(vaultKey);
     const undone = await undoFlashcard(current.drafts, id, text);
+    // The picture came with the card, so it goes with it.
+    if (undone && picture) await current.vault.fs.trash(picture).catch(() => {});
     if (undone) { addons.emit('card-deleted', { path: id }); await report(current, [id], false); }
     return undone;
   },
@@ -627,8 +679,9 @@ const commands = {
     const pages = [];
     for (const card of cards.filter(card => paths.includes(card.path))) {
       for (const item of reviewItems(card)) {
-        const { question, answer } = itemSides(card, item);
-        pages.push({ id: card.path, text: `${question}\n` }, { id: card.path, text: `${answer}\n` });
+        const { question, answer } = itemSides(card, item), picture = item.kind === 'picture';
+        pages.push({ id: card.path, text: `${question}\n`, covers: picture && drawnCovers(card, item, false) },
+          { id: card.path, text: `${picture ? `${question}\n\n` : ''}${answer}\n`, covers: picture && drawnCovers(card, item, true) });
       }
     }
     if (!pages.length) throw new Error('There are no flashcards to print.');

@@ -3,19 +3,19 @@
 // core/flashcards.ts for the format. Answers are saved to .notebauer/flashcards.json as you go.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addDeck, allowMoreToday, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, deckInside, deckRenameProblem, deckTree, DRAWN_BLANKS, flashcardStats, folderDeck,
+  addDeck, allowMoreToday, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, deckInside, deckRenameProblem, deckTree, DRAWN_BLANKS, drawnCovers, flashcardStats, folderDeck,
   isPaused, isStuck, itemSides, keyOf, needsQuestion, newLeftToday, newSchedule, paramsOf, pauseCards, planDeckRename, previewIntervals, removeEmptyDeck, renamedDeck, reviewItems, startOfTomorrow, startOver, studyQueue, typedAnswer,
 } from '@notebauer/core/flashcards.ts';
 import { MIN_REVIEWS } from '@notebauer/core/fsrs-optimizer.ts';
 import { invoke, listen } from './backend.js';
 import { readAnkiText } from '@notebauer/core/anki-import.ts';
 import { CardFace, OpenLink } from './card-face.jsx';
-import { newFlashcard } from './flashcard-box.jsx';
+import { editPictureCard, newFlashcard } from './flashcard-box.jsx';
 import ImportCards from './flashcard-import.jsx';
 import { BUTTON, rumble, useController, useGamepadButtons } from './gamepad.js';
 
 const RATINGS = [[1, 'Again'], [2, 'Hard'], [3, 'Good'], [4, 'Easy']];
-const TYPES = [['basic', 'Basic'], ['reverse', 'Basic and reversed'], ['typed', 'Type the answer'], ['cloze', 'Cloze']];
+const TYPES = [['basic', 'Basic'], ['reverse', 'Basic and reversed'], ['typed', 'Type the answer'], ['cloze', 'Cloze'], ['picture', 'Picture']];
 const LEARN_AHEAD = 20 * 60_000;
 const GLYPHS = { 1: '□', 2: '△', 3: '✕', 4: '○' }; // Sony face buttons for Again, Hard, Good, Easy
 const RETRAIN_AFTER = 400; // reviews since the last training before it trains again by itself
@@ -238,6 +238,11 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
       await load();
     } catch (error) { await load(); setProblem(`Couldn’t delete the deck: ${error?.message ?? error}`); }
   };
+  // A picture card opens in the box it was made in; the rest open as cards.
+  const openFlashcard = path => {
+    const card = cardsByPath.get(path);
+    if (card?.type === 'picture') editPictureCard(card, () => view.current?.focus({ preventScroll: true })); else openCard(path);
+  };
   // The same small box as everywhere else, over the decks; it stays for the next card until it is closed.
   const add = which => { setNotice(''); newFlashcard({ type: 'basic', deck: which ?? undefined, again: true, returnTo: () => view.current?.focus({ preventScroll: true }) }); };
   const deleteCards = async paths => {
@@ -316,7 +321,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
     {(problem || notice) && <p className={`flash-problem${problem ? '' : ' good'}`} role="status">{problem || notice}<button type="button" onClick={() => { setProblem(''); setNotice(''); }} aria-label="Dismiss">×</button></p>}
     {!snapshot ? <div className="flash-empty">{problem ? '' : 'Loading…'}</div>
       : mode === 'study' ? <Study key={`${deck ?? ':all'}${only?.name ?? ''}`} deck={deck} only={only} items={items} deleteCard={path => deleteCards([path])} cardsByPath={cardsByPath} data={snapshot.data} session={session}
-          update={update} openCard={path => openCard(path)} finish={finish} />
+          update={update} openCard={openFlashcard} finish={finish} />
       : mode === 'import' && source ? <ImportCards key={source.id ?? source.name} vaultKey={vaultKey} source={source} folders={snapshot.folders}
           cancel={() => { setSource(null); setMode('decks'); }}
           done={(message, failed) => { setSource(null); setMode('decks'); void load().then(() => (failed ? setProblem : setNotice)(message)); }} />
@@ -325,7 +330,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
           setRetention={value => update(data => ({ ...data, retention: value }))} />
       : mode === 'waiting' ? <Questions cards={waiting} openCard={openCard} back={() => setMode('decks')}
           write={async (path, question) => { await invoke('write_question', { vaultKey, path, question }); await load(); }} remove={path => void deleteCards([path])} />
-      : mode === 'browse' ? <Browse deck={deck} cards={snapshot.cards} data={snapshot.data} now={now} openCard={openCard}
+      : mode === 'browse' ? <Browse deck={deck} cards={snapshot.cards} data={snapshot.data} now={now} openCard={openFlashcard}
           decks={deckTree(counts).map(row => row.deck)} moveCards={moveCards} deleteCards={deleteCards}
           pause={(keys, until) => update(data => pauseCards(data, keys, until))} startOver={keys => update(data => startOver(data, keys))}
           study={found => study(deck, found)} add={() => add(deck)} back={() => setMode('decks')} />
@@ -550,6 +555,7 @@ function Study({ deck, only, items: every, cardsByPath, data, update, openCard, 
   useEffect(() => { if (!waiting) return undefined; const t = setTimeout(() => setClock(Date.now()), Math.max(1000, waiting - LEARN_AHEAD - Date.now())); return () => clearTimeout(t); }, [waiting]);
   const card = current ? cardsByPath.get(current.path) : null;
   const sides = card ? itemSides(card, current, DRAWN_BLANKS) : null;
+  const covers = useMemo(() => card && current.kind === 'picture' ? drawnCovers(card, current, shown) : undefined, [card, current, shown]);
   const schedule = current ? data.items[current.id] ?? newSchedule(clock) : null;
   const waits = schedule ? previewIntervals(schedule, Date.now(), paramsOf(data)) : null;
   const controller = useController();
@@ -641,11 +647,11 @@ function Study({ deck, only, items: every, cardsByPath, data, update, openCard, 
     <div className="flash-progress"><span>{place ?? 'All decks'}</span><span>{left} left</span></div>
     <article className="flash-card" aria-live="polite" onClick={event => { // on a touch screen, a tap on the card turns it
       if (!shown && event.currentTarget.closest('.m-app') && !event.target.closest('a, button, input')) setShown(true); }}>
-      <div className="flash-question"><CardFace text={sides.question} source={current.path} /></div>
+      <div className="flash-question"><CardFace text={sides.question} source={current.path} covers={covers} /></div>
       {current.kind === 'typed' && <input ref={input} className="flash-typed" value={typed} readOnly={shown} placeholder="Type the answer, then press Return"
         onChange={event => setTyped(event.target.value)} aria-label="Your answer" />}
       {shown && <>
-        <hr />
+        {(sides.answer || card.source) && <hr />}
         {verdict && (verdict !== 'wrong' || typed.trim()) && <p className={`flash-verdict ${verdict}`}>{verdict === 'exact' ? '✓ Correct' : verdict === 'close' ? 'Almost' : typed.trim() ? 'Not quite' : ''}</p>}
         <div className="flash-answer"><CardFace text={sides.answer} source={current.path} /></div>
         {card.source && <div className="flash-origin" title="Where this comes from">↗ <CardFace text={card.source} source={current.path} /></div>}
@@ -740,7 +746,7 @@ function Browse({ deck = null, cards, data, now, openCard, study, add, back, dec
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return cards.filter(card => inDeck(card.deck, deck))
-      .filter(card => !needle || `${card.title}\n${card.front}\n${card.back}\n${card.source}`.toLowerCase().includes(needle))
+      .filter(card => !needle || `${card.title}\n${card.front}\n${card.back}\n${card.source}\n${card.covers.map(cover => cover.label).join('\n')}`.toLowerCase().includes(needle))
       .map(card => {
         const schedules = reviewItems(card).map(item => data.items[item.id]).filter(Boolean);
         const started = schedules.filter(item => item.state !== 'new');
@@ -761,7 +767,7 @@ function Browse({ deck = null, cards, data, now, openCard, study, add, back, dec
     if (days < 1) return 'Today';
     return days === 1 ? 'Tomorrow' : days < 60 ? `In ${days} days` : new Date(due).toLocaleDateString();
   };
-  const firstLine = text => text.replace(/^#+\s*/, '').split('\n').find(line => line.trim())?.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '[$1]') ?? '';
+  const firstLine = text => text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^#+\s*/, '').split('\n').find(line => line.trim())?.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '[$1]') ?? '';
   useGamepadButtons(button => { if (button === BUTTON.circle || button === BUTTON.options) back(); else if (button === BUTTON.cross) study?.(); });
   return <div className="flash-browse">
     <div className="flash-browse-bar">
@@ -807,10 +813,10 @@ function Browse({ deck = null, cards, data, now, openCard, study, add, back, dec
         <tbody>{rows.slice(0, limit).map(({ card, due, state, sides, lapses }) => <tr key={card.path} onClick={() => openCard(card.path)} title="Open this card" className={picked.has(card.path) ? 'picked' : undefined}>
           <td className="flash-pick" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${card.title}`}
             checked={picked.has(card.path)} onChange={event => pick(card.path, event.target.checked)} /></td>
-          <td><b>{needsQuestion(card) ? 'No question yet' : firstLine(card.title)}</b>{card.back ? <small>→ {firstLine(card.back)}</small>
+          <td><b>{needsQuestion(card) ? 'No question yet' : firstLine(card.title)}</b>{card.type === 'picture' ? <small>{[...new Set(card.covers.map(cover => cover.label).filter(Boolean))].join(', ')}</small> : card.back ? <small>→ {firstLine(card.back)}</small>
             : firstLine(card.front) !== firstLine(card.title) ? <small>{firstLine(card.front)}</small> : null}</td>
           {deck == null && <td>{card.deck}</td>}
-          <td>{TYPES.find(([value]) => value === card.type)?.[1] ?? card.type}{sides > 1 ? <small>{sides} sides</small> : null}</td>
+          <td>{TYPES.find(([value]) => value === card.type)?.[1] ?? card.type}{sides > 1 ? <small>{sides} {card.type === 'picture' ? 'covers' : 'sides'}</small> : null}</td>
           <td><span className={`flash-state ${state}`}>{state}</span>{due != null && state !== 'set aside' && <small>{when(due)}</small>}</td>
           <td>{lapses || ''}</td>
         </tr>)}</tbody>

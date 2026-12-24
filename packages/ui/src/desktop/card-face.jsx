@@ -8,6 +8,7 @@ import { SOUND_FORMATS } from '@notebauer/core/flashcard-cards.ts';
 import { inlineSyntax } from '../shared/live-editor.mjs';
 import { invoke } from './backend.js';
 import { imageUrl, mathImage } from './math-image.js';
+import { CoveredPicture } from './picture-covers.jsx';
 
 // A flashcard's blank, and the words it hid, stand between private characters: whatever is next to them, they stay whole.
 const UNMARK = new RegExp(`[${GAP.join('')}${FOUND.join('')}]`, 'g');
@@ -41,7 +42,7 @@ function MathImage({ markdown, display }) {
   </Tag>;
 }
 
-function Picture({ source, location, label }) {
+function Picture({ source, location, label, covers }) {
   const [url, setUrl] = useState(undefined);
   useEffect(() => {
     let live = true;
@@ -49,6 +50,7 @@ function Picture({ source, location, label }) {
     return () => { live = false; };
   }, [source, location]);
   if (url === null) return <span className="flash-missing">{label || 'Picture'} (not found)</span>;
+  if (url && covers) return <CoveredPicture url={url} label={label} covers={covers} />;
   return url ? <img src={url} alt={label} draggable={false} /> : null;
 }
 
@@ -85,8 +87,8 @@ const TAGS = { Paragraph: 'p', Blockquote: 'blockquote', BulletList: 'ul', ListI
   MarkedText: 'mark', StruckText: 's', Strikethrough: 's', UnderlineText: 'u', SupText: 'sup', SubText: 'sub', FootnoteRef: 'sup' };
 const MARKS = new Set(['VaultMark', 'EmphasisMark', 'StrikethroughMark', 'HeaderMark', 'QuoteMark', 'ListMark', 'CodeMark', 'LinkMark', 'TableDelimiter']);
 
-function draw(text, source) {
-  let serial = 0;
+function draw(text, source, covers) {
+  let serial = 0, covered = covers; // the first picture on its own line has them
   const lines = value => value.replace(UNMARK, '').split('\n').flatMap((line, i) => i ? [<br key={`b${serial++}`} />, line.replace(/^[ \t]+/, '')] : [line]);
   /** What a node holds, with the plain words between its children; `from` and `to` narrow it to a link's label. */
   const inside = (node, from = node.from, to = node.to) => {
@@ -164,7 +166,11 @@ function draw(text, source) {
       if (!url) return <React.Fragment key={key}>{lines(text.slice(from, to))}</React.Fragment>;
       const location = text.slice(url.from, url.to).replace(/^<|>$/g, '');
       const label = text.slice(marks[0].to, marks[1].from);
-      if (name === 'Image') return <Picture key={key} source={source} location={location} label={label} />;
+      if (name === 'Image') {
+        const mine = covered && /(^|\n)[ \t]*$/.test(text.slice(0, from)) && /^[ \t]*(\n|$)/.test(text.slice(to)) ? covered : undefined;
+        if (mine) covered = undefined;
+        return <Picture key={key} source={source} location={location} label={label} covers={mine} />;
+      }
       if (!/^[a-z][a-z\d+.-]*:/i.test(location) && location.split('.').pop().toLowerCase() in SOUND_FORMATS) return <Sound key={key} source={source} location={location} label={label.replace(/^▶\s*/, '')} />;
       return <FaceLink key={key} target={location} wiki={false}>{inside(node, marks[0].to, marks[1].from)}</FaceLink>;
     }
@@ -183,10 +189,10 @@ function draw(text, source) {
   return blocks(parser.parse(text).topNode);
 }
 
-export const CardFace = React.memo(function CardFace({ text, source }) {
+export const CardFace = React.memo(function CardFace({ text, source, covers }) {
   // Display math can run over several lines, which the inline parser doesn't read.
   const parts = String(text ?? '').trim().split(/^[ \t]*(\$\$[^$]+?\$\$)[ \t]*$/m);
   return <div className="flash-face" data-live-source={source ?? undefined}>
-    {parts.map((part, i) => i % 2 ? <MathImage key={i} markdown={part.replace(UNMARK, '')} display /> : part.trim() && <React.Fragment key={i}>{draw(part.replace(/^\n+|\s+$/g, ''), source)}</React.Fragment>)}
+    {parts.map((part, i) => i % 2 ? <MathImage key={i} markdown={part.replace(UNMARK, '')} display /> : part.trim() && <React.Fragment key={i}>{draw(part.replace(/^\n+|\s+$/g, ''), source, covers)}</React.Fragment>)}
   </div>;
 });

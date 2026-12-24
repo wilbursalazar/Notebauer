@@ -1,7 +1,7 @@
 // Bringing Anki notes in. Every note is judged by itself: what it contains (blanks, a front and a back, a third
 // field) decides what it becomes, not the name of its note type, and a note that can't come in never holds up
 // the others. Reads Anki's text exports and CSV here; .apkg decks come from node/anki-package.ts in the same shape.
-import { cleanDeckName, FLASHCARD_CLOZE, type FlashcardType, type Schedule } from './flashcards.ts';
+import { cleanDeckName, FLASHCARD_CLOZE, writeCovers, type Cover, type FlashcardType, type Schedule } from './flashcards.ts';
 import { cleanTitle } from './drafts.ts';
 import { isManuscriptFolder } from './vault.ts';
 
@@ -316,6 +316,31 @@ const TYPED = /type in|typed|eintippen|saisi|escrib|digita|ввод|输入|輸�
 const OPTIONAL = /optional|opcional|optionnel|opzional|可选|任意/i;
 const PLAIN_NAMES = /^(front|back|extra|back extra|text|header|question|answer|field ?\d*)$/i;
 
+/** Anki's Image Occlusion, `{{c1::image-occlusion:rect:left=.1:top=.2:width=.3:height=.1:oi=1}}`, as covers. A polygon becomes the
+ *  box around it. Anki writes `oi=1` on shapes that stay shut while another is asked. Words written on the picture are no cover. */
+export function occlusionCovers(text: string): Cover[] {
+  const covers: Cover[] = [];
+  for (const [, n, shape, rest] of text.matchAll(/\{\{c(\d+)::image-occlusion:([a-z]+)((?::[^{}]*?)?)(?:::[^{}]*)?\}\}/gi)) {
+    const values = Object.fromEntries(rest.split(':').filter(part => part.includes('=')).map(part => [part.slice(0, part.indexOf('=')), part.slice(part.indexOf('=') + 1)]));
+    const number = (name: string) => Number.parseFloat(values[name] ?? '') || 0;
+    let [x, y, w, h] = [number('left'), number('top'), number('width'), number('height')];
+    if (shape === 'ellipse') [w, h] = [2 * number('rx'), 2 * number('ry')];
+    else if (shape === 'polygon') {
+      const points = (values.points ?? '').trim().split(/\s+/).map(point => point.split(',').map(Number)).filter(point => point.length === 2 && point.every(Number.isFinite));
+      if (points.length < 3) continue;
+      const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+      [x, y] = [Math.min(...xs), Math.min(...ys)];
+      [w, h] = [Math.max(...xs) - x, Math.max(...ys) - y];
+    } else if (shape !== 'rect') continue;
+    const right = Math.min(1, x + w), bottom = Math.min(1, y + h);
+    x = Math.max(0, x); y = Math.max(0, y);
+    if (right - x <= 0 || bottom - y <= 0) continue;
+    const percent = (value: number) => Math.round(value * 10_000) / 100;
+    covers.push({ n: Number(n), x: percent(x), y: percent(y), w: percent(right - x), h: percent(bottom - y), oval: shape === 'ellipse', open: values.oi !== '1', label: '' });
+  }
+  return covers;
+}
+
 /** A deck's place in the vault: Anki's "A::B" as folders A/B, inside `into` when the person chose one. */
 export function deckFolder(deck: string, into = ''): string {
   const parts = deck.split(/::|\x1f/).map(part => cleanTitle(part)).filter(Boolean);
@@ -332,7 +357,7 @@ export interface KnownCards { guids: Iterable<string>; keys: Iterable<string> }
 
 export function planImport(notes: AnkiNote[], known: KnownCards, options: { deck: string; into?: string; media?: Iterable<string> | null }): ImportPlan {
   const guids = new Set(known.guids), keys = new Set(known.keys), media = new Set(options.media ?? []);
-  const plan: ImportPlan = { cards: [], duplicates: 0, skipped: [], incomplete: 0, decks: [], counts: { basic: 0, reverse: 0, typed: 0, cloze: 0 } };
+  const plan: ImportPlan = { cards: [], duplicates: 0, skipped: [], incomplete: 0, decks: [], counts: { basic: 0, reverse: 0, typed: 0, cloze: 0, picture: 0 } };
   const decks = new Set<string>();
   for (const note of notes) {
     const missing = { picture: false, sound: false };
@@ -346,14 +371,25 @@ export function planImport(notes: AnkiNote[], known: KnownCards, options: { deck
       }).replace(BACK_LINE, '').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
     const raw = note.fields.find(field => field.value.trim() && !/image-occlusion:|^\s*<img[^>]*>\s*$/i.test(field.value))?.value ?? '';
     const skip = (reason: SkipReason) => plan.skipped.push({ reason, text: toMarkdown(raw, note.html).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(CLOZES, '$2').replace(/\s+/g, ' ').trim().slice(0, 80) || note.type || 'An empty note' });
-    if (note.fields.some(field => /\{\{c\d+::image-occlusion:/i.test(field.value))) { skip('occlusion'); continue; }
+    const occluded = note.fields.find(field => /\{\{c\d+::image-occlusion:/i.test(field.value));
+    const covers = occluded ? occlusionCovers(decodeEntities(occluded.value)) : [];
+    if (occluded && !covers.some(cover => cover.n > 0)) { skip('occlusion'); continue; }
 
     let fields = note.fields.map((field, index) => ({ index, name: field.name, text: read(field.value) }));
     let type: FlashcardType, front: string, rest: typeof fields;
     // A deck file says which fields Anki shows, and in what order; the rest (sort keys, IDs) stay behind.
     const answers = (list: typeof fields) => note.back ? note.back.flatMap(at => list.filter(field => field.index === at)) : list;
     const blanks = fields.filter(field => hasCloze(field.text));
-    if (blanks.length) {
+    if (occluded) {
+      const parts = fields.filter((_field, index) => note.fields[index] !== occluded && fields[index].text);
+      const image = parts.find(field => /!\[[^\]]*\]\(anki:/.test(field.text));
+      if (!image) { skip('picture'); continue; }
+      type = 'picture';
+      // Anki shows the header above the picture and the rest under the answer.
+      const header = parts.find(field => field !== image && (/^header$/i.test(field.name) || !field.name && field.index === 2));
+      front = [header?.text, /!\[[^\]]*\]\(anki:[^)]*\)/.exec(image.text)![0], writeCovers(covers)].filter(Boolean).join('\n\n');
+      rest = parts.filter(field => field !== image && field !== header);
+    } else if (blanks.length) {
       type = 'cloze';
       // A blank inside a blank can't be asked separately here: the inner one shows its words.
       front = blanks.map(field => field.text).join('\n\n').replace(/\{\{c(\d+)::((?:(?!\}\}).)*?)\{\{c\d+::([^{}]*?)(?:::[^{}]*)?\}\}/gs, '{{c$1::$2$3');
@@ -373,13 +409,13 @@ export function planImport(notes: AnkiNote[], known: KnownCards, options: { deck
       rest = answers(fields.filter(field => !asked.includes(field.index)));
     }
     const filled = rest.filter(field => field.text);
-    const labelled = filled.length > 1 || type === 'cloze' && filled.length > 0;
+    const labelled = filled.length > 1 || (type === 'cloze' || type === 'picture') && filled.length > 0;
     const back = filled.map((field, i) => {
-      if (!labelled || !field.name || PLAIN_NAMES.test(field.name) || i === 0 && type !== 'cloze') return field.text;
+      if (!labelled || !field.name || PLAIN_NAMES.test(field.name) || i === 0 && type !== 'cloze' && type !== 'picture') return field.text;
       return /\n|^(?:[-*+>|#]|\d+\.) ?/.test(field.text) ? `**${field.name}**\n\n${field.text}` : `**${field.name}:** ${field.text}`;
     }).join('\n\n');
     if (!front) { skip(missing.picture ? 'picture' : missing.sound ? 'sound' : 'front'); continue; }
-    if (!back && type !== 'cloze') { skip(missing.picture ? 'picture' : missing.sound ? 'sound' : 'back'); continue; }
+    if (!back && type !== 'cloze' && type !== 'picture') { skip(missing.picture ? 'picture' : missing.sound ? 'sound' : 'back'); continue; }
 
     const deck = note.deck ? deckFolder(note.deck, options.into) : deckFolder('', options.deck);
     const guid = note.guid ? encodeURIComponent(note.guid) : '';
@@ -387,7 +423,7 @@ export function planImport(notes: AnkiNote[], known: KnownCards, options: { deck
     if (guid ? guids.has(guid) || keys.has(own[1]) : own.some(key => keys.has(key))) { plan.duplicates++; continue; }
     if (guid) guids.add(guid); else own.forEach(key => keys.add(key));
 
-    const sides = type === 'cloze' ? null : type === 'reverse' ? ['forward', 'reverse'] : [type === 'typed' ? 'typed' : 'forward'];
+    const sides = type === 'cloze' || type === 'picture' ? null : type === 'reverse' ? ['forward', 'reverse'] : [type === 'typed' ? 'typed' : 'forward'];
     const schedules: Record<string, Schedule> = {};
     for (const [ord, schedule] of Object.entries(note.schedules ?? {})) {
       const side = sides ? sides[Number(ord)] : `c${Number(ord) + 1}`;

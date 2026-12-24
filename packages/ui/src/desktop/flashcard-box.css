@@ -25,3 +25,4 @@
 .flash-toast { position: fixed; z-index: 61; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 7px 14px; border-radius: 10px;
   background: var(--ink); color: var(--paper); font: 13px system-ui, sans-serif; box-shadow: 0 6px 24px rgb(0 0 0 / 24%); }
 .flash-toast button { min-height: 0; margin-left: 6px; padding: 2px 6px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.flash-box .segments button { flex: none; padding-inline: 9px; }

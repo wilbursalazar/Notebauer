@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  allowMoreToday, answer, compareTyped, deckCounts, emptyFlashcardData, flashcardStats, flashcardTemplate, formatWait, intervalFor, itemSides, needsQuestion,
+  allowMoreToday, answer, drawnCovers, pictureParts, compareTyped, deckCounts, emptyFlashcardData, flashcardStats, flashcardTemplate, formatWait, intervalFor, itemSides, needsQuestion,
   newSchedule, normalizeFlashcardData, parseFlashcard, pauseCards, previewIntervals, renameFlashcards, retrievability, review, reviewItems,
   startOfTomorrow, startOver, studyQueue, typedAnswer, type Rating,
 } from './flashcards.ts';
@@ -287,7 +287,7 @@ test('imported cards land in their deck folders with pictures and progress; a se
   assert.equal(first.result.created.length, 2);
   const { cards, data } = await flashcardSnapshot(drafts);
   const city = cards.find(card => card.deck === 'History/Rome')!, creed = cards.find(card => card.deck === 'History')!;
-  assert.match(city.back, /!\[map \(1\)\]\(\.\.\/\.\.\/Attachments\/map%20\(1\)\.png\)/);
+  assert.match(city.back, /!\[map \(1\)\]\(\.\.\/\.\.\/Attachments\/map%20%281%29\.png\)/);
   assert.match(city.back, /\[▶ hi\.mp3\]\(\.\.\/\.\.\/Attachments\/hi\.mp3\)/);
   assert.ok(await fs.stat('Attachments/map (1).png'));
   assert.equal(data.items[`${city.key}#forward`].due, due);
@@ -424,4 +424,32 @@ test('a damaged review file is kept beside the new one; a missing question is wr
   assert.deepEqual([card.front, card.back, card.type], ['When was Nicaea?', 'AD 325', 'reverse']);
   await assert.rejects(writeQuestion(drafts, made.card.id, 'Again?'), /already/);
   assert.deepEqual(await trashFlashcards(drafts, [made.card.id, 'D/Note.md']), { trashed: [made.card.id], staying: 1 });
+});
+
+test('a picture card asks for each cover, keeps the others shut, and survives being edited', async t => {
+  const { fs, drafts } = await scratchVault(t);
+  const { createFlashcard, editPicture, flashcardSnapshot, placePicture } = await import('./flashcard-cards.ts');
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+  const placed = await placePicture(fs, { name: 'Sees (map).png', bytes });
+  assert.deepEqual([placed, await placePicture(fs, { name: 'Sees (map).png', bytes })], [{ path: 'Attachments/Sees (map).png', fresh: true }, { path: 'Attachments/Sees (map).png', fresh: false }]);
+  await assert.rejects(placePicture(fs, { name: 'a.exe', bytes }), /can’t show/);
+  const cover = (n: number, label: string, more = {}) => ({ n, x: 10 * n, y: 12.345, w: 8, h: 5, oval: false, open: false, label, ...more });
+  await assert.rejects(createFlashcard(drafts, { type: 'picture', deck: 'D/E', front: '', back: '', picture: placed.path, covers: [] }), /Drag over/);
+  const made = await createFlashcard(drafts, { type: 'picture', deck: 'D/E', front: '', back: 'Five sees', picture: placed.path,
+    covers: [cover(1, 'Antioch %% x'), cover(2, 'Rome', { oval: true }), cover(3, '', { open: true })], source: { href: '/a.pdf#page=3', label: 'Atlas, p. 3' } });
+  assert.match(made.text, /!\[Sees \(map\)\]\(\.\.\/\.\.\/Attachments\/Sees%20%28map%29\.png\)/);
+  const card = (await flashcardSnapshot(drafts)).cards[0];
+  assert.deepEqual([card.type, card.covers.length, card.covers[0].label, card.covers[1].oval, card.back, needsQuestion(card)], ['picture', 3, 'Antioch % x', true, 'Five sees', false]);
+  assert.ok(!card.front.includes('%%'));
+  assert.ok(pictureParts(card).location.startsWith('../../Attachments/'));
+  assert.equal((await placePicture(fs, { card: card.path, location: pictureParts(card).location })).path, placed.path);
+  const items = reviewItems(card);
+  assert.deepEqual(items.map(item => item.id.split('#')[1]), ['c1', 'c2', 'c3']);
+  assert.deepEqual(drawnCovers(card, items[1], false).map(item => item.kind), ['shut', 'ask'], 'an open cover shows while another is asked');
+  assert.deepEqual(drawnCovers(card, items[1], true).map(item => item.kind), ['shut', 'found']);
+  assert.equal(itemSides(card, items[1]).answer, '**Rome**\n\nFive sees');
+  await editPicture(drafts, card.path, { front: 'Which see?', covers: card.covers.slice(1), back: '' });
+  const after = (await flashcardSnapshot(drafts)).cards[0];
+  assert.deepEqual([after.key, pictureParts(after).question, after.back, reviewItems(after).map(item => item.cloze), after.source], [card.key, 'Which see?', '', [2, 3], '[Atlas, p. 3](/a.pdf#page=3)']);
+  assert.equal(parseFlashcard('x.md', '%% cover 1: 1 1 5 5 %%\n\nNo picture'), null);
 });

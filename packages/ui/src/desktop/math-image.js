@@ -30,6 +30,8 @@ export function imageUrl(cardId, location) {
   if (!images.has(key)) {
     images.set(key, invoke('image_data', { id: cardId ?? '', location }).then(found =>
       found ? URL.createObjectURL(new Blob([found.bytes], { type: found.type })) : null).catch(() => null));
+    // One that isn't there may still arrive (a sync, a paste): it is looked for again next time.
+    void images.get(key).then(url => { if (!url) images.delete(key); });
     if (images.size > 200) {
       const [oldest, url] = images.entries().next().value;
       images.delete(oldest);

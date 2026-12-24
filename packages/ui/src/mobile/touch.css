@@ -341,3 +341,10 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-compact .flash-decks td small { margin-left: 6px; }
 .m-compact .flash-row-actions .flash-primary { padding-inline: 10px; }
 .m-compact .flash-row-actions .flash-deck-more { padding-inline: 4px !important; }
+
+/* Picture flashcards */
+.m-reader .reader-figure-choice { top: 10px; }
+.m-reader .reader-figure-choice button { min-height: 44px; padding: 0 16px; font-size: 16px; }
+.m-app .flash-stage img { max-height: 46vh; }
+.m-app .flash-cover-size { width: 22px; height: 22px; right: -11px; bottom: -11px; }
+.m-compact .flash-box.picture { max-height: calc(92% - var(--nb-keyboard, 0px)); }

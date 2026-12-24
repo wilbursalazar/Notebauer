@@ -205,3 +205,15 @@ test('a file that isn’t a deck says so', async t => {
   await writeFile(join(folder, 'y.apkg'), zip({ 'collection.anki2': Buffer.from('not sqlite at all, really') }));
   await assert.rejects(readAnkiPackage(join(folder, 'y.apkg')), /damaged/);
 });
+
+test('Image Occlusion comes in as covered pictures, with its shapes, header and progress', () => {
+  const notes = [{ guid: 'g1', type: 'Image Occlusion', deck: 'Maps', tags: '', html: true, schedules: { 1: { state: 'review' as const, due: 5, stability: 3, difficulty: 5, reps: 2, lapses: 0, last: 1, step: 0 } }, fields: [
+    { name: 'Occlusion', value: '{{c1::image-occlusion:rect:left=.1:top=.2:width=.3:height=.1:oi=1}}<br>{{c2::image-occlusion:ellipse:left=.5:top=.5:rx=.1:ry=.05:oi=1}}<br>{{c3::image-occlusion:polygon:points=.1,.1 .3,.1 .2,.4}}<br>{{c0::image-occlusion:text:left=.1:top=.1:text=Hi}}' },
+    { name: 'Image', value: '<img src="a map.png">' }, { name: 'Header', value: 'Which see?' }, { name: 'Back Extra', value: 'Pentarchy' }, { name: 'Comments', value: '' }] }];
+  const result = planImport(notes, { guids: [], keys: [] }, { deck: 'X', media: ['a map.png'] });
+  assert.deepEqual(result.skipped, []);
+  const [card] = result.cards;
+  assert.deepEqual([card.type, card.back, card.media, Object.keys(card.schedules)], ['picture', 'Pentarchy', ['a map.png'], ['c2']]);
+  assert.equal(card.front, 'Which see?\n\n![](anki:a%20map.png)\n\n%% cover 1: 10 20 30 10 %%\n%% cover 2: 50 50 20 10, oval %%\n%% cover 3: 10 10 20 30, open %%');
+  assert.deepEqual(planImport(notes, { guids: [], keys: [] }, { deck: 'X', media: [] }).skipped.map(item => item.reason), ['picture']);
+});

@@ -1175,14 +1175,16 @@ class ImageWidget extends WidgetType {
       else { figure.classList.add('nb-image-missing'); figure.textContent = `Image not found: ${this.location}`; }
     });
     // A click shows the image's Markdown, for changing its address or caption.
+    figure.dataset.location = this.location;
     figure.addEventListener('mousedown', event => {
       event.preventDefault();
+      if (event.button !== 0 || event.ctrlKey) return; // a right click has its menu
       view.dispatch({ selection: { anchor: view.posAtDOM(figure) + 2 } });
       view.focus();
     });
     return figure;
   }
-  ignoreEvent(event) { return event.type !== 'mousedown'; }
+  ignoreEvent(event) { return event.type !== 'mousedown' && event.type !== 'contextmenu'; }
 }
 
 const IMAGE_LINE = /^[ \t]*!\[([^\]\n]*)\]\(([^)\n]*?)(?:[ \t]+"[^"\n]*")?\)[ \t]*$/;

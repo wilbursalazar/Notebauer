@@ -173,6 +173,6 @@ export async function saveImage(fs: FileSystem, picked: string, bytes: Uint8Arra
 /** The Markdown that shows an image in a card: "![name](relative/path)", each segment percent-encoded. */
 export function imageMarkdown(image: string, card: string): string {
   const label = fileName(image).replace(/\.[^.]+$/, '').replace(/[[\]]/g, '\\$&');
-  const target = relative(folderOf(card), image).split('/').map(part => (part === '..' ? part : encodeURIComponent(part))).join('/');
+  const target = relative(folderOf(card), image).split('/').map(part => (part === '..' ? part : encodeURIComponent(part).replace(/[()]/g, mark => (mark === '(' ? '%28' : '%29')))).join('/');
   return `![${label}](${target})`;
 }
