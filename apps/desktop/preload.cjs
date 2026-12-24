@@ -4,19 +4,24 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 // Files dragged in from Finder: the preload reads their paths and tells the main process, which
 // moves only those; the page gets the paths and the drop point.
 let dropHandler = null;
+// A picture dropped on a card (its text or its preview) is the page's: it copies the picture in and shows it there.
+const CARD = '#live-editor, .side-card-body, .print-preview';
+const isPicture = file => file.type.startsWith('image/') || /\.(heic|heif|tiff?)$/i.test(file.name);
 window.addEventListener('dragover', event => {
   if (!event.dataTransfer?.types?.includes('Files')) return;
   event.preventDefault();
+  if (event.target.closest?.(CARD)) event.dataTransfer.dropEffect = 'copy';
   if ([...event.dataTransfer.items].some(item => item.type === 'application/pdf')) {
     event.dataTransfer.dropEffect = 'copy';
     event.target.closest?.('.library-folder[data-place]')?.classList.add('library-drop-target');
   }
 }, true);
 window.addEventListener('drop', event => {
-  const files = [...(event.dataTransfer?.files ?? [])];
+  const all = [...(event.dataTransfer?.files ?? [])];
+  const files = event.target.closest?.(CARD) ? all.filter(file => !isPicture(file)) : all;
   if (!files.length || event.target.closest?.('.flash-box')) return; // a picture for a flashcard: the box takes it itself
   event.preventDefault();
-  event.stopPropagation();
+  if (files.length === all.length) event.stopPropagation();
   const paths = files.map(file => webUtils.getPathForFile(file)).filter(Boolean);
   if (!paths.length) return;
   const { clientX: x, clientY: y } = event;
@@ -101,6 +106,7 @@ contextBridge.exposeInMainWorld('notebauer', {
       return request('universal:close-handled');
     },
     closeConfirmed: (allowed = true) => request('universal:close-confirmed', allowed),
+    pictureJpeg: bytes => request('universal:picture-jpeg', bytes),
     importDropped: (token, folder, pdfFolder) => request('universal:import-dropped', token, folder, pdfFolder),
     takeSent: token => request('universal:take-sent', token),
     takeLinks: () => request('universal:take-links'),

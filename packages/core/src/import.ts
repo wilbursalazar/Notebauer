@@ -1,6 +1,6 @@
 // Files dropped in from outside the vault (Finder): Swift's VaultImport.plan (VaultImport.swift),
-// ported from vault-core/src/import.rs. Notes move into the chosen folder (.txt becomes .md),
-// attachments (PDF, EPUB, images) into Attachments, folders whole. App bundles and other files stay
+// ported from vault-core/src/import.rs. Notes move into the chosen folder (.txt becomes .md), folders whole;
+// attachments (PDF, EPUB, images) are copied into Attachments, so the file in Finder stays. App bundles and other files stay
 // where they are; files already inside the vault are not moved (the app links them).
 //
 // Only the platform can reach files outside the vault, so this plans the move (kinds, free names,
@@ -61,15 +61,17 @@ export async function planImport(fs: FileSystem, dropped: Dropped[], folder: str
   return plan;
 }
 
-/** Swift's VaultImport message: "Moved 2 notes, 1 attachment into Notebauer." and what stayed. */
+/** "Moved 2 notes into Notebauer. Copied 1 attachment to Attachments." and what stayed. */
 export function importMessage(imported: Imported[], skipped: string[]): string {
   const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const parts: string[] = [];
-  for (const [kind, word] of [['note', 'note'], ['attachment', 'attachment'], ['folder', 'folder']] as const) {
+  for (const [kind, word] of [['note', 'note'], ['folder', 'folder']] as const) {
     const n = imported.filter(item => item.kind === kind).length;
     if (n) parts.push(count(n, word));
   }
   let text = parts.length ? `Moved ${parts.join(', ')} into Notebauer.` : '';
+  const copied = imported.filter(item => item.kind === 'attachment').length;
+  if (copied) text += `${text ? ' ' : ''}Copied ${count(copied, 'attachment')} to Attachments.`;
   if (skipped.length) {
     const names = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? '…' : '');
     text += `${text ? ' ' : ''}Left in place (only notes, folders, PDFs and images can be dropped in): ${names}.`;

@@ -1430,7 +1430,7 @@ if (!process.versions.electron) {
       const paper = await run('window.notebauer.universal.defaultPaper()');
       const paperOK = paper === null || (Array.isArray(paper) && paper.length === 2 && paper.every(side => side > 100 && side < 2000));
       // Files dragged in from Finder onto the open card (the Places copy, in Quick), a real drag through Chromium's
-      // input layer: the note and the image move in and are linked, the program stays; then the image
+      // input layer: the note moves in and is linked, the image is copied in and shown, the program stays; then the image
       // shows in the preview.
       const outside = path.join(profile, 'Desktop drop');
       mkdirSync(outside);
@@ -1449,15 +1449,17 @@ if (!process.versions.electron) {
       const dragData = { items: [], files: ['figure.png', 'Dropped note.txt', 'tool.exe'].map(name => path.join(outside, name)), dragOperationsMask: 1 };
       for (const type of ['dragEnter', 'dragOver', 'drop']) await page.debugger.sendCommand('Input.dispatchDragEvent', { type, ...spot, data: dragData });
       page.debugger.detach();
-      await waitFor('document.body.innerText.includes("Moved 1 note, 1 attachment into Notebauer.")', 'the drop to move in');
+      await waitFor('document.body.innerText.includes("Moved 1 note into Notebauer.")', 'the drop to move in');
       const dropped = require('node:fs').existsSync(path.join(vault, 'Attachments', 'figure.png'))
         && readFileSync(path.join(vault, 'Quick', 'Dropped note.md'), 'utf8').includes('Plain text')
-        && !require('node:fs').existsSync(path.join(outside, 'figure.png')) && require('node:fs').existsSync(path.join(outside, 'tool.exe'))
+        && require('node:fs').existsSync(path.join(outside, 'figure.png')) && require('node:fs').existsSync(path.join(outside, 'tool.exe'))
         && await run('document.body.innerText.includes("Left in place (only notes, folders, PDFs and images can be dropped in): tool.exe.")');
       // The preview of a card showing the dropped (black) image is mostly dark; text alone is not.
       writeFileSync(path.join(vault, 'Quick', 'Figure.md'), '# Figure\n\n![](../Attachments/figure.png)\n');
       await waitFor(`[...document.querySelectorAll('button.library-card')].some(e => e.textContent.trim().startsWith('Figure'))`, 'the figure card');
       await run(`[...document.querySelectorAll('button.library-card')].find(e => e.textContent.trim().startsWith('Figure')).click(); 0`);
+      // The card before it shows the dropped picture too, so wait for this one to be the open card.
+      await waitFor(`/Figure/.test(document.querySelector('#live-editor .cm-content')?.textContent ?? '') && !document.querySelector('button.library-card:disabled')`, 'the figure card to open');
       const darkness = `(() => { const canvas = [...document.querySelectorAll('canvas')].find(c => c.width > 100 && c.closest('.preview, [class*=preview]'));
         if (!canvas) return 0; const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
         let dark = 0; for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] < 60) dark++; return dark / (data.length / 4); })()`;
@@ -2794,7 +2796,7 @@ if (!process.versions.electron) {
       if (!third.isDestroyed()) third.destroy();
       // Dropping on the open card (the Save As copy of Places) linked what moved in, and it saved.
       progress('reporting');
-      const dropLinked = readFileSync(copy, 'utf8').includes('[figure.png](../Attachments/figure.png) [[Dropped note]]');
+      const dropLinked = /^!\[figure\]\(\.\.\/Attachments\/figure\.png\)$/m.test(readFileSync(copy, 'utf8')) && readFileSync(copy, 'utf8').includes('[[Dropped note]]');
       if (!dropLinked) console.log('Places copy on disk:', JSON.stringify(readFileSync(copy, 'utf8')));
       const ok = flashcardsOK && sentOK && debateOK && mapsOK && mapPrinted && mapExported && savedOK && blocksOK && railCustomized && cardSize && lastReopened && recovered && !previewProblem && narrowPreview && createdOK && titleFollows && themes && snippets && addons && addonsTab && renamed && !boardsProblem && pinFollowed && draftFocused && savedAs && printed && paperOK && dropped && dropLinked && imageShown && externalCard && cardWindow && fileHandoff && zotero && reader && figure && highlightZettel && readerWindow && attachmentRenamed && folderPdfs && capture && bibliography && indexSheet && registerConverted && updatesSetting && exportPdf && uidRepaired && mapsInline && mapSent && quickCapture && goToCard && diagram && slashDiagram && books && zoteroReader && vaultSnapshots && closePrompt && closedOK && quits && externalRecovered;
       if (!ok) console.log('failed checks:', Object.entries({ savedOK, blocksOK, railCustomized, cardSize, lastReopened, recovered, previewProblem, narrowPreview, createdOK, titleFollows, themes, snippets, addons, addonsTab, renamed, boardsProblem, pinFollowed, draftFocused, savedAs, printed, paperOK, dropped, dropLinked, imageShown, externalCard, cardWindow, fileHandoff, zotero, reader, figure, highlightZettel, readerWindow, attachmentRenamed, folderPdfs, capture, bibliography, indexSheet, registerConverted, updatesSetting, exportPdf, uidRepaired, mapsInline, mapSent, mapsOK, mapPrinted, mapExported, debateOK, sentOK, flashcardsOK, quickCapture, goToCard, diagram, slashDiagram, books, zoteroReader, vaultSnapshots, closePrompt, closedOK, quits, externalRecovered }).filter(([name, value]) => name === 'previewProblem' || name === 'boardsProblem' ? value : !value).map(([name]) => name));

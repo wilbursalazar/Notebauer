@@ -10,6 +10,10 @@ import { imageUrl, mathImage, pickImage } from './math-image.js';
 
 const normalized = text => Text.of(text.replace(/^\uFEFF/, '').split(/\r\n?|\n/));
 
+/** The card open in a side editor or card window, by the element its text is in: for what is dropped or pasted there. */
+const bodies = new WeakMap();
+export const sideCardAt = element => bodies.get(element?.closest?.('.side-card-body')) ?? null;
+
 export function sideDocument(id, initial, actions) {
   const views = new Map();
   let open = true;
@@ -203,13 +207,15 @@ export default function SideEditor({ tab, group, active, busy, source, color = n
         { title: 'Zotero source', run: () => actions.current.selectionZotero?.(tab.id, group) }],
       onFolds, onSelectionLine,
     });
+    const body = parent.current;
+    bodies.set(body, { id: tab.id, external: Boolean(tab.external), editor, current: () => bodies.get(body)?.editor === editor });
     const detach = document.attach(group, editor, (modified, message) => {
       setDirty(modified);
       setStatus(message);
       if (inWindow) setHasMeta(editor.hasMetadata());
     });
     if (inWindow) setHasMeta(editor.hasMetadata());
-    return () => { detach(); editor.destroy(); };
+    return () => { bodies.delete(body); detach(); editor.destroy(); };
   }, [tab.id, group, document, actions, onFolds, onSelectionLine]);
 
   useLayoutEffect(() => { document.view(group)?.setDisabled(busy); }, [busy, document, group]);

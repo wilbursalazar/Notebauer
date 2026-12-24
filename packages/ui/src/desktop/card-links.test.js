@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cardLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
+import { cardLink, fileLink, headingLine, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 
 const source = 'Quick/Source.md';
 const local = { id: 'Quick/Next Card.md' };
@@ -110,4 +110,11 @@ test('passage IDs remain resolvable after moving a paragraph and never silently 
   assert.throws(() => headingLine(marked + '\n' + marked, heading), /More than one/);
   assert.throws(() => headingLine('~~~\n' + marked + '\n~~~', heading), /not found/);
   assert.throws(() => resolveCardLink('Missing#^nb-abc', true, source, cards), /not found/);
+});
+
+test('a link to a picture or another file finds it in the vault', () => {
+  assert.equal(fileLink('../Attachments/My%20map.png', false, source), 'Attachments/My map.png');
+  assert.equal(fileLink('/Attachments/a.mp3', false, source), 'Attachments/a.mp3');
+  for (const other of ['Next%20Card.md', '#Heading', 'https://a.b/c.png', 'Next Card']) assert.equal(fileLink(other, false, source), null);
+  assert.throws(() => fileLink('../../out.png', false, source), /leaves/);
 });

@@ -11,7 +11,7 @@ import { headerOf, savedHeaderEdit } from '../desktop/saved-header.js';
 import { invoke, listen } from '../desktop/backend.js';
 import { create as createEditor } from '../shared/live-editor.mjs';
 import { haptics } from './haptics.js';
-import { pictures } from './pictures.js';
+import { pictures } from '../shared/pictures.js';
 import { keepBoth, keepUnsaved, keepUnsavedNow, newSlot, openEditor, recoverUnsaved, sameText, settleEditors, textEdit, writtenEdit } from './unsaved.js';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
 import { savedCardLayout } from '../desktop/card-formatting.jsx';

@@ -166,6 +166,9 @@ export async function saveImage(fs: FileSystem, picked: string, bytes: Uint8Arra
       return path;
     } catch (error) {
       if (!(error instanceof ExistsError)) throw error;
+      // The same picture added again is the one already there.
+      const there = await fs.readBytes(path).catch(() => null);
+      if (there?.length === bytes.length && there.every((byte, i) => byte === bytes[i])) return path;
     }
   }
 }

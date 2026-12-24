@@ -138,9 +138,16 @@ function atNode(tree, position, names) {
 }
 
 function linkAt(event) {
-  if (event.button !== 0 || event.detail !== 1 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
-  const link = event.target instanceof Element ? event.target.closest('[data-live-destination]') : null;
-  return link ? { target: link.dataset.liveDestination, wiki: link.dataset.liveWiki === 'true' } : null;
+  // ⌘-click (Ctrl elsewhere) opens any link, its address or a picture, even on the line being written; a plain click opens
+  // a finished link, and the address of a file in the vault. ⌥-click puts the cursor there instead.
+  const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
+  const command = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (event.button !== 0 || event.detail !== 1 || event.shiftKey || event.altKey || !command && (event.metaKey || event.ctrlKey)) return null;
+  if (!(event.target instanceof Element)) return null;
+  const link = event.target.closest('[data-live-destination]') ?? (command ? event.target.closest('[data-open-destination], .nb-image-block[data-location]') : null);
+  if (!link) return null;
+  const { liveDestination, liveWiki, openDestination, openWiki, location } = link.dataset;
+  return { target: liveDestination ?? openDestination ?? location, wiki: (liveWiki ?? openWiki) === 'true' };
 }
 
 export function sourceCompletion(context, sources) {
@@ -222,8 +229,16 @@ function createDecorations(view, active) {
     ranges.push((isEditing(from, to) ? marker : conceal).range(from, to));
   };
   const styledLink = (target, wiki, from, to) => {
-    if (isEditing(from, to)) return link;
+    if (isEditing(from, to)) return Decoration.mark({ class: 'nb-link', attributes: { 'data-open-destination': target, 'data-open-wiki': String(wiki) } });
     return Decoration.mark({ class: 'nb-link', attributes: { 'data-live-destination': target, 'data-live-wiki': String(wiki) } });
+  };
+  // The address of a link or picture, there to see while its line is written: a file in the vault opens from it.
+  const address = (url, from, to) => {
+    if (!isEditing(from, to)) return;
+    const target = state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '');
+    const local = !/^[a-z][a-z\d+.-]*:|^#/i.test(target);
+    ranges.push(Decoration.mark({ class: local ? 'nb-link-address' : '', attributes: local ? { 'data-live-destination': target, 'data-live-wiki': 'false' }
+      : { 'data-open-destination': target, 'data-open-wiki': 'false' } }).range(url.from, url.to));
   };
   const tags = /(?<![\p{L}\p{N}_#&])#[A-Za-z][\w/-]*/gu;
   const tree = syntaxTree(state);
@@ -290,7 +305,11 @@ function createDecorations(view, active) {
           markerRange(marks[1].from, to);
           const target = state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '');
           ranges.push(styledLink(target, false, from, to).range(marks[0].to, marks[1].from));
+          address(url, from, to);
         }
+      } else if (name === 'Image') {
+        const url = node.node.getChild('URL');
+        if (url) address(url, from, to);
       } else if (name === 'QuoteMark') {
         const position = state.doc.lineAt(from).from;
         if (!lineStarts.has(position)) ranges.push(quote.range(position));

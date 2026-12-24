@@ -1,3 +1,5 @@
+import { locateAsset } from '@notebauer/core/assets.ts';
+
 const stem = path => path.replace(/\.md$/i, '');
 const key = value => value.normalize('NFC').toLowerCase();
 
@@ -39,6 +41,16 @@ export function pdfLink(value, wiki, source) {
   // Swift's ReaderLinks: PDFs link by page, books by chapter (both 1-based).
   const page = Number(params.get('page') ?? params.get('chapter'));
   return { id: resolved.join('/'), page: Number.isSafeInteger(page) && page > 0 ? page : undefined, highlight: params.get('highlight') };
+}
+
+/** The vault path of any other file a card links to (a picture, a recording…), or null for a note, a heading or the web. */
+export function fileLink(value, wiki, source) {
+  const raw = value.split('#')[0].trim().replace(/^<|>$/g, '');
+  if (wiki || /^[a-z][a-z\d+.-]*:/i.test(raw) || !/\.[a-z\d]{1,8}$/i.test(raw) || /\.md$/i.test(raw)) return null;
+  const anchored = raw.startsWith('/');
+  const path = locateAsset(anchored ? '' : source ?? '', anchored ? raw.slice(1) : raw, '');
+  if (!path) throw new Error('This link leaves the selected vault.');
+  return path;
 }
 
 export function matchWikiPdf(path, files) {

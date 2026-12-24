@@ -131,7 +131,7 @@ const READABLE = /\.(pdf|epub)$/i;
 
 /**
  * Swift's VaultImport.link: "[report.pdf](../Attachments/report.pdf)", relative to the card's
- * folder, each path segment percent-encoded so the link stays one token; "]" in the label escaped.
+ * folder (a picture is shown: "![…]"), each path segment percent-encoded so the link stays one token; "]" in the label escaped.
  */
 export function attachmentLink(attachment, card) {
   const target = attachment.split('/');
@@ -140,7 +140,7 @@ export function attachmentLink(attachment, card) {
   while (common < base.length && common < target.length - 1 && target[common] === base[common]) common++;
   const relative = [...Array(base.length - common).fill('..'), ...target.slice(common)];
   const label = target.at(-1).replaceAll(']', '\\]');
-  return `[${label}](${relative.map(part => part === '..' ? part : encodeURIComponent(part)).join('/')})`;
+  return `${/\.(png|jpe?g|gif|webp|svg)$/i.test(attachment) ? '!' : ''}[${label}](${relative.map(part => part === '..' ? part : encodeURIComponent(part)).join('/')})`;
 }
 
 /** The links a Finder drop on the editor inserts (Swift's importDroppedFiles with linkNotes). */

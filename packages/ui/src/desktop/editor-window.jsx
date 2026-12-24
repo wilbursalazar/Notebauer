@@ -3,7 +3,9 @@ import { invoke } from './backend.js';
 import { listen } from './backend.js';
 import { getCurrentWebviewWindow } from './backend.js';
 import { FlashcardBoxHost } from './flashcard-box.jsx';
-import SideEditor, { sideDocument } from './side-editor.jsx';
+import SideEditor, { sideCardAt, sideDocument } from './side-editor.jsx';
+import { insertLinks, takePictures } from '../shared/pictures.js';
+import { dropLinks, parentOf } from './library-file-ops.js';
 import { cardLink, headingLine, linkPickerItems, linkTitleLookup } from './card-links.js';
 import { savedCardLayout } from './card-formatting.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
@@ -300,6 +302,25 @@ export default function EditorWindow() {
     }, 200);
     return () => { live = false; clearTimeout(timer); };
   }, [savedManuscript, card?.id, card?.title, card?.external, vaultKey, vaultCards]);
+
+  // Pictures and files dropped on the card, as in the main window.
+  useEffect(() => {
+    const cardAt = element => sideCardAt(element) ?? (element?.closest?.('.print-preview') && (found => found && { ...found, end: true })(sideCardAt(document.querySelector('.side-card-body'))));
+    const pictures = takePictures({ cardAt: element => cardAt(element) || null, say: setStatus });
+    let live = true, stop = null;
+    getCurrentWebviewWindow().listen('notebauer-file-drop', async ({ payload }) => {
+      const target = cardAt(document.elementFromPoint(payload.x, payload.y));
+      if (!target || target.external || working.current) return;
+      try {
+        const result = await invoke('import_dropped', { paths: payload.paths, folder: parentOf(target.id) });
+        const links = target.current() ? dropLinks(result, target.id) : [];
+        if (links.length) insertLinks(target.editor, links, target.end ? null : target.editor.positionAt(payload.x, payload.y));
+        setStatus(result.message);
+      } catch (error) { setStatus(`Could not bring the file in: ${error}`); }
+    }).then(unlisten => { if (live) stop = unlisten; else unlisten(); }, () => {});
+    void invoke('enable_file_drops').catch(() => {});
+    return () => { live = false; stop?.(); pictures(); };
+  }, []);
 
   useEffect(() => {
     let live = true;

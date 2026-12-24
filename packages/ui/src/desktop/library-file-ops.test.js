@@ -111,7 +111,7 @@ test('relocation saves the affected drafts first, then passes their saved texts'
 test('Finder drops link like Swift: attachments relative to the card, notes by name', async () => {
   const { attachmentLink, dropLinks } = await import('./library-file-ops.js');
   assert.equal(attachmentLink('Attachments/My report.pdf', 'Quick/Idea.md'), '[My report.pdf](../Attachments/My%20report.pdf)');
-  assert.equal(attachmentLink('Attachments/a].png', 'Note.md'), '[a\\].png](Attachments/a%5D.png)');
+  assert.equal(attachmentLink('Attachments/a].png', 'Note.md'), '![a\\].png](Attachments/a%5D.png)');
   assert.equal(attachmentLink('Attachments/x.pdf', 'Attachments/Deep/c.md'), '[x.pdf](../x.pdf)');
   assert.deepEqual(dropLinks({ imported: [{ kind: 'note', to: 'Quick/Idea 2.md' }, { kind: 'attachment', to: 'Attachments/p.pdf' }, { kind: 'folder', to: 'Quick/F' }],
     inside: ['Zettel/21 Memory.md', 'Attachments/old.pdf'] }, 'Quick/Card.md'),

@@ -380,6 +380,8 @@ const commands = {
     await report(current, [image], false);
     return imageMarkdown(image, id || 'Draft.md');
   },
+  /** A picture the interface can't read itself, as JPEG (on a Mac); null when the system can't either. */
+  picture_jpeg: async ({ bytes }) => (await bridge().pictureJpeg?.(bytes)) ?? null,
   /** An image a card links to (relative to the card, inside the vault), for the editor's image blocks. */
   async image_data({ id, location }) {
     const card = outside(id);

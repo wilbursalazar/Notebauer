@@ -156,6 +156,8 @@ textarea, .preview {
 :is(#live-editor, .side-card-body) .nb-italic { font-style: italic; }
 :is(#live-editor, .side-card-body) .nb-link, :is(#live-editor, .side-card-body) .nb-footnote, :is(#live-editor, .side-card-body) .nb-tag, :is(#live-editor, .side-card-body) .nb-math { color: var(--accent); }
 :is(#live-editor, .side-card-body) .nb-link { text-decoration: underline; }
+.nb-link-address { cursor: pointer; }
+.nb-link-address:hover { text-decoration: underline; }
 :is(#live-editor, .side-card-body) .nb-footnote, :is(#live-editor, .side-card-body) .nb-sup, :is(#live-editor, .side-card-body) .nb-sub { font-size: .75em; vertical-align: baseline; position: relative; }
 :is(#live-editor, .side-card-body) .nb-footnote, :is(#live-editor, .side-card-body) .nb-sup { top: -.4em; }
 :is(#live-editor, .side-card-body) .nb-sub { top: .23em; }

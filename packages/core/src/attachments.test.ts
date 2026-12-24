@@ -49,7 +49,8 @@ test('an image picked from the "/" menu is copied into Attachments and linked fr
     const fs = await nodeFileSystem(root);
     const bytes = new Uint8Array([1, 2, 3]);
     assert.equal(await saveImage(fs, 'My photo.PNG', bytes), 'Attachments/My photo.png');
-    assert.equal(await saveImage(fs, 'My photo.png', bytes), 'Attachments/My photo 2.png', 'never replaces a file');
+    assert.equal(await saveImage(fs, 'My photo.png', new Uint8Array([4, 5])), 'Attachments/My photo 2.png', 'never replaces a file');
+    assert.equal(await saveImage(fs, 'My photo.png', bytes), 'Attachments/My photo.png', 'the same picture is kept once');
     assert.deepEqual([...await readFile(path.join(root, 'Attachments/My photo.png'))], [1, 2, 3]);
     assert.equal(await saveImage(fs, '../x/.hidden.jpg', bytes), 'Attachments/hidden.jpg');
     await assert.rejects(saveImage(fs, 'notes.txt', bytes), /not an image/);

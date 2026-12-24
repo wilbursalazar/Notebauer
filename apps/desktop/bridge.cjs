@@ -2,7 +2,7 @@
 // reaches the vault only through these file primitives, confined to a folder the user chose.
 const { app, BrowserWindow, dialog, ipcMain, net, safeStorage, shell } = require('electron');
 const { watch } = require('node:fs');
-const { readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat, stat } = require('node:fs/promises');
+const { copyFile, constants, readFile, writeFile, mkdir, open: openFile, rename, rm, realpath, mkdtemp, lstat, stat } = require('node:fs/promises');
 const path = require('node:path');
 const { VaultSnapshots, snapshotName, nodeFileSystem, moveIntoVault, copyPdfsIntoVault, planImport, importMessage, ZOTERO_PATH, ZOTERO_ANNOTATION_PATH, ZOTERO_LINK, readZip, LIBRARY_CATALOG, libraryFileURL, THEME_EXTENSION, readAnkiPackage } = require('./.build/node-fs.cjs');
 const http = require('node:http');
@@ -687,7 +687,19 @@ function register(isTrusted) {
   });
   handle('universal:dropped', async (event, paths) => {
     if (!Array.isArray(paths) || paths.some(value => typeof value !== 'string' || !path.isAbsolute(value))) throw new Error('Invalid drop.');
-    drops.set(event.sender.id, paths);
+    // A card in its own window asks through the main window, so the drop is remembered for both.
+    for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) drops.set(win.webContents.id, paths);
+  });
+  // Pictures the interface can't read itself (iPhone photos, TIFF), as JPEG through the Mac's own tool; null elsewhere.
+  handle('universal:picture-jpeg', async (_event, bytes) => {
+    if (process.platform !== 'darwin' || !(bytes instanceof Uint8Array)) return null;
+    const folder = await mkdtemp(path.join(app.getPath('temp'), 'notebauer-picture-'));
+    try {
+      await writeFile(path.join(folder, 'in'), bytes);
+      await require('node:util').promisify(require('node:child_process').execFile)('/usr/bin/sips',
+        ['-s', 'format', 'jpeg', '-s', 'formatOptions', '92', path.join(folder, 'in'), '--out', path.join(folder, 'out.jpg')], { timeout: 30000 });
+      return new Uint8Array(await readFile(path.join(folder, 'out.jpg')));
+    } finally { await rm(folder, { recursive: true, force: true }); }
   });
   // Finder drops (Swift's importDroppedFiles): only the paths of the window's last drop can move in.
   handle('universal:import-dropped', async (event, token, folder, pdfFolder) => {
@@ -709,7 +721,8 @@ function register(isTrusted) {
     const imported = [];
     for (const item of plan.imported) {
       try {
-        await moveIntoVault(fs.location, [item]);
+        // A picture or book is copied, as a PDF is: the one in Finder stays where it was. Notes and folders move in.
+        await (item.kind === 'attachment' ? moveIntoVault(fs.location, [item], (from, to) => copyFile(from, to, constants.COPYFILE_EXCL)) : moveIntoVault(fs.location, [item]));
         imported.push(item);
       } catch (error) {
         const done = importMessage(imported, plan.skipped);

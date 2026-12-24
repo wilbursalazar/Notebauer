@@ -21,6 +21,9 @@ import { create as createEditor } from '../shared/live-editor.mjs';
 import { SOURCE_FOLDER, typedSource } from '../shared/same-source.mjs';
 import { saveSourceCard } from './save-source.js';
 import { imageUrl, mathImage, pickImage } from './math-image.js';
+import PictureView, { isPicturePath } from './picture-view.jsx';
+import { insertLinks, takePictures } from '../shared/pictures.js';
+import { FOLDERS } from '@notebauer/core/drafts.ts';
 import { selectionGlyph } from './icons.jsx';
 import CardPreview, { cardFontSizes, initialPortrait } from './preview.jsx';
 import WebStudy from './web-study.jsx';
@@ -33,10 +36,10 @@ import './shell.css';
 import WorkspaceSplit, { arrangements } from './workspace-split.jsx';
 import FolderBrowser from './folder-browser.jsx';
 import EditorTabs from './editor-tabs.jsx';
-import SideEditor, { sideDocument } from './side-editor.jsx';
+import SideEditor, { sideCardAt, sideDocument } from './side-editor.jsx';
 import WritingPanes from './writing-panes.jsx';
 import { passageCard } from './passage-card.js';
-import { cardLink, passageLink, headingLine, linkPickerItems, linkTitleLookup, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
+import { cardLink, fileLink, passageLink, headingLine, linkPickerItems, linkTitleLookup, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
@@ -92,6 +95,8 @@ if (typeof document !== 'undefined') {
   }, { capture: true, passive: true });
 }
 
+/** Where a card is, or will be once a new one is saved: links to pictures are written from there. */
+const cardPlace = card => card?.id ?? (card?.draftKind ? `${card.draftFolder ?? FOLDERS[card.draftKind] ?? 'Quick'}/Draft.md`.replace(/^\//, '') : undefined);
 const printOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const SKIP_EXPOSITION_CONVERSION_WARNING = 'kasterSkipExpositionConversionWarning';
 const lastManuscriptKey = vaultKey => `last-manuscript:${vaultKey}`;
@@ -437,11 +442,11 @@ function Notebauer() {
       selectionIcon: selectionGlyph,
       renderMath: mathImage,
       // A card's text is drawn a moment before it becomes the open card: its pictures are looked up from its own folder.
-      loadImage: async location => { await null; return imageUrl(activeCard.current?.id, location); },
+      loadImage: async location => { await null; return imageUrl(cardPlace(activeCard.current), location); },
       // "/" then Image: choose a picture; it is copied into Attachments and shown in the card.
       pickImage: () => {
         if (activeCard.current?.external) { setStatus('Images can be added to cards inside the vault.'); return Promise.resolve(null); }
-        return pickImage(activeCard.current?.id, setStatus);
+        return pickImage(cardPlace(activeCard.current), setStatus);
       },
       openDiagram: () => diagramOpener.current?.(),
       researchTools: () => chrome.current.researchTools,
@@ -916,7 +921,7 @@ function Notebauer() {
     const vaultKey = recovery.current.key;
     const key = ++readerSerial.current;
     try {
-      if (!target.id.endsWith('.webclip') && await invoke('reader_window_open', { vaultKey, target })) return;
+      if (!target.id.endsWith('.webclip') && !isPicturePath(target.id) && await invoke('reader_window_open', { vaultKey, target })) return;
       if (vaultKey !== recovery.current.key || key !== readerSerial.current) return;
       if (restoreExpanded === true) setReaderExpanded(true);
       setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ??
@@ -2889,31 +2894,45 @@ function Notebauer() {
   // (file_drop_macos.m) sends the paths and the drop point in CSS pixels; the element under it picks
   // the folder (a folder row, the Folders heading, the editor's card folder, or the folder shown).
   // On the editor they are also linked.
+  chrome.current.cardAt = element => {
+    const beside = sideCardAt(element);
+    if (beside) return beside;
+    const preview = element?.closest?.('.print-preview');
+    if (preview && focusedSide) {
+      const view = sideEditors.current.get(focusedSide.id)?.view(focusedGroup?.id);
+      return view ? { id: focusedSide.id, external: Boolean(focusedSide.external), editor: view, end: true, current: () => true } : null;
+    }
+    const open = activeCard.current;
+    if (!open || !(preview || element?.closest?.('#live-editor'))) return null;
+    const place = cardPlace(open);
+    // A new card may be saved, and so get its name, meanwhile: it is still the same card.
+    return { id: place, external: Boolean(open.external), editor: editor.current, end: Boolean(preview),
+      current: () => activeCard.current === open || cardPlace(activeCard.current) === place || Boolean(open.draftKind && !activeCard.current?.draftKey && parentOf(cardPlace(activeCard.current)) === parentOf(place)) };
+  };
   chrome.current.dropFiles = async (paths, x, y, folderPath) => {
     if (!vault || busy || !paths.length) return;
     const element = document.elementFromPoint(x, y);
     const rowPath = folderPath ?? element?.closest?.('.library-folders [data-path]')?.dataset.path;
-    const inEditor = Boolean(element?.closest?.('#live-editor')) && card && !card.external;
-    const cardFolder = card?.id && !card.external ? parentOf(card.id) : null;
+    const target = chrome.current.cardAt(element);
+    const inEditor = Boolean(target) && !target.external;
+    const cardFolder = inEditor ? parentOf(target.id) : card?.id && !card.external ? parentOf(card.id) : null;
     const folder = rowPath && !rowPath.startsWith(':') ? rowPath
       : element?.closest?.('.library-section-heading') ? ''
       : inEditor ? cardFolder ?? shownFolder ?? '' : shownFolder ?? cardFolder ?? '';
     try {
-      const target = rowPath === ':exposition' ? expositionFolder : rowPath;
-      const pdfFolder = target ?? (element?.closest('.library-results') ? shownFolder ?? shownManuscriptFolder : null);
+      const row = rowPath === ':exposition' ? expositionFolder : rowPath;
+      const pdfFolder = row ?? (element?.closest('.library-results') ? shownFolder ?? shownManuscriptFolder : null);
       const session = watching.current.session;
-      const targetEditor = editor.current;
       const result = await invoke('import_dropped', { paths, folder, pdfFolder: folders?.includes(pdfFolder) ? pdfFolder : undefined });
       if (session !== watching.current.session) return;
-      if (activeCard.current !== card || (inEditor && editor.current !== targetEditor)) {
+      if (inEditor && !target.current()) {
         if (result.imported.length) void refreshNotes();
         setStatus([result.message, inEditor && 'Document changed. No links inserted.'].filter(Boolean).join(' '));
         return;
       }
-      const links = inEditor ? dropLinks(result, card.id ?? `${folder ? `${folder}/` : ''}Draft.md`) : [];
+      const links = inEditor ? dropLinks(result, target.id) : [];
       if (links.length) {
-        const at = editor.current.positionAt(x, y) ?? editor.current.text().length;
-        editor.current.insertText(links.join(' '), at);
+        insertLinks(target.editor, links, target.end ? null : target.editor.positionAt(x, y));
       }
       setStatus(result.message || (links.length ? (links.length === 1 ? 'Link inserted.' : `${links.length} links inserted.`) : 'Nothing to move in.'));
       // A moved note keeps its old date, so it can sit far down a list sorted by date: open it.
@@ -3008,7 +3027,8 @@ function Notebauer() {
       void chrome.current.dropFiles?.(payload?.paths ?? [], (payload?.x ?? 0) * scale, (payload?.y ?? 0) * scale, payload?.folderPath);
     }).then(unlisten => { if (live) stop = unlisten; else unlisten(); }, () => {});
     void invoke('enable_file_drops').catch(() => {});
-    return () => { live = false; stop?.(); };
+    const pictures = takePictures({ cardAt: element => chrome.current.cardAt?.(element) ?? null, say: setStatus });
+    return () => { live = false; stop?.(); pictures(); };
   }, [vault?.session]);
   // Layout: the outline's current section follows the cursor in the manuscript (Swift), which also
   // picks the stack shown. The cursor line comes from CodeMirror's own state (EditorView.findFromDOM).
@@ -4039,6 +4059,13 @@ function Notebauer() {
           void (wiki ? openWikiPdf(pdf) : openPdf(pdf));
           return;
         }
+        // A picture opens beside the card, as a PDF does; any other file is shown in Finder.
+        const file = vault && (sourceSide || !activeCard.current?.external) && fileLink(value, wiki, source ?? cardPlace(activeCard.current));
+        if (file) {
+          if (isPicturePath(file)) void openPdf({ id: file });
+          else void revealLibraryItem(file);
+          return;
+        }
         const { entry, heading, newTitle } = resolveCardLink(value, wiki, source, vault?.cards ?? []);
         setStatus('');
         if (newTitle) {
@@ -4492,7 +4519,9 @@ function Notebauer() {
         </ManuscriptEditorRow>
         </div>
       </section> }, ...sideGroups.map(renderBesideGroup)]} />
-      {reading?.id.endsWith('.webclip') ? <WebStudy key={reading.key} source={reading} vaultKey={recovery.current.key}
+      {isPicturePath(reading?.id) ? <PictureView key={reading.key} id={reading.id} expanded={readerExpanded}
+        toggle={() => setReaderExpanded(value => !value)} close={closeReader} reveal={() => revealLibraryItem(reading.id)} /> :
+      reading?.id.endsWith('.webclip') ? <WebStudy key={reading.key} source={reading} vaultKey={recovery.current.key}
         expanded={readerExpanded} toggle={() => setReaderExpanded(value => !value)} close={closeReader}
         created={entry => { if (vaultKey === recovery.current.key) showReaderCard(entry, false); }} /> :
       reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}

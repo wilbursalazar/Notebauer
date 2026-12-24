@@ -36,7 +36,7 @@ test('moves notes, attachments and folders in like Swift', async () => {
     assert.ok((await stat(path.join(root, 'Quick', 'Folder', 'inside.md'))).isFile());
     assert.equal(await readFile(path.join(root, 'Quick', 'Idea.md'), 'utf8'), '# Taken', 'files inside the vault are not moved');
     assert.equal(importMessage(plan.imported, plan.skipped),
-      'Moved 1 note, 1 attachment, 1 folder into Notebauer. Left in place (only notes, folders, PDFs and images can be dropped in): app.exe, Tool.app.');
+      'Moved 1 note, 1 folder into Notebauer. Copied 1 attachment to Attachments. Left in place (only notes, folders, PDFs and images can be dropped in): app.exe, Tool.app.');
     await assert.rejects(planImport(fs, [{ path: path.join(outside, 'x.md'), directory: false, inside: null }], '../escape'));
     await assert.rejects(moveIntoVault(root, [{ from: path.join(outside, 'app.exe'), to: '../escape.exe' }]));
     await assert.rejects(moveIntoVault(root, [{ from: path.join(outside, 'app.exe'), to: 'Quick/Idea.md' }]), /already exists/);

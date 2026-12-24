@@ -111,7 +111,8 @@ export function authoredTitle(text: string, manuscript: boolean): string | null 
     if (!manuscript && ['## Quotation', '>', '## Response', '## Related cards', 'Author:', 'Year:'].includes(line)) continue;
     const heading = HEADING.exec(line);
     const title = heading ? line.slice(heading[0].length) : line;
-    if (title) return title;
+    // A card that begins with a picture goes by the picture's name.
+    if (title) return /^!\[([^\]]+)\]\([^)]*\)$/.exec(title)?.[1] ?? title;
   }
   return null;
 }
