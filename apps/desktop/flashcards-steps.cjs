@@ -2,7 +2,22 @@
 const { existsSync, readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
-module.exports = async ({ window, printFile, put, card, vault, file, run, until, click, key, shot, saved, study, shown, text, check, page, wait }) => {
+module.exports = async ({ window, printFile, put, card, vault, file, run, until, click, key, shot, saved, study, browse, pickDeck, shown, text, check, page, wait }) => {
+  await check('sideDecks', async () => { // decks at the side, studying here, and neither mixed in with the notes
+    if (!await run(`!!document.querySelector('#writing-pane .flash-study')`)) return 'not studying at once';
+    await pickDeck('Latin');
+    const chosen = await run(`document.querySelector('.flash-side tr.selected .flash-deck-name')?.innerText`);
+    await run(`document.querySelector('.flash-side tr.selected .flash-deck-more').click(); 0`); await wait(100); await shot('deckmenu');
+    const inside = await run(`(() => { const b = document.querySelector('.flash-side .flash-deck-menu').getBoundingClientRect(), hit = document.elementFromPoint(b.right - 12, b.bottom - 12); return !!hit?.closest('.flash-deck-menu') && b.bottom <= innerHeight; })()`);
+    await run(`document.querySelector('.flash-side tr.selected .flash-deck-more').click(); 0`);
+    const wide = await run(`(() => { const s = document.querySelector('.flash-side .flash-decks'); return s.scrollWidth - s.clientWidth; })()`);
+    await run(`document.querySelector('.chrome-types [aria-label="Cards"]').click(); 0`);
+    await until(`!document.querySelector('.flash-side, .flash-view')`, 'the notes');
+    const folders = await run(`document.querySelector('.library-folders')?.innerText ?? ''`); await shot('cards');
+    await run(`document.querySelector('.chrome-types [aria-label="Flashcards"]').click(); 0`);
+    await until(`!!document.querySelector('.flash-side .flash-decks table')`, 'the decks again');
+    return chosen === 'Latin' && inside && wide <= 0 && folders.includes('Zettel') && !/History|Latin/.test(folders) || JSON.stringify({ chosen, inside, wide, folders });
+  });
   await check('typedSpace', async () => { // a typed answer can have several words
     await study('Latin');
     for (let i = 0; i < 4 && await run(`document.querySelector('.flash-study').dataset.kind !== 'typed'`); i++) { await key('Space'); await key('3'); }
@@ -44,7 +59,7 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
   });
   const files = deck => readdirSync(path.join(vault, deck)).filter(name => name.endsWith('.md'));
   await check('addStays', async () => { // Add Card is quick, and Flashcards stays open for the next one
-    await click('Decks'); await click('History'); await click('Add Card');
+    await browse('History'); await click('Add Card');
     await until(`!!document.activeElement?.closest('.flash-box')`, 'the box');
     await page.insertText('Capital of Prussia?'); await key('Tab'); await page.insertText('Berlin');
     await click('Ask Both Ways', '.flash-box'); await shot('add');
@@ -68,7 +83,7 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
   await check('listed', async () => { await until(`document.querySelector('.flash-card-list')?.innerText.includes('Prussia')`, 'the new card'); return true; });
   await check('question', async () => { // saved without a question, asked for in one line
     put('History/Waiting.md', card('wait1', '', 'The Peace of Westphalia ended it.'));
-    await click('Decks'); await click('1 flashcard needs');
+    await click('1 flashcard needs', '.flash-side');
     await until(`document.activeElement?.matches('.flash-questions input')`, 'the question field');
     await page.insertText('What ended the Thirty Years’ War?'); await shot('questions'); await key('Return');
     await until(`!document.querySelector('.flash-questions form')`, 'the list to empty');
@@ -79,7 +94,7 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
     await run(`document.querySelector('.flash-move-bar .flash-deck-more').click(); 0`); await wait(100);
   };
   await check('setAside', async () => {
-    await click('Decks'); await click('History'); await pick('Question 1'); await shot('browse');
+    await browse('History'); await pick('Question 1'); await shot('browse');
     await click('Set Aside', '.flash-move-bar');
     await until(`[...document.querySelectorAll('.flash-card-list tr')].find(r => r.innerText.includes('Question 1')).innerText.toLowerCase().includes('set aside')`, 'the state');
     await wait(400);
@@ -137,7 +152,7 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
     return new Promise(done => c.toBlob(done, 'image/png')); })()`;
   const pictureFile = () => readdirSync(path.join(vault, 'History')).filter(name => /cover 1:/.test(readFileSync(path.join(vault, 'History', name), 'utf8')));
   await check('pictureMade', async () => { // paste a picture, drag covers, name them
-    await click('Decks'); await click('History'); await click('Add Card');
+    await browse('History'); await click('Add Card');
     await until(`!!document.querySelector('.flash-box')`, 'the box');
     await click('Picture', '.flash-box'); await shot('picture-choose');
     // A real file dragged in from Finder, through the app's own handling of dropped files.
@@ -191,7 +206,6 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
   });
   await check('picturePrinted', async () => { // each cover on two facing cards, the picture covered on paper too
     if (await run(`!!document.querySelector('.flash-box')`)) await key('Escape');
-    await click('Decks');
     const printed = await run(`(async () => { const row = [...document.querySelectorAll('.flash-decks tr')].find(r => r.querySelector('.flash-deck-name')?.innerText === 'History'); row.querySelector('.flash-deck-more').click(); await new Promise(r => setTimeout(r, 100)); const item = [...row.querySelectorAll('[role=menuitem]')].find(b => /Print/.test(b.innerText)); item?.click(); return item?.innerText; })()`);
     for (let i = 0; i < 100 && !existsSync(printFile); i++) await wait(100);
     if (!existsSync(printFile)) return `no print from ${printed}`;

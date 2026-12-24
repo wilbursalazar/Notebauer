@@ -1151,7 +1151,7 @@ function CardPicker({ cards, choose, close }) {
   const [index, setIndex] = useState(0);
   const found = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (cards ?? []).filter(card => !card.manuscript && (!q || card.title.toLowerCase().includes(q) || card.id.toLowerCase().includes(q))).slice(0, 40);
+    return (cards ?? []).filter(card => !card.manuscript && !card.flashcard && (!q || card.title.toLowerCase().includes(q) || card.id.toLowerCase().includes(q))).slice(0, 40);
   }, [cards, query]);
   return (
     <div className="map-picker-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>

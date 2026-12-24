@@ -51,7 +51,7 @@ import { insertCitation, manuscriptInsertion, researchSectionInsertion } from '.
 import { autoBibliography, bibliographyEdit, formatZoteroCitation, researchCitations, zoteroMarkdown } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
 import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, useBoardStacks, useLibraryLists } from './card-library.jsx';
-import { cardKind, isExposition, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, SORTS, validSort } from './card-library.js';
+import { noteFolders, cardKind, isExposition, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, SORTS, validSort } from './card-library.js';
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
@@ -175,6 +175,7 @@ function Notebauer() {
   };
   const [cardOffer, setCardOffer] = useState(null); // questions found in a card, on their way to Flashcards
   const [flashcardsDue, setFlashcardsDue] = useState(0);
+  const [deckSide, setDeckSide] = useState(null); // where the decks go: the side pane, while it is open
   const [studySource, setStudySource] = useState(false);
   const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards', deskOpen = canvas === 'desk';
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
@@ -2439,6 +2440,7 @@ function Notebauer() {
   const manuscriptTabs = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
   const cardsById = useMemo(() => new Map(vault?.cards.map(entry => [entry.id, entry])), [vault?.cards]);
   const allCards = vault?.cards ?? [];
+  const notesById = useMemo(() => new Map([...cardsById].filter(([, entry]) => !entry.flashcard)), [cardsById]);
   const manuscripts = useMemo(() => (vault?.cards ?? []).filter(entry => entry.manuscript), [vault?.cards]);
   const researchCards = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript), [vault?.cards]);
   const editorTabs = openTabs
@@ -2447,7 +2449,15 @@ function Notebauer() {
     .filter(tab => Boolean(tab.manuscript) === manuscriptTabs);
   if (card && !card.id) editorTabs.push(card);
 
-  const folders = vault?.folders;
+  // Decks are folders too, but they belong to Flashcards: here only the folders with notes are listed.
+  const [deckFolders, setDeckFolders] = useState(null);
+  const folders = useMemo(() => vault?.folders && noteFolders(vault.folders, vault.cards, deckFolders ?? {}), [vault?.folders, vault?.cards, deckFolders]);
+  useEffect(() => {
+    if (!vault) { setDeckFolders(null); return undefined; }
+    let live = true;
+    const timer = setTimeout(() => invoke('deck_folders', { vaultKey: recovery.current.key }).then(found => { if (live) setDeckFolders(found); }, () => {}), 150);
+    return () => { live = false; clearTimeout(timer); };
+  }, [vault?.session, vault?.folders, mediaRevision, flashcardsOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   // The source library: cards in the Bibliography folder, A–Z.
   const librarySources = useMemo(() => allCards.filter(card => card.kind === 'bibliography' && !card.manuscript)
     .map(card => ({ id: card.id, title: card.title })).sort((a, b) => a.title.localeCompare(b.title)), [allCards]);
@@ -2478,6 +2488,8 @@ function Notebauer() {
     setWriting(false);
   }, []);
   function revealInLibrary(entry) {
+    if (entry.flashcard) { void setFlashcardsOpen(true); return; }
+    if (flashcardsOpen) void setFlashcardsOpen(false);
     setLibraryVisible(true);
     setCardListVisible(true);
     setFocusWriting(false);
@@ -2591,6 +2603,7 @@ function Notebauer() {
       setSearchResults(null);
     },
     search() {
+      if (flashcardsOpen) void setFlashcardsOpen(false); // the decks have the side pane; its search is for notes
       setMedia(false);
       setWriting(false);
       setReaderExpanded(false);
@@ -2612,6 +2625,7 @@ function Notebauer() {
   const matches = searchQuery ? searchResults : null;
   const searchFolder = !entireVault && folder && !media ? folder : null;
   const filtered = useMemo(() => vault?.cards.filter(entry => {
+    if (entry.flashcard) return false; // found in Flashcards ▸ Browse
     if (searchQuery) return matches?.has(entry.id) && (!searchFolder || entry.id.startsWith(searchFolder + '/'));
     if (shownFolder) return parentOf(entry.id) === shownFolder;
     if (shownManuscriptFolder) return parentOf(entry.id) === shownManuscriptFolder;
@@ -3616,9 +3630,9 @@ function Notebauer() {
   const ribbonTags = ribbonDraftText != null ? cardInfo(ribbonDraftText).tags : ribbonEntry?.tags ?? [];
   const promotionParents = useMemo(() => (vault?.cards ?? []).filter(entry => entry.zettel)
     .sort((a, b) => printOrder.compare(a.number, b.number)), [vault?.cards]);
-  const vaultThemes = useMemo(() => [...new Map((vault?.cards ?? []).flatMap(entry => (entry.tags ?? []).map(tag => [tag.toLowerCase(), tag]))).values()]
+  const vaultThemes = useMemo(() => [...new Map((vault?.cards ?? []).flatMap(entry => entry.flashcard ? [] : (entry.tags ?? []).map(tag => [tag.toLowerCase(), tag]))).values()]
     .sort((a, b) => a.localeCompare(b)), [vault?.cards]);
-  const printable = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript)
+  const printable = useMemo(() => (vault?.cards ?? []).filter(entry => !entry.manuscript && !entry.flashcard)
     .sort((a, b) => printOrder.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`)), [vault]);
   const printFolders = useMemo(() => [...new Set(printable.flatMap(entry => {
     const slash = entry.id.lastIndexOf('/');
@@ -4245,6 +4259,7 @@ function Notebauer() {
           onRefresh={refreshNotes} refreshDisabled={!vault || busy || refreshing} navigationDisabled={!vault || busy}
           onSelect={(key, trigger) => {
             if (!vault || busy) return;
+            if (flashcardsOpen && !['boards', 'debate', 'flashcards', 'search'].includes(key)) void setFlashcardsOpen(false);
             if (key === 'all') chooseFolder(null);
             else if (key === 'media') { chrome.current.leaveSearch(); setMedia(true); }
             else if (key === 'search') chrome.current.search();
@@ -4266,7 +4281,11 @@ function Notebauer() {
           onSettings={() => setSettingsOpen(true)}
           layout={railKeys} onLayout={changeRailKeys}
           onCustomize={(event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget })} />
-        <div className="chrome-list-column" hidden={!cardListVisible}>
+        {flashcardsOpen && vault && cardListVisible && libraryVisible && !readerExpanded && !focusWriting && <div className="chrome-list-column">
+          <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
+          <div className="flash-side" ref={setDeckSide} />
+        </div>}
+        <div className="chrome-list-column" hidden={!cardListVisible || flashcardsOpen}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
           title={media ? 'Media' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
@@ -4384,7 +4403,7 @@ function Notebauer() {
         {deskOpen && researcherOn && manuscriptOpen && vault && <DeskView load={loadDesk} revision={`${vaultSession}:${card?.id ?? ""}`}
           themes={(notes, tag) => researcher('deskThemes', notes, tag)} close={() => setDeskOpen(false)}
           openCard={id => { const entry = cardsById.get(id); if (entry && !busy) openBeside(entry, null, undefined, undefined, true); }} />}
-        {flashcardsOpen && vault && <FlashcardsView vaultKey={recovery.current.key}
+        {flashcardsOpen && vault && <FlashcardsView vaultKey={recovery.current.key} side={deckSide}
           busy={busy} portrait={portrait} close={() => setFlashcardsOpen(false)}
           ankiTools={community.commands.filter(command => command.id.startsWith('flashcards-anki:'))}
           runTool={id => void invoke('addon_run', { id }).catch(error => setStatus(String(error.message ?? error)))}
@@ -4678,12 +4697,12 @@ function Notebauer() {
       }}
       renameFolder={async (path, name) => (await organizeManuscript({ kind: 'renameFolder', path, name })).folder?.to ?? path}
       reveal={revealLibraryItem} close={() => setManuscriptLibrary(null)} />}
-    {quickOpen?.section && <ResearchPicker title={quickOpen.section.title} cards={researchCards} byId={cardsById}
+    {quickOpen?.section && <ResearchPicker title={quickOpen.section.title} cards={researchCards.filter(entry => !entry.flashcard)} byId={cardsById}
       boards={boards} destination={stacks && { boardId: stacks.boardId, pileId: stacks.piles[quickOpen.section.key] }}
       members={cardsInStack(quickOpen.section.key)} colourMark={interfaceSettings.colourMark}
       save={(add, remove) => saveResearchPicker(quickOpen, add, remove)}
       close={() => setQuickOpen(null)} />}
-    {quickOpen && !quickOpen.section && <QuickOpen cards={cardsById} label={quickOpen.beside ? 'Open Card Beside' : undefined}
+    {quickOpen && !quickOpen.section && <QuickOpen cards={notesById} label={quickOpen.beside ? 'Open Card Beside' : undefined}
       cardsOnly={quickOpen.beside || quickOpen.pane !== 'primary'} close={() => setQuickOpen(null)} choose={entry => {
       const group = sideGroups.find(item => item.id === quickOpen.pane);
       setQuickOpen(null);

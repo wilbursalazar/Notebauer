@@ -202,3 +202,12 @@ test('filing a card removes it from Unfiled but preserves favorites and recents'
   assert.equal(smartCounts(entries, lists).all, 2);
   for (const key of ['favorites', 'recent']) assert.deepEqual(ids(smartListCards(key, entries, lists).entries), saved);
 });
+
+test('folders that only hold flashcards are decks, not folders of notes', async () => {
+  const { noteFolders } = await import('./card-library.js');
+  const folders = ['Quick', 'Zettel', 'History', 'History/Kings', 'Mixed', 'Papers', 'Empty', 'Spare'];
+  const cards = [{ id: 'Zettel/A.md' }, { id: 'Quick/Q.md', flashcard: true }, { id: 'History/Kings/K.md', flashcard: true },
+    { id: 'Mixed/F.md', flashcard: true }, { id: 'Mixed/N.md' }, { id: 'Papers/F.md', flashcard: true }];
+  assert.deepEqual(noteFolders(folders, cards, { decks: ['Empty'], media: ['Papers/Essay.pdf'] }), ['Quick', 'Zettel', 'Mixed', 'Papers', 'Spare']);
+  assert.equal(noteFolders(folders, [{ id: 'Zettel/A.md' }]), folders);
+});

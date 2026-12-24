@@ -20,7 +20,7 @@ import { relocationSummary } from '../desktop/library-file-ops.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
 import { addonAccessText, applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
 import PdfReader from '../desktop/reader.jsx';
-import { rowMeta } from '../desktop/card-library.js';
+import { noteFolders, rowMeta } from '../desktop/card-library.js';
 import { imageUrl, mathImage, pickImage } from '../desktop/math-image.js';
 import { Glyph } from '../desktop/icons.jsx';
 import { updateManuscriptResearch } from '../desktop/exposition-panes.jsx';
@@ -254,7 +254,7 @@ export default function MobileApp() {
     }, () => { if (current) setFolderPdfs([]); });
     return () => { current = false; };
   }, [library, folder, query]);
-  const folders = useMemo(() => sidebarFolders(library?.folders ?? []), [library?.folders]);
+  const folders = useMemo(() => sidebarFolders(noteFolders(library?.folders ?? [], library?.cards ?? [])), [library?.folders, library?.cards]);
   // Nested folders fold (Wilbur, 12 Dec): a folder with subfolders has a disclosure arrow; subfolders start folded,
   // and which are open is remembered. The open folder's parents stay unfolded so it is always visible.
   const [openFolders, setOpenFolders] = useState(() => {
@@ -566,7 +566,7 @@ export default function MobileApp() {
       <h2 className="m-section">Library</h2>
       <ul className="m-list m-inset">
         <li><button aria-current={selection.kind === 'all' ? 'true' : undefined} onClick={() => { setSelection({ kind: 'all' }); setScreen('cards'); }}>
-          <Glyph name="cards" className="m-glyph" />All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript).length}</span></button></li>
+          <Glyph name="cards" className="m-glyph" />All Cards<span className="m-count">{library.cards.filter(card => !card.manuscript && !card.flashcard).length}</span></button></li>
         <li><button aria-current={flashcards ? 'true' : undefined} onClick={() => { setSelection({ kind: 'flashcards' }); setFlashCard(null); setScreen('cards'); }}>
           <Glyph name="flashcards" className="m-glyph" />Flashcards{flashcardsDue > 0 && <span className="m-count">{flashcardsDue} due</span>}</button></li>
         <li><button aria-current={mapsShown ? 'true' : undefined} onClick={() => { setSelection({ kind: 'maps' }); setMapCard(null); setScreen('cards'); }}>
@@ -759,7 +759,7 @@ export default function MobileApp() {
           <span className="m-row-detail">{template.kind[0].toUpperCase() + template.kind.slice(1)} card</span></button></li>)}</ul>
     </Sheet>}
     {sheet === 'pdfs' && <PdfPicker vaultKey={library.key} close={() => setSheet(null)} open={path => openReader({ id: path })} />}
-    {sheet === 'quick' && <QuickOpen cards={library.cards} close={() => setSheet(null)} open={id => { setSheet(null); openCard(id); }} />}
+    {sheet === 'quick' && <QuickOpen cards={library.cards.filter(card => !card.flashcard)} close={() => setSheet(null)} open={id => { setSheet(null); openCard(id); }} />}
     {sheet === 'settings' && <Settings library={library} close={() => setSheet(null)} chooseVault={() => invoke('choose_vault').then(result => {
       if (result) { loadVault(result); setOpen(null); setReading(null); setSheet(null); } }, error => setStatus(String(error.message ?? error)))} />}
   </main>;
@@ -1420,7 +1420,7 @@ function QuickOpen({ cards, open, close }) {
 
 const linkCandidates = library => (library?.cards ?? []).flatMap(item => {
   const destination = item.id.replace(/\.md$/i, '');
-  return /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
+  return item.flashcard || /[\[\]|#]/.test(destination) ? [] : [{ label: destination, search: destination.toLowerCase(), destination }];
 });
 
 /** What the chosen words can become: a flashcard, a cloze flashcard, or a card of their own (as on the Mac). */
@@ -1464,7 +1464,7 @@ function LinkSheet({ library, id, open, close }) {
 function MoveSheet({ library, id, move, close }) {
   const own = folderOf(id);
   return <Sheet title="Move to Folder" close={close} done="Cancel">
-    <ul className="m-list m-inset">{sidebarFolders(library.folders).filter(item => item.path !== own).map(item => <li key={item.path}>
+    <ul className="m-list m-inset">{sidebarFolders(noteFolders(library.folders, library.cards)).filter(item => item.path !== own).map(item => <li key={item.path}>
       <button style={{ paddingLeft: 14 + item.depth * 18 }} onClick={() => { close(); void move(item.path); }}><Glyph name="folder" className="m-glyph" />{item.name}</button></li>)}</ul>
   </Sheet>;
 }

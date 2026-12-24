@@ -20,7 +20,7 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
  */
 export function visibleCards(cards, { folder = null, matches = null } = {}) {
   return cards
-    .filter(card => !card.manuscript && (folder == null || parentOf(card.id) === folder) && (!matches || matches.has(card.id)))
+    .filter(card => !card.manuscript && !card.flashcard && (folder == null || parentOf(card.id) === folder) && (!matches || matches.has(card.id)))
     .sort((a, b) => collator.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`) || collator.compare(a.id, b.id));
 }
 

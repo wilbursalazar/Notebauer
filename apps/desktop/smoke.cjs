@@ -2115,7 +2115,7 @@ if (!process.versions.electron) {
         const imported = require('node:fs').readdirSync(path.join(vault, 'Smoke Cloze')).map(name => readFileSync(path.join(vault, 'Smoke Cloze', name), 'utf8')).join('\n');
         const importOK = /3 new cards/.test(preview) && /1 note left out/.test(preview) && /\{\{c1::325\}\}/.test(imported) && /flashcard: typed/.test(imported);
         await waitFor(`[...document.querySelectorAll('.flash-deck-name')].some(b => b.textContent === 'Smoke Deck')`, 'the deck');
-        await run(`[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelector('.flash-study-deck').click(); 0`);
+        await run(`[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelector('.flash-deck-name').click(); 0`);
         await waitFor(`document.querySelector('.flash-question')?.innerText.includes('Smoke question')`, 'the question');
         await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true })); 0`);
         await waitFor(`document.querySelector('.flash-answer')?.innerText.includes('Smoke answer')`, 'the answer');
@@ -2126,14 +2126,13 @@ if (!process.versions.electron) {
         const card = readFileSync(path.join(vault, 'Smoke Deck', 'Smoke question.md'), 'utf8');
         const uid = /^uid: (.+)$/m.exec(card)?.[1];
         require('node:fs').rmSync(printFile, { force: true });
-        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === 'Decks').click(); 0`);
         await waitFor(`[...document.querySelectorAll('.flash-decks tr')].some(row => row.textContent.includes('Smoke Deck'))`, 'the deck list');
         await run(`[...document.querySelectorAll('.flash-decks tr')].find(row => row.textContent.includes('Smoke Deck')).querySelector('.flash-deck-more').click(); 0`);
         await run(`[...document.querySelectorAll('.flash-deck-menu button')].find(b => b.textContent.trim() === 'Print…').click(); 0`);
         for (let i = 0; i < 100 && !require('node:fs').existsSync(printFile); i++) await wait(100);
         const deckPDF = require('node:fs').existsSync(printFile) ? readFileSync(printFile).toString('latin1') : '';
         // New Deck: saved in the review file and listed with no cards yet.
-        await run(`[...document.querySelectorAll('.flash-view button')].find(b => b.textContent.trim() === '+ New Deck').click(); 0`);
+        await run(`document.querySelector('.flash-side [aria-label="New Deck"]').click(); 0`);
         await waitFor('Boolean(document.querySelector(".flash-new-deck input"))', 'the New Deck field');
         await run(`(() => { const input = document.querySelector('.flash-new-deck input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ' Smoke / Empty '); input.dispatchEvent(new Event('input', { bubbles: true })); })(); 0`);
         await run(`document.querySelector('.flash-new-deck').requestSubmit(); 0`);
@@ -2148,6 +2147,7 @@ if (!process.versions.electron) {
         const renamed = readFileSync(path.join(vault, 'Smoke Renamed', 'Smoke question.md'), 'utf8');
         // A deck's cards: the name opens the list with the card, its answer and its state.
         await run(`[...document.querySelectorAll('.flash-deck-name')].find(b => b.textContent === 'Smoke Renamed').click(); 0`);
+        await run(`[...document.querySelectorAll('.flash-bar button')].find(b => b.textContent.trim() === 'Browse').click(); 0`);
         await waitFor('Boolean(document.querySelector(".flash-card-list"))', 'the deck\'s cards');
         const listed = await run(`document.querySelector('.flash-card-list').innerText`);
         // The Flashcard card type is offered in New Card while the add-on is on.

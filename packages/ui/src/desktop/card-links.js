@@ -171,7 +171,7 @@ export function zoteroReaderLink(value) {
 /** The [[ link picker's rows: the card's title, its folder beside it, and the shortest link that finds it
  * ([[Name]], or the folder only when two cards share a name; a Markdown link for names [[ ]] can't hold). */
 export function linkPickerItems(cards) {
-  return cards.map(entry => {
+  return cards.filter(entry => !entry.flashcard).map(entry => {
     const path = entry.id.replace(/\.md$/i, '');
     const link = cardLink(entry.id, cards);
     const wiki = /^\[\[(.*)\]\]$/.exec(link);

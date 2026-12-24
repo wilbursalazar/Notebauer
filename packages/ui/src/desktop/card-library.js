@@ -197,7 +197,7 @@ export function toggleListed(list, id) {
  */
 export function smartListCards(key, cards, { recents = [], favorites = [], lastPrint = 0, boards = [], connected = new Set() } = {}) {
   if (isStackKey(key)) return { entries: stackCards(boards, key, cards), sorted: false };
-  // Flashcards of their own live in Flashcards, search and their deck's folder, so they never bury the notes.
+  // Flashcards of their own live in Flashcards only, so they never mix with the notes.
   cards = cards.filter(card => !card.flashcard);
   const library = cards.filter(card => !card.manuscript);
   switch (key) {
@@ -235,6 +235,24 @@ export const clampWidth = value => Math.min(460, Math.max(180, Number.isFinite(v
 const folderOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 export const isExposition = path => /^Manuscripts(?:\/|$)/i.test(path);
 export const manuscriptName = id => id.split('/').at(-1).replace(/\.md$/i, '');
+
+const withParents = path => path.split('/').map((_part, index, parts) => parts.slice(0, index + 1).join('/'));
+const KEPT_FOLDERS = /^(Quick|Research|Zettel|Bibliography|Exposition|Manuscripts|Attachments|Workspaces)$/i;
+
+/**
+ * The folders to browse notes in: ones that only hold flashcards are decks, and live in Flashcards (Wilbur, 24 Dec).
+ * A folder with a note or a PDF of its own anywhere inside stays. `decks` names empty decks, `media` the vault's PDFs.
+ */
+export function noteFolders(folders, cards, { decks = [], media = [] } = {}) {
+  const notes = new Set(), study = new Set();
+  const add = (set, id) => { const at = id.lastIndexOf('/'); if (at > 0) for (const path of withParents(id.slice(0, at))) set.add(path); };
+  for (const card of cards) add(card.flashcard ? study : notes, card.id);
+  for (const path of media) add(notes, path);
+  for (const deck of decks) add(study, `${deck}/`);
+  if (!study.size) return folders;
+  const hidden = new Set(folders.filter(path => study.has(path) && !notes.has(path) && !KEPT_FOLDERS.test(path)));
+  return hidden.size ? folders.filter(path => !withParents(path).some(part => hidden.has(part))) : folders;
+}
 
 /**
  * Children by parent path ('' is the vault root), sorted like Swift's sortedFolders.

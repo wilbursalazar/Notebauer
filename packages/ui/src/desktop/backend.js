@@ -595,6 +595,12 @@ const commands = {
     const { data } = await readFlashcardData(current.drafts);
     return [...new Set([...current.index.reviewItems().map(item => item.deck), ...data.decks])].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   },
+  /** What tells a deck's folder from a folder of notes: the decks, empty ones too, and where the PDFs are. */
+  async deck_folders({ vaultKey }) {
+    const { vault, drafts } = active(vaultKey);
+    const [{ data }, media] = await Promise.all([readFlashcardData(drafts), listMedia(vault.fs)]);
+    return { decks: data.decks, media: media.map(file => file.path) };
+  },
   async create_flashcard({ vaultKey, card: { picture, ...card } }) {
     const current = active(vaultKey);
     const placed = card.type === 'picture' && picture ? await placePicture(current.vault.fs, picture) : null;

@@ -59,10 +59,15 @@ if (!process.versions.electron) {
     };
     const shot = async name => { if (process.env.NOTEBAUER_FLASH_SHOTS) { await wait(250); writeFileSync(path.join(process.env.NOTEBAUER_FLASH_SHOTS, `${name}.png`), (await page.capturePage()).toPNG()); } };
     const saved = () => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return { log: [], items: {} }; } };
+    const pickDeck = async deck => { // the decks are in the side pane
+      await until(`[...document.querySelectorAll('.flash-side .flash-deck-name')].some(b => b.innerText === ${JSON.stringify(deck)})`, `the deck ${deck}`);
+      await run(`[...document.querySelectorAll('.flash-side .flash-deck-name')].find(b => b.innerText === ${JSON.stringify(deck)}).click(); 0`);
+      await wait(120);
+    };
+    const browse = async deck => { await pickDeck(deck); await click('Browse', '.flash-bar'); };
     const study = async deck => {
-      await click('Decks');
-      await until(`[...document.querySelectorAll('.flash-decks tr')].some(r => r.querySelector('.flash-deck-name')?.innerText === ${JSON.stringify(deck)})`, `the deck ${deck}`);
-      await run(`[...document.querySelectorAll('.flash-decks tr')].find(r => r.querySelector('.flash-deck-name')?.innerText === ${JSON.stringify(deck)}).querySelector('.flash-row-actions > button').click(); 0`);
+      await pickDeck(deck);
+      if (await run(`!!document.querySelector('.flash-browse')`)) await run(`[...document.querySelectorAll('.flash-bar button')].find(b => b.innerText.trim() === 'Study').click(); 0`);
       await until(`!!document.querySelector('.flash-study, .flash-finished')`, 'studying');
       await wait(150);
     };
@@ -72,12 +77,12 @@ if (!process.versions.electron) {
       try { results[name] = await test(); } catch (error) { results[name] = `error: ${error.message}`; }
       if (results[name] !== true) await shot(`failed-${name}`);
     };
-    const context = { run, until, click, key, shot, saved, study, shown, text, check, page, put, card, vault, file, wait, readdirSync, readFileSync, path, results, window, printFile };
+    const context = { run, until, click, key, shot, saved, study, browse, pickDeck, shown, text, check, page, put, card, vault, file, wait, readdirSync, readFileSync, path, results, window, printFile };
     try {
       await until('document.body.innerText.includes("Leibniz")', 'the library');
       page.focus();
       await run(`window.confirm = () => true; document.querySelector('.chrome-types [aria-label="Flashcards"]').click(); 0`);
-      await until(`!!document.querySelector('.flash-decks table')`, 'the decks');
+      await until(`!!document.querySelector('.flash-side .flash-decks table')`, 'the decks');
       await shot('decks');
       await require(process.env.NOTEBAUER_FLASH_STEPS ?? './flashcards-steps.cjs')(context);
     } catch (error) { results.stopped = String(error.stack ?? error); }
