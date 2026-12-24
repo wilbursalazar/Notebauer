@@ -6,6 +6,7 @@ import { AddonPalette } from './addon-palette.jsx';
 import DiagramEditor from './diagram-editor.jsx';
 import { diagramAt, diagramInsertion, newDiagram } from '@notebauer/core/diagram.ts';
 import { titleFollowingName } from '@notebauer/core/filename-policy.ts';
+import { thoughtPlace, thoughtTitleEdit } from '@notebauer/core/passage-card.ts';
 import { cardDeepLink, missedCardLinkMessage, parseCardDeepLink, resolveCardDeepLink } from '@notebauer/core/deep-links.ts';
 import { headerOf, savedHeaderEdit } from './saved-header.js';
 import { applySnippets } from './snippet-styles.js';
@@ -144,6 +145,7 @@ function Notebauer() {
   const detachedEditors = useRef(new Map());
   const fileRequestSerial = useRef(0);
   const followingTitles = useRef(new Map());
+  const renaming = useRef(null); // the last save's rename: a new card that links to this one waits for its name
   const autosave = useRef({ timer: null, pending: null, failed: null, copying: false });
   const recovery = useRef({ key: null, timer: null, pending: Promise.resolve(), recorded: false });
   const watching = useRef({ session: 0, queued: [], reload: null, reading: false });
@@ -485,7 +487,7 @@ function Notebauer() {
     for (const [event, handle] of [
       ['reader-window-page', payload => readerPages.current.set(payload.source.id, payload.source.page)],
       ['reader-window-return', payload => actions.current.returnReader(payload.source)],
-      ['reader-window-card', payload => actions.current.showReaderCard(payload.card, payload.open)],
+      ['reader-window-card', payload => actions.current.showReaderCard(payload.card, payload.open, { made: payload.made })],
     ]) {
       window.listen(event, ({ payload }) => {
         if (!disposed && payload.vaultKey === recovery.current.key) handle(payload);
@@ -1012,7 +1014,21 @@ function Notebauer() {
     });
   }
 
-  function showReaderCard(entry, open) {
+  /** Cards just made from a passage, with the title the passage gave them, until their thought names them. */
+  const passageTitles = useRef(new Map());
+
+  function nameFromThought(leaving = false) {
+    const id = activeCard.current?.id;
+    const given = id && passageTitles.current.get(id);
+    if (!given) return;
+    const edit = thoughtTitleEdit(editor.current.text(), given, leaving ? null : editor.current.selectionRange().to);
+    if (!edit) return;
+    passageTitles.current.delete(id);
+    editor.current.changeMetadata(edit);
+  }
+
+  function showReaderCard(entry, open, { made = false } = {}) {
+    if (made) passageTitles.current.set(entry.id, entry.title);
     setVault(previous => previous && ({
       ...previous,
       cards: [...previous.cards.filter(item => item.id !== entry.id), entry].sort((a, b) => a.id.localeCompare(b.id)),
@@ -1021,7 +1037,16 @@ function Notebauer() {
       setReaderExpanded(false);
       setMedia(false);
       setWriting(false);
-      void openCard(entry);
+      void Promise.resolve(openCard(entry, undefined, made && !canvas)).then(opened => {
+        if (!opened || !made || activeCard.current?.id !== entry.id) return;
+        const place = thoughtPlace(editor.current.text());
+        setFocusedPane('primary');
+        whenEditorShows(() => {
+          if (activeCard.current?.id !== entry.id) return;
+          if (place == null) editor.current.focus();
+          else editor.current.placeCaret(place);
+        });
+      });
     }
   }
 
@@ -1223,6 +1248,7 @@ function Notebauer() {
 
   async function canSwitch() {
     if (autosave.current.pending) await autosave.current.pending;
+    nameFromThought(true);
     if (!needsSave() || (!autosave.current.copying && !autosave.current.failed?.eq(editor.current.snapshot()) && await persistCard())) return true;
     await checkpoint();
     return window.confirm('The current changes are unsaved. Discard them?');
@@ -1450,7 +1476,15 @@ function Notebauer() {
 
   function focusPrimary(line, selectTitle = false) {
     setFocusedPane('primary');
-    requestAnimationFrame(() => line ? editor.current.revealLine(line, false, selectTitle) : editor.current.focus());
+    whenEditorShows(() => line ? editor.current.revealLine(line, false, selectTitle) : editor.current.focus());
+  }
+
+  /** The first card in an empty window: the writing is hidden until React shows it, and can't take the keyboard before. */
+  function whenEditorShows(run, frames = 30) {
+    requestAnimationFrame(() => {
+      if (frames > 0 && editor.current && !editor.current.shown?.()) whenEditorShows(run, frames - 1);
+      else if (editor.current) run();
+    });
   }
 
   function sideGroupFor(id) {
@@ -1760,6 +1794,7 @@ function Notebauer() {
     if (ribbonType !== 'zettel' || busy) return;
     return perform(async () => {
       if (!(await canSwitch())) return false;
+      await renaming.current;
       const entry = focusedSide ?? activeCard.current;
       if (!entry?.id) throw new Error('Give the Zettel a title and save it before creating a related card.');
       if (focusedSide && !(await saveFileActionDrafts([entry.id]))) return false;
@@ -1779,21 +1814,24 @@ function Notebauer() {
     });
   }
 
-  // Swift's New Linked Idea from Current…: a new card in the same folder and type whose Related
-  // cards section links back to the saved current card.
-  function newLinkedIdea() {
+  // New Linked Idea from Current…: a new card whose Related cards section links back to the saved current
+  // card. From a source (a Research or Bibliography card) it is a numbered Zettel, so an idea never lands
+  // among the quotations; from any other card, or to carry on a full one, it keeps the folder and type.
+  function newLinkedIdea(numbered = ['research', 'bibliography'].includes(ribbonType)) {
     if (busy) return;
     return perform(async () => {
-      const entry = activeCard.current;
+      let entry = activeCard.current;
       if (!entry?.id || entry.external || entry.manuscript) {
         setStatus('Save this card before creating an idea; the new idea links to the saved card.');
         return false;
       }
       if (!(await canSwitch())) return false;
-      const kind = ['research', 'zettel', 'quick', 'bibliography'].includes(entry.kind) ? entry.kind : 'quick';
+      await renaming.current;
+      entry = activeCard.current;
+      const kind = numbered ? 'zettel' : ['research', 'zettel', 'quick', 'bibliography'].includes(entry.kind) ? entry.kind : 'quick';
       const body = `# Idea\n\n\n\n## Related cards\n\n- ${cardLink(entry.id, allCards)} — develops this card.\n`;
-      const opened = await loadDraft(kind, null, parentOf(entry.id), { key: 'linked-idea', markdown: body });
-      if (opened) setStatus('New idea created. Save it when ready.');
+      const opened = await loadDraft(kind, null, numbered ? null : parentOf(entry.id), { key: 'linked-idea', markdown: body });
+      if (opened) setStatus(`New idea, linked to “${entry.title}”.`);
       return opened;
     });
   }
@@ -2149,6 +2187,7 @@ function Notebauer() {
   function persistCard(manual = false) {
     const job = autosave.current;
     if (job.pending) return job.pending;
+    nameFromThought();
     if (!needsSave()) return Promise.resolve(true);
     const current = activeCard.current;
     const snapshot = editor.current.snapshot();
@@ -2176,7 +2215,7 @@ function Notebauer() {
       setStatus(manual ? 'Saved' : 'Autosaved');
       sideEditors.current.get(result.card.id)?.primaryStatus(manual ? 'Saved' : 'Autosaved');
       void checkpoint();
-      if (!result.card.external) void followSavedTitle(result.card.id, result.text);
+      if (!result.card.external) renaming.current = followSavedTitle(result.card.id, result.text);
       return true;
     }).catch(error => {
       job.failed = snapshot;
@@ -4230,6 +4269,9 @@ function Notebauer() {
           <button type="button" className="chrome-menu-button" disabled={busy} onClick={showZoteroPicker}><ChromeIcon name="cite" /><span>Cite Zotero…</span></button>}
         {vault && ribbonType === 'research' && <button type="button" className="chrome-menu-button" disabled={busy}
           title="New Research card from this card’s source (⌘⇧D)" onClick={sameBook}><ChromeIcon name="bibliography" /><span>Same Book…</span></button>}
+        {outputEntry?.id && !focusedSide && !manuscriptOpen && !outputEntry.external && ['research', 'bibliography'].includes(ribbonType) &&
+          <button type="button" className="chrome-menu-button" disabled={busy} title="Your own numbered card, linked to this source"
+            onClick={() => newLinkedIdea()}><ChromeIcon name="zettel" /><span>New Idea</span></button>}
         {ribbonEntry && !manuscriptOpen && cardFlashcards.id === ribbonEntry.id && cardFlashcards.list.length > 0 &&
           <ChromeMenu label={`${cardFlashcards.list.length} ${cardFlashcards.list.length === 1 ? 'flashcard' : 'flashcards'}`} items={() => cardFlashcards.list.map(id => ({
             label: cardsById.get(id)?.title ?? id, run: () => { const entry = cardsById.get(id); if (entry) openBeside(entry, null, undefined, undefined, true); } }))} />}
@@ -4492,7 +4534,7 @@ function Notebauer() {
             <span>{interfaceSettings.cardOverflow === 'stop'
               ? `The card is full (${cardPages} cards printed). Typing is paused; delete text or continue on a new card.`
               : `This text runs onto ${cardPages} printed cards.`}</span>
-            <button type="button" disabled={busy} onClick={() => ribbonType === 'zettel' ? createRelatedZettel(true) : newLinkedIdea()}>
+            <button type="button" disabled={busy} onClick={() => ribbonType === 'zettel' ? createRelatedZettel(true) : newLinkedIdea(false)}>
               {ribbonType === 'zettel' ? 'Continue in a new Zettel' : 'New linked card'}</button>
           </div>}
           {(hasMetadata || (dirty && saveProblem)) && <div className="editor-metadata-bar">

@@ -100,8 +100,8 @@ test('a card from a PDF without a citation cites its title, as Swift does', asyn
       highlights: [{ id: mark, kind: 'text', text: 'Observed.', pageIndex: 0, pageLabel: '1', note: 'Mine.' }] } } }));
     const { card } = await makeReaderCard(deps, 'Attachments/Field Notes.pdf', mark, 'research', null, null);
     const text = await vault.read(card.id);
-    assert.equal(card.id, 'Research/Observed.md');
-    assert.equal(text, `# Observed\n\n## Quotation\n\n> Observed.[^1]\n\n## Response\n\nMine.\n\n[^1]: *Field Notes*, [1](/Attachments/Field%20Notes.pdf#page=1&highlight=${mark}).\n`);
+    assert.equal(card.id, 'Research/Mine.md');
+    assert.equal(text, `# Mine\n\n## Quotation\n\n> Observed.[^1]\n\n## Response\n\nMine.\n\n[^1]: *Field Notes*, [1](/Attachments/Field%20Notes.pdf#page=1&highlight=${mark}).\n`);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -163,7 +163,7 @@ test('a card from a Zotero highlight cites Zotero and is remembered under zotero
       rects: [[[72, 500], [400, 12]]] as [[number, number], [number, number]][], color: '#ffd400', created: '', note: 'Mine.' };
     const { card } = await makeZoteroReaderCard(deps, source, mark, zoteroHighlightFootnote(source, mark), 'quick', null, null);
     const text = await readFile(path.join(root, card.id), 'utf8');
-    assert.equal(text, '# Cards are kept in boxes by project\n\n> Cards are kept in boxes by project.[^1]\n\nMine.\n\n[^1]: [Lim, *The Notecard System*](zotero://select/library/items/ITEM1234), [42](zotero://open-pdf/library/items/ATT56789?annotation=ANNO0001&page=42).\n');
+    assert.equal(text, '# Mine\n\n> Cards are kept in boxes by project.[^1]\n\nMine.\n\n[^1]: [Lim, *The Notecard System*](zotero://select/library/items/ITEM1234), [42](zotero://open-pdf/library/items/ATT56789?annotation=ANNO0001&page=42).\n');
     const notes = JSON.parse(await readFile(path.join(root, '.kaster-reader.json'), 'utf8'));
     assert.deepEqual(notes.pdfs['zotero:ATT56789'].cards, { ANNO0001: card.id.replace(/\.md$/, '') });
     // The same highlight again opens the card made before; a renamed card is still found by its link.

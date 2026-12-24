@@ -49,7 +49,7 @@ export default function ReaderWindow() {
       vaultKey={context.vaultKey} expanded parentCard={context.parentCard}
       rememberPage={rememberPage} close={() => act({ type: 'close' })}
       returnToEditor={({ page, highlight }) => act({ type: 'return', page, highlight })}
-      showReaderCard={(card, open) => act({ type: 'card', id: card.id, open })} />}
+      showReaderCard={(card, open, { made = false } = {}) => act({ type: 'card', id: card.id, open, made })} />}
     {context && <FlashcardBoxHost vaultKey={context.vaultKey} openCard={card => act({ type: 'card', id: card.id, open: true })} />}
     {status && <p role="status">{status}</p>}
   </>;

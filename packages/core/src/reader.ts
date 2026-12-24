@@ -5,6 +5,7 @@ import { IMAGE_FORMATS } from './assets.ts';
 import { SOUND_FORMATS } from './flashcard-cards.ts';
 import { checkPath, ConflictError, ExistsError, visible, type FileSystem } from './fs.ts';
 import { cleanTitle, FOLDERS, nextRelatedNumber, type DraftKind, type Drafts } from './drafts.ts';
+import { excerptTitle, thoughtTitle } from './passage-card.ts';
 import { swiftJSON } from './swift-json.ts';
 import type { Card, Vault } from './vault.ts';
 
@@ -156,21 +157,6 @@ export async function updateReader(fs: FileSystem, id: string, change: ReaderCha
   return pdfs[id];
 }
 
-/** Up to 60 characters of whole words from the passage, as the card's title. */
-export function excerptTitle(text: string): string {
-  const flat = text.split(/\s+/).filter(Boolean).join(' ');
-  let count = 0;
-  const words = [];
-  for (const word of flat.split(' ').filter(Boolean)) {
-    count += [...word].length + (count > 0 ? 1 : 0);
-    if (count > 60) break;
-    words.push(word);
-  }
-  const title = words.length ? words.join(' ') : [...flat].slice(0, 60).join('');
-  const trimmed = title.replace(/^[.,;:!?—–\-"'“”‘’()[\] ]+|[.,;:!?—–\-"'“”‘’()[\] ]+$/g, '');
-  return cleanTitle(trimmed) || 'Highlight';
-}
-
 const LINK_ESCAPE = new Set(' "#%()<>?[\\]^`{|}');
 /** Rust's utf8_percent_encode with reader.rs's LINK_ESCAPE set. */
 export function encodeLink(text: string): string {
@@ -211,7 +197,7 @@ export function cardBody(id: string, highlight: Entry, citation: Citation, kind:
   const response = note ? `${note}\n` : '\n';
   if (kind === 'research') return `# ${title}\n\n## Quotation\n\n${body}\n\n## Response\n\n${response}\n${footnote}`;
   if (kind === 'zettel') return `# ${title}\n\n${body}\n\n${response}\n## Related cards\n\n${footnote}`;
-  return `# ${title}\n\n${body}\n\n${note ? `${note}\n\n` : ''}${footnote}`;
+  return `# ${title}\n\n${body}\n\n${note ? `${note}\n\n` : '\n\n'}${footnote}`;
 }
 
 export interface ReaderDeps {
@@ -327,6 +313,7 @@ export async function makeReaderCard(deps: ReaderDeps, id: string, mark: string,
     figure = { path, bytes };
     title = cleanTitle(`Figure from ${sourceTitle}, ${pageLabel}`);
   } else title = excerptTitle(String(highlight.text ?? ''));
+  title = thoughtTitle(String(highlight.note ?? '')) || title;
   const zettelParent = kind === 'zettel' ? (typeof entry.zettelParent === 'string' ? entry.zettelParent : parent)?.trim() ?? null : null;
   try {
     const body = cardBody(id, highlight, citation, kind, title, figure ? figure.path.split('/').pop()! : null);
@@ -422,6 +409,7 @@ export async function makeZoteroReaderCard(deps: ReaderDeps, source: ZoteroCardS
     figure = { path: await saveFigure(fs, cleanTitle(`${source.title} p${highlight.pageLabel} figure`), bytes), bytes };
     title = cleanTitle(`Figure from ${source.title}, ${highlight.pageLabel}`);
   } else title = excerptTitle(highlight.text);
+  title = thoughtTitle(String(highlight.note ?? '')) || title;
   const zettelParent = kind === 'zettel' ? (typeof entry.zettelParent === 'string' ? entry.zettelParent : parent)?.trim() ?? null : null;
   try {
     const body = cardBody(entryKey, highlight, { author: '', title: '', year: '' }, kind, title, figure ? figure.path.split('/').pop()! : null, footnote);

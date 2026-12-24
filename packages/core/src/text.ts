@@ -94,6 +94,13 @@ export function tags(text: string): string[] {
 
 // ---- titles and IDs (drafts.rs, save_as.rs) ----
 
+/** A line the app writes to tie cards together: “Related: [[…]] — branches from this card.” */
+export const isRelation = (line: string) => /^(?:[-*+] )?(?:Related: )?\[.+[\])] — (?:continues|branches from|develops) this card\.$/.test(line)
+  || (line.startsWith('Related: ') && line.endsWith(' this card.'));
+
+/** A line of nothing but #tags. */
+export const isTagLine = (line: string) => line !== '' && line.split(/\s+/).every(word => word.startsWith('#') && tags(word).some(tag => tag.length + 1 === word.length));
+
 export function authoredTitle(text: string, manuscript: boolean): string | null {
   let rest: string;
   if (OPENING.test(text)) {
@@ -106,8 +113,7 @@ export function authoredTitle(text: string, manuscript: boolean): string | null 
   for (const raw of lines(rest)) {
     const line = raw.trim().replace(/ \^nb-[\w-]+$/, '');
     if (!line || (line.startsWith('<!--') && line.endsWith('-->')) || /^%%[^%]*%%$/.test(line)) continue;
-    if (!manuscript && ((line.startsWith('Related: ') && line.endsWith(' this card.'))
-      || line.split(/\s+/).every(word => word.startsWith('#') && tags(word).some(tag => tag.length + 1 === word.length)))) continue;
+    if (!manuscript && (isRelation(line) || isTagLine(line))) continue;
     if (!manuscript && ['## Quotation', '>', '## Response', '## Related cards', 'Author:', 'Year:'].includes(line)) continue;
     const heading = HEADING.exec(line);
     const title = heading ? line.slice(heading[0].length) : line;

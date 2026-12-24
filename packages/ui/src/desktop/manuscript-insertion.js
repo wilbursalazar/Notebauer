@@ -1,10 +1,28 @@
+import { isRelation, isTagLine } from '@notebauer/core/text.ts';
 import { manuscriptOutline, plainTitle, sectionAtLine } from './app-layout.js';
 import { cardMarkdown, researchCitations } from './zotero-citations.js';
+
+const link = String.raw`(?:\[\[[^\]]+\]\]|\[[^\]]*\]\([^)]*\))`;
+const linkItem = new RegExp(`^(?:[-*+] +${link}.*|${link}(?:[ ,;·]+${link})*)$`);
+
+/** Which lines of a card are its filing, not its writing: links tying it to other cards, and lines of tags. */
+function filing(lines) {
+  let fence = '', related = false;
+  return lines.map(raw => {
+    const line = raw.trim();
+    const mark = /^(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark) { if (!fence) fence = mark; else if (mark.startsWith(fence)) fence = ''; return false; }
+    if (fence) return false;
+    if (/^#{1,6}[ \t]/.test(line)) related = /^#{1,6}[ \t]+Related cards$/i.test(line);
+    return isRelation(line) || isTagLine(line) || (related && linkItem.test(line));
+  });
+}
 
 // Swift shows the passage in Research without its headings, footnotes, or Markdown marks.
 export function researchCardText(raw) {
   const { lines, definitionLines } = cardMarkdown(raw.replace(/^\uFEFF/, ''));
-  return lines.filter((line, index) => !definitionLines.has(index) && !/^#{1,6}[ \t]/.test(line.trimStart()))
+  const filed = filing(lines);
+  return lines.filter((line, index) => !definitionLines.has(index) && !filed[index] && !/^#{1,6}[ \t]/.test(line.trimStart()))
     .map(line => line.replace(/^> ?|\[\^[^\]]+\]|[*_=~`]|\[\[|\]\]/g, '').trim())
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
@@ -14,7 +32,7 @@ export function insertCitation(text, at, citation) {
 }
 
 export function manuscriptInsertion(card, text, at, citationLink) {
-  const { lines, definitions, definitionLines } = cardMarkdown(card);
+  const { lines, definitions, definitionLines, sourceLines } = cardMarkdown(card);
   let next = 1;
   for (const [, label] of text.matchAll(/\[\^(\d+)\]/g)) next = Math.max(next, Number(label) + 1);
   const notes = [];
@@ -25,9 +43,11 @@ export function manuscriptInsertion(card, text, at, citationLink) {
     caret = at + inserted.length;
     notes.push([next, researchCitations(card)[0]?.text ?? citationLink]);
   } else {
+    // Only the writing goes in: a Source line becomes a footnote like any other citation.
+    const filed = filing(lines);
     const passage = lines.filter((line, index) => {
       const trimmed = line.trimStart();
-      return !/^#{1,6}[ \t]/.test(trimmed) && !definitionLines.has(index);
+      return !/^#{1,6}[ \t]/.test(trimmed) && !definitionLines.has(index) && !filed[index] && !sourceLines.has(index);
     }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
     if (!passage) return null;
     const renamed = new Map();
@@ -43,6 +63,11 @@ export function manuscriptInsertion(card, text, at, citationLink) {
       if (!source.key || source.label !== null || piece.includes(source.text)) continue;
       piece += `[^${next}]`;
       notes.push([next++, source.text]);
+    }
+    for (const body of sourceLines.values()) {
+      if (!body || /\]\(zotero:/i.test(body) || notes.some(([, note]) => note.includes(body))) continue;
+      piece += `[^${next}]`;
+      notes.push([next++, body]);
     }
     const before = at > 0 && text[at - 1] !== '\n' ? '\n\n' : at > 1 && text[at - 2] !== '\n' ? '\n' : '';
     const after = at < text.length && text[at] !== '\n' ? '\n\n' : '';

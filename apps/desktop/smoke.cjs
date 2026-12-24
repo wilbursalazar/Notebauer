@@ -1692,6 +1692,13 @@ if (!process.versions.electron) {
         && /"created" : "\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"/.test(readerNotes)
         && readerCard.includes('> Smoke passage for the reader.[^1]') && readerCard.includes('[^1]: Smoke Author, *Reading list* (2026), [1](') && /\[1\]\(\/Attachments\/Reading%20list\.pdf#page=1&highlight=[0-9A-F-]{36}\)/.test(readerCard);
       if (!reader) console.log('reader:', { readerNotes: readerNotes.slice(0, 300), quickCards, readerCard });
+      // The keyboard is already in the new card, where the thought goes; once written, the thought names the card.
+      await waitFor('document.activeElement?.classList.contains("cm-content")', 'the keyboard in the new card');
+      await page.insertText('A thought of my own. And why.');
+      page.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); page.sendInputEvent({ type: 'char', keyCode: '\r' }); page.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+      const thoughtCard = path.join(vault, 'Quick', 'A thought of my own.md');
+      for (let i = 0; i < 80 && !require('node:fs').existsSync(thoughtCard); i++) await wait(100);
+      assert.match(readFileSync(thoughtCard, 'utf8'), /# A thought of my own\n\n> Smoke passage for the reader\.\[\^1\]\n\nA thought of my own\. And why\.\n[^]*\[\^1\]: Smoke Author/, 'the thought names its card');
       await run(`document.querySelector('[aria-label="Close Reader"]').click(); 0`);
       await waitFor(`!document.querySelector('.reader') && !!document.querySelector('[data-live-destination*="highlight="]')`, 'source link in captured card');
       await run(`document.querySelector('[data-live-destination*="highlight="]').dispatchEvent(new MouseEvent('mousedown',{button:0,detail:1,bubbles:true,cancelable:true}));0`);
@@ -1798,7 +1805,7 @@ if (!process.versions.electron) {
       const renamedPdf = path.join(vault, 'Attachments', 'Reading notes.pdf');
       for (let i = 0; i < 80 && !require('node:fs').existsSync(renamedPdf); i++) await wait(100);
       await wait(300);
-      const renamedCard = quickCards.length ? readFileSync(path.join(vault, 'Quick', quickCards[0]), 'utf8') : '';
+      const renamedCard = quickCards.length ? readFileSync(path.join(vault, 'Quick', path.basename(thoughtCard)), 'utf8') : '';
       const attachmentRenamed = require('node:fs').existsSync(renamedPdf) && !require('node:fs').existsSync(path.join(vault, 'Attachments', 'Reading list.pdf'))
         && /\(\/Attachments\/Reading%20notes\.pdf#page=1&highlight=[0-9A-F-]{36}\)/.test(renamedCard)
         && readFileSync(readerFile, 'utf8').includes('"Attachments\\/Reading notes.pdf" : {') && !readFileSync(readerFile, 'utf8').includes('Reading list.pdf');

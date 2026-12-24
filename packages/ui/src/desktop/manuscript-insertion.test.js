@@ -102,3 +102,20 @@ test('refreshing a Zotero bibliography replaces only its generated block', () =>
   assert.match(updated, /\[Adams, Revised\.\]\(zotero:\/\/select\/library\/items\/A\)/);
   assert.doesNotMatch(updated, /Zimmer/);
 });
+
+test('inserting a card leaves its filing behind: related cards, tags and headings', () => {
+  const zettel = '---\ncard_id: "2/1"\n---\n# Read to weigh\n\nWeighing is slower.\n\n#reading #bacon\n\n## Related cards\n\n' +
+    '- [[Zettel/3-Other]] — on the same question\n[[A]], [[B]]\nA last thought typed at the end.\n\nRelated: [[2-Judgment]] — branches from this card.\n';
+  assert.equal(apply('', manuscriptInsertion(zettel, '', 0).changes), 'Weighing is slower.\n\nA last thought typed at the end.');
+  const idea = '# Attention\n\nI decide first. See [[Quick/Other]].\n\n## Related cards\n\n- [Some books](/Research/Some%20books.md) — develops this card.\n';
+  assert.equal(apply('', manuscriptInsertion(idea, '', 0).changes), 'I decide first. See [[Quick/Other]].');
+  assert.equal(researchCardText(zettel), 'Weighing is slower.\n\nA last thought typed at the end.');
+  assert.equal(manuscriptInsertion('# Only links\n\n## Related cards\n\n- [[A]]\n', '', 0), null);
+  assert.equal(apply('', manuscriptInsertion('# Code\n\n```\n#tag\n```\n', '', 0).changes), '```\n#tag\n```');
+});
+
+test('a Source line becomes a footnote instead of a line of the exposition', () => {
+  const result = apply('', manuscriptInsertion('# Note\n\nA claim.\n\nSource: Lee, *Title*, 4.\n', '', 0).changes);
+  assert.equal(result, 'A claim.[^1]\n\n[^1]: Lee, *Title*, 4.\n');
+  assert.equal(apply('', manuscriptInsertion('# Note\n\nA claim.\n\nSource: \n', '', 0).changes), 'A claim.');
+});

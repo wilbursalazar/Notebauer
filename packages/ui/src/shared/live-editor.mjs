@@ -928,6 +928,13 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       });
       if (!selectTitle) view.focus();
     },
+    /** Whether the writing is on screen: a hidden editor can't take the keyboard. */
+    shown() { return view.dom.getClientRects().length > 0; },
+    placeCaret(position) {
+      const anchor = Math.max(frontmatter(view.state.doc).to, Math.min(position, view.state.doc.length));
+      view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'nearest', yMargin: 40 }) });
+      view.focus();
+    },
     setSource(value) {
       if (source === value) return;
       source = value;

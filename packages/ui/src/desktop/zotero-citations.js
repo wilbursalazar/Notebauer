@@ -9,6 +9,7 @@ export function cardMarkdown(raw) {
   const lines = text.slice(metadata.length).split('\n');
   const definitions = new Map();
   const definitionLines = new Set();
+  const sourceLines = new Map();
   const sources = [];
   let fence = '';
   for (let index = 0; index < lines.length; index++) {
@@ -35,10 +36,13 @@ export function cardMarkdown(raw) {
       }
     } else {
       const source = sourceLine.exec(line);
-      if (source) sources.push({ label: null, body: source[1].trim() });
+      if (source) {
+        sources.push({ label: null, body: source[1].trim() });
+        sourceLines.set(index, source[1].trim());
+      }
     }
   }
-  return { metadata, lines, definitions, definitionLines, sources };
+  return { metadata, lines, definitions, definitionLines, sourceLines, sources };
 }
 
 function destination(raw) {

@@ -1140,7 +1140,7 @@ function readerCommands() {
           card = await current.vault.describeFile(action.id, text);
           current.remember(action.id, text);
         } catch { throw new Error('This card could not be found.'); }
-        emit('reader-window-card', { vaultKey: reader.vaultKey, card, open: Boolean(action.open) });
+        emit('reader-window-card', { vaultKey: reader.vaultKey, card, open: Boolean(action.open), made: Boolean(action.made) });
         if (action.open) await bridge().focusWindow('main');
       } else if (action.type === 'close') await bridge().destroyWindow(context.label);
       return null;
