@@ -163,7 +163,9 @@ and print on iPhone and iPad.
 - [x] Every screen on iPhone, and iPad upright, sideways and in a smaller window: nothing cut off, nothing behind the keyboard. Looked at in the
   simulators: iPhone sideways (cards, find, New, new flashcard, studying, Maps, reader, Exposition), iPad upright (cards, Exposition, find) and
   in small and medium windows, where the window's own buttons used to cover Back. Resizing right after typing keeps the words (mobile test).
-  Not looked at: Debate, Index, Research Desk and Compile in a small window or with large text; two apps side by side; any of it on a device.
+  Debate, Exposition, Research Desk and Compile also with large text (iPhone) and in a small iPad window; Index with large text only.
+  Fixed on the way: Back on Maps and Debate was about 7 points wide on iPhone (in the next build, not in 20).
+  Not looked at: two apps side by side; any of it on a device.
 - [ ] Trackpad and hardware keyboard on a real iPad: hover, right-click and the shortcuts above.
 - [ ] VoiceOver itself, read through once on a device.
 - [x] Same words and icons as the Mac. The icons are the Mac's own set; every menu name was compared with the Mac's. One differed: Word Goals is

@@ -45,7 +45,7 @@
   border-bottom: 1px solid var(--m-line); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .m-bar h1 { flex: 1; min-width: 3em; margin: 0; font-size: 17px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-sidebar .m-bar h1, .m-cards .m-bar h1 { text-align: left; font-size: 22px; font-weight: 700; }
-.m-back { color: var(--m-accent) !important; font-size: 17px; white-space: nowrap; min-height: 44px; }
+.m-back { color: var(--m-accent) !important; font-size: 17px; white-space: nowrap; min-height: 44px; min-width: 44px; flex: none; text-align: left; }
 .m-icon { min-width: 44px; min-height: 44px; font-size: 21px; color: var(--m-accent) !important; border-radius: 10px; }
 .m-icon[aria-pressed='true'] { background: var(--m-selected) !important; }
 .m-tools { display: flex; align-items: center; }

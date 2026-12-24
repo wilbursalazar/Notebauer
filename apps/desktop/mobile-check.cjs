@@ -59,12 +59,14 @@ if (!process.versions.electron) {
     };
     const shots = process.env.NOTEBAUER_MOBILE_SHOTS;
     // VoiceOver: on every screen passed, each control that can be seen has a name with a word (or number) in it.
-    const unnamed = new Map();
+    const unnamed = new Map(), slimBacks = [];
     const nameless = async screen => { for (const control of await run(`[...document.querySelectorAll('button, input, select, textarea, [role=button], [role=tab], [role=menuitem], [contenteditable=true]')]
       .filter(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !e.closest('[aria-hidden=true]') && e.type !== 'hidden')
       .filter(e => !/[\\p{L}\\p{N}]/u.test([e.getAttribute('aria-label'), (e.getAttribute('aria-labelledby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent).join(' '), e.title, e.placeholder,
         [...(e.labels ?? [])].map(l => l.textContent).join(' '), e.matches('input, select, textarea, [contenteditable=true]') ? '' : e.textContent].join(' ')))
-      .map(e => e.tagName.toLowerCase() + '.' + (e.getAttribute('class') ?? '') + ' ' + e.outerHTML.slice(0, 110))`)) if (!unnamed.has(control)) unnamed.set(control, screen); };
+      .map(e => e.tagName.toLowerCase() + '.' + (e.getAttribute('class') ?? '') + ' ' + e.outerHTML.slice(0, 110))`)) if (!unnamed.has(control)) unnamed.set(control, screen);
+      // Back is never squeezed below a finger's width by a long title beside it.
+      for (const width of await run(`[...document.querySelectorAll('.m-back')].filter(e => e.offsetParent && getComputedStyle(e).visibility !== 'hidden').map(e => Math.round(e.getBoundingClientRect().width)).filter(width => width && width < 44)`)) slimBacks.push(screen + ' ' + width); };
     const shot = async name => { await nameless(name); if (shots) { await wait(400); writeFileSync(path.join(shots, `${name}.png`), (await page.capturePage()).toPNG()); } };
     // A touch drag from one point to another, as pointer events (React hears them as a finger).
     const drag = (selector, from, to, steps = 8) => run(`(async () => {
@@ -1282,8 +1284,10 @@ if (!process.versions.electron) {
       console.log('mobile check stopped:', error.message);
     }
     results.named = unnamed.size === 0;
+    results.backWidth = slimBacks.length === 0;
+    if (slimBacks.length) console.log('narrow Back:', slimBacks.join(', '));
     for (const [control, screen] of unnamed) console.log('no name:', screen, control);
-    const names = ['named', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['named', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
