@@ -181,7 +181,7 @@ html.nb-scrolling :is(.library-results, .library-folders, #exposition-research, 
 .editor-tab:not([data-current]) > .editor-tab-title:hover::after { content: ""; position: absolute; inset: 0; z-index: -1;
   border-radius: 6px; background: color-mix(in srgb, var(--ink) 7%, transparent); pointer-events: none; }
 .editor-tab-bar[data-quiet] .editor-tab:not([data-current]) > .editor-tab-title:hover::after { border-radius: 5px; background: color-mix(in srgb, var(--ink) 5%, transparent); }
-.editor-tab-bar .editor-tab-close { align-self: center; width: 18px; height: 18px; min-height: 18px; flex: 0 0 18px; margin-inline-end: 3px; border-radius: 4px; }
+.editor-tab-bar .editor-tab-close { align-self: center; padding: 0; width: 18px; height: 18px; min-height: 18px; flex: 0 0 18px; margin-inline-end: 3px; border-radius: 4px; }
 .editor-tab-bar .editor-tab-title:hover:enabled { background: transparent; }
 
 /* ======== Preview header: one slim row. Tabs on the left, the preview's own controls on the right;

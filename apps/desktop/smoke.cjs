@@ -2094,6 +2094,17 @@ if (!process.versions.electron) {
         await waitFor('parseFloat(getComputedStyle(document.querySelector(".map-idea.selected .map-idea-text")).fontSize) > 14', 'resizing scales automatic text');
         mapExported = suggestedName === 'Smoke map.pdf' && isVectorPage(readFileSync(mapFile, 'latin1'));
       } catch (error) { console.log('maps:', String(error), await run(`[[...document.querySelectorAll('.map-picker option')].map(o => o.text), document.querySelector('.map-name-input')?.value, document.activeElement?.className, document.querySelector('.map-problem')?.textContent]`).catch(() => null)); }
+      // Every icon sits in the middle of its button; a book opened while the map is up reads beside it.
+      const offCentre = await run(`[...document.querySelectorAll('button')].filter(b => b.offsetWidth && b.children.length === 1 && b.firstElementChild.tagName === 'svg' && !b.textContent.trim())
+        .filter(b => { const a = b.getBoundingClientRect(), i = b.firstElementChild.getBoundingClientRect();
+          return Math.abs(i.x + i.width / 2 - a.x - a.width / 2) > .6 || Math.abs(i.y + i.height / 2 - a.y - a.height / 2) > .6; }).map(b => b.getAttribute('aria-label') || b.className)`);
+      assert.deepEqual(offCentre, [], 'icons centred in their buttons');
+      await run(`document.querySelector('.reader [aria-label="Close Reader"]')?.click(); 0`);
+      if (!await run('!!document.querySelector(".media-list")')) await run(`document.querySelector('.chrome-rail-button[aria-label^="Attachments"]').click(); 0`);
+      await waitFor(`!!document.querySelector('.media-list button[title$=".pdf"]')`, 'the attachments beside the map');
+      await run(`document.querySelector('.media-list button[title$=".pdf"]').click(); 0`);
+      await waitFor(`document.querySelector('.map-view')?.offsetWidth > 200 && document.querySelector('.reader')?.offsetWidth > 200`, 'the book beside the map');
+      await run(`document.querySelector('.reader [aria-label="Close Reader"]').click(); 0`);
       await run(`document.querySelector('.map-close')?.click(); 0`);
       await waitFor('!document.querySelector(".map-view")', 'the map to close');
       // Debate add-on: switched on, its icon appears; a resolution, an AFF point and an objection under it

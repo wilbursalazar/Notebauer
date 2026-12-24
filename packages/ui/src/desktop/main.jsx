@@ -184,7 +184,8 @@ function Notebauer() {
   const [cardOffer, setCardOffer] = useState(null); // questions found in a card, on their way to Flashcards
   const [flashcardsDue, setFlashcardsDue] = useState(0);
   const [deckSide, setDeckSide] = useState(null); // where the decks go: the side pane, while it is open
-  const [studySource, setStudySource] = useState(false);
+  // A book opened while a map, debate or the flashcards are up is read beside them.
+  const [sourceBeside, setSourceBeside] = useState(false);
   const mapOpen = canvas === 'map', debateOpen = canvas === 'debate', flashcardsOpen = canvas === 'flashcards', deskOpen = canvas === 'desk';
   const [mapBoard, setMapBoard] = useState(() => localStorage.getItem('map-board'));
   const chooseMap = useCallback(id => { setMapBoard(id); if (id) localStorage.setItem('map-board', id); else localStorage.removeItem('map-board'); }, []);
@@ -922,7 +923,7 @@ function Notebauer() {
 
   const rememberReaderPage = useCallback((id, page) => readerPages.current.set(id, page), []);
 
-  async function openPdf(target, restoreExpanded = false) {
+  async function openPdf(target, restoreExpanded = false, beside = true) {
     const vaultKey = recovery.current.key;
     const key = ++readerSerial.current;
     try {
@@ -930,6 +931,7 @@ function Notebauer() {
       if (vaultKey !== recovery.current.key || key !== readerSerial.current) return;
       if (restoreExpanded === true) setReaderExpanded(true);
       setBookAside(false);
+      if (beside) setSourceBeside(true);
       setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ??
         (Number(localStorage.getItem('reading-page:' + JSON.stringify([vaultKey, target.id]))) || 1), key });
     } catch (error) {
@@ -1363,7 +1365,7 @@ function Notebauer() {
       if (workspace.reader) {
         const files = await invoke('reader_media', { vaultKey: next.recovery_key }).catch(() => []);
         if (files.some(file => file.path === workspace.reader)) {
-          await openPdf({ id: workspace.reader }, workspace.expanded);
+          await openPdf({ id: workspace.reader }, workspace.expanded, false);
         }
       }
     }
@@ -3706,7 +3708,7 @@ function Notebauer() {
   }, [flashcardsOpen, vaultSession, Boolean(vault)]); // eslint-disable-line react-hooks/exhaustive-deps
   const railList = railItems({ counts, index: Boolean(vault), bibliography: Boolean(vault), debate: debateOn, flashcards: true, flashcardsDue, inbox: interfaceSettings.inbox });
   // A flashcard's source opens beside the study card, and the pane closes again with either of them.
-  useEffect(() => { if (!flashcardsOpen) setStudySource(false); }, [flashcardsOpen]);
+  useEffect(() => setSourceBeside(false), [canvas]);
   const canvasOpen = Boolean(vault) && (mapOpen || (debateOpen && debateOn) || flashcardsOpen || (deskOpen && researcherOn && manuscriptOpen));
   const mainColor = card?.id ? cardsById.get(card.id)?.color ?? card.color ?? null
     : ribbonEntry && !ribbonEntry.id && outputEntry === card ? ribbonDraftFields.color ?? null : card?.color ?? null;
@@ -4471,7 +4473,7 @@ function Notebauer() {
         onCollapse={readerShown ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))
           : !manuscriptOpen ? (sideGroups.length ? (sidePreview ? () => setSidePreview(false) : null) : () => hideMainPreview(true)) : null}
         reader={readerShown} expanded={readerExpanded} zoom={interfaceSettings.zoom}
-        writingOnly={(canvasOpen && !(mapOpen && researchVisible) && !(flashcardsOpen && studySource && readerShown)) || !readerShown && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
+        writingOnly={(canvasOpen && !(mapOpen && researchVisible) && !(sourceBeside && readerShown)) || !readerShown && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
         hideBeside={manuscriptOpen && (focusWriting || expositionPane !== 'cards')}
         panes={[{ id: 'primary', title: card?.title ?? 'Writing', content:
@@ -4511,10 +4513,10 @@ function Notebauer() {
             if (busy) return;
             try {
               const zoteroLink = !wiki && zoteroReaderLink(value);
-              if (zoteroLink) { setStudySource(true); void openZoteroLink(zoteroLink, value.trim()); return; }
+              if (zoteroLink) { void openZoteroLink(zoteroLink, value.trim()); return; }
               if (!wiki && /^[a-z][a-z\d+.-]*:/i.test(value.trim())) { void invoke('open_external_card_link', { value }).catch(error => setStatus(String(error))); return; }
               const pdf = pdfLink(value, wiki, source);
-              if (pdf) { setStudySource(true); void (wiki ? openWikiPdf(pdf) : openPdf(pdf)); return; }
+              if (pdf) { void (wiki ? openWikiPdf(pdf) : openPdf(pdf)); return; }
               const { entry, heading, newTitle } = resolveCardLink(value, wiki, source, vault?.cards ?? []);
               if (entry) openBeside(entry, heading, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, true);
               else if (newTitle) void openMissingWikiCard(newTitle);
