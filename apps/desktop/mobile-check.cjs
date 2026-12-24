@@ -58,7 +58,14 @@ if (!process.versions.electron) {
       throw new Error(`Timed out waiting for ${label}`);
     };
     const shots = process.env.NOTEBAUER_MOBILE_SHOTS;
-    const shot = async name => { if (shots) { await wait(400); writeFileSync(path.join(shots, `${name}.png`), (await page.capturePage()).toPNG()); } };
+    // VoiceOver: on every screen passed, each control that can be seen has a name with a word (or number) in it.
+    const unnamed = new Map();
+    const nameless = async screen => { for (const control of await run(`[...document.querySelectorAll('button, input, select, textarea, [role=button], [role=tab], [role=menuitem], [contenteditable=true]')]
+      .filter(e => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !e.closest('[aria-hidden=true]') && e.type !== 'hidden')
+      .filter(e => !/[\\p{L}\\p{N}]/u.test([e.getAttribute('aria-label'), (e.getAttribute('aria-labelledby') ?? '').split(' ').map(id => document.getElementById(id)?.textContent).join(' '), e.title, e.placeholder,
+        [...(e.labels ?? [])].map(l => l.textContent).join(' '), e.matches('input, select, textarea, [contenteditable=true]') ? '' : e.textContent].join(' ')))
+      .map(e => e.tagName.toLowerCase() + '.' + (e.getAttribute('class') ?? '') + ' ' + e.outerHTML.slice(0, 110))`)) if (!unnamed.has(control)) unnamed.set(control, screen); };
+    const shot = async name => { await nameless(name); if (shots) { await wait(400); writeFileSync(path.join(shots, `${name}.png`), (await page.capturePage()).toPNG()); } };
     // A touch drag from one point to another, as pointer events (React hears them as a finger).
     const drag = (selector, from, to, steps = 8) => run(`(async () => {
       const target = ${selector}; const send = (type, x, y) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: x, clientY: y }));
@@ -142,6 +149,53 @@ if (!process.versions.electron) {
       const cardPast = await past(memory, '.m-card');
       results.historyCard = !cardPast.back.includes('Written on the phone.') && cardPast.back.startsWith("---\ncard_id: '21'\nkaster_filename: explicit\n---\n# Memory palaces\n") && cardPast.again === cardPast.had;
       if (!results.historyCard) console.log('history:', JSON.stringify(cardPast));
+      // Find and Replace: every match marked and counted, the hidden header left out, the keyboard kept in the field; Replace saves, Undo takes it back.
+      const fill = (label, value) => run(`(() => { const input = document.querySelector('.m-find [aria-label="${label}"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      const finding = () => run(`JSON.stringify({ count: document.querySelector('.m-find-count')?.textContent, marks: [...document.querySelectorAll('.nb-found')].map(e => e.textContent), current: document.querySelector('.nb-found-current')?.textContent, field: document.activeElement?.closest('.m-find') != null })`).then(JSON.parse);
+      const beforeFind = readFileSync(memory, 'utf8');
+      await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
+      await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Find and Replace…').click(); 0`);
+      await waitFor(`Boolean(document.querySelector('.m-find [aria-label="Replace with"]'))`, 'the find bar');
+      await fill('Find in document', 'explicit');
+      const headerFound = await finding();
+      await fill('Find in document', 'IN');
+      const firstFound = await finding();
+      await run(`document.querySelector('.m-find [aria-label="Next match"]').click(); 0`);
+      const secondFound = await finding();
+      await shot('phone-find');
+      await fill('Replace with', 'im');
+      await run(`[...document.querySelectorAll('.m-find button')].find(e => e.textContent === 'Replace').click(); 0`);
+      const afterReplace = await finding();
+      for (let i = 0; i < 50 && !readFileSync(memory, 'utf8').includes('into an imdex.'); i++) await wait(100);
+      const replacedText = readFileSync(memory, 'utf8');
+      await run(`[...document.querySelectorAll('.m-find button')].find(e => e.textContent === 'Done').click(); 0`);
+      const closedFind = await run(`!document.querySelector('.m-find, .nb-found') && document.activeElement.classList.contains('cm-content')`);
+      await waitFor(`Boolean(document.querySelector('.m-keybar [aria-label="Undo"]'))`, 'the keyboard bar after finding');
+      await run(`document.querySelector('.m-keybar [aria-label="Undo"]').click(); 0`);
+      for (let i = 0; i < 50 && readFileSync(memory, 'utf8') !== beforeFind; i++) await wait(100);
+      results.find = headerFound.count === 'None' && firstFound.count === '1 of 2' && firstFound.marks.join() === 'in,in' && firstFound.field && secondFound.count === '2 of 2'
+        && afterReplace.count === '1 of 1' && replacedText === beforeFind.replace('index', 'imdex') && closedFind && readFileSync(memory, 'utf8') === beforeFind;
+      if (!results.find) console.log('find:', JSON.stringify({ headerFound, firstFound, secondFound, afterReplace, replacedText, closedFind, now: readFileSync(memory, 'utf8'), beforeFind }));
+      // ⌘F looks in the open card, ⌥⌘F in the library; ⌘K makes the chosen words a link, ⌘O goes to a card.
+      const cardKey = (key, code, flags = {}) => run(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', code: '${code}', metaKey: ${!flags.ctrl}, ctrlKey: ${Boolean(flags.ctrl)}, shiftKey: ${Boolean(flags.shift)}, altKey: ${Boolean(flags.alt)}, bubbles: true, cancelable: true })); 0`);
+      await cardKey('f', 'KeyF');
+      await waitFor(`Boolean(document.querySelector('.m-find')) && !document.querySelector('.m-find [aria-label="Replace with"]')`, '⌘F in the card');
+      await fill('Find in document', 'places');
+      await run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 0`);
+      await waitFor(`!document.querySelector('.m-find')`, 'Escape closing the find bar');
+      await run(`window.prompt = () => 'example.com/loci'; 0`);
+      await cardKey('k', 'KeyK');
+      for (let i = 0; i < 50 && !readFileSync(memory, 'utf8').includes('](<'); i++) await wait(100);
+      const linkedText = readFileSync(memory, 'utf8');
+      await run(`document.querySelector('.m-keybar [aria-label="Undo"]').click(); 0`);
+      for (let i = 0; i < 50 && readFileSync(memory, 'utf8') !== beforeFind; i++) await wait(100);
+      await cardKey('o', 'KeyO');
+      await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Find a card"]'))`, '⌘O, Go to Card');
+      await run(`document.querySelector('.m-sheet header button, .m-sheet .m-bar button').click(); 0`);
+      await waitFor(`!document.querySelector('.m-sheet')`, 'Go to Card closed');
+      await cardKey('ArrowUp', 'ArrowUp', { ctrl: true }); // no parent: stays
+      results.macKeys = linkedText === beforeFind.replace('Loci turn places', 'Loci turn [places](<https://example.com/loci>)') && readFileSync(memory, 'utf8') === beforeFind;
+      if (!results.macKeys) console.log('keys:', JSON.stringify(linkedText));
       // A swipe from the left edge goes back to the list.
       await drag(`document.querySelector('.m-stack')`, [6, 400], [260, 410]);
       await waitFor(`Boolean(${row('Places')})`, 'the edge swipe back');
@@ -383,15 +437,15 @@ if (!process.versions.electron) {
       for (let i = 0; i < 80 && !existsSync(printFile); i++) await wait(100);
       results.printed = existsSync(printFile) && readFileSync(printFile).subarray(0, 5).toString() === '%PDF-';
       // iPad hardware keyboard: the native key commands (CapacitorView.swift) replay each shortcut as this keydown,
-      // sent to the focused element. ⌃⌘S hides and shows the side columns; ⌘K (below) opens Quick Open.
+      // sent to the focused element. ⌃⌘S hides and shows the side columns; ⌘O (below) opens Go to Card.
       const nativeKey = (key, code, flags = {}) => run(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', code: '${code}', metaKey: true, shiftKey: ${Boolean(flags.shift)}, altKey: ${Boolean(flags.alt)}, ctrlKey: ${Boolean(flags.ctrl)}, bubbles: true, cancelable: true })); 0`);
       await nativeKey('s', 'KeyS', { ctrl: true });
       await waitFor(`document.querySelector('.m-columns').classList.contains('m-card-only')`, 'the sidebar hidden by ⌃⌘S');
       await nativeKey('s', 'KeyS', { ctrl: true });
       await waitFor(`!document.querySelector('.m-columns').classList.contains('m-card-only')`, 'the sidebar shown by ⌃⌘S');
       results.keyCommands = true;
-      // Quick Open (⌘K).
-      await nativeKey('k', 'KeyK');
+      // Go to Card (⌘O).
+      await nativeKey('o', 'KeyO');
       await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Find a card"]'))`, 'Quick Open');
       await run(`(() => { const input = document.querySelector('.m-sheet input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'eco'); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.includes('Eco on reading cards'))`, 'the Quick Open result');
@@ -913,13 +967,13 @@ if (!process.versions.electron) {
         await tap('.m-sidebar li button', 'All Cards');
       }
 
-      // More ▸ Colour… and Move to Folder…
+      // More ▸ Colour Label… and Move to Folder…
       await waitFor(`Boolean(${row('Places')})`, 'the list');
       await run(`${row('Places')}.click(); 0`);
       await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`, 'Places');
       const more = async label => { await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`); await wait(150); await shot('phone-more');
         await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === ${JSON.stringify(label)}).click(); 0`); await wait(200); };
-      await more('Colour…');
+      await more('Colour Label…');
       await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Green').click(); 0`);
       for (let i = 0; i < 40 && !readFileSync(path.join(vault, 'Quick', 'Places.md'), 'utf8').includes('color: green'); i++) await wait(100);
       results.colour = readFileSync(path.join(vault, 'Quick', 'Places.md'), 'utf8').includes('color: green');
@@ -1213,7 +1267,9 @@ if (!process.versions.electron) {
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
-    const names = ['library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    results.named = unnamed.size === 0;
+    for (const [control, screen] of unnamed) console.log('no name:', screen, control);
+    const names = ['named', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

@@ -2,7 +2,9 @@
 // gets, which cards a list shows and in what order (Swift's PadColumns), and where Back goes.
 
 /** iPad and wide windows get columns; iPhone (and iPad in a narrow Split View) a stack. */
-export const layoutFor = width => (width >= 700 ? 'regular' : 'compact');
+// `shortSide` is the screen's own short side: a phone held sideways is wide, but too low for columns (with the
+// keyboard up nothing of the card was left), so it keeps one screen at a time.
+export const layoutFor = (width, shortSide = Infinity) => (width >= 700 && shortSide >= 500 ? 'regular' : 'compact');
 
 /** The card's preview sits beside the editor when there's room, else below it (Swift's CardDetailView). */
 export const previewPlacement = width => (width >= 700 ? 'beside' : 'below');

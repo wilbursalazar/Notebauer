@@ -15,7 +15,7 @@ import { pictures } from './pictures.js';
 import { keepBoth, keepUnsaved, keepUnsavedNow, newSlot, openEditor, recoverUnsaved, sameText, settleEditors, textEdit, writtenEdit } from './unsaved.js';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
 import { savedCardLayout } from '../desktop/card-formatting.jsx';
-import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
+import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, zettelTreeTarget, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
 import { relocationSummary } from '../desktop/library-file-ops.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
 import { addonAccessText, applyChanges, backFrom, displayTitle, isEdgeSwipe, layoutFor, listTitle, manuscriptList, pdfChoices, previewPlacement, readerPlacement, sidebarFolders, swipeOutcome, SWIPE_REVEAL, visibleCards } from './mobile-model.js';
@@ -60,6 +60,7 @@ import { bookOf, ChapterSteps, Expositions, writingRoot } from './expositions.js
 import { placeChapterLast } from '../desktop/exposition-list.jsx';
 import { Guard } from './guard.jsx';
 import { ActionMenu, NameSheet, Sheet } from './parts.jsx';
+import { FindBar } from './find-bar.jsx';
 import './mobile-app.css';
 import './touch.css';
 
@@ -113,7 +114,7 @@ export default function MobileApp() {
   const [sidebarPast, sidebarScroll] = useScrolledPast();
   const [listPast, listScroll] = useScrolledPast();
   const width = useWidth();
-  const layout = layoutFor(width);
+  const layout = layoutFor(width, Math.min(window.screen.width, window.screen.height));
   const [library, setLibrary] = useState(undefined); // undefined: opening; null: no vault yet
   const [problem, setProblem] = useState('');
   const [selection, setSelection] = useState({ kind: 'all' });
@@ -503,16 +504,20 @@ export default function MobileApp() {
     } catch (error) { setStatus(String(error.message ?? error)); }
   }
 
-  // Keyboard shortcuts that work anywhere (Swift's PadColumns background buttons).
+  // Keyboard shortcuts that work anywhere, the same as the Mac's. An open card or chapter takes its own first (cardShortcuts).
   useEffect(() => {
     const keys = event => {
-      if (!event.metaKey || !library) return;
-      const key = event.key.toLowerCase();
-      if (key === 'k' && !event.altKey) { event.preventDefault(); setSheet('quick'); }
+      if (!event.metaKey || !library || event.defaultPrevented) return;
+      const key = event.key.toLowerCase(), { code } = event;
+      if ((key === 'k' || key === 'o') && !event.altKey && !event.shiftKey) { event.preventDefault(); setSheet('quick'); }
+      else if (key === ',') { event.preventDefault(); setSheet('settings'); }
+      else if (code === 'KeyB' && event.altKey && !event.shiftKey) { event.preventDefault(); setSelection({ kind: 'maps' }); setMapCard(null); setScreen('cards'); }
+      else if (code === 'KeyB' && event.shiftKey && !event.altKey) { event.preventDefault(); setSheet(null); setSourcing(true); }
+      else if (code === 'KeyD' && event.shiftKey && !event.altKey) { event.preventDefault(); void sameBook(); }
       else if (key === 'n' && event.shiftKey && !event.altKey) { event.preventDefault(); void newCard('quick'); }
       else if (key === 'n' && !event.altKey) { event.preventDefault(); void newCard('zettel'); }
-      // ⌘F: search the card list (Bear); on iPhone the list comes forward first.
-      else if (key === 'f' && !event.altKey && !event.shiftKey) {
+      // ⌥⌘F searches the card list, and so does ⌘F with nothing open to look in; on iPhone the list comes forward first.
+      else if ((key === 'f' || code === 'KeyF') && !event.shiftKey) {
         event.preventDefault();
         if (layout === 'compact') setScreen('cards'); else if (cardOnly) setCardOnly(false);
         requestAnimationFrame(() => document.querySelector('.m-cards .m-search input')?.focus());
@@ -658,7 +663,7 @@ export default function MobileApp() {
         close={() => setBeside(null)} setStatus={setStatus} followLink={followLink} />}
     </div>
     : <div className="m-column m-detail m-unavailable"><div className="m-empty">
-      <p>No card open</p><p className="m-secondary">Choose one, or press ⌘N for a new card and ⌘K to find one.</p></div></div>;
+      <p>No card open</p><p className="m-secondary">Choose one from the list, or write a new one.</p></div></div>;
 
   const placement = reading ? readerPlacement(layout, { cardOpen: Boolean(open), expanded: readerExpanded }) : null;
   const reader = reading && <div className="m-reader">
@@ -824,6 +829,45 @@ const KEYBOARD_TOOLS = [['undo', 'undo', 'Undo'], ['redo', 'redo', 'Redo'], ['he
 const keyFace = label => (label.length === 1 ? label : <Glyph name={label} size={21} />);
 
 /** `passage` { flashcard(type), card() }: what words chosen in the text can become; its tools lead the bar while some are. */
+/**
+ * The Mac's shortcuts for the card or chapter that is open: find (⌘F, with Replace ⌥⇧⌘F), print, Save PDF, a web link over the
+ * chosen words, citing, and ⌃ with the arrows to walk the numbered cards. With two cards side by side, the one being written in.
+ */
+function useCardShortcuts(host, editor, run) {
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => {
+    const keys = event => {
+      const mine = host.current?.closest('article'), written = document.activeElement?.closest?.('article');
+      if (!mine?.checkVisibility() || document.querySelector('.m-sheet')) return;
+      if (written ? written !== mine : mine !== document.querySelector('article:not(.m-card-beside)')) return;
+      const { find, savePdf, print, cite, sameBook, walk, setStatus } = latest.current;
+      const take = action => { event.preventDefault(); event.stopPropagation(); action(); };
+      const { code } = event, alt = event.altKey, shift = event.shiftKey;
+      if (event.ctrlKey && !event.metaKey && !alt && !shift && code.startsWith('Arrow')) { if (walk?.(event.key.toLowerCase())) take(() => {}); return; }
+      if (!event.metaKey || event.ctrlKey) return;
+      if (code === 'KeyF' && alt === shift) take(() => find({ replace: alt }));
+      else if (code === 'KeyF' && shift && cite) take(cite);
+      else if (code === 'KeyP' && !alt && !shift) take(print);
+      else if (code === 'KeyE' && shift && !alt) take(savePdf);
+      else if (code === 'KeyD' && shift && !alt && sameBook) take(sameBook);
+      else if (code === 'KeyK' && !alt && !shift && host.current.contains(document.activeElement)) take(() => webLink(editor.current, setStatus));
+    };
+    window.addEventListener('keydown', keys, true);
+    return () => window.removeEventListener('keydown', keys, true);
+  }, []);
+}
+
+/** ⌘K while writing, as on the Mac: the chosen words become a link to the address given. */
+function webLink(target, setStatus) {
+  const label = target.selectedText(), value = window.prompt('Web address');
+  if (!value) return;
+  let url;
+  try { url = new URL(/^[a-z][a-z\d+.-]*:/i.test(value.trim()) ? value.trim() : `https://${value.trim()}`); } catch { setStatus('Enter a valid web address.'); return; }
+  if (!['http:', 'https:'].includes(url.protocol)) { setStatus('Enter an HTTP or HTTPS address.'); return; }
+  target.replaceSelection(`[${(label || url.hostname).replace(/[\[\]]/g, '\\$&')}](<${url.href}>)`);
+}
+
 function KeyboardBar({ editor, host, passage = null, picture = null }) {
   const [shown, setShown] = useState(false);
   const [chosen, setChosen] = useState(false);
@@ -958,6 +1002,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   }, [outlineText]);
   const [menu, setMenu] = useState(null);
   const [past, setPast] = useState(false);
+  const [find, setFind] = useState(null);
   // Upright, the list, the writing and the research don't fit side by side: research takes the list's place, never the writing's.
   const besideList = wide || wideScreen;
   const researchShown = roomy && research && besideList;
@@ -1091,6 +1136,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
     }, () => {});
   }, [listed]);
 
+  useCardShortcuts(host, editor, { find: setFind, savePdf: () => void output('export_pdf'), print: () => void output('print_card'), cite: () => citeAtCaret(), setStatus });
   useEffect(() => {
     const keys = event => {
       if (!event.metaKey) return;
@@ -1099,7 +1145,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       if (event.key === '=' || event.key === '+') next = step(1);
       else if (event.key === '-') next = step(-1);
       else if (event.key === '0') next = 1;
-      else if (event.key.toLowerCase() === 's') { event.preventDefault(); void save(); return; }
+      else if (event.key.toLowerCase() === 's' && !event.ctrlKey) { event.preventDefault(); void save(); return; }
       if (next == null) return;
       event.preventDefault();
       setScale(next);
@@ -1124,7 +1170,9 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       {roomy && library && <button className="m-icon" aria-label={researchShown ? 'Hide Research' : 'Show Research'} aria-pressed={researchShown}
         onClick={() => showResearch(!researchShown)}><Glyph name="inspector" size={22} /></button>}
     </header>
+    {find && <FindBar editor={editor} find={find} close={() => setFind(null)} />}
     {menu && <ActionMenu at={menu} close={() => setMenu(null)} items={[
+      ['Find and Replace…', () => setFind({ replace: true })],
       ['Cite Source…', () => citeAtCaret()],
       ['Cross-reference…', () => setSheet('reference')],
       ['Research Desk', () => setSheet('desk')],
@@ -1702,6 +1750,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
   const number = /^card_id:[ \t]*["']?([^"'\r\n]+?)["']?[ \t]*$/m.exec(text.slice(0, 600))?.[1] ?? null;
   const output = { id: card.id, text: getText, portrait };
   const [side, setSide] = useState(null); // 'links' | 'move' | 'parent'
+  const [find, setFind] = useState(null);
   const draftKind = state.current.draft?.kind;
   const kind = draftKind ?? listed?.kind ?? (listed?.zettel || number ? 'zettel' : 'quick');
   const entryNow = () => library.cards.find(item => item.id === state.current.id) ?? { id: state.current.id, title };
@@ -1766,14 +1815,20 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     try { await invoke('export_pdf', exportArgs(state.current.id ?? '', getText())); } catch (error) { setStatus(String(error.message ?? error)); }
   }
 
+  useCardShortcuts(host, editor, { find: setFind, savePdf: () => void savePdf(), print: () => void printCard(), setStatus,
+    sameBook: sameBook && ['research', 'bibliography'].includes(kind) ? () => { void save(); void sameBook({ id: state.current.id, kind, text: getText() }); } : null,
+    walk: openLinked && !besides ? direction => {
+      const here = library.cards.find(item => item.id === state.current.id), target = here?.number && zettelTreeTarget(library.cards, here, direction);
+      if (target) openLinked(target.id);
+      return Boolean(here?.number);
+    } : null });
   useEffect(() => {
     if (besides) return;
     const keys = event => {
       if (!event.metaKey) return;
       const key = event.key.toLowerCase();
       if (key === 'p' && event.altKey) { event.preventDefault(); setPreview(value => !value); }
-      else if (key === 'p') { event.preventDefault(); void printCard(); }
-      else if (key === 's') { event.preventDefault(); void save(); }
+      else if (key === 's' && !event.ctrlKey) { event.preventDefault(); void save(); }
       else if (number && event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowRight')) {
         event.preventDefault();
         void save().then(() => newRelated?.({ id: state.current.id, number }, event.key === 'ArrowDown'));
@@ -1800,10 +1855,11 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       ...(number && !besides ? [
         ['Continue (next card)', () => { setPrintMenu(false); void save().then(() => newRelated({ id: state.current.id, number }, true)); }],
         ['Branch (card below)', () => { setPrintMenu(false); void save().then(() => newRelated({ id: state.current.id, number }, false)); }]] : []),
+      ['Find and Replace…', () => setFind({ replace: true })],
       [preview ? 'Hide Card Preview' : 'Show Card Preview', () => { setPrintMenu(false); setPreview(value => !value); }],
       ...(card.id && openLinked ? [['Links…', () => setSide('links')]] : []),
       ...(card.id && addToIndex && !listed?.index_subject ? [['Add to Index…', () => addToIndex(entryNow())]] : []),
-      ...(card.id && showMenu ? [['Colour…', () => showMenu(printMenu, [...(cardColor ? [['No Colour', () => colour(null)]] : []), ...LABEL_COLOURS.map(([value, name]) => [name, () => colour(value)])])]] : []),
+      ...(card.id && showMenu ? [['Colour Label…', () => showMenu(printMenu, [...(cardColor ? [['No Colour', () => colour(null)]] : []), ...LABEL_COLOURS.map(([value, name]) => [name, () => colour(value)])])]] : []),
       ...(sameBook && ['research', 'bibliography'].includes(kind) ? [['Same Book…', () => { void save(); void sameBook({ id: state.current.id, kind, text: getText() }); }]] : []),
       ...(showMenu && relocate && ['zettel', 'research', 'quick'].includes(kind) ? [['Card Type…', typeMenu]] : []),
       [portrait ? 'Turn to Landscape' : 'Turn to Portrait', () => void turn(!portrait)],
@@ -1814,6 +1870,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       ...(card.id && copyDeepLink ? [['Copy Deep Link', () => copyDeepLink(entryNow())]] : []),
       ...(card.id && trash ? [['Move to Trash', () => trash(entryNow()), true]] : []),
     ]} />}
+    {find && <FindBar editor={editor} find={find} close={() => setFind(null)} />}
     {side === 'history' && <HistorySheet vault={library.key} id={state.current.id} text={getText} restore={restore} close={() => setSide(null)} />}
     {side === 'links' && <LinkSheet library={library} id={state.current.id} open={openLinked} close={() => setSide(null)} />}
     {side === 'move' && <MoveSheet library={library} id={state.current.id} move={move} close={() => setSide(null)} />}
@@ -1860,6 +1917,9 @@ function followTextSize() {
     // Only where the system font knows the setting (on iOS); elsewhere -apple-system-body is unknown.
     const scale = Number.isFinite(size) && size > 0 && CSS.supports('font', '-apple-system-body') ? Math.min(2.4, Math.max(0.8, size / 17)) : 1;
     document.documentElement.style.setProperty('--m-type-scale', String(scale));
+    // Lists, menus and settings grow with it too, less far: past this their rows would hold a word each.
+    document.documentElement.style.setProperty('--m-ui-scale', String(Math.min(1.5, Math.max(0.9, scale))));
+    document.documentElement.style.setProperty('--m-ui-scale-tight', String(Math.min(1.12, Math.max(0.9, scale))));
   };
   measure();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') measure(); });

@@ -21,12 +21,22 @@ const hoverNeedsPointer = {
   },
 };
 
+/** iPhone and iPad: the mobile interface's own type follows the device's Text Size (--m-ui-scale, set in app.jsx). */
+const typeFollowsTextSize = {
+  postcssPlugin: 'type-follows-text-size',
+  Declaration(declaration: any) {
+    if (!/\/src\/mobile\//.test(declaration.source?.input.file ?? '') || !['font', 'font-size'].includes(declaration.prop)) return;
+    if (declaration.value.includes('var(--m-ui-scale')) return;
+    declaration.value = declaration.value.replace(/(?<![\w(.-])(\d*\.?\d+px)(?=$|[\s/])/, 'calc($1 * var(--m-ui-scale, 1))');
+  },
+};
+
 export default defineConfig(({ mode }) => ({
   base: './',
   // Fonts and Typst packages for the shared typesetter (scripts/stage-mobile-typst.mjs).
   publicDir: '.mobile-assets',
   worker: { format: 'es' },
-  css: mode === 'mobile' ? { postcss: { plugins: [hoverNeedsPointer] } } : undefined,
+  css: mode === 'mobile' ? { postcss: { plugins: [hoverNeedsPointer, typeFollowsTextSize] } } : undefined,
   build: {
     outDir: mode === 'mobile' ? 'dist-mobile' : 'dist',
     commonjsOptions: { include: [/node_modules/, /shared\/card-format\.cjs$/, /desktop\/addon-csv\.cjs$/, /desktop\/source-lookup\.cjs$/] },

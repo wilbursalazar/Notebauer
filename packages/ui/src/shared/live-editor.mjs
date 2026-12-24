@@ -5,6 +5,7 @@ import { codeFolding, foldedRanges, foldEffect, unfoldEffect, unfoldAll, syntaxT
 import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, tooltips, ViewPlugin, WidgetType } from '@codemirror/view';
 import { blockOptionParts, blocks, slashCompletion } from './blocks-editor.mjs';
+import { foundField, matchAt, setFound, textMatches } from './text-find.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
 /** Notebauer's own inline marks. Flashcard faces (card-face.jsx) read with the same ones. */
@@ -729,6 +730,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       },
     }),
     keymap.of([...formatKeys, ...editorKeys, ...historyKeymap]),
+    foundField,
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
     autocompletion({ override: [linkCompletion(candidates), context => sourceCompletion(context, researchTools?.()), context => slashCompletion(context, researchTools?.()?.openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
@@ -855,6 +857,30 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
       view.focus();
       return true;
     },
+    /** Marks every match and brings one into view without taking the keyboard: step 0 the match at the caret or after it, 1 the
+     * next, -1 the previous. A `replacement` first replaces the match that is current. Answers { count, index }. */
+    find(query, step = 0, replacement = null) {
+      const search = () => {
+        const { state } = view;
+        return textMatches(state.doc.toString(), query, state.facet(metadataVisible) ? 0 : frontmatter(state.doc).to);
+      };
+      let matches = search(), { from, to } = view.state.selection.main;
+      if (replacement != null) {
+        if (!matches.some(match => match[0] === from && match[1] === to)) step = 0; // nothing chosen yet: show it first
+        else {
+          view.dispatch({ changes: { from, to, insert: replacement }, selection: { anchor: from + replacement.length }, userEvent: 'input.replace' });
+          matches = search();
+          from = to = view.state.selection.main.head;
+        }
+      }
+      const index = matchAt(matches, step, from, to);
+      if (index < 0) { view.dispatch({ effects: setFound.of({ matches: [], current: 0 }) }); return { count: 0, index: -1 }; }
+      const [anchor, head] = matches[index], unfolded = [];
+      foldedRanges(view.state).between(anchor, head, (start, end) => { unfolded.push(unfoldEffect.of({ from: start, to: end })); });
+      view.dispatch({ selection: { anchor, head }, effects: [setFound.of({ matches, current: index }), ...unfolded, EditorView.scrollIntoView(anchor, { y: 'center' })] });
+      return { count: matches.length, index };
+    },
+    endFind() { if (view.state.field(foundField).size) view.dispatch({ effects: setFound.of({ matches: [], current: 0 }) }); },
     text() { return view.state.doc.toString(); },
     snapshot() { return view.state.doc; },
     expandSections() { unfoldAll(view); },

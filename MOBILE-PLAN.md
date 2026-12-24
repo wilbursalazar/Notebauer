@@ -154,6 +154,12 @@ Not possible the same way: Zotero's live link needs the Zotero app on the same M
 and print on iPhone and iPad.
 
 ## 5. Feel
+- [x] Find and Replace in the open card or chapter (it was missing here): ⋯ ▸ Find and Replace…, or ⌘F and ⌥⇧⌘F. Every match is
+  marked and counted, Replace changes the current one, Undo takes it back. Tried in the iPhone simulator; not on a device, nor in a book-length chapter.
+- [x] The Mac's shortcuts, listed while ⌘ is held on an iPad: ⌘O Go to Card, ⌘K Web Link, ⌘F and ⌥⌘F, ⇧⌘D, ⇧⌘B, ⌥⌘B, ⇧⌘E, ⌘, and ⌃ with the
+  arrows. The mobile test presses some of them (⌘F, ⌘K, ⌘O, ⌃⌘S, ⌥⌘R); none tried with a real keyboard.
+- [x] Text Size: the writing, lists, menus and settings follow the iPhone's setting (menus up to 1.5×). Reduce Motion: screens and sheets
+  no longer slide. Every control the mobile test meets has a spoken name (VoiceOver itself not tried).
 - [ ] Every screen on iPhone, and iPad upright, sideways and in Split View: nothing cut off, nothing behind the keyboard.
 - [ ] Trackpad and hardware keyboard: hover, right-click and the Mac's shortcuts.
 - [ ] VoiceOver names, large text, Reduce Motion.

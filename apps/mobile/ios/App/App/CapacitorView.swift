@@ -89,15 +89,28 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
     private static let shortcuts: [(title: String, input: String, flags: UIKeyModifierFlags, key: String, code: String)] = [
         ("New Card", "n", .command, "n", "KeyN"),
         ("New Quick Card", "n", [.command, .shift], "N", "KeyN"),
-        ("Open Quickly", "k", .command, "k", "KeyK"),
-        ("Search Cards", "f", .command, "f", "KeyF"),
+        ("New Card from Same Book", "d", [.command, .shift], "D", "KeyD"),
+        ("New Source", "b", [.command, .shift], "B", "KeyB"),
+        ("Go to Card", "o", .command, "o", "KeyO"),
+        ("Web Link", "k", .command, "k", "KeyK"),
+        ("Find", "f", .command, "f", "KeyF"),
+        ("Find and Replace", "f", [.command, .alternate, .shift], "F", "KeyF"),
+        ("Search Library", "f", [.command, .alternate], "f", "KeyF"),
+        ("Cite Source", "f", [.command, .shift], "F", "KeyF"),
+        ("Maps", "b", [.command, .alternate], "b", "KeyB"),
         ("Read a PDF", "r", [.command, .alternate], "r", "KeyR"),
         ("Show or Hide Sidebar", "s", [.command, .control], "s", "KeyS"),
         ("Save", "s", .command, "s", "KeyS"),
-        ("Print Card", "p", .command, "p", "KeyP"),
+        ("Save PDF", "e", [.command, .shift], "E", "KeyE"),
+        ("Print", "p", .command, "p", "KeyP"),
         ("Show or Hide Card Preview", "p", [.command, .alternate], "p", "KeyP"),
+        ("Settings", ",", .command, ",", "Comma"),
         ("Continue Card", UIKeyCommand.inputDownArrow, [.command, .alternate], "ArrowDown", "ArrowDown"),
         ("Branch Card", UIKeyCommand.inputRightArrow, [.command, .alternate], "ArrowRight", "ArrowRight"),
+        ("Parent Card", UIKeyCommand.inputUpArrow, .control, "ArrowUp", "ArrowUp"),
+        ("First Child", UIKeyCommand.inputDownArrow, .control, "ArrowDown", "ArrowDown"),
+        ("Previous Sibling", UIKeyCommand.inputLeftArrow, .control, "ArrowLeft", "ArrowLeft"),
+        ("Next Sibling", UIKeyCommand.inputRightArrow, .control, "ArrowRight", "ArrowRight"),
     ]
 
     override var keyCommands: [UIKeyCommand]? {
@@ -114,7 +127,7 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
         let shortcut = Self.shortcuts[index]
         let script = """
         (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '\(shortcut.key)', code: '\(shortcut.code)', \
-        metaKey: true, shiftKey: \(shortcut.flags.contains(.shift)), altKey: \(shortcut.flags.contains(.alternate)), \
+        metaKey: \(shortcut.flags.contains(.command)), shiftKey: \(shortcut.flags.contains(.shift)), altKey: \(shortcut.flags.contains(.alternate)), \
         ctrlKey: \(shortcut.flags.contains(.control)), bubbles: true, cancelable: true }));
         """
         webView?.evaluateJavaScript(script)

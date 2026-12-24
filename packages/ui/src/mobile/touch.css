@@ -22,6 +22,8 @@
 .m-chapters button { min-width: 40px; min-height: 32px; font-size: 20px; line-height: 1; color: var(--m-accent); }
 .m-chapters button:disabled { opacity: .3; }
 
+/* The deck table and its bar hold five things across: with large text they grow less than the card itself. */
+.m-app :is(.flash-bar, .flash-decks) { --m-ui-scale: var(--m-ui-scale-tight, 1); }
 /* Flashcards: decks, then one card at a time with four large answers within reach of the thumb. */
 .m-app .flash-view { font-size: 16px; }
 .m-app .flash-view kbd, .m-app .flash-box kbd { display: none; }
@@ -30,7 +32,7 @@
 .m-app .flash-bar .flash-title { font-size: 17px; }
 .m-app .flash-pad { display: none; } /* a game controller is a desk's thing */
 .m-app .flash-disclosure { width: 26px; font-size: 14px; }
-.m-app .flash-deck-name { font-size: 17px !important; text-align: left; }
+.m-app .flash-deck-name { font-size: 17px !important; text-align: left; display: inline-block; max-width: calc(100% - 34px); vertical-align: middle; }
 .m-app .flash-decks td small { font-size: 13px; }
 .m-app .flash-deck-menu button, .m-app .flash-deck-move { font-size: 16px; min-height: 44px; }
 .m-app .flash-deck-menu { min-width: 240px; }
@@ -91,6 +93,10 @@
 .m-preview .inspector-tabs { flex-wrap: nowrap; }
 .m-preview .inspector-tab { padding: 0 10px !important; white-space: nowrap; }
 .m-preview .inspector-tab svg { display: none; }
+/* Too narrow for every word (shared polish.css folds them away): the icon stands in, as on the Mac. */
+@container inspector-tabs (max-width: 280px) {
+  .m-preview .inspector-tab:not([aria-selected='true']) svg { display: block; width: 17px; height: 17px; }
+}
 /* Sheets and dialogs end where the keyboard begins. */
 .m-scrim:not(.m-scrim-clear) { bottom: var(--nb-keyboard, 0px); }
 .nb-keyboard-docked .m-sheet { padding-bottom: 0; }
@@ -104,7 +110,7 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 /* Maps under a finger: the Mac's canvas, a short bar, and what is chosen at its foot. */
 .m-columns.m-map-beside { grid-template-columns: 0 1.15fr 1fr; }
 .m-map-beside > :first-child { border: 0; overflow: hidden; visibility: hidden; }
-.m-maps { border-right: 1px solid var(--m-line); }
+.m-regular .m-maps { border-right: 1px solid var(--m-line); }
 .map-touch .map-canvas { overflow: clip; -webkit-touch-callout: none; -webkit-user-select: none; }
 .map-touch-bar { gap: 2px; }
 .map-touch-bar .map-picker { appearance: none; -webkit-appearance: none; border: 0; min-width: 0; max-width: 46%; padding: 8px 6px; font: 600 17px/1.2 -apple-system, system-ui, sans-serif; color: var(--m-text); text-overflow: ellipsis; }
@@ -269,3 +275,26 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-inset .m-ask { box-sizing: border-box; flex-wrap: wrap; justify-content: flex-start; gap: 0 20px; padding-top: 10px; }
 .m-ask > span { flex: 1 0 100%; }
 .m-inset .m-ask > button { width: auto; min-height: 44px; margin-left: 0; padding: 0; }
+
+/* A phone held sideways with its keyboard up: what little room is left is for the words. Putting the
+   keyboard away brings the bar, the preview and the footer back. */
+@media (min-width: 600px) and (max-height: 500px) {
+  .nb-keyboard-docked .m-compact .m-card > .m-bar, .nb-keyboard-docked .m-compact .m-card .m-preview,
+  .nb-keyboard-docked .m-compact .m-manuscript-footer { display: none; }
+  .nb-keyboard-docked body:has(.m-keybar) .m-compact .m-editor { padding-bottom: 6px; }
+  .m-compact .m-preview-beside .m-preview { box-shadow: 90px 0 0 var(--m-bg); }
+}
+
+/* Find in the open card or chapter: one quiet line under its bar; a second for Replace. */
+.m-find { flex: none; display: grid; gap: 6px; padding: 4px 12px 8px; background: var(--m-panel); border-bottom: 1px solid var(--m-line); }
+.m-find-line { display: flex; align-items: center; gap: 4px; }
+.m-find-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px; border-radius: 10px; background: color-mix(in srgb, var(--m-text) 8%, transparent); }
+.m-find-field input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 17px; -webkit-user-select: text; user-select: text; }
+.m-find-count { flex: none; color: var(--m-secondary); font-size: 14px; font-variant-numeric: tabular-nums; }
+.m-find-step { font-size: 26px; }
+.m-find-step:disabled, .m-find-done:disabled { opacity: .3; }
+.m-find-done { min-height: 44px; padding: 0 4px 0 8px; color: var(--m-accent); font-size: 17px; }
+@media (min-width: 600px) and (max-height: 500px) { .m-find { grid-template-columns: 3fr 2fr; gap: 12px; padding: 2px 12px; } .m-find:not(:has(.m-find-line + .m-find-line)) { grid-template-columns: 1fr; } }
+.nb-found { background: color-mix(in srgb, #ffd60a 34%, transparent); border-radius: 2px; }
+.nb-found-current { background: #ffb800; color: #1c1c1e; }
+.nb-found-current * { color: inherit !important; }
