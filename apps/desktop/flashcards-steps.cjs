@@ -200,6 +200,22 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
     const pages = (readFileSync(printFile, 'latin1').match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
     return pages === 16 || `${pages} pages`;
   });
+  await check('longTitle', async () => { // a long source title is shortened; the box never grows past its frame
+    if (await run(`!!document.querySelector('.flash-box')`)) await key('Escape');
+    put('Zettel/Long.md', '# The retrieval practice promoted by testing acts as a “memory modifier” that strengthens later recall in every subject\n\nA passage to remember.\n');
+    await click('Done'); await wait(1000);
+    await run(`[...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith('The retrieval')).click(); 0`);
+    await until(`!!([...document.querySelectorAll('#live-editor .cm-line')].find(l => l.innerText === 'A passage to remember.'))`, 'the card');
+    await run(`(() => { document.querySelector('#live-editor .cm-content').focus(); const line = [...document.querySelectorAll('#live-editor .cm-line')].find(l => l.innerText === 'A passage to remember.'); getSelection().selectAllChildren(line); })()`);
+    await wait(300);
+    for (const type of ['keyDown', 'keyUp']) window.webContents.sendInputEvent({ type, keyCode: 'C', modifiers: ['meta', 'shift'] });
+    await until(`!!document.querySelector('.flash-box-source')?.innerText.includes('retrieval')`, 'the box');
+    const [wide, frame, save, right] = await run(`(() => { const b = document.querySelector('.flash-box'), s = document.querySelector('.flash-box-save'); return [b.scrollWidth, b.clientWidth, s.getBoundingClientRect().right, b.getBoundingClientRect().right]; })()`);
+    await run(`document.querySelector('.flash-box-close').click(); 0`);
+    await run(`[...document.querySelectorAll('button')].find(b => /^Flashcards/.test(b.innerText.trim())).click(); 0`);
+    await until(`[...document.querySelectorAll('button')].some(b => b.innerText.trim() === 'Done')`, 'Flashcards');
+    return wide <= frame && save < right || JSON.stringify([wide, frame, save, right]);
+  });
   await check('pictureFromCard', async () => { // right-click on a picture in a card
     put('Zettel/Leibniz.md', '# Leibniz\n\nThe sees:\n\n![](../Attachments/The%20%28three%29%20sees.png)\n\nMore.\n');
     await click('Done'); await wait(500);

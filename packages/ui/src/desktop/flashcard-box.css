@@ -1,5 +1,5 @@
 /* New Flashcard (flashcard-box.jsx): a small sheet beside the passage, and the short note after saving. */
-.flash-box { position: fixed; z-index: 60; display: grid; gap: 8px; width: min(400px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 10px; box-sizing: border-box;
+.flash-box { position: fixed; z-index: 60; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(400px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 10px; box-sizing: border-box;
   border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); border-radius: 12px; background: var(--paper); color: var(--ink);
   box-shadow: 0 12px 40px rgb(0 0 0 / 22%), 0 2px 8px rgb(0 0 0 / 10%); font: 13px/1.4 system-ui, sans-serif; }
 .flash-box :is(button, select, input) { min-height: 0; font: inherit; }
