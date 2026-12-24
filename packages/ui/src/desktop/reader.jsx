@@ -9,6 +9,7 @@ import { flowing, newFlashcard, useCanMakeFlashcards } from './flashcard-box.jsx
 import BookPages from './book-pages.jsx';
 import { locationLabel } from '@notebauer/core/epub.ts';
 import { encodeLink } from '@notebauer/core/reader.ts';
+import { isPicturePath } from './picture-view.jsx';
 import { parentOf } from './library-file-ops.js';
 import { NameDialog, PopupMenu, REVEAL_LABEL } from './card-library.jsx';
 
@@ -16,22 +17,26 @@ const colors = [['Yellow', '#ffd400'], ['Red', '#ff6666'], ['Green', '#5fb236'],
 const cardModes = [['quick', 'Quick Card'], ['research', 'Research Card'], ['zettel', 'Numbered Zettel'], ['ask', 'Ask Each Time']];
 const cardModeKey = 'reader-card-mode';
 const pathOrder = new Intl.Collator(undefined, { numeric: true });
+const KINDS = [['all', 'All'], ['reading', 'Reading'], ['pictures', 'Pictures']];
+const isReading = path => /\.(pdf|epub|webclip)$/i.test(path);
 const filename = path => path.split('/').at(-1);
 const bookTitle = path => filename(path).replace(/\.(pdf|epub)$/i, '');
 const isBookFile = path => /\.epub$/i.test(path);
 const bookSetting = (key, fallback) => localStorage.getItem(`book-${key}`) ?? fallback;
 
+/** The paperclip's list: every attachment in the vault. Under a folder's cards, or in a search, only what can be read. */
 export function MediaLibrary({ vaultKey, revision, query = '', folder, results = false, showHeading, active, open, busy, rename, reveal }) {
+  const all = !folder && !results;
+  const [kind, setKind] = useState(() => localStorage.getItem('attachments-kind') ?? 'all');
   const [files, setFiles] = useState([]);
   const [menu, setMenu] = useState(null);
   const [naming, setNaming] = useState(null);
   const [status, setStatus] = useState('');
-  const [adding, setAdding] = useState(false);
   const [imported, setImported] = useState(0);
   useEffect(() => {
     if (!vaultKey) return;
     let current = true;
-    invoke('reader_media', { vaultKey }).then(entries => {
+    invoke('reader_media', { vaultKey, all }).then(entries => {
       if (current) {
         setFiles(entries.sort((a, b) => pathOrder.compare(a.path, b.path)));
         setStatus('');
@@ -40,27 +45,19 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, results =
     return () => { current = false; };
   }, [vaultKey, revision, imported]);
 
-  async function add() {
-    setAdding(true);
-    try {
-      const paths = await invoke('reader_import', { vaultKey, folder });
-      if (paths.length) {
-        setImported(previous => previous + 1);
-        open({ id: paths[0] });
-      }
-    } catch (error) { setStatus(String(error)); }
-    finally { setAdding(false); }
-  }
-
-  const visible = files.filter(file => (!folder || (results ? file.path.startsWith(folder + '/') : parentOf(file.path) === folder))
+  // The filter is there only when it would sort something: both things to read and pictures.
+  const mixed = all && files.some(file => isReading(file.path)) && files.some(file => isPicturePath(file.path));
+  const shown = mixed ? kind : 'all';
+  const visible = files.filter(file => (shown === 'all' || (shown === 'reading' ? isReading : isPicturePath)(file.path)) && (!folder || (results ? file.path.startsWith(folder + '/') : parentOf(file.path) === folder))
     && file.path.toLowerCase().includes(query.toLowerCase()));
   if (results && !visible.length) return null;
   return <>
-    {!folder && !results && <div className="media-actions"><button disabled={!vaultKey || busy || adding} onClick={add}>Add PDFs…</button></div>}
-    {showHeading && visible.length > 0 && <h3 className="folder-media-heading">Media</h3>}
+    {mixed && <div className="segments media-kinds" role="group" aria-label="Show">{KINDS.map(([key, label]) =>
+      <button key={key} type="button" aria-pressed={shown === key} onClick={() => { setKind(key); localStorage.setItem('attachments-kind', key); }}>{label}</button>)}</div>}
+    {showHeading && visible.length > 0 && <h3 className="folder-media-heading">Reading</h3>}
     {visible.length > 0 && <ul id={folder || results ? undefined : 'cards'} className={`media-list${folder ? ' folder-media' : ''}`}>{visible.map(file =>
       <li key={file.path}><button aria-current={active === file.path ? 'true' : undefined}
-        title={file.path} disabled={busy} onClick={() => open({ id: file.path })}
+        title={file.path} disabled={busy} onClick={() => isReading(file.path) || isPicturePath(file.path) || !reveal ? open({ id: file.path }) : reveal(file.path)}
         onContextMenu={event => {
           event.preventDefault();
           const items = [];
@@ -71,7 +68,7 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, results =
           if (items.length) setMenu({ x: event.clientX, y: event.clientY, items });
         }}>
         <span>{file.path.endsWith('.webclip') ? file.path.split('/').at(-1).slice(0,-8) : bookTitle(file.path)}{file.highlights > 0 && <span className="media-count">{file.highlights}</span>}</span>
-        <small>{file.path}</small>
+        {parentOf(file.path) !== (folder ?? 'Attachments') && <small>{parentOf(file.path).replace(/^Attachments\//, '')}</small>}
       </button></li>)}</ul>}
     {menu && <PopupMenu x={menu.x} y={menu.y} items={menu.items} close={() => setMenu(null)} />}
     <NameDialog request={naming} done={name => {
@@ -81,7 +78,7 @@ export function MediaLibrary({ vaultKey, revision, query = '', folder, results =
     }} />
     {status ? <p className="media-status" role="status">{status}</p> : !visible.length &&
       (folder ? !showHeading && <p className="media-status">No cards or PDFs in this folder.</p> :
-        <p className="media-status">{query ? 'No PDFs match this search.' : 'PDFs in this vault appear here.'}</p>)}
+        <p className="media-status">{query ? 'No attachments match this search.' : 'PDFs, books and pictures you add appear here.'}</p>)}
   </>;
 }
 

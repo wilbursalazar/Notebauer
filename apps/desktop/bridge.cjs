@@ -765,12 +765,14 @@ function register(isTrusted) {
     return `notebauer://book/${key}/`;
   }
   // Add PDFs (reader.rs reader_import): copies into Attachments; PDFs already inside are linked.
-  handle('universal:import-pdfs', async (event, token, folder) => {
+  handle('universal:import-pdfs', async (event, token, folder, pictures = false) => {
     const fs = vaults.get(token);
     if (!fs) throw new Error('The vault is no longer open.');
     const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
-      title: 'Add PDFs', defaultPath: path.join(fs.location, 'Attachments'),
-      properties: ['openFile', 'multiSelections'], filters: [{ name: 'PDF or EPUB', extensions: ['pdf', 'epub'] }],
+      title: pictures ? 'Add Attachments' : 'Add PDFs', defaultPath: path.join(fs.location, 'Attachments'),
+      properties: ['openFile', 'multiSelections'], filters: [pictures
+        ? { name: 'PDFs, books and pictures', extensions: ['pdf', 'epub', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'] }
+        : { name: 'PDF or EPUB', extensions: ['pdf', 'epub'] }],
     });
     if (result.canceled) return [];
     return copyPdfsIntoVault(fs.location, result.filePaths, folder);

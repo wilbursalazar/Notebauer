@@ -88,6 +88,24 @@ module.exports = async ({ window, run, until, check, shot, page, vault, wait, pu
     await until(`document.querySelector('.picture-view img')?.naturalWidth === 600`, 'the picture'); await shot('picture-beside'); await closePane();
     return !await run(`!!document.querySelector('.reader')`);
   });
+  await check('attachments', async () => { // one place for files: the paperclip, with no Attachments folder beside it
+    if (await run(`!!document.querySelector('[data-path="Attachments"]')`)) return 'the folder is still listed';
+    await run(`document.querySelector('.chrome-rail-button[aria-label^="Attachments"]').click(); 0`);
+    const names = `[...document.querySelectorAll('#cards.media-list button')].map(b => b.title)`;
+    await until(`${names}.some(n => n.endsWith('.png')) && ${names}.includes('Attachments/Paper.pdf')`, 'pictures and PDFs in one list'); await shot('attachments');
+    const only = async label => { await run(`[...document.querySelectorAll('.media-kinds button')].find(b => b.innerText === '${label}').click(); 0`); await wait(200); return run(names); };
+    const reading = await only('Reading'), pictures = await only('Pictures');
+    if (!reading.length || reading.some(n => /png$/.test(n)) || !pictures.length || pictures.some(n => /pdf$/.test(n))) return JSON.stringify({ reading, pictures });
+    await run(`document.querySelector('#cards.media-list button').click(); 0`);
+    await until(`document.querySelector('.picture-view img')?.naturalWidth > 0`, 'a picture from the list'); await shot('attachments-picture');
+    await run(`document.querySelector('.chrome-rail-button[aria-label^="Unfiled"]').click(); 0`); await wait(300);
+    await run(`[...document.querySelectorAll('.file-crumbs button')].find(b => b.innerText === 'Attachments').click(); 0`);
+    await until(`!!document.querySelector('.media-kinds')`, 'the list from the path at the bottom');
+    await only('All');
+    await run(`document.querySelector('.picture-view button[aria-label="Close"]').click(); document.querySelector('[data-path="Zettel"]')?.click(); document.querySelector('.chrome-rail-button[aria-label^="Unfiled"]').click(); 0`); await wait(300);
+    await run(`document.querySelector('[data-path="Zettel"]').click(); 0`); await wait(300);
+    return true;
+  });
   if (process.platform === 'darwin') await check('iPhonePhoto', async () => {
     const heic = path.join(outside, 'IMG_1.heic');
     execFileSync('/usr/bin/sips', ['-s', 'format', 'heic', path.join(outside, shotName), '--out', heic], { stdio: 'ignore' });

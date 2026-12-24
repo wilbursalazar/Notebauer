@@ -254,6 +254,13 @@ export function noteFolders(folders, cards, { decks = [], media = [] } = {}) {
   return hidden.size ? folders.filter(path => !withParents(path).some(part => hidden.has(part))) : folders;
 }
 
+/** The Attachments folder is what the paperclip shows, so the folder list leaves it out, unless a note is kept in it. */
+export function withoutAttachments(folders, cards) {
+  const inside = path => /^Attachments(\/|$)/i.test(path);
+  const kept = cards.some(card => inside(card.id));
+  return kept || !folders.some(inside) ? folders : folders.filter(path => !inside(path));
+}
+
 /**
  * Children by parent path ('' is the vault root), sorted like Swift's sortedFolders.
  * Exposition stays in its own workspace, and an empty Workspaces folder is hidden.

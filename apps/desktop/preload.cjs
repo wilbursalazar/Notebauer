@@ -86,7 +86,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     ankiOpen: token => request('universal:anki-open', token),
     ankiMedia: (id, name) => request('universal:anki-media', id, name),
     ankiClose: id => request('universal:anki-close', id),
-    importPdfs: (token, folder) => request('universal:import-pdfs', token, folder),
+    importPdfs: (token, folder, pictures) => request('universal:import-pdfs', token, folder, pictures),
     openBook: (token, id, script) => request('universal:book-open', token, id, script),
     zotero: (path, params) => request('universal:zotero', path, params),
     zoteroRequest: request_ => request('universal:zotero-request', request_),

@@ -1,6 +1,8 @@
 // The Reader's vault data: `.kaster-reader.json` (citations, highlights and the cards made from
 // them, keyed by the PDF's vault path), as Swift's ReaderVaultFile (Reader.swift) and Tauri's
 // reader.rs keep it. Written in Swift's JSONEncoder format so either app can read the other's.
+import { IMAGE_FORMATS } from './assets.ts';
+import { SOUND_FORMATS } from './flashcard-cards.ts';
 import { checkPath, ConflictError, ExistsError, visible, type FileSystem } from './fs.ts';
 import { cleanTitle, FOLDERS, nextRelatedNumber, type DraftKind, type Drafts } from './drafts.ts';
 import { swiftJSON } from './swift-json.ts';
@@ -67,12 +69,19 @@ export async function writeNotes(fs: FileSystem, notes: Notes): Promise<void> {
   notes.before = text;
 }
 
-/** Every visible PDF and EPUB in the vault with its highlight count (Swift's VaultPDFs.list). */
-export async function listMedia(fs: FileSystem): Promise<{ path: string; highlights: number }[]> {
+/** Files kept beside the notes: pictures and recordings anywhere, and anything but a note inside Attachments. */
+export function isAttachment(id: string): boolean {
+  const format = id.slice(id.lastIndexOf('.') + 1).toLowerCase();
+  return isReadable(id) || format === 'webclip' || IMAGE_FORMATS.has(format) || Object.hasOwn(SOUND_FORMATS, format)
+    || /^Attachments\//i.test(id) && !/\.(md|markdown|txt)$/i.test(id);
+}
+
+/** Every visible PDF and EPUB in the vault with its highlight count (Swift's VaultPDFs.list); `all`: every attachment. */
+export async function listMedia(fs: FileSystem, all = false): Promise<{ path: string; highlights: number }[]> {
   const { settings } = await readNotes(fs);
   const files: { path: string; highlights: number }[] = [];
   const consider = (id: string, name: string) => {
-    if (!readableName(name) && !name.endsWith('.webclip')) return;
+    if (!readableName(name) && !name.endsWith('.webclip') && !(all && visible(name) && isAttachment(id))) return;
     const highlights = settings.pdfs[id]?.highlights;
     files.push({ path: id, highlights: Array.isArray(highlights) ? highlights.length : 0 });
   };

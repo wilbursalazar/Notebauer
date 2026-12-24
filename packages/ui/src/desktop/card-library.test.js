@@ -211,3 +211,10 @@ test('folders that only hold flashcards are decks, not folders of notes', async 
   assert.deepEqual(noteFolders(folders, cards, { decks: ['Empty'], media: ['Papers/Essay.pdf'] }), ['Quick', 'Zettel', 'Mixed', 'Papers', 'Spare']);
   assert.equal(noteFolders(folders, [{ id: 'Zettel/A.md' }]), folders);
 });
+
+test('the Attachments folder is left to the paperclip, unless a note is kept in it', async () => {
+  const { withoutAttachments } = await import('./card-library.js');
+  const folders = ['Attachments', 'Attachments/Web Clips', 'Quick', 'Quick/Attachments'];
+  assert.deepEqual(withoutAttachments(folders, [{ id: 'Quick/A.md' }]), ['Quick', 'Quick/Attachments']);
+  assert.equal(withoutAttachments(folders, [{ id: 'Attachments/A.md' }]), folders);
+});

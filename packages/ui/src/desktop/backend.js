@@ -1029,7 +1029,7 @@ const timeout = (promise, ms, message) => Promise.race([promise, new Promise((_,
 const readerDeps = current => ({ vault: current.vault, drafts: current.drafts, search: query => current.search(query, false) });
 function readerCommands() {
   return {
-    reader_media: ({ vaultKey }) => listMedia(active(vaultKey).vault.fs),
+    reader_media: ({ vaultKey, all = false }) => listMedia(active(vaultKey).vault.fs, all),
     zotero_reader_target: args => zoteroReaderTarget(args),
     async reader_entry({ vaultKey, id, zotero }) {
       if (zotero) return zoteroRecord(active(vaultKey), zoteroOf(id, zotero), true);
@@ -1085,10 +1085,10 @@ function readerCommands() {
       current.remember(made.card.id, await current.vault.read(made.card.id));
       return made;
     },
-    async reader_import({ vaultKey, folder }) {
+    async reader_import({ vaultKey, folder, pictures = false }) {
       const current = active(vaultKey);
       if (typeof bridge().importPdfs !== 'function') throw new Error('Adding PDFs is available on desktop.');
-      return bridge().importPdfs(current.vault.fs.token, folder);
+      return bridge().importPdfs(current.vault.fs.token, folder, pictures);
     },
     async reader_window_open({ vaultKey, target, launch }, context) {
       requireMain(context);

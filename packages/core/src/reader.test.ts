@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { nodeFileSystem } from './node/node-fs.ts';
-import { cardBody, listMedia, makeReaderCard, readNotes, readerCardLinks, updateReader, type ReaderDeps } from './reader.ts';
+import { cardBody, isAttachment, listMedia, makeReaderCard, readNotes, readerCardLinks, updateReader, type ReaderDeps } from './reader.ts';
 import { Drafts } from './drafts.ts';
 import { Vault } from './vault.ts';
 
@@ -83,6 +83,11 @@ test('saves a PDF entry without rewriting other readers and lists highlight coun
     assert.ok(before!.startsWith('{\n  "pdfs" : {\n    "Example.PDF" : {\n      "citation" : {'), 'written as Swift writes it');
     await assert.rejects(updateReader(vault.fs, 'Example.PDF', { action: 'edit', id: 'missing', note: '', color: '#ffd400' }), /no longer in this PDF/);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('attachments: pictures and recordings anywhere, other files only in Attachments, never notes', () => {
+  for (const id of ['Attachments/a.png', 'Deck/map.JPG', 'Deck/word.wav', 'Attachments/data.csv', 'Books/x.epub']) assert.equal(isAttachment(id), true, id);
+  for (const id of ['Attachments/note.md', 'Quick/data.csv', 'Quick/a.md']) assert.equal(isAttachment(id), false, id);
 });
 
 test('a card from a PDF without a citation cites its title, as Swift does', async () => {

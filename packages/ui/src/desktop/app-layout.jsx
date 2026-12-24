@@ -14,7 +14,7 @@ export function ChromeIcon({ name, size = 18 }) {
 }
 
 // Short names under the icons when they sit across the top of the sidebar (full names in tooltips).
-const RAIL_LABELS = { inbox: 'Inbox', all: 'Cards', favorites: 'Starred', unprinted: 'To Print', media: 'PDFs', bibliography: 'Sources' };
+const RAIL_LABELS = { inbox: 'Inbox', all: 'Cards', favorites: 'Starred', unprinted: 'To Print', media: 'Files', bibliography: 'Sources' };
 
 export function IconRail({ items, current, onSelect, onRefresh, onSettings, refreshDisabled = false, navigationDisabled = false, layout, onLayout, onCustomize }) {
   const buttons = useRef([]);

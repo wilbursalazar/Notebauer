@@ -54,7 +54,7 @@ import { insertCitation, manuscriptInsertion, researchSectionInsertion } from '.
 import { autoBibliography, bibliographyEdit, formatZoteroCitation, researchCitations, zoteroMarkdown } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
 import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, useBoardStacks, useLibraryLists } from './card-library.jsx';
-import { noteFolders, cardKind, isExposition, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, SORTS, validSort } from './card-library.js';
+import { noteFolders, withoutAttachments, cardKind, isExposition, manuscriptName, smartCounts, smartListCards, smartListInfo, sortCards, SORTS, validSort } from './card-library.js';
 import { cardInfo } from './card-info.js';
 // Swift's title bar, icon rail, list header, ribbon and status bar.
 import { CARD_COLORS, CardTypeBar, ChromeIcon, ChromeMenu, ColorDot, IconRail, LibraryHeader, StatusBar, TagBox, TitleBar, ZettelControls } from './app-layout.jsx';
@@ -929,6 +929,16 @@ function Notebauer() {
     } catch (error) {
       if (key === readerSerial.current) setStatus(String(error));
     }
+  }
+
+  /** The + above Attachments: chosen PDFs, books and pictures are copied in, and the first one opens. */
+  async function addAttachments() {
+    try {
+      const paths = await invoke('reader_import', { vaultKey: recovery.current.key, folder: undefined, pictures: true });
+      if (!paths.length) return;
+      setMediaRevision(value => value + 1);
+      await openPdf({ id: paths[0] });
+    } catch (error) { setStatus(String(error)); }
   }
 
   /** Swift's openZoteroReader: the attachment opens in the Reader, its highlights saved in Zotero.
@@ -2456,7 +2466,7 @@ function Notebauer() {
 
   // Decks are folders too, but they belong to Flashcards: here only the folders with notes are listed.
   const [deckFolders, setDeckFolders] = useState(null);
-  const folders = useMemo(() => vault?.folders && noteFolders(vault.folders, vault.cards, deckFolders ?? {}), [vault?.folders, vault?.cards, deckFolders]);
+  const folders = useMemo(() => vault?.folders && withoutAttachments(noteFolders(vault.folders, vault.cards, deckFolders ?? {}), vault.cards), [vault?.folders, vault?.cards, deckFolders]);
   useEffect(() => {
     if (!vault) { setDeckFolders(null); return undefined; }
     let live = true;
@@ -2478,6 +2488,7 @@ function Notebauer() {
     setLibraryVisible(true);
     setCardListVisible(true);
     setReaderExpanded(false);
+    if (/^Attachments(\/|$)/i.test(path ?? '') && !folders?.includes(path)) { chrome.current.leaveSearch(); setMedia(true); return; }
     chooseFolder(path);
   }
   const shownFolder = !media && !writing && !searchQuery && !isExposition(folder) && folders?.includes(folder) ? folder : null;
@@ -4315,8 +4326,8 @@ function Notebauer() {
         <div className="chrome-list-column" hidden={!cardListVisible || flashcardsOpen}>
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
-          title={media ? 'Media' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
-          newLabel={manuscriptList ? 'New Document' : inSources ? 'New Source' : 'New Card'} onNew={!media && vault && !busy ? () => inSources ? openNewSource() : newCard(manuscriptList, manuscriptList ? expositionFolder : folder) : null}
+          title={media ? 'Attachments' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
+          newLabel={media ? 'Add Files' : manuscriptList ? 'New Document' : inSources ? 'New Source' : 'New Card'} onNew={vault && !busy ? () => media ? void addAttachments() : inSources ? openNewSource() : newCard(manuscriptList, manuscriptList ? expositionFolder : folder) : null}
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed.filter(entry => !entry.manuscript)) : null} printDisabled={busy || !listed.some(entry => !entry.manuscript)}
@@ -4337,9 +4348,9 @@ function Notebauer() {
           <button aria-pressed={!searchFolder} onClick={() => setEntireVault(true)}>Entire Vault</button>
         </div>}
         {search.field && <div className="chrome-search-row">
-          <input id="search" className="chrome-search" ref={searchField} type="search" title={media ? 'Find a PDF' : 'Combine text, #tags, folder:"Church Fathers", type:research and source:Augustine'}
-            placeholder={media ? 'Find a PDF' : 'Text, #tag, folder:, type:, source:'}
-            aria-label={media ? 'Find a PDF' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
+          <input id="search" className="chrome-search" ref={searchField} type="search" title={media ? 'Find an attachment' : 'Combine text, #tags, folder:"Church Fathers", type:research and source:Augustine'}
+            placeholder={media ? 'Find an attachment' : 'Text, #tag, folder:, type:, source:'}
+            aria-label={media ? 'Find an attachment' : 'Search cards'} value={query} disabled={!vault} onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { setQuery(''); setSearching(false); event.currentTarget.blur(); } }} />
           {!media && <button type="button" className="chrome-icon-button chrome-search-end" title="End search" aria-label="End search"
             onClick={() => { setQuery(''); setSearching(false); }}><ChromeIcon name="close" size={13} /></button>}

@@ -12,7 +12,7 @@ export function railItems({ counts = {}, media = true, index = false, bibliograp
     { key: 'favorites', title: 'Favorites', icon: 'star', count: counts.favorites },
     { key: 'unprinted', title: 'Unprinted', icon: 'printer', count: counts.unprinted },
     ...(inbox ? [{ key: 'inbox', title: 'Inbox', icon: 'inbox', count: counts.inbox }] : []),
-    ...(media ? [{ key: 'media', title: 'Media', icon: 'media', count: counts.media }] : []),
+    ...(media ? [{ key: 'media', title: 'Attachments', icon: 'media', count: counts.media }] : []),
     { key: 'search', title: 'Search', icon: 'search', detail: '⌥⌘F', action: true },
     { key: 'boards', title: 'Maps', icon: 'mindmap', action: true },
     ...(debate ? [{ key: 'debate', title: 'Debate', icon: 'debate', action: true }] : []),
@@ -124,7 +124,7 @@ export function searchView({ media = false, writing = false, searching = false, 
   return { cardSearch, field: media || cardSearch, waiting: cardSearch && !typed, typed };
 }
 
-/** Leaving card search (for Media, Exposition, a folder or a list) ends it and clears the query. */
+/** Leaving card search (for Attachments, Exposition, a folder or a list) ends it and clears the query. */
 export const LEAVE_SEARCH = Object.freeze({ searching: false, query: '' });
 
 // ---- Settings (Swift's WorkflowSettings: the core options) ----

@@ -273,7 +273,7 @@ if (!process.versions.electron) {
         await click('.library-card[title="Project/Project chapter.md"]');
         await waitFor('document.querySelector("#exposition-research")?.innerText.includes("Project chapter")', 'project exposition reopened with its Research outline');
         if (process.env.NOTEBAUER_SMOKE_SHOT) writeFileSync(process.env.NOTEBAUER_SMOKE_SHOT, (await page.capturePage()).toPNG());
-        assert.equal(await run('!!document.querySelector(".media-actions button")'), false);
+        assert.equal(await run('!!document.querySelector(".media-kinds")'), false);
         const source = path.join(profile, 'Project source.pdf');
         const paper = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
         await paper.loadURL('data:text/html,' + encodeURIComponent('<p>Local project source</p>'));
@@ -1626,7 +1626,7 @@ if (!process.versions.electron) {
       const zotero = /\[\^1\]/.test(ecoText) && ecoText.includes('How to Write a Thesis') && ecoText.includes('zotero://select/library/items/ECO1');
       if (!zotero) console.log('zotero:', JSON.stringify(ecoText), await run('document.querySelector(".zotero-form")?.innerText ?? document.body.innerText.slice(-200)'));
       zoteroServer.close();
-      // Reader: Add PDFs copies a PDF into Attachments and opens it; selecting a passage and Make Card
+      // Reader: Add Files copies a PDF into Attachments and opens it; selecting a passage and Make Card
       // writes a Quick card citing the page and the highlight to .kaster-reader.json as Swift writes it.
       const sheet = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
       await sheet.loadURL('data:text/html,' + encodeURIComponent('<p style="font: 18px serif">Smoke passage for the reader.</p><p>Another passage here.</p>'));
@@ -1634,9 +1634,9 @@ if (!process.versions.electron) {
       writeFileSync(readerSource, await sheet.webContents.printToPDF({}));
       sheet.destroy();
       require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [readerSource] });
-      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Media')).click(); 0`);
-      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Add PDFs…" && !e.disabled)', 'the Add PDFs button');
-      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Add PDFs…").click(); 0');
+      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Attachments')).click(); 0`);
+      await waitFor('Boolean(document.querySelector("button[aria-label=\\"Add Files\\"]"))', 'the Add Files button');
+      await run('document.querySelector("button[aria-label=\\"Add Files\\"]").click(); 0');
       await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the PDF text in the reader', 250);
       assert.deepEqual(readFileSync(path.join(vault, 'Attachments', 'Reading list.pdf')), readFileSync(readerSource));
       assert.ok(await run(`Promise.all(['cmaps/78-H.bcmap', 'standard_fonts/LiberationSans-Regular.ttf', 'wasm/openjpeg.wasm']
@@ -1784,13 +1784,13 @@ if (!process.versions.electron) {
       const readerWindow = Boolean(readerChild) && readerChildText && readerReturned && readerBack;
       if (!readerWindow) console.log('reader window:', { child: Boolean(readerChild), readerChildText, readerReturned, readerBack });
       await run('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Close Reader")?.click(); 0');
-      // Rename the PDF from the Media list: the file moves, the card's highlight link and the Reader
+      // Rename the PDF from the Attachments list: the file moves, the card's highlight link and the Reader
       // record follow (Swift's renameReadable).
-      await run(`document.querySelector('.chrome-rail-button[aria-label^="Media"]').click(); 0`);
-      await waitFor('Boolean(document.querySelector(\'.media-list button[title="Attachments/Reading list.pdf"]\'))', 'the PDF in the Media list');
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="Attachments"]').click(); 0`);
+      await waitFor('Boolean(document.querySelector(\'.media-list button[title="Attachments/Reading list.pdf"]\'))', 'the PDF in the Attachments list');
       await run(`(() => { const row = document.querySelector('.media-list button[title="Attachments/Reading list.pdf"]'); const box = row.getBoundingClientRect();
         row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.x + 10, clientY: box.y + 10 })); })(); 0`);
-      await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Rename…")', 'the Media row menu');
+      await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Rename…")', 'the attachment row menu');
       await run('[...document.querySelectorAll("[role=menuitem]")].find(e => e.textContent === "Rename…").click(); 0');
       await waitFor('(field => field?.closest?.("dialog.library-name-dialog") && field.value === "Reading list" && field.selectionStart === 0 && field.selectionEnd === field.value.length)(document.activeElement)', 'the rename field, its name selected');
       await page.insertText('Reading notes');
@@ -1804,12 +1804,18 @@ if (!process.versions.electron) {
         && readFileSync(readerFile, 'utf8').includes('"Attachments\\/Reading notes.pdf" : {') && !readFileSync(readerFile, 'utf8').includes('Reading list.pdf');
       if (!attachmentRenamed) console.log('attachment rename:', { renamedCard, notes: readFileSync(readerFile, 'utf8').slice(0, 200) });
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Unfiled"]').click(); 0`);
-      // The Attachments folder lists its PDFs straight under the folders, not a pane further down
+      // A folder of PDFs lists them straight under the folders, not a pane further down
       // (12 Dec: the empty card list kept its full height above them).
-      await run(`[...document.querySelectorAll('button, [role=treeitem]')].find(e => e.textContent.trim() === 'Attachments')?.click(); 0`);
+      mkdirSync(path.join(vault, 'Papers'));
+      writeFileSync(path.join(vault, 'Papers', 'Loose paper.pdf'), readFileSync(renamedPdf));
+      await waitFor(`!!document.querySelector('[data-path="Papers"]')`, 'the folder of PDFs');
+      const attachmentsHidden = await run(`!document.querySelector('[data-path="Attachments"]')`); // the paperclip shows those
+      await run(`document.querySelector('[data-path="Papers"]').click(); 0`);
       await waitFor('Boolean(document.querySelector(".folder-media li"))', 'the folder PDFs').catch(() => {});
       const folderPdfGap = await run('(() => { const list = document.querySelector("#cards")?.getBoundingClientRect(); const row = document.querySelector(".folder-media li")?.getBoundingClientRect(); return list && row ? Math.round(row.top - list.top) : null; })()');
-      const folderPdfs = folderPdfGap != null && folderPdfGap < 120;
+      const folderPdfs = attachmentsHidden && folderPdfGap != null && folderPdfGap < 120;
+      require('node:fs').rmSync(path.join(vault, 'Papers'), { recursive: true });
+      await run(`document.querySelector('.chrome-rail-button[aria-label^="Unfiled"]').click(); 0`);
       if (!folderPdfs) console.log('folder PDFs:', folderPdfGap);
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Unfiled"]').click(); 0`);
       // Web capture: the paired extension posts a clip; the capture dialog saves a Research card
@@ -1856,7 +1862,7 @@ if (!process.versions.electron) {
       await waitFor('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].some(e => e.textContent.includes("Source Library"))', 'the icon menu');
       await run('[...document.querySelectorAll(".library-context-menu [role=menuitem]")].find(e => e.textContent.includes("Source Library")).click(); 0');
       await waitFor('Boolean(document.querySelector(\'.chrome-rail-button[aria-label^="Source Library"]\'))', 'the Source Library icon');
-      railCustomized = railDefault === 'Unfiled|Inbox|Favorites|Maps|Media|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
+      railCustomized = railDefault === 'Unfiled|Inbox|Favorites|Maps|Attachments|Index|Settings' && JSON.parse(await run('localStorage.getItem("rail-icons")')).at(-1) === 'bibliography';
       if (!railCustomized) console.log('rail icons:', railDefault);
       await run(`document.querySelector('.chrome-rail-button[aria-label^="Source Library"]').click(); 0`);
       await waitFor('[...document.querySelectorAll("dialog.reference-sheet[open] button")].some(b => b.textContent === "Print Bibliography Cards" && !b.disabled)', 'the Bibliography sheet');
@@ -2337,9 +2343,9 @@ if (!process.versions.electron) {
         'OEBPS/text/two b.xhtml': '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Two</title></head><body><span id="p3"/><h1>Everything</h1><p>Notes.</p></body></html>',
       }));
       require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [bookSource] });
-      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Media')).click(); 0`);
-      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Add PDFs…" && !e.disabled)', 'the Add PDFs button for a book');
-      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Add PDFs…").click(); 0');
+      await run(`[...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Attachments')).click(); 0`);
+      await waitFor('Boolean(document.querySelector("button[aria-label=\\"Add Files\\"]"))', 'the Add Files button for a book');
+      await run('document.querySelector("button[aria-label=\\"Add Files\\"]").click(); 0');
       await waitFor('Boolean(document.querySelector("form.reader-citation input"))', 'the book citation form');
       const bookCitation = await run(`JSON.stringify([document.querySelector('form.reader-citation h2').textContent, ...[...document.querySelectorAll('form.reader-citation input')].map(e => e.value)])`);
       await run('document.querySelector("form.reader-citation").requestSubmit(); 0');

@@ -306,7 +306,7 @@
 .folder-media :is(span, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-media button > span { font-weight: 600; font-size: 12px; }
 .folder-media small { color: var(--muted); }
-.media-actions, .media-status { margin: 8px 12px; }
+.media-status { margin: 8px 12px; }
 .media-count { margin-inline-start: 6px; font-size: .8em; color: var(--muted); }
 .reader-toolbar { display: flex; align-items: center; gap: 6px; padding: 8px; border-bottom: 1px solid var(--line); }
 .reader-toolbar h2 { flex: 1; min-width: 0; margin: 0; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -555,3 +555,4 @@ dialog.print-review[open] { display: flex; flex-direction: column; gap: 12px; wi
 .chrome-layout .picture-view .reader-toolbar { flex-wrap: nowrap; }
 .chrome-layout .picture-view .reader-toolbar h2 { flex: 1 1 0; }
 .chrome-layout .picture-view .reader-icon { color: var(--muted); }
+.media-kinds { margin: 2px 12px 8px; }
