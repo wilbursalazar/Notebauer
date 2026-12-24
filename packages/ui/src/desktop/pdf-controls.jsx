@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { findPassages, pageText, resolveChapter } from './pdf-navigation.js';
 import { Glyph } from './icons.jsx';
+import { ChromeMenu } from './app-layout.jsx';
 
 const steps = [50, 75, 100, 125, 150, 200, 300];
 
@@ -156,21 +157,34 @@ export default function PdfControls({ pdf, storageKey, page, label, navigate, zo
       zoom === 'width' ? ['Fit Page', () => changeZoom('page')] : ['Fit Width', () => changeZoom('width')], ...menu]} />}
   </>;
 
+  const sizes = [['width', 'Fit Width'], ['page', 'Fit Page'], ...[100, 150, 200].map(n => [String(n), `${n}%`])];
   return <>
-    <button ref={button} aria-label="Find in PDF" title="Find in PDF (⌘F)" onClick={openFind}><Glyph name="search" size={14} /></button>
-    <select aria-label="PDF zoom" value={zoom} onChange={event => changeZoom(event.target.value)}>
-      <option value="width">Fit width</option><option value="page">Fit page</option>
-      {steps.map(n => <option key={n} value={n}>{n}%</option>)}
-    </select>
-    <button aria-label="Bookmark page" title={marked ? 'Remove bookmark' : 'Bookmark page'} aria-pressed={marked} onClick={bookmark}>{marked ? '★' : '☆'}</button>
-    {(outline.length > 0 || saved.length > 0) && <select className="pdf-sections" aria-label="PDF contents and bookmarks" value="" onChange={async event => {
-      const value = event.target.value;
-      await goTo(value.startsWith('p') ? Number(value.slice(1)) : outline[Number(value)]);
+    <form className="reader-place" title="Type a page to go there" onSubmit={event => {
+      event.preventDefault();
+      const wanted = new FormData(event.currentTarget).get('page').trim();
+      const place = Array.from({ length: pdf.numPages }, (_, i) => i + 1).find(n => label(n) === wanted) ?? Number(wanted);
+      if (Number.isInteger(place) && place >= 1 && place <= pdf.numPages) navigate(place);
+      event.currentTarget.reset();
+      event.currentTarget.firstElementChild.blur();
     }}>
-      <option value="" disabled>Jump to…</option>
-      {saved.length > 0 && <optgroup label="Bookmarks">{saved.map(n => <option key={n} value={'p' + n}>Page {label(n)}</option>)}</optgroup>}
-      {outline.length > 0 && <optgroup label="Contents">{outline.map((item, i) => <option key={i} value={i}>{item.title}</option>)}</optgroup>}
-    </select>}
+      <input key={page} name="page" aria-label="Go to PDF page" autoComplete="off" defaultValue={label(page)}
+        size={Math.max(2, label(page).length)} onFocus={event => event.target.select()} />
+      <span aria-label="PDF page counter">{label(page) === String(page) ? `/ ${pdf.numPages}` : `(${page} / ${pdf.numPages})`}</span>
+    </form>
+    <button ref={button} className="reader-icon" aria-label="Find in PDF" title="Find in PDF (⌘F)" onClick={openFind}><Glyph name="search" size={14} /></button>
+    {(outline.length > 0 || saved.length > 0) && <span className="reader-icon reader-jump" title="Contents and bookmarks"><Glyph name="bookOpen" size={14} />
+      <select className="pdf-sections" aria-label="PDF contents and bookmarks" value="" onChange={async event => {
+        const value = event.target.value;
+        await goTo(value.startsWith('p') ? Number(value.slice(1)) : outline[Number(value)]);
+      }}>
+        <option value="" disabled>Jump to…</option>
+        {saved.length > 0 && <optgroup label="Bookmarks">{saved.map(n => <option key={n} value={'p' + n}>Page {label(n)}</option>)}</optgroup>}
+        {outline.length > 0 && <optgroup label="Contents">{outline.map((item, i) => <option key={i} value={i}>{item.title}</option>)}</optgroup>}
+      </select></span>}
+    {children}
+    <ChromeMenu label="Reader options" icon="more" bare items={[
+      ...menu, '-', { label: marked ? 'Remove Bookmark' : 'Bookmark This Page', run: bookmark }, '-',
+      ...sizes.map(([value, name]) => ({ label: name, checked: zoom === value, run: () => changeZoom(value) }))]} />
     {finder}
   </>;
 }

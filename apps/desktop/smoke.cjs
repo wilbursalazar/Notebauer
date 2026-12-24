@@ -302,6 +302,8 @@ if (!process.versions.electron) {
         await click('.folder-media [title="Project/Project source.pdf"]');
         await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Local project source"))', 'project PDF opened');
         assert.deepEqual(readFileSync(path.join(vault, 'Project', 'Project source.pdf')), readFileSync(source));
+        assert.ok(!await run('!!document.querySelector(".reader-highlights")'), 'beside the writing the page has the room');
+        await click('.reader [aria-label="Highlights"]');
         const panel = await run(`(() => {
           const r = document.querySelector('.reader-highlights').getBoundingClientRect();
           return {x:Math.floor(r.left+20),y:Math.floor(r.top+30)};
@@ -598,7 +600,7 @@ if (!process.versions.electron) {
           await waitFor('!!document.querySelector(".chrome-menu-list")', 'exposition actions');
           const labels = await run('document.querySelector(".chrome-menu-list").textContent');
           for (const label of ['Writer’s Workshop', 'Compile', 'Compare Drafts', 'Cross-reference']) assert.equal(labels.includes(label), writer, label);
-          assert.equal(labels.includes('Update Bibliography'), researcher);
+          assert.ok(labels.includes('Update Bibliography'));
           await click('[aria-label="Exposition actions"]');
         };
         if (process.env.NOTEBAUER_ZOTERO_HIGHLIGHTS) {
@@ -954,6 +956,12 @@ if (!process.versions.electron) {
         await wait(300);
         assert.equal(await run('!!document.querySelector(".cm-tooltip-autocomplete")'), false);
         await run(view + '.dispatch({changes:{from:' + view + '.state.doc.length-10,to:' + view + '.state.doc.length}});0');
+        // A bibliography needs neither Zotero nor an add-on: any source in a footnote will do.
+        const beforeSources = await run(view + '.state.doc.toString()');
+        await append('\n\nRead slowly.[^bacon]\n\n[^bacon]: Francis Bacon, *Essays*, [3](/Attachments/Essays.pdf#page=3&highlight=AB).\n');
+        await menu('Update Bibliography');
+        await waitFor(rawCard + '.includes("# Bibliography\\n\\nFrancis Bacon, *Essays*.\\n")', 'a bibliography without Zotero');
+        await run(view + '.dispatch({changes:{from:0,to:' + view + '.state.doc.length,insert:' + JSON.stringify(beforeSources) + '}});0');
         await switchAddon('Researcher’s Workshop', true);
         await checkTools(true, true);
         await switchAddon('Writing History', true);
@@ -1651,10 +1659,16 @@ if (!process.versions.electron) {
       await waitFor('document.querySelector(".pdf-find")?.textContent.includes("2 / 2")', 'next PDF match');
       await run(`document.querySelector('[aria-label="Previous match"]').click();0`);
       await waitFor('document.querySelector(".pdf-find")?.textContent.includes("1 / 2")', 'previous PDF match');
-      await run(`document.querySelector('[aria-label="Close PDF search"]').click(); document.querySelector('[aria-label="Bookmark page"]').click();0`);
+      await run(`document.querySelector('[aria-label="Close PDF search"]').click(); 0`);
+      const readerMenu = async name => {
+        await run(`document.querySelector('.reader [aria-label="Reader options"]').click(); 0`);
+        await waitFor('!!document.querySelector(".reader [role=menuitem]")', 'the reader menu');
+        await run(`[...document.querySelectorAll('.reader [role=menuitem]')].find(e => e.textContent === ${JSON.stringify(name)}).click(); 0`);
+      };
+      await readerMenu('Bookmark This Page');
       await waitFor('!!document.querySelector(".pdf-sections option[value=p1]")', 'PDF bookmark');
       for (const zoom of ['150','page','width']) {
-        await run(`(() => { const el = document.querySelector('[aria-label="PDF zoom"]'); el.value='${zoom}'; el.dispatchEvent(new Event('change', { bubbles:true })); })()`);
+        await readerMenu({ 150: '150%', page: 'Fit Page', width: 'Fit Width' }[zoom]);
         await wait(150);
         await waitFor('!!document.querySelector(".reader-sheet[aria-busy=false] .textLayer span")', 'PDF zoom ' + zoom);
         if (zoom === '150') assert.ok(await run('document.querySelector(".reader-stage").scrollWidth > document.querySelector(".reader-stage").clientWidth'));
@@ -1666,7 +1680,7 @@ if (!process.versions.electron) {
         assert.ok(await run(`(() => {
           const reader = document.querySelector('.reader');
           const bounds = reader.getBoundingClientRect();
-          return [...reader.querySelectorAll('.reader-toolbar button, .reader-pages button, .reader-sheet canvas')].every(el => {
+          return [...reader.querySelectorAll('.reader-toolbar button, .reader-toolbar input, .reader-sheet canvas')].every(el => {
             const box = el.getBoundingClientRect();
             return box.width > 0 && box.left >= bounds.left - 1 && box.right <= Math.min(innerWidth, bounds.right) + 1;
           });
@@ -1753,7 +1767,7 @@ if (!process.versions.electron) {
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(value)});
         select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
       const zettelBefore = new Set(require('node:fs').readdirSync(path.join(vault, 'Zettel')));
-      await run(chooseIn('Card type', 'zettel'));
+      await readerMenu('New Cards: Numbered Zettel');
       await run(`(() => { const span = [...document.querySelectorAll('.textLayer span')].find(e => e.textContent.includes('Smoke passage'));
         const range = document.createRange(); range.selectNodeContents(span); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })(); 0`);
       await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card for a Zettel');
@@ -1769,10 +1783,10 @@ if (!process.versions.electron) {
       const highlightZettel = zettelFromHighlight === '21-1-Smoke passage for the reader.md' && /card_id: "21\/1"/.test(zettelText)
         && zettelText.includes('> Smoke passage for the reader.[^1]') && /"zettelParent" : "21"/.test(readFileSync(readerFile, 'utf8'));
       if (!highlightZettel) console.log('highlight zettel:', { zettelFromHighlight, zettelText, prompt: await run('document.querySelector(".reader-card-prompt")?.innerText ?? null'), status: await run('document.querySelector(".reader [role=status]")?.textContent ?? null') });
-      await run(chooseIn('Card type', 'quick'));
+      await readerMenu('New Cards: Quick');
       // Open in New Window: the PDF moves to a Reader window of its own (reading through the main
       // page's core), then Move to Main Window brings it back to the main Reader.
-      await run('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Open in New Window").click(); 0');
+      await readerMenu('Open in New Window');
       let readerChild = null;
       for (let i = 0; i < 100 && !(readerChild = [...appWindows].find(([label]) => label.startsWith('reader-'))?.[1]); i++) await wait(100);
       let readerChildText = false;
@@ -2370,8 +2384,8 @@ if (!process.versions.electron) {
       await frame?.executeJavaScript(`(() => { const p = [...document.querySelectorAll('p')].find(e => e.textContent.includes('Luhmann')); const text = p.firstChild;
         const range = document.createRange(); range.setStart(text, 8); range.setEnd(text, 22); getSelection().removeAllRanges(); getSelection().addRange(range);
         document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 5, clientY: 5 })); })(); 0`);
-      await waitFor('[...document.querySelectorAll("button")].some(e => e.textContent === "Make Card" && !e.disabled)', 'Make Card for the book passage');
-      await run('[...document.querySelectorAll("button")].find(e => e.textContent === "Make Card" && !e.disabled).click(); 0');
+      await waitFor('[...document.querySelectorAll(".reader-highlight-menu button")].some(e => e.textContent === "Card" && !e.disabled)', 'Card for the book passage');
+      await run('[...document.querySelectorAll(".reader-highlight-menu button")].find(e => e.textContent === "Card").click(); 0');
       const bookCardPath = path.join(vault, 'Quick', 'kept two boxes.md');
       for (let i = 0; i < 80 && !require('node:fs').existsSync(bookCardPath); i++) await wait(100);
       const bookCard = require('node:fs').existsSync(bookCardPath) ? readFileSync(bookCardPath, 'utf8') : '';
@@ -2475,6 +2489,7 @@ if (!process.versions.electron) {
       await waitFor('[...document.querySelectorAll(".textLayer span")].some(e => e.textContent.includes("Smoke passage"))', 'the Reader from the Zotero link', 250);
       const zoteroReopened = zoteroLog.filter(entry => entry.path === '/api/users/0/items/ATT56789/children').length > listsBefore;
       // Editing the highlight's note and colour in the Reader changes the annotation in Zotero; Delete removes it.
+      await run(`document.querySelector('.reader [aria-label="Highlights"][aria-pressed="false"]')?.click(); 0`);
       await waitFor('Boolean(document.querySelector("input[aria-label=\'Edit highlight note\']"))', 'the Zotero highlight to be focused');
       await run(`(() => { const input = document.querySelector("input[aria-label='Edit highlight note']"); input.value = 'Checked in Zotero.';
         const select = document.querySelector("select[aria-label='Edit highlight color']"); select.value = select.options[2].value;
@@ -2500,8 +2515,8 @@ if (!process.versions.electron) {
       await frame?.executeJavaScript(`(() => { const p = [...document.querySelectorAll('p')].find(e => e.textContent.includes('Luhmann')); const text = p.firstChild;
         const range = document.createRange(); range.setStart(text, 8); range.setEnd(text, 22); getSelection().removeAllRanges(); getSelection().addRange(range);
         document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: 5, clientY: 5 })); })(); 0`);
-      await waitFor('[...document.querySelectorAll("button")].some(e => e.getAttribute("aria-label") === "Highlight Selection" && !e.disabled)', 'Highlight for the Zotero book passage');
-      await run('[...document.querySelectorAll("button")].find(e => e.getAttribute("aria-label") === "Highlight Selection" && !e.disabled).click(); 0');
+      await waitFor('!!document.querySelector(".reader-highlight-colors button:not(:disabled)")', 'a colour for the Zotero book passage');
+      await run('document.querySelector(".reader-highlight-colors button").click(); 0');
       let bookPost = null;
       for (let i = 0; i < 50 && !bookPost; i++) { bookPost = zoteroLog.find(entry => entry.method === 'POST' && entry.body.includes('ATTBOOK1')); if (!bookPost) await wait(100); }
       const bookItem = bookPost ? JSON.parse(bookPost.body)[0] : {};

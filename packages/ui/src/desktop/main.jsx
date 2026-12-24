@@ -52,6 +52,7 @@ import { goalEdit, manuscriptWords, readGoals, sectionWordCounts, trackToday, wi
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
 import { inFolder, linkFolder, unlinkFolder } from './board-folders.js';
 import { insertCitation, manuscriptInsertion, researchSectionInsertion } from './manuscript-insertion.js';
+import { citedWorks } from '../shared/cited-works.js';
 import { autoBibliography, bibliographyEdit, formatZoteroCitation, researchCitations, zoteroMarkdown } from './zotero-citations.js';
 import ZoteroPicker, { CitationChoice, zoteroStyles } from './zotero-dialog.jsx';
 import { CardList, ConfirmDialog, LibraryWidthHandle, PopupMenu, REVEAL_LABEL, useBoardStacks, useLibraryLists } from './card-library.jsx';
@@ -380,6 +381,7 @@ function Notebauer() {
   const [mediaRevision, setMediaRevision] = useState(0);
   const [reading, setReading] = useState(null);
   const [readerExpanded, setReaderExpanded] = useState(false);
+  const [bookAside, setBookAside] = useState(false); // writing with a book open: Research shows in its place
   const [arrangement, setArrangement] = useState(() => {
     const stored = localStorage.getItem('workspace-arrangement');
     return arrangements.some(([value]) => value === stored) ? stored : 'editor-left';
@@ -927,6 +929,7 @@ function Notebauer() {
       if (!target.id.endsWith('.webclip') && !isPicturePath(target.id) && await invoke('reader_window_open', { vaultKey, target })) return;
       if (vaultKey !== recovery.current.key || key !== readerSerial.current) return;
       if (restoreExpanded === true) setReaderExpanded(true);
+      setBookAside(false);
       setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ??
         (Number(localStorage.getItem('reading-page:' + JSON.stringify([vaultKey, target.id]))) || 1), key });
     } catch (error) {
@@ -1696,7 +1699,8 @@ function Notebauer() {
       if (!raw.endsWith('\n')) raw += '\n';
       raw += `Related: ${link} — ${continuation ? 'continues' : 'branches from'} this card.\n`;
     }
-    const selectedFolder = folders?.includes(destination) && !media ? destination : null;
+    // An exposition goes in Manuscripts, not in whichever card folder is showing.
+    const selectedFolder = folders?.includes(destination) && !media && (kind !== 'manuscript' || isExposition(destination)) ? destination : null;
     const draftFolder = related ? parentOf(related.id) : template?.folder ?? selectedFolder;
     if (kind !== 'manuscript') localStorage.setItem('last-card-type', kind); // Settings: "Last used"
     await checkpoint(true);
@@ -1766,13 +1770,17 @@ function Notebauer() {
       if (current.id) {
         // Prepare the source first so the confirmation uses the title and links just saved.
         if (!(await saveFileActionDrafts([current.id]))) return false;
-        return relocateFile({ kind: 'changeCardType', id: current.id, cardType: kind, parent, timestamp }, destination =>
+        const result = await relocateFile({ kind: 'changeCardType', id: current.id, cardType: kind, parent, timestamp }, destination =>
           new Promise(resolve => setConversionPrompt({
             title: `Make this a ${label} card?`,
             message: `The card moves to ${destination}. Links to the card are updated.`,
             confirm: 'Move',
             resolve,
           })));
+        // The list goes with the card when it was showing the folder the card left.
+        const to = result && result.moved?.find(entry => entry.from === current.id)?.to;
+        if (to && shownFolder && parentOf(current.id) === shownFolder && parentOf(to) !== shownFolder) chooseFolder(parentOf(to));
+        return result;
       }
       const text = editor.current.text();
       const untouched = !needsSave();
@@ -2522,7 +2530,9 @@ function Notebauer() {
   const expositionCardsFolder = folders?.find(path => path.toLowerCase() === 'exposition') ?? 'Exposition';
   const shownManuscriptFolder = !media && !searching && !searchQuery && isExposition(folder) ? folder : null;
   const manuscriptList = Boolean(shownManuscriptFolder) || writing;
-  const locationEntry = reading ?? focusedSide ?? card;
+  const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
+  const readerShown = Boolean(reading) && !(manuscriptOpen && bookAside && !readerExpanded);
+  const locationEntry = (readerShown ? reading : null) ?? focusedSide ?? card;
   const locationPath = locationEntry?.external ? null : locationEntry?.id
     ? parentOf(locationEntry.id) : locationEntry?.draftFolder ?? folder;
   const crumbs = locationPath?.split('/').filter(Boolean) ?? [];
@@ -2765,7 +2775,6 @@ function Notebauer() {
     (!shownManuscriptFolder || (card.draftFolder ?? expositionFolder) === shownManuscriptFolder) ? card : null;
   const search = searchView({ media, writing, searching, query });
   // Layout: the Exposition outline of the manuscript in the main editor (Swift's ExpositionOutline).
-  const manuscriptOpen = Boolean(card?.manuscript || card?.draftKind === 'manuscript');
   // Where you were in the card library before Exposition took over the sidebar; Cards brings you back there.
   const libraryPlace = useRef(null);
   function enterWritingSidebar() {
@@ -3011,7 +3020,7 @@ function Notebauer() {
       if (event.detail === 'action:reveal-card' && vault && outputEntry?.id && cardsById.has(outputEntry.id)) revealLibraryItem(outputEntry.id);
       // Swift's Open PDF or EPUB in Reader…: choose one (from Attachments, or copied in) and read it.
       if (event.detail === 'action:read-pdf' && vault && !busy) {
-        invoke('reader_import', { vaultKey: recovery.current.key, folder: !media && folder && folders?.includes(folder) ? folder : undefined })
+        invoke('reader_import', { vaultKey: recovery.current.key, folder: undefined })
           .then(paths => { if (paths.length) void openPdf({ id: paths[0] }); }, error => setStatus(String(error)));
       }
     };
@@ -3124,7 +3133,7 @@ function Notebauer() {
   const cardsInStack = useCallback(key => researchByPile.get(stacks?.piles[key]) ?? [], [researchByPile, stacks]);
   const currentSection = outline.find(section => section.key === outlineCurrent) ?? outline[0];
   const expositionPane = rightMode === 'cards' && !sideGroups.length ? 'stack' : rightMode;
-  const researchVisible = manuscriptOpen && !reading && (focusWriting || expositionPane === 'stack');
+  const researchVisible = manuscriptOpen && !readerShown && (focusWriting || expositionPane === 'stack');
 
   function openResearchPicker(key) {
     const snapshot = editor.current.snapshot();
@@ -3199,7 +3208,13 @@ function Notebauer() {
   function showManuscriptPane(mode) {
     if (mode !== 'cards') setFocusedPane('primary');
     if (mode === 'hidden') lastRightMode.current = expositionPane;
+    setBookAside(true);
     setRightMode(mode);
+  }
+
+  function showBook() {
+    setReading(open => open && { ...open, page: readerPages.current.get(open.id) ?? open.page, highlight: undefined });
+    setBookAside(false);
   }
 
   function updateWritingFocus(value) {
@@ -3486,7 +3501,7 @@ function Notebauer() {
   // Once generated, keep the marked section current without blocking typing or polling Zotero.
   const bibliographyCache = useRef(null);
   useEffect(() => {
-    if (!researcherOn || !manuscriptOpen || busy || authorTool) return;
+    if (!manuscriptOpen || busy || authorTool) return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       const target = citationTarget();
@@ -3494,7 +3509,7 @@ function Notebauer() {
       const text = target.snapshot.toString();
       if (!autoBibliography(text)) return;
       try {
-        const { sources, manual } = await researcher('citedWorks', text);
+        const { sources, manual } = citedWorks(text);
         if (cancelled) return;
         const key = JSON.stringify([target.session, zoteroStyle, sources]);
         let entries = [];
@@ -3509,7 +3524,7 @@ function Notebauer() {
       } catch (error) { if (!cancelled) setStatus('Bibliography unchanged. ' + (error.message ?? error)); }
     }, 900);
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [researcherOn, manuscriptOpen, manuscriptRevision, card, busy, authorTool, zoteroStyle]);
+  }, [manuscriptOpen, manuscriptRevision, card, busy, authorTool, zoteroStyle]);
 
   function updateBibliography() {
     return perform(async () => {
@@ -3517,15 +3532,9 @@ function Notebauer() {
       if (!target) return false;
       const { snapshot } = target;
       const manuscript = snapshot.toString();
-      if (!researcherOn && manuscript.includes('<!-- nb-auto:')) {
-        throw new Error('Enable Researcher’s Workshop to update this mixed bibliography.');
-      }
-      const { sources, manual } = researcherOn ? await researcher('citedWorks', manuscript) : {
-        sources: researchCitations(manuscript).filter(s => s.action === 'select').map(({ library, key }) => ({ library, key })),
-        manual: undefined,
-      };
-      if (!sources.length && !manual?.length) {
-        throw new Error('Cite a source in this exposition first.');
+      const { sources, manual } = citedWorks(manuscript);
+      if (!sources.length && !manual.length) {
+        throw new Error('No sources cited yet. Insert or cite a card, and its source goes in the bibliography.');
       }
       const entries = sources.length ? await invoke('zotero_bibliography', { sources, style: zoteroStyle }) : [];
       const current = citationTarget();
@@ -4203,7 +4212,7 @@ function Notebauer() {
     ...(researcherOn ? [{ label: 'Research Desk', disabled: busy || !card?.id, run: () => setDeskOpen(true) }] : []),
     ...(highlightsOn ? [{ label: 'Import Zotero Highlights…', disabled: busy, run: showZoteroHighlights }] : []),
     { label: 'Cite Zotero Source…', disabled: busy, run: () => actions.current.selectionZotero() },
-    { label: researcherOn ? 'Update Bibliography' : 'Update Zotero Bibliography…', disabled: busy, run: updateBibliography },
+    { label: 'Update Bibliography', disabled: busy, run: updateBibliography },
     ...workshopAction,
     ...(writerOn ? [
       { label: bookFor(card?.id) ? 'Compile Manuscript…' : 'Compile…', disabled: busy || !manuscripts.length, run: () => bookFor(card?.id) ? compileBook(bookFor(card.id)) : openAuthorTool('Compile Expositions') },
@@ -4250,13 +4259,14 @@ function Notebauer() {
         onType={changeRibbonType}
         onExposition={showExposition} flashcards={vault ? { open: flashcardsOpen, due: flashcardsDue, toggle: () => setFlashcardsOpen(open => !open) } : null}
         trailing={manuscriptOpen && !flashcardsOpen && <div className="exposition-controls">
-          {sideGroups.length > 0 && <div className="exposition-pane-tabs" role="group" aria-label="Research pane">
-            <button type="button" aria-pressed={rightMode === 'stack'} onClick={() => showManuscriptPane('stack')}>Stack</button>
-            <button type="button" aria-pressed={rightMode === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>
+          {(sideGroups.length > 0 || reading) && <div className="exposition-pane-tabs" role="group" aria-label="Beside the writing">
+            <button type="button" aria-pressed={!readerShown && expositionPane === 'stack'} onClick={() => showManuscriptPane('stack')}>Research</button>
+            {sideGroups.length > 0 && <button type="button" aria-pressed={!readerShown && expositionPane === 'cards'} onClick={() => showManuscriptPane('cards')}>Cards</button>}
+            {reading && <button type="button" aria-pressed={readerShown} onClick={showBook}>{isPicturePath(reading.id) ? 'Picture' : 'Reading'}</button>}
           </div>}
-          <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={rightMode !== 'hidden'}
-            title={rightMode === 'hidden' ? 'Show research pane' : 'Hide research pane'}
-            onClick={() => showManuscriptPane(rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
+          <button type="button" className="chrome-icon-button" aria-label="Research pane" aria-pressed={readerShown || rightMode !== 'hidden'}
+            title={readerShown || rightMode !== 'hidden' ? 'Hide the pane beside the writing' : 'Show research pane'}
+            onClick={() => showManuscriptPane(!readerShown && rightMode === 'hidden' ? lastRightMode.current : 'hidden')}><ChromeIcon name="inspector" /></button>
           {researcherOn && <button type="button" className="chrome-icon-button" aria-label="Research Desk" aria-pressed={deskOpen}
             title={deskOpen ? 'Back to writing' : 'Research Desk: chapters, themes and sources'} onClick={() => setDeskOpen(open => !open)}><ChromeIcon name="desk" /></button>}
           <button type="button" className="chrome-icon-button" aria-label="Focus Writing" title="Focus Writing (⇧⌘↩)"
@@ -4305,12 +4315,12 @@ function Notebauer() {
       arrangement={arrangement} arrangements={arrangements} onArrangement={readerExpanded ? null : value => {
         setArrangement(value);
         localStorage.setItem('workspace-arrangement', value);
-        if (manuscriptOpen && !reading) showManuscriptPane('preview');
+        if (manuscriptOpen && !readerShown) showManuscriptPane('preview');
         else if (sideGroups.length) setSidePreview(true);
         else hideMainPreview(false);
       }}
       writingOnly={manuscriptOpen ? rightMode === 'hidden' : sideGroups.length ? !sidePreview : previewHidden}
-      onWritingOnly={readerExpanded || reading ? null : on => {
+      onWritingOnly={readerExpanded || readerShown ? null : on => {
         if (manuscriptOpen) showManuscriptPane(on ? 'hidden' : 'preview');
         else if (sideGroups.length) setSidePreview(!on);
         else hideMainPreview(on);
@@ -4458,10 +4468,10 @@ function Notebauer() {
       {!expositionChrome && !readerExpanded && !focusWriting && (!canvasOpen || flashcardsOpen) && cardRibbon}
       <WorkspaceSplit arrangement={researchVisible ? 'editor-left' : arrangement} research={researchVisible}
         overlay={focusWriting && !focusPinned} peek={researchPeek}
-        onCollapse={reading ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))
+        onCollapse={readerShown ? null : researchVisible ? (focusWriting ? (focusPinned ? toggleFocusPinned : null) : () => showManuscriptPane('hidden'))
           : !manuscriptOpen ? (sideGroups.length ? (sidePreview ? () => setSidePreview(false) : null) : () => hideMainPreview(true)) : null}
-        reader={Boolean(reading)} expanded={readerExpanded} zoom={interfaceSettings.zoom}
-        writingOnly={(canvasOpen && !(mapOpen && researchVisible) && !(flashcardsOpen && studySource && reading)) || !reading && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
+        reader={readerShown} expanded={readerExpanded} zoom={interfaceSettings.zoom}
+        writingOnly={(canvasOpen && !(mapOpen && researchVisible) && !(flashcardsOpen && studySource && readerShown)) || !readerShown && !focusWriting && (manuscriptOpen ? expositionPane === 'cards' || expositionPane === 'hidden' : Boolean(sideGroups.length ? !sidePreview : previewHidden))}>
       <WritingPanes hidden={readerExpanded} focused={focusedPane} focus={setFocusedPane}
         hideBeside={manuscriptOpen && (focusWriting || expositionPane !== 'cards')}
         panes={[{ id: 'primary', title: card?.title ?? 'Writing', content:
@@ -4576,12 +4586,12 @@ function Notebauer() {
         </ManuscriptEditorRow>
         </div>
       </section> }, ...sideGroups.map(renderBesideGroup)]} />
-      {isPicturePath(reading?.id) ? <PictureView key={reading.key} id={reading.id} expanded={readerExpanded}
+      {readerShown && isPicturePath(reading.id) ? <PictureView key={reading.key} id={reading.id} expanded={readerExpanded}
         toggle={() => setReaderExpanded(value => !value)} close={closeReader} reveal={() => revealLibraryItem(reading.id)} /> :
-      reading?.id.endsWith('.webclip') ? <WebStudy key={reading.key} source={reading} vaultKey={recovery.current.key}
+      readerShown && reading.id.endsWith('.webclip') ? <WebStudy key={reading.key} source={reading} vaultKey={recovery.current.key}
         expanded={readerExpanded} toggle={() => setReaderExpanded(value => !value)} close={closeReader}
         created={entry => { if (vaultKey === recovery.current.key) showReaderCard(entry, false); }} /> :
-      reading ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}
+      readerShown ? <PdfReader key={reading.key} source={reading} vaultKey={recovery.current.key} expanded={readerExpanded}
         toggleExpanded={() => setReaderExpanded(value => !value)} close={closeReader} rememberPage={rememberReaderPage}
         detach={detachReader} libraryCards={vault?.cards}
         preferredCardMode={highlightCard} changePreferredCardMode={value => changeSetting('highlightCard', value)}

@@ -688,7 +688,6 @@ dialog.addon-commands {
     grid-template-rows: minmax(0, 1fr) minmax(90px, 26%);
   }
   .reader.reader-expanded .reader-content.reader-with-cards { grid-template-rows: minmax(0, 1fr) 22% 18%; }
-  .reader .reader-toolbar h2 { flex-basis: 100%; }
   .reader .reader-highlights { border-left: 0; border-top: 1px solid var(--line); }
 }
 

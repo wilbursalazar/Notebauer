@@ -5,6 +5,10 @@ import { manuscriptName } from './card-library.js';
 
 export const DETACHED_TAB_TYPE = 'application/x-notebauer-editor-tab';
 
+// Narrower than this a title can't be read; more tabs than fit scroll instead.
+const READABLE = 120;
+const CURRENT = 140;
+
 export default function EditorTabs({ tabs, active, busy, manuscript, quiet = manuscript, label, newLabel, panel = 'live-editor', focused = true,
   onSelect, onClose, onNew, onMenu, onBeside, onInspector, inspectorVisible, onTearOff, onReturnTab, onManuscriptDrag }) {
   const row = useRef(null);
@@ -18,10 +22,10 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
   const [dropTarget, setDropTarget] = useState(false);
   const mac = /Mac/i.test(navigator.platform);
   const activeIndex = tabs.findIndex(tab => tab.id === active);
-  const even = Math.max(44, Math.min(200, available / Math.max(1, tabs.length)));
-  const protectActive = frozenWidth === null && tabs.length > 1 && even < 110;
-  const inactive = frozenWidth ?? (protectActive ? Math.max(44, Math.min(200, (available - 110) / (tabs.length - 1))) : even);
-  const overflow = quiet || (protectActive ? 110 + inactive * (tabs.length - 1) > available + 0.5
+  const even = Math.max(READABLE, Math.min(200, available / Math.max(1, tabs.length)));
+  const protectActive = frozenWidth === null && tabs.length > 1 && even < CURRENT;
+  const inactive = frozenWidth ?? (protectActive ? Math.max(READABLE, Math.min(200, (available - CURRENT) / (tabs.length - 1))) : even);
+  const overflow = quiet || (protectActive ? CURRENT + inactive * (tabs.length - 1) > available + 0.5
     : inactive * tabs.length > available + 0.5);
 
   useLayoutEffect(() => {
@@ -76,12 +80,12 @@ export default function EditorTabs({ tabs, active, busy, manuscript, quiet = man
       <div className="editor-tab-list" role="tablist" aria-label={label ?? (manuscript ? 'Exposition tabs' : 'Card tabs')}>
         {tabs.map((tab, index) => {
           const current = index === activeIndex;
-          const width = current && protectActive ? 110 : inactive;
+          const width = current && protectActive ? CURRENT : inactive;
           const dragged = pull?.id === tab.id ? pull : null;
           const tearable = onTearOff && tab.id && !tab.external;
           const movable = onManuscriptDrag && tab.manuscript && tab.id && !tab.external;
           const title = tab.manuscript && tab.id ? manuscriptName(tab.id) : displayCardTitle(tab.title);
-          return <div className="editor-tab" data-current={current || undefined} data-crowded={width < 96 || undefined} key={tab.id ?? 'draft'}
+          return <div className="editor-tab" data-current={current || undefined} data-crowded={width < CURRENT || undefined} key={tab.id ?? 'draft'}
             data-focused={current && focused || undefined} data-pulling={Boolean(dragged) || undefined}
             ref={current ? selected : null} style={{ width: quiet ? undefined : width, transform: dragged ? `translate(${dragged.x}px, ${dragged.y}px)` : undefined }}>
             <button type="button" className="editor-tab-title" role="tab" aria-selected={current}
