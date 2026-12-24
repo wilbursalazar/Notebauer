@@ -38,7 +38,7 @@ export interface FileSystem {
   stat(path: string): Promise<Stat | null>;
   readText(path: string): Promise<string>;
   readBytes(path: string): Promise<Uint8Array>;
-  /** Where every call is a slow round trip (iPhone, iPad): the whole vault in one, never waiting for iCloud. */
+  /** The whole vault's files and folders in one call, as every call is a round trip. (iPhone and iPad: never waiting for iCloud.) */
   tree?(): Promise<TreeEntry[]>;
   /** Many files' texts in one call; null for one that can't be read now. */
   readTexts?(paths: string[]): Promise<Array<FileText | null>>;

@@ -1,4 +1,4 @@
-// The vault read in a few calls (iPhone, iPad), with cards iCloud hasn't brought yet.
+// The vault read in a few calls, with cards iCloud hasn't brought yet.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
@@ -22,7 +22,7 @@ async function setup() {
   await writeFile(path.join(root, 'Research/Three.md'), '# Three\n\n[[Two]]\n');
   await writeFile(path.join(root, 'Notebauer/Themes/Readme.md'), '# Not a card\n');
   await writeFile(path.join(root, '.Hidden.md'), '# Hidden\n');
-  const base = await nodeFileSystem(root);
+  const { tree, readTexts, ...base } = await nodeFileSystem(root); // file by file, as where there is no `tree`
   const waiting = new Set<string>(), read: string[][] = [];
   const fs: FileSystem = { ...base, name: base.name, location: base.location,
     list: (p: string) => base.list(p), stat: (p: string) => base.stat(p),
@@ -113,5 +113,27 @@ test('folders and PDFs found through the tree are the ones a walk finds', async 
     assert.deepEqual(await new Boards(fs).folders(), await new Boards(base).folders());
     assert.deepEqual(await listMedia(fs), await listMedia(base));
     assert.deepEqual(await listMedia(fs), [{ path: 'Research/Papers/A.pdf', highlights: 0 }]);
+  } finally { await done(); }
+});
+
+test('the desktop reads the vault in a few calls too, and never trusts a file that only just changed', async () => {
+  const { root, base, done } = await setup();
+  try {
+    const fs = await nodeFileSystem(root), vault = new Vault(fs);
+    const old = new Date(Date.now() - 60_000);
+    for (const name of ['One.md', 'Research/Two.md', 'Research/Three.md']) await utimes(path.join(root, name), old, old);
+    const quick = await vault.listWithFolders(), slow = await new Vault(base).listWithFolders();
+    assert.deepEqual(quick.cards, slow.cards);
+    assert.deepEqual(quick.folders, slow.folders);
+    assert.deepEqual([...quick.texts].sort(), [...slow.texts].sort());
+    assert.ok(!(await fs.tree!()).some(entry => entry.path.includes('Hidden')));
+    assert.deepEqual(await fs.readTexts!(['One.md', 'Gone.md', '../outside.md']), [{ text: '# One\n\n[[Two]]\n' }, null, null]);
+    // Two edits of the same length within one tick of a coarse clock.
+    const now = new Date();
+    for (const word of ['Uno', 'Ein']) {
+      await writeFile(path.join(root, 'One.md'), `# ${word}\n\n[[Two]]\n`);
+      await utimes(path.join(root, 'One.md'), now, now);
+      assert.ok((await vault.listWithFolders()).cards.some(card => card.title === word), word);
+    }
   } finally { await done(); }
 });

@@ -89,6 +89,8 @@ button, input, select, textarea, [role="treeitem"], .library-folder, .chrome-sta
   transition: background-color var(--t-hover) ease-out, color var(--t-hover) ease-out, border-color var(--t-hover) ease-out,
     box-shadow var(--t-hover) ease-out, opacity var(--t-hover) ease-out;
 }
+/* A highlight arrives at once, so the answer is never late. */
+:is(button, [role="treeitem"], .library-folder, .chrome-stack li, .editor-tab, .manuscript-outline-section):is(:hover, :active) { transition-duration: 0s; }
 /* Menus highlight instantly, as an NSMenu does: a fading highlight feels laggy under the pointer. */
 :is(.library-menu, .chrome-menu-list) button { transition: none; }
 

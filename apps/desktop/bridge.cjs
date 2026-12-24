@@ -185,7 +185,7 @@ const addonRequests = new WeakMap(); // webContents -> pending approval or reque
 const drops = new Map(); // webContents id -> string[]
 let nextToken = 1;
 
-const OPS = new Set(['list', 'stat', 'readText', 'readBytes', 'writeText', 'writeBytes', 'mkdir', 'rename', 'remove', 'trash']);
+const OPS = new Set(['list', 'tree', 'stat', 'readText', 'readTexts', 'readBytes', 'writeText', 'writeBytes', 'mkdir', 'rename', 'remove', 'trash']);
 const recoveryFile = key => {
   if (typeof key !== 'string' || !/^[0-9a-f]{64}$/i.test(key)) throw new Error('Invalid recovery key.');
   return path.join(app.getPath('userData'), 'recovery', `${key}.json`);

@@ -14,8 +14,8 @@ const paths = {
   importCard: 'M10 2.5v10m-4-4 4 4 4-4M3 12v3.5A1.5 1.5 0 0 0 4.5 17h11a1.5 1.5 0 0 0 1.5-1.5V12',
   exportCard: 'M10 12.5v-10m-4 4 4-4 4 4M3 12v3.5A1.5 1.5 0 0 0 4.5 17h11a1.5 1.5 0 0 0 1.5-1.5V12',
   cards: 'M4.5 7h9A1.5 1.5 0 0 1 15 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 3 14.5v-6A1.5 1.5 0 0 1 4.5 7ZM6 4h9.5A1.5 1.5 0 0 1 17 5.5V12',
-  // Unfiled: a folder that isn't there. The card stack means cards, and only cards.
-  unfiled: folder,
+  // Unfiled: cards standing in a box, not put away yet.
+  unfiled: 'M4.75 9h10.5a1.25 1.25 0 0 1 1.25 1.4l-.6 4.75A1.5 1.5 0 0 1 14.4 16.5H5.6a1.5 1.5 0 0 1-1.5-1.35L3.5 10.4A1.25 1.25 0 0 1 4.75 9ZM4.75 6h10.5M6.25 3h7.5',
   bolt: 'M11.8 1.5 3.6 11h5.6l-1.4 7.5L16.4 8.3h-5.6l1-6.8Z',
   writingHistory: 'M3 5h14v12H3ZM6 3v4m8-4v4M3 9h14M6.5 12h.4m3 0h.4m3 0h.4M6.5 14.5h.4m3 0h.4',
   clock: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM10 6.5V10l2.5 1.5',
@@ -96,7 +96,7 @@ const width = name => ['more', 'grip'].includes(name) ? '2.2' : '1.5';
 export function Glyph({ name, size = 18, className, title }) {
   if (!Object.hasOwn(paths, name)) return null;
   return <svg className={className} width={size} height={size} viewBox="0 0 20 20" fill={fill(name)}
-    stroke="currentColor" strokeWidth={width(name)} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={name === 'unfiled' ? '1.9 2.7' : undefined}
+    stroke="currentColor" strokeWidth={width(name)} strokeLinecap="round" strokeLinejoin="round"
     aria-hidden={title ? undefined : true} role={title ? 'img' : undefined} aria-label={title}>
     {title && <title>{title}</title>}
     <path d={paths[name]} />

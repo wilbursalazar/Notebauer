@@ -4,7 +4,7 @@ import { ConflictError, ExistsError, type FileSystem, type FileText, type TreeEn
 import { checkKey, parseDraft, type RecoveryStore } from '@notebauer/core/recovery.ts';
 
 export interface UniversalBridge {
-  /** The bridge answers `tree` and `readTexts` (iPhone and iPad): the vault is read in a few calls. */
+  /** The bridge answers `tree` and `readTexts` (Mac, Windows, Linux, iPhone, iPad): the vault is read in a few calls. */
   bulk?: boolean;
   addonToken?(token: number, id: string, value: string | null): Promise<void>;
   addonAccountGet?(token: number, addon: { id: string }, url: string, signal: AbortSignal): Promise<{ status: number; contentType: string; text: string }>;

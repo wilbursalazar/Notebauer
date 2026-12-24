@@ -60,7 +60,10 @@ body { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, input, select { border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 button { min-height: 35px; padding: 6px 12px; cursor: pointer; }
-button:hover:enabled { background: var(--selection); }
+/* Pointing at a button tints whatever colour it already has, so a filled button keeps its fill and its label stays
+   readable; pressing tints it more, at once, before anything it starts has happened. */
+button:hover:enabled { background-image: linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 0 100%); }
+button:active:enabled:not(.link-button) { background-image: linear-gradient(color-mix(in srgb, var(--ink) 16%, transparent) 0 100%) !important; }
 button:disabled { opacity: .5; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }

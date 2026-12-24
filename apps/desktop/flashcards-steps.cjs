@@ -247,6 +247,23 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
     await shot('picture-beside');
     return (await text('.flash-box-source')).includes('Leibniz');
   });
+  await check('newKey', async () => { // ⇧⌘N writes a flashcard for the deck on show, also while studying, and never over one being written
+    const press = () => run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', metaKey: true, shiftKey: true, bubbles: true, cancelable: true })); 0`);
+    const box = () => run(`!!document.querySelector('.flash-box')`), folder = () => run(`[...document.querySelectorAll('dialog[open]')].some(d => d.innerText.includes('New Folder'))`);
+    if (await run(`!document.querySelector('.flash-view')`)) await run(`document.querySelector('.chrome-types [aria-label="Flashcards"]').click(); 0`);
+    await until(`!!document.querySelector('.flash-side .flash-decks table')`, 'the decks'); await pickDeck('Latin'); await wait(300);
+    if (await box()) { await run(`document.querySelector('.flash-box [aria-label="Close"]').click(); 0`); await wait(300); } // left by the step before
+    await press(); await until(`!!document.querySelector('.flash-box .cm-content')`, 'the box'); await wait(300);
+    if (await folder()) return 'it asked for a folder';
+    await page.insertText('Salve'); await wait(200); await press(); await wait(300); await shot('new-key');
+    const kept = (await text('.flash-box')).includes('Salve'), deck = await run(`document.querySelector('.flash-box').innerText.includes('Latin') || [...document.querySelectorAll('.flash-box select, .flash-box input')].some(e => e.value === 'Latin')`);
+    await key('Escape'); await until(`!document.querySelector('.flash-box')`, 'the box to close');
+    await run(`document.querySelector('.chrome-types [aria-label="Cards"]').click(); 0`); await until(`!document.querySelector('.flash-view')`, 'the notes'); await wait(300);
+    await press(); await wait(400);
+    const beside = await folder(), none = !await box(); await key('Escape'); await wait(300);
+    await run(`document.querySelectorAll('dialog[open]').forEach(d => d.close()); 0`);
+    return kept && deck && beside && none || JSON.stringify({ kept, deck, beside, none });
+  });
   await check('reopens', async () => { // the app opens in Cards, Exposition or Flashcards, wherever it was left
     put('Manuscripts/Essay.md', '# Essay\n\nA long argument.\n'); await wait(1500);
     const at = () => run(`document.querySelector('.chrome-types [aria-pressed="true"]')?.getAttribute('aria-label')`), seen = [];

@@ -3,9 +3,12 @@
 import { constants } from 'node:fs';
 import { chmod, link, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { checkPath, ConflictError, ExistsError, type Entry, type FileSystem, type Stat } from '../fs.ts';
+import { checkPath, ConflictError, ExistsError, visible, type Entry, type FileSystem, type FileText, type Stat, type TreeEntry } from '../fs.ts';
 
 let counter = 0;
+
+/** Some disks record a change only to the nearest second or two, so a file changed this lately is read again next time. */
+const SETTLED = 3000;
 
 export async function nodeFileSystem(folder: string, trash?: (absolute: string) => Promise<void>): Promise<FileSystem> {
   const root = await realpath(folder);
@@ -112,6 +115,34 @@ export async function nodeFileSystem(folder: string, trash?: (absolute: string) 
       await inside(absolute);
       return new Uint8Array(await readFile(absolute));
     },
+    async tree() {
+      const found: TreeEntry[] = [];
+      const scan = async (folder: string): Promise<void> => {
+        await Promise.all((await readdir(resolve(folder, true), { withFileTypes: true })).map(async entry => {
+          if (!visible(entry.name)) return;
+          const id = folder ? `${folder}/${entry.name}` : entry.name, what = kind(entry);
+          if (what === 'directory') {
+            // One that can't be read is still shown; one deleted meanwhile isn't.
+            try { await scan(id); } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return; }
+            found.push({ path: id, kind: what, size: 0, modifiedAt: null });
+          } else if (what === 'file') {
+            const info = await lstat(resolve(id)).catch(() => null);
+            if (info?.isFile()) found.push({ path: id, kind: what, size: info.size, modifiedAt: info.mtimeMs });
+          }
+        }));
+      };
+      await scan('');
+      return found;
+    },
+    readTexts: paths => Promise.all(paths.map(async (relative): Promise<FileText | null> => {
+      try {
+        const absolute = resolve(relative), info = await lstat(absolute);
+        if (!info.isFile()) return null;
+        await inside(absolute);
+        const text = await readFile(absolute, 'utf8');
+        return Date.now() - info.mtimeMs < SETTLED ? { text, stale: true } : { text };
+      } catch { return null; }
+    })),
     writeText: (relative, text, options) => atomicWrite(resolve(relative), text, options?.expected, options?.createOnly),
     writeBytes: (relative, data, options) => atomicWrite(resolve(relative), data, undefined, options?.createOnly),
     async mkdir(relative) { await mkdir(resolve(relative), { recursive: true }); },

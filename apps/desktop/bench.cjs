@@ -8,7 +8,7 @@
 // NOTEBAUER_BENCH_CARDS=5000 node bench.cjs also measures a large vault: time to show the library,
 // search, switching folders, and memory.
 const { app, BrowserWindow } = require('electron');
-const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
@@ -46,6 +46,20 @@ if (!process.versions.electron) {
   const blocks = n => `| Item | Count |\n| --- | --- |\n| Cards ${n} | ${n} |\n\n- [ ] Task ${n}\n- [x] Done ${n}\n\n> [!tip] Note ${n}\n> ${paragraph(n, 10)}\n\n> [!toggle]- More ${n}\n> ${paragraph(n + 2, 10)}\n\n$$\n\\frac{${n}}{2}\n$$\n\nInline $x^${n % 9}$ math.`;
   const long = Array.from({ length: 100 }, (_, p) => (p % 10 === 0 ? `## Section ${p / 10 + 1}\n\n${blocks(p)}\n\n` : '') + (p % 7 === 3 ? `- ${paragraph(p, 12)}\n- ${paragraph(p + 1, 12)}` : paragraph(p, 50))).join('\n\n');
   writeFileSync(path.join(vault, 'Zettel', '0 Long card.md'), `---\ncard_id: '0'\n---\n# Long card\n\n${long}\n`);
+  // Flashcards, a fifth as many as the notes, each with a year of reviews behind it.
+  mkdirSync(path.join(vault, 'Latin')); mkdirSync(path.join(vault, 'Manuscripts')); mkdirSync(path.join(vault, '.notebauer'), { recursive: true });
+  writeFileSync(path.join(vault, 'Manuscripts', 'Bench Essay.md'), `# Bench Essay\n\n${long}\n`);
+  const review = { version: 1, newPerDay: 20, items: {}, log: [] }, day = 86_400_000, today = Date.now();
+  for (let i = 1; i <= Math.ceil(count / 5); i++) {
+    writeFileSync(path.join(vault, 'Latin', `Q${i}.md`), `---\nuid: bench${i}\nnotebauer_kind: flashcard\n---\nQuestion ${i}\n\n%% back %%\n\nAnswer ${i}\n`);
+    review.items[`bench${i}#forward`] = { state: 'review', due: today + (i % 9 - 4) * day, stability: 20, difficulty: 5, reps: 9, lapses: i % 5, last: today - 9 * day, step: 0 };
+    for (let r = 0; r < 12; r++) review.log.push({ id: `bench${i}#forward`, at: today - ((i * 7 + r * 31) % 360) * day, rating: 3, state: 'review', interval: 1440 });
+  }
+  review.log.sort((a, b) => a.at - b.at);
+  writeFileSync(path.join(vault, '.notebauer', 'flashcards.json'), JSON.stringify(review));
+  // Written a while ago, as nearly every real note was (a file changed in the last seconds is always read again).
+  const hourAgo = new Date(Date.now() - 3_600_000);
+  for (const name of readdirSync(vault, { recursive: true })) utimesSync(path.join(vault, name), hourAgo, hourAgo);
   writeFileSync(path.join(profile, 'universal-last-vault.json'), JSON.stringify({ path: vault }));
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -118,6 +132,38 @@ if (!process.versions.electron) {
       results.folderSwitchMs = { ...stats(folders.filter(t => t >= 0)), failed: folders.filter(t => t < 0).length };
       await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Unfiled')); all?.click(); })(); 0`);
       await wait(500);
+      // Everyday clicks: from the click until the new screen is painted. `blocked` is the longest the window was frozen meanwhile.
+      await run(`window.benchClick = (find, test) => new Promise(resolve => {
+        let last = performance.now(), blocked = 0, seen = null; const start = last; find().click();
+        const tick = () => { const now = performance.now(); blocked = Math.max(blocked, now - last); last = now;
+          if (seen === null && test()) seen = now - start;
+          if (now - start > 10000) return resolve({ ms: -1, blocked });
+          if (seen !== null && now - start > seen + 300) return resolve({ ms: seen, blocked });
+          requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+      }); 0`);
+      const clicks = {};
+      const time = async (name, find, test) => { const got = await run(`benchClick(() => ${find}, () => ${test})`); (clicks[name] ??= []).push(got); await wait(250); };
+      const place = name => `document.querySelector('.chrome-types [aria-label="${name}"]')`;
+      const row = n => `[...document.querySelectorAll('button.library-card')][${n}]`;
+      await run(`document.querySelector('li[data-path="Quick"]')?.click(); 0`); await wait(500);
+      for (let i = 0; i < 6; i++) {
+        const title = await run(`${row(i + 1)}.innerText.trim().split('\\n')[0]`);
+        await time('openCard', row(i + 1), `document.querySelector('#live-editor .cm-content')?.textContent.includes(${JSON.stringify(title)})`);
+      }
+      for (let i = 0; i < 4; i++) {
+        await time('toFlashcards', place('Flashcards'), `!!document.querySelector('.flash-year')`);
+        await time('startStudy', `document.querySelector('.flash-home .flash-primary')`, `!!document.querySelector('.flash-question')`);
+        await time('showAnswer', `[...document.querySelectorAll('.flash-study button')].find(b => b.innerText.startsWith('Show Answer'))`, `!!document.querySelector('.flash-answer')`);
+        const question = await run(`document.querySelector('.flash-question').innerText`);
+        await time('rate', `document.querySelector('.flash-rate[data-rating="3"]')`, `document.querySelector('.flash-question')?.innerText !== ${JSON.stringify(question)}`);
+        await time('home', `[...document.querySelectorAll('.flash-bar button')].find(b => b.innerText === 'Home')`, `!!document.querySelector('.flash-year')`);
+        await time('toCards', place('Cards'), `!document.querySelector('.flash-view') && document.querySelectorAll('button.library-card').length > 0`);
+        await time('toExposition', place('Exposition'), `document.querySelector('#live-editor .cm-content')?.textContent.includes('Bench Essay')`);
+        await time('backToCards', place('Cards'), `!document.querySelector('.exposition-workspace') && document.querySelectorAll('button.library-card').length > 0`);
+      }
+      results.clicks = Object.fromEntries(Object.entries(clicks).map(([name, list]) => [name, { ...stats(list.map(item => item.ms)), blocked: Math.round(Math.max(...list.map(item => item.blocked))) }]));
+      if (process.env.NOTEBAUER_BENCH_CLICKS) { console.log(JSON.stringify(results, null, 1)); app.exit(0); return; }
       const open = async title => {
         await run(`(() => { const all = [...document.querySelectorAll('.chrome-rail-button')].find(e => e.getAttribute('aria-label')?.startsWith('Unfiled')); all?.click(); })(); 0`);
         // Long lists draw a page of rows at a time (card-library.jsx): scroll down until the card's row is drawn.

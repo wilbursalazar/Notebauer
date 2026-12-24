@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('notebauer', {
     onWindowClosed(handler) { ipcRenderer.on('universal:window-closed', (_event, label) => handler(label)); },
     choose: () => request('universal:choose'),
     restore: () => request('universal:restore'),
+    bulk: true, // tree and readTexts: the vault in a few calls
     fs: (token, op, ...args) => request('universal:fs', token, op, ...args),
     zoom: factor => request('universal:zoom', factor),
     quit: () => request('universal:quit'),

@@ -163,7 +163,6 @@
 }
 .chrome-print { display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: 28px; padding: 0 12px; border: 0;
   border-radius: 7px; background: var(--accent); color: var(--on-accent, #fff); font-size: 14px; font-weight: 600; }
-.chrome-print:hover:not(:disabled) { filter: brightness(1.08); }
 .chrome-print:disabled { opacity: .5; }
 
 /* The list header and the card-type ribbon share one band (Swift), so both take its height. */

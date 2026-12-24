@@ -261,6 +261,12 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
   };
   // The same small box as everywhere else, over the decks; it stays for the next card until it is closed.
   const add = which => { setNotice(''); newFlashcard({ type: 'basic', deck: which ?? undefined, again: true, returnTo: () => view.current?.focus({ preventScroll: true }) }); };
+  // ⇧⌘N: a new flashcard in the deck on show. A card already being written is left alone.
+  useEffect(() => {
+    const listener = event => { event.preventDefault(); if (!document.querySelector('.flash-box')) add(here); };
+    window.addEventListener('notebauer-new-flashcard', listener);
+    return () => window.removeEventListener('notebauer-new-flashcard', listener);
+  });
   const deleteCards = async paths => {
     const one = paths.length === 1;
     if (!window.confirm(`Move ${one ? 'this flashcard' : `these ${paths.length} flashcards`} to the Trash? You can put ${one ? 'it' : 'them'} back from the Trash.`)) return false;
@@ -520,7 +526,7 @@ function Decks({ side, active, pick, waiting, showWaiting, counts, newLeft, stud
                   onClick={event => { if (menu === own) setMenu(null); else if (side) { const box = event.currentTarget.getBoundingClientRect(); openMenu(own, box.left, box.bottom + 4); } else setMenu(own); }}>⋯</button>
                 {menu === own && <div className="flash-deck-menu" role="menu" style={side ? menuAt : undefined}>
                   {side && <button type="button" role="menuitem" onClick={() => { setMenu(null); browse(own); }}>Browse Cards</button>}
-                  <button type="button" role="menuitem" onClick={() => { setMenu(null); add(own); }}>Add Card</button>
+                  <button type="button" role="menuitem" onClick={() => { setMenu(null); add(own); }}>Add Card{side ? ' (⇧⌘N)' : ''}</button>
                   <button type="button" role="menuitem" disabled={isDefault} onClick={() => { setMenu(null); setRenaming({ deck: own, text: row.name }); }}>Rename…</button>
                   <button type="button" role="menuitem" onClick={() => { setMenu(null); setNaming({ parent: own, text: '' }); if (collapsed.has(own)) toggle(own); }}>New Subdeck…</button>
                   <label className="flash-deck-move">Move into

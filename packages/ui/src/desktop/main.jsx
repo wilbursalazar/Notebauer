@@ -671,7 +671,8 @@ function Notebauer() {
         // Through chrome.current (set every render): this listener isn't re-made when the folder changes,
         // so a captured newCard would put the card in whichever folder was chosen when it was last made.
         if (event.altKey) { void chrome.current.newCard(true); return; }
-        if (event.shiftKey && !window.dispatchEvent(new CustomEvent('notebauer-new-folder', { cancelable: true }))) return;
+        // ⇧⌘N makes what the screen holds: a flashcard in Flashcards, a folder beside the notes.
+        if (event.shiftKey && ['notebauer-new-flashcard', 'notebauer-new-folder'].some(name => !window.dispatchEvent(new CustomEvent(name, { cancelable: true })))) return;
         chrome.current.newCard();
       } else if (key === 'o' && event.shiftKey && !event.altKey && vault) {
         event.preventDefault();
