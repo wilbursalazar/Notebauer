@@ -61,6 +61,7 @@ import { placeChapterLast } from '../desktop/exposition-list.jsx';
 import { Guard } from './guard.jsx';
 import { ActionMenu, NameSheet, Sheet } from './parts.jsx';
 import { FindBar } from './find-bar.jsx';
+import { keepLine, keepPlace, resumePlace, showLine } from './resume.js';
 import './mobile-app.css';
 import './touch.css';
 
@@ -174,7 +175,24 @@ export default function MobileApp() {
       cards: [...state.cards.filter(item => item.id !== entry.id && item.id !== previousId), entry] }));
   }, []);
 
+  // The app opens where it was left: the same list, card or chapter, and line.
+  const resumed = useRef(false);
+  const resume = result => {
+    if (resumed.current || !result) return;
+    resumed.current = true;
+    const place = resumePlace({ key: result.recovery_key, cards: result.cards, folders: result.folders });
+    if (!place) return;
+    setSelection(place.selection);
+    if (place.open) setOpen({ id: place.open, serial: ++openSerial.current });
+    if (place.writing) setWriting({ id: place.writing, serial: ++openSerial.current });
+    setScreen(place.screen);
+  };
+  useEffect(() => {
+    if (library && resumed.current) keepPlace({ key: library.key, selection, screen, open: open?.id ?? null, writing: writing?.id ?? null });
+  }, [library?.key, selection, screen, open?.id, writing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const loadVault = useCallback(result => {
+    resume(result);
     setLibrary(result ? { session: result.session, key: result.recovery_key, name: result.name, cards: result.cards, folders: result.folders, waiting: result.waiting ?? 0 } : null);
     if (!result) return;
     setProblem('');
@@ -1091,6 +1109,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
         if (!live.current) return;
         state.current.raw = entry.draft ? null : raw;
         view.load(raw);
+        showLine(entry.id, view);
         setOutlineText(raw);
         setSaved(!entry.draft);
         // A new one is ready to be typed in; one opened to read keeps the keyboard away until it is tapped.
@@ -1098,7 +1117,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       } catch (error) { if (live.current) setStatus(`Couldn't open this exposition: ${error.message ?? error}`); }
     })();
     // Leaving the app saves at once, as leaving the document does.
-    const hidden = () => { if (document.visibilityState === 'hidden') { void keepUnsavedNow(); void save(); } };
+    const hidden = () => { if (document.visibilityState === 'hidden') { keepLine(state.current.id, view, host.current); void keepUnsavedNow(); void save(); } };
     document.addEventListener('visibilitychange', hidden);
     return () => { live.current = false; closed(); stopPictures(); document.removeEventListener('visibilitychange', hidden); void save(); view.destroy?.(); };
   }, []);
@@ -1719,6 +1738,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
         if (!live.current) return;
         state.current.raw = entry.draft ? null : raw;
         view.load(raw);
+        showLine(entry.id, view);
         setText(raw);
         // A preview that was already open (it stays open from card to card) typeset the empty editor before the card
         // arrived; loading isn't an edit, so tell it now.
@@ -1732,7 +1752,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       } catch (error) { if (live.current) setStatus(`Couldn't open this card: ${error.message ?? error}`); }
     })();
     // Leaving the card or the app saves at once.
-    const hidden = () => { if (document.visibilityState === 'hidden') { void keepUnsavedNow(); void save(); } };
+    const hidden = () => { if (document.visibilityState === 'hidden') { keepLine(state.current.id, view, host.current); void keepUnsavedNow(); void save(); } };
     document.addEventListener('visibilitychange', hidden);
     return () => {
       live.current = false;

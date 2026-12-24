@@ -61,7 +61,9 @@ The first letter after opening a card takes 125 to 175 ms; not looked into yet. 
 - [x] The same card edited in two places: both are kept, yours as "Title (copy)", and writing goes on there. An open card with
   nothing unsaved shows the change from elsewhere when the app is come back to.
 - [ ] Versions iCloud itself sets aside when both devices were offline: not shown yet; needs two real devices.
-- [ ] Low memory: come back to the same card, place and draft after iOS drops the page.
+- [x] Come back to the same list, card or chapter, and place in the text, after iOS drops the page or the app is closed. Tried by killing the app in
+  the iPhone simulator (a chapter) and by the mobile test (a card, a chapter); if it goes down while coming back, it starts at the list.
+  Not kept: an open PDF, the caret, a second card beside. Not tried on a device.
 - [x] An error screen with Try Again instead of a blank page (written; not seen, nothing makes it fail).
 - [ ] mobile-check three times in a row before each install.
 

@@ -436,8 +436,9 @@ if (!process.versions.electron) {
       // Split View or a turn of the device, straight after typing: the layout changes, the card stays open and its last words are kept.
       const nextFile = path.join(vault, 'Zettel', next ?? 'missing.md');
       const resized = async (width, height, layout, words) => {
-        await run(`(() => { const content = document.querySelector('.m-card .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
-        await wait(50);
+        await run(`document.querySelector('.m-card .cm-content').focus(); 0`); await wait(150);
+        for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'Down', modifiers: ['meta'] });
+        await wait(150);
         await page.insertText(' ' + words);
         window.setContentSize(width, height);
         await waitFor(`document.querySelector('.${layout}') && document.querySelector('.m-card .cm-content')?.textContent.includes('${words}')`, 'the card after resizing to ' + width);
@@ -1280,6 +1281,42 @@ if (!process.versions.electron) {
       }
       touching.detach();
       }
+      {
+      // The app comes back where it was left: a card, then a chapter, each at its line, after the page is dropped.
+      const long = title => `# ${title}\n\n` + Array.from({ length: 120 }, (_, i) => `Paragraph ${i + 1} of ${title}.`).join('\n\n') + '\n';
+      writeFileSync(path.join(vault, 'Zettel', 'Long read.md'), long('Long read'));
+      const chapterFile = readdirSync(vault, { recursive: true }).map(String).find(name => name.endsWith('/Middle.md'));
+      writeFileSync(path.join(vault, chapterFile), readFileSync(path.join(vault, chapterFile), 'utf8').trimEnd() + '\n\n' + long('Long chapter').split('\n\n').slice(1).join('\n\n'));
+      window.setContentSize(390, 844);
+      const again = async () => { page.reload(); await wait(1200); await waitFor(`Boolean(document.querySelector('.m-app'))`, 'the app again'); await wait(3500); };
+      const top = () => run(`(() => { const host = document.querySelector('.m-detail .m-editor, .m-screen .m-editor'), box = host?.getBoundingClientRect(); return host && [...host.querySelectorAll('.cm-line')].find(e => e.textContent && e.getBoundingClientRect().bottom > box.top + 4)?.textContent; })()`);
+      const leave = async () => {
+        await run(`for (const part of document.querySelectorAll('.m-editor, .m-editor .cm-scroller')) part.scrollTop = 2400; 0`); await wait(400);
+        const line = await top();
+        await run(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); 0`);
+        await wait(300);
+        return line;
+      };
+      const number = line => Number(/Paragraph (\d+)/.exec(line ?? '')?.[1] ?? NaN);
+      const back = async (line, words) => { const now = await top().catch(() => null), same = number(line) > 9 && Math.abs(number(now) - number(line)) <= 1; if (!same) console.log(words, 'left at', line, 'came back at', now); return same; };
+      const list = async name => { await run(`localStorage.removeItem('mobile-place'); 0`); page.reload(); await wait(1200); await waitFor(`Boolean(document.querySelector('.m-back'))`, 'the list'); await wait(3300);
+        await run(`document.querySelector('.m-back').click(); 0`); await wait(400);
+        if (!await run(`[...document.querySelectorAll('.m-app button')].some(e => e.textContent.startsWith('${name}'))`)) console.log('no', name, await run(`document.querySelector('.m-app').innerText.slice(0, 400)`));
+        await run(`[...document.querySelectorAll('.m-app button')].find(e => e.textContent.trim().startsWith('${name}')).click(); 0`); await wait(500); };
+      await list('All Cards');
+      await run(`${row('Long read')}.click(); 0`);
+      await waitFor(`document.querySelector('.cm-content')?.textContent.includes('Paragraph 1 of')`, 'the long card'); await wait(500);
+      const cardLine = await leave(); await again();
+      results.resumeCard = await back(cardLine, 'card');
+      await list('Exposition');
+      await run(`[...document.querySelectorAll('.expo-row')].find(e => e.textContent.includes('Middle')).click(); 0`);
+      await waitFor(`document.querySelector('.cm-content')?.textContent.includes('Paragraph 1 of')`, 'the long chapter'); await wait(500);
+      const chapterLine = await leave(); await again();
+      results.resumeChapter = await back(chapterLine, 'chapter');
+      // Going down while coming back: the next start shows the list.
+      await run(`localStorage.setItem('mobile-place-trying', '1'); 0`); await again();
+      results.resumeSafe = await run(`!document.querySelector('.cm-content') && Boolean(document.querySelector('.m-row-main'))`);
+      }
     } catch (error) {
       console.log('mobile check stopped:', error.message);
     }
@@ -1287,7 +1324,7 @@ if (!process.versions.electron) {
     results.backWidth = slimBacks.length === 0;
     if (slimBacks.length) console.log('narrow Back:', slimBacks.join(', '));
     for (const [control, screen] of unnamed) console.log('no name:', screen, control);
-    const names = ['named', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['named', 'resumeCard', 'resumeChapter', 'resumeSafe', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
