@@ -27,6 +27,8 @@
     out.openCard = middle(opens);
     // Typing: each letter from the key to the drawn page.
     const content = document.querySelector('.m-card .cm-content'); content.focus();
+    // The keyboard and its bar opening are timed apart from the letters.
+    { const start = performance.now(); let last = start, longest = 0; while (performance.now() - start < 1200) { await new Promise(requestAnimationFrame); const now = performance.now(); longest = Math.max(longest, now - last); last = now; } out.keyboardStall = +longest.toFixed(1); }
     let tile = content.cmTile ?? content.cmView; const view = (tile.root ?? tile).view ?? tile.view;
     const keys = [], before = view.state.doc.toString(), blocks = [];
     for (const letter of 'the quick brown fox jumps over the lazy dog and reads on') {
@@ -34,7 +36,7 @@
       view.dispatch({ changes: { from: at, insert: letter }, selection: { anchor: at + 1 }, userEvent: 'input.type' });
       blocks.push(performance.now() - start); await drawn(); keys.push(performance.now() - start); await wait(40);
     }
-    out.typeWork = middle(blocks); out.typeDrawn = middle(keys);
+    out.typeWork = middle(blocks); out.typeDrawn = middle(keys); out.firstLetters = keys.slice(0, 4).map((ms, i) => [+blocks[i].toFixed(1), +ms.toFixed(1)]);
     // The save after typing, which redraws the list: the longest stall.
     let stall = 0, beat = performance.now(); const pulse = setInterval(() => { const now = performance.now(); stall = Math.max(stall, now - beat - 10); beat = now; }, 10);
     await wait(2500); clearInterval(pulse); out.saveStall = +stall.toFixed(1);

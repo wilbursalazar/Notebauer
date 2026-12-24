@@ -53,6 +53,9 @@ Measured 23 Dec, iPad simulator, debug build, medians of two runs:
 
 The first letter after opening a card takes 125 to 175 ms; not looked into yet. Preview typesetting is not measured.
 
+The pause at the first letter (125–230 ms) is iOS opening the keyboard: a bare text box in the simulator pauses as long. Once it is up, the first
+letter draws in under 40 ms, the rest in about 9 ms (23 Dec, simulator).
+
 ## 3. Stability
 - [x] Unsaved words are kept in the app's own storage 0.3 s after they are typed and put back at the next start. Before this
   the mobile app kept nothing (this plan said drafts recover; they did not), and expositions did not save on leaving the app.
