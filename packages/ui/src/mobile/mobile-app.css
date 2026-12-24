@@ -105,7 +105,7 @@
 .m-preview > .print-preview { flex: 1; min-width: 0; }
 
 /* Menus, sheets, status. */
-.m-scrim { position: fixed; inset: 0; z-index: 50; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.3); animation: m-fade 0.2s; }
+.m-scrim { position: fixed; inset: 0; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); z-index: 50; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, 0.3); animation: m-fade 0.2s; }
 .m-scrim-clear { background: transparent; }
 .m-regular .m-scrim:not(.m-scrim-clear) { align-items: center; }
 @keyframes m-fade { from { opacity: 0; } }
@@ -199,7 +199,7 @@
 .m-keybar.m-keybar-over-keyboard { padding-bottom: 0; } /* the keyboard covers the home indicator */
 /* The bar is placed in document.body, so the room it needs is reserved from there: the card's own column
    keeps its bottom controls (the preview's page buttons) clear of it. */
-body:has(.m-keybar) .m-editor { padding-bottom: 56px; }
+body:has(.m-keybar) .m-editor { padding-bottom: 10px; } /* .m-detail below leaves the bar its room */
 /* The docked keyboard is up (set natively): the bar spans the width just above it. */
 .nb-keyboard-docked .m-keybar { left: 0 !important; padding-bottom: 0; }
 body:has(.m-keybar) .m-detail { padding-bottom: 46px; }

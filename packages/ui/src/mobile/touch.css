@@ -51,7 +51,7 @@
 .m-app .flash-box :is(button, select) { min-height: 36px; font-size: 15px; }
 .m-app .flash-box-close { min-width: 40px; font-size: 24px !important; }
 .m-app .flash-box-save { min-height: 40px !important; padding: 0 20px; }
-.m-compact .flash-box { left: 0 !important; right: 0; top: auto !important; bottom: var(--nb-keyboard, 0px); width: 100%; max-height: 70%; padding: 12px 16px;
+.m-compact .flash-box { left: env(safe-area-inset-left) !important; right: env(safe-area-inset-right); top: auto !important; bottom: var(--nb-keyboard, 0px); width: auto; max-height: min(70%, calc(100% - var(--nb-keyboard, 0px))); padding: 12px 16px;
   padding-bottom: calc(12px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; }
 .nb-keyboard-docked .m-compact .flash-box { padding-bottom: 12px; }
 .m-app .flash-toast button { min-height: 40px; }
@@ -298,3 +298,27 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .nb-found { background: color-mix(in srgb, #ffd60a 34%, transparent); border-radius: 2px; }
 .nb-found-current { background: #ffb800; color: #1c1c1e; }
 .nb-found-current * { color: inherit !important; }
+.m-compact .source-dialog, .m-compact .capture-dialog { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+/* The flashcard box on a phone held sideways: question and answer beside each other, so the whole box fits above the keyboard. */
+@media (min-width: 600px) and (max-height: 500px) {
+  .m-compact .flash-box { grid-template-columns: 1fr 1fr; gap: 6px 10px; max-height: calc(100% - var(--nb-keyboard, 0px)); padding-top: 6px; }
+  .m-compact :is(.flash-box-top, .flash-box-end, .flash-box-problem) { grid-column: 1 / -1; }
+  .nb-keyboard-docked .m-compact .flash-box { padding-bottom: 6px; }
+}
+/* The card count under a deck starts where its name does. */
+.m-app .flash-decks td small { margin-left: 30px; }
+/* Studying on iPhone: one surface to the screen's edges. Held sideways, the card gives way and scrolls inside, so the answers stay in reach. */
+.m-compact .flash-study { background: var(--m-panel); }
+@media (min-width: 600px) and (max-height: 500px) {
+  .m-compact .flash-study { overflow: hidden; gap: 6px; padding-top: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .m-compact .flash-study .flash-progress { margin-bottom: 0; }
+  .m-compact .flash-study .flash-card { flex: 1 1 0; min-height: 0; overflow: auto; padding: 10px 24px; }
+  .m-compact .flash-study .flash-card hr { margin: 10px 0; }
+  .m-compact .flash-study .flash-controls { flex: none; gap: 0; margin-top: 2px; }
+  .m-app .flash-rate { min-height: 52px !important; }
+}
+/* In a smaller iPad window the system's window buttons lie over the top left corner: the bar there starts after them. */
+.m-compact :is(.m-bar, .flash-bar), .m-regular .m-columns:not(.m-card-only) > :first-child :is(.m-bar, .flash-bar),
+.m-regular .m-card-only > :nth-child(2) :is(.m-bar, .flash-bar):not(.m-card-beside > *) { padding-left: max(12px, var(--nb-corner, 0px)); }
+/* iPad: the chapter or document that is open, marked in the list beside it as the open card is. */
+.m-regular .m-expositions .expo-row[aria-selected="true"] { background: var(--m-selected) !important; }

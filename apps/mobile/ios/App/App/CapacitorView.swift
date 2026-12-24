@@ -79,6 +79,35 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
         """)
     }
 
+    private var cornerInset: CGFloat = 0
+    private var pageLoad: NSKeyValueObservation?
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        measureCorner()
+        if pageLoad == nil {
+            pageLoad = webView?.observe(\.isLoading) { [weak self] web, _ in
+                if !web.isLoading { DispatchQueue.main.async { self?.sendCorner() } }
+            }
+        }
+    }
+
+    /// In a window smaller than the iPad's screen, iPadOS puts the window's own buttons over the top left corner, where the
+    /// Back button is. The page keeps that much free there (--nb-corner), nothing where there are no such buttons.
+    private func measureCorner() {
+        guard #available(iOS 26.0, *), traitCollection.userInterfaceIdiom == .pad else { return }
+        let plain = view.edgeInsets(for: .safeArea()), adapted = view.edgeInsets(for: .safeArea(cornerAdaptation: .horizontal))
+        let inset = (adapted.left - plain.left).rounded()
+        guard inset != cornerInset else { return }
+        cornerInset = inset
+        sendCorner()
+    }
+
+    private func sendCorner() {
+        // A rounded corner alone asks for a few points; the bars' own padding covers that.
+        webView?.evaluateJavaScript("document.documentElement.style.setProperty('--nb-corner', '\(cornerInset > 24 ? Int(cornerInset) : 0)px')")
+    }
+
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
         keyboardOverlap = -1 // the next keyboard notification measures again in the new size

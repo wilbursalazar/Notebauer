@@ -160,9 +160,12 @@ and print on iPhone and iPad.
   arrows. The mobile test presses some of them (⌘F, ⌘K, ⌘O, ⌃⌘S, ⌥⌘R); none tried with a real keyboard.
 - [x] Text Size: the writing, lists, menus and settings follow the iPhone's setting (menus up to 1.5×). Reduce Motion: screens and sheets
   no longer slide. Every control the mobile test meets has a spoken name (VoiceOver itself not tried).
-- [ ] Every screen on iPhone, and iPad upright, sideways and in Split View: nothing cut off, nothing behind the keyboard.
-- [ ] Trackpad and hardware keyboard: hover, right-click and the Mac's shortcuts.
-- [ ] VoiceOver names, large text, Reduce Motion.
+- [x] Every screen on iPhone, and iPad upright, sideways and in a smaller window: nothing cut off, nothing behind the keyboard. Looked at in the
+  simulators: iPhone sideways (cards, find, New, new flashcard, studying, Maps, reader, Exposition), iPad upright (cards, Exposition, find) and
+  in small and medium windows, where the window's own buttons used to cover Back. Resizing right after typing keeps the words (mobile test).
+  Not looked at: Debate, Index, Research Desk and Compile in a small window or with large text; two apps side by side; any of it on a device.
+- [ ] Trackpad and hardware keyboard on a real iPad: hover, right-click and the shortcuts above.
+- [ ] VoiceOver itself, read through once on a device.
 - [ ] Same words and icons as the Mac.
 
 ## How each step ships

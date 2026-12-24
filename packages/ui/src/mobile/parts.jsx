@@ -1,6 +1,18 @@
 // The small pieces every mobile screen uses: a menu at the finger, a sheet, and a sheet that asks for a name.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+/**
+ * A tap beside a menu or sheet closes it, and the whole tap is spent on that: gone on touch-down, the rest of the tap would land in the
+ * card beneath and raise the keyboard. A finger still held from the long press that opened a menu didn't press here, so lifting it does nothing.
+ */
+function useTapOutside(close) {
+  const pressed = useRef(false);
+  return {
+    onPointerDown: event => { pressed.current = event.target === event.currentTarget; },
+    onClick: event => { if (pressed.current && event.target === event.currentTarget) close(); pressed.current = false; },
+  };
+}
+
 /** `items`: [label, run, destructive?]. It closes before it runs, so an item may open another menu or sheet. */
 export function ActionMenu({ at, items, close }) {
   const menu = useRef(null);
@@ -10,7 +22,13 @@ export function ActionMenu({ at, items, close }) {
     const { offsetWidth, offsetHeight } = menu.current;
     setPlace({ left: Math.max(8, Math.min(at.x, window.innerWidth - offsetWidth - 10)), top: Math.max(8, Math.min(at.y, window.innerHeight - offsetHeight - 16)) });
   }, [at.x, at.y, items.length]);
-  return <div className="m-scrim m-scrim-clear" onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>
+  // Turned or resized (Split View), what it points at has moved: it closes, as iOS's own menus do. The keyboard changes only the height.
+  useEffect(() => {
+    const width = window.innerWidth, resized = () => { if (window.innerWidth !== width) close(); };
+    window.addEventListener('resize', resized);
+    return () => window.removeEventListener('resize', resized);
+  }, []);
+  return <div className="m-scrim m-scrim-clear" {...useTapOutside(close)}>
     <ul ref={menu} className="m-menu" role="menu" style={place}>
       {items.map(([label, run, destructive]) => <li key={label}><button role="menuitem" className={destructive ? 'm-destructive' : undefined}
         onClick={() => { close(); run(); }}>{label}</button></li>)}
@@ -24,7 +42,7 @@ export function Sheet({ title, close, children, done }) {
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, [close]);
-  return <div className="m-scrim" onPointerDown={event => { if (event.target === event.currentTarget) close(); }}>
+  return <div className="m-scrim" {...useTapOutside(close)}>
     <section className="m-sheet" role="dialog" aria-modal="true" aria-label={title}>
       <header className="m-sheet-bar"><span /><h2>{title}</h2><button className="m-text-button" onClick={close}>{done ?? 'Done'}</button></header>
       <div className="m-scroll">{children}</div>

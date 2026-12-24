@@ -231,7 +231,7 @@ if (!process.versions.electron) {
       await waitFor(`Boolean(document.querySelector('.m-menu'))`, 'the long-press menu', 30);
       results.longPress = await run(`JSON.stringify([...document.querySelectorAll('.m-menu button')].map(e => e.textContent)) === JSON.stringify(['Open', 'Share PDF…', 'Add to Index…', 'Copy Deep Link', 'Move to Trash'])`);
       await shot('phone-menu');
-      await run(`document.querySelector('.m-scrim').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); 0`);
+      await run(`{ const scrim = document.querySelector('.m-scrim'); scrim.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); scrim.click(); } 0`);
       // A deep link (notebauer://card/…, as from another app or a link in a card) opens its card.
       await run(`window.notebauer.universal.openExternal('notebauer://card?path=Quick%2FPlaces.md'); 0`);
       await waitFor(`document.querySelector('.m-app')?.dataset.screen === 'card' && document.querySelector('.m-card .cm-content')?.textContent.startsWith('Places')`, 'the linked card', 50).catch(() => {});
@@ -431,6 +431,20 @@ if (!process.versions.electron) {
       const nextText = next ? readFileSync(path.join(vault, 'Zettel', next), 'utf8') : '';
       results.continueCard = /\ncard_id: "4"\n/.test(nextText) && nextText.includes('Related: [[3 Slip boxes]] — continues this card.');
       if (!results.continueCard) console.log('continue:', next, JSON.stringify(nextText));
+      // Split View or a turn of the device, straight after typing: the layout changes, the card stays open and its last words are kept.
+      const nextFile = path.join(vault, 'Zettel', next ?? 'missing.md');
+      const resized = async (width, height, layout, words) => {
+        await run(`(() => { const content = document.querySelector('.m-card .cm-content'); content.focus(); const range = document.createRange(); range.selectNodeContents(content); range.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
+        await wait(50);
+        await page.insertText(' ' + words);
+        window.setContentSize(width, height);
+        await waitFor(`document.querySelector('.${layout}') && document.querySelector('.m-card .cm-content')?.textContent.includes('${words}')`, 'the card after resizing to ' + width);
+        for (let i = 0; i < 50 && !readFileSync(nextFile, 'utf8').includes(words); i++) await wait(100);
+        return readFileSync(nextFile, 'utf8').includes(words);
+      };
+      const narrower = await resized(390, 844, 'm-compact', 'narrow words'), wider = await resized(1024, 768, 'm-regular', 'wide words');
+      results.resizeKeeps = narrower && wider && readFileSync(nextFile, 'utf8').includes('narrow words');
+      if (!results.resizeKeeps) console.log('resize:', narrower, wider, JSON.stringify(readFileSync(nextFile, 'utf8')));
       // Print Card through the shared print command.
       await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`);
       await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'Print Card').click(); 0`);
@@ -1269,7 +1283,7 @@ if (!process.versions.electron) {
     }
     results.named = unnamed.size === 0;
     for (const [control, screen] of unnamed) console.log('no name:', screen, control);
-    const names = ['named', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['named', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
