@@ -4,6 +4,7 @@ import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { codeFolding, foldedRanges, foldEffect, unfoldEffect, unfoldAll, syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, tooltips, ViewPlugin, WidgetType } from '@codemirror/view';
+import { noteDefinition, noteNumbers } from './note-numbers.mjs';
 import { blockOptionParts, blocks, slashCompletion } from './blocks-editor.mjs';
 import { foundField, matchAt, setFound, textMatches } from './text-find.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
@@ -108,6 +109,26 @@ const frontmatterField = StateField.define({
     EditorView.atomicRanges.of(view => view.state.facet(metadataVisible) ? Decoration.none : view.state.field(field).ranges),
   ],
 });
+
+// The number each footnote shows; counted again only when an edit touches a line with a note (or a code fence) on it.
+const noteField = StateField.define({
+  create: state => noteNumbers(state.doc.iterLines()),
+  update(value, transaction) {
+    if (!transaction.docChanged) return value;
+    const { startState: { doc: before }, newDoc: after } = transaction;
+    let touched = false;
+    transaction.changes.iterChanges((from, to, start, end) => {
+      touched ||= [[before, from, to], [after, start, end]].some(([doc, a, b]) => /\[\^|```|~~~/.test(doc.sliceString(doc.lineAt(a).from, doc.lineAt(b).to)));
+    });
+    return touched ? noteNumbers(after.iterLines()) : value;
+  },
+});
+class NoteNumber extends WidgetType {
+  constructor(text, own) { super(); this.text = text; this.own = own; }
+  eq(other) { return other.text === this.text && other.own === this.own; }
+  toDOM() { const span = document.createElement('span'); if (this.own) span.className = 'nb-note-number'; span.textContent = this.own ? `${this.text}.\u2002` : this.text; return span; }
+  ignoreEvent() { return false; }
+}
 
 /** An empty title ("# " as a new card starts) shows a faint "Title", as native editors do; it's only drawn. */
 class TitlePlaceholder extends WidgetType {
@@ -220,6 +241,7 @@ const dividers = Object.fromEntries(['Back', 'Source'].map(label => [label.toLow
 function createDecorations(view, active) {
   const { state } = view;
   const source = state.field(frontmatterField).to;
+  const notes = state.field(noteField);
   const ranges = [];
   const lineStarts = new Set();
   const seen = new Set();
@@ -316,6 +338,12 @@ function createDecorations(view, active) {
         lineStarts.add(position);
       } else if (styles.has(name)) {
         ranges.push(styles.get(name).range(from, to));
+        if (name === 'FootnoteRef' && !isEditing(from, to)) {
+          const label = state.sliceDoc(from + 2, to - 1);
+          const number = notes.get(label);
+          const shown = from + 2 + (/^cite-\d+$/.test(label) ? 5 : 0);
+          if (number && number !== state.sliceDoc(shown, to - 1)) ranges.push(Decoration.replace({ widget: new NoteNumber(number, false) }).range(shown, to - 1));
+        }
       }
     } });
     let line = state.doc.lineAt(Math.max(source, visible.from));
@@ -325,6 +353,10 @@ function createDecorations(view, active) {
         if (passage && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) markerRange(line.from + passage.index, line.to);
         const divider = /^[ \t]*%%[ \t]*(back|source)[ \t]*%%[ \t]*$/i.exec(line.text);
         if (divider && !isEditing(line.from, line.to) && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) ranges.push(dividers[divider[1].toLowerCase()].range(line.from, line.to));
+        const own = noteDefinition(line.text);
+        if (own && notes.has(own.label) && !isEditing(line.from, line.to) && !atNode(tree, line.from, ['FencedCode', 'CodeBlock'])) {
+          ranges.push(Decoration.replace({ widget: new NoteNumber(notes.get(own.label), true) }).range(line.from, line.from + own.length));
+        }
         const comment = /^<!-- cardify:[^\r\n]*-->[ \t]*$/.exec(line.text);
         if (comment) markerRange(line.from, line.to);
         for (const mark of line.text.matchAll(/<!--(?:nb-(?:target|ref):[\w-]+| \/?notebauer-zotero-bibliography | nb-auto:\w+ )-->/g)) {
@@ -706,7 +738,7 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
     customizeSelectionToolbar ? readSelectionToolbar(window.localStorage) : null, selectionIcon);
   const extensions = () => [
     mode.of(source ? sourceMode : live), editable.of([EditorState.readOnly.of(disabled), EditorView.editable.of(!disabled)]),
-    frontmatterField, protectMetadata, metadata.of(metadataVisible.of(showMetadata)),
+    frontmatterField, noteField, protectMetadata, metadata.of(metadataVisible.of(showMetadata)),
     writingScroll.of(typewriter ? scrollPastEnd() : []),
     EditorView.cspNonce.of(nonce), EditorView.lineWrapping, history(),
     EditorView.contentAttributes.of({ 'aria-label': 'Card Markdown', spellcheck: 'true', tabindex: '0' }),

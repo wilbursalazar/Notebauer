@@ -164,6 +164,7 @@ textarea, .preview {
 :is(#live-editor, .side-card-body) .nb-footnote, :is(#live-editor, .side-card-body) .nb-sup, :is(#live-editor, .side-card-body) .nb-sub { font-size: .75em; vertical-align: baseline; position: relative; }
 :is(#live-editor, .side-card-body) .nb-footnote, :is(#live-editor, .side-card-body) .nb-sup { top: -.4em; }
 :is(#live-editor, .side-card-body) .nb-sub { top: .23em; }
+.nb-note-number { color: var(--muted); font-variant-numeric: tabular-nums; }
 :is(#live-editor, .side-card-body) .nb-code, :is(#live-editor, .side-card-body) .nb-math { font-family: ui-monospace, monospace; }
 :is(#live-editor, .side-card-body) .nb-code, :is(#live-editor, .side-card-body) .nb-highlight { background-color: var(--selection); }
 :is(#live-editor, .side-card-body) .nb-strike { text-decoration: line-through; }
