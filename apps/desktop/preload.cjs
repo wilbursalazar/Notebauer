@@ -14,7 +14,7 @@ window.addEventListener('dragover', event => {
 }, true);
 window.addEventListener('drop', event => {
   const files = [...(event.dataTransfer?.files ?? [])];
-  if (!files.length) return;
+  if (!files.length || event.target.closest?.('.flash-box')) return; // a picture for a flashcard: the box takes it itself
   event.preventDefault();
   event.stopPropagation();
   const paths = files.map(file => webUtils.getPathForFile(file)).filter(Boolean);

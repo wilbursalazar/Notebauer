@@ -140,6 +140,15 @@ module.exports = async ({ window, printFile, put, card, vault, file, run, until,
     await click('Decks'); await click('History'); await click('Add Card');
     await until(`!!document.querySelector('.flash-box')`, 'the box');
     await click('Picture', '.flash-box'); await shot('picture-choose');
+    // A real file dragged in from Finder, through the app's own handling of dropped files.
+    const dropped = path.join(vault, '..', 'Dropped.png');
+    writeFileSync(dropped, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    const spot = await run(`(() => { const b = document.querySelector('.flash-choose').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()`);
+    const web = window.webContents, own = !web.debugger.isAttached();
+    if (own) web.debugger.attach('1.3');
+    for (const kind of ['dragEnter', 'dragOver', 'drop']) await web.debugger.sendCommand('Input.dispatchDragEvent', { type: kind, ...spot, data: { items: [], files: [dropped], dragOperationsMask: 1 } });
+    if (own) web.debugger.detach();
+    await until(`document.querySelector('.flash-stage img')?.naturalWidth === 1`, 'the dropped picture');
     await run(`${drawn}.then(blob => { const data = new DataTransfer(); data.items.add(new File([blob], 'The (three) sees.png', { type: 'image/png' }));
       document.querySelector('.flash-box').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })`);
     await until(`document.querySelector('.flash-stage img')?.naturalWidth === 600`, 'the picture');
